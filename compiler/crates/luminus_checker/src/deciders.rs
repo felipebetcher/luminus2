@@ -26,7 +26,7 @@
 //! rules, indexed by the head of the goal.
 //!
 //! **The driver** stands where the hole was made and under the
-//! refinement it was made under (`unify.rs`, `in_own_scope`), then:
+//! refinement it was made under (`stages.rs`, `in_own_scope`), then:
 //!
 //! - writes the proof under the binders opened (`Check::solve_proof`),
 //!   where it is checked against the type of the hole;
@@ -37,7 +37,7 @@
 //! - where a goal waits on an unknown, or fails where a hypothesis or the
 //!   goal holds an unknown not solved yet, keeps the hypotheses of the
 //!   scope and waits on it, a wait the driver of stages keeps
-//!   (`unify.rs`, `stages`): it is asked again when
+//!   (`stages.rs`, `stages`): it is asked again when
 //!   the unknown is solved, and when the definition ends;
 //! - asks a contradiction in scope where the decider of the head did not
 //!   prove the goal (`language/proofs.md`, Contradiction): after a
@@ -84,7 +84,8 @@ use crate::blame::blame;
 use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::names::At;
 use crate::role_table::Role;
-use crate::unify::{Fact, Own, in_own_scope};
+use crate::stages::{Own, in_own_scope};
+use crate::unify::Fact;
 
 /// What a decider answers of a goal.
 pub(crate) enum Answer {
@@ -906,7 +907,7 @@ pub(crate) enum Decision {
 /// driver of stages alone (`ByStages`).
 pub(crate) fn decide(
     check: &mut Elaborator<'_>,
-    _: &crate::unify::ByStages,
+    _: &crate::stages::ByStages,
     own: &Own,
     goal: Value,
     at: At,
@@ -959,7 +960,7 @@ pub(crate) enum Unanswered<R> {
 /// quietly there: its proof is written to it, or why it is not. A hole
 /// neither proved nor blocked is given up. One that is blocked is the
 /// caller's: it leaves it to the stages, which decide it once what it
-/// read is solved, as any hole (`unify.rs`, `stages`), or gives it up.
+/// read is solved, as any hole (`stages.rs`, `stages`), or gives it up.
 /// What deciding did is kept either way: the caller makes the attempt,
 /// and makes what it reads of a refutation while the walk stands here.
 /// It reads the hypotheses where the walk stands, so a decider never asks
@@ -1847,7 +1848,7 @@ fn mentioned(part: &ProofPart, values: &mut Vec<Value>) {
 }
 
 /// The hypotheses of the scope a hole that waits keeps, to be decided
-/// again from them where it was made (`unify.rs`, `in_own_scope`).
+/// again from them where it was made (`stages.rs`, `in_own_scope`).
 #[derive(Clone)]
 pub(crate) struct Kept {
     hypotheses: Given,
@@ -1855,7 +1856,7 @@ pub(crate) struct Kept {
 
 /// A hole that waits on an unknown where `when` waits, keeping the
 /// hypotheses of its scope where it waited first; the driver of stages
-/// keeps the wait (`unify.rs`, `stages`).
+/// keeps the wait (`stages.rs`, `stages`).
 fn waits(
     check: &mut Elaborator<'_>,
     own: &Own,

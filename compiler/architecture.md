@@ -360,7 +360,7 @@ the mend. An unknown made for a binder left out
 carries what fills it. When its
 statement ends, each unknown the statement made that unification left
 open is given to the first stage that answers for it, from one list run
-by one driver (`unify.rs`, `stages`): the search for a token, the value
+by one driver (`stages.rs`, `stages`): the search for a token, the value
 of its type where the type has one, the instances and the hypotheses in
 scope, the decisions of proofs, then its default. Every unknown of the
 statement takes a stage before any takes the next, so every default

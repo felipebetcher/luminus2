@@ -1544,7 +1544,7 @@ fn entry_invariants<'s>(
             crate::call::argument(check, node, None, parameter, &signs[position])
         })
     })?;
-    crate::unify::settle_statement(check, since)?;
+    crate::ends::settle_statement(check, since)?;
     let Value::Local(whole) = whole else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };

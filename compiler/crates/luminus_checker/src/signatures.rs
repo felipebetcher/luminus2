@@ -227,7 +227,7 @@ impl<'a> SourceBinders<'a> {
                 // before this one, while they are in scope.
                 let since = crate::unify::Since::begin(check);
                 let type_ = written_type(check, type_node)?;
-                crate::unify::settle_hypotheses(check, since)?;
+                crate::stages::settle_hypotheses(check, since)?;
                 // What the rule says of the mark is said at the type as
                 // written.
                 stand_at(check, at_node(declared_type));
@@ -477,7 +477,7 @@ pub(crate) fn binders_to<'s>(
             let result = result(check);
             check.elaboration.of_statement.result_parameters = None;
             let result = result?;
-            crate::unify::settle_hypotheses(check, since)?;
+            crate::stages::settle_hypotheses(check, since)?;
             Ok::<_, Stop>(result)
         },
     );

@@ -249,7 +249,7 @@ fn name(
     // it reads ends.
     let since = crate::unify::Since::begin(check);
     let named = crate::statements::bind_unnamed(check, value, type_)?;
-    crate::unify::settle_statement(check, since)?;
+    crate::ends::settle_statement(check, since)?;
     match named {
         Value::Local(local) => Ok(Some(local)),
         _ => Err(luminus_rules::Wrong::Malformed.into()),

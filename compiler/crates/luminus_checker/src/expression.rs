@@ -91,9 +91,9 @@ use crate::names::{At, Stands};
 use crate::places::{Place, Root, Step as PlaceStep};
 use crate::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use crate::role_table::Role;
+use crate::stages::fits;
 use crate::statements::{Writing, block};
 use crate::tuples::{tuple, tuple_of_its_fields, tuple_type};
-use crate::unify::fits;
 use crate::unknowns::Purpose;
 use crate::walk::{Step, postpone};
 
@@ -974,7 +974,7 @@ fn check_inferred(check: &mut Elaborator<'_>, node: Node, expected: Expected) ->
 /// What the meeting solved wakes the parts that waited on it, and they
 /// are taken up here, before the part is given back: the part ends where
 /// it meets its type, as a statement ends, so whoever reads its value
-/// next reads no part of it still open that could go on (`unify.rs`,
+/// next reads no part of it still open that could go on (`stages.rs`,
 /// `part_ends`). A `match` that read an operand still open would wait,
 /// and one taken up after the loop around it went on no longer stands
 /// in that loop. Only what this meeting woke: what was woken before it
@@ -987,7 +987,7 @@ pub(crate) fn checked(
 ) -> Elab<Typed> {
     let woken = crate::unknowns::woken_so_far(check);
     let met = met(check, node, typed, expected)?;
-    crate::unify::part_ends(check, woken)?;
+    crate::stages::part_ends(check, woken)?;
     Ok(met)
 }
 

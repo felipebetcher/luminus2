@@ -1013,7 +1013,7 @@ pub(crate) fn of_the_table(check: &mut Elaborator<'_>, type_: Value) -> bool {
 /// its result type, and one for each ancestor of the goal.
 pub(crate) fn from_table(
     check: &mut Elaborator<'_>,
-    _: &crate::unify::ByStages,
+    _: &crate::stages::ByStages,
     unknown: Unknown,
     type_: Value,
 ) -> Elab<bool> {

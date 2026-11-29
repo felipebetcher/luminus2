@@ -96,8 +96,7 @@
 //! comparison where a step stands: one, and one more for each part it
 //! keeps.
 
-use luminus_rules::terms::Read as _;
-use luminus_rules::terms::Unknown;
+use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{AsItStands, Value};
 use luminus_syntax::Node;
 
@@ -441,7 +440,7 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
     }
     opens(check, head)?;
     check.elaboration.heads[head].decided = Some(choices);
-    crate::unify::part_ends(check, woken)?;
+    crate::stages::part_ends(check, woken)?;
     Ok(())
 }
 
@@ -627,7 +626,7 @@ fn kept_rested(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<bool> {
     for unknown in through {
         crate::elaboration::unknowns(check).wake(unknown);
     }
-    crate::unify::part_ends(check, mark)?;
+    crate::stages::part_ends(check, mark)?;
     Ok(true)
 }
 

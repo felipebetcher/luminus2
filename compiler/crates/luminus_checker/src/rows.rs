@@ -56,7 +56,7 @@
 //! flat.
 //!
 //! Its rows read the type of the value where it stands, so what that type
-//! waits on is asked first, at last where it still waits (`unify.rs`,
+//! waits on is asked first, at last where it still waits (`stages.rs`,
 //! `pattern_asks`). A binding whose pattern has sides is the `match` of
 //! its sides, each giving the tuple of the names it bound, and the
 //! statement that opens the tuple. With `else`, the rest of the block is a
@@ -326,8 +326,8 @@ pub(crate) fn bind_rows<'s>(
     others: &[(Node, Node)],
     (root, value): (Typed, Value),
 ) -> Elab<()> {
-    // The rows read the type of the value here (`unify.rs`, `pattern_asks`).
-    crate::unify::pattern_asks(check, root.type_())?;
+    // The rows read the type of the value here (`stages.rs`, `pattern_asks`).
+    crate::stages::pattern_asks(check, root.type_())?;
     let mut rows = Rows {
         places: vec![Place {
             at: Stands::Root,
@@ -1294,7 +1294,7 @@ impl Rows {
         // here, where the hypotheses of the path are in scope.
         let since = crate::unify::Since::begin(check);
         let called = call_with(check, body, function, subject, operands, None)?;
-        crate::unify::settle_statement(check, since)?;
+        crate::ends::settle_statement(check, since)?;
         crate::expression::checked(check, body, called, expected)
     }
 

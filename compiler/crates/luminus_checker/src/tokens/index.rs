@@ -54,7 +54,7 @@
 //!
 //! The one thing set around a question is where the search stands
 //! (`stand_at`): no account, but the point it is asked at, the mark of a
-//! part walked later, for the one search answered there (`unify.rs`,
+//! part walked later, for the one search answered there (`stages.rs`,
 //! `token`).
 //!
 //! **The count judges.** An answer here is a proposal: what the search

@@ -85,7 +85,7 @@ pub(crate) enum Purpose {
     /// token's or a fact. `later` is where it stands, where the token
     /// found is used. `default` is the binder's, as a value at that call:
     /// where its type turns out to hold no token, it is a binder left out
-    /// as any other, and its default is given (`unify.rs`, `ValueOpen`).
+    /// as any other, and its default is given (`stages.rs`, `ValueOpen`).
     /// `mark` is the binder's, which its type is held under.
     Token {
         name: Option<String>,
@@ -157,7 +157,7 @@ pub(crate) enum Waits<'s> {
     /// is known.
     Kind(KindQuestion),
     /// An unknown a stage of the end of a statement waited for, offered
-    /// the stages again once what it waits on is solved (`unify.rs`,
+    /// the stages again once what it waits on is solved (`stages.rs`,
     /// `stages`), and whether they waited where its statement had ended,
     /// so that they are taken up as at that end.
     Stages { unknown: Unknown, ended: bool },

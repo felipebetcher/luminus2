@@ -73,7 +73,7 @@
 //! wanted constraints at the end of a binding group. Here a later request
 //! that reads what the waiting one takes, and a reading of what a path
 //! leaves, press it by the last step of unification and the defaults,
-//! which a binding by a pattern already presses (`unify.rs`,
+//! which a binding by a pattern already presses (`stages.rs`,
 //! `pattern_asks`). None of those postpones what takes a linear resource:
 //! a resource-managing search threads what is left as an input and an
 //! output of each goal (Hodas, Cervesato and Pfenning, the IO system of
@@ -465,7 +465,7 @@ pub(super) fn claimed_by_type(
 /// `heads.rs`, `path`): such a reading takes apart where it stands, and
 /// the rest of its block is read under it, so it presses them by the
 /// last step of unification, as a binding by a pattern presses what its
-/// value's type waits on (`unify.rs`, `asked_for`). A request that still
+/// value's type waits on (`stages.rs`, `asked_for`). A request that still
 /// waits is LUS2002 for what it waits on, where that was left out: no
 /// later statement fixes it for this path. Time: a round for each
 /// request that waits again once taken up, each the comparisons that
@@ -495,8 +495,8 @@ pub(super) fn press(check: &mut Elaborator<'_>, reserved: bool) -> Elab<()> {
         if on.is_empty() {
             return Ok(());
         }
-        crate::unify::asked_for(check, &on)?;
-        crate::unify::defaults_for(check, &on)?;
+        crate::stages::asked_for(check, &on)?;
+        crate::stages::defaults_for(check, &on)?;
         asked.extend(on);
     }
 }

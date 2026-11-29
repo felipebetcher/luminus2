@@ -344,7 +344,7 @@ enum Choice {
 /// wakes (`unify::drain`).
 pub(crate) fn take_up_chosen(check: &mut Elaborator<'_>, chosen: Chosen) -> Elab<()> {
     take_up_alone(check, chosen.kept, Some(chosen.choice))?;
-    crate::unify::drain(check)
+    crate::stages::drain(check)
 }
 
 /// Takes up a walk that was woken, and leaves what it woke to whoever
@@ -462,7 +462,7 @@ fn solved_meanwhile(
     let Some(type_) = check.entry_type(placeholder) else {
         return Err(Stop::Refusal(luminus_rules::Wrong::Malformed.into()));
     };
-    crate::unify::fits(check, typed.type_(), type_, at)?;
+    crate::stages::fits(check, typed.type_(), type_, at)?;
     match check.given_for_solved(placeholder, typed) {
         Ok(fitted) => crate::unify::fitted_at(check, fitted, at),
         Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => {

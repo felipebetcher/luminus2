@@ -667,7 +667,7 @@ fn named_value(
             crate::statements::block_value(check, node, None, Some(asked))
         })?,
     };
-    crate::unify::settle_statement(check, since)?;
+    crate::ends::settle_statement(check, since)?;
     Ok(named)
 }
 
@@ -1575,12 +1575,12 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> 
     match check.waits_on(result.type_())? {
         Some(unknown) => {
             if check.solve_to(unknown, decided, None)?.is_err() {
-                crate::unify::fits(check, decided, result.type_(), at_node(node))?;
+                crate::stages::fits(check, decided, result.type_(), at_node(node))?;
             }
         }
-        None => crate::unify::fits(check, decided, result.type_(), at_node(node))?,
+        None => crate::stages::fits(check, decided, result.type_(), at_node(node))?,
     }
-    crate::unify::drain(check)?;
+    crate::stages::drain(check)?;
     Ok(tuple)
 }
 

@@ -78,7 +78,7 @@ use crate::constructors::construct_numbered;
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::{Operand, call_written, check_against, role_mention};
 use crate::role_table::Role;
-use crate::unify::fits;
+use crate::stages::fits;
 use crate::walk::{Step, postpone};
 
 /// A name of the library that a form of the language stands for, with

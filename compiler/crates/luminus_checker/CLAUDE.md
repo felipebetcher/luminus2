@@ -115,6 +115,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `elaboration`: the check and the elaboration side by side (`Elaborator`),
   with the brackets of the rules the checker runs its code inside,
   the scope as a tree, and the walk from one scope to another.
+- `ends`: the end of a statement and of a definition: what woke asked
+  again, the stages run, a walk that chooses for itself, and what is
+  still owed asked once more.
 - `environment`: the environment of a lambda (1.15): a binder of the
   type expected whose type is an unknown of a `tracked` sort left open
   when its statement ends, through which the body reads each token of
@@ -257,6 +260,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   told by its shape (`Check::some_type`): where one is formed, packed,
   gone through and viewed (`viewed`), and the some-type a local's cell is
   at (`of_cell`).
+- `stages`: the one driver of the stages that fill what a statement
+  left open, each in its order (`Stage`): the search for tokens, the
+  value of a type of one value, the table of instances, a hypothesis,
+  the decisions of proofs and the default; and the drain of what woke.
 - `starts`: a write or a binding that starts a constructor, a value with
   an entry `.Uninitialized` at any depth: the cell cut at the constructor
   with its shell keeping it, each field given written in its cell, an
@@ -306,8 +313,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the one answer every driver gives a rule that waits (`went_on`,
   `answered`), the askers of the rules' questions that go on from what
   they left blocked (`fit`, `converted`, `applied`, `give_fitted`,
-  `tuple_at`, `constructor_fields`, `written_back`), the end of a
-  statement and the end of a definition.
+  `tuple_at`, `constructor_fields`, `written_back`), and the
+  hypotheses of the scope kept by head (`Hypotheses`).
 - `unknowns`: the unknowns of the block in work, what waits on each, what
   requests that wait claimed (`Claim`), and the trail an attempt is given
   up by.
@@ -330,8 +337,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
 ## Across modules
 
 **Unknowns and the end of a statement.** `unknowns.rs` holds the unknowns
-and what waits on them, `unify.rs` solves them and fills what a statement
-left open, one stage after another: the value of a type of one value
+and what waits on them, `unify.rs` solves them and `stages.rs` fills what
+a statement left open, one stage after another: the value of a type of one value
 (never a token, which only the search builds, where no candidate answers
 and its constructor is visible: what a value stage may fill is read from
 the class of the unknown's type, `ValueOpen`, never from the role it was

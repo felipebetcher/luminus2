@@ -269,7 +269,7 @@ pub(crate) fn standing_of(check: &mut Elaborator<'_>, unknown: Unknown) -> Stand
 /// environment of the next node there, what `self` and `Self` named and
 /// the names bound to modules. Each unknown holds the one it was made
 /// in, and a stage that reads a scope for it stands there
-/// (`unify.rs`, `in_own_scope`); a walk kept to be taken up and a call
+/// (`stages.rs`, `in_own_scope`); a walk kept to be taken up and a call
 /// of a join point with a fuel stand where their unknown does. 32
 /// bytes.
 #[derive(Clone, Copy)]

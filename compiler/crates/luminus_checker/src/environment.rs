@@ -313,7 +313,7 @@ pub(crate) fn closes(check: &mut Elaborator<'_>) -> Elab<()> {
             crate::unify::fits_or_waits(check, value, solved).map_err(Stop::from)
         }
         None => match check.solve_to(kept, value, None)? {
-            Ok(()) => crate::unify::drain(check),
+            Ok(()) => crate::stages::drain(check),
             Err(_) => Err(luminus_rules::Wrong::Malformed.into()),
         },
     }

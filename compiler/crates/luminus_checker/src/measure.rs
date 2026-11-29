@@ -1139,7 +1139,7 @@ fn fitted(
 ) -> Elab<()> {
     let given = made_at(check, maker_type, measure)?;
     match crate::unify::fit(check, given, fuel.fuel_type) {
-        Ok(()) => crate::unify::drain(check),
+        Ok(()) => crate::stages::drain(check),
         Err(refusal) => Err(refusal.into()),
     }
 }
@@ -1460,12 +1460,12 @@ fn solve_call(check: &mut Elaborator<'_>, call: &Call, value: Value) -> Elab<()>
         return solve(check, call.fuel, value);
     }
     crate::unify::fits_or_waits(check, call.passed, value)?;
-    crate::unify::drain(check)
+    crate::stages::drain(check)
 }
 
 fn solve(check: &mut Elaborator<'_>, unknown: Unknown, value: Value) -> Elab<()> {
     match check.solve_to(unknown, value, None)? {
-        Ok(()) => crate::unify::drain(check),
+        Ok(()) => crate::stages::drain(check),
         Err(_) => Err(luminus_rules::Wrong::Malformed.into()),
     }
 }

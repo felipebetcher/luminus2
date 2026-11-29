@@ -120,7 +120,7 @@ pub(crate) fn refrozen<'s>(check: &mut Elaborator<'s>, since: usize) -> Elab<()>
         let mut walk = move |check: &mut Elaborator<'s>| frozen_again(check, node, address, former);
         let since = crate::unify::Since::begin(check);
         crate::statements::bind_walked(check, node, &mut walk)?;
-        crate::unify::settle_statement(check, since)?;
+        crate::ends::settle_statement(check, since)?;
     }
     Ok(())
 }

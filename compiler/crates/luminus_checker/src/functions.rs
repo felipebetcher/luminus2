@@ -40,12 +40,13 @@ use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
 
 use crate::call::{Callee, Entries, One, read_entries};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use crate::ends::settle_statement;
 use crate::expression::{stand_at, text, written_type};
 use crate::front::{self};
 use crate::marks::{Marking, marking};
 use crate::signatures::{Item, argument_holes, binders_to, of_signature};
 use crate::statements::{unit_typed, writing};
-use crate::unify::{Since, settle_statement};
+use crate::unify::Since;
 
 /// What is told the type of a function before its body is read.
 pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Elaborator<'s>, &Typed) -> Elab<()>;
@@ -503,7 +504,7 @@ fn compared_ahead(check: &mut Elaborator<'_>, written: Value, expected: Value) -
         )
     })?;
     match tried {
-        Tried::Kept(()) => crate::unify::drain(check),
+        Tried::Kept(()) => crate::stages::drain(check),
         Tried::GivenUp(()) => Ok(()),
     }
 }

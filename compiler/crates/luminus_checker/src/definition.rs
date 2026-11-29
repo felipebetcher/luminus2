@@ -1835,8 +1835,8 @@ fn declaration_converts(
     let declared_type = check.evaluate(type_, environment)?;
     let (_, written) = declared(check, written_type, first, None)?;
     let at = at_node(written_type);
-    crate::unify::fits(check, written, declared_type, at)?;
-    crate::unify::fits(check, declared_type, written, at)
+    crate::stages::fits(check, written, declared_type, at)?;
+    crate::stages::fits(check, declared_type, written, at)
 }
 
 /// The body of a member declared ahead, against its declared type.
@@ -2201,7 +2201,7 @@ fn type_labelled(
             let environment = check.writer().environment_now();
             let declared = check.evaluate(type_, environment)?;
             let found = check.value(&former_type)?;
-            crate::unify::fits(check, found, declared, name)?;
+            crate::stages::fits(check, found, declared, name)?;
             member
         }
         None => reserve(check, name),
@@ -2335,7 +2335,7 @@ fn type_labelled(
     let formed = forming
         .ends(&mut check.check)
         .map_err(|refusal| blame(check, refusal.into(), name))?;
-    crate::unify::drain(check)?;
+    crate::stages::drain(check)?;
     // Where what its class reads is not final, the rules ask it again
     // where the block ends, and the refusal is said at its name.
     let run = &mut check.elaboration;

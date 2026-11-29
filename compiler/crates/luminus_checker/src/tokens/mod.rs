@@ -12,7 +12,7 @@
 //! the moves, so a move that gives a new value, as `thaw` its part, is in
 //! their scope. A request whose address holds an unknown that no binder
 //! of the call stands for waits as an unknown for the end of its
-//! statement (`unify.rs`, `token`), where only a token as it stands
+//! statement (`stages.rs`, `token`), where only a token as it stands
 //! answers it. A request whose part the deciders
 //! cannot compare yet waits with its token, its moves reserved in front
 //! and written once what it waited on is solved (`waiting.rs`).

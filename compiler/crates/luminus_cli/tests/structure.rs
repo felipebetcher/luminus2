@@ -385,7 +385,7 @@ const DECIDERS: &[Decider] = &[
                 "the type of a function called",
             ),
             (
-                "luminus_checker/src/unify.rs free token",
+                "luminus_checker/src/stages.rs free token",
                 "the type of a token found",
             ),
             (
@@ -1018,7 +1018,7 @@ const DECIDERS: &[Decider] = &[
                 "a step kept with the place it stood in, taken up there",
             ),
             (
-                "luminus_checker/src/unify.rs free token",
+                "luminus_checker/src/stages.rs free token",
                 "a token the search found for a binder a call left out, used where the binder was marked",
             ),
         ],
@@ -1056,7 +1056,7 @@ const DECIDERS: &[Decider] = &[
                  fit whose refusal gives the part back to the mismatch it was",
             ),
             (
-                "luminus_checker/src/unify.rs free token",
+                "luminus_checker/src/stages.rs free token",
                 "the fit of the token found for a request that waited, which solves its open \
                  arguments before the token stands for it",
             ),
@@ -1066,7 +1066,7 @@ const DECIDERS: &[Decider] = &[
                  arguments before the fact stands for it",
             ),
             (
-                "luminus_checker/src/unify.rs free answer_all",
+                "luminus_checker/src/stages.rs free answer_all",
                 "a fit tried and given up: whether a hypothesis answers a proposition whose \
                  type holds an unknown, the next tried where a later one is left with none",
             ),
@@ -1226,7 +1226,7 @@ const DECIDERS: &[Decider] = &[
                 "the one attempt, a closure",
             ),
             (
-                "luminus_checker/src/unify.rs free answer_all",
+                "luminus_checker/src/stages.rs free answer_all",
                 "a stack of choices, each an attempt open across the loop that takes the next; \
                  what leaves one given up is the loop's place in it",
             ),
@@ -1252,27 +1252,27 @@ const DECIDERS: &[Decider] = &[
             ),
             ("luminus_checker/src/deciders.rs free quietly", "the same"),
             (
-                "luminus_checker/src/unify.rs free answer_all",
+                "luminus_checker/src/stages.rs free answer_all",
                 "the stage that answers the propositions with unknowns together",
             ),
             (
-                "luminus_checker/src/unify.rs free default",
+                "luminus_checker/src/stages.rs free default",
                 "the stage of a default, which reads the binder where it was made",
             ),
             (
-                "luminus_checker/src/unify.rs free from_table",
+                "luminus_checker/src/stages.rs free from_table",
                 "the stage of the table of instances",
             ),
             (
-                "luminus_checker/src/unify.rs free propositions_with_unknowns",
+                "luminus_checker/src/stages.rs free propositions_with_unknowns",
                 "the same stage, choosing which propositions it answers",
             ),
             (
-                "luminus_checker/src/unify.rs free staged",
+                "luminus_checker/src/stages.rs free staged",
                 "the stages of the driver: a hypothesis and the deciders",
             ),
             (
-                "luminus_checker/src/unify.rs free token",
+                "luminus_checker/src/stages.rs free token",
                 "the stage of the search for a token",
             ),
         ],
@@ -1318,21 +1318,21 @@ const DECIDERS: &[Decider] = &[
                 "no comparison solves a request the search answers",
             ),
             (
-                "luminus_checker/src/unify.rs method of",
+                "luminus_checker/src/stages.rs method of",
                 "a value stage is handed only what the search does not answer",
             ),
             (
-                "luminus_checker/src/unify.rs free staged",
+                "luminus_checker/src/stages.rs free staged",
                 "the stage of the search takes only what it answers",
             ),
             (
-                "luminus_checker/src/unify.rs the module",
+                "luminus_checker/src/stages.rs the module",
                 "the one reader, declared",
             ),
         ],
     ),
     // The stages that fill what a statement left open are run by one
-    // driver (`unify.rs`, `stages`): the table of instances, a
+    // driver (`stages.rs`, `stages`): the table of instances, a
     // hypothesis and the deciders each take a `ByStages`, which only it
     // makes. Each place that ran its own chain asked them in its own
     // order (units 25 and 25b).
@@ -1341,11 +1341,11 @@ const DECIDERS: &[Decider] = &[
         "luminus_checker/",
         &[
             (
-                "luminus_checker/src/unify.rs free staged",
+                "luminus_checker/src/stages.rs free staged",
                 "the one maker: a stage asked by the driver of stages",
             ),
             (
-                "luminus_checker/src/unify.rs the module",
+                "luminus_checker/src/stages.rs the module",
                 "the type declared",
             ),
         ],

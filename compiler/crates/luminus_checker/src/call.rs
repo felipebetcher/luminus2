@@ -568,7 +568,7 @@ fn left_out(
     // with that proof in scope.
     let type_ = parameter.expected.type_();
     if check.is_proposition(type_)? && !check.holds_unknown(type_)? {
-        crate::unify::answered_where_it_stands(check, unknown)?;
+        crate::stages::answered_where_it_stands(check, unknown)?;
     }
     Ok(Answer::Given(typed))
 }

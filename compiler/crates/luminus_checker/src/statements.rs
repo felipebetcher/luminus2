@@ -32,6 +32,7 @@ use luminus_syntax::{Children, Expression, Node, Pattern, StatementForm, Token};
 use crate::blame::blame;
 use crate::constructors::{Which, construct, marked_type};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
+use crate::ends::settle_statement;
 use crate::expression::{
     check_against, checked, infer, not_built, operand, role_mention, stand_at, text, unknown_at,
     written_type,
@@ -42,7 +43,7 @@ use crate::names::Stands;
 use crate::paths::{Leaves, leave};
 use crate::role_table::Role;
 use crate::tuples::tuple;
-use crate::unify::{Since, settle_statement};
+use crate::unify::Since;
 use crate::unknowns::Purpose;
 
 /// The statements of a block being written as one sequence, and the frame
@@ -340,7 +341,7 @@ fn block_in<'s>(
         let lent = lend(check, true);
         let written = leave(check, node, value, Leaves::Block(depth), expected);
         lend(check, lent);
-        crate::unify::settle_hypotheses(check, since)?;
+        crate::stages::settle_hypotheses(check, since)?;
         return written;
     }
     let run = &check.elaboration;
@@ -401,7 +402,7 @@ fn block_in<'s>(
     let walked = walked.and_then(|()| {
         let since = Since::begin(check);
         let written = leave(check, node, value, Leaves::Block(depth), expected)?;
-        crate::unify::settle_hypotheses(check, since)?;
+        crate::stages::settle_hypotheses(check, since)?;
         Ok(written)
     });
     check.elaboration.aliases = aliases;

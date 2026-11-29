@@ -142,7 +142,7 @@ pub(super) fn fact_found(
 /// statement: whether it is solved.
 pub(crate) fn fact(
     check: &mut Elaborator<'_>,
-    own: &crate::unify::Own,
+    own: &crate::stages::Own,
     type_: Value,
     at: crate::names::At,
 ) -> Elab<bool> {

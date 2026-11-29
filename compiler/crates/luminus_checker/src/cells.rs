@@ -380,7 +380,7 @@ pub(crate) fn ended_at<'s>(
         };
         let since = crate::unify::Since::begin(check);
         crate::statements::bind_walked(check, node, &mut walk)?;
-        crate::unify::settle_statement(check, since)?;
+        crate::ends::settle_statement(check, since)?;
         if lent && cell.of_statement && !of_statement {
             check.elaboration.logs.cells.remove(&at);
         }

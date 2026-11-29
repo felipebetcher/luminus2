@@ -48,8 +48,8 @@ use crate::elaboration::{Elab, Elaborator, Stop, Tried, attempt, node as at_node
 use crate::expression::{check_against, checked, equal_of_role, escaped, sort, with_its_type};
 use crate::front::Front;
 use crate::parts::asked;
+use crate::stages::fits;
 use crate::statements::Writing;
-use crate::unify::fits;
 
 /// A `match` on a proof of `Equal(a, b)` whose type expected is no
 /// proposition, whose one branch refines a variable `b` to `a`, and where
@@ -714,7 +714,7 @@ fn solved_beside(check: &mut Elaborator<'_>, found: Value, expected: Value) -> E
 
 /// The proof of a pair the deciders could not decide yet: a hole where
 /// the cast stands, which the stages decide once what it read is solved
-/// (`unify.rs`, `stages`). Where it fails, the error is the mismatch the
+/// (`stages.rs`, `stages`). Where it fails, the error is the mismatch the
 /// cast stood for, of the two types whole (`deciders::Failing`).
 fn waiting_proof(
     check: &mut Elaborator<'_>,
