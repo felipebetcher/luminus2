@@ -2301,6 +2301,65 @@ fn the_checker_makes_up_no_sort() {
     assert!(found.is_empty(), "the checker makes up a sort: {found:?}");
 }
 
+/// The folders of the checker, lowest first (`compiler/architecture.md`,
+/// The checker).
+const CHECKER_FOLDERS: &[&str] = &["state", "report", "asking", "search", "tokens", "walk"];
+
+/// No function of a folder of the checker calls a function of a folder
+/// above it: a path from one names no function of one above, and what a
+/// layer below needs of the walk the walk lends it (`Lent`). A type of a
+/// folder above is still named below, which this does not refuse.
+#[test]
+fn no_folder_of_the_checker_calls_one_above() {
+    let mut found = Vec::new();
+    for file in sources() {
+        let name = name_of(&file);
+        let Some(rest) = name.strip_prefix("luminus_checker/src/") else {
+            continue;
+        };
+        let Some(own) = CHECKER_FOLDERS
+            .iter()
+            .position(|folder| rest.starts_with(&format!("{folder}/")))
+        else {
+            continue;
+        };
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        for above in &CHECKER_FOLDERS[own + 1..] {
+            let prefix = format!("crate::{above}::");
+            let mut from = 0;
+            while let Some(at) = text[from..].find(&prefix) {
+                let start = from + at + prefix.len();
+                from = start;
+                let path: String = text[start..]
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == ':' || *c == '{')
+                    .collect();
+                let last = path.rsplit("::").next().unwrap_or("");
+                let names = if let Some(open) = path.find('{') {
+                    let close = text[start + open..]
+                        .find('}')
+                        .map_or(0, |close| start + open + close);
+                    text[start + open + 1..close]
+                        .split(',')
+                        .map(|item| item.trim().to_owned())
+                        .collect::<Vec<_>>()
+                } else {
+                    vec![last.to_owned()]
+                };
+                for item in names {
+                    if item.starts_with(|c: char| c.is_lowercase()) && item != "self" {
+                        found.push(format!("{name} {above}::{item}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a folder of the checker calls one above: {found:?}"
+    );
+}
+
 /// The roles the search for tokens names (`luminus_checker`,
 /// `tokens/`), each with why. A move is a call through an instance of a
 /// trait (`language/tokens.md`, The moves), so the search names no token
@@ -3415,7 +3474,7 @@ const TABLES: &[(&str, &str)] = &[
         "an answer read again, as `by_head`",
     ),
     (
-        "luminus_checker/src/walk/loops.rs Dependents of",
+        "luminus_checker/src/state/dependents.rs Dependents of",
         "an answer read again: the locals whose types name a local, read off the mentions as written, which no refinement gives; read while its binder stands (`indexed`)",
     ),
 ];

@@ -6,6 +6,7 @@
 
 pub(crate) mod attributes;
 pub(crate) mod context;
+pub(crate) mod dependents;
 pub(crate) mod elaboration;
 pub(crate) mod kept;
 pub(crate) mod logs;

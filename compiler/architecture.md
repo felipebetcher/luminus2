@@ -294,7 +294,8 @@ unknowns, the logs and the lookups), `report/` (what it says), `asking/`
 proofs), `tokens/` (the search for tokens and the stages that fill what
 a statement left open) and `walk/` (the walk over the source, the top).
 A function calls functions of its folder and of the folders below it,
-and none above. What woke is taken up below the walk
+and none above (`luminus_cli/tests/structure.rs`,
+`no_folder_of_the_checker_calls_one_above`). What woke is taken up below the walk
 (`asking/woken.rs`): a step that wakes what waits, as a reading where a
 step stands that keeps a part of a loop's head, takes it up there. What
 a layer below needs of the walk or of the search the walk hands down
@@ -306,7 +307,9 @@ the search for tokens proposes a call and the walk writes it, as an
 event loop runs the handlers its owner registered. How two addresses
 stand to each other is the search for tokens' (`tokens/relation.rs`).
 
-The types of the state are read where they are written, in any folder.
+A type is still named in a folder below the one that writes it: the
+fields of the state hold types of the walk and of the search, and the
+search for tokens names steps and casts of the walk.
 
 ## A call
 

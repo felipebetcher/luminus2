@@ -655,7 +655,7 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) unreached: u32,
     /// The locals of the scope by the locals their types name
     /// (`walk/loops.rs`, `Dependents`).
-    pub(crate) dependents: crate::walk::loops::Dependents,
+    pub(crate) dependents: crate::state::dependents::Dependents,
 }
 
 /// What lives for the statement in work: `start` makes it anew, so
@@ -764,7 +764,7 @@ impl<'s> Elaboration<'s> {
             meetings: Vec::new(),
             heads: Vec::new(),
             unreached: 0,
-            dependents: crate::walk::loops::Dependents::default(),
+            dependents: crate::state::dependents::Dependents::default(),
         }
     }
 
