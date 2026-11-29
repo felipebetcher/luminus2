@@ -4,20 +4,20 @@
 //!
 //! Time: each is O(1) beside the quote of the value it writes back.
 
-use crate::rules::action::Leaned;
+use crate::count::action::Leaned;
 
 use luminus_terms::{Bound, Target as Import, Term, Unknown};
 
-use crate::rules::action::Verdict;
-use crate::rules::check::Check;
-use crate::rules::entries::ReadAs;
-use crate::rules::entries::Showing;
-use crate::rules::run::{Conversion, Refusal, Wrong};
-use crate::rules::termination::AwaitedSignature;
-use crate::rules::typed::{Expected, Typed};
-use crate::rules::typing::Sequence;
-use crate::rules::undecided::Fitted;
-use crate::rules::value::{Environment, Value};
+use crate::check::Check;
+use crate::conversion::undecided::Fitted;
+use crate::count::action::Verdict;
+use crate::typing::entries::ReadAs;
+use crate::typing::entries::Showing;
+use crate::typing::forms::Sequence;
+use crate::typing::termination::AwaitedSignature;
+use crate::typing::typed::{Expected, Typed};
+use crate::value::{Environment, Value};
+use crate::work::run::{Conversion, Refusal, Wrong};
 use crate::writer::quote::{
     ClosedBinder, Escape, Renaming, Target, quote, quote_closed, quote_naming, quote_over_locals,
     quote_renamed, quote_within,
@@ -53,7 +53,7 @@ impl<'s> Check<'s> {
         let environment = self.entry_environment(other).unwrap_or(Environment::EMPTY);
         let refined = self.entries.refinement(other).flatten();
         self.entry_made(unknown, type_, (environment, refined))?;
-        self.made_as(unknown, crate::rules::entries::MadeAs::Beside(other));
+        self.made_as(unknown, crate::typing::entries::MadeAs::Beside(other));
         Ok(unknown)
     }
 
@@ -96,7 +96,7 @@ impl<'s> Check<'s> {
         &mut self,
         unknown: Unknown,
         type_: Value,
-        spine: &[crate::rules::value::Local],
+        spine: &[crate::value::Local],
         value: Value,
         restricts: crate::writer::quote::Restricts,
     ) -> Result<Result<(), Escape>, Wrong> {
@@ -169,7 +169,7 @@ impl<'s> Check<'s> {
         &mut self,
         unknown: Unknown,
         decided: &crate::writer::proof::DecidedPart,
-        outer: &[(crate::rules::value::Local, luminus_terms::BinderLevel)],
+        outer: &[(crate::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Term, Escape> {
         let crate::writer::proof::DecidedPart {
             goal,
@@ -299,7 +299,7 @@ impl<'s> Check<'s> {
         let (unknown, term) = self.work.builder.unknown();
         let refined = self.refinement();
         self.entry_made(unknown, type_, (environment, refined))?;
-        self.made_as(unknown, crate::rules::entries::MadeAs::Here);
+        self.made_as(unknown, crate::typing::entries::MadeAs::Here);
         Ok((unknown, term))
     }
 
@@ -316,7 +316,7 @@ impl<'s> Check<'s> {
     /// `Malformed` where `naming` gives no local for such a level.
     pub(crate) fn environment_naming(
         &mut self,
-        naming: &[(crate::rules::value::Local, luminus_terms::BinderLevel)],
+        naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Environment, Wrong> {
         let now = self.work.environment_now();
         let (outside, depth) = (self.state.region().depth(now), self.work.depth());
@@ -364,7 +364,7 @@ impl<'s> Check<'s> {
         &mut self,
         value: Value,
         type_: Value,
-        naming: &[(crate::rules::value::Local, luminus_terms::BinderLevel)],
+        naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Term, Refusal> {
         match quote_naming(self, value, Target::Here, naming, &mut Vec::new()) {
             Ok(term) => Ok(term),
@@ -377,7 +377,9 @@ impl<'s> Check<'s> {
                 // A type that waits is of some sort, at a level of its
                 // own: the type the entry is given raises it.
                 let type_ = match type_ {
-                    Value::Sort(None, level) if level == crate::rules::level::Found::LOWEST => {
+                    Value::Sort(None, level)
+                        if level == crate::conversion::level::Found::LOWEST =>
+                    {
                         self.some_sort()?
                     }
                     other => other,
@@ -518,16 +520,12 @@ impl<'s> Check<'s> {
         let parameters = self.state.parameters(&self.work, former.global())?;
         let (Some(mut telescope), _) = self.fields_of(former, constructor)? else {
             // A constructor with no binder is its value.
-            let given = former
-                .arguments()
-                .unwrap_or(crate::rules::value::Arguments::NONE);
+            let given = former.arguments().unwrap_or(crate::value::Arguments::NONE);
             let value = fields.is_empty().then(|| {
-                self.state
-                    .region_mut()
-                    .rigid(crate::rules::value::RigidNode::new(
-                        constructor,
-                        (given.count() > 0).then_some(given),
-                    ))
+                self.state.region_mut().rigid(crate::value::RigidNode::new(
+                    constructor,
+                    (given.count() > 0).then_some(given),
+                ))
             });
             return Ok(Some(ConstructorAt {
                 fields: Vec::new(),
@@ -544,9 +542,7 @@ impl<'s> Check<'s> {
             }
         }
         let value = if fields.len() == count as usize {
-            let given = former
-                .arguments()
-                .unwrap_or(crate::rules::value::Arguments::NONE);
+            let given = former.arguments().unwrap_or(crate::value::Arguments::NONE);
             let mut arguments = Vec::with_capacity((parameters + count) as usize);
             for position in 0..parameters {
                 arguments.push(
@@ -617,7 +613,7 @@ impl<'s> Check<'s> {
         }
         let type_ = self
             .entry_type(unknown)
-            .ok_or(Wrong::Given(crate::rules::run::Given::NotOpen))?;
+            .ok_or(Wrong::Given(crate::work::run::Given::NotOpen))?;
         // As the rule of a part found where a type is asked compares
         // (`checked`): a type belongs to a marked sort by its class.
         let waiting = if part.type_() == type_ {
@@ -626,8 +622,8 @@ impl<'s> Check<'s> {
             match self.has_type_or_waits(part.type_(), type_, |check| {
                 check.value(&part).map_err(Refusal::from)
             })? {
-                crate::rules::undecided::Compared::Holds => Vec::new(),
-                crate::rules::undecided::Compared::Waits(blocked, comparison) => {
+                crate::conversion::undecided::Compared::Holds => Vec::new(),
+                crate::conversion::undecided::Compared::Waits(blocked, comparison) => {
                     vec![(blocked, comparison)]
                 }
             }
@@ -676,7 +672,7 @@ impl<'s> Check<'s> {
         self.given_up(part);
         let expected = self.evaluate(solution, environment)?;
         self.level_refused = false;
-        let comparison = crate::rules::undecided::Comparison::exact(self, found, expected);
+        let comparison = crate::conversion::undecided::Comparison::exact(self, found, expected);
         let waiting = match self.conversion(found, expected)? {
             Conversion::Blocked(blocked) => vec![(blocked, comparison)],
             answer => {
@@ -801,7 +797,7 @@ impl<'s> Check<'s> {
     pub fn written_typed_naming(
         &mut self,
         value: Value,
-        naming: &[(crate::rules::value::Local, luminus_terms::BinderLevel)],
+        naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Typed, Refusal> {
         let term = self.stated_value(value, Value::sort(None), naming)?;
         self.written_read_back(term, ReadAs::Inferred)
@@ -914,7 +910,7 @@ impl<'s> Check<'s> {
     pub fn bind_in_front(
         &mut self,
         sequence: &mut Sequence,
-        (mut part, began): (Typed, crate::rules::count::Began),
+        (mut part, began): (Typed, crate::count::log::Began),
         name: Option<&str>,
         constant: bool,
     ) -> Result<Value, Refusal> {
@@ -976,7 +972,7 @@ impl<'s> Check<'s> {
         &mut self,
         sequence: &mut Sequence,
         part: &Typed,
-        began: crate::rules::count::Began,
+        began: crate::count::log::Began,
         name: Option<&str>,
     ) -> Result<(Value, Reserved), Refusal> {
         self.began_taken(&began)?;
@@ -1032,7 +1028,7 @@ impl<'s> Check<'s> {
     pub fn settle_reserved(
         &mut self,
         reserved: Reserved,
-        gave: &crate::rules::count::WalkGave,
+        gave: &crate::count::log::WalkGave,
     ) -> Result<(), Refusal> {
         self.alive(gave.attempt())?;
         let (verdict, members) = (gave.verdict(), gave.members());
@@ -1053,7 +1049,7 @@ impl<'s> Check<'s> {
                 if let Some(made) = made {
                     let type_ = self.state.region()[local].type_();
                     self.give_part(made, reserved.part, type_, reserved.environment);
-                    self.made_as(made, crate::rules::entries::MadeAs::Raised);
+                    self.made_as(made, crate::typing::entries::MadeAs::Raised);
                 }
                 Some(term)
             }
@@ -1156,7 +1152,7 @@ impl<'s> Check<'s> {
 #[derive(Debug)]
 #[must_use]
 pub struct Late {
-    local: crate::rules::value::Local,
+    local: crate::value::Local,
     members: Vec<Leaned>,
     value: Term,
     name: Term,
@@ -1181,7 +1177,7 @@ pub struct Reserved {
     /// The environment the part was typed in.
     environment: Environment,
     value: Unknown,
-    local: crate::rules::value::Local,
+    local: crate::value::Local,
 }
 
 impl Reserved {
@@ -1194,7 +1190,7 @@ impl Reserved {
 
     /// The name the statement binds.
     #[must_use]
-    pub fn local(&self) -> crate::rules::value::Local {
+    pub fn local(&self) -> crate::value::Local {
         self.local
     }
 }

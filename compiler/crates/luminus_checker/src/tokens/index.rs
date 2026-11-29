@@ -1,5 +1,5 @@
 //! What the path to where the search stands used: the search's index of
-//! the rules' log of the count (`luminus_rules`, `writer/logged.rs`).
+//! the rules' log of the count (`luminus_rules`, `count/logged.rs`).
 //!
 //! The rules' count judges a statement once it is finished; the search
 //! asks inside the statement in work, where parts are walked whose place

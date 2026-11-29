@@ -568,7 +568,7 @@ pub enum Known {
     /// a proof, to an address of it. A call whose `field` is in normal
     /// form the address of a field of the record at `r` is typed as the
     /// type of `r` and converts to `r`; any other `field` is refused
-    /// (`luminus_rules`, `typing.rs`, `outer_result`).
+    /// (`luminus_rules`, `forms.rs`, `outer_result`).
     Outer,
     /// `pack(T, item)` (`packs`) or `unpack(T, item)` of `bytes.lus`: a
     /// declared function of a type and a value to the same value at

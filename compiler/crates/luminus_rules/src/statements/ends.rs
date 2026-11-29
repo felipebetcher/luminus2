@@ -1,0 +1,879 @@
+//! What a statement and a block owe where they end, and the admission of
+//! a block from the check that wrote it.
+//!
+//! The rules log what each body does as they type it: what it runs
+//! (`log.rs`, the reasons), what it mentions of its own cycle
+//! (`termination.rs`) and where it holds what may not end (`holds.rs`).
+//! A statement ends in one function (`statement_ends`, or
+//! `statement_fails`): the body of each definition it wrote is written,
+//! the count of uses of what it walked is settled, and its logs are kept
+//! under the member whose body the rules began first in it (`typing`),
+//! which the rules know and nobody names. A body written again (a cycle
+//! walked again with a fuel) replaces what the first walk logged of its
+//! definition. Whoever writes the block searches with those logs and
+//! states what it found: whether each definition is an action, the lists
+//! its calls go down by, the places it holds.
+//!
+//! A block ends in one function, `block_ends`, which takes the check and
+//! runs every judgment the block owes where it ends: each comparison
+//! the walk went on past while it was blocked, asked once more
+//! (`owed.rs`), what the classes
+//! owed of a `type` that lacked constructors, the class and the
+//! proposition of each `type` not final when it was written, positivity
+//! and what a field holds of its thread, the copies the block demands,
+//! and each statement the block makes of its definitions against the
+//! logs. It gives back a `Judged`: the check, which no rule writes to
+//! any more, and what each judgment refused, for whoever writes the
+//! block to read (`Reads`) and say. A `Judged` is then admitted or given
+//! up, and only so is it frozen, so what was judged is what is admitted:
+//! a block where something stands refused, or with a member a statement
+//! that failed left, is not admitted; one that stands is frozen and
+//! admitted with the levels its check kept (`admitted.rs`). A block
+//! whoever writes it said an error about is given up (`Judged::give_up`),
+//! and is frozen bare. These are the one way an `Admitted` is made of a
+//! block in work; a `type` set apart in a block of its own is admitted
+//! the same way, at once (`shape_apart`).
+//!
+//! Time: O(the logs kept) for a statement beside the replay of its
+//! count; for a definition that holds places, the product of those logged
+//! and those stated (`stated_holds`); and what each judgment costs, once
+//! for the block. Space: the logs of the block.
+
+use std::sync::Arc;
+
+use luminus_structures::Set;
+use luminus_terms::{Block, Class, Declaration, Holds, Member, Read, Site, Term, Unknown};
+
+use crate::check::Check;
+use crate::conversion::class::TypeClass;
+use crate::count::action::Reason;
+use crate::count::log::{Fault, Spot};
+use crate::statements::admitted::{Admissions, Refused, Shown};
+use crate::statements::copies::{CopiesWalked, Cycles};
+use crate::typing::entries::Made;
+use crate::typing::forms::{Fields, Telescope};
+use crate::typing::holds::HoldsQuestion;
+use crate::typing::owed::Unmet;
+use crate::typing::termination::CycleMention;
+use crate::typing::typed::Typed;
+use crate::value::{Environment, Local, Region, Value};
+use crate::work::builder::{NotFrozen, Writer};
+use crate::work::run::{Refusal, Wrong};
+use crate::work::stated::StatedRow;
+use crate::writer::quote::{Escape, Target};
+
+/// What the statements that ended logged, kept until the block ends.
+#[derive(Default)]
+pub(crate) struct Ended {
+    reasons: Vec<(Member, Reason)>,
+    not_ending: Vec<(Member, Holds)>,
+    mentions: Vec<CycleMention>,
+    /// Each `type` whose class and proposition were not final when it
+    /// had its last constructor: they are asked where the block ends.
+    formers: Vec<Member>,
+    /// Every row the rules asked in the block (`take_rows_asked`).
+    pub(crate) rows_asked: Set<StatedRow>,
+    /// How many members the block had when the last statement ended.
+    members_before: usize,
+    /// The member whose body the rules began first in the statement in
+    /// work (`termination.rs`, `body_begins`).
+    pub(crate) typing: Option<Member>,
+    /// The `type` of the statement in work that has its last constructor
+    /// and whose stated class is not asked yet (`Forming::ends`).
+    pub(crate) judging: Option<Member>,
+}
+
+/// What a statement that stood logged, for whoever searches with it.
+pub struct StatementEnded {
+    /// What the classes and the count of uses refuse of what the
+    /// statement walked, in the order of the log.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a type no typed term has.
+    pub faults: Result<Vec<Fault>, Wrong>,
+    /// Each reason for a member to be an action.
+    pub reasons: Vec<(Member, Reason)>,
+    /// Each place a body held what may not end, with its definition.
+    pub not_ending: Vec<(Member, Holds)>,
+    /// What the bodies held of definitions whose places were not stated
+    /// yet.
+    pub asked: Vec<HoldsQuestion>,
+    /// The mentions of definitions whose cycle was not whole.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub mentions: Result<Vec<CycleMention>, Wrong>,
+}
+
+/// What the judgments a block owes where it ends answered
+/// (`Check::block_ends`), for whoever writes the block to say.
+#[derive(Clone)]
+pub struct BlockEnd {
+    /// What the classes owed of a `type` that lacked constructors refuse.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub owed: Result<Vec<Fault>, Wrong>,
+    /// Each `type` whose stated class or proposition does not hold.
+    pub formers: Vec<(Member, Refusal)>,
+    /// The constructor and the field where a `type` of the block is not
+    /// strictly positive, none for its result.
+    ///
+    /// # Errors
+    ///
+    /// The unknown a field waits on, and the bound of the check.
+    pub positive: Result<Option<(Member, Option<u32>)>, Refusal>,
+    /// The constructor and the field that holds a value of its thread.
+    ///
+    /// # Errors
+    ///
+    /// As `positive`.
+    pub of_its_thread: Result<Option<(Member, u32)>, Refusal>,
+    /// The copies the block demands, walked; none where an instance
+    /// binder grows around a cycle, which `stated` refuses.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub copies: Result<CopiesWalked, Wrong>,
+    /// What the block states of its definitions, held against what
+    /// their statements logged.
+    ///
+    /// # Errors
+    ///
+    /// The first statement that does not stand, with its member.
+    pub stated: Result<(), Refused>,
+    /// The comparisons the walk went on past while they were blocked,
+    /// each asked once more (`owed.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The first that is not equal.
+    pub comparisons: Result<(), Unmet>,
+    /// The first unknown that stood for a part whose walk never gave it
+    /// (`holds.rs`, `walk_not_given`): what the part holds was taken as
+    /// pending, and stands nowhere.
+    pub walk_not_given: Option<Unknown>,
+}
+
+/// A block whose check ended (`Check::block_ends`): the check, and what
+/// the judgments the block owes where it ends answered. No rule writes
+/// to the check any more: whoever writes the block reads it to say what
+/// was refused (`Reads`), and admits it or gives it up, each of which
+/// takes it whole. A read may write, as a value written for a message or
+/// an answer kept: what stood where the judgments ended is kept
+/// (`stood`), and taken back to before the block is frozen. So what was
+/// judged is what is admitted.
+pub struct Judged<'s> {
+    check: Check<'s>,
+    end: BlockEnd,
+    stood: crate::check::Checkpoint<'s>,
+}
+
+impl BlockEnd {
+    /// What the judgments refused first, where one did. A fault that is
+    /// a warning refuses nothing.
+    #[must_use]
+    pub fn refused(&self) -> Option<Refused> {
+        let refused = |member, reason| Some(Refused { member, reason });
+        let wrong = |refusal: &Refusal| match refusal {
+            Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => *wrong,
+            Refusal::Stuck(_) => Wrong::Malformed,
+        };
+        match &self.owed {
+            Err(wrong) => return refused(None, *wrong),
+            Ok(faults) => {
+                if let Some(fault) = faults.iter().find(|fault| !fault.kind.is_warning()) {
+                    return refused(None, Wrong::Fault(fault.kind));
+                }
+            }
+        }
+        if let Err(unmet) = &self.comparisons {
+            return refused(None, unmet.reason);
+        }
+        if self.walk_not_given.is_some() {
+            return refused(None, Wrong::LeftOpen);
+        }
+        if let Some((former, refusal)) = self.formers.first() {
+            return refused(Some(*former), wrong(refusal));
+        }
+        match &self.positive {
+            Err(refusal) => return refused(None, wrong(refusal)),
+            Ok(Some((constructor, _))) => return refused(Some(*constructor), Wrong::Positivity),
+            Ok(None) => {}
+        }
+        match &self.of_its_thread {
+            Err(refusal) => return refused(None, wrong(refusal)),
+            Ok(Some((constructor, _))) => {
+                return refused(Some(*constructor), Wrong::OfItsThreadStored);
+            }
+            Ok(None) => {}
+        }
+        match &self.copies {
+            Err(wrong) => return refused(None, *wrong),
+            Ok(walked) => {
+                if let Some((fails, member, _)) = walked.stopped.first() {
+                    return refused(*member, Wrong::CopyFails(fails.stopped()));
+                }
+            }
+        }
+        self.stated.err()
+    }
+}
+
+/// A block frozen where its check ended: its members numbered anew, the
+/// site each site it was written with has, which of the groups given
+/// were set apart, and the block, admitted where it stood.
+pub struct Frozen {
+    /// The member each member of the block in work is, none where it was
+    /// set apart.
+    pub members: Vec<Option<Member>>,
+    pub sites: Vec<Option<Site>>,
+    /// Which of the groups given were set apart, by their place there,
+    /// in the order set apart.
+    pub set_apart: Vec<usize>,
+    /// The block, and whether it was admitted.
+    pub shown: Shown,
+}
+
+impl<'s> Check<'s> {
+    /// The statement in work ended, and stood: `bodies` holds the body
+    /// of each definition it wrote, a part a rule typed, each of a member
+    /// it reserved or of the member whose body the rules began first in
+    /// it. Each body is written: the body of a member declared ahead, or
+    /// the new body of a definition, whose logs from before are dropped.
+    /// The count of uses of what the statement walked is settled, and
+    /// what it logged is kept for the end of the block, under the member
+    /// the rules began first. Each member it declared that gives a proof
+    /// at any arguments is stated so.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where a body is of a member the statement did not
+    /// reserve or declare ahead, `LeftOpen` where a bracket is open
+    /// (`ends_outside_brackets`) or a sequence that holds a call did not
+    /// end, and `NewValueInsideExpression` where a call that gives a new
+    /// value is bound nowhere; nothing of the statement is ended then.
+    pub fn statement_ends(&mut self, bodies: &[(Member, Typed)]) -> Result<StatementEnded, Wrong> {
+        self.ends_outside_brackets()?;
+        // What a sequence holds is given where it ends: one that holds a
+        // call and did not end leaves it nowhere.
+        if self.count.sequences_holding > 0 {
+            return Err(Wrong::LeftOpen);
+        }
+        // A call that gives a new value has a name where the statement
+        // ends: nothing bound it in front, and nothing runs around it.
+        if self.count.new_values > 0 {
+            return Err(Wrong::NewValueInsideExpression);
+        }
+        // A `type` it declared ends whole and judged.
+        if !self.state.former_whole_all() || self.ended.judging.is_some() {
+            return Err(Wrong::Malformed);
+        }
+        let typing = self.ended.typing;
+        let before = self.ended.members_before;
+        let mut rewritten = Vec::new();
+        for (member, _) in bodies {
+            let own = Some(*member) == typing || member.index() >= before;
+            match self.work.declaration(*member) {
+                Some(Declaration::Declared { .. }) if own => {}
+                Some(Declaration::Definition { .. }) if own => rewritten.push(*member),
+                _ => return Err(Wrong::Malformed),
+            }
+        }
+        for (member, body) in bodies {
+            self.work.define(*member, body);
+        }
+        let faults = self.settle();
+        self.discard_count();
+        // A body written again stands for its definition alone.
+        let ended = &mut self.ended;
+        ended.reasons.retain(|(of, _)| !rewritten.contains(of));
+        ended.not_ending.retain(|(of, _)| !rewritten.contains(of));
+        ended
+            .mentions
+            .retain(|mention| !rewritten.contains(&mention.caller));
+        let reasons: Vec<(Member, Reason)> = self
+            .take_reasons()
+            .into_iter()
+            .filter_map(|(of, reason)| Some((of.or(typing)?, reason)))
+            .collect();
+        let not_ending = self.take_not_ending();
+        let asked = self.take_asked();
+        let mentions = self.take_mentions();
+        self.ended.reasons.extend_from_slice(&reasons);
+        self.ended.not_ending.extend_from_slice(&not_ending);
+        if let Ok(mentions) = &mentions {
+            self.ended.mentions.extend_from_slice(mentions);
+        }
+        self.statement_closes();
+        Ok(StatementEnded {
+            faults,
+            reasons,
+            not_ending,
+            asked,
+            mentions,
+        })
+    }
+
+    /// The statement in work failed: what it logged is dropped with it,
+    /// and each member it reserved that has no body is one a statement
+    /// that failed left, of the tuple type of no field, which is closed:
+    /// nothing mentions it.
+    ///
+    /// # Errors
+    ///
+    /// `LeftOpen` where a bracket is open (`ends_outside_brackets`), and
+    /// nothing of the statement is ended.
+    pub fn statement_fails(&mut self) -> Result<(), Wrong> {
+        self.ends_outside_brackets()?;
+        // A `type` it left lacking constructors stays so.
+        self.state.forming(None);
+        self.ended.judging = None;
+        self.discard_count();
+        self.take_reasons();
+        self.take_not_ending();
+        self.take_asked();
+        let _ = self.take_mentions();
+        let left: Vec<Member> = self
+            .work
+            .members()
+            .skip(self.ended.members_before)
+            .filter(|&member| {
+                matches!(
+                    self.work.declaration(member),
+                    None | Some(Declaration::Declared { .. })
+                )
+            })
+            .collect();
+        for member in left {
+            self.work.fail(member, true);
+        }
+        self.statement_closes();
+        Ok(())
+    }
+
+    /// Whether a statement may end here: outside every bracket of a
+    /// driver (`log.rs`, `Driver`). A bracket is one function of the
+    /// rules, which the driver cannot leave open; but its code is given
+    /// the check whole, and can end a statement inside it, and an attempt
+    /// given up can open again one closed since, where a checkpoint made
+    /// inside the bracket is taken back outside it. A statement ended
+    /// then would place its events while a record is still being
+    /// written. O(1).
+    ///
+    /// # Errors
+    ///
+    /// `LeftOpen`.
+    fn ends_outside_brackets(&self) -> Result<(), Wrong> {
+        match self.bracket_open() {
+            true => Err(Wrong::LeftOpen),
+            false => Ok(()),
+        }
+    }
+
+    /// What every statement owes where it ends, stood or failed: each
+    /// member it declared whose type has a proposition for its result is
+    /// stated to give a proof at any arguments, which the rules read.
+    fn statement_closes(&mut self) {
+        let members: Vec<Member> = self
+            .work
+            .members()
+            .skip(self.ended.members_before)
+            .collect();
+        for &member in &members {
+            let Some(declaration) = self.work.declaration(member) else {
+                continue;
+            };
+            let Ok(type_) = self.evaluate(declaration.type_(), Environment::EMPTY) else {
+                continue;
+            };
+            if matches!(self.class_of(type_), Ok(class) if class.proposition) {
+                self.work.state_gives_proof(member, true);
+            }
+        }
+        self.ended.members_before += members.len();
+        self.ended.typing = None;
+        self.count.declaring = false;
+    }
+
+    /// Asks of a `type` that has its last constructor what its stated
+    /// class and a `proposition` it states ask of its fields. Where what
+    /// was read is not final, a `type` of the block that lacks
+    /// constructors, it is asked again where the block ends.
+    ///
+    /// # Errors
+    ///
+    /// `MarkDoesNotFit`, `FieldNotObjective`, and what the classes refuse.
+    pub(crate) fn former_ends(&mut self, former: Member) -> Result<(), Refusal> {
+        let asked = self.answered(|check| {
+            check
+                .stated_class_fits(former)
+                .and_then(|()| check.proposition_holds(former))
+        });
+        match asked {
+            crate::conversion::class::Answered::NotFinal(_) => {
+                self.ended.formers.push(former);
+                Ok(())
+            }
+            crate::conversion::class::Answered::Final(asked) => asked,
+        }
+    }
+
+    /// Ends the check: runs every judgment the block in work owes where
+    /// it ends (the top of this module), once the driver has stated what
+    /// it searched for. The answer holds what each refused, beside the
+    /// check, which it reads and nobody writes.
+    pub fn block_ends(mut self) -> Judged<'s> {
+        let comparisons = self.owed_at_end();
+        let walk_not_given = self.walk_not_given();
+        let owed = self.settle_owed();
+        let mut formers = Vec::new();
+        for former in std::mem::take(&mut self.ended.formers) {
+            let asked = self
+                .stated_class_fits(former)
+                .and_then(|()| self.proposition_holds(former));
+            if let Err(refusal) = asked {
+                formers.push((former, refusal));
+            }
+        }
+        let own: Vec<Member> = self
+            .work
+            .members()
+            .filter(|&member| {
+                matches!(
+                    self.work.declaration(member),
+                    Some(Declaration::Former { .. })
+                )
+            })
+            .collect();
+        let positive = self.positive(&own);
+        let of_its_thread = match positive {
+            Ok(None) => self.stored_of_its_thread(&own),
+            _ => Ok(None),
+        };
+        let ended = std::mem::take(&mut self.ended);
+        let grows = instances_grow(&ended.mentions);
+        let copies = match grows {
+            true => {
+                self.take_demanded();
+                Ok(CopiesWalked {
+                    stopped: Vec::new(),
+                    crossed: Vec::new(),
+                })
+            }
+            false => self.copies_demanded(),
+        };
+        let stated = self.block_stated(&ended, grows);
+        self.ended.rows_asked = ended.rows_asked;
+        let stood = self.checkpoint();
+        Judged {
+            stood,
+            check: self,
+            end: BlockEnd {
+                owed,
+                formers,
+                positive,
+                of_its_thread,
+                copies,
+                stated,
+                comparisons,
+                walk_not_given,
+            },
+        }
+    }
+}
+
+impl<'s> Judged<'s> {
+    /// What the judgments answered.
+    #[must_use]
+    pub fn end(&self) -> &BlockEnd {
+        &self.end
+    }
+
+    /// Admits the block, frozen with the groups of `apart` set apart
+    /// (`Check::freeze`), with the levels the check kept, where every
+    /// judgment stood and the check kept levels; it is frozen and refused
+    /// otherwise. Gives back the region, for the next check.
+    ///
+    /// # Errors
+    ///
+    /// What `freeze` refuses.
+    pub fn admit(
+        self,
+        admissions: &mut Admissions,
+        apart: &[(Vec<Member>, Arc<Block>)],
+    ) -> (Result<Frozen, NotFrozen>, Region) {
+        let Self {
+            mut check,
+            end,
+            stood,
+        } = self;
+        check.rollback(stood);
+        // A check left inside a bracket, or put in the place of another
+        // inside one, did not end its statements.
+        let refused = match check.bracket_open() {
+            true => Some(Refused {
+                member: None,
+                reason: Wrong::LeftOpen,
+            }),
+            false => end.refused(),
+        };
+        let levels = check.take_levels();
+        check.take_rows_asked();
+        let asked: Vec<StatedRow> = check.ended.rows_asked.iter().copied().collect();
+        let rows = check.stated;
+        if refused.is_some() || levels.is_none() {
+            check.give_up_open();
+        }
+        let (frozen, region) = check.freeze(apart);
+        let frozen = frozen.map(|(frozen, set_apart)| {
+            let shown = match (refused, levels) {
+                (None, Some(levels)) => {
+                    admissions.admit_block(frozen.block, (rows, &asked), levels, &frozen.sites)
+                }
+                (refused, _) => Shown {
+                    block: Arc::new(frozen.block),
+                    admitted: Err(refused.unwrap_or(Refused {
+                        member: None,
+                        reason: Wrong::Failed,
+                    })),
+                    blamed: None,
+                },
+            };
+            Frozen {
+                members: frozen.members,
+                sites: frozen.sites,
+                set_apart,
+                shown,
+            }
+        });
+        (frozen, region)
+    }
+
+    /// Gives the block up: whoever writes it said an error about it, and
+    /// it is frozen bare, with what it left open given up, the groups of
+    /// `apart` set apart. Gives back the region, for the next check.
+    ///
+    /// # Errors
+    ///
+    /// What `freeze` refuses.
+    pub fn give_up(
+        self,
+        apart: &[(Vec<Member>, Arc<Block>)],
+    ) -> (Result<Frozen, NotFrozen>, Region) {
+        let Self {
+            mut check, stood, ..
+        } = self;
+        check.rollback(stood);
+        check.give_up_open();
+        let (frozen, region) = check.freeze(apart);
+        let frozen = frozen.map(|(frozen, set_apart)| Frozen {
+            members: frozen.members,
+            sites: frozen.sites,
+            set_apart,
+            shown: Shown {
+                block: Arc::new(frozen.block),
+                admitted: Err(Refused {
+                    member: None,
+                    reason: Wrong::Failed,
+                }),
+                blamed: None,
+            },
+        });
+        (frozen, region)
+    }
+}
+
+impl<'s> Check<'s> {
+    /// Sets a group of members of the block in work apart in a block of
+    /// its own, the block of a shape (`Admissions::admit_shape`): a
+    /// `type` that nothing binds, with its constructors, which has its
+    /// last one and mentions no other member of the block. The block of
+    /// the shape the run holds already, where one does; otherwise the
+    /// group is judged as a block owes where it ends, its former's class,
+    /// proposition, positivity and what a field holds of its thread, and
+    /// admitted with the levels the check kept so far. From here on the
+    /// check reads the sort of the `type` as that block states it
+    /// (`close_sorts`). `before` holds the groups set apart before, each
+    /// with its block; `extra` is what the proposer adds to the key of
+    /// the shape. Gives the block shown, with the site each site of the
+    /// block in work has there; none where the group mentions another
+    /// member of the block.
+    pub fn shape_apart(
+        &mut self,
+        group: &[Member],
+        before: &[(&[Member], &Arc<Block>)],
+        extra: Vec<u8>,
+        admissions: &mut Admissions,
+    ) -> Option<(Shown, Vec<Option<Site>>)> {
+        let (block, sites) = self.work.freeze_group(group, before).ok()?;
+        let former = *group.first()?;
+        let shown = match admissions.held_shape(&block, &extra) {
+            Some(held) => held,
+            None => {
+                let judged = self.shape_judged(former);
+                match (judged, self.levels_set_apart()) {
+                    (Ok(()), Some(levels)) => admissions.admit_shape(block, extra, levels, &sites),
+                    (judged, _) => Shown {
+                        block: Arc::new(block),
+                        admitted: Err(Refused {
+                            member: Some(former),
+                            reason: judged.err().unwrap_or(Wrong::Failed),
+                        }),
+                        blamed: None,
+                    },
+                }
+            }
+        };
+        self.close_sorts(&sites);
+        Some((shown, sites))
+    }
+
+    /// What the block of a shape owes of its former, asked once it has
+    /// its last constructor.
+    fn shape_judged(&mut self, former: Member) -> Result<(), Wrong> {
+        let wrong = |refusal: Refusal| match refusal {
+            Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => wrong,
+            Refusal::Stuck(_) => Wrong::Malformed,
+        };
+        self.stated_class_fits(former)
+            .and_then(|()| self.proposition_holds(former))
+            .map_err(wrong)?;
+        if self.positive(&[former]).map_err(wrong)?.is_some() {
+            return Err(Wrong::Positivity);
+        }
+        if self
+            .stored_of_its_thread(&[former])
+            .map_err(wrong)?
+            .is_some()
+        {
+            return Err(Wrong::OfItsThreadStored);
+        }
+        Ok(())
+    }
+
+    /// Holds what the block in work states of each definition against
+    /// what its statements logged: how it ends, what it holds that may
+    /// not end, whether it is an action, and that no instance binder
+    /// grows around a cycle (`grows`); and that no statement that failed
+    /// left a member.
+    fn block_stated(&mut self, ended: &Ended, grows: bool) -> Result<(), Refused> {
+        let members: Vec<Member> = self.work.members().collect();
+        let refused = |member| {
+            move |reason| Refused {
+                member: Some(member),
+                reason,
+            }
+        };
+        for member in members {
+            if self.work.failed().contains(&member) {
+                return Err(refused(member)(Wrong::Failed));
+            }
+            let Some(Declaration::Definition { type_, .. }) = self.work.declaration(member) else {
+                continue;
+            };
+            self.stated_termination(member, &ended.mentions)
+                .map_err(refused(member))?;
+            self.stated_holds(member, &ended.not_ending)
+                .map_err(refused(member))?;
+            let mut reasons: Vec<Reason> = ended
+                .reasons
+                .iter()
+                .filter(|(of, _)| *of == member)
+                .map(|(_, reason)| *reason)
+                .collect();
+            // Its type is a reason of its own, read off the type it
+            // declares.
+            let by_type = self
+                .evaluate(type_, Environment::EMPTY)
+                .map_err(Refusal::from)
+                .and_then(|type_| self.acts_by_type(type_))
+                .map_err(|refusal| match refusal {
+                    Refusal::Wrong(reason) | Refusal::Differs(reason, _) => reason,
+                    Refusal::Stuck(_) => Wrong::Malformed,
+                })
+                .map_err(refused(member))?;
+            if by_type {
+                reasons.push(Reason::Own);
+            }
+            self.stated_action(member, &reasons)
+                .map_err(refused(member))?;
+        }
+        if grows {
+            let member = instances_growing(&ended.mentions).first().copied();
+            return Err(Refused {
+                member,
+                reason: Wrong::InstanceGrows,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// The members around whose cycle an instance binder grows, by the
+/// mentions logged.
+fn instances_growing(mentions: &[CycleMention]) -> Vec<Member> {
+    let mut instances = Cycles::default();
+    for mention in mentions {
+        for handed in &mention.handed {
+            instances.hands(
+                (mention.caller, handed.from),
+                (mention.callee, handed.to),
+                handed.grows,
+                mention.caller,
+            );
+        }
+    }
+    instances.growing()
+}
+
+/// Whether an instance binder grows around a cycle, by the mentions
+/// logged.
+fn instances_grow(mentions: &[CycleMention]) -> bool {
+    !instances_growing(mentions).is_empty()
+}
+
+/// What whoever writes a block reads of a check to say what the rules
+/// refused: names, types and fields, and a value written as a term for a
+/// message. Each reads what was written, and states nothing of a member
+/// and gives no unknown a value: an evaluation keeps what it computed,
+/// and a value written for a message is nodes no member holds. Both a
+/// check in work and one that ended (`Judged`) are read so, so one text
+/// says what each refused; what a read of a `Judged` wrote is taken back
+/// before its block is frozen.
+pub trait Reads<'s> {
+    /// The writer of the block, to read.
+    fn writer(&self) -> &Writer<'s>;
+    /// The type of a local (`Check::local_type`).
+    fn local_type(&self, local: Local) -> Value;
+    /// The names of the binders of a telescope (`Check::telescope_names`).
+    ///
+    /// # Errors
+    ///
+    /// As `Check::telescope_names`.
+    fn telescope_names(&self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong>;
+    /// The site whose level was refused (`Check::level_blamed`).
+    fn level_blamed(&self) -> Option<Site>;
+    /// The sites made, each with its spot (`Check::sites_made`).
+    fn sites_made(&self) -> &[(Site, Spot)];
+    /// The depth of the scope of an unknown (`Check::scope_depth`).
+    fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth>;
+    /// A local of the scope of an unknown (`Check::scope_local`).
+    fn scope_local(&self, unknown: Unknown, level: luminus_terms::BinderLevel) -> Option<Local>;
+    /// The entries made since last asked (`Check::take_made`).
+    fn take_made(&mut self) -> Vec<Made>;
+    /// A value written as a term for a message (`quote_settled`).
+    ///
+    /// # Errors
+    ///
+    /// As `quote_settled`.
+    fn quote_settled(&mut self, value: Value, target: Target) -> Result<Term, Escape>;
+    /// The class of a type (`Check::class_of`).
+    ///
+    /// # Errors
+    ///
+    /// As `Check::class_of`.
+    fn class_of(&mut self, type_: Value) -> Result<TypeClass, Refusal>;
+    /// The fields of a type (`Check::fields`).
+    ///
+    /// # Errors
+    ///
+    /// As `Check::fields`.
+    fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Wrong>;
+    /// The type of a field (`Check::field_type`).
+    ///
+    /// # Errors
+    ///
+    /// As `Check::field_type`.
+    fn field_type(
+        &mut self,
+        value_type: Value,
+        whole: Value,
+        field: u32,
+    ) -> Result<(Option<Class>, Value), Refusal>;
+    /// A field of a value (`Check::field_of`).
+    ///
+    /// # Errors
+    ///
+    /// As `Check::field_of`.
+    fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong>;
+}
+
+/// Each read of `Reads`, of the check a path reaches.
+macro_rules! reads_of {
+    ($check:ident => $shared:expr, $unique:expr) => {
+        fn writer(&self) -> &Writer<'s> {
+            let $check = self;
+            Check::writer($shared)
+        }
+        fn local_type(&self, local: Local) -> Value {
+            let $check = self;
+            Check::local_type($shared, local)
+        }
+        fn telescope_names(&self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong> {
+            let $check = self;
+            Check::telescope_names($shared, telescope)
+        }
+        fn level_blamed(&self) -> Option<Site> {
+            let $check = self;
+            Check::level_blamed($shared)
+        }
+        fn sites_made(&self) -> &[(Site, Spot)] {
+            let $check = self;
+            Check::sites_made($shared)
+        }
+        fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth> {
+            let $check = self;
+            Check::scope_depth($shared, unknown)
+        }
+        fn scope_local(
+            &self,
+            unknown: Unknown,
+            level: luminus_terms::BinderLevel,
+        ) -> Option<Local> {
+            let $check = self;
+            Check::scope_local($shared, unknown, level)
+        }
+        fn take_made(&mut self) -> Vec<Made> {
+            let $check = self;
+            Check::take_made($unique)
+        }
+        fn quote_settled(&mut self, value: Value, target: Target) -> Result<Term, Escape> {
+            let $check = self;
+            crate::writer::quote::quote_settled($unique, value, target)
+        }
+        fn class_of(&mut self, type_: Value) -> Result<TypeClass, Refusal> {
+            let $check = self;
+            Check::class_of($unique, type_)
+        }
+        fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Wrong> {
+            let $check = self;
+            Check::fields($unique, type_)
+        }
+        fn field_type(
+            &mut self,
+            value_type: Value,
+            whole: Value,
+            field: u32,
+        ) -> Result<(Option<Class>, Value), Refusal> {
+            let $check = self;
+            Check::field_type($unique, value_type, whole, field)
+        }
+        fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong> {
+            let $check = self;
+            Check::field_of($unique, value, field)
+        }
+    };
+}
+
+impl<'s> Reads<'s> for Check<'s> {
+    reads_of!(check => check, check);
+}
+
+impl<'s> Reads<'s> for Judged<'s> {
+    reads_of!(judged => &judged.check, &mut judged.check);
+}

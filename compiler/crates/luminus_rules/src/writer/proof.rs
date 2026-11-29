@@ -12,11 +12,11 @@
 
 use luminus_terms::{Binder, BinderLevel, Bound, Class, Default, Kind, Term, Unknown, Variable};
 
-use crate::rules::check::Check;
-use crate::rules::run::{Refusal, Wrong};
-use crate::rules::value::{Environment, Local, Value};
+use crate::check::Check;
+use crate::typing::search::Probe;
+use crate::value::{Environment, Local, Value};
+use crate::work::run::{Refusal, Wrong};
 use crate::writer::quote::{Escape, Target, quote, quote_abstracting, quote_within};
-use crate::writer::search::Probe;
 
 /// A part of a step of a proof.
 #[derive(Clone, Debug)]
@@ -113,7 +113,7 @@ pub struct TakenOver {
 /// its mark.
 pub type PartBinder = (Local, ProofPart, Option<Class>);
 
-/// A decided hole (`rules/decided.rs`): its goal, its hypotheses with the
+/// A decided hole (`typing/decided.rs`): its goal, its hypotheses with the
 /// type the reading read each at, the words of its certificate, and the
 /// locals the term is closed over, each after those its type reads
 /// (`Check::closed_decided`).
@@ -237,7 +237,7 @@ impl<'s> Check<'s> {
             .read_at(
                 abstracted,
                 over_environment,
-                crate::rules::entries::ReadAs::Inferred,
+                crate::typing::entries::ReadAs::Inferred,
             )
             .and_then(|typed| self.is_sort(typed.type_()));
         match typed {
@@ -265,9 +265,9 @@ impl<'s> Check<'s> {
         let mention = match self.state.force(&self.work, value)? {
             Value::Rigid(rigid) => self.state.region()[rigid].mention(),
             Value::Neutral(neutral) => match self.state.region()[neutral].head() {
-                crate::rules::value::Head::Definition(mention) => mention,
+                crate::value::Head::Definition(mention) => mention,
                 // A member with no body, at its arguments.
-                crate::rules::value::Head::Member(rigid) => self.state.region()[rigid].mention(),
+                crate::value::Head::Member(rigid) => self.state.region()[rigid].mention(),
                 _ => return Ok(None),
             },
             _ => return Ok(None),
@@ -332,7 +332,7 @@ impl<'s> Check<'s> {
                 self.give_entry(
                     unknown,
                     read.term,
-                    crate::rules::entries::Showing::part(&read),
+                    crate::typing::entries::Showing::part(&read),
                 )?;
                 Ok(Ok(()))
             }

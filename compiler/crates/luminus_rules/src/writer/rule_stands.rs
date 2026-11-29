@@ -84,14 +84,14 @@ use luminus_terms::{Among, Block, Declaration, Form, Inside, Member, Read, Term}
 
 use luminus_structures::{GrowingStack, deeper, natural};
 
-use crate::rules::check::Check;
-use crate::rules::rules_in_force::{
+use crate::check::Check;
+use crate::value::{Environment, Instance, Local, Region, Value};
+use crate::work::builder::Writer;
+use crate::work::rules_in_force::{
     Assignment, InForce, Key, Rule, Rules, RulesByBlock, Status, Symbol, Written,
     list_constructors, named,
 };
-use crate::rules::run::{Conversion, Limits, Refusal, Wrong};
-use crate::rules::value::{Environment, Instance, Local, Region, Value};
-use crate::writer::builder::Writer;
+use crate::work::run::{Conversion, Limits, Refusal, Wrong};
 use luminus_structures::Map;
 
 /// Why a lemma that states a rule is no rule.
@@ -836,7 +836,7 @@ impl<'s> Check<'s> {
         Ok(self
             .state
             .region_mut()
-            .rigid(crate::rules::value::RigidNode::new(constructor, None)))
+            .rigid(crate::value::RigidNode::new(constructor, None)))
     }
 
     /// Whether the type of each condition of a rule is a proposition;
@@ -856,7 +856,7 @@ impl<'s> Check<'s> {
             // class `ghost`, as `Filled(v)`.
             let goal = self.is_proposition(type_)?
                 || (rule.of_a_goal()
-                    && self.class_of(type_)? == crate::rules::class::TypeClass::GHOST);
+                    && self.class_of(type_)? == crate::conversion::class::TypeClass::GHOST);
             if !goal {
                 return Ok(Some(RuleRefused::ConditionNoGoal(condition)));
             }
@@ -939,7 +939,7 @@ impl<'s> Check<'s> {
             let weak = self.weak_head(unfolded)?;
             if let Value::Neutral(waiting) = weak {
                 let node = self.state.region()[waiting];
-                if let crate::rules::value::Head::Local(local) = node.head()
+                if let crate::value::Head::Local(local) = node.head()
                     && !node.plain()
                     && let Some(parameter) = opened
                         .variables

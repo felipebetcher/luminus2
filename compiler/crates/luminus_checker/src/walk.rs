@@ -18,7 +18,7 @@
 //!
 //! A walk holds the step with the parts already walked, and where it
 //! stood: the scope, the environment, and the place in the log of the
-//! count of uses (`luminus_rules`, `count.rs`). Taking it up goes on from
+//! count of uses (`luminus_rules`, `log.rs`). Taking it up goes on from
 //! the step, so no part is walked twice and no use is counted twice; its
 //! term is the solution of the unknown that stood for it. A step that
 //! still waits when it is taken up is kept again, on the unknown it now

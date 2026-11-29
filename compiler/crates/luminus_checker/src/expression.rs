@@ -2,7 +2,7 @@
 //!
 //! `infer` gives the term of an expression and its type; `check_against`
 //! gives its term where its type is expected. Neither holds a rule: each
-//! form asks the rule for it (`luminus_rules`, `typing.rs`)
+//! form asks the rule for it (`luminus_rules`, `forms.rs`)
 //! and gives the rule the type of each part by walking that part here,
 //! writing its term on the way. What a rule refuses is blamed on the node
 //! of the form that asked it.
@@ -27,7 +27,7 @@
 //! that reads it, and announces as a subject what it walks before the
 //! rule that takes it: the function of a call, a value a field is read
 //! of, a scrutinee, a value a pattern opens. The rules count the uses
-//! from that (`luminus_rules`, `count.rs`), and `usage.rs` writes what
+//! from that (`luminus_rules`, `log.rs`), and `usage.rs` writes what
 //! they refuse.
 //!
 //! A `match` whose scrutinee is fields of records from a variable with no

@@ -96,7 +96,7 @@ already, a term written before (`Fresh`), which the rule reads where a
 new node would be written.
 
 The rules run code of whoever drives them only inside a bracket
-(`luminus_rules`, `count.rs`, `Driver`): a part walked in a record of
+(`luminus_rules`, `log.rs`, `Driver`): a part walked in a record of
 its own, a question aside, a statement in front, a walk taken up where
 it stood. A bracket is one function of the rules, given the driver and
 its code: it opens the bracket, runs the code with the driver, and
@@ -190,7 +190,7 @@ apart). Its first step says what it asks next; the
 driver walks that part its own way and answers the step with it; the
 rule checks the part and answers its next step, and the last answers
 the whole typed. Every rule of typing is such a value (`binders.rs`: a
-function type, a tuple type and a function; `typing.rs`, `join.rs`:
+function type, a tuple type and a function; `forms.rs`, `join.rs`:
 the statements of a sequence, the join point and the label;
 `declarations.rs`: a declared type and the body of a definition; `typed.rs`:
 a part found where a type is asked). Each value is taken by the method that advances it,
@@ -840,7 +840,7 @@ as it checks any key: of its type, closed, computed. So the rules hold
 no table and searches nothing, and two fillings at one type are one
 term, which phase 27 compiles once. What a key's argument is asked, that it holds no action
 where the callee's type calls through it, is asked at the replay of the
-count where the argument was filled later (`count.rs`, `CalledThrough`).
+count where the argument was filled later (`log.rs`, `CalledThrough`).
 
 Every member of the library the compiler reads plays a role, which its
 declaration states (`#[role(name)]`, `language/library.md`, Roles). A
@@ -884,7 +884,7 @@ finding the kinds wakes it. A block is written once. Freezing writes each kind f
 term, so a frozen block states every kind and the rules read it as
 stated.
 
-The count of uses is a log (`count.rs`) and its replay (`replay.rs`): one
+The count of uses is a log (`log.rs`) and its replay (`replay.rs`): one
 engine over the paths, and analyses that each keep their own state, the
 count among them. A rule of typing
 says where each part it asks for stands, erased, given to a binder, the

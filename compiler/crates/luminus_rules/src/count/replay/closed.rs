@@ -1,0 +1,328 @@
+//! What the checker computes, as the replay finds it (`constant.rs`;
+//! `language/values.md`, Constants and keys).
+//!
+//! **Closed** is wider than **constant** (`Check::is_constant`): a
+//! constant is a binder each copy is given a value for, and is closed; a
+//! closed binder is any that is no variable of the program, an erased
+//! one or one bound to a closed value among them. The two are two
+//! questions, and the replay refuses a constant it does not find closed
+//! (`Wrong::ConstantNotClosed`), so the two cannot drift apart.
+//!
+//! **Closed.** A part is closed where no open part was met while it was
+//! walked: a use of a local that is not closed, or a call that is no
+//! term. A binding is closed where its value is, a field where what it
+//! is taken out of is, and a local of an erased or constant origin
+//! always (`language/values.md`, What is closed). A use, in the outermost
+//! constant standing, of a local bound before it that is not closed is
+//! `NotClosed`, as Davies and Pfenning type the term of a box with the
+//! ordinary context emptied; `UndecidedPath` where its value stops at a
+//! branch on a subject the checker does not compute. A constant is
+//! closed whatever its value, which is judged once, where it is bound: a
+//! constant standing that reads one whose value was refused is not
+//! asked what it computes to.
+//!
+//! **What it computes.** At the end of the outermost constant standing,
+//! where nothing was refused inside it, its value is read to a normal
+//! form (`constant_whole`).
+//!
+//! **A path the checker cannot decide** is not asked here: a write of a
+//! constant on one leaves the constant after it stuck at the branch, and
+//! the standing of that constant says so (`constant.rs`, `stuck_at`,
+//! `StuckAt::Path`). A call of a function the checker runs stands on any
+//! path: nothing it does outlives it.
+//!
+//! Time: O(1) for each event, beside a value read at the end of a
+//! constant standing. Space: a count for each event, and a bit for each
+//! part left and each binder.
+
+use super::{Analysis, At, Entered, Paths, Rule, Using};
+use crate::check::Check;
+use crate::conversion::class::Held;
+use crate::count::log::Spot;
+use crate::count::log::{Event, Fault, FaultKind, StuckAt, SubjectKind};
+use crate::value::Value;
+use crate::value::{Holding, Origin};
+use crate::work::run::Wrong;
+use luminus_structures::Map;
+
+pub(super) struct Closed {
+    /// How many open parts were met.
+    opens: u32,
+    /// How many open parts were met before each event replayed: a part
+    /// whose walk began at an event is closed where none was met since.
+    opens_at: Vec<u32>,
+    /// Whether the part entered at an event was closed, once it is left,
+    /// for the statements that bind its value or its fields.
+    closed_parts: Map<u32, bool>,
+    /// Whether each binder is closed, and whether it is a constant whose
+    /// value was refused.
+    binders: Vec<Binder>,
+    /// How many calls that are no term were met.
+    new_values: u32,
+    /// How many uses of a constant whose value was refused were met.
+    refused_uses: u32,
+    /// Whether the last outermost constant standing left was refused,
+    /// for the constant that binds its value.
+    last_refused: bool,
+    start: Option<Start>,
+    /// For each function around, the start around it.
+    functions: Vec<Option<Start>>,
+}
+
+#[derive(Clone, Copy)]
+struct Binder {
+    closed: bool,
+    refused: bool,
+}
+
+/// What was met before the outermost constant standing in work. A part
+/// that met a fault, a call that is no term, or a constant whose value
+/// was refused is not asked what it computes to, since one error says it.
+#[derive(Clone, Copy)]
+struct Start {
+    faults: usize,
+    new_values: u32,
+    refused_uses: u32,
+}
+
+impl Closed {
+    pub(super) fn new() -> Self {
+        Self {
+            opens: 0,
+            opens_at: Vec::new(),
+            closed_parts: Map::default(),
+            binders: Vec::new(),
+            new_values: 0,
+            refused_uses: 0,
+            last_refused: false,
+            start: None,
+            functions: Vec::new(),
+        }
+    }
+
+    /// The replay comes to the event `index`.
+    pub(super) fn visits(&mut self, index: usize) {
+        if index >= self.opens_at.len() {
+            self.opens_at.resize(index + 1, 0);
+        }
+        self.opens_at[index] = self.opens;
+    }
+
+    /// Whether the part entered at an event, or whose walk began there,
+    /// was closed: where it is still walked, so far.
+    fn closed(&self, event: u32) -> bool {
+        match self.closed_parts.get(&event) {
+            Some(closed) => *closed,
+            None => self.opens_at.get(event as usize).copied().unwrap_or(0) == self.opens,
+        }
+    }
+}
+
+impl<'s> Analysis<'s> for Closed {
+    fn entered(&mut self, check: &mut Check<'s>, paths: &Paths, index: usize) -> Rule<()> {
+        if paths
+            .constant
+            .is_some_and(|computing| computing.event == index as u32)
+        {
+            self.start = Some(Start {
+                faults: check.count.faults.len(),
+                new_values: self.new_values,
+                refused_uses: self.refused_uses,
+            });
+        }
+        Ok(())
+    }
+
+    fn left(
+        &mut self,
+        check: &mut Check<'s>,
+        paths: &Paths,
+        events: &[Event],
+        entered: Entered,
+    ) -> Rule<()> {
+        let closed = self.closed(entered.event);
+        self.closed_parts.insert(entered.event, closed);
+        if let At::Checked = entered.at
+            && paths
+                .constant
+                .is_some_and(|computing| computing.event == entered.event)
+        {
+            let start = self.start.take().ok_or(Wrong::Malformed)?;
+            if check.count.faults.len() == start.faults
+                && self.new_values == start.new_values
+                && self.refused_uses == start.refused_uses
+            {
+                check.constant_whole(events, entered.event)?;
+            }
+            self.last_refused =
+                check.count.faults.len() > start.faults || self.refused_uses > start.refused_uses;
+        }
+        Ok(())
+    }
+
+    fn bound(
+        &mut self,
+        check: &mut Check<'s>,
+        paths: &Paths,
+        events: &[Event],
+        index: usize,
+    ) -> Rule<()> {
+        let Event::Bind {
+            local,
+            inside,
+            value,
+            ..
+        } = events[index]
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        let binder = paths.binders.last().ok_or(Wrong::Malformed)?;
+        // Whether it is a variable of the program: a binding is closed
+        // where its value is, a field where what it is taken out of is
+        // (`language/values.md`, What is closed).
+        let origin = check.state.region()[local].origin();
+        let part_closed = |event: Option<u32>| event.is_some_and(|event| self.closed(event));
+        let closed = binder.held == Held::Ghost
+            || match closed_by_origin(origin) {
+                Some(closed) => closed,
+                // A name of a sequence bound to a value, or to a field of
+                // a value a statement opens.
+                None if matches!(origin, Origin::Field { .. }) => part_closed(inside),
+                None => part_closed(value.or(inside)),
+            };
+        // A constant is closed: what makes it one, its origin or what it
+        // is bound to or taken out of, makes it closed too.
+        if !closed && check.is_constant(local) {
+            return Err(Wrong::ConstantNotClosed.into());
+        }
+        // A constant is judged once, where its value is computed.
+        let refused = std::mem::take(&mut self.last_refused) && matches!(origin, Origin::Constant);
+        self.binders.push(Binder { closed, refused });
+        Ok(())
+    }
+
+    fn used(
+        &mut self,
+        check: &mut Check<'s>,
+        paths: &Paths,
+        _events: &[Event],
+        using: &Using,
+    ) -> Rule<()> {
+        let Binder { closed, refused } = self.binders[using.binder as usize];
+        if !closed {
+            self.opens += 1;
+        }
+        if refused {
+            self.refused_uses += 1;
+        }
+        // What the checker computes mentions no variable of the program
+        // bound outside it.
+        if paths.before_constant(using.binder) && !closed {
+            check.count.place = using.place;
+            // A local whose value stops at a branch on a subject the
+            // checker does not compute was written on a path it does not
+            // decide.
+            let value = Value::Local(using.local);
+            let kind = match check.stuck_at(value, None)? {
+                Some(StuckAt::Path(_)) => FaultKind::UndecidedPath,
+                _ => FaultKind::NotClosed,
+            };
+            check.fault(kind, Some(using.local), None);
+        }
+        Ok(())
+    }
+
+    fn called(
+        &mut self,
+        _check: &mut Check<'s>,
+        _paths: &Paths,
+        events: &[Event],
+        index: usize,
+    ) -> Rule<()> {
+        let Event::Call { no_term, .. } = events[index] else {
+            return Err(Wrong::Malformed.into());
+        };
+        if no_term {
+            self.opens += 1;
+            self.new_values += 1;
+        }
+        Ok(())
+    }
+
+    fn function_begins(&mut self, paths: &Paths) {
+        if paths.functions.last().is_some() {
+            self.functions.push(self.start.take());
+        }
+    }
+
+    fn function_ends(&mut self, _check: &mut Check<'s>, _paths: &Paths, _place: Spot) -> Rule<()> {
+        self.start = self.functions.pop().ok_or(Wrong::Malformed)?;
+        Ok(())
+    }
+}
+
+impl<'s> Check<'s> {
+    /// The end of the outermost constant standing: what its part
+    /// computes to is a value form, or it is `Stuck` (`constant.rs`).
+    fn constant_whole(&mut self, events: &[Event], event: u32) -> Rule<()> {
+        let (type_, value, place) = match events[event as usize] {
+            Event::EnterConstant {
+                type_,
+                value: Some(value),
+                place,
+                ..
+            }
+            | Event::EnterSubject {
+                kind:
+                    SubjectKind::Computed {
+                        type_,
+                        value: Some(value),
+                    },
+                place,
+                ..
+            } => (type_, value, place),
+            _ => return Ok(()),
+        };
+        if let Some(stuck) = self.stuck_at(value, Some(type_))? {
+            let (local, kind) = match stuck {
+                StuckAt::Local(local) => (Some(local), FaultKind::Stuck),
+                StuckAt::Path(_) => (None, FaultKind::UndecidedPath),
+                StuckAt::Allocated => (None, FaultKind::CheckerMemoryEscapes),
+                StuckAt::Call(_) | StuckAt::Unknown => (None, FaultKind::Stuck),
+            };
+            self.count.faults.push(Fault {
+                kind,
+                local,
+                path: Vec::new(),
+                place,
+                other: None,
+                stuck: Some(stuck),
+                type_: None,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Whether a binder is closed by its origin alone: no variable of the
+/// program, so a part the checker computes may mention it wherever it
+/// was bound. None where it is closed where its value, or what it is a
+/// field of, is.
+fn closed_by_origin(origin: Origin) -> Option<bool> {
+    match origin {
+        Origin::Made
+        | Origin::Constant
+        | Origin::Allocated
+        | Origin::Bound(Holding::Erased)
+        | Origin::Field {
+            holding: Holding::Erased,
+            ..
+        } => Some(true),
+        Origin::Bound(Holding::Held { .. })
+        | Origin::Join { .. }
+        | Origin::Field {
+            holding: Holding::Held { .. },
+            ..
+        } => None,
+    }
+}

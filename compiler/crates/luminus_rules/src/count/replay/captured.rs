@@ -1,0 +1,86 @@
+//! What no lambda captures (`language/syntax.md`, What no lambda
+//! captures): a local bound outside a lambda and mentioned inside it, in
+//! no type position, is held at `ghost` there, so its type is judged by
+//! `Capturable` (`judgment.rs`): a fact of one thread, an `In`, refuses
+//! it, LUS4028 (`CaptureOfFactNotObjective`). An erased lambda whose
+//! result is objective under its binders captures anything: what it gives
+//! holds at every view, whatever its captures hold at.
+//!
+//! The count keeps each capture as the rule of a variable meets it, erased
+//! or not (`Check::captured`), since a fact is mentioned in erased
+//! positions, where the log keeps no use; they are judged here, once the
+//! member is whole and its unknowns are solved, each under the refinement
+//! in force where it was met (`Check::refine_to`). A part the walk leaves
+//! open, a variable, an application of one, a call that does not reduce,
+//! is answered by a fact `Capturable` or `Objective` of the environment
+//! the capture stands in: its locals whose type is one, read once for
+//! each capture that meets such a part.
+//!
+//! Time: for each capture, one walk of its type, and where a part is
+//! open, the locals of its environment once and one comparison for each
+//! fact at each such part. Space: those facts.
+
+use luminus_terms::Kind;
+
+use crate::check::Check;
+use crate::conversion::judgment::{JudgedFacts, Judgment, Premises};
+use crate::count::log::{Capture, FaultKind};
+use crate::work::run::Refusal;
+
+type Rule<T> = Result<T, Refusal>;
+
+impl<'s> Check<'s> {
+    /// Judges what the lambdas of the member captured, each a fault where
+    /// its type is not capturable.
+    pub(super) fn judge_captures(&mut self, captures: Vec<Capture>) -> Rule<()> {
+        let around = self.refinement();
+        let judged = self.judge_each(captures);
+        self.refine_to(around);
+        judged
+    }
+
+    fn judge_each(&mut self, captures: Vec<Capture>) -> Rule<()> {
+        for capture in captures {
+            // Under the refinement it was met under: a branch's variables
+            // read as their constructors there.
+            self.refine_to(capture.refinement);
+            // A capture is judged by the facts among the locals of its
+            // environment, found the first time one is asked.
+            let mut facts = JudgedFacts::Among(capture.environment, None);
+            let mut read = Vec::new();
+            if self.kind_value(capture.kind)? == Kind::Erased
+                && let Some(result) = capture.result
+                && self
+                    .judge_type(
+                        Judgment::Objective,
+                        result,
+                        &mut facts,
+                        Premises::Fail,
+                        &mut read,
+                    )?
+                    .is_none()
+            {
+                continue;
+            }
+            let type_ = self.state.region()[capture.local].type_();
+            if self
+                .judge_type(
+                    Judgment::Capturable,
+                    type_,
+                    &mut facts,
+                    Premises::Fail,
+                    &mut read,
+                )?
+                .is_some()
+            {
+                self.count.place = capture.place;
+                self.fault(
+                    FaultKind::CaptureOfFactNotObjective,
+                    Some(capture.local),
+                    None,
+                );
+            }
+        }
+        Ok(())
+    }
+}

@@ -101,7 +101,7 @@ pub(crate) enum Purpose {
     Part,
     /// The kind of a function type that is not found yet: no term
     /// mentions it, and the rule that finds kinds answers for it
-    /// (`luminus_rules`, `count.rs`, `kind_of`).
+    /// (`luminus_rules`, `log.rs`, `kind_of`).
     Kind,
 }
 

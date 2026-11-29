@@ -33,12 +33,12 @@
 
 use luminus_terms::Target as Import;
 
-use crate::rules::check::Check;
-use crate::rules::run::{Differ, Refusal, Wrong};
-use crate::rules::typed::Expected;
-use crate::rules::typing::Telescope;
-use crate::rules::undecided::{Blocked, Compared, Comparison, Fitted};
-use crate::rules::value::{Elimination, Head, LiteralNode, Value};
+use crate::check::Check;
+use crate::conversion::undecided::{Blocked, Compared, Comparison, Fitted};
+use crate::typing::forms::Telescope;
+use crate::typing::typed::Expected;
+use crate::value::{Elimination, Head, LiteralNode, Value};
+use crate::work::run::{Differ, Refusal, Wrong};
 
 /// What a value is applied to: a member of a block, mentioned where the
 /// rule is asked; a value, its type read off it; a function whose type is

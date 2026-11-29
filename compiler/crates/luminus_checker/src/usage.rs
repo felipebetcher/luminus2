@@ -2,7 +2,7 @@
 //! diagnostics.
 //!
 //! The rules log the count while the walk goes (`luminus_rules`,
-//! `count.rs`), and the walk says where each part stands. When a statement
+//! `log.rs`), and the walk says where each part stands. When a statement
 //! is whole its log is replayed by the rules where it ends, since the
 //! class of a type may wait on an unknown until then
 //! (`Check::statement_ends`), and each fault is written here with the

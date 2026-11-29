@@ -53,14 +53,14 @@ use luminus_terms::{
     TermBuilder, Unknown,
 };
 
-use crate::rules::check::Check;
-use crate::rules::evaluate::Arm;
-use crate::rules::run::{Refusal, Wrong};
-use crate::rules::shape::{
+use crate::check::Check;
+use crate::evaluate::Arm;
+use crate::value::{Arguments, Closure, Environment, Instance, Local, Neutral, Seen, Value};
+use crate::work::run::{Refusal, Wrong};
+use crate::writer::shape::{
     Body, BodyShape, DefaultShape, EliminationShape, HeadShape, LiteralShape, Mentioned,
     SequenceReader, Shape, StatementShape,
 };
-use crate::rules::value::{Arguments, Closure, Environment, Instance, Local, Neutral, Seen, Value};
 use luminus_structures::Set;
 
 /// Where the term of a quote stands.
@@ -555,7 +555,7 @@ impl Quote {
                 // gets a new site, and the rule of its place says what
                 // the new level is above. A sort at the lowest level has
                 // no site.
-                if level == crate::rules::level::Found::LOWEST {
+                if level == crate::conversion::level::Found::LOWEST {
                     return Ok(Self::builder(check).sort(class, None));
                 }
                 let written = check
@@ -1381,7 +1381,7 @@ impl Quote {
         check.give_entry(
             unknown,
             solution,
-            crate::rules::entries::Showing::of_type(type_),
+            crate::typing::entries::Showing::of_type(type_),
         )?;
         Ok(Self::builder(check).unknown_mention(restricted))
     }

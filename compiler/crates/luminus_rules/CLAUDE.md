@@ -54,14 +54,14 @@ written (`search.rs`). The block in work is the check's writer
 
 - The rules are the methods of `Check`, which is not generic over who
   runs them: conversion (`convert.rs`), typing
-  and the telescope (`typing.rs`), the rule of a call and of a tuple
+  and the telescope (`forms.rs`), the rule of a call and of a tuple
   (`call.rs`), the rules that bind binders (`binders.rs`), and the rules
   of a declaration (`declarations.rs`). Each is written once, over one type of
   value. The check runs code of whoever drives it only inside a
   bracket: one function, given the driver (`Driver`) and its code, that
   opens the bracket, runs the code and closes the bracket with what the
   code answered, so the path that failed is closed as the other
-  (`count.rs`, `Driver`). Brackets nest by the scopes of their
+  (`log.rs`, `Driver`). Brackets nest by the scopes of their
   functions; a member settled inside the code of one is refused in
   every build (`Wrong::LeftOpen`). Any other public function that takes
   code is listed with its reason (`luminus_cli/tests/structure.rs`,
@@ -145,7 +145,7 @@ written (`search.rs`). The block in work is the check's writer
   (`matching.rs`); `function_type`, `tuple_type`, `function` and
   `function_of` (`binders.rs`); for sequences `read_type`, `bind_type`
   with `Binding::answer` and `Valued::bound`, `open_statement` and
-  `sequence_ends` (`typing.rs`), and `join_begins` and `label_begins`
+  `sequence_ends` (`forms.rs`), and `join_begins` and `label_begins`
   (`join.rs`); `declared_type` and `body_of` (`declarations.rs`); and
   `checked` (`typed.rs`). A rule whose premises are parts reads each part
   before it takes it (`Parts::reads`), writing nothing, and hands what it
@@ -424,7 +424,7 @@ written (`search.rs`). The block in work is the check's writer
   so, a field a `match` takes out of such a value (`held_local`), and a
   part a value is built of where the value is held so. How a part is
   held where it is given is one decision, the methods of `Given`
-  (`count.rs`), which the walk that logs (`enter_held`) and the replay
+  (`log.rs`), which the walk that logs (`enter_held`) and the replay
   (`held_position`) both ask; `Given` is asked, never matched. A tracked function
   holds every part but an argument of a callee that runs so, and an
   argument of a tracked callee is held so from any caller
@@ -438,7 +438,7 @@ written (`search.rs`). The block in work is the check's writer
   ask it. A mark written inside a type is owed of its class
   (`Check::mark_inside`, `TypeClass::changed_by`) and leaves no trace in
   the term.
-- `count.rs` is the log of the count of uses. A rule of typing says
+- `log.rs` is the log of the count of uses. A rule of typing says
   where each part stands before it asks its driver for the part, and logs
   what it binds, what is used and each call. It says the kind of the code
   where the walk stands (`Check::kind_here`: erased, tracked in a
@@ -461,7 +461,7 @@ written (`search.rs`). The block in work is the check's writer
   (`Check::later`) and walks it inside `Check::resumed`: its events are
   replayed where the part stands. The rules keep nothing of a search:
   whoever searches what a path has left reads the log through a view
-  that writes nothing (`writer/logged.rs`), and each event has a stamp
+  that writes nothing (`count/logged.rs`), and each event has a stamp
   given once, never taken back, so a reader finds by itself how much of
   what it read a checkpoint left (`log_kept_through`).
 - `replay.rs` is the replay of that log: one engine that walks the
@@ -805,7 +805,7 @@ written (`search.rs`). The block in work is the check's writer
   number of their constructor, with a default branch for the
   constructors that have none. The default branch does not take the
   value apart: the use the `match` made of a scrutinee used once is the
-  branch's to make (`count.rs`, `GivenBack`). Where rule 5 asks how
+  branch's to make (`log.rs`, `GivenBack`). Where rule 5 asks how
   many constructors fit, of a `match` that runs on a value out of the
   program or of a `type` with no tag, the replay asks each whether it
   fits and can be built (`fitting`, `built.rs`): LUS4003 where two do. A branch binds its fields, then one
@@ -880,7 +880,7 @@ written (`search.rs`). The block in work is the check's writer
   the frame of a cell of `Unaligned` of a record reads its fields
   (`cells.rs`), `outer` (`Outer`), whose
   call the rule of a call types as the address of the record whose
-  field it is given and which converts to that address (`typing.rs`,
+  field it is given and which converts to that address (`forms.rs`,
   `outer_result`; `equation.rs`), `from_bits` (`FromBits`), the types of numbers
   `Natural`, `Integer`,
   `List`, `Sign`, `Width` and `FixedInteger`, `replicate`

@@ -59,31 +59,31 @@ use std::path::{Path, PathBuf};
 /// and the file, and what bounds the depth of the recursion.
 const RECURSIONS: &[(&str, &str)] = &[
     (
-        "luminus_rules/src/rules/holds.rs call_holds_at",
+        "luminus_rules/src/typing/holds.rs call_holds_at",
         "one level for each walk that waited inside a walk that waited, whose part held what the \
          part of the inner walk holds: what a part holds is taken through the holdings of the \
          unknowns it holds, each given before it, the nesting of the source",
     ),
     (
-        "luminus_rules/src/rules/holds.rs field_holds_at",
+        "luminus_rules/src/typing/holds.rs field_holds_at",
         "one level for each walk that waited inside a walk that waited, whose part held what the \
          part of the inner walk holds: what a part holds is taken through the holdings of the \
          unknowns it holds, each given before it, the nesting of the source",
     ),
     (
-        "luminus_rules/src/rules/holds.rs holding_taken_at",
+        "luminus_rules/src/typing/holds.rs holding_taken_at",
         "one level for each walk that waited inside a walk that waited, whose part held what the \
          part of the inner walk holds: what a part holds is taken through the holdings of the \
          unknowns it holds, each given before it, the nesting of the source",
     ),
     (
-        "luminus_rules/src/rules/holds.rs pending_resolved",
+        "luminus_rules/src/typing/holds.rs pending_resolved",
         "one level for each walk that waited inside a walk that waited, whose part held what the \
          part of the inner walk holds: what a part holds is taken through the holdings of the \
          unknowns it holds, each given before it, the nesting of the source",
     ),
     (
-        "luminus_rules/src/rules/holds.rs pending_taken",
+        "luminus_rules/src/typing/holds.rs pending_taken",
         "one level for each walk that waited inside a walk that waited, whose part held what the \
          part of the inner walk holds: what a part holds is taken through the holdings of the \
          unknowns it holds, each given before it, the nesting of the source",
@@ -130,63 +130,63 @@ const RECURSIONS: &[(&str, &str)] = &[
         "two levels: a value of a message is a list of texts at most",
     ),
     (
-        "luminus_rules/src/rules/count.rs judge",
+        "luminus_rules/src/count/log.rs judge",
         "one level: a field defaulted is judged as one binder defaulted",
     ),
     (
-        "luminus_rules/src/rules/convert.rs compare",
+        "luminus_rules/src/conversion/convert.rs compare",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_rules/src/rules/convert.rs compare_equalities",
+        "luminus_rules/src/conversion/convert.rs compare_equalities",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_rules/src/rules/convert.rs compare_heads",
+        "luminus_rules/src/conversion/convert.rs compare_heads",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_rules/src/rules/convert.rs compare_towards",
+        "luminus_rules/src/conversion/convert.rs compare_towards",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_rules/src/rules/convert.rs compare_waiting",
+        "luminus_rules/src/conversion/convert.rs compare_waiting",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_rules/src/rules/convert.rs equalities_rows",
+        "luminus_rules/src/conversion/convert.rs equalities_rows",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_rules/src/rules/convert.rs machine",
+        "luminus_rules/src/conversion/convert.rs machine",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_rules/src/rules/convert.rs resume",
+        "luminus_rules/src/conversion/convert.rs resume",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_rules/src/rules/convert.rs run",
+        "luminus_rules/src/conversion/convert.rs run",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_rules/src/rules/convert.rs turn",
+        "luminus_rules/src/conversion/convert.rs turn",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_rules/src/rules/convert.rs turn_steps",
+        "luminus_rules/src/conversion/convert.rs turn_steps",
         "two levels: a comparison tried as written runs the machine again, and as written no comparison is tried nor an equality read by its rows (`compare_waiting`, `compare_heads`), so a run begins inside a run once",
     ),
     (
-        "luminus_rules/src/rules/convert.rs equalities_by_rows",
+        "luminus_rules/src/conversion/convert.rs equalities_by_rows",
         "two levels: the sides of two equalities are compared first where no row is in work, and again from the rows only where one is, so the sides begin again from the rows once",
     ),
     (
-        "luminus_rules/src/rules/convert.rs sides_begin",
+        "luminus_rules/src/conversion/convert.rs sides_begin",
         "two levels: the sides of two equalities are compared first where no row is in work, and again from the rows only where one is, so the sides begin again from the rows once",
     ),
     (
-        "luminus_rules/src/rules/convert.rs sides_next",
+        "luminus_rules/src/conversion/convert.rs sides_next",
         "two levels: the sides of two equalities are compared first where no row is in work, and again from the rows only where one is, so the sides begin again from the rows once",
     ),
     (
@@ -216,31 +216,31 @@ const DECIDERS: &[Decider] = &[
         "luminus_",
         &[
             (
-                "luminus_rules/src/rules/spine.rs method spine",
+                "luminus_rules/src/conversion/spine.rs method spine",
                 "the one walk of a spine for the steps of a rule that compares",
             ),
             (
-                "luminus_rules/src/rules/termination.rs method made_of",
+                "luminus_rules/src/typing/termination.rs method made_of",
                 "the variable a piece is made of, the head of its spine",
             ),
             (
-                "luminus_rules/src/rules/copies.rs method waits_on_constant",
+                "luminus_rules/src/statements/copies.rs method waits_on_constant",
                 "whether the head of a value a copy computes is a constant",
             ),
             (
-                "luminus_rules/src/rules/computation.rs method head_call",
+                "luminus_rules/src/conversion/computation.rs method head_call",
                 "the first call on the way whose head has a rule of computation",
             ),
             (
-                "luminus_rules/src/rules/reading.rs method stated_law",
+                "luminus_rules/src/conversion/reading.rs method stated_law",
                 "a binding of a fraction type, no spine",
             ),
             (
-                "luminus_rules/src/rules/reading.rs method stated_fraction_function",
+                "luminus_rules/src/conversion/reading.rs method stated_fraction_function",
                 "a binding of a fraction type, no spine",
             ),
             (
-                "luminus_rules/src/rules/cells.rs method frame_of_record",
+                "luminus_rules/src/typing/cells.rs method frame_of_record",
                 "a binding of a record type, no spine",
             ),
         ],
@@ -250,19 +250,19 @@ const DECIDERS: &[Decider] = &[
         "luminus_",
         &[
             (
-                "luminus_rules/src/rules/action.rs method field_held_ghost",
+                "luminus_rules/src/count/action.rs method field_held_ghost",
                 "whether a field on the way is held ghost, at each node",
             ),
             (
-                "luminus_rules/src/rules/constant.rs method fields_of_address",
+                "luminus_rules/src/count/constant.rs method fields_of_address",
                 "whether every elimination on the way is the address of a field",
             ),
             (
-                "luminus_rules/src/rules/constant.rs method lowest_branch",
+                "luminus_rules/src/count/constant.rs method lowest_branch",
                 "the subject of the lowest `match` on the way, for what stops a constant",
             ),
             (
-                "luminus_rules/src/rules/convert.rs method is_call",
+                "luminus_rules/src/conversion/convert.rs method is_call",
                 "whether the head is a call, for which side opens first",
             ),
             (
@@ -275,7 +275,7 @@ const DECIDERS: &[Decider] = &[
         "].of();",
         "luminus_",
         &[(
-            "luminus_rules/src/rules/convert.rs method type_of_waiting",
+            "luminus_rules/src/conversion/convert.rs method type_of_waiting",
             "the type each node of a waiting value is taken at",
         )],
     ),
@@ -288,39 +288,39 @@ const DECIDERS: &[Decider] = &[
         "luminus_rules/|luminus_values/",
         &[
             (
-                "luminus_rules/src/rules/convert.rs the module",
+                "luminus_rules/src/conversion/convert.rs the module",
                 "its definition",
             ),
             (
-                "luminus_rules/src/rules/convert.rs method matched_type",
+                "luminus_rules/src/conversion/convert.rs method matched_type",
                 "the one answer: the type a match takes what it waits on at",
             ),
             (
-                "luminus_rules/src/rules/convert.rs method record_of",
+                "luminus_rules/src/conversion/convert.rs method record_of",
                 "the record a projection reads its field through",
             ),
             (
-                "luminus_rules/src/rules/convert.rs method unless_one_value",
+                "luminus_rules/src/conversion/convert.rs method unless_one_value",
                 "whether the type of a value that waits has one value",
             ),
             (
-                "luminus_rules/src/rules/class.rs method selected_class",
+                "luminus_rules/src/conversion/class.rs method selected_class",
                 "the sort of a type that waits",
             ),
             (
-                "luminus_rules/src/rules/judgment.rs method waiting",
+                "luminus_rules/src/conversion/judgment.rs method waiting",
                 "the sort of a type that waits",
             ),
             (
-                "luminus_rules/src/rules/copies.rs method copy_call",
+                "luminus_rules/src/statements/copies.rs method copy_call",
                 "the type of a callee, for the telescope of its call",
             ),
             (
-                "luminus_rules/src/rules/count.rs method in_hand_value",
+                "luminus_rules/src/count/log.rs method in_hand_value",
                 "the type of what a projection reads a field of",
             ),
             (
-                "luminus_rules/src/rules/call.rs method outer_result",
+                "luminus_rules/src/typing/call.rs method outer_result",
                 "the type of a record whose field an address names",
             ),
             (
@@ -416,38 +416,38 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         ".opened_value(",
-        "luminus_rules/src/rules/",
+        "luminus_rules/src/",
         &[
             (
-                "luminus_rules/src/rules/shape.rs method goal_read",
+                "luminus_rules/src/writer/shape.rs method goal_read",
                 "the one reader of a goal's head, a step at a time",
             ),
             (
-                "luminus_rules/src/rules/convert.rs method compare_waiting",
+                "luminus_rules/src/conversion/convert.rs method compare_waiting",
                 "a side of a comparison opened: conversion's own step",
             ),
             (
-                "luminus_rules/src/rules/convert.rs method opened_side",
+                "luminus_rules/src/conversion/convert.rs method opened_side",
                 "a side of a comparison opened: conversion's own step",
             ),
             (
-                "luminus_rules/src/rules/computation.rs method match_node",
+                "luminus_rules/src/conversion/computation.rs method match_node",
                 "a value matched against the left side of a rule of computation",
             ),
             (
-                "luminus_rules/src/rules/equation.rs method number_side",
+                "luminus_rules/src/conversion/equation.rs method number_side",
                 "a side of an equation read as a number",
             ),
             (
-                "luminus_rules/src/rules/reading.rs method fraction_order",
+                "luminus_rules/src/conversion/reading.rs method fraction_order",
                 "an operand of an order of a fraction type read as a number",
             ),
             (
-                "luminus_rules/src/rules/reading.rs method fraction_variables",
+                "luminus_rules/src/conversion/reading.rs method fraction_variables",
                 "a value read as a variable of a fraction type",
             ),
             (
-                "luminus_rules/src/rules/reading.rs method read_number_once",
+                "luminus_rules/src/conversion/reading.rs method read_number_once",
                 "a value read as a number",
             ),
         ],
@@ -463,15 +463,15 @@ const DECIDERS: &[Decider] = &[
         "luminus_rules/|luminus_values/",
         &[
             (
-                "luminus_rules/src/rules/judgment.rs method fact_answering",
+                "luminus_rules/src/conversion/judgment.rs method fact_answering",
                 "the one reader of facts, of whoever gives them: the first that answers",
             ),
             (
-                "luminus_rules/src/rules/judgment.rs method leaf",
+                "luminus_rules/src/conversion/judgment.rs method leaf",
                 "the walk asks a part",
             ),
             (
-                "luminus_rules/src/rules/judgment.rs method premise",
+                "luminus_rules/src/conversion/judgment.rs method premise",
                 "the walk asks a premise of an instance",
             ),
         ],
@@ -486,27 +486,27 @@ const DECIDERS: &[Decider] = &[
         "luminus_rules/|luminus_values/",
         &[
             (
-                "luminus_rules/src/rules/judgment.rs method one_value_walk",
+                "luminus_rules/src/conversion/judgment.rs method one_value_walk",
                 "the one answer, with no fact, which conversion and the mend ask",
             ),
             (
-                "luminus_rules/src/rules/judgment.rs method leaf",
+                "luminus_rules/src/conversion/judgment.rs method leaf",
                 "the walk at a sort and a function type",
             ),
             (
-                "luminus_rules/src/rules/judgment.rs method enters",
+                "luminus_rules/src/conversion/judgment.rs method enters",
                 "the walk enters the fields of a record and the result of a function type",
             ),
             (
-                "luminus_rules/src/rules/judgment.rs method cycle",
+                "luminus_rules/src/conversion/judgment.rs method cycle",
                 "a record met again in its own fields has no value",
             ),
             (
-                "luminus_rules/src/rules/judgment.rs method waiting",
+                "luminus_rules/src/conversion/judgment.rs method waiting",
                 "the walk at a type that waits, by its sort",
             ),
             (
-                "luminus_rules/src/rules/judgment.rs method former",
+                "luminus_rules/src/conversion/judgment.rs method former",
                 "the walk at a `type`, one value only where it is a record",
             ),
         ],
@@ -653,11 +653,11 @@ const DECIDERS: &[Decider] = &[
                 "the one answer: the former of a constructor, a member of its block",
             ),
             (
-                "luminus_rules/src/rules/unify.rs method unify_step",
+                "luminus_rules/src/conversion/unify.rs method unify_step",
                 "injectivity and conflict: the former of two constructors, whose parameters the equations skip",
             ),
             (
-                "luminus_rules/src/rules/arithmetic.rs method integer_constructor",
+                "luminus_rules/src/conversion/arithmetic.rs method integer_constructor",
                 "a value of the Integer the rules know, by its former",
             ),
             (
@@ -669,27 +669,27 @@ const DECIDERS: &[Decider] = &[
                 "the former of a constructor as a mention, read where the constructor is",
             ),
             (
-                "luminus_rules/src/rules/numbers.rs method numeric",
+                "luminus_rules/src/typing/numbers.rs method numeric",
                 "the Sign and the Width of a fixed type, by the number of their constructors",
             ),
             (
-                "luminus_rules/src/rules/call.rs method builds_a_value",
+                "luminus_rules/src/typing/call.rs method builds_a_value",
                 "what a name before a dot builds: a declaration, not a value",
             ),
             (
-                "luminus_rules/src/rules/constant.rs method stuck_in_checker",
+                "luminus_rules/src/count/constant.rs method stuck_in_checker",
                 "a normal form is a value form: a constructor at its head",
             ),
             (
-                "luminus_rules/src/rules/mentions.rs method mentions",
+                "luminus_rules/src/conversion/mentions.rs method mentions",
                 "what a member mentions, through its declaration",
             ),
             (
-                "luminus_rules/src/rules/positive.rs method occurs",
+                "luminus_rules/src/statements/positive.rs method occurs",
                 "positivity reads the constructors of a former",
             ),
             (
-                "luminus_rules/src/rules/holds.rs method fields_never_called",
+                "luminus_rules/src/typing/holds.rs method fields_never_called",
                 "a field of a record read as its constructor declares it, not as a value",
             ),
         ],
@@ -721,11 +721,11 @@ const DECIDERS: &[Decider] = &[
                 "the one answer: a projection or an application of a variable",
             ),
             (
-                "luminus_rules/src/rules/convert.rs method single",
+                "luminus_rules/src/conversion/convert.rs method single",
                 "a call or a field of a proof is a proof",
             ),
             (
-                "luminus_rules/src/rules/proposition.rs method match_step",
+                "luminus_rules/src/typing/proposition.rs method match_step",
                 "a neutral that holds no match has no match to take by its indices",
             ),
             (
@@ -944,35 +944,35 @@ const DECIDERS: &[Decider] = &[
         "luminus_rules/|luminus_values/",
         &[
             (
-                "luminus_rules/src/rules/constant.rs method is_constant",
+                "luminus_rules/src/count/constant.rs method is_constant",
                 "the one answer",
             ),
             (
-                "luminus_rules/src/rules/count.rs method bound_constant",
+                "luminus_rules/src/count/log.rs method bound_constant",
                 "the maker: a binder the checker computes",
             ),
             (
-                "luminus_rules/src/rules/action.rs method variable_known",
+                "luminus_rules/src/count/action.rs method variable_known",
                 "how a variable is held, for the verdict of a call through it",
             ),
             (
-                "luminus_rules/src/rules/class.rs method held_local",
+                "luminus_rules/src/conversion/class.rs method held_local",
                 "the class a local is held at",
             ),
             (
-                "luminus_rules/src/rules/replay.rs method replay",
+                "luminus_rules/src/count/replay.rs method replay",
                 "a mention of a key is made again, and counts no use",
             ),
             (
-                "luminus_rules/src/rules/replay/closed.rs method bound",
+                "luminus_rules/src/count/replay/closed.rs method bound",
                 "a constant is judged once, where its value is computed",
             ),
             (
-                "luminus_rules/src/rules/replay/closed.rs free closed_by_origin",
+                "luminus_rules/src/count/replay/closed.rs free closed_by_origin",
                 "closed by the origin alone, a wider question than a constant; a field and a name are followed by their events, and a constant not found closed is refused (`Wrong::ConstantNotClosed`)",
             ),
             (
-                "luminus_rules/src/rules/replay/compiled.rs method bound",
+                "luminus_rules/src/count/replay/compiled.rs method bound",
                 "a key has no cell in the frame, so no layout is asked of it",
             ),
         ],
@@ -1008,9 +1008,9 @@ const DECIDERS: &[Decider] = &[
     // sequence says it stands (`Check::statement_part`).
     (
         ".statements.push(",
-        "luminus_rules/src/rules/",
+        "luminus_rules/src/",
         &[(
-            "luminus_rules/src/rules/typing.rs method push_written",
+            "luminus_rules/src/typing/forms.rs method push_written",
             "the one writer of a statement of a sequence a rule writes",
         )],
     ),
@@ -1119,7 +1119,7 @@ const DECIDERS: &[Decider] = &[
         "No { made",
         "luminus_rules/|luminus_values/",
         &[(
-            "luminus_rules/src/rules/convert.rs method different_after",
+            "luminus_rules/src/conversion/convert.rs method different_after",
             "the one maker of a difference, from the reading that found it",
         )],
     ),
@@ -1341,7 +1341,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_",
         &[
             (
-                "luminus_rules/src/rules/decided.rs method taken",
+                "luminus_rules/src/typing/decided.rs method taken",
                 "the rule, which read it",
             ),
             (
@@ -1830,7 +1830,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_rules/|luminus_values/",
         &[
             (
-                "luminus_rules/src/writer/builder.rs method write_branch",
+                "luminus_rules/src/work/builder.rs method write_branch",
                 "the node of a branch a rule writes, the hypotheses it asked",
             ),
             (
@@ -1856,19 +1856,19 @@ const DECIDERS: &[Decider] = &[
         "luminus_rules/|luminus_values/",
         &[
             (
-                "luminus_rules/src/rules/matching.rs the module",
+                "luminus_rules/src/typing/matching.rs the module",
                 "the answer, where it is defined",
             ),
             (
-                "luminus_rules/src/rules/matching.rs method hypotheses",
+                "luminus_rules/src/typing/matching.rs method hypotheses",
                 "the rule, at a branch of a `match`",
             ),
             (
-                "luminus_rules/src/rules/matching.rs method bind",
+                "luminus_rules/src/typing/matching.rs method bind",
                 "the rule, at a statement that takes a value apart",
             ),
             (
-                "luminus_rules/src/writer/search.rs method probe",
+                "luminus_rules/src/typing/search.rs method probe",
                 "the probe, for whoever writes a branch",
             ),
         ],
@@ -1943,7 +1943,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "a mark: the kind of a frame, and how many kinds there are",
     ),
     (
-        "luminus_rules/src/rules/cells.rs",
+        "luminus_rules/src/typing/cells.rs",
         &[
             "AT_OFFSET_BINDERS",
             "AT_OFFSET_ELEMENT",
@@ -1958,18 +1958,18 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          of each the step of an address reads",
     ),
     (
-        "luminus_rules/src/rules/count.rs",
+        "luminus_rules/src/count/log.rs",
         &["NONE"],
         "a mark: no event, at the end or the start of a record of the log",
     ),
     (
-        "luminus_rules/src/rules/layout.rs",
+        "luminus_rules/src/conversion/layout.rs",
         &["WORD"],
         "the bytes of a word of the target, which an address and a code address are \
          (language/compilation.md, Layout)",
     ),
     (
-        "luminus_rules/src/rules/layout.rs",
+        "luminus_rules/src/conversion/layout.rs",
         &["VECTOR_ALIGN"],
         "the greatest alignment of a vector, which `malloc` gives on every target \
          (language/compilation.md, Layout)",
@@ -2076,7 +2076,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "the tags of a step of a certificate, in its first word",
     ),
     (
-        "luminus_rules/src/rules/reading.rs",
+        "luminus_rules/src/conversion/reading.rs",
         &[
             "TRUNCATED",
             "HALF",
@@ -2174,7 +2174,7 @@ fn each_table_read_by_place_is_checked_at_a_role() {
         tables.push(name);
     }
     // The tables of `constructors!`, `Name of Field:`.
-    let nodes = strip(&read("luminus_rules/src/rules/layout_node.rs"));
+    let nodes = strip(&read("luminus_rules/src/conversion/layout_node.rs"));
     for line in nodes.lines() {
         if let Some((name, field)) = line.trim().split_once(" of ")
             && field.ends_with(':')
@@ -2581,13 +2581,13 @@ fn the_decider_of_valid_names_its_roles() {
 /// The functions of the rules and of the levels they keep a driver may
 /// hand code of its own, beside the brackets, each with why it may.
 /// Everywhere else the rules answer and call nothing of whoever drives
-/// them, which runs its own code inside a bracket (`count.rs`,
+/// them, which runs its own code inside a bracket (`log.rs`,
 /// `Driver`), advances a step, or gives data, as
 /// the facts of a judgment are given (`judgment.rs`). What is listed is
 /// whoever finds the ranks, the one call of the rules, and a search of
 /// the proposer's own in `writer/`, which the rules never run.
 const HANDED_CODE: &[(&str, &str)] = &[
-    ("luminus_rules/src/rules/check.rs new", RANKS),
+    ("luminus_rules/src/check.rs new", RANKS),
     ("luminus_levels/src/facts.rs new", RANKS),
     (
         "luminus_rules/src/writer/rule_stands.rs rule_stands",
@@ -2608,7 +2608,7 @@ const RANKS: &str = "whoever finds the ranks, asked as each fact about levels co
 /// the brackets: a function generic over the driver (`Driver`), whose
 /// code is given the driver alone (`FnOnce(&mut D`), so it is closed on
 /// every path and the code reaches nothing of the rules but what the
-/// driver lends (`count.rs`, `Driver`).
+/// driver lends (`log.rs`, `Driver`).
 #[test]
 fn the_rules_run_code_of_whoever_drives_them_only_in_a_bracket() {
     let markers = [
@@ -2663,7 +2663,7 @@ fn the_rules_run_code_of_whoever_drives_them_only_in_a_bracket() {
 fn the_driver_names_every_part_of_a_form() {
     let file = sources()
         .into_iter()
-        .find(|file| name_of(file) == "luminus_rules/src/rules/typing.rs")
+        .find(|file| name_of(file) == "luminus_rules/src/typing/forms.rs")
         .expect("the driver is read");
     let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
     let bytes = text.as_bytes();
@@ -2723,7 +2723,26 @@ const COSTLESS: &[(&str, &str)] = &[
         "luminus_rules/src/lib.rs",
         "the modules of the crate and what it exports",
     ),
-    ("luminus_rules/src/rules/mod.rs", "the modules of the rules"),
+    (
+        "luminus_rules/src/work/mod.rs",
+        "the modules of a layer of the rules",
+    ),
+    (
+        "luminus_rules/src/conversion/mod.rs",
+        "the modules of a layer of the rules",
+    ),
+    (
+        "luminus_rules/src/count/mod.rs",
+        "the modules of a layer of the rules",
+    ),
+    (
+        "luminus_rules/src/typing/mod.rs",
+        "the modules of a layer of the rules",
+    ),
+    (
+        "luminus_rules/src/statements/mod.rs",
+        "the modules of a layer of the rules",
+    ),
     (
         "luminus_values/src/lib.rs",
         "the modules of the crate and what it exports",
@@ -2733,12 +2752,12 @@ const COSTLESS: &[(&str, &str)] = &[
         "types: the limits of a check and what evaluation refuses",
     ),
     (
-        "luminus_rules/src/rules/run.rs",
+        "luminus_rules/src/work/run.rs",
         "types: what a rule answers and the limits of a check",
     ),
     (
         "luminus_rules/src/writer/mod.rs",
-        "the modules of the writer",
+        "the modules of a layer of the rules",
     ),
     ("luminus_structures/src/lib.rs", "the modules of the crate"),
     ("luminus_syntax/src/lib.rs", "the modules of the crate"),
@@ -2816,7 +2835,7 @@ fn collect(directory: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-/// A file by its crate and its path in the crate: `luminus_rules/src/count.rs`.
+/// A file by its crate and its path in the crate: `luminus_rules/src/log.rs`.
 fn name_of(file: &Path) -> String {
     let parts: Vec<_> = file
         .components()

@@ -59,7 +59,7 @@
 //! and no nesting for their number. The value of a statement is computed
 //! when the statement is reached, with no definition opened, so reading a
 //! name later never computes through the names before it. The same layout
-//! serves the rule of a sequence (`typing.rs`), which gives each slot a
+//! serves the rule of a sequence (`forms.rs`), which gives each slot a
 //! binding: a local that has the value.
 //!
 //! **The machine.** Evaluation is one loop over a stack of its own, in
