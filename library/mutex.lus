@@ -10,7 +10,7 @@
 // its own.
 //
 //   mutex.lock(flag, shared = m);         // the P and the guard are in scope;
-//                                         // it asks the thread's Blocking
+//                                         // it asks the thread's Obligations
 //   ...
 //   mutex.unlock(flag, shared = m);       // both go
 //
@@ -34,7 +34,7 @@
 logical = std.logical;
 (Name) = std.logical;
 (Pointer, Access) = std.memory;
-(Blocking) = std.effects;
+(Obligations) = std.threads;
 invariant = std.invariant;
 (ThreadId, Bound, Below, Mask, Invariant, Stake) = std.invariant;
 atomic = std.atomic;
@@ -258,8 +258,9 @@ settle = tracked function (
 
 // Takes the mutex, for a ticket. It gives what the mutex protects, and the
 // guard. It comes back only with the mutex: the loop has no bound. It waits on
-// the thread that holds the mutex, which may never unlock, so it asks the
-// Blocking of its thread and gives it back (lang.md 4.2).
+// the thread that holds the mutex, which may never unlock: its loop is
+// `unbounded`, so it asks the `Obligations` of its thread with nothing owed
+// and gives it back (syntax.md, May not end).
 public lock = function (
     P: tracked Type = _,
     flag: Pointer(u64),
@@ -276,8 +277,8 @@ public lock = function (
     seen: Seen(flag, id, _) = _,
     ticket: Tickets(book, tickets, 1) = _,
     mask: Mask(thread, bound) = _,
-    may: Blocking = _,
-) -> (inner: P, guard: Guard(flag, id) = _, stake = _, seen = _, mask = _, may = _) {
+    obligations: Obligations(thread, .Nil) = _,
+) -> (inner: P, guard: Guard(flag, id) = _, stake = _, seen = _, mask = _, obligations = _) {
     // The exchange reads at .Acquire and does not release: its write
     // publishes nothing.
     atomic.in_none();
@@ -329,7 +330,7 @@ public lock = function (
 // Takes the mutex where it is free, for a ticket, with one compare and
 // exchange. `ok` says whether it did: then it gives what the mutex protects
 // and the guard, and otherwise the ticket back. It does not wait, so it asks
-// no Blocking.
+// no `Obligations`.
 public try_lock = function (
     P: tracked Type,
     flag: Pointer(u64),

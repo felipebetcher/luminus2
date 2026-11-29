@@ -12,7 +12,7 @@ serve = function (done: List(Event) = _, effects: Effects(done) = _, thread: Thr
     }
 };
 idle = function (n: u64, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> u64 {
-    loop tick {
-        tick() //~ ERROR LUS5005
+    loop tick { //~ ERROR LUS5005
+        tick()
     }
 };

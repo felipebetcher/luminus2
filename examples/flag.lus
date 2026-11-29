@@ -21,7 +21,8 @@ threads = std.threads;
 invariant = std.invariant;
 (Name) = std.logical;
 (Pointer, Access) = std.memory;
-(Event, Effects, Blocking, exit, Exited) = std.effects;
+(Event, Effects, exit, Exited) = std.effects;
+(Signal, Obligations) = std.threads;
 (ThreadId, Bound, Below, Mask, Invariant, Stake) = std.invariant;
 (Phase, Write, Cell, Seen, Turn, none) = std.atomic;
 
@@ -94,8 +95,8 @@ Back = function (state: Setter) -> Type {
 
 // One store of 1, at .Release. The Turn is of the last write of the flag,
 // which `turn_last` says, and a write of 1 leaves no Turn: 1 is .Final.
-set = function (state: Setter, thread: ThreadId, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), may: Blocking)
-    -> (effects: Effects(append(_, done)) = _, root = _, may = _, result: Back(state) = _) {
+set = function (state: Setter, thread: ThreadId, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), end: Signal, obligations: Obligations(thread, [end]))
+    -> (effects: Effects(append(_, done)) = _, root = _, obligations = _, result: Back(state) = _) {
     (at = flag, shared = fact) = state;
     (saw = start_view) = atomic.in_none();
     invariant.open(handle = fact);
@@ -117,7 +118,8 @@ set = function (state: Setter, thread: ThreadId, done: List(Event), effects: Eff
 };
 
 // Loads the flag until it is not 0. The loop has no bound: it ends when the
-// other thread has set the flag.
+// other thread has set the flag, so it asks the `Obligations` of its thread
+// with nothing owed (syntax.md, May not end).
 wait = function (
     at: Pointer(u64),
     id: Name = _,
@@ -129,7 +131,8 @@ wait = function (
     stake: Stake(name, _) = _,
     seen: Seen(at, id, _) = _,
     mask: Mask(thread, bound) = _,
-) -> (stake = _, seen = _, mask = _) {
+    obligations: Obligations(thread, .Nil) = _,
+) -> (stake = _, seen = _, mask = _, obligations = _) {
     (saw = start_view) = atomic.in_none();
     // The Stake, the Seen and the Mask are captured: each turn takes them and
     // gives them back as they were.
@@ -150,7 +153,7 @@ main = function (effects: Effects(.Nil)) -> Exited {
     done: u64 = 0;
     // The access to `done` goes into the atomic cell.
     (shared = fact) = start(at = done.pointer);
-    (running = setter) = threads.start(state = (at = done.pointer), run = set);
+    (running = setter) = threads.start(state = (at = done.pointer), level = .(first = 1, second = 0), run = set);
     wait(at = done.pointer);
     threads.finish(running = setter);
     // The two halves are back: the invariant ends, and the whole Seen gives

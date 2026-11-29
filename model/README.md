@@ -674,6 +674,10 @@ concurrency.
 | `prophecy.end` | move | `prophecy_end` | `atomics/prophecy.v` | same | |
 | `threads.spawn` | call to C | `spawn_spec` | `threads/spawn.v` | less | |
 | `threads.join` | call to C | `join_spec` | `threads/spawn.v` | same | |
+| `Obligations` | name | `t ↪[threads] th`, the signals the thread owes | `waits/logic.v` | | |
+| `level_of` | name | the level a spawn gives the signal of the child's end | `waits/logic.v` | | |
+| `make_signal` | move | `wp_make` | `waits/logic.v` | less: the lemma names the flag of the new signal, which the program allocated, and spends its metadata token; the library makes a signal of no flag | |
+| `set_signal` | move | `wp_set` | `waits/logic.v` | less: the lemma carries the atomic store that sets the flag, as one step with the set; the library sets the signal with no store | |
 | `no_mask_of_own`, `no_mask_of_trade`, `no_mask_of_prophecy` | fact |  |  | none: `NoMask` is `True` in the model (`prelude.lus`) |  |
 
 - `Own A γ a` is the `own` of Iris at one camera for every algebra over `M`,
@@ -694,9 +698,10 @@ concurrency.
 - `threads.spawn` and `threads.join` are programs over `Fork`, a shared cell
   and one block from the allocator, for a state of `ns` words and a result
   of `nr` words, as the backend lowers them. The allocator is the only one
-  that refuses. `Effects` and `Blocking` have no reading: `spawn_spec` holds
-  for any reading of each that holds with no premise, and `join_spec` for
-  any reading of `Blocking`. `spawn_spec` states less than `spawn`: it asks
+  that refuses. `Effects` has no reading: `spawn_spec` holds for any reading
+  of it that holds with no premise. What the thread owes is read in
+  `waits/logic.v`, whose `wp_spawn` gives the child the signals the parent
+  names; `spawn_spec` and `join_spec` do not state it yet. `spawn_spec` states less than `spawn`: it asks
   one level above the depth of every result, `∀ rs, below (Q rs) l`, which
   the external does not ask, and it says nothing of the trace.
 
@@ -717,7 +722,7 @@ the width.
 | `piece` | name | `Piece`, which names an address and no type | `layout.v` | | |
 | `divisible_of_device` | fact | | | none: owes `device T l p ⊣⊢ ∗ device Tᵢ (l + offᵢ) p` over the fields of a record, `os = record_offsets Ts`, the cut by field with no shell that the checker writes through it. The model has no reading of `Device`, a token of the hardware; in Luminus it holds, as any cut of a token with no field, since `device.lus` makes a `Device` of any address from `.()`, but no statement over the fields of every record can be written there | |
 | `Unaligned` | name | `unaligned` | `types.v` | | |
-| `Effects`, `Blocking` | name | none: each lemma holds whatever they are | | | |
+| `Effects` | name | none: each lemma holds whatever it is | | | |
 | `number` | instruction | `number` | `std/bytes.v` | same | |
 | `value` | instruction | `value`, `NumOp` | `std/bytes.v` | same | |
 | `value_number` | fact | `value_number` | `std/bytes.v` | same | |

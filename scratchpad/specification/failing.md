@@ -107,17 +107,39 @@ what the compiler says, and where the defect is judged to be. Run one with
   does not write the call as a cell, or `memory.lus`, whose declaration
   says otherwise.
 
-## The library
+## The library, and what stays unverified
 
-- `threads.lus` has no `Obligations`, `make_signal`, `set_signal`,
-  `Signal` or `Below`, which concurrency.md, Waits names, and still threads
-  a `Blocking` through `spawn` and `join`; `effects.lus` has no role
-  `Observable` (library.md, The trace). So `concurrency/waits.lus` and
-  `loops/server.lus` fail at their imports (LUS2011), and no `unbounded`
-  loop can be written as syntax.md, May not end has it.
-- `mutex.lus` (`take`), `system.lus` (`wait_ever` and the one after it) and
-  `examples/flag.lus` enter `unbounded` loops holding no `Obligations`:
-  LUS4018 by syntax.md, May not end, once the checker asks it.
+The library now says what the text says: `threads.lus` has `Level`,
+`Signal`, `Obligations`, `Below`, `make_signal`, `set_signal` and
+`level_of`, `spawn` splits what the parent owes and gives the child its end
+to owe, `join` asks `Below` of the level of that end, and `Blocking` is
+gone from `effects.lus`, `threads.lus`, `system.lus`, `mutex.lus` and the
+examples, which hold the `Obligations` their `unbounded` loops and their
+waits on the outside world ask. `effects.lus` has `Observable`. What the
+checker does not ask yet, and so stays unverified:
+
+- No declaration carries `#[role(...)]` for `Obligations`, `Signal`,
+  `Below`, `make_signal`, `set_signal`, `Observable` or the signals a loop
+  waits on: library.md lists them as roles, and a role the checker does
+  not know is LUS1015 (library.md, Roles). Defect: the checker's table of
+  roles (`luminus_names`, `role_table.rs`).
+- `main` is given no `Obligations(first, .Nil)` (library.md, `main`), so
+  the `unbounded` loop of `examples/flag.lus` cannot be entered from it.
+  Defect: the checker.
+- The entry of an `unbounded` loop asks nothing, so a loop with no
+  `Obligations` is accepted (above, An `unbounded` loop entered...).
+- A turn that waits (values.md, How it ends, 3) and a server loop (4) are
+  not read: `loops/server.lus`, `serve`, is LUS5005 where the text accepts
+  it. Defect: the checker (`walk/loops.rs` and the measure).
+- `Below` at a wait is a hole the arithmetic decides as written; whether
+  `join` is the only wait that asks it is not checked of `mutex.lus`.
+- `examples/mutex_counter.lus`: a thread `spawn` makes owes its end until
+  it ends, so it cannot take a mutex whose loop is `unbounded`, and the
+  example is refused there (LUS4018). The text is sound here; `mutex.lus`
+  must wait on a signal of the thread that holds it, as a turn that waits,
+  rather than spin without a bound. Not written in this round.
+- The externals added (`Obligations`, `make_signal`, `set_signal`,
+  `level_of`) have no lemma in `model/` yet (README.md, What is trusted).
 
 ## Codes the text gives no condition for
 

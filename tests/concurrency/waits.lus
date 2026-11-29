@@ -8,6 +8,6 @@ spins = function (n: u64, thread: ThreadId = _, obligations: Obligations(thread,
     loop forever unbounded { forever() }
 };
 owing = function (n: u64, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> u64 {
-    signal = make_signal(level = (first = 1, second = 0));
+    signal = make_signal(level = .(first = 1, second = 0));
     loop forever unbounded { forever() } //~ ERROR LUS4018
 };
