@@ -26,7 +26,7 @@
 //! | a sort, two function types or two tuple types whose binders hold their values otherwise, both classes known (`Check::marks_apart`) | `Empty` |
 //! | a sort, two function types of one kind and one count | a tuple: for each binder and for the result, the equality of the two types |
 //! | a sort, two tuple types of one length | a tuple: for each field, the equality of the two types |
-//! | a sort, one `type` at two runs of arguments | a tuple: for each field of each constructor, the equality of the two types |
+//! | a sort, one `type` at two runs of arguments, no quotient | a tuple: for each field of each constructor, the equality of the two types |
 //!
 //! A field is equal to a field at the type it has under the fields of
 //! the second side: the field of the first side is cast there, and the
@@ -402,8 +402,8 @@ impl<'s> Converting<'s> {
     /// of two function types and for their results, for each field of two
     /// tuple types, for each field of each constructor of one `type` at
     /// two runs of arguments, the equality of the two types. None for
-    /// two applications of a declared former, and where a class of two
-    /// function types is not known yet.
+    /// two applications of a declared former or of the quotient, and
+    /// where a class of two function types is not known yet.
     fn row_of_one_shape(&mut self, equality: Equality) -> Answer<Option<Row>> {
         let (left, right) = (
             self.weak_head(equality.left)?,
@@ -427,6 +427,13 @@ impl<'s> Converting<'s> {
                     self.state().declaration(self.work(), node.global()),
                     Some(Declaration::Former { .. })
                 ) {
+                    return Ok(None);
+                }
+                // Two quotients are not one by the type of their field
+                // alone: their relations say which values are one, and
+                // two classes equal at one relation would be equal at
+                // the other. Their equality stays as written.
+                if matches!(self.known_name(node.global()), Some(Known::Quotient { .. })) {
                     return Ok(None);
                 }
                 let constructors = self
