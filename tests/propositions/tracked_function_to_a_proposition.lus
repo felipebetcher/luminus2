@@ -1,0 +1,33 @@
+// theory.md, The class: a tracked function type to a proposition is a
+// proposition. A value of it uses the tokens it is given exactly once,
+// whether a lambda gives it or a hole does, so a copy of it, held `ghost`,
+// spends no token twice and loses none.
+external Token: tracked Type;
+external spend: tracked function (token: Token);
+
+Spent = tracked function (token: Token) -> 1 == 1;
+close = function (spent: Spent, token: Token) -> Unit { proof = spent(token = token); Unit.() };
+
+// Given where nothing runs, the lambda still counts its token.
+kept = function (token: Token) -> Unit { //~ RULE theory.md#the-class
+    close(spent = function (token) { spend(token = token); .Reflexivity }, token = token)
+};
+dropped = function (token: Token) -> Unit {
+    close(spent = function (token) { .Reflexivity }, token = token) //~ ERROR LUS4001
+};
+twice = function (token: Token) -> Unit {
+    close(spent = function (token) { spend(token = token); spend(token = token); .Reflexivity }, token = token) //~ ERROR LUS4001
+};
+// In the body of a lemma, an erased position.
+made = function (n: Natural) -> Spent {
+    function (token) { .Reflexivity } //~ ERROR LUS4001
+};
+
+// A hole of it is the lambda of its kind under its parameters: one with no
+// token is a proof, and one that takes a token does not spend it.
+grows: tracked function (n: Natural) -> n <= n + 1 = _; //~ RULE proofs.md#decided-holes/under-parameters
+forged: Spent = _; //~ ERROR LUS4001
+// A binder of it is no value of one value left out of a call.
+lost = function (token: Token) -> Unit {
+    close(token = token) //~ ERROR LUS4001
+};

@@ -211,6 +211,7 @@ fn fields_proved(
                         result: Box::new(ProofPart::Value(type_)),
                     },
                     value: ProofPart::Function {
+                        kind: luminus_rules::terms::Kind::Erased,
                         binders,
                         body: Box::new(ProofPart::Value(value)),
                     },
@@ -314,6 +315,7 @@ fn chain(
                 result: Box::new(ProofPart::Value(goal.type_())),
             },
             value: ProofPart::Function {
+                kind: luminus_rules::terms::Kind::Erased,
                 binders,
                 body: Box::new(cases),
             },

@@ -30,9 +30,17 @@ position. Proofs come from:
 
 These hold of a hole of every kind.
 
-**One value.** A binder or a hole whose type has one value is that value
-([Rules](theory.md#rules), rule 5). Such a binder is left out of a call, and
-such a field of a result is not given.
+**One value.** A binder or a hole whose type has one value that
+constructors build is that value ([Rules](theory.md#rules), rule 5): a tuple
+type, or a `type` of one constructor and no index other than a quotient,
+each of whose fields has such a value. Such a binder is left out of a call,
+and such a field of a result is not given. A proposition, a token and a
+function type into a type of one value have one value too
+([`OneValue`](#onevalue)), which says only that two of their values are
+one: no value of them is made from nothing. A token is found by the search
+([The search for tokens](tokens.md#the-search-for-tokens)), a proof is
+decided as a goal, and a function type is decided under its parameters
+(below).
 
 **One constructor.** A hole whose type is a `type` of one constructor is that
 constructor. The equations of its indices are decided
@@ -41,7 +49,12 @@ of goals is decided field by field: `both: (low: a <= b, high: b <= a) = _;`.
 
 **Under parameters.** A hole whose type is a function type into a goal is
 decided under its parameters, which are hypotheses there. A bare `_` is read
-as the lambda `function (h) { _ }`. `Not(P)` is such a type.
+as the lambda `function (h) { _ }`, of the kind of that type. `Not(P)` is
+such a type. A lambda for a tracked function type uses each token it takes
+exactly once ([Functions](syntax.md#functions)), and a goal uses none: so a
+hole of a tracked function type that takes a token, as `tracked function
+(token: Access(at, value)) -> Unit`, is LUS4001, and no token is lost
+through a proof made from nothing.
 
 **Contradiction.** Any contradiction in scope decides a hole of any kind. The
 contradictions are:

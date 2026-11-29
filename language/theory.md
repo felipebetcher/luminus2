@@ -459,7 +459,14 @@ The class of a type is found after substitution, on the type as applied:
   move of tokens. A function type to a proposition that does not run is a
   proposition (rule 4 of [Rules](#rules)). One that runs takes a value used
   once and uses it by what it runs, as closing a file and proving it closed
-  does, so it is code, `free`, whatever its result. A function type carries
+  does, so it is code, `free`, whatever its result. A tracked one is a
+  proposition: it gives back no token, and each value of it uses the
+  tokens it is given exactly once, since the body of a lambda for it is
+  counted wherever the lambda stands and a hole of it is such a lambda
+  ([Decided holes](proofs.md#decided-holes)). So a copy of it spends no
+  token twice, since each call is given its own, and two of its values,
+  which differ only in how they spend what they are given, are one. A
+  function type carries
   the marks of its binders, and two are one binder for binder, mark for
   mark, of one kind;
 - `Type` is `ghost`;

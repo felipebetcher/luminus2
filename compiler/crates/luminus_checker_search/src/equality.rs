@@ -3260,6 +3260,7 @@ fn congruence_of_tuple(
             tuple_type.clone(),
             Part::Value(result_type),
             Part::Function {
+                kind: luminus_rules::terms::Kind::Erased,
                 binders: vec![(whole, tuple_type, None)],
                 body: Box::new(body),
             },
@@ -3340,6 +3341,7 @@ fn congruence_of_field(
             Part::Value(record),
             Part::Value(result_type),
             Part::Function {
+                kind: luminus_rules::terms::Kind::Erased,
                 binders: vec![(variable, Part::Value(record), None)],
                 body: Box::new(Part::Field(
                     Box::new(Part::Value(Value::Local(variable))),
@@ -3440,6 +3442,7 @@ fn congruence_over(
                 Part::Value(argument_type),
                 Part::Value(result_type),
                 Part::Function {
+                    kind: luminus_rules::terms::Kind::Erased,
                     binders: vec![(variable, Part::Value(argument_type), None)],
                     body: Box::new(Part::Value(body)),
                 },
@@ -3946,6 +3949,7 @@ fn cycle_refuted(
                 Part::Value(argument_type),
                 Part::Value(result_type),
                 Part::Function {
+                    kind: luminus_rules::terms::Kind::Erased,
                     binders: vec![(bound, Part::Value(argument_type), None)],
                     body: Box::new(Part::Value(body)),
                 },
@@ -3992,6 +3996,7 @@ fn cycle_refuted(
     .0;
     let same = check.proof_binder(same_type);
     let function = Part::Function {
+        kind: luminus_rules::terms::Kind::Erased,
         binders: vec![
             (variable, Part::Value(of), None),
             (same, Part::Value(same_type), None),
