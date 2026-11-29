@@ -183,7 +183,7 @@ fn piece_of(check: &mut Elaborator<'_>, node: Node, at: usize, type_: Value) -> 
     let (live, _) = at_class(check, asked.key(), address)?;
     for held in live {
         let theirs = argument_of(check, held.type_, at)?;
-        if crate::asking::addresses::is_at(check, node, theirs, &target)?
+        if crate::tokens::relation::is_at(check, node, theirs, &target)?
             && check.converts_as_it_stands(held.type_, type_)?
         {
             return Ok(Some(held));

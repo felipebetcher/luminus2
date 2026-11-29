@@ -293,27 +293,18 @@ unknowns, the logs and the lookups), `report/` (what it says), `asking/`
 (the readers and askers of the rules), `search/` (the search for
 proofs), `tokens/` (the search for tokens and the stages that fill what
 a statement left open) and `walk/` (the walk over the source, the top).
-A function calls functions of its folder and of the folders below it.
-What woke is taken up below the walk (`asking/woken.rs`): a step that
-wakes what waits, as a reading where a step stands that keeps a part of
-a loop's head, takes it up there, and the walk hands down how a walk and
-the stages are taken up where it makes the checker (`TakeUp`). Five
-calls still go from below to what takes the walk or the search up again
-or to a table above:
-
-- a part found where a type is asked meets it by the walk's rule
-  (`tokens/checked.rs`, `checked`, calls `walk/expression.rs`, `met`),
-  which reads an array, a view and a cast;
-- the stages write a token's statement (`tokens/stages.rs`, `token`,
-  calls `walk/statements.rs`, `block_value`);
-- a move of the search writes its call (`tokens/moves.rs`,
-  `moved_through`, calls `walk/expression.rs`, `call_written`);
-- two addresses are told apart by a goal the search for tokens proves
-  where it stands (`asking/addresses.rs`, `Numbers::proved`, calls
-  `tokens::prove`);
-- a hypothesis is kept by its head where the head has a decider, read
-  from the table of deciders (`asking/unify.rs`, `answers`, reads
-  `search/deciders.rs`, `played_at`).
+A function calls functions of its folder and of the folders below it,
+and none above. What woke is taken up below the walk
+(`asking/woken.rs`): a step that wakes what waits, as a reading where a
+step stands that keeps a part of a loop's head, takes it up there. What
+a layer below needs of the walk or of the search the walk hands down
+where it makes the checker (`state/elaboration.rs`, `Lent`): how a walk
+and the stages are taken up, the value of a type with every entry left
+out, a part met at its type, the rule of a call over operands that may
+be parts of the source, and whether a decider reads a goal's head. So
+the search for tokens proposes a call and the walk writes it, as an
+event loop runs the handlers its owner registered. How two addresses
+stand to each other is the search for tokens' (`tokens/relation.rs`).
 
 The types of the state are read where they are written, in any folder.
 

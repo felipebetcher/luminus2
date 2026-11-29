@@ -70,6 +70,7 @@
 //! nests, on a stack that grows (`Check::nested`), and not as the
 //! statements of a block follow one another.
 
+use crate::asking::operands::Operand;
 use luminus_diagnostics::{Code, Message, Value as Named};
 
 use luminus_rules::terms::{Kind, Member, Read, Target};
@@ -2097,41 +2098,6 @@ pub(crate) fn left_out_of(check: &Elaborator<'_>, filled: &[Option<Node>]) -> Ve
 pub(crate) fn left_out(check: &Elaborator<'_>, entry: Option<Node>) -> bool {
     let statement = check.elaboration.statement;
     entry.is_none_or(|entry| matches!(statement.expression(entry), Expression::Hole))
-}
-
-/// An operand of a call the checker writes for a form of the language,
-/// as an operator or a literal (`walk/operators.rs`, `walk/literals.rs`).
-pub(crate) enum Operand {
-    /// A part of the source, walked against the type of its binder.
-    Node(Node),
-    /// A part walked apart, to find its type or as a term the checker
-    /// wrote for it, with the node it is blamed at: its events stand
-    /// where the call takes it.
-    Walked { node: Node, part: Typed },
-    /// No part: the binder is left out, as a call that does not give it
-    /// leaves it, at the node it is blamed at.
-    LeftOut(Node),
-    /// A value the checker wrote, written back where the binder that
-    /// takes it stands and at its type (`Check::written_operand`), with
-    /// the node it is blamed at.
-    Value { node: Node, value: Value },
-    /// The tuple of values the checker read, at the type of the binder,
-    /// with the node it is blamed at: the opened parts a loop's call gives
-    /// (`asking/heads.rs`).
-    Values { node: Node, values: Vec<Value> },
-}
-
-impl Operand {
-    /// The node of the source it stands for.
-    pub(crate) fn node(&self) -> Node {
-        match self {
-            Self::Node(node)
-            | Self::Walked { node, .. }
-            | Self::LeftOut(node)
-            | Self::Value { node, .. }
-            | Self::Values { node, .. } => *node,
-        }
-    }
 }
 
 /// Walks a part apart, to find its type before the call it is an

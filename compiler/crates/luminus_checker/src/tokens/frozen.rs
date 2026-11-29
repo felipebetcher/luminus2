@@ -74,9 +74,9 @@ pub(crate) fn thawed(
         };
         let theirs = frozen.arguments[position];
         let held_address = crate::asking::addresses::read(check, theirs)?;
-        use crate::asking::addresses::Relation;
+        use crate::tokens::relation::Relation;
         let steps =
-            match crate::asking::addresses::relation(check, node, &asked_address, &held_address)? {
+            match crate::tokens::relation::relation(check, node, &asked_address, &held_address)? {
                 Relation::Same => Vec::new(),
                 Relation::Inside(steps) => steps,
                 Relation::Stopped(spent) => return Err(budget(check, node, spent)),

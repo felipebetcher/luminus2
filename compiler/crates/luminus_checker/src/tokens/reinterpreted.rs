@@ -169,8 +169,8 @@ pub(super) fn mended(
         let mut above = read.clone();
         above.steps.pop();
         if !matches!(
-            crate::asking::addresses::relation(check, node, &target, &above)?,
-            crate::asking::addresses::Relation::Same | crate::asking::addresses::Relation::Equal
+            crate::tokens::relation::relation(check, node, &target, &above)?,
+            crate::tokens::relation::Relation::Same | crate::tokens::relation::Relation::Equal
         ) {
             continue;
         }

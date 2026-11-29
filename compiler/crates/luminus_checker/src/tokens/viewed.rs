@@ -92,8 +92,8 @@ pub(super) fn viewed_back(
                 continue;
             }
             if matches!(
-                crate::asking::addresses::relation(check, node, target, &read)?,
-                crate::asking::addresses::Relation::Same
+                crate::tokens::relation::relation(check, node, target, &read)?,
+                crate::tokens::relation::Relation::Same
             ) {
                 views.push(at);
             }

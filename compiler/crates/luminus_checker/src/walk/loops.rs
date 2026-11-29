@@ -62,9 +62,10 @@ use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Held, Standing, Ty
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 
 use crate::asking::heads::{standing, standing_for};
+use crate::asking::operands::Operand;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::tokens::checked::{stand_at, unknown_type};
-use crate::walk::expression::{Operand, call_with, check_against};
+use crate::walk::expression::{call_with, check_against};
 use crate::walk::labels::label;
 use crate::walk::signatures::{Item, SourceBinders};
 use crate::walk::writes::{

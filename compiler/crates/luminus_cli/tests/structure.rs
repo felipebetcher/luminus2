@@ -2414,6 +2414,11 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
         "that a narrower cell is no larger than the bytes it is seen over",
     ),
     (
+        "NaturalLess",
+        "that a range or a cell stands below another, the goal two addresses are told apart by \
+         (`relation.rs`)",
+    ),
+    (
         "Freezable",
         "the trait a token is frozen and thawed through",
     ),

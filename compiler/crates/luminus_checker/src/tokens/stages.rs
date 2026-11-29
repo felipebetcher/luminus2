@@ -232,8 +232,9 @@ pub(crate) fn token(check: &mut Elaborator<'_>, open: &Open, ending: Ending) -> 
                 return Ok(Staged::NotMine);
             }
             let expected = check.as_type(type_)?;
+            let left_out = check.elaboration.lent.left_out;
             let (built, _) = luminus_rules::Typing::resumed(check, later, (), |check, ()| {
-                crate::walk::statements::block_value(check, node, None, Some(expected))
+                left_out(check, node, expected)
             })?;
             let fitted = check.fill_unknown(unknown, built?)?;
             crate::asking::unify::fitted_at(check, fitted, at)?;

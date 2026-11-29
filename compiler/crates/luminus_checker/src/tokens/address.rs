@@ -435,11 +435,11 @@ pub(super) fn compare(
     ),
     doubt: &mut Option<String>,
 ) -> Elab<()> {
-    use crate::asking::addresses::Relation;
+    use crate::tokens::relation::Relation;
     let theirs = argument_of(check, held.type_, at)?;
     let asked_address = crate::asking::addresses::read(check, address)?;
     let held_address = crate::asking::addresses::read(check, theirs)?;
-    match crate::asking::addresses::relation(check, node, &asked_address, &held_address)? {
+    match crate::tokens::relation::relation(check, node, &asked_address, &held_address)? {
         Relation::Same => {
             same.push((held, None, true));
             return Ok(());
@@ -690,7 +690,7 @@ pub(crate) fn token_of_field(
     address: Value,
     field: u32,
 ) -> Elab<Option<Held>> {
-    use crate::asking::addresses::Relation;
+    use crate::tokens::relation::Relation;
     let Some(access) = role_head(check, Role::Access) else {
         return Ok(None);
     };
@@ -701,7 +701,7 @@ pub(crate) fn token_of_field(
             continue;
         };
         let theirs = crate::asking::addresses::read(check, theirs)?;
-        let held = match crate::asking::addresses::relation(check, node, &asked, &theirs)? {
+        let held = match crate::tokens::relation::relation(check, node, &asked, &theirs)? {
             Relation::Same => held,
             Relation::Inside(steps) => cut_down(check, node, held, &steps)?,
             Relation::Stopped(spent) => return Err(budget(check, node, spent)),
@@ -739,7 +739,7 @@ pub(crate) fn at_address(
     address: Value,
     above: bool,
 ) -> Elab<(Vec<Held>, Vec<Held>)> {
-    use crate::asking::addresses::Relation;
+    use crate::tokens::relation::Relation;
     let Value::Local(root) = crate::asking::addresses::root(check, address)? else {
         return Ok((Vec::new(), Vec::new()));
     };
@@ -753,7 +753,7 @@ pub(crate) fn at_address(
                 continue;
             };
             let theirs = crate::asking::addresses::read(check, theirs)?;
-            match crate::asking::addresses::relation(check, node, &asked, &theirs)? {
+            match crate::tokens::relation::relation(check, node, &asked, &theirs)? {
                 Relation::Same => found.push(held),
                 Relation::Inside(_) if above => found.push(held),
                 Relation::Stopped(spent) => return Err(budget(check, node, spent)),

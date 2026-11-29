@@ -13,7 +13,6 @@ use crate::state::elaboration::{Elab, Elaborator};
 use crate::state::unknowns::Purpose;
 use crate::tokens::in_front::Writing;
 use crate::walk::call::Answer;
-use crate::walk::expression::met;
 use luminus_names::names::At;
 use luminus_rules::terms::{Class, Unknown};
 use luminus_rules::{CallStep, Expected, Fresh, Parameter, Typed, Value};
@@ -74,7 +73,8 @@ pub(crate) fn checked(
     expected: Expected,
 ) -> Elab<Typed> {
     let woken = crate::state::unknowns::woken_so_far(check);
-    let met = met(check, node, typed, expected)?;
+    let meets = check.elaboration.lent.meets;
+    let met = meets(check, node, typed, expected)?;
     crate::asking::woken::part_ends(check, woken)?;
     Ok(met)
 }

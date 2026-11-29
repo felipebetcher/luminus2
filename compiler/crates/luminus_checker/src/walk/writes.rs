@@ -52,9 +52,10 @@ use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Standing, Subject,
 use luminus_syntax::{Children, Node, NodeKind, Postfix, Token};
 
 use crate::asking::heads::standing;
+use crate::asking::operands::Operand;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
 use crate::tokens::checked::{stand_at, unknown_type};
-use crate::walk::expression::{Operand, call_with};
+use crate::walk::expression::call_with;
 use crate::walk::front;
 use crate::walk::labels::{jumps_out, label};
 use crate::walk::loops::{Handed, InWork, current_standing, handed_type, of_a_cell, used_once};

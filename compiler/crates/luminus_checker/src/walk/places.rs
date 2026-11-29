@@ -71,8 +71,8 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{Fresh, Local, Standing, Subject, Typed, Value};
 use luminus_syntax::{Node, NodeKind, Pattern, Postfix, Token};
 
+use crate::asking::operands::Operand;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
-use crate::walk::expression::Operand;
 use luminus_names::role_table::Role;
 
 /// A step of a path, as written.

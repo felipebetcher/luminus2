@@ -75,12 +75,13 @@ use luminus_structures::natural;
 use luminus_syntax::{Children, Node, Token};
 
 use crate::asking::library::library;
+use crate::asking::operands::Operand;
 use crate::asking::woken::fits;
 use crate::search::deciders::{fits_a_word, read};
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::tokens::waiting::postpone;
 use crate::walk::constructors::construct_numbered;
-use crate::walk::expression::{Operand, call_written, check_against};
+use crate::walk::expression::{call_written, check_against};
 use crate::walk::steps::Step;
 use luminus_names::role_table::Role;
 

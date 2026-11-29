@@ -65,7 +65,8 @@ use std::sync::Arc;
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_rules::terms::{Block, Class, Member, Unknown};
 use luminus_rules::{
-    Budget, Check, Checkpoint, Environment, Escape, Local, MadeAs, Refusal, Typed, Value, Wrong,
+    Budget, Check, Checkpoint, Environment, Escape, Expected, Local, MadeAs, Refusal, Typed, Value,
+    Wrong,
 };
 use luminus_structures::{Map, PersistentMap};
 use luminus_syntax::{Node, Statement, Token};
@@ -493,24 +494,45 @@ pub(crate) struct Written {
 pub(crate) type Held<'s> = (&'s Arc<Block>, Member, bool);
 
 /// The elaboration of one block (the module's header, Lifetimes).
-/// How a step that woke is taken up where it waits above the layer
-/// that takes up what woke (`asking/woken.rs`): a walk where it stopped,
-/// and the stages again for an unknown they kept waiting. The walk hands
-/// these down where it makes the checker, so the layers below it name
-/// nothing of it.
+/// The rule of a call over the operands the checker gives, each with the
+/// name of the binder it fills where it names one.
+pub(crate) type CallWritten = for<'s, 'n> fn(
+    &mut Elaborator<'s>,
+    Node,
+    Typed,
+    Vec<(Option<&'n str>, crate::asking::operands::Operand)>,
+) -> Elab<Typed>;
+
+/// What the layers above lend those below, handed down by the walk
+/// where it makes the checker, so the layers below name nothing above
+/// them: how a step that woke is taken up where it waits above the
+/// layer that takes up what woke (`asking/woken.rs`), and the value a
+/// stage builds as the walk builds a block with no value.
 #[derive(Clone, Copy)]
-pub(crate) struct TakeUp {
+pub(crate) struct Lent {
     /// Takes up the walk kept at this serial of the steps that wait.
-    pub(crate) walk: for<'s> fn(&mut Elaborator<'s>, u32) -> Elab<()>,
+    pub(crate) take_up_walk: for<'s> fn(&mut Elaborator<'s>, u32) -> Elab<()>,
     /// Runs the stages again for an unknown, where its statement ended
     /// or not.
-    pub(crate) stages: for<'s> fn(&mut Elaborator<'s>, Unknown, bool) -> Elab<()>,
+    pub(crate) stages_again: for<'s> fn(&mut Elaborator<'s>, Unknown, bool) -> Elab<()>,
+    /// The value of a type with every entry left out, as a block with no
+    /// value at the node is (`walk/statements.rs`, `block_value`).
+    pub(crate) left_out: for<'s> fn(&mut Elaborator<'s>, Node, Expected) -> Elab<Typed>,
+    /// A part met at the type expected, as the walk meets it: by the
+    /// rule, as an array, a view or a cast (`walk/expression.rs`, `met`).
+    pub(crate) meets: for<'s> fn(&mut Elaborator<'s>, Node, Typed, Expected) -> Elab<Typed>,
+    /// The rule of a call over operands the checker gives, which the walk
+    /// writes where an operand is a part of the source
+    /// (`walk/expression.rs`, `call_written`).
+    pub(crate) call_written: CallWritten,
+    /// Whether a decider of the search reads a goal of this head
+    /// (`search/deciders.rs`, `played_at`).
+    pub(crate) decided_head: for<'s> fn(&mut Elaborator<'s>, Value) -> Elab<bool>,
 }
 
 pub(crate) struct Elaboration<'s> {
-    /// How the walk and the stages take up a step that woke, handed down
-    /// by the walk (`TakeUp`).
-    pub(crate) take_up: TakeUp,
+    /// What the layers above lend those below (`Lent`).
+    pub(crate) lent: Lent,
     pub(crate) statement: Statement<'s>,
     pub(crate) statement_index: u32,
     /// The statements of the file, which a fix may write in front of
@@ -694,10 +716,10 @@ impl<'s> Elaboration<'s> {
         (statements, statement): (&'s [Statement<'s>], Statement<'s>),
         (names, program): (&'s Names, &'s Program),
         admissions: &'s mut luminus_rules::Admissions,
-        take_up: TakeUp,
+        lent: Lent,
     ) -> Self {
         Self {
-            take_up,
+            lent,
             admissions,
             program,
             statements,

@@ -2,7 +2,7 @@
 //! a walk taken up where it stopped, and the stages run again for an
 //! unknown they kept waiting, each after what woke it. The walk and the
 //! stages are above this layer: the walk hands down how each is taken
-//! up where it makes the checker (`state/elaboration.rs`, `TakeUp`), so
+//! up where it makes the checker (`state/elaboration.rs`, `Lent`), so
 //! a step below the walk that wakes what waits takes it up here and
 //! names nothing above it.
 //!
@@ -27,7 +27,7 @@ pub(crate) fn fits(check: &mut Elaborator<'_>, found: Value, expected: Value, at
 
 /// Takes up what was woken, until nothing is: a comparison is asked
 /// again, and a walk goes on, and the stages run again for what they kept waiting,
-/// each as the walk handed down (`TakeUp`).
+/// each as the walk handed down (`Lent`).
 pub(crate) fn drain(check: &mut Elaborator<'_>) -> Elab<()> {
     drain_since(check, 0)
 }
@@ -68,13 +68,13 @@ pub(crate) fn drain_since(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
             // A walk taken up may solve what wakes the next, which is
             // taken up after it, before anything woken earlier.
             Waits::Walk(_) => {
-                let walk = check.elaboration.take_up.walk;
+                let walk = check.elaboration.lent.take_up_walk;
                 check.nested(|check| walk(check, kept))?;
                 mark = 0;
             }
             Waits::Stages { unknown, ended } => {
                 crate::state::elaboration::unknowns(check).settle(kept);
-                let stages = check.elaboration.take_up.stages;
+                let stages = check.elaboration.lent.stages_again;
                 check.nested(|check| stages(check, unknown, ended))?;
             }
         }

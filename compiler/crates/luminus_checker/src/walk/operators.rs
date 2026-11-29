@@ -69,11 +69,12 @@ use luminus_syntax::{Expression, Node, Operands, TokenKind};
 
 use crate::asking::instances::{beyond_numbers, is_former, key_of, no_instance, role_key};
 use crate::asking::library::library;
+use crate::asking::operands::Operand;
 use crate::search::decisions::{Decides, Field, Held, decision_at, held};
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::tokens::checked::{checked, field_written};
 use crate::walk::constructors::construct_numbered;
-use crate::walk::expression::{Operand, call_written, check_against, not_built, walked};
+use crate::walk::expression::{call_written, check_against, not_built, walked};
 use luminus_names::role_table::Role;
 
 /// What the operands of an operation are: a number of the table. A

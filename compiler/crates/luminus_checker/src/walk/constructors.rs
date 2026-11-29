@@ -13,12 +13,13 @@ use luminus_rules::terms::{Class, Target};
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Node, Token};
 
+use crate::asking::operands::Operand;
 use crate::report::blame::text;
 use crate::state::elaboration::{Elab, Elaborator, Stop, address, node as at_node};
 use crate::tokens::checked::{checked, stand_at};
 use crate::tokens::in_front::alone;
 use crate::walk::call::{Answer, Entries, One, argument, read_entries};
-use crate::walk::expression::{Operand, builds, call_with, left_out_of};
+use crate::walk::expression::{builds, call_with, left_out_of};
 use crate::walk::statements::no_value;
 use luminus_names::marks::marking;
 use luminus_names::names::Constructor;

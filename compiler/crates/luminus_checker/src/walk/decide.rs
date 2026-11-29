@@ -23,9 +23,9 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::{Expected, Typed, Value};
 use luminus_syntax::Node;
 
+use crate::asking::operands::Operand;
 use crate::search::decisions::{decision_value, head};
 use crate::state::elaboration::{Elab, Elaborator, node as at_node};
-use crate::walk::expression::Operand;
 use luminus_names::role_table::Role;
 
 /// `decide(P)` at `node`, `P` written at `proposition`.

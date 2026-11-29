@@ -65,11 +65,12 @@ use luminus_rules::terms::Member;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 
+use crate::asking::operands::Operand;
 use crate::state::elaboration::{
     Elab, Elaborator, Parts, Stop, Surroundings, elsewhere, node as at_node, token as at_token,
 };
 use crate::state::roles::own;
-use crate::walk::expression::{Operand, call_with};
+use crate::walk::expression::call_with;
 use crate::walk::functions::Signature;
 use luminus_names::names::At;
 

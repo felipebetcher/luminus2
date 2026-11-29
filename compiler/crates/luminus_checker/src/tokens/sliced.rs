@@ -276,8 +276,8 @@ fn windows_mended(
         let mut seen = false;
         for other in &windows {
             if matches!(
-                crate::asking::addresses::relation(check, node, other, &window)?,
-                crate::asking::addresses::Relation::Same
+                crate::tokens::relation::relation(check, node, other, &window)?,
+                crate::tokens::relation::Relation::Same
             ) {
                 seen = true;
                 break;
@@ -370,8 +370,8 @@ pub(super) fn mended(
             retyped_twice: read.retyped_twice,
         };
         if !matches!(
-            crate::asking::addresses::relation(check, node, &shared, &theirs)?,
-            crate::asking::addresses::Relation::Same
+            crate::tokens::relation::relation(check, node, &shared, &theirs)?,
+            crate::tokens::relation::Relation::Same
         ) {
             continue;
         }
@@ -416,7 +416,7 @@ pub(super) fn mended(
         }
         if next.is_none() {
             for (index, piece) in pieces.iter().enumerate() {
-                if crate::asking::addresses::same_number(check, node, piece.start, position)? {
+                if crate::tokens::relation::same_number(check, node, piece.start, position)? {
                     next = Some(index);
                     break;
                 }
@@ -427,10 +427,10 @@ pub(super) fn mended(
         };
         let mut piece = pieces.swap_remove(next);
         position = crate::asking::addresses::sum(check, position, piece.count)?;
-        piece.start = crate::asking::addresses::difference(check, node, piece.start, first)?;
+        piece.start = crate::tokens::relation::difference(check, node, piece.start, first)?;
         order.push(piece);
     }
-    if !crate::asking::addresses::same_number(check, node, position, end)? {
+    if !crate::tokens::relation::same_number(check, node, position, end)? {
         return Ok(None);
     }
     if order.is_empty() {
@@ -866,7 +866,7 @@ pub(super) fn inside(
     at: usize,
     held: Held,
 ) -> Elab<Option<Result<Held, String>>> {
-    use crate::asking::addresses::proved_order;
+    use crate::tokens::relation::proved_order;
     let Some(pointed) = pointed(check, asked)? else {
         return Ok(None);
     };
@@ -898,8 +898,8 @@ pub(super) fn inside(
         },
     );
     if !matches!(
-        crate::asking::addresses::relation(check, node, &asked_shared, &their_shared)?,
-        crate::asking::addresses::Relation::Same
+        crate::tokens::relation::relation(check, node, &asked_shared, &their_shared)?,
+        crate::tokens::relation::Relation::Same
     ) {
         return Ok(None);
     }
@@ -909,7 +909,7 @@ pub(super) fn inside(
         Ok(()) => (zero, start),
         Err(why) => match proved_order(check, node, (start, first), true)? {
             Ok(()) => (
-                crate::asking::addresses::difference(check, node, first, start)?,
+                crate::tokens::relation::difference(check, node, first, start)?,
                 first,
             ),
             Err(_) => return Ok(Some(Err(why))),
@@ -923,7 +923,7 @@ pub(super) fn inside(
             false => library(check, Role::TruncatedDifference, &[count, from])?,
         },
         Err(why) => match proved_order(check, node, (end, finish), true)? {
-            Ok(()) => crate::asking::addresses::difference(check, node, end, low)?,
+            Ok(()) => crate::tokens::relation::difference(check, node, end, low)?,
             Err(_) => return Ok(Some(Err(why))),
         },
     };

@@ -391,14 +391,10 @@ pub(super) fn blocking(
             if !is_open(check, address)? {
                 let asked_address = crate::asking::addresses::read(check, address)?;
                 let held_address = crate::asking::addresses::read(check, their_address)?;
-                match crate::asking::addresses::relation(
-                    check,
-                    node,
-                    &asked_address,
-                    &held_address,
-                )? {
-                    crate::asking::addresses::Relation::Apart => continue,
-                    crate::asking::addresses::Relation::Other => {
+                match crate::tokens::relation::relation(check, node, &asked_address, &held_address)?
+                {
+                    crate::tokens::relation::Relation::Apart => continue,
+                    crate::tokens::relation::Relation::Other => {
                         if let Same::Apart = same_argument(
                             check,
                             node,
@@ -410,7 +406,7 @@ pub(super) fn blocking(
                             continue;
                         }
                     }
-                    crate::asking::addresses::Relation::Stopped(spent) => {
+                    crate::tokens::relation::Relation::Stopped(spent) => {
                         return Err(budget(check, node, spent));
                     }
                     _ => {}

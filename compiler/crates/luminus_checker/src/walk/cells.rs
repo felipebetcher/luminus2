@@ -37,9 +37,10 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{Fresh, Local, Value};
 use luminus_syntax::{Node, Token};
 
+use crate::asking::operands::Operand;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::tokens::pieces::cell_type;
-use crate::walk::expression::{Operand, call_written};
+use crate::walk::expression::call_written;
 use luminus_names::role_table::Role;
 
 /// The cell of a local with an address, kept beside its address.

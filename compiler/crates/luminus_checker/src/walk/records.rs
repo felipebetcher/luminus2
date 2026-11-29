@@ -20,8 +20,8 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{Fresh, Local, Typed, Value};
 use luminus_syntax::{Node, Token};
 
+use crate::asking::operands::Operand;
 use crate::state::elaboration::{Elab, Elaborator, node as at_node, token as at_token};
-use crate::walk::expression::Operand;
 
 /// A field of a local written since it was bound: the local, the field
 /// by its number, and the local that holds what was written with its

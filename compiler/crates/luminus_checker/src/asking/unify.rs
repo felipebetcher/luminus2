@@ -82,7 +82,6 @@ use luminus_rules::{
 };
 
 use crate::report::blame::{blame, open_message, open_section};
-use crate::search::deciders::played_at;
 use crate::state::elaboration::{Elab, Elaborator, Stop};
 use crate::state::unknowns::{Purpose, Waiting, Waits};
 use luminus_names::names::{At, Place};
@@ -2348,6 +2347,7 @@ pub(crate) fn unknown_at(
 /// kept by the head of its result (`asking/unify.rs`, `Hypotheses`). O(the steps
 /// of the head).
 pub(crate) fn answers(check: &mut Elaborator<'_>, type_: Value, opens: bool) -> Elab<bool> {
+    let decided_head = check.elaboration.lent.decided_head;
     let read = check.goal_head(
         type_,
         &mut |check, function| {
@@ -2360,7 +2360,7 @@ pub(crate) fn answers(check: &mut Elaborator<'_>, type_: Value, opens: bool) -> 
             }
             Ok(Some(check.result(&telescope)?))
         },
-        &mut played_at,
+        &mut |check, head| Ok(decided_head(check, head)?.then_some(())),
     )?;
     Ok(matches!(read, GoalHead::Stopped(..)))
 }

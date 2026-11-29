@@ -143,7 +143,7 @@ pub(crate) enum Step<'s> {
         node: Node,
         relation: crate::walk::operators::Relation,
         spelling: crate::walk::operators::Spelling<'s>,
-        operands: [crate::walk::expression::Operand; 2],
+        operands: [crate::asking::operands::Operand; 2],
         proposition: bool,
         expected: Expected,
     },

@@ -157,13 +157,13 @@ use luminus_rules::terms::Unknown;
 use luminus_rules::{Budget, Fresh, Local, Typed, Value};
 use luminus_syntax::Node;
 
+use crate::asking::operands::Operand;
 use crate::asking::token_requests::*;
 use crate::asking::token_requests::{Head, given_last_in};
 use crate::asking::token_requests::{address_of, is_open, matching, token_head};
 use crate::asking::unify::is_fact;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::state::unknowns::Purpose;
-use crate::walk::expression::Operand;
 use luminus_names::role_table::Role;
 
 mod address;
@@ -180,6 +180,7 @@ pub(crate) mod moves;
 pub(crate) mod pieces;
 pub(crate) mod proof_casts;
 mod reinterpreted;
+pub(crate) mod relation;
 pub(crate) mod request;
 mod sliced;
 pub(crate) mod stages;
@@ -755,9 +756,9 @@ fn source_of(
     for held in live {
         let theirs = argument_of(check, held.type_, at)?;
         let held_address = crate::asking::addresses::read(check, theirs)?;
-        match crate::asking::addresses::relation(check, node, &asked_address, &held_address)? {
-            crate::asking::addresses::Relation::Same => return Ok(Some((held, Vec::new()))),
-            crate::asking::addresses::Relation::Inside(steps) => above = Some((held, steps)),
+        match crate::tokens::relation::relation(check, node, &asked_address, &held_address)? {
+            crate::tokens::relation::Relation::Same => return Ok(Some((held, Vec::new()))),
+            crate::tokens::relation::Relation::Inside(steps) => above = Some((held, steps)),
             _ => {}
         }
     }

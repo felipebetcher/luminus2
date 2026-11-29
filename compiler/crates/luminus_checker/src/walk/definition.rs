@@ -176,9 +176,15 @@ pub fn elaborate<'s>(
             (statements, first),
             (names, program),
             admissions,
-            crate::state::elaboration::TakeUp {
-                walk: crate::walk::steps::take_up_woken,
-                stages: crate::tokens::stages::woken,
+            crate::state::elaboration::Lent {
+                take_up_walk: crate::walk::steps::take_up_woken,
+                stages_again: crate::tokens::stages::woken,
+                left_out: |check, node, expected| {
+                    crate::walk::statements::block_value(check, node, None, Some(expected))
+                },
+                meets: crate::walk::expression::met,
+                call_written: crate::walk::expression::call_written,
+                decided_head: crate::search::deciders::decided_head,
             },
         ),
     };

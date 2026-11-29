@@ -107,6 +107,7 @@ use luminus_rules::{
 };
 use luminus_syntax::{Children, Node, Pattern, Token};
 
+use crate::asking::operands::Operand;
 use crate::report::blame::text;
 use crate::report::printer::field_signs;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
@@ -115,7 +116,7 @@ use crate::tokens::in_front::Writing;
 use crate::tokens::motives::{abstracts, empty, equal_of, motive_read_off, stated};
 use crate::walk::call::{Entries, One, read_entries};
 use crate::walk::constructors::unknown_constructor;
-use crate::walk::expression::{Operand, builds, call_with, check_against};
+use crate::walk::expression::{builds, call_with, check_against};
 use crate::walk::front::Front;
 use crate::walk::loops::Handed;
 use luminus_names::names::Constructor;

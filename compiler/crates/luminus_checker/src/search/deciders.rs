@@ -1432,6 +1432,11 @@ fn played(
     })
 }
 
+/// Whether a decider reads a goal of this head (`played_at`).
+pub(crate) fn decided_head(check: &mut Elaborator<'_>, head: Value) -> Elab<bool> {
+    Ok(played_at(check, head)?.is_some())
+}
+
 /// The role and decider of a head a goal is read to: a member, or a call
 /// of a definition, that plays a role with a decider.
 pub(crate) fn played_at(check: &mut Elaborator<'_>, head: Value) -> Elab<Option<(Role, Decider)>> {

@@ -23,10 +23,10 @@
 //! Time: O(1) for a slot and a lookup; resolution is one path of goals,
 //! each step bounded by the budget of steps.
 
+use crate::asking::operands::Operand;
 use crate::search::decisions::{HELD, Held};
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::state::resolve::{InTable, Instanced};
-use crate::walk::expression::Operand;
 use crate::walk::operators::{Domain, Operation, Spelling};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::{Key, Slot};
