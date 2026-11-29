@@ -6,7 +6,8 @@
 //! token at the cell, looked at and not taken where code runs
 //! (`looks.rs`): an access at any part, or a shell where no field covers
 //! the tag; and the
-//! value `v`, erased, which the token's content is `.Initialized` of. Its
+//! value `v`, erased, which the token's content is `.Initialized` of,
+//! and which is a name, a path or a constructor (`UnnamedInCell`). Its
 //! value is `v`, so a `match` on it refines `v` in each branch, and with
 //! it every type that names `v`, the token's among them. The `match` is
 //! one load of the tag, which the count reads as a value taken apart in
@@ -179,6 +180,26 @@ impl Parts for Tag {
                 check.fits_alone(part.type_(), stated)?;
                 let value = check.value(&part)?;
                 check.fits_alone(content, value)?;
+                // Each branch refines the value with its constructor, so
+                // the value is a name, a path or a constructor: of any
+                // other no branch could say which constructor the cell
+                // holds.
+                let weak = check.weak_head(value)?;
+                let weak =
+                    check.evaluating(|machine, work| machine.constructor_form(work, weak))?;
+                let constructor = match weak {
+                    Value::Rigid(rigid) => {
+                        let global = check.state().region()[rigid].global();
+                        matches!(
+                            check.state().declaration(check.work(), global),
+                            Some(luminus_terms::Declaration::Constructor { .. })
+                        )
+                    }
+                    _ => false,
+                };
+                if !constructor && check.state().region().path_of(weak).is_none() {
+                    return Err(Wrong::UnnamedInCell.into());
+                }
                 let parts = [&token, &part].map(|part| check.here(part));
                 let type_term = check.here(&type_);
                 Ok(PartStep::Typed(check.typed(

@@ -60,9 +60,6 @@ what the compiler says, and where the defect is judged to be. Run one with
   `waits` in the field given there is LUS5003. The compiler reads the call
   in the type as an atom apart from `v` (LUS3001 in `use`) and says nothing
   at `called`.
-- `matching/address_of_no_name.lus`, `called`. syntax.md, A `match` on an
-  address: the access states `made(x)`, a call, so no branch can say which
-  constructor the cell holds: LUS2013. The compiler accepts.
 - `elaboration/nothing_fixes.lus`, `inner`. syntax.md, Tuple types, A
   loop's type: every exit names `k`, bound inside the loop, so LUS2002. The
   compiler accepts.

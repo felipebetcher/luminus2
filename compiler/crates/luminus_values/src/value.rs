@@ -2788,6 +2788,28 @@ impl Region {
         }
     }
 
+    /// The variable a value is a path of: the variable itself, or
+    /// projections of it alone, a field of a field (`language/syntax.md`,
+    /// A `match` on an address). O(the projections).
+    pub fn path_of(&self, value: Value) -> Option<Local> {
+        let mut at = match value {
+            Value::Local(local) => return Some(local),
+            Value::Neutral(neutral) => neutral,
+            _ => return None,
+        };
+        loop {
+            let node = self.neutrals[at.0];
+            if !matches!(node.elimination, Some(Elimination::Project(_))) {
+                return None;
+            }
+            match (node.of, node.head) {
+                (Some(of), _) => at = of,
+                (None, Head::Local(local)) => return Some(local),
+                (None, _) => return None,
+            }
+        }
+    }
+
     #[inline]
     pub(crate) fn rigid(&mut self, rigid: RigidNode) -> Value {
         Value::Rigid(Rigid(self.rigids.push(rigid)))

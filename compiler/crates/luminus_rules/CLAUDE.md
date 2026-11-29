@@ -1209,7 +1209,8 @@ The block in work is the check's writer (`Check::work`).
   token at the cell, an access or a shell of the family of `Access`
   whose layout keeps the tag where no field is (`tag_bytes`), looked at
   and not taken where code runs (`looks.rs`), and the value, erased,
-  which is its value. The `match`
+  which is its value, and which is a name, a path or a constructor
+  (`UnnamedInCell`, LUS2013), since each branch refines it. The `match`
   binds its fields at `ghost` and looks at the tag in the cell
   (`SubjectKind::Taken`, `in_cell`). It trusts that the load of the tag
   gives the constructor of the content, which the model proves at the

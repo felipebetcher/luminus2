@@ -179,6 +179,11 @@ pub(crate) fn blame<'s, C: crate::report::printer::Says<'s>>(
                 (Code::WrongNumberOfArguments, "syntax.md#application", "")
             }
             Wrong::NotAnInductive => (Code::MatchOnTypeWithoutConstructors, "syntax.md#match", ""),
+            Wrong::UnnamedInCell => (
+                Code::MatchOnTypeWithoutConstructors,
+                "syntax.md#match",
+                "the cell holds a value no branch can name",
+            ),
             Wrong::BranchCount | Wrong::MissingBranch(_) => {
                 (Code::ConstructorHasNoBranch, "syntax.md#match", "")
             }

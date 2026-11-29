@@ -147,6 +147,10 @@ pub enum Wrong {
     InstanceGrows(Spot),
     /// The scrutinee of a `match` is not of a `type`.
     NotAnInductive,
+    /// The value in a cell a `match` on its address reads is not a name,
+    /// a path or a constructor: no branch could say which constructor
+    /// the cell holds.
+    UnnamedInCell,
     /// The branches of a `match` are not in the order of the
     /// constructors of the type, or name none of them.
     BranchCount,
