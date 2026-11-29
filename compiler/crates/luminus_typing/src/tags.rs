@@ -185,19 +185,9 @@ impl Parts for Tag {
                 // other no branch could say which constructor the cell
                 // holds.
                 let weak = check.weak_head(value)?;
-                let weak =
-                    check.evaluating(|machine, work| machine.constructor_form(work, weak))?;
-                let constructor = match weak {
-                    Value::Rigid(rigid) => {
-                        let global = check.state().region()[rigid].global();
-                        matches!(
-                            check.state().declaration(check.work(), global),
-                            Some(luminus_terms::Declaration::Constructor { .. })
-                        )
-                    }
-                    _ => false,
-                };
-                if !constructor && check.state().region().path_of(weak).is_none() {
+                let constructor =
+                    check.evaluating(|machine, work| machine.constructor_of(work, weak))?;
+                if constructor.is_none() && check.state().region().path_of(weak).is_none() {
                     return Err(Wrong::UnnamedInCell.into());
                 }
                 let parts = [&token, &part].map(|part| check.here(part));

@@ -257,6 +257,10 @@ const DECIDERS: &[Decider] = &[
         "luminus_",
         &[
             (
+                "luminus_values/src/value.rs method path_of",
+                "the one answer: a variable under projections alone, the value a match on an address refines",
+            ),
+            (
                 "luminus_count/src/action.rs method field_held_ghost",
                 "whether a field on the way is held ghost, at each node",
             ),
@@ -1737,10 +1741,6 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker/src/tokens/called.rs free built",
                 "the value of a tuple type or of a `type` of one constructor with every entry left out",
-            ),
-            (
-                "luminus_checker/src/walk/tags.rs free in_cell",
-                "a value in a cell a branch can name: a variable, a path or a constructor",
             ),
             (
                 "luminus_checker/src/tokens/mod.rs free refuted_arguments",
