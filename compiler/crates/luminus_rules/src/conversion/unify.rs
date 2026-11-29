@@ -110,11 +110,15 @@ impl<'s> Check<'s> {
         match outcome {
             Ok(true) => Ok(Fit::Fits { left: equations }),
             Ok(false) => {
-                self.state.region_mut().restore(before, &mut self.memos);
+                self.state
+                    .region_mut()
+                    .restore(before, &mut self.conversion_memos);
                 Ok(Fit::Never)
             }
             Err(refusal) => {
-                self.state.region_mut().restore(before, &mut self.memos);
+                self.state
+                    .region_mut()
+                    .restore(before, &mut self.conversion_memos);
                 Err(refusal)
             }
         }
@@ -195,7 +199,7 @@ impl<'s> Check<'s> {
                     Mentions::No => {
                         self.state
                             .region_mut()
-                            .refine(local, value, &mut self.memos);
+                            .refine(local, value, &mut self.conversion_memos);
                         defined(self, local, value);
                         return Ok(Step::Defined);
                     }

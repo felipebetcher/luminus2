@@ -29,8 +29,13 @@ pub struct Check<'s> {
     /// which only refuse, and the tuning. Evaluation spends what they
     /// give it (`Limits::bounds`).
     pub(crate) limits: Limits,
-    /// What the rules keep beside the values (`memos.rs`).
-    pub(crate) memos: crate::work::memos::Memos,
+    /// The answers conversion and the walk keep beside the values
+    /// (`conversion/memos.rs`).
+    pub(crate) conversion_memos: crate::conversion::memos::ConversionMemos,
+    /// What the count keeps of the bodies it read (`count/memos.rs`).
+    pub(crate) count_memos: crate::count::memos::CountMemos,
+    /// What the rules of typing keep beside the values (`typing/memos.rs`).
+    pub(crate) typing_memos: crate::typing::memos::TypingMemos,
     /// What the comparisons in work stand inside of (`convert.rs`).
     pub(crate) comparisons: crate::conversion::convert::Comparisons,
     /// Whether the rules run what the checker computes, with its memory:
@@ -201,7 +206,9 @@ pub struct Checkpoint<'s> {
     stood: (luminus_terms::Depth, Environment),
     region: RegionMark,
     limits: Limits,
-    memos: crate::work::memos::MemosMark,
+    conversion_memos: crate::conversion::memos::ConversionMemosMark,
+    count_memos: crate::count::memos::CountMemosMark,
+    typing_memos: crate::typing::memos::TypingMemosMark,
     comparisons: crate::conversion::convert::Comparisons,
     checker: bool,
     state: StateMark<'s>,
@@ -244,7 +251,9 @@ impl<'s> Check<'s> {
             work,
             state: State::new(region, limits.bounds()),
             limits,
-            memos: crate::work::memos::Memos::new(),
+            conversion_memos: crate::conversion::memos::ConversionMemos::new(),
+            count_memos: crate::count::memos::CountMemos::new(),
+            typing_memos: crate::typing::memos::TypingMemos::new(),
             comparisons: crate::conversion::convert::Comparisons::default(),
             checker: false,
             entries: crate::work::entries::Entries::new(),
@@ -348,7 +357,9 @@ impl<'s> Check<'s> {
             work,
             state,
             limits,
-            memos,
+            conversion_memos,
+            count_memos,
+            typing_memos,
             comparisons,
             checker,
             entries,
@@ -393,7 +404,9 @@ impl<'s> Check<'s> {
             stood: (work.depth(), work.environment_now()),
             region: state.region_mut().checkpoint(),
             limits: *limits,
-            memos: memos.mark(),
+            conversion_memos: conversion_memos.mark(),
+            count_memos: count_memos.mark(),
+            typing_memos: typing_memos.mark(),
             comparisons: comparisons.clone(),
             checker: *checker,
             state: state.mark(),
@@ -426,7 +439,9 @@ impl<'s> Check<'s> {
             stood,
             region,
             limits,
-            memos,
+            conversion_memos,
+            count_memos,
+            typing_memos,
             comparisons,
             checker,
             state,
@@ -444,8 +459,12 @@ impl<'s> Check<'s> {
             facts,
         } = checkpoint;
         self.serials.given_up(serial);
-        self.state.region_mut().rollback(region, &mut self.memos);
-        self.memos.back(memos);
+        self.state
+            .region_mut()
+            .rollback(region, &mut self.conversion_memos);
+        self.conversion_memos.back(conversion_memos);
+        self.count_memos.back(count_memos);
+        self.typing_memos.back(typing_memos);
         self.limits = limits;
         self.comparisons = comparisons;
         self.checker = checker;
@@ -490,7 +509,8 @@ impl<'s> Check<'s> {
             self.owing.settled();
         }
         self.state.region_mut().commit();
-        self.memos.commit();
+        self.count_memos.commit();
+        self.typing_memos.commit();
     }
 
     /// Whether what was made in the attempt of this serial outlived it:

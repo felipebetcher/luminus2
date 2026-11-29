@@ -65,7 +65,9 @@ impl<'s> Check<'s> {
             let scrutinee = self.state.region_mut().local(type_);
             let fits =
                 self.fit::<Refusal>(former, constructor, type_, scrutinee, Environment::EMPTY);
-            self.state.region_mut().restore(before, &mut self.memos);
+            self.state
+                .region_mut()
+                .restore(before, &mut self.conversion_memos);
             if fits?.is_some() {
                 if alone.is_some() {
                     return Ok(None);
@@ -114,11 +116,15 @@ impl<'s> Check<'s> {
             match self.unify_indices(whole, |_, local, value| defined.push((local, value))) {
                 Ok(Fit::Fits { left: of_value }) => left = of_value,
                 Ok(Fit::Never) => {
-                    self.state.region_mut().restore(before, &mut self.memos);
+                    self.state
+                        .region_mut()
+                        .restore(before, &mut self.conversion_memos);
                     return Ok(None);
                 }
                 Err(refusal) => {
-                    self.state.region_mut().restore(before, &mut self.memos);
+                    self.state
+                        .region_mut()
+                        .restore(before, &mut self.conversion_memos);
                     return Err(refusal.into());
                 }
             }
@@ -198,7 +204,7 @@ impl<'s> Check<'s> {
         }
         let key = (former.source(), former.member());
         if self.limits.tuning.shortcuts.kept
-            && let Some(known) = self.memos.tags.get(&key)
+            && let Some(known) = self.conversion_memos.tags.get(&key)
         {
             return Ok(*known);
         }
@@ -217,7 +223,7 @@ impl<'s> Check<'s> {
             _ => None,
         };
         let Some(arguments) = indexed else {
-            self.memos.tags.insert(key, true);
+            self.conversion_memos.tags.insert(key, true);
             return Ok(true);
         };
         let node = RigidNode::new(mention, Some(arguments));
@@ -234,14 +240,16 @@ impl<'s> Check<'s> {
                 let left = node.at(self.state.region()[left].arguments());
                 let equations = self.index_equations(left, other.type_)?;
                 let fit = self.unify_indices(equations, |_, _, _| {})?;
-                self.state.region_mut().restore(before, &mut self.memos);
+                self.state
+                    .region_mut()
+                    .restore(before, &mut self.conversion_memos);
                 if let Fit::Fits { .. } = fit {
                     meet = true;
                     break 'pairs;
                 }
             }
         }
-        self.memos.tags.insert(key, meet);
+        self.conversion_memos.tags.insert(key, meet);
         Ok(meet)
     }
 

@@ -55,7 +55,7 @@ impl<'s> Check<'s> {
     /// written, with what its rule answered.
     pub(crate) fn function_ran(&mut self, function: Term, ran: Ran) {
         if ran != Ran::Nothing {
-            self.memos.keep_ran(function, ran);
+            self.count_memos.keep_ran(function, ran);
         }
     }
 
@@ -116,9 +116,9 @@ impl<'s> Check<'s> {
         let source = self.state.region()[node.instance()].source();
         let key = (source, node.term());
         if self.limits.tuning.shortcuts.kept
-            && let Some(&(start, end)) = self.memos.called.get(&key)
+            && let Some(&(start, end)) = self.typing_memos.called.get(&key)
         {
-            return Ok(self.memos.called_positions[start as usize..end as usize].to_vec());
+            return Ok(self.typing_memos.called_positions[start as usize..end as usize].to_vec());
         }
         let mut called = Vec::new();
         match self.state.block_at(source) {
@@ -127,11 +127,11 @@ impl<'s> Check<'s> {
         }
         called.sort_unstable();
         called.dedup();
-        let positions = &mut self.memos.called_positions;
+        let positions = &mut self.typing_memos.called_positions;
         let start = positions.len() as u32;
         positions.extend_from_slice(&called);
         let end = positions.len() as u32;
-        self.memos.called.insert(key, (start, end));
+        self.typing_memos.called.insert(key, (start, end));
         Ok(called)
     }
 

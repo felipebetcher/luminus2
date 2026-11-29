@@ -617,9 +617,10 @@ impl<'s> SequenceEnds {
         for opened in sequence.opened.drain(..).rev() {
             match opened {
                 Opened::Taking(taking) => held.extend(check.take_ends(taking).map(|held| *held)),
-                Opened::Refined(before) => {
-                    check.state.region_mut().restore(before, &mut check.memos)
-                }
+                Opened::Refined(before) => check
+                    .state
+                    .region_mut()
+                    .restore(before, &mut check.conversion_memos),
                 Opened::Label(frame) => {
                     let ended = check.label_frame_ends(frame);
                     closed = closed.and(ended);
@@ -1267,13 +1268,7 @@ impl<'s> Check<'s> {
             Verdict::Term | Verdict::Undecided => self.give_name(sequence, type_, value)?,
         };
         if let (Verdict::Undecided, Value::Local(local)) = (verdict, name) {
-            let kept = &mut self.memos.provisional;
-            let start = kept.len() as u32;
-            kept.extend_from_slice(members);
-            let end = kept.len() as u32;
-            self.state
-                .region_mut()
-                .set_provisional(local, Some((start, end)));
+            self.typing_memos.lean(local, members);
         }
         if constant {
             self.bound_constant(name);
@@ -1404,7 +1399,7 @@ impl<'s> Check<'s> {
             let before = self.state.region().refined();
             self.state
                 .region_mut()
-                .refine(local, built, &mut self.memos);
+                .refine(local, built, &mut self.conversion_memos);
             sequence.opened.push(Opened::Refined(before));
         }
         Ok(bindings)
@@ -1605,7 +1600,7 @@ impl<'s> Check<'s> {
             && self.count.erased > 0
             && self.limits.tuning.shortcuts.types
             && let Some(kept) = self
-                .memos
+                .conversion_memos
                 .types
                 .get(key, |unknown| self.work.solution(unknown).is_none())
         {
@@ -1626,7 +1621,7 @@ impl<'s> Check<'s> {
         // which a type found elsewhere would not.
         if typed.holding().is_none() {
             let reads = self.reads_since(start);
-            self.memos.types.keep(key, typed.type_(), reads);
+            self.conversion_memos.types.keep(key, typed.type_(), reads);
         }
         Ok(typed)
     }
@@ -2902,9 +2897,10 @@ impl<'s> Check<'s> {
                         Opened::Taking(taking) => {
                             let _ = self.take_ends(taking);
                         }
-                        Opened::Refined(before) => {
-                            self.state.region_mut().restore(before, &mut self.memos)
-                        }
+                        Opened::Refined(before) => self
+                            .state
+                            .region_mut()
+                            .restore(before, &mut self.conversion_memos),
                         // The member is refused whole: the label's body
                         // ends as it is.
                         Opened::Label(frame) => {

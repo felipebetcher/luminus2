@@ -20,6 +20,7 @@ pub(crate) mod join;
 pub(crate) mod keys;
 pub(crate) mod known;
 pub(crate) mod matching;
+pub(crate) mod memos;
 pub(crate) mod numbers;
 pub(crate) mod owed;
 pub(crate) mod parts;

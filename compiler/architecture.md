@@ -436,8 +436,8 @@ an answer kept of it is keyed by, wherever it is asked again.
 A check keeps answers to read again: the pairs conversion found one,
 the types it found, what an elimination gives through a spine, that a
 neutral waits, what the walk of a type found (`luminus_values`,
-`answers.rs`; the rules keep theirs beside the region, in `memos.rs`,
-which the region tells of each refinement). Each is kept with what it read that may change, a
+`answers.rs`; the rules keep theirs beside the region, in the memos of
+conversion, which the region tells of each refinement). Each is kept with what it read that may change, a
 refinement, an unknown not solved or the position in the block, and
 lives as long as that holds; one that read nothing lasts the check.
 

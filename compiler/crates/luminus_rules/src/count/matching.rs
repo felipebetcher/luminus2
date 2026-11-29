@@ -38,7 +38,9 @@ impl<'s> Check<'s> {
             let before = self.state.region().refined();
             let scrutinee = self.state.region_mut().local(type_);
             let fits = self.fit::<Refusal>(former, constructor, type_, scrutinee, environment);
-            self.state.region_mut().restore(before, &mut self.memos);
+            self.state
+                .region_mut()
+                .restore(before, &mut self.conversion_memos);
             fitting += u32::from(fits?.is_some());
         }
         Ok(fitting)
@@ -61,7 +63,9 @@ impl<'s> Check<'s> {
     /// (`refined_as`). A driver names none, so no branch's facts hold outside
     /// it.
     pub(crate) fn refine_to(&mut self, to: Option<Refinement>) {
-        self.state.region_mut().restore(to, &mut self.memos);
+        self.state
+            .region_mut()
+            .restore(to, &mut self.conversion_memos);
     }
 
     /// Runs `inside` under the refinement `to`, and comes back to the one

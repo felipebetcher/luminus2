@@ -723,38 +723,15 @@ pub struct LocalNode {
     pub(crate) value: Option<Value>,
     /// Where it comes from, which says how it is held.
     pub(crate) origin: Origin,
-    /// Whether it is a binder that the type of its function calls
-    /// through (`action.rs`).
-    pub(crate) called_through: bool,
-    /// For a binding whose value is a call that is a term only where
-    /// some members not decided yet are no actions: where those members
-    /// are kept, until whoever writes the block sets its value aside to
-    /// the end of the block (`Check::decide_late`).
-    pub(crate) provisional: Option<(u32, u32)>,
     /// Whether its value is one a refinement in force gave it: it has
     /// none again when the refinement ends.
     pub(crate) refined: bool,
-    /// What may not end its value holds, in the table of the region:
-    /// it stands where the local is taken (`holds.rs`).
-    pub(crate) holding: Option<u32>,
     /// The level of the binder the writer opened for it: how many
     /// binders stood outside it. None for a local no writer bound.
     pub(crate) level: Option<luminus_terms::BinderLevel>,
 }
 
 impl LocalNode {
-    #[inline]
-    #[must_use]
-    pub fn called_through(&self) -> bool {
-        self.called_through
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn holding(&self) -> Option<u32> {
-        self.holding
-    }
-
     #[inline]
     #[must_use]
     pub fn level(&self) -> Option<luminus_terms::BinderLevel> {
@@ -765,12 +742,6 @@ impl LocalNode {
     #[must_use]
     pub fn origin(&self) -> Origin {
         self.origin
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn provisional(&self) -> Option<(u32, u32)> {
-        self.provisional
     }
 
     #[inline]
@@ -2338,26 +2309,6 @@ impl Region {
         self.locals[local.0].origin = origin;
     }
 
-    /// Says that the type of its function calls through a local. O(1).
-    #[inline]
-    pub fn set_called_through(&mut self, local: Local) {
-        self.locals[local.0].called_through = true;
-    }
-
-    /// Says where what may not end the value of a local holds is kept,
-    /// in a table of whoever runs the rules. O(1).
-    #[inline]
-    pub fn set_holding(&mut self, local: Local, holding: u32) {
-        self.locals[local.0].holding = Some(holding);
-    }
-
-    /// Says where the members a binding leans on until it is settled are
-    /// kept, a range of a table of whoever runs the rules, or none. O(1).
-    #[inline]
-    pub fn set_provisional(&mut self, local: Local, provisional: Option<(u32, u32)>) {
-        self.locals[local.0].provisional = provisional;
-    }
-
     /// Says which binder the writer opened for a local. O(1).
     #[inline]
     pub fn set_level(&mut self, local: Local, level: luminus_terms::BinderLevel) {
@@ -2375,10 +2326,7 @@ impl Region {
             type_,
             value,
             origin: Origin::Made,
-            called_through: false,
-            provisional: None,
             refined: false,
-            holding: None,
             level: None,
         })))
     }
@@ -2389,10 +2337,7 @@ impl Region {
             type_,
             value: None,
             origin: Origin::Allocated,
-            called_through: false,
-            provisional: None,
             refined: false,
-            holding: None,
             level: None,
         })))
     }

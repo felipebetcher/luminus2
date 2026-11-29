@@ -409,7 +409,7 @@ The block in work is the check's writer (`Check::work`).
   `Contained`, a binder of a function type `Negative` and its result
   `Positive`, an argument of a declared former what its declaration
   states), and one driver that reads a property through them, with one
-  memo (`Memos::walked`), one stack of what every walk is reading
+  memo (`ConversionMemos::walked`), one stack of what every walk is reading
   (`Check::walking`), one rule for a `type` met again and provisional
   answers that are not kept. A property (`Property`) says which parts
   it enters, its answer at a leaf, and how parts join: the class
@@ -1453,16 +1453,18 @@ The block in work is the check's writer (`Check::work`).
   one beneath, with no lock: a later run stands on the blocks of an
   earlier one, and its own go with it.
 - A check holds the state of evaluation (`luminus_values`, `State`
-  and its `Region`), the answers and tables the rules keep beside it
-  (`memos.rs`, `Memos`), which the region tells of each refinement and
-  each move of the position (`Follows`), and what the comparisons in
+  and its `Region`), the answers and tables each layer keeps beside it
+  (`ConversionMemos`, which the region tells of each refinement and
+  each move of the position, `Follows`; `CountMemos`, what the bodies
+  ran; `TypingMemos`, what each binding holds that may not end), and
+  what the comparisons in
   work stand inside of (`convert.rs`, `Comparisons`). `Check::checkpoint`
   and `rollback` are the state of a check to come back to, whatever
   ended the walk since, a refusal included: the region by the lengths
   of its tables and the trail of its cells, the memos by their marks,
   the logs of the count and of the mentions by their lengths, and what
   nests by a copy. Each struct of the check names every field there
-  (`Count::mark`, `Recursion::mark`, `Memos::mark`, `State::mark`,
+  (`Count::mark`, `Recursion::mark`, each memos' `mark`, `State::mark`,
   `Region::checkpoint`), so a field added does not compile until it says
   how it comes back. The steps spent stay spent, and the blocks read
   stay read, since the answers kept by block are keyed by their source.
@@ -1482,7 +1484,8 @@ The block in work is the check's writer (`Check::work`).
   shortcuts it takes itself, and refuses with its own `Wrong`, which a
   rule reads as its own.
 - What the rules keep to answer again is an `Answers` of
-  `luminus_values` (`answers.rs`), in their memos (`memos.rs`): the pairs
+  `luminus_values` (`answers.rs`), in the memos of conversion
+  (`conversion/memos.rs`): the pairs
   found one, the types of terms and of values that wait, and what the
   walk of a type found, each kept with what its reading read.
 - A rule refuses with a `Wrong`, and never panics on a term: a term that

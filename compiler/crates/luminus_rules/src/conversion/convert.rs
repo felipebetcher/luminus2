@@ -1060,7 +1060,7 @@ impl<'s> Check<'s> {
             if kept
                 && self.limits.tuning.shortcuts.pairs
                 && let Some(kept) = self
-                    .memos
+                    .conversion_memos
                     .pairs
                     .get(pair, |unknown| self.work.solution(unknown).is_none())
             {
@@ -1107,7 +1107,7 @@ impl<'s> Check<'s> {
             && went_past_its_turn
         {
             let reads = self.reads_since(turn.start);
-            self.memos.pairs.keep(pair, (), reads);
+            self.conversion_memos.pairs.keep(pair, (), reads);
         }
         self.comparing = turn.outer;
         answer
@@ -3440,7 +3440,7 @@ impl<'s> Check<'s> {
     fn trial(&mut self) -> Trial {
         Trial {
             facts: self.kept().map(|kept| kept.mark()),
-            pairs: self.memos.pairs.mark(),
+            pairs: self.conversion_memos.pairs.mark(),
             met: self.state.region().met_length(),
         }
     }
@@ -3450,7 +3450,7 @@ impl<'s> Check<'s> {
         if let (Some(kept), Some(facts)) = (self.kept(), trial.facts) {
             kept.back(facts);
         }
-        self.memos.pairs.truncate(trial.pairs);
+        self.conversion_memos.pairs.truncate(trial.pairs);
     }
 
     /// Gives up a comparison tried first, whose answer is not the one
@@ -3527,7 +3527,7 @@ impl<'s> Check<'s> {
     fn skipped_positions(&mut self, global: Global, count: u32) -> Answer<Option<u32>> {
         let key = (global.source(), global.member());
         if self.limits.tuning.shortcuts.kept
-            && let Some(&(start, length, any)) = self.memos.skipped.get(&key)
+            && let Some(&(start, length, any)) = self.conversion_memos.skipped.get(&key)
         {
             return Ok((any && length == count).then_some(start));
         }
@@ -3549,10 +3549,12 @@ impl<'s> Check<'s> {
                 self.bind(&mut telescope)?;
             }
         }
-        let start = self.memos.skipped_positions.len() as u32;
+        let start = self.conversion_memos.skipped_positions.len() as u32;
         let (length, any) = (positions.len() as u32, positions.contains(&true));
-        self.memos.skipped_positions.extend(positions);
-        self.memos.skipped.insert(key, (start, length, any));
+        self.conversion_memos.skipped_positions.extend(positions);
+        self.conversion_memos
+            .skipped
+            .insert(key, (start, length, any));
         Ok((any && length == count).then_some(start))
     }
 
@@ -3561,7 +3563,7 @@ impl<'s> Check<'s> {
     /// that the comparison could solve.
     fn skips(&self, skipped: Option<u32>, position: u32, pair: [Value; 2]) -> bool {
         skipped.is_some_and(|start| {
-            self.memos.skipped_positions[(start + position) as usize]
+            self.conversion_memos.skipped_positions[(start + position) as usize]
                 && !pair.iter().any(|value| matches!(value, Value::Unknown(_)))
         })
     }
@@ -4174,7 +4176,7 @@ impl<'s> Check<'s> {
         while let Some(neutral) = at {
             if self.limits.tuning.shortcuts.neutral_types
                 && let Some(kept) = self
-                    .memos
+                    .conversion_memos
                     .neutral_types
                     .get(neutral, |unknown| self.work.solution(unknown).is_none())
             {
@@ -4309,7 +4311,9 @@ impl<'s> Check<'s> {
                 }
             };
             let reads = self.reads_since(start);
-            self.memos.neutral_types.keep(neutral, after, reads);
+            self.conversion_memos
+                .neutral_types
+                .keep(neutral, after, reads);
             type_ = Some(after);
         }
         Ok(type_)

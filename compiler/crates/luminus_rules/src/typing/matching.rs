@@ -639,7 +639,9 @@ impl<'s> Check<'s> {
             return Ok(Entry::Branch(entering, equations));
         };
         if !has_branch {
-            self.state.region_mut().restore(before, &mut self.memos);
+            self.state
+                .region_mut()
+                .restore(before, &mut self.conversion_memos);
             return Ok(Entry::Missing);
         }
         // No value reaches the branch of a constructor that is never
@@ -1136,7 +1138,7 @@ impl<'s> Check<'s> {
     ) -> Option<Box<crate::typing::holds::Holding>> {
         self.state
             .region_mut()
-            .restore(taking.before, &mut self.memos);
+            .restore(taking.before, &mut self.conversion_memos);
         self.branch_ends();
         self.branches_end();
         let held = self.recursion.branch_held.split_off(taking.held_before);

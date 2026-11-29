@@ -914,13 +914,7 @@ impl<'s> Check<'s> {
         self.work.builder.attach(detached);
         let term = term.ok_or(Wrong::Misplaced)?;
         if verdict == Verdict::Undecided {
-            let kept = &mut self.memos.provisional;
-            let start = kept.len() as u32;
-            kept.extend_from_slice(members);
-            let end = kept.len() as u32;
-            self.state
-                .region_mut()
-                .set_provisional(local, Some((start, end)));
+            self.typing_memos.lean(local, members);
         }
         // The name and the part are each of the type of the name, at
         // which `reserve` made the entry: the statement shows it.
@@ -948,10 +942,12 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let node = self.state.region()[local];
-        let (Some(value), Some((start, end))) = (node.value(), node.provisional()) else {
+        let Some(value) = node.value() else {
             return Ok(None);
         };
-        let members = self.memos.provisional[start as usize..end as usize].to_vec();
+        let Some(members) = self.typing_memos.take_leaned(local) else {
+            return Ok(None);
+        };
         // The value as a term, and the name, of the scope inside it, where
         // the unknown stands.
         let term = self.stated_value(value, node.type_(), &[])?;
@@ -962,7 +958,6 @@ impl<'s> Check<'s> {
         let read = self.evaluate(mention, environment)?;
         let region = self.state.region_mut();
         region.set_value(local, Some(read));
-        region.set_provisional(local, None);
         Ok(Some(Late {
             local,
             members,

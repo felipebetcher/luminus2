@@ -77,15 +77,21 @@ impl<'s> Check<'s> {
                 before,
             })),
             (Ok(Some(_)), Err(wrong)) => {
-                self.state.region_mut().restore(before, &mut self.memos);
+                self.state
+                    .region_mut()
+                    .restore(before, &mut self.conversion_memos);
                 Err(wrong.into())
             }
             (Ok(None), _) => {
-                self.state.region_mut().restore(before, &mut self.memos);
+                self.state
+                    .region_mut()
+                    .restore(before, &mut self.conversion_memos);
                 Ok(None)
             }
             (Err(refusal), _) => {
-                self.state.region_mut().restore(before, &mut self.memos);
+                self.state
+                    .region_mut()
+                    .restore(before, &mut self.conversion_memos);
                 Err(refusal)
             }
         }
@@ -121,7 +127,7 @@ impl<'s> Check<'s> {
     pub(crate) fn unprobe(&mut self, probe: Probe) {
         self.state
             .region_mut()
-            .restore(probe.before, &mut self.memos);
+            .restore(probe.before, &mut self.conversion_memos);
     }
 }
 

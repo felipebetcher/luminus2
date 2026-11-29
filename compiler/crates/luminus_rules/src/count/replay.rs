@@ -643,7 +643,7 @@ impl<'s> Check<'s> {
         let refined = self.state.region().refined();
         self.state
             .region_mut()
-            .restore(engine.refined, &mut self.memos);
+            .restore(engine.refined, &mut self.conversion_memos);
         // The records are read from the member's, each where its `Part`
         // stands: `returns` holds where to go on after each, and whether
         // what is read there is read for what it owes alone.
@@ -725,7 +725,9 @@ impl<'s> Check<'s> {
         }
         debug_assert!(self.count.events.is_empty(), "the replay logs no event");
         engine.refined = self.state.region().refined();
-        self.state.region_mut().restore(refined, &mut self.memos);
+        self.state
+            .region_mut()
+            .restore(refined, &mut self.conversion_memos);
         self.count.place = place;
         self.count.events = events;
     }
@@ -1048,7 +1050,7 @@ impl<'s> Check<'s> {
             Event::Refine { local, value } => {
                 self.state
                     .region_mut()
-                    .refine(local, value, &mut self.memos);
+                    .refine(local, value, &mut self.conversion_memos);
             }
             Event::EndBranch { place } => {
                 let paths = &mut replay.paths;
@@ -1059,7 +1061,9 @@ impl<'s> Check<'s> {
                 }
                 let refined = branches.refined;
                 let ended = each_checked!(replay, self, branch_ends(place));
-                self.state.region_mut().restore(refined, &mut self.memos);
+                self.state
+                    .region_mut()
+                    .restore(refined, &mut self.conversion_memos);
                 ended?;
             }
             Event::EndBranches => {

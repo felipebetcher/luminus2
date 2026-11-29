@@ -886,16 +886,12 @@ impl<'s> Check<'s> {
     /// Gives a binding what its value held.
     pub(crate) fn local_holds(&mut self, local: Value, holding: Option<Box<Holding>>) {
         if let (Value::Local(local), Some(holding)) = (local, holding) {
-            self.state
-                .region_mut()
-                .set_holding(local, self.memos.holdings.len() as u32);
-            self.memos.holdings.push(*holding);
+            self.typing_memos.hold(local, *holding);
         }
     }
 
     /// What a mention of a local holds: what its value held.
     pub(crate) fn local_holding(&self, local: crate::value::Local) -> Option<Box<Holding>> {
-        let index = self.state.region()[local].holding()?;
-        Some(Box::new(self.memos.holdings[index as usize].clone()))
+        Some(Box::new(self.typing_memos.holding(local)?.clone()))
     }
 }

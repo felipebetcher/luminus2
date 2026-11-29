@@ -601,7 +601,7 @@ impl<'s> Check<'s> {
         let keeps = property.kept(property.assumed()).is_some();
         if keeps
             && self.limits.tuning.shortcuts.walked
-            && let Some(kept) = self.memos.walked.get((asked, type_), |unknown| {
+            && let Some(kept) = self.conversion_memos.walked.get((asked, type_), |unknown| {
                 self.work.solution(unknown).is_none()
             })
             && let Some(answer) = property.unkept(kept.answer(), type_)
@@ -619,7 +619,9 @@ impl<'s> Check<'s> {
             self.walking.leaned = usize::MAX;
             if !unwhole && let Some(kept) = property.kept(answer) {
                 let reads = self.reads_since(start);
-                self.memos.walked.keep((asked, type_), kept, reads);
+                self.conversion_memos
+                    .walked
+                    .keep((asked, type_), kept, reads);
             }
         }
         Ok(answer)
@@ -816,7 +818,7 @@ impl<'s> Check<'s> {
             if let (Some(local), Some(value)) = (variable, value) {
                 self.state
                     .region_mut()
-                    .refine(local, value, &mut self.memos);
+                    .refine(local, value, &mut self.conversion_memos);
             }
             // The pieces of a value chosen are chosen.
             let pieces = self.walking.chosen.len();
@@ -825,7 +827,9 @@ impl<'s> Check<'s> {
             }
             let branch = self.branch_answer(property, closure, arm, &bound);
             self.walking.chosen.truncate(pieces);
-            self.state.region_mut().restore(before, &mut self.memos);
+            self.state
+                .region_mut()
+                .restore(before, &mut self.conversion_memos);
             // A branch that is the same `match` again is, over a value
             // whoever builds the type chooses, a value further on, not the
             // same: it is what the walk assumes until it knows.
@@ -1027,7 +1031,7 @@ impl<'s> Check<'s> {
         for &(local, earlier) in &renamed {
             self.state
                 .region_mut()
-                .refine(local, earlier, &mut self.memos);
+                .refine(local, earlier, &mut self.conversion_memos);
         }
         let alike = (|| {
             for &(local, earlier) in &renamed {
@@ -1042,7 +1046,9 @@ impl<'s> Check<'s> {
             }
             self.same_arguments(before, node.arguments(), parameters)
         })();
-        self.state.region_mut().restore(outer, &mut self.memos);
+        self.state
+            .region_mut()
+            .restore(outer, &mut self.conversion_memos);
         Ok(alike?)
     }
 

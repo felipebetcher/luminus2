@@ -74,33 +74,7 @@ const LAYERS: &[&str] = &[
 
 /// Each path from a layer of the rules to a later one, by its file and
 /// the path, with what removes it.
-const UPWARD: &[(&str, &str, &str)] = &[
-    (
-        "luminus_rules/src/work/memos.rs",
-        "crate::count::action::Ran",
-        "the memos split by the layer that owns each table",
-    ),
-    (
-        "luminus_rules/src/work/memos.rs",
-        "crate::typing::holds::Holding",
-        "the memos split by the layer that owns each table",
-    ),
-    (
-        "luminus_rules/src/work/memos.rs",
-        "crate::conversion::undecided::BlockedNode",
-        "the memos split by the layer that owns each table",
-    ),
-    (
-        "luminus_rules/src/work/memos.rs",
-        "crate::conversion::walk::Asked",
-        "the memos split by the layer that owns each table",
-    ),
-    (
-        "luminus_rules/src/work/memos.rs",
-        "crate::conversion::walk::Kept",
-        "the memos split by the layer that owns each table",
-    ),
-];
+const UPWARD: &[(&str, &str, &str)] = &[];
 
 /// Each function on a cycle of calls that passes no guard, by the crate
 /// and the file, and what bounds the depth of the recursion.

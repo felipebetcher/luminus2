@@ -11,5 +11,6 @@ pub(crate) mod log;
 pub(crate) mod logged;
 pub(crate) mod looks;
 pub(crate) mod matching;
+pub(crate) mod memos;
 pub(crate) mod records;
 pub(crate) mod replay;

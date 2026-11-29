@@ -1050,7 +1050,7 @@ impl<'s> Check<'s> {
                 let value = self.state.less(&self.work, value, at.2)?;
                 self.state
                     .region_mut()
-                    .refine(local, value, &mut self.memos);
+                    .refine(local, value, &mut self.conversion_memos);
             }
             let by_inner = self.state.evaluate(
                 &self.work,
@@ -1076,7 +1076,9 @@ impl<'s> Check<'s> {
             // no unknown left: the join solves nothing.
             Ok(self.conversion(by_inner, by_host)? == Conversion::Equal)
         })();
-        self.state.region_mut().restore(before, &mut self.memos);
+        self.state
+            .region_mut()
+            .restore(before, &mut self.conversion_memos);
         joined
     }
 
@@ -1142,7 +1144,9 @@ impl<'s> Check<'s> {
                 Ok(None) => Ok(true),
                 Err(refusal) => Err(refusal),
             };
-            self.state.region_mut().restore(before, &mut self.memos);
+            self.state
+                .region_mut()
+                .restore(before, &mut self.conversion_memos);
             if !joined? {
                 joins = false;
                 break;

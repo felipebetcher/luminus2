@@ -115,7 +115,7 @@ impl<'s> Check<'s> {
             Some(Declaration::External { .. }) => {
                 let key = (global.source(), global.member());
                 if self.limits.tuning.shortcuts.kept
-                    && let Some(known) = self.memos.by_type.get(&key)
+                    && let Some(known) = self.count_memos.by_type.get(&key)
                 {
                     return Ok(Some(*known));
                 }
@@ -124,7 +124,7 @@ impl<'s> Check<'s> {
                     Value::FunctionType(_) => self.takes_or_gives_used_once(type_)?,
                     _ => false,
                 };
-                self.memos.by_type.insert(key, acts);
+                self.count_memos.by_type.insert(key, acts);
                 Ok(Some(acts))
             }
             _ => Ok(Some(false)),
@@ -234,7 +234,7 @@ impl<'s> Check<'s> {
 
     /// What a call through a function of the block in work runs.
     fn ran_of(&mut self, term: Term, members: &mut Vec<Leaned>) -> Verdict {
-        match self.memos.ran.get(&term) {
+        match self.count_memos.ran.get(&term) {
             None | Some(Ran::Nothing) => Verdict::Term,
             Some(Ran::Action) => Verdict::NoTerm,
             Some(&Ran::Leans { start, end }) => {
@@ -262,7 +262,7 @@ impl<'s> Check<'s> {
     /// patterns: O(that depth).
     fn variable_known(&mut self, local: Local) -> Rule<Verdict> {
         let node = self.state.region()[local];
-        if node.called_through() {
+        if self.count_memos.called_through(local) {
             return Ok(Verdict::Term);
         }
         let holding = match node.origin() {

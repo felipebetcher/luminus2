@@ -807,7 +807,7 @@ impl<'s> Function {
             check.parameter_of_caller(local);
         }
         if let (true, Value::Local(local)) = (self.called.contains(&(position as u32)), local) {
-            check.state.region_mut().set_called_through(local);
+            check.count_memos.call_through(local);
         }
         self.entered.push((position, local, mark));
         self.position += 1;

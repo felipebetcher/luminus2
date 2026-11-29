@@ -24,6 +24,7 @@ pub(crate) mod known;
 pub(crate) mod layout;
 pub(crate) mod layout_node;
 pub(crate) mod level;
+pub(crate) mod memos;
 pub(crate) mod mentions;
 pub(crate) mod numbers;
 pub(crate) mod proposition;
