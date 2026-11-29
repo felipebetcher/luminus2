@@ -871,7 +871,7 @@ impl<'s> Function {
         if kind == Kind::Checked && check.compiled_here() {
             let given = check.given(telescope);
             let value = check.evaluating(|machine, work| machine.applied(work, function, given))?;
-            let entry = check.enter_constant(result, Computes::Always);
+            let entry = check.enter_constant(result, Computes::Escapes);
             check.constant_ends(entry, value, result);
             check.leave();
         }

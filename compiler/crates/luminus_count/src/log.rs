@@ -595,6 +595,10 @@ pub enum Computes {
     /// Never: the value of a definition at the top level whose type is
     /// `ghost`, a proof or a function of specification, is erased.
     Never,
+    /// What a call of a function the checker runs gives where code runs:
+    /// it is judged for what of the checker's memory it holds alone,
+    /// since the call computes wherever its callee does.
+    Escapes,
 }
 
 #[derive(Clone, Copy, Debug)]
