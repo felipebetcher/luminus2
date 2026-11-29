@@ -33,8 +33,8 @@
 
 use luminus_terms::Target as Import;
 
+use crate::layer::Writing;
 use crate::value::Value;
-use crate::writer::layer::Writing;
 use luminus_conversion::telescope::Telescope;
 use luminus_typing::waiting::Fitted;
 use luminus_typing::writes::Waits;
@@ -162,7 +162,7 @@ impl<'s> Writing<'s> {
     }
 
     /// `give_fitted`, with what it leaves blocked added to `waits`.
-    pub(crate) fn given_waiting(
+    pub fn given_waiting(
         &mut self,
         telescope: &mut Telescope,
         value: Value,

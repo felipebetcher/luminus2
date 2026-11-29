@@ -30,7 +30,7 @@ use luminus_work::stated::{RowsInForce, StatedRow};
 /// mention of each member stated, by the role it is stated in and the
 /// member it names (`Known::stating`), the lemma of a rule naming itself.
 struct Stated {
-    mentions: crate::statements::known::StatedReads,
+    mentions: crate::known::StatedReads,
 }
 
 impl Stated {

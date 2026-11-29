@@ -22,7 +22,7 @@ use luminus_work::builder::Writer;
 use luminus_work::run::Wrong;
 use std::sync::Arc;
 
-impl<'s> crate::statements::check::Check<'s> {
+impl<'s> crate::check::Check<'s> {
     /// The writer of the block in work, read: what it declares and
     /// states, and where it stands. Whoever runs the rules writes
     /// through them alone.

@@ -1,11 +1,23 @@
 //! The rules of the language, once, and the blocks of a run that stood.
 
-mod statements;
-mod writer;
+mod admitted;
+mod check;
+mod copies;
+mod crossing;
+mod declaring;
+mod ends;
+mod known;
+mod positive;
+mod termination;
 
 pub use luminus_values::enumerations;
 pub(crate) use luminus_values::{evaluate, value};
 
+pub use admitted::{Admissions, Admitted, AdmittedBlocks, Refused, Shown};
+pub use check::Check;
+pub use copies::{Copied, Copies, CopiesWalked, CopyFails, Crossed, Cycles, Stopped};
+pub use crossing::{Crossing, CrossingRefused, Place, Prototype};
+pub use ends::{BlockEnd, Frozen, Judged, Reads, StatementEnded};
 pub use evaluate::Arm;
 pub use luminus_conversion::addresses::AddressStep;
 pub use luminus_conversion::built::Built;
@@ -119,19 +131,14 @@ pub use luminus_work::run::{
     Woken, Wrong,
 };
 pub use luminus_work::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows};
-pub use statements::admitted::{Admissions, Admitted, AdmittedBlocks, Refused, Shown};
-pub use statements::check::Check;
-pub use statements::copies::{Copied, Copies, CopiesWalked, CopyFails, Crossed, Cycles, Stopped};
-pub use statements::crossing::{Crossing, CrossingRefused, Place, Prototype};
-pub use statements::ends::{BlockEnd, Frozen, Judged, Reads, StatementEnded};
+pub use luminus_writer::applied::Callee;
+pub use luminus_writer::layer::Writing;
+pub use luminus_writer::proof::{
+    DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep, TakenOver,
+};
+pub use luminus_writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};
+pub use luminus_writer::writes::{ConstructorAt, Late, Reserved};
 pub use value::{
     Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadUnder, ReadingStart,
     Refinement, Region, Rigid, Suspended, Tuple, Value,
 };
-pub use writer::applied::Callee;
-pub use writer::layer::Writing;
-pub use writer::proof::{
-    DecidedPart, PartBinder, ProofBinder, ProofCase, ProofPart, ProofStep, TakenOver,
-};
-pub use writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};
-pub use writer::writes::{ConstructorAt, Late, Reserved};

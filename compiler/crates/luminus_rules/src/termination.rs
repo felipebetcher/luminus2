@@ -4,7 +4,7 @@
 //!
 //! Time: O(the mentions logged). Space: what is taken of the log.
 
-use crate::statements::check::Check;
+use crate::check::Check;
 use luminus_terms::Declaration;
 use luminus_terms::Member;
 use luminus_terms::Read;

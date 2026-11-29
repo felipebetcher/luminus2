@@ -16,4 +16,5 @@ luminus_work = { workspace = true }
 luminus_conversion = { workspace = true }
 luminus_count = { workspace = true }
 luminus_typing = { workspace = true }
+luminus_writer = { workspace = true }
 luminus_structures = { workspace = true }

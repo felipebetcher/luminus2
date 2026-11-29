@@ -217,6 +217,7 @@ dependencies = [
  "luminus_typing",
  "luminus_values",
  "luminus_work",
+ "luminus_writer",
 ]
 
 [[package]]
@@ -268,6 +269,20 @@ dependencies = [
  "luminus_structures",
  "luminus_terms",
  "luminus_values",
+]
+
+[[package]]
+name = "luminus_writer"
+version = "0.0.0"
+dependencies = [
+ "luminus_conversion",
+ "luminus_count",
+ "luminus_levels",
+ "luminus_structures",
+ "luminus_terms",
+ "luminus_typing",
+ "luminus_values",
+ "luminus_work",
 ]
 
 [[package]]

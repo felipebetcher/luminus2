@@ -44,9 +44,9 @@ use std::sync::Arc;
 use luminus_structures::Set;
 use luminus_terms::{Block, Class, Declaration, Holds, Member, Read, Site, Term, Unknown};
 
-use crate::statements::admitted::{Admissions, Refused, Shown};
-use crate::statements::check::Check;
-use crate::statements::copies::{CopiesWalked, Cycles};
+use crate::admitted::{Admissions, Refused, Shown};
+use crate::check::Check;
+use crate::copies::{CopiesWalked, Cycles};
 use crate::value::{Environment, Local, Region, Value};
 use luminus_conversion::class::TypeClass;
 use luminus_conversion::telescope::Telescope;

@@ -84,8 +84,8 @@ use luminus_terms::{Among, Block, Declaration, Form, Inside, Member, Read, Term}
 
 use luminus_structures::{GrowingStack, deeper, natural};
 
+use crate::layer::Writing;
 use crate::value::{Environment, Instance, Local, Region, Value};
-use crate::writer::layer::Writing;
 use luminus_conversion::undecided::Conversion;
 use luminus_structures::Map;
 use luminus_work::builder::Writer;
@@ -120,7 +120,7 @@ pub enum RuleRefused {
     /// instance states.
     OfJudgment,
     /// The check passed this budget.
-    Bound(crate::Budget),
+    Bound(luminus_work::run::Budget),
 }
 
 /// A lemma that is a rule: the rule, and the statuses under which it
@@ -207,7 +207,7 @@ pub fn rule_stands(
     let order = match ends(&rule, precedence, &fixed, limits) {
         Ok(satisfying) if satisfying.is_empty() => return Err(RuleRefused::MayNotEnd),
         Ok(satisfying) => satisfying,
-        Err(Stopped::Stack) => return Err(RuleRefused::Bound(crate::Budget::Stack)),
+        Err(Stopped::Stack) => return Err(RuleRefused::Bound(luminus_work::run::Budget::Stack)),
         Err(Stopped::Open(_)) => unreachable!("`ends` answers every open status"),
     };
     // Where the order compared calls of a member of the file, the rules

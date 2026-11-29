@@ -8,13 +8,13 @@
 use luminus_levels::{Keeping, LevelsKept, Ranks};
 
 use crate::value::Region;
-use crate::writer::layer::Writing;
 use luminus_conversion::layer::Converting;
 use luminus_typing::layer::Typing;
 use luminus_work::builder::Writer;
 use luminus_work::layer::{Layer, Work};
 use luminus_work::run::Limits;
 use luminus_work::stated::StatedRow;
+use luminus_writer::layer::Writing;
 
 /// The rules, run over a block in work. A checker makes one for the
 /// block it writes, and holds its own state beside it: the check runs
@@ -25,7 +25,7 @@ pub struct Check<'s> {
     /// What the statements that ended logged, held against what the
     /// block states where it ends (`ends.rs`). Kept where a statement
     /// ends, which no attempt cuts.
-    pub(in crate::statements) ended: crate::statements::ends::Ended,
+    pub(crate) ended: crate::ends::Ended,
 }
 
 impl<'s> Check<'s> {
@@ -52,7 +52,7 @@ impl<'s> Check<'s> {
     ) -> Self {
         Self {
             below: Writing::with(work, region, limits, keeping),
-            ended: crate::statements::ends::Ended::default(),
+            ended: crate::ends::Ended::default(),
         }
     }
 

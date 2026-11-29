@@ -54,8 +54,8 @@
 
 use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
 
-use crate::statements::check::Check;
-use crate::statements::crossing::Prototype;
+use crate::check::Check;
+use crate::crossing::Prototype;
 use crate::value::{ClosureNode, Environment, Instance, Mention, RigidNode, Value};
 use luminus_conversion::class::Held;
 use luminus_conversion::undecided::Conversion;

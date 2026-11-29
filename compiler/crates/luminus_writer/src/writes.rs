@@ -8,8 +8,8 @@ use luminus_work::entries::Leaned;
 
 use luminus_terms::{Bound, Term, Unknown};
 
+use crate::layer::Writing;
 use crate::value::{Environment, Value};
-use crate::writer::layer::Writing;
 use luminus_conversion::undecided::Conversion;
 use luminus_typing::entries::ReadAs;
 use luminus_typing::entries::Showing;
@@ -140,13 +140,13 @@ impl<'s> Writing<'s> {
     /// yet is a name reserved in front of a statement still walked, as the
     /// one that binds this very hole: the term would be read through
     /// itself (`Escape::Occurs`). O(the locals and the terms written).
-    pub(crate) fn closed_decided(
+    pub fn closed_decided(
         &mut self,
         unknown: Unknown,
-        decided: &crate::writer::proof::DecidedPart,
+        decided: &crate::proof::DecidedPart,
         outer: &[(crate::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Term, Escape> {
-        let crate::writer::proof::DecidedPart {
+        let crate::proof::DecidedPart {
             goal,
             hypotheses,
             types: stated,
@@ -492,12 +492,7 @@ impl<'s> Writing<'s> {
     /// written by quote in that scope; where it cannot be, the term is
     /// as it was. O(the type) for a function or a tuple, and nothing
     /// otherwise.
-    pub(crate) fn bound_with_type(
-        &mut self,
-        unknown: Unknown,
-        term: Term,
-        type_term: Term,
-    ) -> Term {
+    pub fn bound_with_type(&mut self, unknown: Unknown, term: Term, type_term: Term) -> Term {
         let builder = &mut self.work.builder;
         let depth = builder.unknown_depth(unknown);
         let detached = builder.detach(depth);

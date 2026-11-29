@@ -12,8 +12,8 @@
 
 use luminus_terms::{Binder, BinderLevel, Bound, Class, Default, Kind, Term, Unknown, Variable};
 
+use crate::layer::Writing;
 use crate::value::{Environment, Local, Value};
-use crate::writer::layer::Writing;
 use luminus_typing::quote::{Escape, Target, quote, quote_abstracting, quote_within};
 use luminus_typing::search::Probe;
 use luminus_work::layer::Nesting;

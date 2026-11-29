@@ -1,6 +1,6 @@
 # Architecture
 
-The compiler is sixteen crates. A dependency points down this table, and
+The compiler is seventeen crates. A dependency points down this table, and
 no crate depends on one below it.
 
 | Crate | Holds | Depends on |
@@ -13,7 +13,8 @@ no crate depends on one below it.
 | `luminus_conversion` | the second layer of the rules: weak head, conversion and what it leaves blocked, the rules of computation in force, the steps a comparison opens, the reading of numbers, and what conversion asks of a type | work, values, levels, terms, structures |
 | `luminus_count` | the third layer of the rules: the log of the count of uses, its one replay and the analyses it calls, looks | conversion, work, values, levels, terms, structures |
 | `luminus_typing` | the fourth layer of the rules: every rule of a form, `Typed`, `Expected` and the steps, which only it makes, the brackets, the driver of a finished term, quote | count, conversion, work, values, levels, terms, structures |
-| `luminus_rules` | the writer and the statements, the top of the rules, and the blocks of a run that stood | typing, count, conversion, work, values, levels, terms, structures |
+| `luminus_writer` | the fifth layer of the rules: the solution of an unknown, a proof, the call of the rules over values a proposer asks, whether a lemma states a rule | typing, count, conversion, work, values, levels, terms, structures |
+| `luminus_rules` | the top of the rules: the end of a statement and of a block, admission, positivity, copies, crossing to C; the check whole and what the other crates use of the rules; the blocks of a run that stood | writer, typing, count, conversion, work, values, levels, terms, structures |
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
 | `luminus_decide` | the search that decides a hole | terms, rules, structures |
@@ -102,12 +103,12 @@ of its struct:
 | `Converting` | `luminus_conversion` | the answers of conversion and the walk beside the region, the comparisons and walks in work, the rules of computation in force, the facts about levels | weak head, conversion and what it leaves blocked, the rules of computation, the steps a comparison opens, the reading of numbers, the class, the walk of a type, the judgments, levels |
 | `Counting` | `luminus_count` | the log of the count of uses, what each body ran, the leans | the log, its replay and the analyses it calls, looks |
 | `Typing` | `luminus_typing` | what each binding holds and leans on, the bodies in work and the mentions termination logs, the comparisons owed | every rule of a form, `Typed` and the steps, the brackets, the driver of a finished term, quote |
-| `Writing` | `luminus_rules`, `writer/` | nothing | the solution of an unknown, a proof, the call of the rules over values, whether a lemma states a rule |
-| `Check` | `statements/` | what the statements that ended logged | the end of a statement and of a block, the rules of a declaration, admission, positivity, copies, crossing to C |
+| `Writing` | `luminus_writer` | nothing | the solution of an unknown, a proof, the call of the rules over values, whether a lemma states a rule |
+| `Check` | `luminus_rules` | what the statements that ended logged | the end of a statement and of a block, the rules of a declaration, admission, positivity, copies, crossing to C |
 
 A layer reaches the one beneath by dereference, so a rule calls the
-rules beneath as its own; each layer below the writer is a crate, so
-none names a layer above it, and what a rule hands its driver
+rules beneath as its own; each layer is a crate, so none names a layer
+above it, and what a rule hands its driver
 (`Typed`, `Expected`, the steps) has its fields and its makers private
 to `luminus_typing`: a crate above has one only from a rule, and an
 `Admitted` only `luminus_rules` makes; it names no field of another layer, each

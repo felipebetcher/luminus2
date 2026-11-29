@@ -74,8 +74,8 @@
 
 use luminus_terms::{Declaration, Member, Polarity, Target};
 
+use crate::check::Check;
 use crate::evaluate::Arm;
-use crate::statements::check::Check;
 use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Local, Mention, Neutral,
     RigidNode, Value,

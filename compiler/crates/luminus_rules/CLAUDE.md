@@ -25,10 +25,12 @@ thing meet in a check, and each has one place:
 
 Evaluating a term to compare it is part of checking.
 
-It depends on `luminus_terms`, `luminus_structures`, `luminus_levels`,
-which keeps the facts about levels the rules ask and knows no value,
-and `luminus_values`, which holds values and their evaluation and knows
-no rule. A block freezes
+It depends on the crates of the layers beneath (`luminus_writer`,
+`luminus_typing`, `luminus_count`, `luminus_conversion`,
+`luminus_work`), on `luminus_terms`, `luminus_structures`,
+`luminus_levels`, which keeps the facts about levels the rules ask and
+knows no value, and on `luminus_values`, which holds values and their
+evaluation and knows no rule. A block freezes
 only with no open entry (`Check::freeze`), so a block that stood holds
 no unknown, by the type of its forms. `extern` is the only trust
 boundary.
@@ -43,45 +45,21 @@ another, so no rule on mentions could stand here.
 ## How it is laid out
 
 The rules are layers, lowest first (`compiler/architecture.md`, Who
-runs the rules). The four lowest are crates: the block in work,
-`luminus_work`, conversion, `luminus_conversion`, the count of uses,
-`luminus_count`, and typing, `luminus_typing`, whose modules are named
-below by their file as before; the others are trees of this crate, and a module names
-nothing of a tree after its own (`luminus_cli`, `tests/structure.rs`,
-`LAYERS`). Each tree holds the check at its layer (`layer.rs`: the
-struct that holds the layer beneath, its own fields, private to the
-tree, and its mark), and its rules are that struct's methods.
-- `luminus_conversion`: weak head (`weak_head.rs`), conversion and what it
-  leaves blocked (`convert.rs`, `undecided.rs`), the rules of
-  computation (`computation.rs`), the steps a comparison opens
-  (`spine.rs`, `equation.rs`, `cast.rs`, rows of `Equal` in
-  `equality.rs`, `layout.rs`, `rep.rs`, `floats.rs`, `checked.rs`,
-  `addresses.rs`, `proposition.rs`), the reading of numbers
-  (`reading.rs`, `arithmetic.rs`), and what conversion asks of a type:
-  the telescope, the walk, the class, what can be built, the
-  judgments, levels, the names the rules know (`known.rs`), and the
-  constructors of a `type` (`constructors.rs`). It is one knot: each
-  calls weak head or conversion back.
-- `luminus_count`: the log of the count of uses (`log.rs`), its one replay and
-  the analyses it calls (`replay.rs`, `replay/`), the reasons of a
-  verdict (`action.rs`), what is constant (`constant.rs`), looks, and
-  the log as a reader outside the rules reads it (`logged.rs`).
-- `luminus_typing`: what crosses between a rule and its driver (`typed.rs`,
-  `waiting.rs`, `brackets.rs`), every rule of a form, the driver of a
-  finished term (`forms.rs`), the open entries a rule makes and gives
-  (`entries.rs`), what may not end, the mentions termination logs,
-  comparisons owed, and quote with the reading of a value one level
-  deep it uses (`quote.rs`, `shape.rs`).
-- `writer/`: what writes for whoever proposes: the solution of an
-  unknown (`writes.rs`), a proof (`proof.rs`), the call of the rules
-  over values (`applied.rs`), and whether a lemma states a rule
-  (`rule_stands.rs`).
-- `statements/`: the check whole (`check.rs`, `Check`), the end of a
-  statement and of a block (`ends.rs`),
-  admission, the rules of a declaration, positivity, copies, crossing
-  to C, the cycles of termination, and what a block states it knows
-  (`known.rs`); and what whoever proposes states through the check
-  (`declaring.rs`).
+runs the rules), each a crate: the block in work, `luminus_work`;
+conversion, `luminus_conversion`; the count of uses, `luminus_count`;
+typing, `luminus_typing`; the writer, `luminus_writer`; and this crate,
+the top. Each crate holds the check at its layer (`layer.rs`: the
+struct that holds the layer beneath, its own fields, private to it,
+and its mark), and its rules are that struct's methods. The modules of
+every crate are named below by their file. This crate holds:
+
+- the check whole (`check.rs`, `Check`), the end of a statement and of
+  a block (`ends.rs`), admission (`admitted.rs`), positivity, copies,
+  crossing to C, the cycles of termination (`termination.rs`), what a
+  block states it knows (`known.rs`), and what whoever proposes states
+  through the check (`declaring.rs`);
+- what the checker and the other crates use of the rules, given from
+  the crates below (`lib.rs`).
 
 The block in work is the check's writer (`Check::work`).
 

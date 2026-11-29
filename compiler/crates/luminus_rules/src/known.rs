@@ -24,7 +24,7 @@ use luminus_terms::{
     Stating, Table, Target, Term,
 };
 
-use crate::statements::check::Check;
+use crate::check::Check;
 use luminus_conversion::class::Held;
 use luminus_conversion::layout_node::{LayoutField, LayoutNode, ScalarKind};
 

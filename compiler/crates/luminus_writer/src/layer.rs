@@ -13,14 +13,14 @@ pub struct Writing<'s> {
 }
 
 impl<'s> Writing<'s> {
-    pub(crate) fn new(below: Typing<'s>) -> Self {
+    pub fn new(below: Typing<'s>) -> Self {
         Self { below }
     }
 
     /// A check up to the writer that keeps no fact about levels: each it
     /// is asked holds. It writes no block that is admitted, and asks of
     /// blocks that stood (`rule_stands.rs`).
-    pub(crate) fn asking(
+    pub fn asking(
         work: luminus_work::builder::Writer<'s>,
         region: crate::value::Region,
         limits: luminus_work::run::Limits,
@@ -30,7 +30,7 @@ impl<'s> Writing<'s> {
 
     /// The layers up to the writer over the block in work, keeping the
     /// facts about levels where `keeping` is some.
-    pub(crate) fn with(
+    pub fn with(
         work: luminus_work::builder::Writer<'s>,
         region: crate::value::Region,
         limits: luminus_work::run::Limits,
@@ -43,7 +43,7 @@ impl<'s> Writing<'s> {
     }
 
     /// Ends the check and gives back the layer of typing.
-    pub(crate) fn finish(self) -> Typing<'s> {
+    pub fn finish(self) -> Typing<'s> {
         self.below
     }
 }

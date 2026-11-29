@@ -36,7 +36,7 @@
 
 use luminus_terms::{Class, Kind};
 
-use crate::statements::check::Check;
+use crate::check::Check;
 use crate::value::{RigidNode, Value};
 use luminus_conversion::class::Answer;
 use luminus_conversion::layout::CType;

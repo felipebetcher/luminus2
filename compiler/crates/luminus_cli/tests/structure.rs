@@ -35,14 +35,13 @@
 //!   none fails here in the commit that writes it, whether or not a
 //!   program reaches it.
 //! - The rules are layers (`compiler/architecture.md`, Who runs the
-//!   rules): the crates `luminus_work`, `luminus_conversion`,
-//!   `luminus_count` and `luminus_typing`, whose boundaries keep them
-//!   below, then the trees `writer` and `statements` of
-//!   `luminus_rules`, in that order. A path from one tree
-//!   to a later one fails here (`LAYERS`, `UPWARD` lists each one left
-//!   with what removes it). Each layer's check is a struct of its tree
-//!   whose fields only the tree reads, and the methods of a tree are its
-//!   struct's, so a method of a later layer is not called by one before.
+//!   rules), each a crate but the top: `luminus_work`,
+//!   `luminus_conversion`, `luminus_count`, `luminus_typing`,
+//!   `luminus_writer`, then `luminus_rules`. A crate's boundary keeps it
+//!   from naming one above; what a lower crate makes public for the
+//!   layers above and takes code of theirs is listed in `HANDED_CODE`
+//!   (`ACROSS_LAYERS`), since the checker reaches it through the layers
+//!   of `Check`.
 //! - A limit only refuses (`CLAUDE.md`). `CONSTANTS` lists each integer
 //!   constant of the sources, with whether it is a bound and what it
 //!   refuses, or why it changes no answer. A constant that would stand
@@ -64,12 +63,15 @@ use luminus_structures::Map;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-/// The layers of the rules in `luminus_rules`, lowest first: its trees.
-const LAYERS: &[&str] = &["conversion", "count", "typing", "writer", "statements"];
-
-/// Each path from a layer of the rules to a later one, by its file and
-/// the path, with what removes it.
-const UPWARD: &[(&str, &str, &str)] = &[];
+/// The crates of the rules, lowest first.
+const RULES: &[&str] = &[
+    "luminus_work/src/",
+    "luminus_conversion/src/",
+    "luminus_count/src/",
+    "luminus_typing/src/",
+    "luminus_writer/src/",
+    "luminus_rules/src/",
+];
 
 /// Each function on a cycle of calls that passes no guard, by the crate
 /// and the file, and what bounds the depth of the recursion.
@@ -301,7 +303,7 @@ const DECIDERS: &[Decider] = &[
     // value that waits for another question, said beside it.
     (
         "type_of_waiting(",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_writer/|luminus_values/",
         &[
             (
                 "luminus_conversion/src/convert.rs the module",
@@ -328,7 +330,7 @@ const DECIDERS: &[Decider] = &[
                 "the sort of a type that waits",
             ),
             (
-                "luminus_rules/src/statements/copies.rs method copy_call",
+                "luminus_rules/src/copies.rs method copy_call",
                 "the type of a callee, for the telescope of its call",
             ),
             (
@@ -432,7 +434,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         ".opened_value(",
-        "luminus_rules/src/|luminus_work/src/|luminus_conversion/src/|luminus_count/src/|luminus_typing/src/",
+        "luminus_rules/src/|luminus_work/src/|luminus_conversion/src/|luminus_count/src/|luminus_typing/src/|luminus_writer/src/",
         &[
             (
                 "luminus_conversion/src/goals.rs method goal_read",
@@ -476,7 +478,7 @@ const DECIDERS: &[Decider] = &[
     // back (`FactRead::Owed`).
     (
         "FactAsked::",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_writer/|luminus_values/",
         &[
             (
                 "luminus_conversion/src/judgment.rs method fact_answering",
@@ -499,7 +501,7 @@ const DECIDERS: &[Decider] = &[
     // rules name the judgment.
     (
         "Judgment::OneValue",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_writer/|luminus_values/",
         &[
             (
                 "luminus_conversion/src/judgment.rs method one_value_walk",
@@ -540,7 +542,7 @@ const DECIDERS: &[Decider] = &[
     // beside the block of another.
     (
         "Global {",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_writer/|luminus_values/",
         &[
             (
                 "luminus_values/src/evaluate.rs method resolve_in",
@@ -654,7 +656,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         "Declaration::Constructor",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_writer/|luminus_values/",
         &[
             (
                 "luminus_values/src/evaluate.rs method taken",
@@ -701,7 +703,7 @@ const DECIDERS: &[Decider] = &[
                 "what a member mentions, through its declaration",
             ),
             (
-                "luminus_rules/src/statements/positive.rs method occurs",
+                "luminus_rules/src/positive.rs method occurs",
                 "positivity reads the constructors of a former",
             ),
             (
@@ -722,7 +724,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         ".plain",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_writer/|luminus_values/",
         &[
             (
                 "luminus_values/src/value.rs method neutral",
@@ -749,7 +751,7 @@ const DECIDERS: &[Decider] = &[
                 "a spine of calls and projections on a variable opens by no rule",
             ),
             (
-                "luminus_rules/src/writer/rule_stands.rs method pattern_at",
+                "luminus_writer/src/rule_stands.rs method pattern_at",
                 "a definition waits on a match on its parameter",
             ),
         ],
@@ -957,7 +959,7 @@ const DECIDERS: &[Decider] = &[
     // alone took a `match` on such a name for one that runs.
     (
         "Origin::Constant",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_writer/|luminus_values/",
         &[
             (
                 "luminus_count/src/constant.rs method is_constant",
@@ -1024,7 +1026,7 @@ const DECIDERS: &[Decider] = &[
     // sequence says it stands (`Check::statement_part`).
     (
         ".statements.push(",
-        "luminus_rules/src/|luminus_work/src/|luminus_conversion/src/|luminus_count/src/|luminus_typing/src/",
+        "luminus_rules/src/|luminus_work/src/|luminus_conversion/src/|luminus_count/src/|luminus_typing/src/|luminus_writer/src/",
         &[(
             "luminus_typing/src/forms.rs method push_written",
             "the one writer of a statement of a sequence a rule writes",
@@ -1133,7 +1135,7 @@ const DECIDERS: &[Decider] = &[
     // met an unknown not solved yet (`convert.rs`, `No`).
     (
         "No { made",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_writer/|luminus_values/",
         &[(
             "luminus_conversion/src/convert.rs method different_after",
             "the one maker of a difference, from the reading that found it",
@@ -1361,7 +1363,7 @@ const DECIDERS: &[Decider] = &[
                 "the rule, which read it",
             ),
             (
-                "luminus_rules/src/writer/writes.rs method closed_decided",
+                "luminus_writer/src/writes.rs method closed_decided",
                 "the hole the checker read in the block in work",
             ),
             (
@@ -1843,18 +1845,18 @@ const DECIDERS: &[Decider] = &[
     // checked states.
     (
         ".branch_with(",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_writer/|luminus_values/",
         &[
             (
                 "luminus_work/src/builder.rs method write_branch",
                 "the node of a branch a rule writes, the hypotheses it asked",
             ),
             (
-                "luminus_rules/src/writer/proof.rs method part_level",
+                "luminus_writer/src/proof.rs method part_level",
                 "a proof by cases on a variable, its hypotheses those of the probe (`case_binders`)",
             ),
             (
-                "luminus_rules/src/writer/proof.rs method cases_over",
+                "luminus_writer/src/proof.rs method cases_over",
                 "a proof by cases on a value, its hypotheses those of the probe of the value",
             ),
             (
@@ -1869,7 +1871,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         "bound_equations(",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_writer/|luminus_values/",
         &[
             (
                 "luminus_typing/src/matching.rs the module",
@@ -2602,11 +2604,33 @@ fn the_decider_of_valid_names_its_roles() {
 /// the facts of a judgment are given (`judgment.rs`). What is listed is
 /// whoever finds the ranks, the one call of the rules, and a search of
 /// the proposer's own in `writer/`, which the rules never run.
+/// Why a function of a lower crate of the rules takes code: the rules of
+/// a layer above call it with code of their own across the boundary of
+/// a crate. The checker reaches it through the layers of `Check` and
+/// calls it nowhere.
+const ACROSS_LAYERS: &str =
+    "code of the rules of a layer above, which call it across the boundary of a crate";
+
 const HANDED_CODE: &[(&str, &str)] = &[
-    ("luminus_rules/src/statements/check.rs new", RANKS),
+    ("luminus_rules/src/check.rs new", RANKS),
+    ("luminus_conversion/src/goals.rs goal_head", ACROSS_LAYERS),
+    ("luminus_conversion/src/mentions.rs new", ACROSS_LAYERS),
+    (
+        "luminus_conversion/src/unify.rs unify_indices",
+        ACROSS_LAYERS,
+    ),
+    ("luminus_count/src/entries.rs leaned_decided", ACROSS_LAYERS),
+    ("luminus_count/src/layer.rs logged_at", ACROSS_LAYERS),
+    (
+        "luminus_typing/src/forms.rs has_type_or_waits",
+        ACROSS_LAYERS,
+    ),
+    ("luminus_typing/src/typed.rs stated", ACROSS_LAYERS),
+    ("luminus_work/src/builder.rs write", ACROSS_LAYERS),
+    ("luminus_work/src/layer.rs evaluating", ACROSS_LAYERS),
     ("luminus_levels/src/facts.rs new", RANKS),
     (
-        "luminus_rules/src/writer/rule_stands.rs rule_stands",
+        "luminus_writer/src/rule_stands.rs rule_stands",
         "the proposer's own search for an order its rule ends under, which no rule runs: it is \
          handed the proposer's two orders, read by a shared reference",
     ),
@@ -2633,7 +2657,9 @@ fn the_rules_run_code_of_whoever_drives_them_only_in_a_bracket() {
     let mut found = Vec::new();
     for file in sources() {
         let name = name_of(&file);
-        if !name.starts_with("luminus_rules/src/") && !name.starts_with("luminus_levels/src/") {
+        if !RULES.iter().any(|rules| name.starts_with(rules))
+            && !name.starts_with("luminus_levels/src/")
+        {
             continue;
         }
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
@@ -2747,10 +2773,6 @@ const COSTLESS: &[(&str, &str)] = &[
     ("luminus_count/src/lib.rs", "the modules of the crate"),
     ("luminus_typing/src/lib.rs", "the modules of the crate"),
     (
-        "luminus_rules/src/statements/mod.rs",
-        "the modules of a layer of the rules",
-    ),
-    (
         "luminus_values/src/lib.rs",
         "the modules of the crate and what it exports",
     ),
@@ -2762,10 +2784,7 @@ const COSTLESS: &[(&str, &str)] = &[
         "luminus_work/src/run.rs",
         "types: what a rule answers and the limits of a check",
     ),
-    (
-        "luminus_rules/src/writer/mod.rs",
-        "the modules of a layer of the rules",
-    ),
+    ("luminus_writer/src/lib.rs", "the modules of the crate"),
     ("luminus_structures/src/lib.rs", "the modules of the crate"),
     ("luminus_syntax/src/lib.rs", "the modules of the crate"),
     (
@@ -2808,56 +2827,6 @@ fn every_module_states_its_cost() {
     assert!(
         unlisted.is_empty() && gone.is_empty(),
         "a module that states no cost: {unlisted:#?}\nlisted and stating one: {gone:#?}"
-    );
-}
-
-/// A layer of the rules names nothing of a later layer: each
-/// `crate::<tree>::` path in a file of a tree is to the same tree, an
-/// earlier one, or the root, or is listed in `UPWARD`.
-#[test]
-fn a_layer_of_the_rules_names_nothing_above_it() {
-    let mut found = Vec::new();
-    for file in sources() {
-        let name = name_of(&file);
-        let Some(inside) = name.strip_prefix("luminus_rules/src/") else {
-            continue;
-        };
-        let Some(layer) = LAYERS
-            .iter()
-            .position(|tree| inside.starts_with(&format!("{tree}/")))
-        else {
-            continue;
-        };
-        let text = std::fs::read_to_string(&file).expect("a source is read");
-        for line in text.lines() {
-            let code = line.split("//").next().unwrap_or_default();
-            let mut rest = code;
-            while let Some(at) = rest.find("crate::") {
-                let path: String = rest[at..]
-                    .chars()
-                    .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == ':')
-                    .collect();
-                rest = &rest[at + "crate::".len()..];
-                let tree = path["crate::".len()..]
-                    .split("::")
-                    .next()
-                    .unwrap_or_default();
-                let Some(above) = LAYERS.iter().position(|other| *other == tree) else {
-                    continue;
-                };
-                if above > layer
-                    && !UPWARD
-                        .iter()
-                        .any(|(listed, upward, _)| *listed == name && path.starts_with(upward))
-                {
-                    found.push(format!("{name}: {path}"));
-                }
-            }
-        }
-    }
-    assert!(
-        found.is_empty(),
-        "a layer of the rules names one above it: {found:#?}"
     );
 }
 
