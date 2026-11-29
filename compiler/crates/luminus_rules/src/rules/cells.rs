@@ -1850,7 +1850,8 @@ pub enum Mend {
         type_: Typed,
         access: Value,
         shell: Typed,
-        mending: Mending,
+        /// Boxed, since a step moves the rule at each piece.
+        mending: Box<Mending>,
         pieces: Vec<Typed>,
     },
 }
@@ -1951,7 +1952,7 @@ impl Parts for Mend {
                     type_,
                     access,
                     shell: part,
-                    mending,
+                    mending: Box::new(mending),
                     pieces: Vec::with_capacity(count),
                 };
                 next.next_piece(check)

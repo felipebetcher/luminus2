@@ -16,7 +16,10 @@
 //! `Check::value`, where it is read, so no driver evaluates a part in the
 //! wrong scope. The binders open in the writer: a name bound in front of
 //! a statement since opens one more, and the rule that writes the node
-//! raises the part over it (`Check::here`), so nobody has to remember to.
+//! raises the part over it (`Check::here`), so nobody has to remember to;
+//! and the serial the builder gave the innermost of them, so a part made
+//! in another scope at the same depth, whose variables name other
+//! binders, is refused where it is taken (`in_its_scope`), in O(1).
 //! And what the count of uses holds of its walk: a part a driver walks
 //! inside `Check::part`, as each driver walks every part, carries the
 //! record of the events of its walk, and the rule that takes it places
@@ -146,6 +149,11 @@ pub(crate) struct Made {
     /// The attempt it was made in (`Attempts`): what it names was taken
     /// back where that attempt was given up, so no rule takes it then.
     pub(crate) attempt: u32,
+    /// The serial of the innermost binder open in the writer, 0 at the
+    /// outermost or under binders set aside, since the builder numbers
+    /// binders from 1: the scope its term is written in, which a rule
+    /// takes it in only where that binder is open (`Check::take`).
+    pub(crate) binder: u32,
 }
 
 /// Whether a part was walked where nothing is counted, so that it has
@@ -457,6 +465,7 @@ impl<'s> Check<'s> {
                 frame: false,
                 refined: self.refinement(),
                 attempt: self.serials.now(),
+                binder: self.innermost_binder(),
             },
             value: std::cell::Cell::new(None),
             holding,
@@ -491,6 +500,11 @@ impl<'s> Check<'s> {
         // What a branch learned holds of a part made under it, and only
         // where the branch's refinement is in force.
         if !self.in_force(part.made.refined) {
+            return Err(Wrong::Misplaced);
+        }
+        // A part is written in the scope it was made in, and only there
+        // do its variables name the binders they named.
+        if !self.in_its_scope(&part.made) {
             return Err(Wrong::Misplaced);
         }
         // The mark of a cell in the frame is taken where its cell ends, or
@@ -671,6 +685,30 @@ impl<'s> Check<'s> {
         part
     }
 
+    /// The serial of the innermost binder open in the writer, where it
+    /// is one a `Variable` names; 0 where none is. O(1).
+    pub(crate) fn innermost_binder(&self) -> u32 {
+        self.work
+            .depth()
+            .innermost()
+            .and_then(|level| self.work.binder_serial(level))
+            .unwrap_or(0)
+    }
+
+    /// Whether a part stands in the scope it was made in: the binder that
+    /// was innermost where it was made is open at its level. Binders
+    /// nest, so the ones outside it are those of the part's scope too.
+    /// O(1).
+    pub(crate) fn in_its_scope(&self, made: &Made) -> bool {
+        let Some(level) = made.depth.innermost() else {
+            return true;
+        };
+        match self.work.binder_serial(level) {
+            Some(now) if made.binder != 0 => made.binder == now,
+            _ => true,
+        }
+    }
+
     /// A part of a term a rule wrote under the binders open now, read in
     /// an environment, which holds nothing that may not end: no mention
     /// of a definition stands in it as a part.
@@ -688,6 +726,7 @@ impl<'s> Check<'s> {
                 frame: false,
                 refined: self.refinement(),
                 attempt: self.serials.now(),
+                binder: self.innermost_binder(),
             },
             value: std::cell::Cell::new(None),
             holding: None,

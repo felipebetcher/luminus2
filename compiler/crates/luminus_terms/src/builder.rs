@@ -545,6 +545,17 @@ impl<'s> TermBuilder<'s> {
         Depth(self.base + u32::try_from(self.scope.len()).expect("too many binders"))
     }
 
+    /// The serial of the open binder at `level`, counted from the
+    /// outermost: none for a level outside those open or among those set
+    /// aside (`detach`), which no `Variable` names. Binders nest, so the
+    /// binder at a level is the one a term written under it read there
+    /// only where it has the same serial. O(1).
+    #[must_use]
+    pub fn binder_serial(&self, level: BinderLevel) -> Option<u32> {
+        let at = level.0.checked_sub(self.base)?;
+        self.scope.get(at as usize).copied()
+    }
+
     /// Sets the open binders aside and stands under `depth` binders that
     /// no `Variable` names, which `at` mentions. O(1). Dropping what it
     /// gives abandons the binders set aside.
