@@ -47,18 +47,40 @@ what the compiler says, and where the defect is judged to be. Run one with
   term its own rules refuse: Cut".
 - `actions/local_with_an_address.lus`, `in_a_type`. theory.md, Rules 6: a
   definition whose body binds a local with an address is an action, and a
-  call of it in a type is LUS4021. The compiler takes `f(1)` as a term in
-  the type and says LUS3001 for the hole (`asking/actions.rs`; `twice`, two calls
-  are two values, passes).
+  call of it in a type is LUS4021. The rules refuse it: the call is no
+  term (the body's call of `cell` gives tokens), and where nothing runs
+  the count logs LUS4021 (`log.rs`, `called`); `g: ghost u64 = f(x = 1)`
+  and `Equal(f(x = 1), f(x = 1))` are LUS4021. Here the hole `_` of the
+  same statement is decided first and fails, LUS3001, which stops the
+  definition before its faults are said, though it rests on them.
+  Defect: the checker (`walk/definition.rs`): a statement that stops
+  says the faults the count logged in it first, and an error that came
+  after one of them rests on it (errors.md, What a run reports).
 - `termination/record_given_to_a_binder.lus`, `use` and `called`. theory.md,
   Rules 6, third kind (a call through a field of a binder whose type calls
   through it): `v = ops.forge(n = x)` gives that call, so `same` holds, and
   `waits` in the field given there is LUS5003. The compiler reads the call
   in the type as an atom apart from `v` (LUS3001 in `use`) and says nothing
   at `called`.
+  Not reached in this round: the verdict of a call through a field of a
+  binder its type calls through (`luminus_typing`, `verdict.rs`,
+  `callee_verdict` and `known`), and what a record given there holds
+  (`holds.rs`), are where to look.
 - `elaboration/nothing_fixes.lus`, `inner`. syntax.md, Tuple types, A
-  loop's type: every exit names `k`, bound inside the loop, so LUS2002. The
-  compiler accepts.
+  loop's type: every exit names `k`, bound inside the loop, so LUS2002.
+  The compiler accepts: `k: u64 = 1` has a value, and the solution of the
+  loop's type is written with it unfolded, `(same: Equal(1, 1))`, as a
+  solution of any unknown may unfold a local with a value out of its
+  scope (Lean's `checkAssignment` does the same). Whether "names" in A
+  loop's type is read before that unfolding is for the text to say.
+  With a local that has no value outside the loop the compiler accepts
+  too, and wrongly: `k = make()` (a new value), `h: k == k = _;
+  l.break((coin = k, same = h))` gives `v` a type that reads `k` out of
+  its scope (`v.same` is then compared at a type of type `Coin`). And
+  with an invariant `w` named in the exit's type the checker faults,
+  LUS9003. Defect: where the type of a loop with no expected type is
+  solved by an exit (`walk/loops.rs`, `loop_`, and `walk/meetings.rs`,
+  `decide`): not found in this round.
 - `inductive/self_under_a_stuck_match.lus`, `Bad`. syntax.md, Inductive
   types, Under a `match` that does not reduce: `Bad`, whose scrutinee
   `choose(Self)` holds `Self`, is LUS5004. The compiler says LUS2019 at
