@@ -223,13 +223,13 @@ use crate::conversion::undecided::Conversion;
 use crate::conversion::undecided::{Beside, Blocked, Difference, Side, Undecided};
 use crate::conversion::walk::Shape;
 use crate::evaluate::Arm;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::run::{Refusal, Wrong};
 
 use crate::conversion::layer::Aside;
 use crate::value::{
     Arguments, Closure, Elimination, Environment, Global, Head, LiteralNode, Neutral, Value,
 };
-use crate::work::layer::Nesting;
+use luminus_work::layer::Nesting;
 
 /// That two values differ whatever is solved later: only
 /// `Check::different_since` makes one.
@@ -3265,7 +3265,7 @@ impl<'s> Converting<'s> {
         let of = self.evaluating(|machine, work| machine.force(work, of))?;
         let content = if self.state.flexible(of).is_some() {
             match self.library_applied(
-                crate::work::stated::StatedRow::Content,
+                luminus_work::stated::StatedRow::Content,
                 Known::Content,
                 &[held],
             )? {
@@ -3384,7 +3384,7 @@ impl<'s> Converting<'s> {
     /// rests on. As `forget_met`, a wrong `made` changes only what the
     /// driver's own readings rest on.
     pub fn keep_met_made_before(&mut self, made: usize) {
-        use crate::work::entries::Numbered as _;
+        use luminus_work::entries::Numbered as _;
         self.state
             .values()
             .keep_met(|unknown| unknown.number() < made);
@@ -3554,10 +3554,10 @@ impl<'s> Converting<'s> {
                 match self.single_type(type_) {
                     Ok(one) => positions.push(one),
                     // Not known yet: nothing is kept.
-                    Err(crate::work::run::Refusal::Stuck(_)) => return Ok(None),
+                    Err(luminus_work::run::Refusal::Stuck(_)) => return Ok(None),
                     Err(
-                        crate::work::run::Refusal::Wrong(wrong)
-                        | crate::work::run::Refusal::Differs(wrong, _),
+                        luminus_work::run::Refusal::Wrong(wrong)
+                        | luminus_work::run::Refusal::Differs(wrong, _),
                     ) => return Err(wrong),
                 }
                 self.bind(&mut telescope)?;
@@ -4071,11 +4071,11 @@ impl<'s> Converting<'s> {
             .value(given.start())
             .ok_or(Wrong::Malformed)?;
         if let Some(content) = self.library_applied(
-            crate::work::stated::StatedRow::Content,
+            luminus_work::stated::StatedRow::Content,
             Known::Content,
             &[held],
         )? && let Some(cells) = self.library_applied(
-            crate::work::stated::StatedRow::List,
+            luminus_work::stated::StatedRow::List,
             Known::List,
             &[content],
         )? {
@@ -4371,14 +4371,14 @@ impl<'s> Converting<'s> {
     /// an unknown, as its answer: the pair of the turn blocked there.
     pub(crate) fn answer_of<A: Difference>(
         &mut self,
-        answered: Result<bool, crate::work::run::Refusal>,
+        answered: Result<bool, luminus_work::run::Refusal>,
     ) -> Answer<Conversion<A>> {
         match answered {
             Ok(one) => Ok(self.equal_if(one)),
-            Err(crate::work::run::Refusal::Stuck(unknown)) => self.blocked_on(unknown),
+            Err(luminus_work::run::Refusal::Stuck(unknown)) => self.blocked_on(unknown),
             Err(
-                crate::work::run::Refusal::Wrong(wrong)
-                | crate::work::run::Refusal::Differs(wrong, _),
+                luminus_work::run::Refusal::Wrong(wrong)
+                | luminus_work::run::Refusal::Differs(wrong, _),
             ) => Err(wrong),
         }
     }
@@ -4386,26 +4386,26 @@ impl<'s> Converting<'s> {
     /// Whether two kinds, each found or waited for, are one.
     pub(crate) fn kinds_one<A: Difference>(
         &mut self,
-        left: Result<luminus_terms::Kind, crate::work::run::Refusal>,
-        right: Result<luminus_terms::Kind, crate::work::run::Refusal>,
+        left: Result<luminus_terms::Kind, luminus_work::run::Refusal>,
+        right: Result<luminus_terms::Kind, luminus_work::run::Refusal>,
     ) -> Answer<Conversion<A>> {
         match (left, right) {
             (
                 Err(
-                    crate::work::run::Refusal::Wrong(wrong)
-                    | crate::work::run::Refusal::Differs(wrong, _),
+                    luminus_work::run::Refusal::Wrong(wrong)
+                    | luminus_work::run::Refusal::Differs(wrong, _),
                 ),
                 _,
             )
             | (
                 _,
                 Err(
-                    crate::work::run::Refusal::Wrong(wrong)
-                    | crate::work::run::Refusal::Differs(wrong, _),
+                    luminus_work::run::Refusal::Wrong(wrong)
+                    | luminus_work::run::Refusal::Differs(wrong, _),
                 ),
             ) => Err(wrong),
-            (Err(crate::work::run::Refusal::Stuck(unknown)), _)
-            | (_, Err(crate::work::run::Refusal::Stuck(unknown))) => self.blocked_on(unknown),
+            (Err(luminus_work::run::Refusal::Stuck(unknown)), _)
+            | (_, Err(luminus_work::run::Refusal::Stuck(unknown))) => self.blocked_on(unknown),
             (Ok(left), Ok(right)) if left == right => Ok(Conversion::Equal),
             (Ok(_), Ok(_)) => Ok(self.different()),
         }

@@ -111,11 +111,11 @@ use crate::typing::waiting::GoesOn;
 use crate::typing::waiting::Next;
 use crate::typing::waiting::Waiting;
 use crate::value::{Environment, Frame, Value};
-use crate::work::builder::Fresh;
-use crate::work::entries::Verdict;
-use crate::work::layer::Nesting;
-use crate::work::run::Rule;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::builder::Fresh;
+use luminus_work::entries::Verdict;
+use luminus_work::layer::Nesting;
+use luminus_work::run::Rule;
+use luminus_work::run::{Refusal, Wrong};
 
 /// How the term of the type of a literal is written.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -204,8 +204,8 @@ impl Sequence {
     /// Says that the sequence leans on what may be a call that is no
     /// term, not decided yet: it holds more than it may, which only
     /// refuses more.
-    pub fn leans_on(&mut self, check: &mut Typing<'_>, leaned: crate::work::entries::Leaned) {
-        self.hold(check, crate::work::entries::Verdict::Undecided, &[leaned]);
+    pub fn leans_on(&mut self, check: &mut Typing<'_>, leaned: luminus_work::entries::Leaned) {
+        self.hold(check, luminus_work::entries::Verdict::Undecided, &[leaned]);
     }
 
     /// Joins what one more part bound in front holds; one that is not a
@@ -215,10 +215,10 @@ impl Sequence {
     pub(crate) fn hold(
         &mut self,
         check: &mut Typing<'_>,
-        verdict: crate::work::entries::Verdict,
-        members: &[crate::work::entries::Leaned],
+        verdict: luminus_work::entries::Verdict,
+        members: &[luminus_work::entries::Leaned],
     ) {
-        if verdict != crate::work::entries::Verdict::Term && !self.holding {
+        if verdict != luminus_work::entries::Verdict::Term && !self.holding {
             self.holding = true;
             check.sequence_holds(true);
         }
@@ -1022,7 +1022,7 @@ impl<'s> Typing<'s> {
         let (mark, type_) = self.field_type(value_type, whole, field)?;
         // A field of a proof is read only where it is a proposition.
         if self.is_proposition(value_type)? && !self.is_proposition(type_)? {
-            return Err(Wrong::Fault(crate::work::run::FaultKind::DataOutOfProof).into());
+            return Err(Wrong::Fault(luminus_work::run::FaultKind::DataOutOfProof).into());
         }
         self.names_its_value(subject)?;
         self.take_subject(
@@ -1214,7 +1214,7 @@ impl<'s> Typing<'s> {
         };
         if let Some(unknown) = unknown {
             self.give_part(unknown, written, type_, environment);
-            self.made_as(unknown, crate::work::entries::MadeAs::Raised);
+            self.made_as(unknown, luminus_work::entries::MadeAs::Raised);
         }
         Ok(term)
     }
@@ -1257,7 +1257,7 @@ impl<'s> Typing<'s> {
         type_: Value,
         value: Value,
         verdict: Verdict,
-        members: &[crate::work::entries::Leaned],
+        members: &[luminus_work::entries::Leaned],
     ) -> Result<Value, Wrong> {
         let name = match verdict {
             Verdict::NoTerm => {
@@ -1357,7 +1357,7 @@ impl<'s> Typing<'s> {
             let type_ = self.parameter(telescope)?;
             if of_proof && (into_data || expected.is_none()) && !self.is_proposition(type_)? {
                 if into_data {
-                    return Err(Wrong::Fault(crate::work::run::FaultKind::DataOutOfProof).into());
+                    return Err(Wrong::Fault(luminus_work::run::FaultKind::DataOutOfProof).into());
                 }
                 sequence.owes = true;
             }
@@ -1462,7 +1462,7 @@ impl<'s> Typing<'s> {
         if self.is_proposition(type_)? {
             Ok(())
         } else {
-            Err(Wrong::Fault(crate::work::run::FaultKind::DataOutOfProof).into())
+            Err(Wrong::Fault(luminus_work::run::FaultKind::DataOutOfProof).into())
         }
     }
 
@@ -2420,7 +2420,7 @@ impl<'s> Typing<'s> {
             ..
         } = self.work.form(term)
         else {
-            return Err(Wrong::Fault(crate::work::run::FaultKind::QuotientRead).into());
+            return Err(Wrong::Fault(luminus_work::run::FaultKind::QuotientRead).into());
         };
         let form = self.work.branch_form(proof);
         if form.names.len() != 3 || !form.hypotheses.is_empty() {

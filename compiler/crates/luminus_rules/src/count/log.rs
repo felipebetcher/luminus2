@@ -99,13 +99,13 @@ use crate::count::action::{FunctionMark, Ran, Reason};
 use crate::count::layer::Counting;
 use crate::evaluate::Kinding;
 use crate::value::{Holding, Local, Origin, Value};
-use crate::work::entries::Leaned;
-use crate::work::entries::Verdict;
-use crate::work::run::FaultKind;
-use crate::work::run::Rule;
-use crate::work::run::Spot;
-use crate::work::run::{KindQuestion, Refusal, Wrong};
 use luminus_structures::Set;
+use luminus_work::entries::Leaned;
+use luminus_work::entries::Verdict;
+use luminus_work::run::FaultKind;
+use luminus_work::run::Rule;
+use luminus_work::run::Spot;
+use luminus_work::run::{KindQuestion, Refusal, Wrong};
 
 /// One refusal of the classes or of the count.
 #[derive(Clone, Debug)]
@@ -157,7 +157,7 @@ pub struct Subject(pub(crate) Option<u32>, pub(crate) Raised, pub(crate) u32);
 /// opening an attempt given up inside it took back is closed by nothing
 /// more: the state it would restore is restored.
 #[derive(Debug)]
-pub(crate) struct Opened(u32, crate::work::layer::Identity);
+pub(crate) struct Opened(u32, luminus_work::layer::Identity);
 
 /// A record opened for a part walked apart, and where its events begin.
 #[derive(Debug)]
@@ -3117,9 +3117,11 @@ impl<'s> Counting<'s> {
                 // A member not decided yet is decided in the rules'
                 // run, which states every one: it answers there.
                 match self.known(value, &mut Vec::new())? {
-                    crate::work::entries::Verdict::Term
-                    | crate::work::entries::Verdict::Undecided => None,
-                    crate::work::entries::Verdict::NoTerm => Some(FaultKind::CalledThroughNotKnown),
+                    luminus_work::entries::Verdict::Term
+                    | luminus_work::entries::Verdict::Undecided => None,
+                    luminus_work::entries::Verdict::NoTerm => {
+                        Some(FaultKind::CalledThroughNotKnown)
+                    }
                 }
             }
         })

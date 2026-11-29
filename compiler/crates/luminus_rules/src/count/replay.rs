@@ -89,14 +89,14 @@ use crate::conversion::class::Held;
 use crate::count::layer::Counting;
 use crate::count::log::{Computes, Event, Faults, Framed, Given, SubjectKind};
 use crate::value::{Local, Origin, Refinement, Value};
-use crate::work::run::FaultKind;
-use crate::work::run::Spot;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::run::FaultKind;
+use luminus_work::run::Spot;
+use luminus_work::run::{Refusal, Wrong};
 
-use crate::work::run::Rule;
 use closed::Closed;
 use compiled::Compiled;
 use luminus_structures::{Map, Set};
+use luminus_work::run::Rule;
 use region::Region;
 use runs::Runs;
 use uses::Uses;

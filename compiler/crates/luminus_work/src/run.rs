@@ -14,12 +14,12 @@ use crate::value::Value;
 /// binder, and the result.
 #[derive(Clone, Debug)]
 pub struct KindQuestion {
-    pub(crate) unknown: Unknown,
-    pub(crate) binders: Vec<(Option<luminus_terms::Class>, Value)>,
-    pub(crate) result: Value,
+    pub unknown: Unknown,
+    pub binders: Vec<(Option<luminus_terms::Class>, Value)>,
+    pub result: Value,
     /// The refinement in force where it was asked, under which it is
     /// asked again (`Check::kind_asked`).
-    pub(crate) refined: Option<crate::value::Refinement>,
+    pub refined: Option<crate::value::Refinement>,
 }
 
 impl KindQuestion {
@@ -139,7 +139,7 @@ pub enum Wrong {
     /// give at its values (`copies.rs`): a constant stuck, a binder with
     /// no layout, a binder erased that a declared function takes, or what
     /// does not cross to C.
-    CopyFails(crate::work::run::CopyStopped),
+    CopyFails(crate::run::CopyStopped),
     /// An instance binder of a cycle of the block is given an argument
     /// that grows from a binder it reaches again (`copies.rs`,
     /// `Cycles`): the cycle would make copies without end.
@@ -278,7 +278,7 @@ impl Refusal {
     /// The same refusal of a value the checker built and gave a binder:
     /// a mismatch is `Unfitted`, with the two types where it has them.
     #[must_use]
-    pub(crate) fn unfitted(self) -> Self {
+    pub fn unfitted(self) -> Self {
         match self {
             Self::Wrong(Wrong::Mismatch) => Self::Wrong(Wrong::Unfitted),
             Self::Differs(Wrong::Mismatch, differ) => Self::Differs(Wrong::Unfitted, differ),
@@ -320,7 +320,7 @@ impl From<Wrong> for Refusal {
 
 impl Wrong {
     /// What the levels refuse, as a rule refuses it.
-    pub(crate) fn of_levels(wrong: luminus_levels::Wrong) -> Self {
+    pub fn of_levels(wrong: luminus_levels::Wrong) -> Self {
         match wrong {
             luminus_levels::Wrong::Malformed => Self::Malformed,
             luminus_levels::Wrong::Steps => Self::Bound(Budget::Steps),
@@ -614,7 +614,7 @@ impl Limits {
     /// What evaluation spends and how it runs, of these limits
     /// (`luminus_values`, `Bounds`).
     #[must_use]
-    pub(crate) fn bounds(&self) -> Bounds {
+    pub fn bounds(&self) -> Bounds {
         let shortcuts = self.tuning.shortcuts;
         let collection = self.tuning.collection;
         Bounds::new(
@@ -632,7 +632,7 @@ impl Limits {
 }
 
 /// What a rule answers: its result, or why it refuses.
-pub(crate) type Rule<T> = Result<T, Refusal>;
+pub type Rule<T> = Result<T, Refusal>;
 
 /// Why the classes or the count refuse.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -777,7 +777,7 @@ impl FaultKind {
     }
 }
 
-pub(crate) fn refusal<E: From<Refusal>>(wrong: Wrong) -> E {
+pub fn refusal<E: From<Refusal>>(wrong: Wrong) -> E {
     Refusal::Wrong(wrong).into()
 }
 

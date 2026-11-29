@@ -76,9 +76,9 @@ use luminus_terms::{Declaration, Measure, Member, Read};
 
 use crate::typing::layer::Typing;
 use crate::value::{Arguments, Elimination, Global, Head, Local, Neutral, Value};
-use crate::work::layer::Nesting;
-use crate::work::run::Spot;
-use crate::work::run::Wrong;
+use luminus_work::layer::Nesting;
+use luminus_work::run::Spot;
+use luminus_work::run::Wrong;
 
 /// What an argument of a call is of the parameters of the definition
 /// whose body holds the call.

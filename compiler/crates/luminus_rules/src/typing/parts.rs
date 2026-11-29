@@ -49,9 +49,9 @@ use crate::typing::waiting::Compared;
 use crate::typing::waiting::GoesOn;
 use crate::typing::waiting::Waiting;
 use crate::value::Value;
-use crate::work::run::Refusal;
-use crate::work::run::Rule;
 use luminus_terms::Unknown;
+use luminus_work::run::Refusal;
+use luminus_work::run::Rule;
 
 /// What a rule asks of the type of the part it asks for.
 #[derive(Clone, Copy, Debug)]

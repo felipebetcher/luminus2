@@ -70,8 +70,8 @@
 
 use crate::conversion::layer::Converting;
 use crate::value::{Arguments, Elimination, Head, Mention, Neutral, ReadingStart, Since, Value};
-use crate::work::layer::Nesting;
-use crate::work::run::Wrong;
+use luminus_work::layer::Nesting;
+use luminus_work::run::Wrong;
 
 /// The nodes of the spine of a neutral, from the lowest, which holds the
 /// head, to the neutral itself, and where the steps over it began to

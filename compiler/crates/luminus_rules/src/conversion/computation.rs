@@ -73,9 +73,9 @@ use crate::conversion::undecided::Conversion;
 use crate::value::{
     Arguments, Elimination, Environment, Global, Head, Instance, Mention, Neutral, Value,
 };
-use crate::work::layer::Nesting;
-use crate::work::rules_in_force::{Node, Rule, Symbol};
-use crate::work::run::Wrong;
+use luminus_work::layer::Nesting;
+use luminus_work::rules_in_force::{Node, Rule, Symbol};
+use luminus_work::run::Wrong;
 
 /// A leaf of a tree a walk reached: its rules, and the value each
 /// parameter position met on the way.

@@ -14,7 +14,7 @@
 
 use crate::conversion::layer::Converting;
 use crate::value::{Arguments, Rigid, Value};
-use crate::work::run::Wrong;
+use luminus_work::run::Wrong;
 
 /// What a field of a constructor of `Layout` is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

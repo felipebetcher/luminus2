@@ -60,9 +60,9 @@ use crate::typing::shape::{
     SequenceReader, Shape, StatementShape,
 };
 use crate::value::{Arguments, Closure, Environment, Instance, Local, Neutral, Seen, Value};
-use crate::work::layer::Nesting;
-use crate::work::run::{Refusal, Wrong};
 use luminus_structures::Set;
+use luminus_work::layer::Nesting;
+use luminus_work::run::{Refusal, Wrong};
 
 /// Where the term of a quote stands.
 #[derive(Clone, Copy)]

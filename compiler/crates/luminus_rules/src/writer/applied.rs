@@ -39,9 +39,9 @@ use crate::typing::typed::Expected;
 use crate::typing::waiting::Compared;
 use crate::typing::waiting::Fitted;
 use crate::value::Value;
-use crate::work::layer::Nesting;
-use crate::work::run::{Differ, Refusal, Wrong};
 use crate::writer::layer::Writing;
+use luminus_work::layer::Nesting;
+use luminus_work::run::{Differ, Refusal, Wrong};
 
 /// What a value is applied to: a member of a block, mentioned where the
 /// rule is asked; a value, its type read off it; a function whose type is

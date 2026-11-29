@@ -13,10 +13,10 @@ use crate::value::Environment;
 use crate::value::Flexible;
 use crate::value::Local;
 use crate::value::Value;
-use crate::work::run::Wrong;
 use luminus_terms::Class;
 use luminus_terms::Default;
 use luminus_terms::Unknown;
+use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
     pub(crate) fn flexible_shape(&self, flexible: Flexible) -> (Unknown, Environment) {
@@ -123,7 +123,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn read_through(&mut self, value: Value) -> Result<Value, crate::work::run::Wrong> {
+    pub fn read_through(&mut self, value: Value) -> Result<Value, luminus_work::run::Wrong> {
         let mut value = self.force(value)?;
         loop {
             if let Some(cells) = self.state.sized_cells(value) {

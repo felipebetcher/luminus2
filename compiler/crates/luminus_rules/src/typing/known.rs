@@ -5,9 +5,9 @@
 
 use crate::typing::layer::Typing;
 use crate::value::Value;
-use crate::work::run::Wrong;
 use luminus_terms::Instruction;
 use luminus_terms::Known;
+use luminus_work::run::Wrong;
 
 impl<'s> Typing<'s> {
     /// The family of a type `Divisible(family)`, where its head is stated

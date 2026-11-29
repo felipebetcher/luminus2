@@ -56,11 +56,11 @@ use crate::conversion::class::Held;
 use crate::count::layer::Counting;
 use crate::count::log::{Event, Fault, SubjectKind};
 use crate::value::{Local, Origin, Value};
-use crate::work::layer::Nesting;
-use crate::work::run::FaultKind;
-use crate::work::run::Spot;
-use crate::work::run::Wrong;
 use luminus_structures::Map;
+use luminus_work::layer::Nesting;
+use luminus_work::run::FaultKind;
+use luminus_work::run::Spot;
+use luminus_work::run::Wrong;
 
 /// What a `match` counted at a slot: its number, how many of its branches
 /// used the slot, and where one did.

@@ -18,8 +18,8 @@ use crate::conversion::convert::{Comparing, Comparisons};
 use crate::conversion::memos::{ConversionMemos, ConversionMemosMark};
 use crate::conversion::walk::Walking;
 use crate::value::RegionMark;
-use crate::work::layer::{Layer, Work, WorkMark};
-use crate::work::rules_in_force::InForce;
+use luminus_work::layer::{Layer, Work, WorkMark};
+use luminus_work::rules_in_force::InForce;
 
 /// The check at the layer of conversion.
 pub struct Converting<'s> {
@@ -227,7 +227,7 @@ impl<'s> Converting<'s> {
     /// the writer has solved since. O(1).
     pub(crate) fn memos_and_writer(
         &mut self,
-    ) -> (&mut ConversionMemos, &crate::work::builder::Writer<'s>) {
+    ) -> (&mut ConversionMemos, &luminus_work::builder::Writer<'s>) {
         (&mut self.conversion_memos, &self.below.work)
     }
 

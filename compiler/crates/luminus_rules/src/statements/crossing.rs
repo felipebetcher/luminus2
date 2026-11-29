@@ -40,7 +40,7 @@ use crate::conversion::class::Answer;
 use crate::conversion::layout::CType;
 use crate::statements::check::Check;
 use crate::value::{RigidNode, Value};
-use crate::work::run::Wrong;
+use luminus_work::run::Wrong;
 
 /// The C type of a declared function that runs.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]

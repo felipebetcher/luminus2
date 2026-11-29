@@ -13,9 +13,9 @@ use crate::typing::parts::PartStep;
 use crate::typing::parts::Parts;
 use crate::typing::typed::Typed;
 use crate::value::Value;
-use crate::work::builder::Fresh;
-use crate::work::run::Rule;
-use crate::work::run::Wrong;
+use luminus_work::builder::Fresh;
+use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
 
 /// The rule of a `cast` in work, each step with the parts given before
 /// it.

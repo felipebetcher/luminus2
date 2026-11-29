@@ -25,8 +25,8 @@ use luminus_terms::Kind;
 use crate::conversion::judgment::{JudgedFacts, Judgment, Premises};
 use crate::count::layer::Counting;
 use crate::count::log::Capture;
-use crate::work::run::FaultKind;
-use crate::work::run::Rule;
+use luminus_work::run::FaultKind;
+use luminus_work::run::Rule;
 
 impl<'s> Counting<'s> {
     /// Judges what the lambdas of the member captured, each a fault where

@@ -58,8 +58,8 @@ pub use luminus_values::holds::{Below, Candidates};
 use crate::typing::layer::Typing;
 use crate::typing::typed::Typed;
 use crate::value::{Global, Value};
-use crate::work::run::Spot;
-use crate::work::run::Wrong;
+use luminus_work::run::Spot;
+use luminus_work::run::Wrong;
 
 /// What a value holds that may not end: places of its fields, each
 /// what a definition holds below a path of its own, of its value, or,
@@ -729,7 +729,7 @@ impl<'s> Typing<'s> {
             None => self.may_not_end_here(),
             Some(_) if taken.ends => {
                 self.logged_at(taken.place, |check| {
-                    check.fault(crate::work::run::FaultKind::MayNotEndErased, None, None);
+                    check.fault(luminus_work::run::FaultKind::MayNotEndErased, None, None);
                 });
             }
             Some(slot) => {

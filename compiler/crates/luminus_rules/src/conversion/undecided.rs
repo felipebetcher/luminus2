@@ -71,11 +71,11 @@
 use crate::conversion::convert::No;
 use crate::conversion::layer::Converting;
 use crate::value::Value;
-use crate::work::run::Differ;
-use crate::work::run::Rule;
-use crate::work::run::{Refusal, Wrong};
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
+use luminus_work::run::Differ;
+use luminus_work::run::Rule;
+use luminus_work::run::{Refusal, Wrong};
 use std::fmt::Debug;
 
 /// A pair conversion could not decide: it waits on `on`, an unknown not
@@ -415,9 +415,9 @@ impl<'s> Converting<'s> {
 
     /// A blocked answer as the refusal of a rule that cannot go on: it
     /// waits on the unknown of its first pair.
-    pub(crate) fn refusal_of(&self, blocked: Blocked) -> crate::work::run::Refusal {
+    pub(crate) fn refusal_of(&self, blocked: Blocked) -> luminus_work::run::Refusal {
         match self.first_waits_on(blocked) {
-            Some(unknown) => crate::work::run::Refusal::Stuck(unknown),
+            Some(unknown) => luminus_work::run::Refusal::Stuck(unknown),
             None => Wrong::Malformed.into(),
         }
     }

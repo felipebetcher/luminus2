@@ -119,11 +119,11 @@ use crate::conversion::judgment::Bound;
 use crate::conversion::layer::Converting;
 use crate::conversion::undecided::Conversion;
 use crate::value::{Elimination, Global, Head, Value};
-use crate::work::certificate::Read;
-use crate::work::layer::Nesting;
-use crate::work::run::Wrong;
 use luminus_structures::Map;
 use luminus_values::numbers::Computed;
+use luminus_work::certificate::Read;
+use luminus_work::layer::Nesting;
+use luminus_work::run::Wrong;
 
 /// What each unknown of the problem stands for.
 #[derive(Clone, Debug)]
@@ -2780,10 +2780,10 @@ impl<'s> Converting<'s> {
                 reader.depth = true;
                 return Ok(None);
             }
-            Err(crate::work::run::Refusal::Stuck(_)) => return Ok(Some(Err(Unread))),
+            Err(luminus_work::run::Refusal::Stuck(_)) => return Ok(Some(Err(Unread))),
             Err(
-                crate::work::run::Refusal::Wrong(wrong)
-                | crate::work::run::Refusal::Differs(wrong, _),
+                luminus_work::run::Refusal::Wrong(wrong)
+                | luminus_work::run::Refusal::Differs(wrong, _),
             ) => return Err(wrong),
         };
         reader.depth = true;

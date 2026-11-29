@@ -7,10 +7,10 @@
 use crate::statements::check::Check;
 use crate::typing::termination::CycleMention;
 use crate::typing::termination::goes_down;
-use crate::work::run::Wrong;
 use luminus_terms::Declaration;
 use luminus_terms::Member;
 use luminus_terms::Read;
+use luminus_work::run::Wrong;
 
 impl<'s> Check<'s> {
     /// Says that the rules stand at another position of the block than

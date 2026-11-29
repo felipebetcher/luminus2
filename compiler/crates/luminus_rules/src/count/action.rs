@@ -57,11 +57,11 @@ use crate::count::log::Raised;
 use crate::value::{
     Closure, Elimination, Global, Head, Holding, LiteralNode, Local, Neutral, Origin, Value,
 };
-use crate::work::entries::Leaned;
-use crate::work::entries::Verdict;
-use crate::work::layer::Nesting;
-use crate::work::run::Rule;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::entries::Leaned;
+use luminus_work::entries::Verdict;
+use luminus_work::layer::Nesting;
+use luminus_work::run::Rule;
+use luminus_work::run::{Refusal, Wrong};
 
 /// A reason for the member in work to be an action.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

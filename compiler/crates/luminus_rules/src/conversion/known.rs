@@ -11,8 +11,6 @@ use crate::value::Head;
 use crate::value::Instance;
 use crate::value::RigidNode;
 use crate::value::Value;
-use crate::work::run::Rule;
-use crate::work::run::Wrong;
 use luminus_terms::Block;
 use luminus_terms::Declaration;
 use luminus_terms::Judgment;
@@ -23,6 +21,8 @@ use luminus_terms::Read;
 use luminus_terms::Stating;
 use luminus_terms::Target;
 use luminus_terms::Term;
+use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
 use std::sync::Arc;
 
 impl<'s> Converting<'s> {
@@ -246,7 +246,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Option<Term>, Wrong> {
         let member = match (stating, named) {
             (Stating::Rule, named) => named,
-            _ => self.stated_row(crate::work::stated::StatedRow::stating(stating, named)),
+            _ => self.stated_row(luminus_work::stated::StatedRow::stating(stating, named)),
         };
         let Some((block, member)) = member else {
             return Ok(None);
@@ -276,7 +276,7 @@ impl<'s> Converting<'s> {
     /// `known`, and the bound of the check.
     pub(crate) fn library_applied(
         &mut self,
-        row: crate::work::stated::StatedRow,
+        row: luminus_work::stated::StatedRow,
         known: Known,
         values: &[Value],
     ) -> Result<Option<Value>, Wrong> {

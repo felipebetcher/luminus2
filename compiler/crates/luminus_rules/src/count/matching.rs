@@ -7,8 +7,8 @@
 use crate::count::layer::Counting;
 use crate::value::Environment;
 use crate::value::Value;
-use crate::work::run::Refusal;
-use crate::work::run::Wrong;
+use luminus_work::run::Refusal;
+use luminus_work::run::Wrong;
 
 impl<'s> Counting<'s> {
     /// How many constructors of a type fit it, by the unification of its

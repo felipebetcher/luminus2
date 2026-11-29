@@ -41,10 +41,10 @@ use crate::count::layer::Counting;
 use crate::count::log::{Event, Fault, StuckAt, SubjectKind};
 use crate::value::Value;
 use crate::value::{Holding, Origin};
-use crate::work::run::FaultKind;
-use crate::work::run::Spot;
-use crate::work::run::Wrong;
 use luminus_structures::Map;
+use luminus_work::run::FaultKind;
+use luminus_work::run::Spot;
+use luminus_work::run::Wrong;
 
 pub(super) struct Closed {
     /// How many open parts were met.

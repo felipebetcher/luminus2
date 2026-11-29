@@ -5,8 +5,8 @@
 
 use crate::typing::layer::Typing;
 use crate::value::Value;
-use crate::work::run::Refusal;
-use crate::work::run::Wrong;
+use luminus_work::run::Refusal;
+use luminus_work::run::Wrong;
 
 impl<'s> Typing<'s> {
     /// Whether a type is a function type with what is chosen at compile

@@ -16,8 +16,8 @@ use crate::count::log::Obligation;
 use crate::statements::check::Check;
 use crate::typing::typed::{Expected, Typed};
 use crate::value::{Environment, Global, Value};
-use crate::work::run::FaultKind;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::run::FaultKind;
+use luminus_work::run::{Refusal, Wrong};
 
 impl<'s> Check<'s> {
     /// The rule of a type a declaration writes: it stands where nothing
@@ -223,7 +223,7 @@ impl<'s> Check<'s> {
         parameters: u32,
         tag: Option<luminus_terms::TagWidth>,
     ) -> Result<Forming, Refusal> {
-        self.work.former(member, type_, parameters, tag);
+        self.write_former(member, type_, parameters, tag);
         self.former(type_.term, parameters)?;
         self.declares(true);
         self.state.forming(Some(member));
@@ -386,7 +386,7 @@ impl Forming {
         member: Member,
         type_: &Typed,
     ) -> Result<(), Refusal> {
-        check.work.constructor(member, self.former, type_);
+        check.write_constructor(member, self.former, type_);
         let levels = check.field_levels_of(type_.term);
         check.constructor(type_.term, self.former, &levels)
     }

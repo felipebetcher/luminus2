@@ -34,13 +34,14 @@
 //!   in the same expression (`found_by`, `error_found_by`). One that names
 //!   none fails here in the commit that writes it, whether or not a
 //!   program reaches it.
-//! - The rules are six layers, each a tree of modules of `luminus_rules`
-//!   (`compiler/architecture.md`, Who runs the rules): `work`,
-//!   `conversion`, `count`, `typing`, `writer`, `statements`, in that
-//!   order. A path from one tree to a later one fails here
-//!   (`LAYERS`, `UPWARD` lists each one left with what removes it). A
-//!   method of `Check` is called by no path, so until the check is split
-//!   by layer this holds of types, free functions and modules alone.
+//! - The rules are layers (`compiler/architecture.md`, Who runs the
+//!   rules): the crate `luminus_work`, whose boundary keeps it below,
+//!   then the trees `conversion`, `count`, `typing`, `writer` and
+//!   `statements` of `luminus_rules`, in that order. A path from one tree
+//!   to a later one fails here (`LAYERS`, `UPWARD` lists each one left
+//!   with what removes it). Each layer's check is a struct of its tree
+//!   whose fields only the tree reads, and the methods of a tree are its
+//!   struct's, so a method of a later layer is not called by one before.
 //! - A limit only refuses (`CLAUDE.md`). `CONSTANTS` lists each integer
 //!   constant of the sources, with whether it is a bound and what it
 //!   refuses, or why it changes no answer. A constant that would stand
@@ -62,15 +63,8 @@ use luminus_structures::Map;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-/// The layers of the rules, lowest first: the trees of `luminus_rules`.
-const LAYERS: &[&str] = &[
-    "work",
-    "conversion",
-    "count",
-    "typing",
-    "writer",
-    "statements",
-];
+/// The layers of the rules in `luminus_rules`, lowest first: its trees.
+const LAYERS: &[&str] = &["conversion", "count", "typing", "writer", "statements"];
 
 /// Each path from a layer of the rules to a later one, by its file and
 /// the path, with what removes it.
@@ -306,7 +300,7 @@ const DECIDERS: &[Decider] = &[
     // value that waits for another question, said beside it.
     (
         "type_of_waiting(",
-        "luminus_rules/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_values/",
         &[
             (
                 "luminus_rules/src/conversion/convert.rs the module",
@@ -437,7 +431,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         ".opened_value(",
-        "luminus_rules/src/",
+        "luminus_rules/src/|luminus_work/src/",
         &[
             (
                 "luminus_rules/src/conversion/goals.rs method goal_read",
@@ -481,7 +475,7 @@ const DECIDERS: &[Decider] = &[
     // back (`FactRead::Owed`).
     (
         "FactAsked::",
-        "luminus_rules/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_values/",
         &[
             (
                 "luminus_rules/src/conversion/judgment.rs method fact_answering",
@@ -504,7 +498,7 @@ const DECIDERS: &[Decider] = &[
     // rules name the judgment.
     (
         "Judgment::OneValue",
-        "luminus_rules/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_values/",
         &[
             (
                 "luminus_rules/src/conversion/judgment.rs method one_value_walk",
@@ -545,7 +539,7 @@ const DECIDERS: &[Decider] = &[
     // beside the block of another.
     (
         "Global {",
-        "luminus_rules/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_values/",
         &[
             (
                 "luminus_values/src/evaluate.rs method resolve_in",
@@ -659,7 +653,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         "Declaration::Constructor",
-        "luminus_rules/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_values/",
         &[
             (
                 "luminus_values/src/evaluate.rs method taken",
@@ -727,7 +721,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         ".plain",
-        "luminus_rules/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_values/",
         &[
             (
                 "luminus_values/src/value.rs method neutral",
@@ -962,7 +956,7 @@ const DECIDERS: &[Decider] = &[
     // alone took a `match` on such a name for one that runs.
     (
         "Origin::Constant",
-        "luminus_rules/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_values/",
         &[
             (
                 "luminus_rules/src/count/constant.rs method is_constant",
@@ -1029,7 +1023,7 @@ const DECIDERS: &[Decider] = &[
     // sequence says it stands (`Check::statement_part`).
     (
         ".statements.push(",
-        "luminus_rules/src/",
+        "luminus_rules/src/|luminus_work/src/",
         &[(
             "luminus_rules/src/typing/forms.rs method push_written",
             "the one writer of a statement of a sequence a rule writes",
@@ -1138,7 +1132,7 @@ const DECIDERS: &[Decider] = &[
     // met an unknown not solved yet (`convert.rs`, `No`).
     (
         "No { made",
-        "luminus_rules/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_values/",
         &[(
             "luminus_rules/src/conversion/convert.rs method different_after",
             "the one maker of a difference, from the reading that found it",
@@ -1848,10 +1842,10 @@ const DECIDERS: &[Decider] = &[
     // checked states.
     (
         ".branch_with(",
-        "luminus_rules/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_values/",
         &[
             (
-                "luminus_rules/src/work/builder.rs method write_branch",
+                "luminus_work/src/builder.rs method write_branch",
                 "the node of a branch a rule writes, the hypotheses it asked",
             ),
             (
@@ -1874,7 +1868,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         "bound_equations(",
-        "luminus_rules/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_values/",
         &[
             (
                 "luminus_rules/src/typing/matching.rs the module",
@@ -2745,7 +2739,7 @@ const COSTLESS: &[(&str, &str)] = &[
         "the modules of the crate and what it exports",
     ),
     (
-        "luminus_rules/src/work/mod.rs",
+        "luminus_work/src/lib.rs",
         "the modules of a layer of the rules",
     ),
     (
@@ -2773,7 +2767,7 @@ const COSTLESS: &[(&str, &str)] = &[
         "types: the limits of a check and what evaluation refuses",
     ),
     (
-        "luminus_rules/src/work/run.rs",
+        "luminus_work/src/run.rs",
         "types: what a rule answers and the limits of a check",
     ),
     (

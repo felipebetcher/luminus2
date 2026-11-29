@@ -49,9 +49,9 @@ use crate::typing::layer::Typing;
 use crate::typing::parts::{PartAt, PartStep, Parts};
 use crate::typing::typed::{Expected, Typed};
 use crate::value::{RigidNode, Value};
-use crate::work::builder::Fresh;
-use crate::work::run::Spot;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::builder::Fresh;
+use luminus_work::run::Spot;
+use luminus_work::run::{Refusal, Wrong};
 
 /// A binder of the frame of a cell type, given a new variable: its type
 /// under the binders before it, its mark, and the variable.
@@ -70,8 +70,8 @@ pub(crate) struct Frame {
     pub(crate) constructor: u32,
 }
 
-use crate::work::run::Rule;
 pub use luminus_values::value::FieldAt;
+use luminus_work::run::Rule;
 
 /// The cell of a field, as a driver that writes its address reads it.
 #[derive(Clone, Copy, Debug)]
@@ -1295,7 +1295,7 @@ impl<'s> Typing<'s> {
         self.called(
             place,
             luminus_terms::Kind::Tracked,
-            crate::work::entries::Verdict::NoTerm,
+            luminus_work::entries::Verdict::NoTerm,
             &[],
             (false, false),
             None,

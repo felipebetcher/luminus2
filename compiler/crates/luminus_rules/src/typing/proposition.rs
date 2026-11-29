@@ -28,9 +28,9 @@ use luminus_terms::{Declaration, Known, Member, Read, Target};
 use crate::conversion::mentions::{Mentions, Met, Walk};
 use crate::typing::layer::Typing;
 use crate::value::{Arguments, Global, RigidNode, Value};
-use crate::work::run::FaultKind;
-use crate::work::run::Rule;
-use crate::work::run::Wrong;
+use luminus_work::run::FaultKind;
+use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
 
 /// What a `match` owes where its motive is no proposition, of a value
 /// whose type makes it ask (`Check::motive_matters`).

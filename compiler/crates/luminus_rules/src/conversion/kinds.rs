@@ -9,13 +9,13 @@ use crate::conversion::telescope::Telescope;
 use crate::evaluate::Kinding;
 use crate::value::ClosureNode;
 use crate::value::Value;
-use crate::work::entries::Entry;
-use crate::work::run::Refusal;
-use crate::work::run::Rule;
-use crate::work::run::Wrong;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
 use luminus_terms::Unknown;
+use luminus_work::entries::Entry;
+use luminus_work::run::Refusal;
+use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
     /// The kind of a function or of a function type, as far as it is

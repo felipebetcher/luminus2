@@ -4,8 +4,8 @@
 //! Time: O(1). Space: one site and its spot.
 
 use crate::conversion::layer::Converting;
-use crate::work::run::Wrong;
 use luminus_terms::Site;
+use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
     /// A new site of the block in work, kept with the spot the driver

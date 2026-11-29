@@ -4,7 +4,7 @@
 //!
 //! Time: each is O(1) beside the quote of the value it writes back.
 
-use crate::work::entries::Leaned;
+use luminus_work::entries::Leaned;
 
 use luminus_terms::{Bound, Term, Unknown};
 
@@ -20,9 +20,9 @@ use crate::typing::termination::AwaitedSignature;
 use crate::typing::typed::{Expected, Typed};
 use crate::typing::waiting::Fitted;
 use crate::value::{Environment, Value};
-use crate::work::entries::Verdict;
-use crate::work::run::{Refusal, Wrong};
 use crate::writer::layer::Writing;
+use luminus_work::entries::Verdict;
+use luminus_work::run::{Refusal, Wrong};
 
 /// A constructor of a `type` at its arguments: the types of its fields
 /// asked, and its value where every field was given.
@@ -470,7 +470,7 @@ impl<'s> Writing<'s> {
         }
         let type_ = self
             .entry_type(unknown)
-            .ok_or(Wrong::Given(crate::work::run::Given::NotOpen))?;
+            .ok_or(Wrong::Given(luminus_work::run::Given::NotOpen))?;
         // As the rule of a part found where a type is asked compares
         // (`checked`): a type belongs to a marked sort by its class.
         let waiting = if part.type_() == type_ {
@@ -898,7 +898,7 @@ impl<'s> Writing<'s> {
                 if let Some(made) = made {
                     let type_ = self.state.region()[local].type_();
                     self.give_part(made, reserved.part, type_, reserved.environment);
-                    self.made_as(made, crate::work::entries::MadeAs::Raised);
+                    self.made_as(made, luminus_work::entries::MadeAs::Raised);
                 }
                 Some(term)
             }

@@ -33,13 +33,13 @@ use crate::statements::check::Check;
 /// lemma of a rule naming itself: the mention, and the member it
 /// mentions.
 pub(crate) type StatedReads = luminus_structures::Map<
-    (Stating, Option<crate::work::rules_in_force::Symbol>),
-    (Term, crate::work::rules_in_force::Symbol),
+    (Stating, Option<luminus_work::rules_in_force::Symbol>),
+    (Term, luminus_work::rules_in_force::Symbol),
 >;
 use crate::conversion::layer::Aside;
 use crate::value::{Arguments, Global, RigidNode, Value};
-use crate::work::run::Rule;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::run::Rule;
+use luminus_work::run::{Refusal, Wrong};
 
 impl<'s> Check<'s> {
     /// Whether a type is the `Unit` the rules know: what a function with

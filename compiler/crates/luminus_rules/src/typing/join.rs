@@ -73,8 +73,8 @@ use crate::typing::waiting::GoesOn;
 use crate::typing::waiting::Next;
 use crate::typing::waiting::Waiting;
 use crate::value::{Environment, Local, Origin, Value};
-use crate::work::builder::Fresh;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::builder::Fresh;
+use luminus_work::run::{Refusal, Wrong};
 
 /// The first half of a statement that binds a join point: its name, and
 /// its type as written and as a value.

@@ -19,7 +19,7 @@ use crate::value::Environment;
 /// runs the rules holds it and reaches through it what writes no term:
 /// names, imports, what a block states, and the frozen block.
 pub struct Writer<'s> {
-    pub(crate) builder: TermBuilder<'s>,
+    pub builder: TermBuilder<'s>,
     environment: Environment,
     /// The mention the block states it read of each member it imports
     /// so, by its slot: an index of what the builder states.
@@ -30,38 +30,34 @@ pub struct Writer<'s> {
 
 /// What the rules ask of the writer of the block in work.
 impl<'s> Writer<'s> {
-    pub(crate) fn kind_unknown(&mut self) -> Unknown {
+    pub fn kind_unknown(&mut self) -> Unknown {
         self.builder.kind_unknown()
     }
 
-    pub(crate) fn take_back(&mut self, unknown: Unknown) {
+    pub fn take_back(&mut self, unknown: Unknown) {
         self.builder.unsolve(unknown);
     }
 
-    pub(crate) fn fill(&mut self, unknown: Unknown, value: Term) {
+    pub fn fill(&mut self, unknown: Unknown, value: Term) {
         self.builder.solve(unknown, value);
     }
 
-    pub(crate) fn find_kind(&mut self, unknown: Unknown, kind: Option<luminus_terms::Kind>) {
+    pub fn find_kind(&mut self, unknown: Unknown, kind: Option<luminus_terms::Kind>) {
         self.builder.find_kind(unknown, kind);
     }
 
-    pub(crate) fn stand_back(&mut self, depth: Depth, environment: Environment) {
+    pub fn stand_back(&mut self, depth: Depth, environment: Environment) {
         self.builder.abandon(depth);
         self.environment = environment;
     }
 
-    pub(crate) fn site(&mut self) -> Site {
+    pub fn site(&mut self) -> Site {
         self.builder.site()
     }
 
     /// The node of a rule that is done: the one that exists, or the one
     /// written now.
-    pub(crate) fn write(
-        &mut self,
-        node: Fresh,
-        make: impl FnOnce(&mut TermBuilder<'_>) -> Term,
-    ) -> Term {
+    pub fn write(&mut self, node: Fresh, make: impl FnOnce(&mut TermBuilder<'_>) -> Term) -> Term {
         match node.existing() {
             Some((term, _)) => term,
             None => make(&mut self.builder),
@@ -70,12 +66,12 @@ impl<'s> Writer<'s> {
 
     /// The environment a node stands in: the one it was read in, or the
     /// scope the writer stands in for a node to write.
-    pub(crate) fn environment(&self, node: Fresh) -> Environment {
+    pub fn environment(&self, node: Fresh) -> Environment {
         node.existing()
             .map_or_else(|| self.environment_now(), |(_, environment)| environment)
     }
 
-    pub(crate) fn write_branch(
+    pub fn write_branch(
         &mut self,
         names: &[(Variable, Option<Name>)],
         hypotheses: &[Term],
@@ -84,11 +80,11 @@ impl<'s> Writer<'s> {
         self.builder.branch_with(names, hypotheses, body)
     }
 
-    pub(crate) fn bind(&mut self, node: Fresh) -> Option<Variable> {
+    pub fn bind(&mut self, node: Fresh) -> Option<Variable> {
         node.existing().is_none().then(|| self.builder.bind())
     }
 
-    pub(crate) fn stand_in(&mut self, node: Fresh, environment: Environment) {
+    pub fn stand_in(&mut self, node: Fresh, environment: Environment) {
         if node.existing().is_none() {
             self.environment = environment;
         }
@@ -97,13 +93,13 @@ impl<'s> Writer<'s> {
     /// A term written at `written`, as it stands where the writer stands:
     /// where it is the mention of a new unknown, the rule gives the
     /// unknown the term (`Check::give_part`).
-    pub(crate) fn raise(&mut self, term: Term, written: Depth) -> (Term, Option<Unknown>) {
+    pub fn raise(&mut self, term: Term, written: Depth) -> (Term, Option<Unknown>) {
         self.builder.standing_here(term, written)
     }
 
     /// A term written at `written`, as it stands at `at` (`raise`); none
     /// where `at` does not stand between `written` and the writer.
-    pub(crate) fn raise_to(
+    pub fn raise_to(
         &mut self,
         term: Term,
         written: Depth,
@@ -112,7 +108,7 @@ impl<'s> Writer<'s> {
         self.builder.standing_at(term, written, at)
     }
 
-    pub(crate) fn stated_read(&self, block: &'s Arc<Block>, member: Member) -> Option<Term> {
+    pub fn stated_read(&self, block: &'s Arc<Block>, member: Member) -> Option<Term> {
         let target = self.builder.slot(block, member)?;
         self.stated.get(&target).copied()
     }
@@ -120,7 +116,7 @@ impl<'s> Writer<'s> {
     /// The lemma of a rule of computation, or a member of a role a rule
     /// asks for, as a mention at a site of its own where its block has
     /// levels: the rules read it where the block states it.
-    pub(crate) fn state_read(
+    pub fn state_read(
         &mut self,
         block: &'s Arc<Block>,
         member: Member,
@@ -134,7 +130,7 @@ impl<'s> Writer<'s> {
         })
     }
 
-    pub(crate) fn import_at(
+    pub fn import_at(
         &mut self,
         block: &'s Arc<Block>,
         member: Member,
@@ -174,13 +170,13 @@ impl<'s> Writer<'s> {
 
     /// Sets the binders open aside, and stands under `depth` binders no
     /// variable names: a walk taken up stands where it stood. O(1).
-    pub(crate) fn detach(&mut self, depth: Depth) -> luminus_terms::Detached {
+    pub fn detach(&mut self, depth: Depth) -> luminus_terms::Detached {
         self.builder.detach(depth)
     }
 
     /// Brings back the binders `detach` set aside, closing with no term
     /// any opened since. O(1).
-    pub(crate) fn attach(&mut self, detached: luminus_terms::Detached) {
+    pub fn attach(&mut self, detached: luminus_terms::Detached) {
         self.builder.attach(detached);
     }
 
@@ -190,15 +186,15 @@ impl<'s> Writer<'s> {
         self.environment
     }
 
-    pub(crate) fn name(&mut self, text: &str) -> Name {
+    pub fn name(&mut self, text: &str) -> Name {
         self.builder.name(text)
     }
 
-    pub(crate) fn reserve(&mut self) -> Member {
+    pub fn reserve(&mut self) -> Member {
         self.builder.reserve()
     }
 
-    pub(crate) fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
+    pub fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
         self.builder.import(block, member)
     }
 
@@ -220,32 +216,32 @@ impl<'s> Writer<'s> {
     /// The members a statement that failed left: none stands, and the
     /// block is not admitted while one is (`Check::failed`).
     #[must_use]
-    pub(crate) fn failed(&self) -> &[Member] {
+    pub fn failed(&self) -> &[Member] {
         &self.failed
     }
 
-    pub(crate) fn state_gives_proof(&mut self, member: Member, gives_proof: bool) {
+    pub fn state_gives_proof(&mut self, member: Member, gives_proof: bool) {
         self.builder.state_gives_proof(member, gives_proof);
     }
 
-    pub(crate) fn state_budget(&mut self, member: Member, budget: std::num::NonZeroU64) {
+    pub fn state_budget(&mut self, member: Member, budget: std::num::NonZeroU64) {
         self.builder.state_budget(member, budget);
     }
 
-    pub(crate) fn state_only_when_closed(&mut self, member: Member) {
+    pub fn state_only_when_closed(&mut self, member: Member) {
         self.builder.state_only_when_closed(member);
     }
 
     /// States that a former declares a log (`TermBuilder::state_log`).
-    pub(crate) fn state_log(&mut self, former: Member, log: luminus_terms::Log) {
+    pub fn state_log(&mut self, former: Member, log: luminus_terms::Log) {
         self.builder.state_log(former, log);
     }
 
-    pub(crate) fn state_known(&mut self, member: Member, known: Option<Known>) {
+    pub fn state_known(&mut self, member: Member, known: Option<Known>) {
         self.builder.state_known(member, known);
     }
 
-    pub(crate) fn close_cycle(&mut self, cycle: &[luminus_terms::Ending<'_>]) {
+    pub fn close_cycle(&mut self, cycle: &[luminus_terms::Ending<'_>]) {
         self.builder.close_cycle(cycle);
     }
 
@@ -254,7 +250,7 @@ impl<'s> Writer<'s> {
     /// one with no type, or `closed`, is declared of the tuple type of no
     /// field, which is closed. It is the recovery after an error, and the
     /// block is not admitted.
-    pub(crate) fn fail(&mut self, member: Member, closed: bool) {
+    pub fn fail(&mut self, member: Member, closed: bool) {
         if !self.failed.contains(&member) {
             self.failed.push(member);
         }
@@ -271,7 +267,7 @@ impl<'s> Writer<'s> {
         }
     }
 
-    pub(crate) fn set_acts(&mut self, member: Member, acts: Acts) {
+    pub fn set_acts(&mut self, member: Member, acts: Acts) {
         self.builder.set_acts(member, acts);
     }
 
@@ -298,7 +294,7 @@ impl<'s> Writer<'s> {
     /// # Errors
     ///
     /// As `TermBuilder::freeze_group`.
-    pub(crate) fn freeze_group(
+    pub fn freeze_group(
         &self,
         group: &[Member],
         before: &[(&[Member], &std::sync::Arc<Block>)],
@@ -404,13 +400,13 @@ impl Fresh {
     pub const NEW: Self = Self(None);
 
     /// The node of a term the driver of a finished term read.
-    pub(crate) fn read(term: Term, environment: Environment) -> Self {
+    pub fn read(term: Term, environment: Environment) -> Self {
         Self(Some((term, environment)))
     }
 
     /// The term and the environment of a node that exists, as the
     /// driver of a finished term read it; none for a node to write.
-    pub(crate) fn existing(self) -> Option<(Term, Environment)> {
+    pub fn existing(self) -> Option<(Term, Environment)> {
         self.0
     }
 }

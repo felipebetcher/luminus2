@@ -43,8 +43,8 @@ use crate::conversion::addresses::AddressStep;
 use crate::typing::cells::{FieldAt, FieldCell};
 use crate::typing::layer::Typing;
 use crate::value::Value;
-use crate::work::run::Rule;
-use crate::work::run::Wrong;
+use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
 
 /// What a family of tokens tells: the family, a function of `N`
 /// binders to a former applied, the former, and the place of each binder

@@ -12,9 +12,9 @@ use crate::conversion::numbers::Numeric;
 use crate::typing::layer::Typing;
 use crate::typing::typed::{Expected, Typed};
 use crate::value::{Arguments, Value};
-use crate::work::builder::Fresh;
-use crate::work::run::Rule;
-use crate::work::run::Wrong;
+use luminus_work::builder::Fresh;
+use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
 
 impl<'s> Typing<'s> {
     /// The unknown the sign or the width of an integer type waits on,

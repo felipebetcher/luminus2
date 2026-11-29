@@ -37,7 +37,7 @@ use std::sync::Arc;
 use luminus_structures::{Map, PersistentMap};
 use luminus_terms::{Block, Member, Stating};
 
-use crate::work::rules_in_force::Symbol;
+use crate::rules_in_force::Symbol;
 
 /// A row: what a rule asks a member of the library by.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

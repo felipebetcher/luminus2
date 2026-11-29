@@ -5,11 +5,11 @@
 use crate::conversion::layer::Converting;
 use crate::value::Arguments;
 use crate::value::Value;
-use crate::work::run::Refusal;
-use crate::work::run::Rule;
-use crate::work::run::Wrong;
 use luminus_terms::Declaration;
 use luminus_terms::Known;
+use luminus_work::run::Refusal;
+use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
     /// What a type is to a number written at it

@@ -88,9 +88,9 @@ use crate::conversion::layer::Converting;
 use crate::conversion::telescope::Telescope;
 use crate::conversion::undecided::Conversion;
 use crate::value::{Arguments, Environment, Global, Head, LiteralNode, RigidNode, RowNode, Value};
-use crate::work::layer::Nesting;
-use crate::work::run::Rule;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::layer::Nesting;
+use luminus_work::run::Rule;
+use luminus_work::run::{Refusal, Wrong};
 
 type Answer<T> = Result<T, Wrong>;
 

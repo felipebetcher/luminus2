@@ -20,7 +20,7 @@
 //! Time: O(1) for each part asked and O(the parts) at the end. Space: a
 //! bit for each part.
 
-use crate::work::run::Wrong;
+use luminus_work::run::Wrong;
 
 /// The parts of one form, and which its rule asked for.
 pub(crate) struct Asked {

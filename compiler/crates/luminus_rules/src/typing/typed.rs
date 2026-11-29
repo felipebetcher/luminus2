@@ -68,13 +68,12 @@ use crate::typing::waiting::GoesOn;
 use crate::typing::waiting::Next;
 use crate::typing::waiting::Waiting;
 use crate::value::{Environment, Value};
-use crate::work::builder::Fresh;
-use crate::work::builder::Writer;
-use crate::work::run::Refusal;
-use crate::work::run::Wrong;
 use luminus_terms::Class;
 use luminus_terms::Declaration;
 use luminus_terms::Member;
+use luminus_work::builder::Fresh;
+use luminus_work::run::Refusal;
+use luminus_work::run::Wrong;
 
 /// What may not end a part holds, carried to the part that stands for it.
 #[derive(Clone, Debug)]
@@ -123,7 +122,7 @@ pub(crate) struct Made {
     /// (`Check::part`): the rule that takes it places them.
     pub(crate) logged: Option<Logged>,
     /// The check it was made in, which alone takes it.
-    pub(crate) check: crate::work::layer::Identity,
+    pub(crate) check: luminus_work::layer::Identity,
     /// Whether it is a local that holds the mark of a cell in the frame,
     /// which only `end_cell` and the statement that opens what `cell`
     /// gave take (`Check::take`, LUS4031).
@@ -230,7 +229,7 @@ impl From<Mismatched> for Refusal {
     fn from(Mismatched(part, expected): Mismatched) -> Self {
         Refusal::Differs(
             Wrong::Mismatch,
-            crate::work::run::Differ {
+            luminus_work::run::Differ {
                 found: part.type_,
                 expected,
             },
@@ -504,7 +503,7 @@ impl<'s> Typing<'s> {
         // where what `cell` gave is opened: nothing else holds one.
         if part.made.frame && !takes_frame {
             return Err(Wrong::Fault(
-                crate::work::run::FaultKind::FrameMarkOutOfPlace,
+                luminus_work::run::FaultKind::FrameMarkOutOfPlace,
             ));
         }
         match part.made.logged {
@@ -556,7 +555,7 @@ impl<'s> Typing<'s> {
         let (term, made) = self.work.raise(typed.term, typed.made.depth);
         if let Some(unknown) = made {
             self.give_part(unknown, typed.term, typed.type_, typed.made.environment);
-            self.made_as(unknown, crate::work::entries::MadeAs::Raised);
+            self.made_as(unknown, luminus_work::entries::MadeAs::Raised);
         }
         term
     }
@@ -727,25 +726,27 @@ impl<'s> Typing<'s> {
     }
 }
 
-impl<'s> Writer<'s> {
+impl<'s> Typing<'s> {
     /// Declares a member ahead of its body, of a type a rule typed.
-    pub(crate) fn declare(&mut self, member: Member, type_: &Typed) {
-        self.builder.declare_ahead(member, type_.term);
+    pub(crate) fn write_declared(&mut self, member: Member, type_: &Typed) {
+        self.work.builder.declare_ahead(member, type_.term);
     }
 
     /// The body of a member declared ahead, a term a rule typed; or the
     /// new body of a definition, at its type (`TermBuilder::rewrite_body`).
-    pub(crate) fn define(&mut self, member: Member, body: &Typed) {
-        match self.builder.declaration(member) {
-            Some(Declaration::Declared { type_ }) => self.builder.define(member, type_, body.term),
-            _ => self.builder.rewrite_body(member, body.term),
+    pub(crate) fn write_defined(&mut self, member: Member, body: &Typed) {
+        match self.work.builder.declaration(member) {
+            Some(Declaration::Declared { type_ }) => {
+                self.work.builder.define(member, type_, body.term)
+            }
+            _ => self.work.builder.rewrite_body(member, body.term),
         }
     }
 
     /// A member declared with no body, of a type a rule typed, held as a
     /// mark says, with the polarity of each binder and the binder of its
     /// depth where it is a former.
-    pub(crate) fn external(
+    pub(crate) fn write_external(
         &mut self,
         member: Member,
         type_: &Typed,
@@ -753,24 +754,27 @@ impl<'s> Writer<'s> {
         variadic: Option<u32>,
         (polarities, depth): (luminus_terms::Polarities, Option<u8>),
     ) {
-        self.builder
+        self.work
+            .builder
             .external_held(member, type_.term, mark, variadic, polarities, depth);
     }
 
     /// A former, of a type a rule typed, with `parameters` parameters
     /// and the bytes of the tag an attribute fixes.
-    pub(crate) fn former(
+    pub(crate) fn write_former(
         &mut self,
         member: Member,
         type_: &Typed,
         parameters: u32,
         tag: Option<luminus_terms::TagWidth>,
     ) {
-        self.builder.former(member, type_.term, parameters, tag);
+        self.work
+            .builder
+            .former(member, type_.term, parameters, tag);
     }
 
     /// A constructor of a former, of a type a rule typed.
-    pub(crate) fn constructor(&mut self, member: Member, former: Member, type_: &Typed) {
-        self.builder.constructor(member, former, type_.term);
+    pub(crate) fn write_constructor(&mut self, member: Member, former: Member, type_: &Typed) {
+        self.work.builder.constructor(member, former, type_.term);
     }
 }

@@ -49,8 +49,8 @@ use crate::typing::layer::Typing;
 use crate::typing::waiting::Compared;
 use crate::typing::waiting::Fitted;
 use crate::value::Value;
-use crate::work::run::Spot;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::run::Spot;
+use luminus_work::run::{Refusal, Wrong};
 
 /// The rows a check owes (the top of the module).
 #[derive(Default)]

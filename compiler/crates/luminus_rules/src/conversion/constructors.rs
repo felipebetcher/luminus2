@@ -18,11 +18,11 @@ use crate::value::Mention;
 use crate::value::Refinement;
 use crate::value::RigidNode;
 use crate::value::Value;
-use crate::work::run::Refusal;
-use crate::work::run::Wrong;
-use crate::work::run::refusal;
 use luminus_terms::Class;
 use luminus_terms::Declaration;
+use luminus_work::run::Refusal;
+use luminus_work::run::Wrong;
+use luminus_work::run::refusal;
 
 impl<'s> Converting<'s> {
     /// The constructor of a `type` that a value of a type is of, where it

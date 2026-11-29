@@ -11,8 +11,8 @@ use crate::conversion::undecided::Comparison;
 use crate::conversion::undecided::Conversion;
 use crate::conversion::undecided::Undecided;
 use crate::typing::layer::Typing;
-use crate::work::run::Refusal;
-use crate::work::run::Wrong;
+use luminus_work::run::Refusal;
+use luminus_work::run::Wrong;
 
 /// A rule that is a value, stopped at a comparison of a type found with
 /// a type expected that conversion left blocked (`call.rs`, the top).

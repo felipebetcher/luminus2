@@ -5,15 +5,15 @@
 //! Time: O(1) for each entry. Space: one row for each.
 
 use crate::count::layer::Counting;
-use crate::work::entries::Entry;
-use crate::work::entries::KindWaits;
-use crate::work::entries::Leaned;
-use crate::work::entries::Made;
-use crate::work::entries::MadeAs;
-use crate::work::entries::Numbered;
-use crate::work::entries::Verdict;
 use luminus_terms::Kind;
 use luminus_terms::Unknown;
+use luminus_work::entries::Entry;
+use luminus_work::entries::KindWaits;
+use luminus_work::entries::Leaned;
+use luminus_work::entries::Made;
+use luminus_work::entries::MadeAs;
+use luminus_work::entries::Numbered;
+use luminus_work::entries::Verdict;
 
 impl<'s> Counting<'s> {
     /// Makes the row of an entry that stands for the kind of a function
@@ -60,7 +60,7 @@ impl<'s> Counting<'s> {
 
     /// Keeps a question of a kind that waits on an open entry, for the
     /// driver to ask again once that one is given (`take_kinds_waiting`).
-    pub(crate) fn kind_waits_on(&mut self, question: crate::work::run::KindQuestion, on: Unknown) {
+    pub(crate) fn kind_waits_on(&mut self, question: luminus_work::run::KindQuestion, on: Unknown) {
         self.entries.kinds_waiting.push(KindWaits { question, on });
     }
 

@@ -74,8 +74,8 @@ use crate::conversion::layer::Aside;
 use crate::count::layer::Counting;
 use crate::count::log::StuckAt;
 use crate::value::{Elimination, Head, LiteralNode, Origin, Value};
-use crate::work::run::Rule;
-use crate::work::run::Wrong;
+use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
 
 /// A value to read, and its type where it is known.
 type Walked = (Value, Option<Value>);

@@ -40,7 +40,7 @@ use crate::conversion::layer::Aside;
 use crate::conversion::layer::Converting;
 use crate::conversion::layout_node::{LayoutNode, ScalarKind};
 use crate::value::{Arguments, Elimination, Mention, RigidNode, Value};
-use crate::work::run::Wrong;
+use luminus_work::run::Wrong;
 
 /// A former with the values it is given.
 type Applied = Option<(RigidNode, Vec<Value>)>;

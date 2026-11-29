@@ -74,8 +74,8 @@ use crate::conversion::numbers::Numeric;
 use crate::conversion::reading::{Relation, StandsFor};
 use crate::conversion::telescope::Telescope;
 use crate::value::{Arguments, Elimination, Global, LiteralNode, Rigid, RigidNode, Value};
-use crate::work::layer::Nesting;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::layer::Nesting;
+use luminus_work::run::{Refusal, Wrong};
 
 /// Where the layout of a type of several constructors keeps its tag.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

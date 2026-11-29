@@ -162,13 +162,13 @@ use crate::typing::waiting::Compared;
 use crate::typing::waiting::GoesOn;
 use crate::typing::waiting::Waiting;
 use crate::value::Value;
-use crate::work::builder::Fresh;
-use crate::work::entries::Leaned;
-use crate::work::entries::Verdict;
-use crate::work::run::FaultKind;
-use crate::work::run::Rule;
-use crate::work::run::Spot;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::builder::Fresh;
+use luminus_work::entries::Leaned;
+use luminus_work::entries::Verdict;
+use luminus_work::run::FaultKind;
+use luminus_work::run::Rule;
+use luminus_work::run::Spot;
+use luminus_work::run::{Refusal, Wrong};
 
 /// A binder of a call, of a constructor or of a tuple, as its rule asks
 /// the driver for its argument.
@@ -1218,7 +1218,7 @@ impl<'s> Typing<'s> {
         if in_hand {
             Ok(())
         } else {
-            Err(Wrong::Fault(crate::work::run::FaultKind::NotInHand))
+            Err(Wrong::Fault(luminus_work::run::FaultKind::NotInHand))
         }
     }
 

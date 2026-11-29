@@ -17,7 +17,7 @@ use luminus_terms::{Member, Term};
 use luminus_values::value::{Local, Source};
 
 use crate::count::action::Ran;
-use crate::work::trailed::{TrailMark, TrailedMap};
+use luminus_work::trailed::{TrailMark, TrailedMap};
 
 /// What the count keeps of the bodies it read, for one check.
 pub(crate) struct CountMemos {

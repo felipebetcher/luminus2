@@ -9,9 +9,9 @@
 use crate::conversion::layer::{Converting, ConvertingMark};
 use crate::count::log::{Count, CountMark};
 use crate::count::memos::{CountMemos, CountMemosMark};
-use crate::work::entries::Leaned;
-use crate::work::layer::{Layer, Work};
-use crate::work::run::Spot;
+use luminus_work::entries::Leaned;
+use luminus_work::layer::{Layer, Work};
+use luminus_work::run::Spot;
 
 /// The check at the layer of the count of uses.
 pub struct Counting<'s> {

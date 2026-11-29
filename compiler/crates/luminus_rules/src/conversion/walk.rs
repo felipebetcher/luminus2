@@ -82,9 +82,9 @@ use crate::evaluate::Arm;
 use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Global, Local, Neutral, RigidNode, Value,
 };
-use crate::work::layer::Nesting;
-use crate::work::run::Rule;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::layer::Nesting;
+use luminus_work::run::Rule;
+use luminus_work::run::{Refusal, Wrong};
 
 /// A type at its weak head and its shape.
 type Shaped = (Value, Shape);

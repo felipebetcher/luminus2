@@ -27,12 +27,12 @@ use crate::typing::termination::Body;
 use crate::typing::typed::Typed;
 use crate::value::Environment;
 use crate::value::Value;
-use crate::work::builder::Fresh;
-use crate::work::entries::Verdict;
-use crate::work::run::Wrong;
 use luminus_terms::Depth;
 use luminus_terms::Member;
 use luminus_terms::Unknown;
+use luminus_work::builder::Fresh;
+use luminus_work::entries::Verdict;
+use luminus_work::run::Wrong;
 
 impl<'s> Typing<'s> {
     /// Stands where an entry was made, the driver's `inside`: the writer
@@ -52,14 +52,14 @@ impl<'s> Typing<'s> {
         driver: &mut D,
         unknown: Unknown,
         inside: impl FnOnce(&mut D) -> T,
-    ) -> Result<T, crate::work::run::Wrong> {
+    ) -> Result<T, luminus_work::run::Wrong> {
         let check = driver.check();
         let (Some(environment), Some(refined)) = (
             check.entries.environment(unknown),
             check.entries.refinement(unknown),
         ) else {
-            return Err(crate::work::run::Wrong::Given(
-                crate::work::run::Given::NotOpen,
+            return Err(luminus_work::run::Wrong::Given(
+                luminus_work::run::Given::NotOpen,
             ));
         };
         let depth = check.work.builder.unknown_depth(unknown);

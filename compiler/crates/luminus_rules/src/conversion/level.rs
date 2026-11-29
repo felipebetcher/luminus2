@@ -33,10 +33,10 @@
 
 use crate::conversion::layer::Converting;
 use crate::value::{Instance, Mention, Value};
-use crate::work::run::{Refusal, Wrong};
 use luminus_levels::up;
 use luminus_terms::{Member, OneKind, Read, Site};
 pub(crate) use luminus_values::levels::*;
+use luminus_work::run::{Refusal, Wrong};
 
 impl<'s> Converting<'s> {
     /// The path of a level: the sites of the mentions from the block in

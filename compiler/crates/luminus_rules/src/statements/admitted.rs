@@ -21,10 +21,10 @@ use std::sync::{Arc, Mutex};
 use luminus_structures::Map;
 use luminus_terms::{Block, Form, Known, Member, Read, Shape, Site, Stating, Target, Term};
 
-use crate::work::rules_in_force::{Rule, Symbol};
-use crate::work::run::{Limits, Wrong};
-use crate::work::stated::{RowsInForce, StatedRow};
 use luminus_levels::LevelsKept;
+use luminus_work::rules_in_force::{Rule, Symbol};
+use luminus_work::run::{Limits, Wrong};
+use luminus_work::stated::{RowsInForce, StatedRow};
 
 /// What a block states it reads beside what its terms mention: the
 /// mention of each member stated, by the role it is stated in and the
@@ -114,7 +114,7 @@ fn stated_member(block: &Block, mention: Term) -> Option<(&Arc<Block>, Member)> 
 fn role_of(lemma: &Arc<Block>, member: Member) -> Option<(Stating, Option<Symbol>)> {
     let (stating, named) = lemma.known(member).and_then(Known::stating)?;
     let named = named.map(|named| {
-        let (of, named) = crate::work::rules_in_force::named(lemma, named);
+        let (of, named) = luminus_work::rules_in_force::named(lemma, named);
         Symbol::of(of, named)
     });
     Some((stating, named))

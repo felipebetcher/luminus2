@@ -38,10 +38,10 @@ use crate::typing::layer::Typing;
 use crate::typing::parts::{PartAt, PartStep, Parts};
 use crate::typing::typed::Typed;
 use crate::value::Value;
-use crate::work::builder::Fresh;
-use crate::work::run::Rule;
-use crate::work::run::Spot;
-use crate::work::run::Wrong;
+use luminus_work::builder::Fresh;
+use luminus_work::run::Rule;
+use luminus_work::run::Spot;
+use luminus_work::run::Wrong;
 
 impl<'s> Typing<'s> {
     /// The rule of the address of a view: `at`, an address of a

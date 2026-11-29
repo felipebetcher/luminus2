@@ -14,11 +14,11 @@ use crate::value::Environment;
 use crate::value::Head;
 use crate::value::LiteralNode;
 use crate::value::Value;
-use crate::work::run::Refusal;
-use crate::work::run::Wrong;
 use luminus_terms::Target as Import;
 use luminus_terms::Term;
 use luminus_terms::Unknown;
+use luminus_work::run::Refusal;
+use luminus_work::run::Wrong;
 
 impl<'s> Typing<'s> {
     /// A new unknown of a type where the writer stands, whose scope is
@@ -32,7 +32,7 @@ impl<'s> Typing<'s> {
         let (unknown, term) = self.work.builder.unknown();
         let refined = self.refinement();
         self.entry_made(unknown, type_, (environment, refined))?;
-        self.made_as(unknown, crate::work::entries::MadeAs::Here);
+        self.made_as(unknown, luminus_work::entries::MadeAs::Here);
         Ok((unknown, term))
     }
 
@@ -232,7 +232,7 @@ impl<'s> Typing<'s> {
         let environment = self.entry_environment(other).unwrap_or(Environment::EMPTY);
         let refined = self.entries.refinement(other).flatten();
         self.entry_made(unknown, type_, (environment, refined))?;
-        self.made_as(unknown, crate::work::entries::MadeAs::Beside(other));
+        self.made_as(unknown, luminus_work::entries::MadeAs::Beside(other));
         Ok(unknown)
     }
 

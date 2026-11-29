@@ -39,9 +39,9 @@ use crate::typing::layer::Typing;
 use crate::typing::parts::{PartAt, PartStep, Parts};
 use crate::typing::typed::Typed;
 use crate::value::Value;
-use crate::work::builder::Fresh;
-use crate::work::certificate::refutes;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::builder::Fresh;
+use luminus_work::certificate::refutes;
+use luminus_work::run::{Refusal, Wrong};
 
 /// The binders of a closed goal opened: the types of its hypotheses, and
 /// what it proves.

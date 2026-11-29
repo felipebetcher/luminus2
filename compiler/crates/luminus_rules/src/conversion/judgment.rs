@@ -141,11 +141,11 @@ use crate::conversion::known::Premise;
 use crate::conversion::layer::Converting;
 use crate::conversion::walk::{Kept, Part, Property, Shape};
 use crate::value::{Arguments, Elimination, Environment, Head, Local, Neutral, RigidNode, Value};
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::run::{Refusal, Wrong};
 
-use crate::work::layer::Nesting;
-use crate::work::run::Rule;
 pub use luminus_terms::Judgment;
+use luminus_work::layer::Nesting;
+use luminus_work::run::Rule;
 
 /// A goal of a judgment: the judgment, and the type it is asked of.
 pub type Asked = (Judgment, Value);

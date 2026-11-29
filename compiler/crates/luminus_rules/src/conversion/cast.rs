@@ -53,8 +53,8 @@ use crate::conversion::spine::{Spine, Stepped};
 use crate::value::{
     Arguments, Cast, CastNode, Closure, Elimination, Head, Neutral, RigidNode, Value,
 };
-use crate::work::layer::Nesting;
-use crate::work::run::Wrong;
+use luminus_work::layer::Nesting;
+use luminus_work::run::Wrong;
 
 type Answer<T> = Result<T, Wrong>;
 

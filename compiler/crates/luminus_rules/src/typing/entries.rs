@@ -54,12 +54,12 @@ use luminus_terms::{BinderLevel, Depth, Read as _, Term};
 use crate::conversion::layer::Aside;
 use crate::typing::layer::Typing;
 use crate::value::{Environment, Refinement, Value};
-use crate::work::entries::Entry;
-use crate::work::entries::KindWaits;
-use crate::work::entries::Leaned;
-use crate::work::entries::Made;
-use crate::work::entries::Verdict;
-use crate::work::run::{Given, Refusal, Wrong};
+use luminus_work::entries::Entry;
+use luminus_work::entries::KindWaits;
+use luminus_work::entries::Leaned;
+use luminus_work::entries::Made;
+use luminus_work::entries::Verdict;
+use luminus_work::run::{Given, Refusal, Wrong};
 
 /// How a term written back is read (`Check::read_at`).
 pub(crate) enum ReadAs {

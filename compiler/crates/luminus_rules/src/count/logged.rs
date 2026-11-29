@@ -24,7 +24,7 @@ use crate::count::layer::Counting;
 use crate::count::log::{Event, NONE, SubjectKind};
 use crate::value::{Local, Origin, Value};
 
-use crate::work::run::Spot;
+use luminus_work::run::Spot;
 
 /// What a reader outside the rules read of an event.
 #[derive(Clone, Copy, Debug)]

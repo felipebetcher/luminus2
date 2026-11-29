@@ -30,9 +30,9 @@
 use crate::conversion::layer::Converting;
 use crate::conversion::walk::{Asked, Kept, Part, Property, Shape};
 use crate::value::{Mention, RigidNode, Value};
-use crate::work::run::Refusal;
-use crate::work::run::Rule;
 use luminus_terms::Polarity;
+use luminus_work::run::Refusal;
+use luminus_work::run::Rule;
 
 /// Whether a value of a type can be built.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]

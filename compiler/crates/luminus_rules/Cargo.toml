@@ -12,4 +12,5 @@ workspace = true
 luminus_terms = { workspace = true }
 luminus_levels = { workspace = true }
 luminus_values = { workspace = true }
+luminus_work = { workspace = true }
 luminus_structures = { workspace = true }

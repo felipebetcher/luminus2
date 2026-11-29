@@ -59,8 +59,8 @@ use luminus_terms::{Among, Block, Declaration, Form, Known, Member, Read, Target
 /// the rule that names it keeps alive, and its number there.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Symbol {
-    pub(crate) block: usize,
-    pub(crate) member: Member,
+    pub block: usize,
+    pub member: Member,
 }
 
 impl Symbol {
@@ -78,7 +78,7 @@ impl Symbol {
         self.member
     }
 
-    pub(crate) fn of(block: &Arc<Block>, member: Member) -> Self {
+    pub fn of(block: &Arc<Block>, member: Member) -> Self {
         Self {
             block: Arc::as_ptr(block) as usize,
             member,
@@ -86,7 +86,7 @@ impl Symbol {
     }
 
     /// A member of the block in work.
-    pub(crate) fn in_work(member: Member) -> Self {
+    pub fn in_work(member: Member) -> Self {
         Self { block: 0, member }
     }
 }
@@ -128,7 +128,7 @@ impl<'s> InForce<'s> {
 
     /// The rules that hold those on a head: of the module of its block,
     /// or of the file. O(log32 of the blocks with rules).
-    pub(crate) fn on(self, head: Symbol) -> Option<&'s Rules> {
+    pub fn on(self, head: Symbol) -> Option<&'s Rules> {
         self.beyond
             .and_then(|beyond| beyond.get(&head.block))
             .or(self.own)
@@ -165,7 +165,7 @@ fn names_parameter(block: &Arc<Block>, term: Term, binders: u32) -> bool {
 
 /// One position of a left side.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Key {
+pub enum Key {
     /// A parameter of the lemma, counted from the first.
     Parameter(u32),
     /// A member applied to that many positions, which follow it. `call`
@@ -193,31 +193,31 @@ pub(crate) enum Key {
 /// which are `.Prepend` of that item and the rest, or `.Nil` past the
 /// last.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Written {
+pub enum Written {
     Term(Term),
     List { list: Term, from: u32 },
 }
 
 /// A rule of computation, as its lemma states it.
 pub struct Rule {
-    pub(crate) lemma: Arc<Block>,
-    pub(crate) member: Member,
-    pub(crate) binders: u32,
+    pub lemma: Arc<Block>,
+    pub member: Member,
+    pub binders: u32,
     /// The two sides, terms of the lemma's block under its binders: of
     /// a rule of a goal (`Gives`), the goal and no right side.
-    pub(crate) lhs: Term,
-    pub(crate) rhs: Option<Term>,
+    pub lhs: Term,
+    pub rhs: Option<Term>,
     /// The left side in preorder, and what each position is read from.
-    pub(crate) keys: Box<[Key]>,
-    pub(crate) terms: Box<[Written]>,
+    pub keys: Box<[Key]>,
+    pub terms: Box<[Written]>,
     /// The binders the left side does not name, in order: its
     /// conditions. A rule with one is read by the decided procedures
     /// alone, never by conversion.
-    pub(crate) conditions: Box<[u32]>,
+    pub conditions: Box<[u32]>,
 }
 
 /// The block and the member a mention of a block names.
-pub(crate) fn named(block: &Arc<Block>, target: Target) -> (&Arc<Block>, Member) {
+pub fn named(block: &Arc<Block>, target: Target) -> (&Arc<Block>, Member) {
     match target {
         Target::Own(member) => (block, member),
         Target::Imported(import) => block.imported(import),
@@ -226,7 +226,7 @@ pub(crate) fn named(block: &Arc<Block>, target: Target) -> (&Arc<Block>, Member)
 
 /// `.Nil` and `.Prepend` of the `List` a list term is of, its type
 /// written `List(T)`.
-pub(crate) fn list_constructors(block: &Arc<Block>, type_: Term) -> Option<[Symbol; 2]> {
+pub fn list_constructors(block: &Arc<Block>, type_: Term) -> Option<[Symbol; 2]> {
     let Form::Application { function, .. } = block.form(type_) else {
         return None;
     };
@@ -313,7 +313,7 @@ impl Rule {
     /// of a definition or of a declared member on patterns. A binder
     /// the left side does not name is a condition. O(the left side).
     #[must_use]
-    pub(crate) fn read(block: &Arc<Block>, member: Member) -> Option<Self> {
+    pub fn read(block: &Arc<Block>, member: Member) -> Option<Self> {
         let Some(Declaration::Definition { type_, .. }) = block.declaration(member) else {
             return None;
         };
@@ -449,7 +449,7 @@ impl Rule {
     /// Whether conversion reads the rule: an equation with no
     /// condition. Any other is read by the decided procedures alone.
     #[must_use]
-    pub(crate) fn read_by_conversion(&self) -> bool {
+    pub fn read_by_conversion(&self) -> bool {
         self.conditions.is_empty() && self.rhs.is_some()
     }
 
@@ -464,7 +464,7 @@ impl Rule {
     /// read off a type by its walk, which an instance states and no
     /// rule (`language/theory.md`, Rules of a goal).
     #[must_use]
-    pub(crate) fn of_a_judgment(&self) -> bool {
+    pub fn of_a_judgment(&self) -> bool {
         let target = match self.lemma.form(self.lhs) {
             Form::Application { function, .. } => match self.lemma.form(function) {
                 Form::Mention(target, _) => target,
@@ -481,8 +481,8 @@ impl Rule {
     }
 
     /// The right side, of an equation.
-    pub(crate) fn right(&self) -> Result<Term, crate::work::run::Wrong> {
-        self.rhs.ok_or(crate::work::run::Wrong::Malformed)
+    pub fn right(&self) -> Result<Term, crate::run::Wrong> {
+        self.rhs.ok_or(crate::run::Wrong::Malformed)
     }
 
     /// The lemma: its block and its member there.
@@ -493,7 +493,7 @@ impl Rule {
 
     /// The number written at a position: whether it is below zero, and
     /// its magnitude.
-    pub(crate) fn number(&self, position: usize) -> Option<(bool, &[u32])> {
+    pub fn number(&self, position: usize) -> Option<(bool, &[u32])> {
         let Written::Term(term) = self.terms[position] else {
             return None;
         };
@@ -510,7 +510,7 @@ impl Rule {
     /// The constructors of the `Natural` a number written at a position
     /// is of, `.Zero` then `.Successor`: none for a number of another
     /// type, which no constructor writes.
-    pub(crate) fn natural_constructors(&self, position: usize) -> Option<[Symbol; 2]> {
+    pub fn natural_constructors(&self, position: usize) -> Option<[Symbol; 2]> {
         let Written::Term(term) = self.terms[position] else {
             return None;
         };
@@ -543,7 +543,7 @@ impl Rule {
     /// each the parameter it binds, or none at a position any value
     /// takes (`Key::Any`): the values a walk of the tree met there, in
     /// order, are those of these.
-    pub(crate) fn parameter_edges(&self) -> impl Iterator<Item = Option<u32>> + '_ {
+    pub fn parameter_edges(&self) -> impl Iterator<Item = Option<u32>> + '_ {
         self.keys.iter().filter_map(|key| match key {
             Key::Parameter(parameter) => Some(Some(*parameter)),
             Key::Any => Some(None),
@@ -553,7 +553,7 @@ impl Rule {
 
     /// The position after the last one of the pattern that starts at a
     /// position. O(the pattern).
-    pub(crate) fn end(&self, start: usize) -> usize {
+    pub fn end(&self, start: usize) -> usize {
         let (mut at, mut owed) = (start, 1usize);
         while owed > 0 {
             if let Key::Applied { arity, .. } = self.keys[at] {
@@ -566,7 +566,7 @@ impl Rule {
     }
 
     /// The positions below the head that are calls.
-    pub(crate) fn calls_inside(&self) -> impl Iterator<Item = (usize, Symbol)> + '_ {
+    pub fn calls_inside(&self) -> impl Iterator<Item = (usize, Symbol)> + '_ {
         self.keys
             .iter()
             .enumerate()
@@ -583,26 +583,26 @@ impl Rule {
 /// A node of the tree of the left sides on one head: the positions read
 /// so far are the path to it.
 #[derive(Clone, Default)]
-pub(crate) struct Node {
+pub struct Node {
     /// Where the next position is a parameter.
-    pub(crate) parameter: Option<Arc<Node>>,
+    pub parameter: Option<Arc<Node>>,
     /// Where it is a member applied, by the member and its arity.
-    pub(crate) applied: Vec<(Symbol, u32, Arc<Node>)>,
+    pub applied: Vec<(Symbol, u32, Arc<Node>)>,
     /// Where it is a number as written, by its sign and its magnitude.
-    pub(crate) numbers: Vec<(bool, Box<[u32]>, Arc<Node>)>,
+    pub numbers: Vec<(bool, Box<[u32]>, Arc<Node>)>,
     /// The rules whose left side ends here.
-    pub(crate) rules: Vec<Arc<Rule>>,
+    pub rules: Vec<Arc<Rule>>,
 }
 
 impl Node {
-    pub(crate) fn child(&self, symbol: Symbol, arity: u32) -> Option<&Arc<Node>> {
+    pub fn child(&self, symbol: Symbol, arity: u32) -> Option<&Arc<Node>> {
         self.applied
             .iter()
             .find(|(held, held_arity, _)| *held == symbol && *held_arity == arity)
             .map(|(_, _, node)| node)
     }
 
-    pub(crate) fn number(&self, negative: bool, magnitude: &[u32]) -> Option<&Arc<Node>> {
+    pub fn number(&self, negative: bool, magnitude: &[u32]) -> Option<&Arc<Node>> {
         self.numbers
             .iter()
             .find(|(held, words, _)| *held == negative && **words == *magnitude)
@@ -689,18 +689,18 @@ impl Drop for Node {
 
 /// What the rules in force hold of one member.
 #[derive(Clone, Default)]
-pub(crate) struct Head {
+pub struct Head {
     /// The tree of the left sides whose head it is, their head aside.
-    pub(crate) tree: Option<Arc<Node>>,
+    pub tree: Option<Arc<Node>>,
     /// The rules whose head it is.
-    pub(crate) rules: Vec<Arc<Rule>>,
+    pub rules: Vec<Arc<Rule>>,
     /// The rules whose left side holds a call of it below the head.
-    pub(crate) inside: Vec<Arc<Rule>>,
+    pub inside: Vec<Arc<Rule>>,
     /// The tree of the left sides of the rules with a condition whose
     /// head it is, which only the decided procedures read.
-    pub(crate) conditional: Option<Arc<Node>>,
+    pub conditional: Option<Arc<Node>>,
     /// The rules with a condition whose head it is.
-    pub(crate) conditional_rules: Vec<Arc<Rule>>,
+    pub conditional_rules: Vec<Arc<Rule>>,
 }
 
 /// How two calls of one member are compared in the order a rule ends
@@ -739,13 +739,13 @@ impl Rules {
         self.heads.is_empty()
     }
 
-    pub(crate) fn head(&self, symbol: Symbol) -> Option<&Head> {
+    pub fn head(&self, symbol: Symbol) -> Option<&Head> {
         self.heads.get(&symbol)
     }
 
     /// The statuses under which each rule ends that compared two calls
     /// of a member of the file, in the order the rules were added.
-    pub(crate) fn orders(&self) -> impl Iterator<Item = &Arc<[Assignment]>> + '_ {
+    pub fn orders(&self) -> impl Iterator<Item = &Arc<[Assignment]>> + '_ {
         (0..self.ordered).filter_map(|at| self.orders.get(&at))
     }
 
@@ -796,7 +796,7 @@ impl Rules {
     /// more than `bound` steps. A search with backtracking over the rules
     /// (as a SAT solver's), each a few members: O(the steps).
     #[must_use]
-    pub(crate) fn statuses(
+    pub fn statuses(
         &self,
         more: Option<&[Assignment]>,
         bound: usize,

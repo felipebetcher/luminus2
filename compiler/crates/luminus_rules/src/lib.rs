@@ -4,7 +4,6 @@ mod conversion;
 mod count;
 mod statements;
 mod typing;
-mod work;
 mod writer;
 
 pub use luminus_values::enumerations;
@@ -48,6 +47,26 @@ pub use evaluate::Arm;
 pub use luminus_structures::Stacks;
 pub use luminus_values::levels::{Found, Level};
 pub use luminus_values::numbers::integer_spelling;
+pub use luminus_work::builder::Fresh;
+pub use luminus_work::builder::{NotFrozen, Writer};
+pub use luminus_work::certificate::{Reach, Read, Unrefuted, reach, refutes};
+pub use luminus_work::entries::Leaned;
+pub use luminus_work::entries::Made;
+pub use luminus_work::entries::MadeAs;
+pub use luminus_work::entries::Numbered;
+pub use luminus_work::entries::Verdict;
+pub use luminus_work::layer::{Layer, Nesting, Work};
+pub use luminus_work::rules_in_force::{
+    Assignment, InForce, Rule, Rules, RulesByBlock, Status, Symbol,
+};
+pub use luminus_work::run::CopyStopped;
+pub use luminus_work::run::FaultKind;
+pub use luminus_work::run::Spot;
+pub use luminus_work::run::{
+    Budget, Collection, Differ, Given, KindQuestion, Limits, Refusal, Replayed, Shortcuts, Tuning,
+    Woken, Wrong,
+};
+pub use luminus_work::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows};
 pub use statements::admitted::{Admissions, Admitted, AdmittedBlocks, Refused, Shown};
 pub use statements::check::Check;
 pub use statements::copies::{Copied, Copies, CopiesWalked, CopyFails, Crossed, Cycles, Stopped};
@@ -112,24 +131,6 @@ pub use value::{
     Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadUnder, ReadingStart,
     Refinement, Region, Rigid, Suspended, Tuple, Value,
 };
-pub use work::builder::Fresh;
-pub use work::builder::{NotFrozen, Writer};
-pub use work::certificate::{Reach, Read, Unrefuted, reach, refutes};
-pub use work::entries::Leaned;
-pub use work::entries::Made;
-pub use work::entries::MadeAs;
-pub use work::entries::Numbered;
-pub use work::entries::Verdict;
-pub use work::layer::{Layer, Nesting, Work};
-pub use work::rules_in_force::{Assignment, InForce, Rule, Rules, RulesByBlock, Status, Symbol};
-pub use work::run::CopyStopped;
-pub use work::run::FaultKind;
-pub use work::run::Spot;
-pub use work::run::{
-    Budget, Collection, Differ, Given, KindQuestion, Limits, Refusal, Replayed, Shortcuts, Tuning,
-    Woken, Wrong,
-};
-pub use work::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows};
 pub use writer::applied::Callee;
 pub use writer::layer::Writing;
 pub use writer::proof::{

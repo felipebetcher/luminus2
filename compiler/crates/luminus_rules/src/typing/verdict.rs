@@ -14,10 +14,6 @@ use crate::value::Closure;
 use crate::value::Global;
 use crate::value::Head;
 use crate::value::Value;
-use crate::work::entries::Leaned;
-use crate::work::entries::Verdict;
-use crate::work::run::Rule;
-use crate::work::run::Wrong;
 use luminus_structures::Set;
 use luminus_terms::Acts;
 use luminus_terms::Among;
@@ -28,6 +24,10 @@ use luminus_terms::Kind;
 use luminus_terms::Member;
 use luminus_terms::Read;
 use luminus_terms::Term;
+use luminus_work::entries::Leaned;
+use luminus_work::entries::Verdict;
+use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
 
 impl<'s> Typing<'s> {
     /// The reason a mention of a member gives the member in work, where

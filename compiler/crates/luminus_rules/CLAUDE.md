@@ -42,16 +42,13 @@ another, so no rule on mentions could stand here.
 
 ## How it is laid out
 
-The crate is six layers, each a tree of modules, lowest first; a
-module names nothing of a tree after its own (`luminus_cli`,
-`tests/structure.rs`, `LAYERS`). The composed check (`check.rs`) is
-at the root.
-
-- `work/`: the block in work and what every rule shares: the `Writer`
-  (`builder.rs`), its open entries (`entries.rs`), the rows and the
-  rules of computation in force (`stated.rs`, `rules_in_force.rs`),
-  what a rule answers and refuses (`run.rs`), the memos, and the check
-  of a certificate.
+The rules are layers, lowest first (`compiler/architecture.md`, Who
+runs the rules). The lowest, the block in work, is the crate
+`luminus_work`; the others are trees of this crate, and a module names
+nothing of a tree after its own (`luminus_cli`, `tests/structure.rs`,
+`LAYERS`). Each tree holds the check at its layer (`layer.rs`: the
+struct that holds the layer beneath, its own fields, private to the
+tree, and its mark), and its rules are that struct's methods.
 - `conversion/`: weak head (`weak_head.rs`), conversion and what it
   leaves blocked (`convert.rs`, `undecided.rs`), the rules of
   computation (`computation.rs`), the steps a comparison opens
@@ -77,7 +74,8 @@ at the root.
   unknown (`writes.rs`), a proof (`proof.rs`), the call of the rules
   over values (`applied.rs`), and whether a lemma states a rule
   (`rule_stands.rs`).
-- `statements/`: the end of a statement and of a block (`ends.rs`),
+- `statements/`: the check whole (`check.rs`, `Check`), the end of a
+  statement and of a block (`ends.rs`),
   admission, the rules of a declaration, positivity, copies, crossing
   to C, the cycles of termination, and what a block states it knows
   (`known.rs`); and what whoever proposes states through the check

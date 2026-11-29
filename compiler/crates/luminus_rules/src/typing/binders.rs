@@ -79,9 +79,9 @@ use crate::typing::waiting::Compared;
 use crate::typing::waiting::GoesOn;
 use crate::typing::waiting::Waiting;
 use crate::value::{Environment, Frame, Local, Value};
-use crate::work::builder::Fresh;
-use crate::work::run::Rule;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::builder::Fresh;
+use luminus_work::run::Rule;
+use luminus_work::run::{Refusal, Wrong};
 
 /// The mark and the type of a binder that writes a default, and whether
 /// it gives one.
@@ -780,7 +780,7 @@ impl<'s> Function {
         // A constant a loop writes is a binder of its join point: a write
         // on a path the checker does not decide.
         if constant && self.of_caller == Some(true) {
-            return Err(Wrong::Fault(crate::work::run::FaultKind::UndecidedPath).into());
+            return Err(Wrong::Fault(luminus_work::run::FaultKind::UndecidedPath).into());
         }
         // What is chosen at compile time belongs to a definition: a key,
         // or a binder whose type is a sort or a family of types, of a

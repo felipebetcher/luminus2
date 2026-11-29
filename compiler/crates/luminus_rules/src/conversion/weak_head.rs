@@ -8,9 +8,9 @@
 use crate::conversion::computation::OnTheWay;
 use crate::conversion::layer::Converting;
 use crate::value::Value;
-use crate::work::layer::Nesting;
-use crate::work::run::Wrong;
 use luminus_terms::Unknown;
+use luminus_work::layer::Nesting;
+use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
     /// The value with definitions opened until its head is none, and a

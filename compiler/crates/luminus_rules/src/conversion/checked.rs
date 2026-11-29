@@ -13,11 +13,11 @@ use crate::conversion::spine::Spine;
 use crate::conversion::spine::Stepped;
 use crate::value::Elimination;
 use crate::value::Value;
-use crate::work::layer::Nesting;
-use crate::work::run::Refusal;
-use crate::work::run::Rule;
-use crate::work::run::Wrong;
 use luminus_terms::Declaration;
+use luminus_work::layer::Nesting;
+use luminus_work::run::Refusal;
+use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
     /// A call of a function the checker runs, at every argument, opened

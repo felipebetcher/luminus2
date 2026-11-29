@@ -6,17 +6,17 @@
 //! Time: O(1) to make, read or give an entry; a rollback O(the entries
 //! made or given since its mark). Space: one row for each unknown.
 
+use crate::builder::Writer;
 use crate::value::Environment;
 use crate::value::Refinement;
 use crate::value::Value;
-use crate::work::builder::Writer;
 use luminus_terms::Kind;
 use luminus_terms::Member;
 use luminus_terms::Unknown;
 
 /// A row of the table.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Entry {
+pub enum Entry {
     /// An entry of a type, of the scope whose environment this is,
     /// under the refinement in force where it was made: what fills it
     /// holds there, so it is checked under that refinement alone.
@@ -60,7 +60,7 @@ impl Numbered for luminus_terms::Never {
 pub struct Made {
     pub unknown: Unknown,
     pub as_: MadeAs,
-    pub spot: crate::work::run::Spot,
+    pub spot: crate::run::Spot,
     pub refined: Option<crate::value::Refinement>,
 }
 
@@ -86,42 +86,48 @@ pub enum MadeAs {
 /// the question holds.
 #[derive(Clone, Debug)]
 pub struct KindWaits {
-    pub question: crate::work::run::KindQuestion,
+    pub question: crate::run::KindQuestion,
     pub on: Unknown,
 }
 
 /// The open entries of the block in work, and those given a value since
 /// the outermost checkpoint open.
-pub(crate) struct Entries {
-    pub(crate) rows: Vec<Entry>,
+pub struct Entries {
+    pub rows: Vec<Entry>,
     /// How many rows are of a type and given no value.
-    pub(crate) open: usize,
+    pub open: usize,
     /// How many rows stand for a kind not found yet.
-    pub(crate) kinds_open: usize,
+    pub kinds_open: usize,
     /// The entries given a value while a checkpoint is open, in the
     /// order given: giving it up takes each value back.
     given: Vec<Unknown>,
     /// The entries given a value since the driver last took them, in the
     /// order given (`Check::take_given`): what waits on each wakes.
-    pub(crate) told: Vec<Unknown>,
+    pub told: Vec<Unknown>,
     /// The kinds found while a checkpoint is open, each with what it
     /// stood for before: giving it up writes each back.
-    pub(crate) kinds_found: Vec<(Unknown, Option<(Kind, bool)>)>,
+    pub kinds_found: Vec<(Unknown, Option<(Kind, bool)>)>,
     /// The questions of a kind that wait on an open entry since the
     /// driver last took them, in the order asked (`Check::take_kinds_waiting`).
-    pub(crate) kinds_waiting: Vec<KindWaits>,
+    pub kinds_waiting: Vec<KindWaits>,
     /// What the part of each statement reserved in front gave, by the
     /// entry that stands for the statement's value, given with that value
     /// (`settle_reserved`) and taken back with it.
-    pub(crate) verdicts: luminus_structures::Map<Unknown, (Verdict, Vec<Leaned>)>,
+    pub verdicts: luminus_structures::Map<Unknown, (Verdict, Vec<Leaned>)>,
     /// The entries made since the driver last took them, in the order
     /// made (`Check::take_made`). No checkpoint takes one back: an entry
     /// an attempt gave up keeps its number.
-    pub(crate) made: Vec<Made>,
+    pub made: Vec<Made>,
+}
+
+impl Default for Entries {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Entries {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             rows: Vec::new(),
             open: 0,
@@ -137,7 +143,7 @@ impl Entries {
 
     /// Makes the row of an entry. A number the writer gave no row is
     /// none: no open entry. O(1), amortized.
-    pub(crate) fn make(&mut self, unknown: Unknown, entry: Entry) {
+    pub fn make(&mut self, unknown: Unknown, entry: Entry) {
         let at = unknown.number();
         if self.rows.len() <= at {
             self.rows.resize(at + 1, Entry::GivenUp);
@@ -151,12 +157,12 @@ impl Entries {
     }
 
     /// How many rows the table holds: one past the last entry made.
-    pub(crate) fn len(&self) -> usize {
+    pub fn made(&self) -> usize {
         self.rows.len()
     }
 
     /// The row of an entry; given up where the table made none. O(1).
-    pub(crate) fn row(&self, unknown: Unknown) -> Entry {
+    pub fn row(&self, unknown: Unknown) -> Entry {
         self.rows
             .get(unknown.number())
             .copied()
@@ -164,7 +170,7 @@ impl Entries {
     }
 
     /// The type of an entry of a type. O(1).
-    pub(crate) fn type_of(&self, unknown: Unknown) -> Option<Value> {
+    pub fn type_of(&self, unknown: Unknown) -> Option<Value> {
         match self.row(unknown) {
             Entry::Of { type_, .. } => Some(type_),
             Entry::Kind { .. } | Entry::GivenUp => None,
@@ -172,7 +178,7 @@ impl Entries {
     }
 
     /// The environment of the scope of an entry of a type. O(1).
-    pub(crate) fn environment(&self, unknown: Unknown) -> Option<Environment> {
+    pub fn environment(&self, unknown: Unknown) -> Option<Environment> {
         match self.row(unknown) {
             Entry::Of { environment, .. } => Some(environment),
             Entry::Kind { .. } | Entry::GivenUp => None,
@@ -180,7 +186,7 @@ impl Entries {
     }
 
     /// The refinement an entry of a type was made under. O(1).
-    pub(crate) fn refinement(&self, unknown: Unknown) -> Option<Option<Refinement>> {
+    pub fn refinement(&self, unknown: Unknown) -> Option<Option<Refinement>> {
         match self.row(unknown) {
             Entry::Of { refined, .. } => Some(refined),
             Entry::Kind { .. } | Entry::GivenUp => None,
@@ -188,14 +194,14 @@ impl Entries {
     }
 
     /// Gives up an open entry: nothing will give it a value. O(1).
-    pub(crate) fn give_up(&mut self, unknown: Unknown) {
+    pub fn give_up(&mut self, unknown: Unknown) {
         self.open -= 1;
         self.rows[unknown.number()] = Entry::GivenUp;
     }
 
     /// Notes an entry given a value, for a checkpoint open to take back
     /// and for the driver to take.
-    pub(crate) fn note_given(&mut self, unknown: Unknown, attempts: u32) {
+    pub fn note_given(&mut self, unknown: Unknown, attempts: u32) {
         self.open -= 1;
         if attempts > 0 {
             self.given.push(unknown);
@@ -203,7 +209,7 @@ impl Entries {
         self.told.push(unknown);
     }
 
-    pub(crate) fn mark(&self) -> EntriesMark {
+    pub fn mark(&self) -> EntriesMark {
         EntriesMark {
             rows: self.rows.len(),
             given: self.given.len(),
@@ -218,7 +224,7 @@ impl Entries {
     /// made and given since is open no more either way. What the driver
     /// was not told of them it is never told; what it took inside the
     /// attempt it takes back itself.
-    pub(crate) fn back<'s>(&mut self, mark: EntriesMark, work: &mut Writer<'s>) {
+    pub fn back<'s>(&mut self, mark: EntriesMark, work: &mut Writer<'s>) {
         self.told.truncate(mark.told);
         self.kinds_waiting.truncate(mark.kinds_waiting);
         for (unknown, before) in self.kinds_found.drain(mark.kinds_found..).rev() {
@@ -251,7 +257,7 @@ impl Entries {
 
     /// Forgets the entries given once no checkpoint is open: no attempt
     /// can take them back.
-    pub(crate) fn settled(&mut self) {
+    pub fn settled(&mut self) {
         self.given.clear();
         self.kinds_found.clear();
     }
@@ -259,7 +265,7 @@ impl Entries {
 
 /// Where the table stood at a checkpoint.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct EntriesMark {
+pub struct EntriesMark {
     rows: usize,
     given: usize,
     told: usize,

@@ -77,8 +77,8 @@ use crate::conversion::layer::Converting;
 use crate::conversion::numbers::Numeric;
 use crate::conversion::spine::{Spine, Stepped};
 use crate::value::{Elimination, Head, LiteralNode, Value};
-use crate::work::layer::Nesting;
-use crate::work::run::Wrong;
+use luminus_work::layer::Nesting;
+use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
     /// A spine whose lowest node is a call of a declared function whose
@@ -497,12 +497,12 @@ impl<'s> Converting<'s> {
             }
             // A sign or a width not known yet: a comparison that asked
             // waits on it.
-            Err(crate::work::run::Refusal::Stuck(_)) => {
+            Err(luminus_work::run::Refusal::Stuck(_)) => {
                 return Ok(None);
             }
             Err(
-                crate::work::run::Refusal::Wrong(wrong)
-                | crate::work::run::Refusal::Differs(wrong, _),
+                luminus_work::run::Refusal::Wrong(wrong)
+                | luminus_work::run::Refusal::Differs(wrong, _),
             ) => return Err(wrong),
             Ok(Numeric::Other) => return self.named_by_constructor(closure, call),
             // A number of a type whose sign, width or precision is open

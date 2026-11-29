@@ -81,10 +81,10 @@ use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Local, Mention, Neutral,
     RigidNode, Value,
 };
-use crate::work::layer::Nesting;
-use crate::work::run::Rule;
-use crate::work::run::{Refusal, Wrong};
 use luminus_structures::Map;
+use luminus_work::layer::Nesting;
+use luminus_work::run::Rule;
+use luminus_work::run::{Refusal, Wrong};
 
 /// What is looked for.
 #[derive(Clone, Copy)]

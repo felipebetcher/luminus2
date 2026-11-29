@@ -7,9 +7,9 @@
 use crate::conversion::layer::Converting;
 use crate::conversion::telescope::Telescope;
 use crate::value::Value;
-use crate::work::run::Rule;
-use crate::work::run::Wrong;
 use luminus_terms::Known;
+use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
     /// The type of a call of `function` whose binders `telescope` was

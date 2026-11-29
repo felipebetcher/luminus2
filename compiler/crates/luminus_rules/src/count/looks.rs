@@ -45,8 +45,8 @@ use luminus_terms::{Class, Kind};
 use crate::conversion::class::Held;
 use crate::count::layer::Counting;
 use crate::value::{Elimination, Head, Holding, Local, Origin, Value};
-use crate::work::run::Refusal;
-use crate::work::run::Rule;
+use luminus_work::run::Refusal;
+use luminus_work::run::Rule;
 
 /// A token's place: the variable, and the fields read of it, each with
 /// its type and the mark of its binder, the first read first.

@@ -8,10 +8,10 @@
 use crate::conversion::layer::Converting;
 use crate::value::RigidNode;
 use crate::value::Value;
-use crate::work::run::Wrong;
 use luminus_terms::Known;
 use luminus_terms::Stating;
 use luminus_values::value::FieldAt;
+use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
     /// `pack(T, item)` (`packs`) or `unpack(T, item)` of the former of

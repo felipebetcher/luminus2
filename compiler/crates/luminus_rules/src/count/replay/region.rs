@@ -47,10 +47,10 @@ use crate::conversion::class::Held;
 use crate::count::layer::Counting;
 use crate::count::log::{Event, Framed};
 use crate::value::Value;
-use crate::work::run::FaultKind;
-use crate::work::run::Spot;
-use crate::work::run::Wrong;
 use luminus_terms::{Instruction, Known};
+use luminus_work::run::FaultKind;
+use luminus_work::run::Spot;
+use luminus_work::run::Wrong;
 
 /// The number of a constructor and its fields.
 type Applied = (u32, Vec<Value>);

@@ -106,10 +106,10 @@ use crate::typing::waiting::GoesOn;
 use crate::typing::waiting::Next;
 use crate::typing::waiting::Waiting;
 use crate::value::{Arguments, Environment, Frame, Mention, Refinement, RigidNode, Value};
-use crate::work::builder::Fresh;
-use crate::work::run::Rule;
-use crate::work::run::refusal;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::builder::Fresh;
+use luminus_work::run::Rule;
+use luminus_work::run::refusal;
+use luminus_work::run::{Refusal, Wrong};
 
 /// A branch a rule asks its driver to check.
 #[derive(Debug)]
@@ -1486,7 +1486,7 @@ impl<'s> Split<Stating> {
         // The rest of a block is no branch that could show it gives one
         // value for related values: a class is read by a `match`.
         if check.match_reads(self.former, self.scrutinee_type, self.kind.expected)? {
-            return Err(Wrong::Fault(crate::work::run::FaultKind::QuotientRead).into());
+            return Err(Wrong::Fault(luminus_work::run::FaultKind::QuotientRead).into());
         }
         check.names_its_value(&self.kind.subject)?;
         let taken = check.take_subject(

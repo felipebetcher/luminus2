@@ -5,7 +5,7 @@
 
 use crate::count::layer::Counting;
 use crate::value::Value;
-use crate::work::run::Rule;
+use luminus_work::run::Rule;
 
 impl<'s> Counting<'s> {
     /// Whether a type holds the mark of a cell in the frame: the property

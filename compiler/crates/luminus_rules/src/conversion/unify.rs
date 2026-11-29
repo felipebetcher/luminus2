@@ -59,10 +59,10 @@ use crate::conversion::layer::Converting;
 use crate::conversion::mentions::{Mentions, Met, Walk};
 use crate::conversion::telescope::Telescope;
 use crate::conversion::undecided::Conversion;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::run::{Refusal, Wrong};
 
 use crate::value::{Arguments, Local, Value};
-use crate::work::run::Rule;
+use luminus_work::run::Rule;
 
 /// Two values a branch takes to be one, each with its type.
 #[derive(Clone, Copy, Debug)]

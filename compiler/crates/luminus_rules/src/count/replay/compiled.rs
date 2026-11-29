@@ -42,15 +42,15 @@ use crate::count::log::Event;
 use crate::value::Head;
 use crate::value::Mention;
 use crate::value::{Origin, RigidNode, Value};
-use crate::work::run::FaultKind;
-use crate::work::run::Refusal;
-use crate::work::run::Spot;
-use crate::work::run::Wrong;
 use luminus_terms::Declaration;
 use luminus_terms::Form;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
 use luminus_terms::Term;
+use luminus_work::run::FaultKind;
+use luminus_work::run::Refusal;
+use luminus_work::run::Spot;
+use luminus_work::run::Wrong;
 
 pub(super) struct Compiled {
     /// The member `layout`, once asked: none where the run has none, and
@@ -67,7 +67,7 @@ enum Owed {
     Layout {
         type_: Value,
         local: Option<crate::value::Local>,
-        place: crate::work::run::Spot,
+        place: luminus_work::run::Spot,
     },
     Copy(crate::count::replay::compiled::Demanded),
 }
@@ -153,7 +153,7 @@ impl<'s> Analysis<'s> for Compiled {
         check: &mut Counting<'s>,
         paths: &Paths,
         type_: Value,
-        place: crate::work::run::Spot,
+        place: luminus_work::run::Spot,
     ) -> Rule<()> {
         if !paths.runs() || paths.tracked() || paths.checked() {
             return Ok(());

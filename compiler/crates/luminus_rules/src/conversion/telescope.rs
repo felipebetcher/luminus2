@@ -13,14 +13,14 @@ use crate::value::Frame;
 use crate::value::Global;
 use crate::value::RigidNode;
 use crate::value::Value;
-use crate::work::layer::Nesting;
-use crate::work::run::Refusal;
-use crate::work::run::Rule;
-use crate::work::run::Wrong;
 use luminus_terms::Binder;
 use luminus_terms::Declaration;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
+use luminus_work::layer::Nesting;
+use luminus_work::run::Refusal;
+use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
     /// Why a value is not what a rule asks: it waits on the unknown at its

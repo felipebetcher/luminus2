@@ -10,11 +10,11 @@ use luminus_levels::{Keeping, LevelsKept, Ranks};
 use crate::conversion::layer::Converting;
 use crate::typing::layer::Typing;
 use crate::value::Region;
-use crate::work::builder::Writer;
-use crate::work::layer::{Layer, Work};
-use crate::work::run::Limits;
-use crate::work::stated::StatedRow;
 use crate::writer::layer::Writing;
+use luminus_work::builder::Writer;
+use luminus_work::layer::{Layer, Work};
+use luminus_work::run::Limits;
+use luminus_work::stated::StatedRow;
 
 /// The rules, run over a block in work. A checker makes one for the
 /// block it writes, and holds its own state beside it: the check runs

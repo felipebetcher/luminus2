@@ -8,10 +8,6 @@
 
 use crate::typing::typed::Typed;
 use crate::value::Environment;
-use crate::work::builder::Fresh;
-use crate::work::builder::NotFrozen;
-use crate::work::builder::Writer;
-use crate::work::run::Wrong;
 use luminus_terms::Block;
 use luminus_terms::Depth;
 use luminus_terms::Known;
@@ -20,6 +16,10 @@ use luminus_terms::Name;
 use luminus_terms::Read;
 use luminus_terms::Target;
 use luminus_terms::Unknown;
+use luminus_work::builder::Fresh;
+use luminus_work::builder::NotFrozen;
+use luminus_work::builder::Writer;
+use luminus_work::run::Wrong;
 use std::sync::Arc;
 
 impl<'s> crate::statements::check::Check<'s> {
@@ -77,7 +77,7 @@ impl<'s> crate::statements::check::Check<'s> {
     /// no type.
     pub fn declare(&mut self, member: Member, type_: &Typed) -> Result<(), Wrong> {
         self.is_type_of_member(member, type_)?;
-        self.work.declare(member, type_);
+        self.write_declared(member, type_);
         Ok(())
     }
 
@@ -98,8 +98,7 @@ impl<'s> crate::statements::check::Check<'s> {
         polarities: (luminus_terms::Polarities, Option<u8>),
     ) -> Result<(), Wrong> {
         self.is_type_of_member(member, type_)?;
-        self.work
-            .external(member, type_, mark, variadic, polarities);
+        self.write_external(member, type_, mark, variadic, polarities);
         Ok(())
     }
 
@@ -176,7 +175,7 @@ impl<'s> crate::statements::check::Check<'s> {
         &mut self,
         member: Member,
         known: Option<Known>,
-    ) -> Result<(), crate::work::run::Refusal> {
+    ) -> Result<(), luminus_work::run::Refusal> {
         self.work.state_known(member, known);
         let held = self.stated_known(member);
         if held.is_err() {
@@ -196,7 +195,7 @@ impl<'s> crate::statements::check::Check<'s> {
             .filter(|&unknown| {
                 matches!(
                     self.entries.row(unknown),
-                    crate::work::entries::Entry::Of { .. }
+                    luminus_work::entries::Entry::Of { .. }
                 )
             })
             .collect();
@@ -261,13 +260,13 @@ impl<'s> crate::statements::check::Check<'s> {
         &mut self,
         unknown: Unknown,
         type_: crate::value::Value,
-    ) -> Result<(), crate::work::run::Wrong> {
+    ) -> Result<(), luminus_work::run::Wrong> {
         let made = self.entries.row(unknown);
-        if !matches!(made, crate::work::entries::Entry::GivenUp)
+        if !matches!(made, luminus_work::entries::Entry::GivenUp)
             || self.work.builder.unknown_depth(unknown) != Depth::OUTERMOST
-            || unknown.index() < self.entries.len()
+            || unknown.index() < self.entries.made()
         {
-            return Err(crate::work::run::Wrong::Malformed);
+            return Err(luminus_work::run::Wrong::Malformed);
         }
         self.entry_made(unknown, type_, (Environment::EMPTY, None))
     }

@@ -15,9 +15,9 @@ use luminus_terms::{Binder, BinderLevel, Bound, Class, Default, Kind, Term, Unkn
 use crate::typing::quote::{Escape, Target, quote, quote_abstracting, quote_within};
 use crate::typing::search::Probe;
 use crate::value::{Environment, Local, Value};
-use crate::work::layer::Nesting;
-use crate::work::run::{Refusal, Wrong};
 use crate::writer::layer::Writing;
+use luminus_work::layer::Nesting;
+use luminus_work::run::{Refusal, Wrong};
 
 /// A part of a step of a proof.
 #[derive(Clone, Debug)]

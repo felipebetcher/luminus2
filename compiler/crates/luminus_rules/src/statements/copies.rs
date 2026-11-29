@@ -61,10 +61,10 @@ use crate::count::replay::compiled::Copy;
 use crate::statements::check::Check;
 use crate::statements::crossing::Prototype;
 use crate::value::{ClosureNode, Environment, Instance, Mention, RigidNode, Value};
-use crate::work::run::CopyStopped;
-use crate::work::run::Spot;
-use crate::work::run::{Refusal, Wrong};
 use luminus_structures::Map;
+use luminus_work::run::CopyStopped;
+use luminus_work::run::Spot;
+use luminus_work::run::{Refusal, Wrong};
 
 /// What stops a copy.
 #[derive(Clone, Copy, Debug)]

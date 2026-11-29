@@ -11,17 +11,23 @@
 use luminus_structures::Map;
 
 /// A map whose changes a checkpoint takes back.
-pub(crate) struct TrailedMap<K, V> {
+pub struct TrailedMap<K, V> {
     map: Map<K, V>,
     trail: Vec<(K, Option<V>)>,
     checkpoints: u32,
 }
 
 /// Where the trail stood at a checkpoint (`TrailedMap::mark`).
-pub(crate) struct TrailMark(usize);
+pub struct TrailMark(usize);
+
+impl<K: Copy + Eq + std::hash::Hash, V> Default for TrailedMap<K, V> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl<K: Copy + Eq + std::hash::Hash, V> TrailedMap<K, V> {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             map: Map::default(),
             trail: Vec::new(),
@@ -29,18 +35,18 @@ impl<K: Copy + Eq + std::hash::Hash, V> TrailedMap<K, V> {
         }
     }
 
-    pub(crate) fn get(&self, key: &K) -> Option<&V> {
+    pub fn get(&self, key: &K) -> Option<&V> {
         self.map.get(key)
     }
 
-    pub(crate) fn insert(&mut self, key: K, value: V) {
+    pub fn insert(&mut self, key: K, value: V) {
         let before = self.map.insert(key, value);
         if self.checkpoints > 0 {
             self.trail.push((key, before));
         }
     }
 
-    pub(crate) fn remove(&mut self, key: &K) -> Option<V>
+    pub fn remove(&mut self, key: &K) -> Option<V>
     where
         V: Clone,
     {
@@ -53,13 +59,13 @@ impl<K: Copy + Eq + std::hash::Hash, V> TrailedMap<K, V> {
 
     /// From here to the matching `back` or `commit`, each change is
     /// trailed. O(1).
-    pub(crate) fn mark(&mut self) -> TrailMark {
+    pub fn mark(&mut self) -> TrailMark {
         self.checkpoints += 1;
         TrailMark(self.trail.len())
     }
 
     /// Undoes each change made since a mark. O(the changes since).
-    pub(crate) fn back(&mut self, mark: TrailMark) {
+    pub fn back(&mut self, mark: TrailMark) {
         for (key, before) in self.trail.drain(mark.0..).rev() {
             match before {
                 Some(value) => self.map.insert(key, value),
@@ -70,7 +76,7 @@ impl<K: Copy + Eq + std::hash::Hash, V> TrailedMap<K, V> {
     }
 
     /// Keeps each change made since a mark.
-    pub(crate) fn commit(&mut self) {
+    pub fn commit(&mut self) {
         self.close();
     }
 

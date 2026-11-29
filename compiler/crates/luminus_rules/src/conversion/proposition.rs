@@ -9,8 +9,8 @@ use crate::conversion::spine::Stepped;
 use crate::evaluate::Arm;
 use crate::value::Elimination;
 use crate::value::Value;
-use crate::work::run::Wrong;
 use luminus_terms::Declaration;
+use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
     /// A `match` that waits on a value of a type of one constructor,

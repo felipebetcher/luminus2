@@ -1,6 +1,6 @@
 # Architecture
 
-The compiler is twelve crates. A dependency points down this table, and
+The compiler is thirteen crates. A dependency points down this table, and
 no crate depends on one below it.
 
 | Crate | Holds | Depends on |
@@ -9,7 +9,8 @@ no crate depends on one below it.
 | `luminus_terms` | core terms, their constructors, the frozen block | structures |
 | `luminus_levels` | universe levels as data: the facts a check keeps, what a block states of them and its check, the ranks | terms, structures |
 | `luminus_values` | values and their evaluation: the region, environments, instances, the machine, collection, numbers as values | levels, terms, structures |
-| `luminus_rules` | the rules of the language, once, and the blocks of a run that stood | values, levels, terms, structures |
+| `luminus_work` | the lowest layer of the rules: the block in work with its open entries, the rows and rules of computation in force, what a rule answers and refuses, and the check at this layer | values, levels, terms, structures |
+| `luminus_rules` | the rules of the language, once, in layers above the work, and the blocks of a run that stood | work, values, levels, terms, structures |
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
 | `luminus_decide` | the search that decides a hole | terms, rules, structures |
@@ -88,7 +89,28 @@ is.
 
 ## Who runs the rules
 
-The rules are the methods of `Check` in `luminus_rules`. A check holds
+The rules are layers, each a struct of the check that holds the layer
+beneath and the state of its own, and each layer's rules are the methods
+of its struct:
+
+| Layer | Where | Holds | Its rules |
+|---|---|---|---|
+| `Work` | `luminus_work` | the writer of the block in work, the machine of evaluation, the open entries, the attempts, the limits, the rows in force | evaluating, the attempts, the entries, the rows |
+| `Converting` | `luminus_rules`, `conversion/` | the answers of conversion and the walk beside the region, the comparisons and walks in work, the rules of computation in force, the facts about levels | weak head, conversion and what it leaves blocked, the rules of computation, the steps a comparison opens, the reading of numbers, the class, the walk of a type, the judgments, levels |
+| `Counting` | `conversion/` above, `count/` | the log of the count of uses, what each body ran, the leans | the log, its replay and the analyses it calls, looks |
+| `Typing` | `typing/` | what each binding holds and leans on, the bodies in work and the mentions termination logs, the comparisons owed | every rule of a form, `Typed` and the steps, the brackets, the driver of a finished term, quote |
+| `Writing` | `writer/` | nothing | the solution of an unknown, a proof, the call of the rules over values, whether a lemma states a rule |
+| `Check` | `statements/` | what the statements that ended logged | the end of a statement and of a block, the rules of a declaration, admission, positivity, copies, crossing to C |
+
+A layer reaches the one beneath by dereference, so a rule calls the
+rules beneath as its own; it names no field of another layer, each
+layer's fields being private to its tree, and calls no rule of a layer
+above (`luminus_cli/tests/structure.rs`, `LAYERS`). Code a lower layer
+runs for an upper one, as a walk nested on the stack or a question
+under another refinement, takes the upper layer through a trait with
+a default method (`Nesting`, `Aside`). Each layer marks and takes back
+its own fields, and the checkpoint of the whole check is `Typing`'s:
+the layers above keep nothing an attempt takes back. A check holds
 the block in work: the writer of the block being written, whose
 unknowns are open entries of the check. Every rule writes through that
 writer, over one type of value, and a node it is given may exist
@@ -96,7 +118,7 @@ already, a term written before (`Fresh`), which the rule reads where a
 new node would be written.
 
 The rules run code of whoever drives them only inside a bracket
-(`luminus_rules`, `log.rs`, `Driver`): a part walked in a record of
+(`luminus_rules`, `typing/brackets.rs`, `Driver`): a part walked in a record of
 its own, a question aside, a statement in front, a walk taken up where
 it stood. A bracket is one function of the rules, given the driver and
 its code: it opens the bracket, runs the code with the driver, and
@@ -130,12 +152,15 @@ of the rules is given the check alone, and reaches nothing of the
 checker by its type. Each bracket the checker runs its code inside
 is a method of `Elaborator`, which opens it, runs the code and closes it on
 every path; so does a level of its walk that nests, run on the stack
-the check grows (`Check::stack`), so one bound holds over the walks of
+the check grows (`Work::stack`), so one bound holds over the walks of
 the rules and the checker's.
 
 Evaluation is no rule, and lives below the rules (`luminus_values`):
-the check holds its state as one value (`Check::state`), asks it to
-evaluate, force or open a value, and reaches nothing inside it.
+the layer of work holds its state as one value (`Work::state`), asks it
+to evaluate, force or open a value with the block in work beside
+(`Work::evaluating`), and changes the region only through `Values`
+(`State::values`): the values the rules make, the refinements they put
+in force and end, the answers they keep.
 Evaluation reads the block in work through the builder its writer
 holds and frozen blocks alike, and calls no rule. What the rules keep
 beside the values that lives in a refinement (the pairs found one, the
@@ -395,7 +420,7 @@ typing rules under both drivers, quote, and a question conversion asks
 of another rule that compares again (the class of a type, the type of a
 value that waits, a cast opened by its rules, the row of an equality).
 Each level of those goes through `Check::nested`,
-or the checker's `Elaborator::nested` on the same stack (`Check::stack`),
+or the checker's `Elaborator::nested` on the same stack (`Work::stack`),
 which goes on to a new stack where the one in use is near its end
 (`luminus_structures`, `GrowingStack`), up to the bytes `Limits::stack`
 allows. So a check starts on any thread, and reserves nothing it does

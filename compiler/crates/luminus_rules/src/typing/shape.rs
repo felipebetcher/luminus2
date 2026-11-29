@@ -27,9 +27,9 @@ use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Head, Instance, Literal,
     LiteralNode, Local, Neutral, Value,
 };
-use crate::work::layer::Nesting;
-use crate::work::run::{Refusal, Wrong};
 use luminus_terms::Default;
+use luminus_work::layer::Nesting;
+use luminus_work::run::{Refusal, Wrong};
 
 /// A member as a mention reads it: its block and the reading of that
 /// block (`value.rs`, `Mention`).
@@ -371,7 +371,7 @@ impl<'s> Typing<'s> {
     pub fn list_seen_as_array(
         &mut self,
         value: Value,
-    ) -> Result<Option<Value>, crate::work::run::Wrong> {
+    ) -> Result<Option<Value>, luminus_work::run::Wrong> {
         let value = self.force(value)?;
         Ok(self.state.sized_cells(value))
     }
@@ -386,7 +386,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn constructor_written(&mut self, value: Value) -> Result<Value, crate::work::run::Wrong> {
+    pub fn constructor_written(&mut self, value: Value) -> Result<Value, luminus_work::run::Wrong> {
         let mut weak = self.weak_head(value)?;
         while let Value::Neutral(neutral) = weak
             && let Some(step) = self.held_step(neutral, true)?
@@ -1292,9 +1292,9 @@ impl<'s> Typing<'s> {
                 let mut parameters = Vec::new();
                 if let Some(names) = names {
                     let mut telescope = self.telescope(type_).map_err(|refusal| match refusal {
-                        crate::work::run::Refusal::Wrong(wrong)
-                        | crate::work::run::Refusal::Differs(wrong, _) => wrong,
-                        crate::work::run::Refusal::Stuck(_) => Wrong::Malformed,
+                        luminus_work::run::Refusal::Wrong(wrong)
+                        | luminus_work::run::Refusal::Differs(wrong, _) => wrong,
+                        luminus_work::run::Refusal::Stuck(_) => Wrong::Malformed,
                     })?;
                     for name in names {
                         let parameter = self.parameter(&telescope)?;

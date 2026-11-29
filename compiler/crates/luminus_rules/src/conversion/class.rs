@@ -86,9 +86,9 @@ use luminus_terms::{Class, Declaration, Kind, Known};
 use crate::conversion::layer::Converting;
 use crate::conversion::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 use crate::value::{Arguments, Global, Head, Holding, Local, Origin, RigidNode, Value};
-use crate::work::layer::Nesting;
-use crate::work::run::Rule;
-use crate::work::run::{Refusal, Wrong};
+use luminus_work::layer::Nesting;
+use luminus_work::run::Rule;
+use luminus_work::run::{Refusal, Wrong};
 
 /// One answer of a class.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -217,15 +217,15 @@ impl TypeClass {
         (marked.in_program, marked.used_once) != (self.in_program, self.used_once)
             || matches!(
                 self.refuses(mark),
-                Some(crate::work::run::FaultKind::MarkDoesNotFit)
+                Some(luminus_work::run::FaultKind::MarkDoesNotFit)
             )
     }
 
     /// Why a mark does not stand on a type of this class; none where it
     /// does.
     #[must_use]
-    pub(crate) fn refuses(self, mark: Class) -> Option<crate::work::run::FaultKind> {
-        use crate::work::run::FaultKind;
+    pub(crate) fn refuses(self, mark: Class) -> Option<luminus_work::run::FaultKind> {
+        use luminus_work::run::FaultKind;
         let known_free = self.in_program == Answer::Yes && self.used_once == Answer::No;
         match mark {
             Class::Free if !known_free => Some(FaultKind::MarkDoesNotFit),
@@ -293,7 +293,7 @@ impl Held {
 fn held_alike(left: Option<Class>, right: Option<Class>, class: TypeClass) -> bool {
     let fits = |mark: Option<Class>| {
         mark.and_then(|mark| class.refuses(mark))
-            != Some(crate::work::run::FaultKind::MarkDoesNotFit)
+            != Some(luminus_work::run::FaultKind::MarkDoesNotFit)
     };
     if !fits(left) || !fits(right) {
         return false;

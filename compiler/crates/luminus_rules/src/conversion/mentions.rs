@@ -35,10 +35,10 @@ use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Instance, LiteralNode, Local,
     Value,
 };
-use crate::work::layer::Nesting;
-use crate::work::run::Rule;
-use crate::work::run::Wrong;
 use luminus_structures::Set;
+use luminus_work::layer::Nesting;
+use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
 
 /// What a walk met that it may be looking for.
 #[derive(Clone, Copy, Debug)]

@@ -59,11 +59,11 @@ use crate::typing::quote::{Escape, Target};
 use crate::typing::termination::CycleMention;
 use crate::typing::typed::Typed;
 use crate::value::{Environment, Local, Region, Value};
-use crate::work::builder::{NotFrozen, Writer};
-use crate::work::entries::Made;
-use crate::work::run::Spot;
-use crate::work::run::{Refusal, Wrong};
-use crate::work::stated::StatedRow;
+use luminus_work::builder::{NotFrozen, Writer};
+use luminus_work::entries::Made;
+use luminus_work::run::Spot;
+use luminus_work::run::{Refusal, Wrong};
+use luminus_work::stated::StatedRow;
 
 /// What the statements that ended logged, kept until the block ends.
 #[derive(Default)]
@@ -286,7 +286,7 @@ impl<'s> Check<'s> {
             }
         }
         for (member, body) in bodies {
-            self.work.define(*member, body);
+            self.write_defined(*member, body);
         }
         let faults = self.settle();
         self.discard_count();
@@ -825,7 +825,7 @@ macro_rules! reads_of {
         }
         fn sites_made(&self) -> &[(Site, Spot)] {
             let $check = self;
-            crate::work::layer::Work::sites_made($shared)
+            luminus_work::layer::Work::sites_made($shared)
         }
         fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth> {
             let $check = self;

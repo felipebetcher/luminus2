@@ -5,7 +5,7 @@
 //! Cost: none; each method of the writer states its own.
 
 use crate::typing::layer::Typing;
-use crate::work::layer::{Layer, Work};
+use luminus_work::layer::{Layer, Work};
 
 /// The check at the layer of the writer.
 pub struct Writing<'s> {
@@ -21,9 +21,9 @@ impl<'s> Writing<'s> {
     /// is asked holds. It writes no block that is admitted, and asks of
     /// blocks that stood (`rule_stands.rs`).
     pub(crate) fn asking(
-        work: crate::work::builder::Writer<'s>,
+        work: luminus_work::builder::Writer<'s>,
         region: crate::value::Region,
-        limits: crate::work::run::Limits,
+        limits: luminus_work::run::Limits,
     ) -> Self {
         Self::with(work, region, limits, None)
     }
@@ -31,9 +31,9 @@ impl<'s> Writing<'s> {
     /// The layers up to the writer over the block in work, keeping the
     /// facts about levels where `keeping` is some.
     pub(crate) fn with(
-        work: crate::work::builder::Writer<'s>,
+        work: luminus_work::builder::Writer<'s>,
         region: crate::value::Region,
-        limits: crate::work::run::Limits,
+        limits: luminus_work::run::Limits,
         keeping: Option<Box<luminus_levels::Keeping<'s>>>,
     ) -> Self {
         let work = Work::new(work, region, limits);

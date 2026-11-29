@@ -18,7 +18,7 @@ use crate::count::layer::{Counting, CountingMark};
 use crate::typing::memos::{TypingMemos, TypingMemosMark};
 use crate::typing::owed::{Owing, OwingMark};
 use crate::typing::termination::{Recursion, RecursionMark};
-use crate::work::layer::{Layer, Work};
+use luminus_work::layer::{Layer, Work};
 
 /// The check at the layer of typing.
 pub struct Typing<'s> {
@@ -170,7 +170,7 @@ impl<'s> Typing<'s> {
     pub(crate) fn lean_binding(
         &mut self,
         local: crate::value::Local,
-        members: &[crate::work::entries::Leaned],
+        members: &[luminus_work::entries::Leaned],
     ) {
         self.typing_memos.lean(local, members);
     }
@@ -179,7 +179,7 @@ impl<'s> Typing<'s> {
     pub(crate) fn take_leaned(
         &mut self,
         local: crate::value::Local,
-    ) -> Option<Vec<crate::work::entries::Leaned>> {
+    ) -> Option<Vec<luminus_work::entries::Leaned>> {
         self.typing_memos.take_leaned(local)
     }
 

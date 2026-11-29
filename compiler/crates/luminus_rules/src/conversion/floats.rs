@@ -8,7 +8,7 @@ use luminus_terms::{Declaration, Known, NumberOf, Stating};
 
 use crate::conversion::layer::Converting;
 use crate::value::{Elimination, Global, Head, LiteralNode, RigidNode, Value};
-use crate::work::run::Wrong;
+use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
     /// The float literal a value is, read at its weak head: `from_bits`
@@ -95,10 +95,10 @@ impl<'s> Converting<'s> {
                 bits: Some(width),
             }) => luminus_structures::natural::bits(bits) <= u64::from(width),
             Ok(_) => false,
-            Err(crate::work::run::Refusal::Stuck(_)) => false,
+            Err(luminus_work::run::Refusal::Stuck(_)) => false,
             Err(
-                crate::work::run::Refusal::Wrong(wrong)
-                | crate::work::run::Refusal::Differs(wrong, _),
+                luminus_work::run::Refusal::Wrong(wrong)
+                | luminus_work::run::Refusal::Differs(wrong, _),
             ) => return Err(wrong),
         };
         if !fits {
