@@ -34,8 +34,6 @@ pub struct Converting<'s> {
     pub(crate) comparing: Option<Comparing>,
     /// What the walks of a type are reading (`walk.rs`).
     pub(crate) walking: Walking,
-    /// The rules of computation in force for the block in work.
-    pub(crate) in_force: InForce<'s>,
     /// The facts about levels the rules ask, which a check that writes a
     /// block keeps (`Check::new`, `luminus_levels`); none for a check that
     /// asks (`Check::asking`).
@@ -72,7 +70,6 @@ impl<'s> Converting<'s> {
             comparisons: Comparisons::default(),
             comparing: None,
             walking: Walking::new(),
-            in_force: InForce::default(),
             keeping,
             levels_refused: 0,
         }
@@ -88,8 +85,6 @@ impl<'s> Converting<'s> {
             comparisons,
             comparing,
             walking,
-            // The driver gives them, between its attempts.
-            in_force: _,
             keeping,
             levels_refused,
         } = self;
@@ -272,15 +267,10 @@ impl<'s> Converting<'s> {
         self.conversion_memos.types.keep(key, type_, reads);
     }
 
-    /// The rules of computation in force for the block in work.
+    /// The rules of computation in force for the block in work, which
+    /// the check was made with.
     pub(crate) fn rules_of_computation(&self) -> InForce<'s> {
-        self.in_force
-    }
-
-    /// Gives the rules of computation in force for the block in work,
-    /// which a check reads from then on. A check has none until given.
-    pub fn rules_in_force(&mut self, in_force: InForce<'s>) {
-        self.in_force = in_force;
+        WorkForRules::rules_of_computation(&self.below)
     }
 
     /// Ends the check and gives back the layer of work.

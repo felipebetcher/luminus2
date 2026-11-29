@@ -43,9 +43,10 @@ pub struct Work<'s> {
     /// Each site of the block in work the rules made, with the spot the
     /// driver stood at, in the order made (`new_site`).
     pub(crate) sites_made: Vec<(Site, Spot)>,
-    /// The members the library answers rows with (`stated.rs`): given by
-    /// the driver.
-    stated: RowsInForce<'s>,
+    /// What is in force for the block in work, the rules of computation
+    /// and the rows the library answers (`InForceForBlock`): made with
+    /// the check.
+    in_force: crate::rules_in_force::InForceForBlock<'s>,
     /// Each row a rule asked since the driver last took them, once, in
     /// the order asked (`take_rows_asked`).
     rows_asked: Set<StatedRow>,
@@ -148,13 +149,22 @@ pub struct WorkMark<'s> {
 impl<'s> Work<'s> {
     /// The layer of work of a new block, that uses the memory of a
     /// region, emptied first.
-    pub(crate) fn new(region: Region, limits: Limits) -> Self {
-        Self::over(TermBuilder::new(), region, limits)
+    pub(crate) fn new(
+        region: Region,
+        limits: Limits,
+        in_force: crate::rules_in_force::InForceForBlock<'s>,
+    ) -> Self {
+        Self::over(TermBuilder::new(), region, limits, in_force)
     }
 
     /// The layer of work over a block written by hand, as the rules'
     /// tests write one.
-    pub(crate) fn over(builder: TermBuilder<'s>, region: Region, limits: Limits) -> Self {
+    pub(crate) fn over(
+        builder: TermBuilder<'s>,
+        region: Region,
+        limits: Limits,
+        in_force: crate::rules_in_force::InForceForBlock<'s>,
+    ) -> Self {
         Self {
             work: Writer::over(builder),
             state: State::new(region, limits.bounds()),
@@ -163,7 +173,7 @@ impl<'s> Work<'s> {
             serials: Attempts::default(),
             standing: Spot::default(),
             sites_made: Vec::new(),
-            stated: RowsInForce::default(),
+            in_force,
             rows_asked: Set::new(),
             identity: Identity::next(),
         }
@@ -186,8 +196,8 @@ impl<'s> Work<'s> {
             // the builder, given up or not.
             standing: _,
             sites_made: _,
-            // The driver gives them, between its attempts.
-            stated: _,
+            // Made with the check.
+            in_force: _,
             // Told whatever came of the attempt, as what was read.
             rows_asked: _,
             // A check is the one it is.
@@ -294,12 +304,6 @@ impl<'s> Work<'s> {
         &self.sites_made
     }
 
-    /// Gives the members the library answers rows with, which a check
-    /// reads from then on. A check has none until given.
-    pub fn rows_in_force(&mut self, stated: RowsInForce<'s>) {
-        self.stated = stated;
-    }
-
     /// The member that answers a row, told to the driver
     /// (`take_rows_asked`). O(1) expected.
     pub(crate) fn stated_row(
@@ -310,7 +314,7 @@ impl<'s> Work<'s> {
         luminus_terms::Member,
     )> {
         self.rows_asked.insert(row);
-        self.stated.member(row)
+        self.in_force.rows.member(row)
     }
 
     /// The rows the rules asked since this was last asked, each once, in
@@ -321,7 +325,12 @@ impl<'s> Work<'s> {
 
     /// The members the library answers rows with.
     pub(crate) fn rows_stated(&self) -> &RowsInForce<'s> {
-        &self.stated
+        &self.in_force.rows
+    }
+
+    /// The rules of computation in force for the block in work.
+    pub(crate) fn rules_of_computation(&self) -> crate::rules_in_force::InForce<'s> {
+        self.in_force.rules
     }
 
     /// The limits of the definition in work: each budget of the run, or

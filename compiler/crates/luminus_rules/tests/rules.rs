@@ -488,7 +488,12 @@ fn a_block_with_an_entry_open_does_not_freeze() {
 /// levels it is asked.
 fn checked(builder: TermBuilder<'_>) -> Check<'_> {
     Check::over(
-        Work::over(builder, Region::new(), Limits::default()),
+        Work::over(
+            builder,
+            Region::new(),
+            Limits::default(),
+            luminus_rules::InForceForBlock::default(),
+        ),
         LeastRanks::new(Limits::default().steps),
     )
 }
@@ -739,8 +744,10 @@ fn a_step_of_an_attempt_given_up_is_refused() {
 
 /// The end of a checkpoint cannot be forgotten (`luminus_typing`,
 /// `layer.rs`): one its driver drops, as an early return by `?` does, is
-/// ended by the end of the checkpoint around it, and one with none around
-/// it by the end of the statement, so no layer counts an attempt open.
+/// ended by the end of the checkpoint around it. One with none around it
+/// was neither chosen nor given up: the statement cannot stand with it
+/// (`LeftOpen`), and the statement that fails takes it back, so no layer
+/// counts an attempt open.
 #[test]
 fn a_checkpoint_dropped_is_ended_by_the_end_around_it() {
     let mut check = checked(TermBuilder::new());
@@ -750,6 +757,7 @@ fn a_checkpoint_dropped_is_ended_by_the_end_around_it() {
     assert_eq!(check.attempts(), 0);
     drop(check.checkpoint());
     assert_eq!(check.attempts(), 1);
-    settled(&mut check).unwrap();
+    assert!(matches!(settled(&mut check), Err(Wrong::LeftOpen)));
+    check.statement_fails().unwrap();
     assert_eq!(check.attempts(), 0);
 }

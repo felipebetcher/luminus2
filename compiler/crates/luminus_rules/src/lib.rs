@@ -137,7 +137,7 @@ pub use luminus_work::entries::Numbered;
 pub use luminus_work::entries::Verdict;
 pub use luminus_work::layer::{Layer, Nesting, Work};
 pub use luminus_work::rules_in_force::{
-    Assignment, InForce, Rule, Rules, RulesByBlock, Status, Symbol,
+    Assignment, InForce, InForceForBlock, Rule, Rules, RulesByBlock, Status, Symbol,
 };
 pub use luminus_work::run::CopyStopped;
 pub use luminus_work::run::FaultKind;

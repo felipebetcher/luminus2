@@ -175,7 +175,20 @@ pub fn check_block<'s>(
     let mut check = Walking::new(
         crate::tokens::layer::Tokens::new(crate::search::layer::Searching::new(
             crate::asking::layer::Asking::new(Checker {
-                rules: Check::new(region, limits, ranks),
+                // The rules of the lemmas of the blocks of the file before
+                // this one and of the modules below that state one; the
+                // members of the file, of the modules of the blocks it
+                // reads and of the modules of roles below by the row a
+                // rule asks them by.
+                rules: Check::new(
+                    region,
+                    limits,
+                    ranks,
+                    luminus_rules::InForceForBlock {
+                        rules: names.rules_in_force(program),
+                        rows: names.rows_in_force(program),
+                    },
+                ),
                 state: CheckerState::new(
                     first,
                     (names, program),
@@ -186,12 +199,6 @@ pub fn check_block<'s>(
         )),
         statements,
     );
-    // The rules of the lemmas of the blocks of the file before this one,
-    // and of the modules below that state one.
-    check.rules_in_force(names.rules_in_force(program));
-    // The members of the file, of the modules of the blocks it reads
-    // and of the modules of roles below by the row a rule asks them by.
-    check.rows_in_force(names.rows_in_force(program));
     let mut exports = Vec::new();
     for &index in &source.statements {
         check.start(statements[index as usize], index);

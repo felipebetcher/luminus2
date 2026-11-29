@@ -178,11 +178,12 @@ impl<'s> Converting<'s> {
     /// The tree of the left sides on a member, of the rules with no
     /// condition or of those with one.
     fn tree_of(&self, global: Global, conditional: bool) -> Option<&'s Node> {
-        if !self.in_force.any() {
+        let in_force = self.rules_of_computation();
+        if !in_force.any() {
             return None;
         }
         let symbol = self.symbol(global);
-        let head = self.in_force.on(symbol)?.head(symbol)?;
+        let head = in_force.on(symbol)?.head(symbol)?;
         match conditional {
             false => head.tree.as_deref(),
             true => head.conditional.as_deref(),

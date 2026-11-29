@@ -76,7 +76,13 @@ what the compiler says, and where the defect is judged to be. Run one with
 - `memory/uninitialized_as_a_value.lus`, `empty`. values.md, Lists and
   arrays, and memory.md, A cell and its content: `[.Uninitialized; n]` is
   allowed, and is nothing at run time (compilation.md, Values). The
-  compiler says LUS2024 at `.Uninitialized`.
+  compiler says LUS2024 at `.Uninitialized`: where code runs the checker
+  writes `[e; n]` at an array as the rules' array of items, each a `T`
+  (`walk/arrays.rs`, `repeated`, `Check::array`), which is right of
+  values. An item that is a content, `.Uninitialized`, is a list of
+  cells seen as the array (`sized`), as the checker writes it where
+  nothing runs. Defect: the checker, which must take that path for an
+  item of `Content(T)`; the rules hold both.
 - `meetings/quotients.lus`, `ordered`. A `match` on a class in a function
   with a binder `Less(...)`: accepted by syntax.md, A `match` on a
   quotient. The compiler gives LUS9003, "the checker wrote a term its own

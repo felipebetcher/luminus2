@@ -100,7 +100,7 @@ of its struct:
 
 | Layer | Where | Holds | Its rules |
 |---|---|---|---|
-| `Work` | `luminus_work` | the writer of the block in work, the machine of evaluation, the open entries, the attempts, the limits, the rows in force | evaluating, the attempts, the entries, the rows |
+| `Work` | `luminus_work` | the writer of the block in work, the machine of evaluation, the open entries, the attempts, the limits, the rows and the rules of computation in force, made with the check | evaluating, the attempts, the entries, the rows |
 | `Converting` | `luminus_conversion` | the answers of conversion and the walk beside the region, the comparisons and walks in work, the rules of computation in force, the facts about levels | weak head, conversion and what it leaves blocked, the rules of computation, the steps a comparison opens, the reading of numbers, the class, the walk of a type, the judgments, levels |
 | `Counting` | `luminus_count` | the log of the count of uses, what each body ran, the leans | the log, its replay and the analyses it calls, looks |
 | `Typing` | `luminus_typing` | what each binding holds and leans on, the bodies in work and the mentions termination logs, the comparisons owed | every rule of a form, `Typed` and the steps, the brackets, the driver of a finished term, quote |

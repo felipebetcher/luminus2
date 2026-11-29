@@ -69,8 +69,8 @@ pub type StatedRows = Map<StatedRow, (Arc<Block>, Member)>;
 /// by the address of the block.
 pub type RowsByBlock = PersistentMap<usize, Arc<StatedRows>>;
 
-/// The rows a check may read, given before a rule reads one
-/// (`Check::rows_in_force`); none answers a row of a check given none.
+/// The rows a check may read, which it is made with
+/// (`InForceForBlock`); none answers a row of a check made with none.
 #[derive(Clone, Copy, Default)]
 pub struct RowsInForce<'s> {
     own: Option<&'s StatedRows>,

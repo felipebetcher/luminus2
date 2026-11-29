@@ -31,7 +31,7 @@ impl<'s> Converting<'s> {
             // (`computation.rs`), and whether the rules were asked of the
             // value it waits as.
             let mut asked = true;
-            if self.in_force.any() && self.is_stuck(value) {
+            if self.rules_of_computation().any() && self.is_stuck(value) {
                 match self.nested(|check| check.read_on_the_way(from, value))? {
                     OnTheWay::Read(read) => {
                         from = read;

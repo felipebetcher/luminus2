@@ -55,8 +55,8 @@
 //! under a refinement that came in after it, which may give the head, or
 //! an argument a rule matches, a value. It is dropped where a refinement
 //! it read ends or the position moves where it read a member of the block
-//! in work. The rules in force do not change while a check runs: they
-//! are given before a rule runs (`Check::rules_in_force`) and the region
+//! in work. The rules in force do not change while a check runs: the
+//! check is made with them (`Check::new`, `InForceForBlock`) and the region
 //! is cleared between checks, so no rule comes into force under a mark. A
 //! rule with a condition is read by the decided procedures alone, which
 //! read no mark.

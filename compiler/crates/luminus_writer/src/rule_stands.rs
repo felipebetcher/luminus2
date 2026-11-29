@@ -168,8 +168,11 @@ pub fn rule_stands(
     // which mentions the lemma of each rule it reads. It keeps no level.
     // The rules in force are those of the file, the one asked about
     // among them, and those of the other modules.
-    let mut check = Writing::asking(Work::new(Region::new(), limits));
-    check.rules_in_force(InForce::new(&with, Some(beyond)));
+    let in_force = luminus_work::rules_in_force::InForceForBlock {
+        rules: InForce::new(&with, Some(beyond)),
+        rows: luminus_work::stated::RowsInForce::default(),
+    };
+    let mut check = Writing::asking(Work::new(Region::new(), limits, in_force));
     // A rule with a condition is read by the decided procedures alone,
     // as an equation: nothing of conversion is asked of it.
     if !rule.read_by_conversion() {

@@ -96,8 +96,18 @@ impl Symbol {
 /// module.
 pub type RulesByBlock = PersistentMap<usize, Rules>;
 
-/// The rules of computation in force for the block in work, given to a
-/// check before a rule reads one (`Check::rules_in_force`): the rules of its
+/// What is in force for the block in work, which a check is made with
+/// and reads from its first rule: the rules of computation, and the
+/// members the library answers rows with (`stated.rs`). It is part of
+/// every question the check asks, so no check stands without it.
+#[derive(Clone, Copy, Default)]
+pub struct InForceForBlock<'s> {
+    pub rules: InForce<'s>,
+    pub rows: crate::stated::RowsInForce<'s>,
+}
+
+/// The rules of computation in force for the block in work, which a
+/// check is made with (`InForceForBlock`): the rules of its
 /// file, and those of the module of each block of another file. Neither
 /// is copied: each is a version of a persistent map, held where the
 /// driver keeps it. None of them is in force where both are empty.
