@@ -6,11 +6,11 @@
 //! (`layer.rs`), on whatever layer runs it: each binder is met at its
 //! type and given a new variable, a value of the walk's own, or nothing
 //! where the walk stops with an answer; `open_binders` gives each a new
-//! variable. A rule writes its own loop of `parameter` and `give` only
-//! where a step of its driver comes between two binders (a call and the
-//! binders of a function type are typed so), where it walks two
-//! telescopes in step (two function types compared), or where it gives
-//! a binder a value read from a frame by position.
+//! variable. Rules that loop over `parameter` and `give` themselves are
+//! those a driver steps a binder at a time (a call, the binders of a
+//! function type), those that walk two telescopes in step (two function
+//! types compared), those that give a binder a value read from a frame
+//! by its position, and some whose body is longer than the walk's.
 //!
 //! Time: O(1) for each binder beside what evaluating its type costs.
 //! Space: the values given.
