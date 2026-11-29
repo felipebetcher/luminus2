@@ -17,6 +17,10 @@ writes the programs the map lacks.
 ## Open
 
 - `failing.md`: what fails, and where the defect is.
+- Names of the library that are abbreviations, to rename once the branches
+  are one, not before: `alloca` (to `frame_array`), `BoundedRep`,
+  `FilledRep`, and whatever a sweep of `library/` finds. The comment at the
+  top of `memory.lus` still says `alloc` and `free`.
 - The count of programs written to break a guarantee where two rules meet,
   and of those that showed a defect. A program counts once, under the
   guarantee it attacks; one that the text accepts counts under the part of
