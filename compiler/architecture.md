@@ -128,7 +128,10 @@ runs for an upper one, as a walk nested on the stack or a question
 under another refinement, takes the upper layer through a trait with
 a default method (`Nesting`, `Aside`). Each layer marks and takes back
 its own fields, and the checkpoint of the whole check is `Typing`'s:
-the layers above keep nothing an attempt takes back. A check holds
+the layers above keep nothing an attempt takes back. The check keeps
+the marks of each checkpoint open, and ending one ends those opened
+inside it with the same answer, as the end of a statement ends those
+still open, so no driver can leave an attempt open by returning early. A check holds
 the block in work: the writer of the block being written, whose
 unknowns are open entries of the check. Every rule writes through that
 writer, over one type of value, and a node it is given may exist

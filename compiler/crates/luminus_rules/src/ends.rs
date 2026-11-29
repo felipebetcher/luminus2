@@ -259,6 +259,8 @@ impl<'s> Check<'s> {
     /// value is bound nowhere; nothing of the statement is ended then.
     pub fn statement_ends(&mut self, bodies: &[(Member, Typed)]) -> Result<StatementEnded, Wrong> {
         self.ends_outside_brackets()?;
+        // An attempt its driver left open stands with the statement.
+        self.checkpoints_end(true);
         // What a sequence holds is given where it ends: one that holds a
         // call and did not end leaves it nowhere.
         let (holding, new_values) = self.holding_and_new();
@@ -336,6 +338,8 @@ impl<'s> Check<'s> {
     /// nothing of the statement is ended.
     pub fn statement_fails(&mut self) -> Result<(), Wrong> {
         self.ends_outside_brackets()?;
+        // An attempt its driver left open fails with the statement.
+        self.checkpoints_end(false);
         // A `type` it left lacking constructors stays so.
         self.state_mut().forming(None);
         self.judging_ended();

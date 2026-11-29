@@ -736,3 +736,20 @@ fn a_step_of_an_attempt_given_up_is_refused() {
         Err(Refusal::Wrong(Wrong::Misplaced))
     ));
 }
+
+/// The end of a checkpoint cannot be forgotten (`luminus_typing`,
+/// `layer.rs`): one its driver drops, as an early return by `?` does, is
+/// ended by the end of the checkpoint around it, and one with none around
+/// it by the end of the statement, so no layer counts an attempt open.
+#[test]
+fn a_checkpoint_dropped_is_ended_by_the_end_around_it() {
+    let mut check = checked(TermBuilder::new());
+    let outer = check.checkpoint();
+    drop(check.checkpoint());
+    check.rollback(outer);
+    assert_eq!(check.attempts(), 0);
+    drop(check.checkpoint());
+    assert_eq!(check.attempts(), 1);
+    settled(&mut check).unwrap();
+    assert_eq!(check.attempts(), 0);
+}

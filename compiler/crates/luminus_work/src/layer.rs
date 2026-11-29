@@ -33,9 +33,6 @@ pub struct Work<'s> {
     limits: Limits,
     /// The open entries of the block in work (`entries.rs`).
     pub(crate) entries: Entries,
-    /// How many checkpoints are open: the engine of the replay runs only
-    /// where none is (`count_finished`), so none has to take it back.
-    attempts: u32,
     /// The attempts made and given up, by their serials (`Attempts`):
     /// what a rule handed out inside one given up is refused where it is
     /// taken.
@@ -161,7 +158,6 @@ impl<'s> Work<'s> {
             state: State::new(region, limits.bounds()),
             limits,
             entries: Entries::new(),
-            attempts: 0,
             serials: Attempts::default(),
             standing: Spot::default(),
             sites_made: Vec::new(),
@@ -183,7 +179,6 @@ impl<'s> Work<'s> {
             state: machine,
             limits,
             entries,
-            attempts,
             serials,
             // The driver says where it stands, and a site made stays in
             // the builder, given up or not.
@@ -196,7 +191,6 @@ impl<'s> Work<'s> {
             // A check is the one it is.
             identity: _,
         } = self;
-        *attempts += 1;
         WorkMark {
             serial: serials.opens(),
             stood: (work.depth(), work.environment_now()),
@@ -222,8 +216,7 @@ impl<'s> Work<'s> {
         self.state.back(state);
         self.entries.back(entries, &mut self.work);
         self.work.stand_back(stood.0, stood.1);
-        self.attempts -= 1;
-        if self.attempts == 0 {
+        if self.serials.open.is_empty() {
             self.entries.settled();
         }
     }
@@ -231,16 +224,17 @@ impl<'s> Work<'s> {
     /// Keeps what this layer did since a mark.
     pub(crate) fn commit(&mut self, mark: &WorkMark<'s>) {
         self.serials.kept(mark.serial);
-        self.attempts -= 1;
-        if self.attempts == 0 {
+        if self.serials.open.is_empty() {
             self.entries.settled();
         }
         self.state.values().commit();
     }
 
-    /// How many checkpoints are open. O(1).
+    /// How many checkpoints are open, the attempts open: the engine of
+    /// the replay runs only where none is (`count_finished`), so none has
+    /// to take it back. O(1).
     pub(crate) fn attempts(&self) -> u32 {
-        self.attempts
+        self.serials.open.len() as u32
     }
 
     /// The innermost attempt open; none is 0. O(1).

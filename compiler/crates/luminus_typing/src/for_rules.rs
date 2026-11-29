@@ -58,7 +58,12 @@ pub trait TypingForRules<'s> {
     /// The layer itself.
     fn layer_for_rules_mut(&mut self) -> &mut Typing<'s>;
 
-    // step.rs
+    // layer.rs
+    fn checkpoints_end(&mut self, stands: bool) {
+        TypingForRules::layer_for_rules_mut(self).checkpoints_end(stands)
+    }
+
+    // in_attempt.rs
     fn opened<'a, S>(&self, step: &'a mut InAttempt<S>) -> Result<&'a mut S, Wrong> {
         step.open(TypingForRules::layer_for_rules(self))
     }
