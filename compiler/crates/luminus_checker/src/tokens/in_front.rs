@@ -37,7 +37,7 @@ pub(crate) fn body<'s>(
     let run = &mut check.state;
     run.context.push(Front::Body(expected, begun, ends, false));
     let walked = walk(check);
-    let front = check.state.context.pop::<Front>();
+    let front = check.state.context.pop::<Front>()?;
     let typed = walked?;
     match front {
         Front::Writing(writing) => writing.finish(check, depth, typed),
@@ -72,12 +72,29 @@ pub(crate) fn erased_statement_here(check: &Checker<'_>) -> bool {
 }
 
 /// The sequence in work, taken to write a statement in front, and put
-/// back once it is (`put`): the frame holds the one sequence again after
-/// the two, so neither keeps what undoes it. What the rules wrote into the
-/// sequence meanwhile is the sequence's.
+/// back once it is (`put`). What the rules write into the sequence
+/// meanwhile is the sequence's; an attempt given up takes it back to
+/// where it was taken, by the sequence's mark, and a body that had bound
+/// no name to a body again. O(1).
 pub(crate) fn take<'s>(check: &mut Checker<'s>) -> Option<Writing<'s>> {
     let front = check.state.context.change_last::<Front, Front>(|front| {
-        (std::mem::replace(front, Front::Closed), Box::new(|_| {}))
+        let taken = std::mem::replace(front, Front::Closed);
+        let back: Box<dyn FnOnce(&mut Front<'s>) + 's> = match &taken {
+            Front::Writing(writing) => {
+                let (mark, names) = (writing.sequence.mark(), writing.in_statement.len());
+                Box::new(move |front| {
+                    if let Front::Writing(writing) = front {
+                        writing.sequence.back(mark);
+                        writing.in_statement.truncate(names);
+                    }
+                })
+            }
+            &Front::Body(expected, begun, ends, lent) => {
+                Box::new(move |front| *front = Front::Body(expected, begun, ends, lent))
+            }
+            Front::Closed => Box::new(|_| {}),
+        };
+        (taken, back)
     })?;
     match front {
         Front::Writing(writing) => Some(writing),

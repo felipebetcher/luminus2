@@ -158,22 +158,22 @@ impl<'s> Context<'s> {
         at
     }
 
-    /// Pops the frame at the top, which is of the kind `T`.
-    ///
-    /// # Panics
-    ///
-    /// Where the top is of another kind: the parts did not nest.
-    pub(crate) fn pop<T: Framed<'s>>(&mut self) -> T {
-        let entry = self.frames.pop().expect("a frame is in work");
-        assert!(
-            self.floors
-                .last()
-                .is_none_or(|&floor| self.frames.len() >= floor),
-            "a part in work ends inside an attempt that began inside it"
-        );
-        let kind = entry.frame.kind();
-        self.innermost[kind] = entry.hidden;
-        T::unframed(entry.frame).expect("the frame popped is the innermost")
+    /// Pops the frame at the top, which is of the kind `T`. Refused, with
+    /// nothing popped, where the top is of another kind, as the parts did
+    /// not nest, or where it was pushed before the innermost attempt
+    /// open, which could not give it back.
+    pub(crate) fn pop<T: Framed<'s>>(&mut self) -> Result<T, luminus_rules::Wrong> {
+        let below_floor = self
+            .floors
+            .last()
+            .is_some_and(|&floor| self.frames.len() <= floor);
+        match self.frames.last() {
+            Some(entry) if !below_floor && T::of(&entry.frame).is_some() => {}
+            _ => return Err(luminus_rules::Wrong::Malformed),
+        }
+        let entry = self.frames.pop().ok_or(luminus_rules::Wrong::Malformed)?;
+        self.innermost[entry.frame.kind()] = entry.hidden;
+        T::unframed(entry.frame).ok_or(luminus_rules::Wrong::Malformed)
     }
 
     /// The frame at a place, which is of the kind `T`.

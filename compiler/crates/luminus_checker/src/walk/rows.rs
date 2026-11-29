@@ -917,7 +917,7 @@ impl Rows {
                 };
                 check.state.context.push(Front::Writing(writing));
                 let body = check.nested(|check| self.tree(check, split, expected));
-                let Front::Writing(writing) = check.state.context.pop::<Front>() else {
+                let Front::Writing(writing) = check.state.context.pop::<Front>()? else {
                     return Err(Wrong::Malformed.into());
                 };
                 writing.finish(check, depth, body?)

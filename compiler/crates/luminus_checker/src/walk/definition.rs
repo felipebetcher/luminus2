@@ -2190,7 +2190,7 @@ fn type_over(
         check
             .state
             .context
-            .pop::<crate::walk::local::TypeLabel<'_>>();
+            .pop::<crate::walk::local::TypeLabel<'_>>()?;
     }
     outcome
 }

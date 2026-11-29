@@ -113,7 +113,7 @@ pub(crate) fn transport<'s>(
             writing.bind_in_place_of(check, other, of, name, mark)?;
             check.state.context.push(Front::Writing(writing));
             let walked = check_against(check, *body, expected);
-            let Front::Writing(writing) = check.state.context.pop::<Front>() else {
+            let Front::Writing(writing) = check.state.context.pop::<Front>()? else {
                 return Err(luminus_rules::Wrong::Malformed.into());
             };
             writing.finish(check, depth, walked?)

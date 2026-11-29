@@ -215,7 +215,7 @@ pub(crate) fn label<'s>(
         let entry = crate::tokens::in_front::body(check, (own, Some(ends)), |check| {
             check_against(check, node, own)
         });
-        end_ends(check);
+        end_ends(check)?;
         let entry = entry?;
         let parameters = label_ended(check, &mut writing.sequence, binding, entry, &names)?;
         bound.extend(names.iter().copied().zip(parameters));

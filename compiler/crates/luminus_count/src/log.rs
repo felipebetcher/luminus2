@@ -268,7 +268,29 @@ impl Default for Holds {
     }
 }
 
+/// Where what a sequence holds stood (`Holds::mark`).
+#[derive(Clone, Copy, Debug)]
+pub struct HoldsMark {
+    verdict: Verdict,
+    members: usize,
+}
+
 impl Holds {
+    /// Where it stands, to come back to (`back`). O(1).
+    #[must_use]
+    pub fn mark(&self) -> HoldsMark {
+        HoldsMark {
+            verdict: self.verdict,
+            members: self.members.len(),
+        }
+    }
+
+    /// Back to a mark of its own: what was joined since is dropped.
+    pub fn back(&mut self, mark: HoldsMark) {
+        self.verdict = mark.verdict;
+        self.members.truncate(mark.members);
+    }
+
     /// Joins what one more part bound in front holds.
     pub fn join(&mut self, verdict: Verdict, members: &[Leaned]) {
         self.verdict = self.verdict.max(verdict);

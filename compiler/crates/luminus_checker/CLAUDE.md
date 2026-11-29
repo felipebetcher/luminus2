@@ -408,7 +408,11 @@ rules' checkpoint, where the writer stood and every field of the
 checker's state an attempt changes, each by its mark: a table changed in
 place by its trail (`luminus_structures`, `Trail`), at the cost of what
 the attempt changed (`state/checker.rs`, `CheckerState::mark`, which
-names each field), so a rule a driver dropped between two steps leaves
+names each field), a sequence a statement was written in front of by
+its own mark (`tokens/in_front.rs`, `take`; the rules'
+`Sequence::mark`), a member reserved and declared by no rule with its
+place (`give_up`), and a frame pushed before the attempt is refused
+where the attempt would pop it (`Context::pop`), so a rule a driver dropped between two steps leaves
 nothing open past it and nothing the attempt wrote is read after it. An attempt is a closure (`attempt`, `Tried`): what
 it keeps comes out as it is, and of one given up only what is `Leaves`,
 a type that holds no value of the region, so nothing the attempt made is

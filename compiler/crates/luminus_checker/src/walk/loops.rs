@@ -618,7 +618,7 @@ pub(crate) fn loop_<'s>(
         Ok((call, tuple))
     });
     if own.is_some() {
-        end_ends(check);
+        end_ends(check)?;
     }
     let (call, tuple) = walked?;
     let Some((value, meeting)) = own else {
@@ -819,12 +819,12 @@ fn join_in<'s>(
             })
         },
     );
-    let in_work = check.state.context.pop::<InWork>();
+    let in_work = check.state.context.pop::<InWork>()?;
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
             if fueled {
-                check.state.context.pop::<crate::tokens::fuel::Fuel>();
+                check.state.context.pop::<crate::tokens::fuel::Fuel>()?;
             }
             return Err(stop);
         }
@@ -1973,11 +1973,11 @@ pub(crate) struct FunctionBody;
 /// jump crosses.
 pub(crate) fn function_body<'s, T>(
     check: &mut Checker<'s>,
-    walk: impl FnOnce(&mut Checker<'s>) -> T,
-) -> T {
+    walk: impl FnOnce(&mut Checker<'s>) -> Stopping<T>,
+) -> Stopping<T> {
     check.state.context.push(FunctionBody);
     let walked = walk(check);
-    check.state.context.pop::<FunctionBody>();
+    check.state.context.pop::<FunctionBody>()?;
     walked
 }
 
@@ -2124,12 +2124,12 @@ fn recursive_join<'s>(
             })
         },
     );
-    check.state.context.pop::<Recursive>();
+    check.state.context.pop::<Recursive>()?;
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
             if fueled {
-                check.state.context.pop::<crate::tokens::fuel::Fuel>();
+                check.state.context.pop::<crate::tokens::fuel::Fuel>()?;
             }
             return Err(stop);
         }

@@ -582,7 +582,7 @@ pub(crate) fn ends(
     place: Place,
     what: Recursion,
 ) -> Stopping<Vec<u32>> {
-    let fuel = check.state.context.pop::<Fuel>();
+    let fuel = check.state.context.pop::<Fuel>()?;
     let measured = &fuel.members[0];
     let Callee::Join(join) = measured.callee else {
         return Err(luminus_rules::Wrong::Malformed.into());
@@ -1417,7 +1417,7 @@ fn walk_part<'s>(
         }
         Ok::<_, crate::state::checker::Stop>(())
     })();
-    let fuel = check.state.context.pop::<Fuel>();
+    let fuel = check.state.context.pop::<Fuel>()?;
     walked?;
     let place = check.state.place(At::Node(part[0].function));
     let what = if part.len() == 1 {

@@ -144,6 +144,8 @@ pub struct WorkMark<'s> {
     limits: Limits,
     state: StateMark<'s>,
     entries: EntriesMark,
+    /// The members of the block in work, declared or reserved.
+    members: usize,
 }
 
 impl<'s> Work<'s> {
@@ -203,12 +205,13 @@ impl<'s> Work<'s> {
             limits: *limits,
             state: machine.mark(),
             entries: entries.mark(),
+            members: work.builder.members_made(),
         }
     }
 
     /// Gives up what this layer did since a mark: the attempt, the
-    /// limits, the machine, the entries made or given since, and where
-    /// the writer stood.
+    /// limits, the machine, the entries made or given since, the members
+    /// reserved since that no rule declared, and where the writer stood.
     pub(crate) fn back(&mut self, mark: WorkMark<'s>) {
         let WorkMark {
             serial,
@@ -216,8 +219,10 @@ impl<'s> Work<'s> {
             limits,
             state,
             entries,
+            members,
         } = mark;
         self.serials.given_up(serial);
+        self.work.builder.forget_reserved_since(members);
         self.limits = limits;
         self.state.back(state);
         self.entries.back(entries, &mut self.work);

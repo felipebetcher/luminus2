@@ -116,7 +116,7 @@ pub(crate) fn begins(
 /// is not solved yet.
 pub(crate) fn ends(check: &mut Checker<'_>) -> Stopping<()> {
     let closed = closes(check);
-    check.state.context.pop::<EnvironmentInWork>();
+    check.state.context.pop::<EnvironmentInWork>()?;
     closed
 }
 

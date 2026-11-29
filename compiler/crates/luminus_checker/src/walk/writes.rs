@@ -606,15 +606,16 @@ pub(crate) fn under_binders<'s, T>(
 
 /// The part in work innermost ends: the nodes it was handed on to end
 /// what they ended before.
-pub(crate) fn end_ends(check: &mut Checker<'_>) {
+pub(crate) fn end_ends(check: &mut Checker<'_>) -> Stopping<()> {
     let run = &mut check.state;
-    let ends = run.context.pop::<Ends>();
+    let ends = run.context.pop::<Ends>()?;
     for (node, before) in ends.tails.into_iter().rev() {
         match before {
             Some(before) => run.of_statement.ends_at.replace(node, before),
             None => run.of_statement.ends_at.remove(&node),
         };
     }
+    Ok(())
 }
 
 /// The tuple a part's end gives: the current value of each name written,
@@ -893,7 +894,7 @@ pub(crate) fn writing_part<'s>(
             .map_err(Stop::from)
             .and_then(|walked| walked)
     });
-    end_ends(check);
+    end_ends(check)?;
     let walked = walked?;
     let after = match meeting {
         Some(meeting) => {

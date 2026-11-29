@@ -178,7 +178,7 @@ pub(crate) fn driven<'s, A: Into<Answer>>(
         .context
         .push(crate::tokens::CallInWork::new(last));
     let typed = steps(check, step, &mut argument);
-    check.state.context.pop::<crate::tokens::CallInWork>();
+    check.state.context.pop::<crate::tokens::CallInWork>()?;
     typed
 }
 

@@ -186,6 +186,20 @@ pub struct Sequence {
     pub(crate) opened_at: luminus_count::log::Raised,
 }
 
+/// Where a sequence stood (`Sequence::mark`): only the sequence makes
+/// one and goes back to it.
+#[derive(Clone, Copy, Debug)]
+pub struct SequenceMark {
+    names: Names,
+    expected: Option<Expected>,
+    owes: bool,
+    statements: usize,
+    bound: usize,
+    opened: usize,
+    holds: luminus_count::log::HoldsMark,
+    holding: bool,
+}
+
 /// What a statement of a sequence leaves open to the end of the sequence.
 #[derive(Debug)]
 pub enum Opened {
@@ -226,6 +240,47 @@ impl Sequence {
             check.sequence_holds(true);
         }
         self.holds.join(verdict, members);
+    }
+
+    /// Where the sequence stands, for an attempt of its driver that may
+    /// be given up (`back`). O(1).
+    #[must_use]
+    pub fn mark(&self) -> SequenceMark {
+        SequenceMark {
+            names: self.names,
+            expected: self.expected,
+            owes: self.owes,
+            statements: self.written.statements.len(),
+            bound: self.written.names.len(),
+            opened: self.opened.len(),
+            holds: self.holds.mark(),
+            holding: self.holding,
+        }
+    }
+
+    /// Takes the sequence back to a mark of its own: the statements
+    /// written since, the names they bound, what they opened and what
+    /// they hold are gone, as the check they were written in is taken
+    /// back by its checkpoint. O(what was added since).
+    pub fn back(&mut self, mark: SequenceMark) {
+        let SequenceMark {
+            names,
+            expected,
+            owes,
+            statements,
+            bound,
+            opened,
+            holds,
+            holding,
+        } = mark;
+        self.names = names;
+        self.expected = expected;
+        self.owes = owes;
+        self.written.statements.truncate(statements);
+        self.written.names.truncate(bound);
+        self.opened.truncate(opened);
+        self.holds.back(holds);
+        self.holding = holding;
     }
 
     /// The environment of the names bound so far.

@@ -73,11 +73,11 @@ pub(crate) enum Front<'s> {
 /// late.
 pub(crate) fn closed<'s, T>(
     check: &mut Checker<'s>,
-    walk: impl FnOnce(&mut Checker<'s>) -> T,
-) -> T {
+    walk: impl FnOnce(&mut Checker<'s>) -> Stopping<T>,
+) -> Stopping<T> {
     check.state.context.push(Front::Closed);
     let answer = walk(check);
-    check.state.context.pop::<Front>();
+    check.state.context.pop::<Front>()?;
     answer
 }
 

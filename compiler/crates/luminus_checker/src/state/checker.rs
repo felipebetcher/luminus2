@@ -1239,6 +1239,8 @@ impl<'s> CheckerState<'s> {
             alias_versions: _,
             binders: _,
             statements_made: _,
+            // One for each member, taken back where an attempt given up
+            // takes back the members it reserved (`give_up`).
             places: _,
             sequences_ended: _,
             // What was read stays read, for the answer that leaves it.
@@ -1596,6 +1598,10 @@ pub(crate) fn give_up<'s>(check: &mut Checker<'s>, attempt: Attempt<'s>) {
     unknowns(check);
     check.state.back(attempt.state);
     check.rollback(attempt.check);
+    // A member reserved since and declared by no rule is gone with the
+    // attempt (`TermBuilder::forget_reserved_since`), and its place.
+    let members = check.writer().builder.members_made();
+    check.state.places.truncate(members);
     // What the attempt read stays read, for the answer that leaves it;
     // an unknown it made is gone with it.
     let made = crate::state::checker::unknowns(check).len();

@@ -173,7 +173,7 @@ fn block_in<'s>(
         Ok(written)
     });
     check.state.aliases = aliases;
-    let Front::Writing(writing) = check.state.context.pop::<Front>() else {
+    let Front::Writing(writing) = check.state.context.pop::<Front>()? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     writing.finish(check, depth, walked?)
@@ -877,7 +877,7 @@ fn bind_with<'s>(
     check
         .state
         .context
-        .pop::<crate::state::context::OpenStatement>();
+        .pop::<crate::state::context::OpenStatement>()?;
     let typed = typed?;
     // The name is blamed where it is written.
     stand_at(check, name.map_or(at_node(value), at_token));
