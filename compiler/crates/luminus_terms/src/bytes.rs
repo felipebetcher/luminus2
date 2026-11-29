@@ -533,6 +533,12 @@ impl Out<'_> {
             Known::Event => self.word(52),
             Known::Exited => self.word(53),
             Known::Result => self.word(54),
+            Known::Mask { first, bound } => {
+                self.word(55);
+                self.target(first);
+                self.target(bound);
+            }
+            Known::Device => self.word(56),
             Known::Frame => self.word(27),
             Known::EndCell => self.word(28),
             Known::Held => self.word(29),
@@ -1073,6 +1079,11 @@ impl In<'_> {
             52 => Known::Event,
             53 => Known::Exited,
             54 => Known::Result,
+            55 => Known::Mask {
+                first: self.target()?,
+                bound: self.target()?,
+            },
+            56 => Known::Device,
             _ => return Err(Unreadable),
         })
     }

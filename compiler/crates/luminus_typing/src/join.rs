@@ -587,7 +587,8 @@ impl InAttempt<LabelEntry> {
         // The rest of the sequence is the body of the label.
         let body = check.join_body_begins(binding.local);
         check.function_of_caller(body)?;
-        let begun = check.function_begins(Kinded::Is(kind), luminus_count::log::Framed::Label);
+        let begun =
+            check.function_begins(Kinded::Is(kind), luminus_count::log::Framed::Label, None);
         if kind == Kind::Erased {
             check.enter_erased();
         }

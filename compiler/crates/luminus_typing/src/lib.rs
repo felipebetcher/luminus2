@@ -29,6 +29,7 @@ pub mod join;
 pub mod keys;
 pub mod known;
 pub mod layer;
+pub mod main_type;
 pub mod matching;
 pub mod memos;
 pub mod numbers;

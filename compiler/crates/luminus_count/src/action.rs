@@ -80,6 +80,9 @@ pub enum Reason {
 /// Where a function began among what its body may run.
 #[derive(Clone, Copy, Debug)]
 pub struct FunctionMark {
+    /// Where the body of `main` stood around the function
+    /// (`Count::main`), given back where it ends.
+    pub around_main: Option<Option<crate::value::Global>>,
     pub surely: u32,
     pub leans: u32,
     pub raised: Raised,

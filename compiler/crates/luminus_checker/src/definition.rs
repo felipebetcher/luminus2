@@ -1530,6 +1530,10 @@ fn state_role(
         Role::List => Some(Known::List),
         Role::StaticCell => Some(Known::StaticCell),
         Role::Obligations => companion(Role::List).map(|list| Known::Obligations { list }),
+        Role::Mask => companion(Role::FirstThread)
+            .zip(companion(Role::Bound))
+            .map(|(first, bound)| Known::Mask { first, bound }),
+        Role::Device => Some(Known::Device),
         Role::Content => Some(Known::Content),
         Role::Effects => Some(Known::Effects),
         Role::Event => Some(Known::Event),
@@ -1726,11 +1730,7 @@ fn state_role(
         | Role::ThreadId
         | Role::FirstThread
         | Role::Bound
-        | Role::Mask
         | Role::Signal
-        | Role::FirstHolds
-        | Role::MaskLeft
-        | Role::ObligationsLeft
         | Role::Forgettable
         | Role::Sliceable
         | Role::Reinterpretable

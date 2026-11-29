@@ -1053,6 +1053,11 @@ const DECIDERS: &[Decider] = &[
                 "a fit tried and given up: whether a name stands for the function expected",
             ),
             (
+                "luminus_checker/src/root_module.rs free left",
+                "the fit of the token found for what `main` may leave, which solves what the \
+                 first thread owes before the rules take the token",
+            ),
+            (
                 "luminus_checker/src/measure.rs free fitted",
                 "the fuel's type solved to the type of what the entry passes: three \
                  unknowns the fit solves, some through the unknowns quote made of them",
@@ -3419,10 +3424,6 @@ const TABLES: &[(&str, &str)] = &[
     (
         "luminus_checker/src/layer.rs Logs cells",
         "no answer: the cell of each local with an address in scope",
-    ),
-    (
-        "luminus_checker/src/layer.rs Logs started",
-        "no answer: the local of what the first thread holds where `main` starts",
     ),
     (
         "luminus_checker_state/src/logs.rs Logs started",

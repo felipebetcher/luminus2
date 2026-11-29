@@ -44,7 +44,9 @@ that make nothing (`Typed::term`, `type_`, `attempt`, `refined`,
   `cells.rs`, `cell_views.rs`, `divided.rs`, `tags.rs`, `decided.rs`,
   `numbers.rs`, `proposition.rs`, `declarations.rs` (a declared type
   and the body of a definition), `verdict.rs`, `keys.rs`, `known.rs`,
-  `holds.rs`, `asked.rs`.
+  `holds.rs`, `asked.rs`, and `main_type.rs`, the type of `main`: the
+  binders its body is entered under, and what it may leave at an exit
+  (`left_in_main`), which the count lets only the body of `main` do.
 - `entries.rs` and `writes.rs`: the open entries a rule makes and
   gives, a hole, a value written back as a part.
 - `quote.rs` and `shape.rs`: a value written back as a term, and the

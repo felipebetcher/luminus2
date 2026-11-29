@@ -133,14 +133,12 @@ fn block_in<'s>(
     writing.ends = crate::writes::ends_at(check, node);
     check.push_frame(Front::Writing(writing));
     let mut walked = Ok(());
-    if starts {
-        let begun = check.statement_depth();
-        statement_begins(check, begun, false);
-        let since = Since::begin(check);
-        walked = crate::root_module::holds(check, node)
-            .and_then(|()| settle_statement(check, since))
-            .map_err(|stop| blame(check, stop, at_node(node)));
-    }
+    // A path that leaves the body of `main` leaves what `main` may leave
+    // (`root_module.rs`, `left`).
+    let around_main = match starts {
+        true => check.of_statement.main_body.replace(depth),
+        false => check.of_statement.main_body,
+    };
     if !owed.is_empty() && walked.is_ok() {
         let begun = check.statement_depth();
         statement_begins(check, begun, false);
@@ -186,6 +184,7 @@ fn block_in<'s>(
         luminus_checker_tokens::stages::settle_hypotheses(check, since)?;
         Ok(written)
     });
+    check.of_statement.main_body = around_main;
     check.state.return_to_aliases(aliases);
     let Front::Writing(writing) = check.pop_frame::<Front>()? else {
         return Err(luminus_rules::Wrong::Malformed.into());

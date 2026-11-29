@@ -153,3 +153,13 @@ enumeration! {
         1 Prepend,
     }
 }
+
+enumeration! {
+    /// `Bound` of `invariant.lus`, the bound of a `Mask`: above every
+    /// level, of no field, and below a level, of one (`known.rs`,
+    /// `is_mask`).
+    BoundForm {
+        0 Top,
+        1 At,
+    }
+}

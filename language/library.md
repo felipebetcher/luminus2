@@ -120,10 +120,9 @@ file binds that name to. The roles are:
   admits ([Invariants](concurrency.md#invariants));
 - `Obligations`, `Signal`, `Below`, `make_signal`, `set_signal`, `spawn` and
   `join`, and the signals a loop waits on ([Waits](concurrency.md#waits));
-- what the first thread holds where `main` starts, `first_holds`, and what
-  ends at its `}` what may be left of it, `mask_left` and
-  `obligations_left`, with the names their types read: `ThreadId`, `first`,
-  `Bound` and `Mask` ([`main`](#main));
+- what the body of `main` is entered under: `Mask`, with the names it reads,
+  `ThreadId`, `first` and `Bound`, whose constructors are `.Top` and `.At` in
+  that order, and `Device` ([`main`](#main));
 - `Effects` and `Observable` ([The trace](#the-trace)), `static`
   ([Constants and keys](values.md#constants-and-keys)) and `alloca`
   ([The stack](#the-stack)).
@@ -148,16 +147,18 @@ A call of `main`, a `self` inside it, and its name as a value in code that
 runs are LUS2041: a second run would get a second `Mask` of the first thread
 and a second access to each cell of static memory.
 
-Beside its `Effects`, the checker puts four kinds of token in scope in `main`
-from its first statement, with no name:
+Beside its `Effects`, four kinds of token are in scope in `main` from its first
+statement, with no name. The first three are binders of `main` after its
+`effects`, in this order, so no term makes them and none is made twice; the
+rule of `main` says which binders its type may have, and each once:
 
-- the access to each cell of static memory
-  ([Definitions](syntax.md#definitions)), whole, with the content the cell
-  starts with: `memory.static(T = u64, value = 0)` gives `Access(counter, 0)`;
+- `Mask(invariant.first, .Top)` ([Invariants](concurrency.md#invariants));
+- `Obligations(first, .Nil)` of the first thread ([Waits](concurrency.md#waits));
 - the whole `Device` of each declared value of type `Pointer(T)`, made with the
   constructor of `device.lus`. No `Access` is at a declared value;
-- `Mask(invariant.first, .Top)` ([Invariants](concurrency.md#invariants));
-- `Obligations(first, .Nil)` of the first thread ([Waits](concurrency.md#waits)).
+- the access to each cell of static memory
+  ([Definitions](syntax.md#definitions)), whole, with the content the cell
+  starts with: `memory.static(T = u64, value = 0)` gives `Access(counter, 0)`.
 
 A `main` whose type is none of the three is given none of them. At its `}`
 these may be left: any token at an address inside a cell of static

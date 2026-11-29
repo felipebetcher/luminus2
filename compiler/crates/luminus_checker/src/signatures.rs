@@ -73,7 +73,7 @@ impl<'a> SourceBinders<'a> {
     fn written_name<'s>(&self, check: &Walking<'s>, position: usize) -> Option<&'s str> {
         let statement = check.state.statement();
         match self.binders[position] {
-            Item::Hole(_) | Item::Owed(..) => None,
+            Item::Hole(_) | Item::Stated(..) => None,
             Item::Closed(index, _) => Some(check.closed[index as usize].name),
             Item::Binder(binder) => match statement.binder(binder) {
                 BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
@@ -124,7 +124,7 @@ impl<'a> SourceBinders<'a> {
                 });
             }
             // What the thread owes, at the type of the token found.
-            Item::Owed(_, type_) => {
+            Item::Stated(_, type_) => {
                 return Ok(BinderPart {
                     name: None,
                     mark: None,
@@ -199,7 +199,7 @@ impl<'a> SourceBinders<'a> {
         let statement = check.state.statement();
         let binder = match self.binders[position] {
             Item::Binder(binder) => binder,
-            Item::Hole(hole) | Item::Owed(hole, _) => {
+            Item::Hole(hole) | Item::Stated(hole, _) => {
                 stand_at(check, at_node(hole));
                 return Ok(DefaultPart::Found);
             }
@@ -274,7 +274,7 @@ impl<'a> SourceBinders<'a> {
                 _ => None,
             },
             Item::Hole(_) => Some(Class::Ghost),
-            Item::Owed(..) => None,
+            Item::Stated(..) => None,
             Item::Closed(index, _) => check.closed[index as usize].binder().0,
         }
     }

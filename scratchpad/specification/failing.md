@@ -108,9 +108,6 @@ what the compiler says, and where the defect is judged to be. Run one with
   Where the first, the program is wrong; where the second, the order of
   blocks must stand the block of an instance declared ahead at its
   declaration.
-- `memory/device_in_main`. library.md, `main`: the whole `Device` of each
-  declared `Pointer` is in scope in `main`, so `read(at = UART0)` finds it.
-  The compiler says LUS4018: `main` is given no `Device`.
 - `memory/static_cells` and `memory/static_linear`. values.md,
   `memory.static`, and library.md, `main`: `static` as the whole value of a
   top-level definition makes a cell, written through its address in `main`;
@@ -174,8 +171,8 @@ what the compiler says, and where the defect is judged to be. Run one with
 
 Every file of `library/` and `examples/` is a program of the suite
 (`tests/CLAUDE.md`, The library and the examples), named by its folder,
-`library/mutex.lus`; an example is built. Of 49, 31 fail: 127 errors
-stand in their own files, 33 in 20 examples and 94 in 11 files of the
+`library/mutex.lus`; an example is built. Of 49, 30 fail: 126 errors
+stand in their own files, 32 in 19 examples and 94 in 11 files of the
 library. A program also says the errors of a module it reaches: the 20
 of `logical.lus` at `arc`, `mutex`, `arc_shared`, `mutex_counter` and
 `slots`, and those of `rounding.lus` at `error`. Each class below
@@ -229,8 +226,7 @@ from the error and its line alone.
   1094, 1103, 1126, at a read.
 - LUS9004, the token `may` is not searched: `system.lus` 520, 1732, 1747.
 - `static` not built (item 7): `counter.lus` 20 (LUS2029), 29 (LUS2040),
-  33 (LUS4018). `main` given no `Device` (item 2): `register.lus` 25.
-  `lock` spins `unbounded` (item 5): `mutex_counter.lus` 61.
+  33 (LUS4018). `lock` spins `unbounded` (item 5): `mutex_counter.lus` 61.
 - Not read further: `array_list.lus` 160, 431, 599 (LUS2011 at an index
   of an array), 484 (LUS4018); `table.lus` 43, `heap.lus` 15 (LUS2029, a
   constant stuck at a call); `table.lus` 48, 60, `tagged.lus` 41
@@ -302,6 +298,11 @@ checker does not ask yet, and so stays unverified:
   rather than spin without a bound. Not written in this round.
 - The externals added (`Obligations`, `make_signal`, `set_signal`,
   `level_of`) have no lemma in `model/` yet (README.md, What is trusted).
+- library.md, `main`: the body of `main` is entered under the `Device` of
+  each declared value of type `Pointer(T)`. The checker proposes those of
+  the root module alone (`luminus_checker`, `root_module.rs`,
+  `declared_addresses`); a register declared in a module it reaches gets
+  none, and no program shows it yet.
 
 ## Codes the text gives no condition for
 

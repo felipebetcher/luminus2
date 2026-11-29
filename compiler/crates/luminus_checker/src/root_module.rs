@@ -6,24 +6,27 @@
 //! code that runs, a call included, and `self` inside it, are LUS2041: a
 //! second run would get a second `Mask` of the first thread.
 //!
-//! **What the first thread holds** (`language/library.md`, `main`): its
-//! `Mask` at `.Top` and its `Obligations` with nothing owed are in scope
-//! in the body of `main` from its first statement, with no name. The
-//! checker writes there a call of the role `first_holds`, opened into a
-//! local with no name for each token it gives (`holds`); at each exit of
-//! the body, where its cells end (`cells.rs`, `ended_at`), it ends what
-//! is left of them by `mask_left` and `obligations_left`, each where the
-//! search answers the token its last binder asks, asked once quietly and
-//! then by the call (`left`): the `Mask` at `.Top`, and the `Obligations`
-//! owing anything. A token none of them takes is left to the count, which
-//! refuses it (LUS4001). The types of the three roles say what is held
-//! and what may be left; the checker reads none of it. Where the run
-//! plays no `first_holds`, or `main` is of none of the three types,
-//! nothing is in scope.
+//! **What the body is entered under** (`language/library.md`, `main`):
+//! the `Mask` of the first thread at `.Top`, what it owes with nothing
+//! owed, and the whole `Device` of each declared value of type
+//! `Pointer(T)` of the module, are binders of `main` with no name, after
+//! its `effects` (`entered`): nothing makes them, so none can be made
+//! twice. The rules decide which binders the type of `main` may have
+//! (`Check::main_fits`); the checker proposes those the run plays. At
+//! each exit of the body, a path that leaves it, the checker asks the
+//! search for each token `main` may leave, the `Mask` at `.Top`, the
+//! `Obligations` of the first thread owing anything and the whole
+//! `Device` at each declared address, and the rules end each found
+//! there (`Check::left_in_main`), where the function in work is the body
+//! of `main` and the token is of a type it may leave (`left`). A token
+//! none of them takes is left to the count, which refuses it (LUS4001).
+//! Where the run plays no `Mask`, or `main` is of none of the three
+//! types, nothing is entered under.
 //!
 //! Time: the rule's, once a build. A mention costs a comparison of its
-//! name. What the first thread holds: one call at the start, and one
-//! request of the search for each role that ends a token at each exit.
+//! name. What the body is entered under: a value for each binder, and
+//! one for each declared value of the module to tell an address. At each
+//! exit, one request of the search for each token `main` may leave.
 
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::Value;
@@ -31,7 +34,10 @@ use luminus_rules::terms::{Member, Read};
 use luminus_syntax::{Expression, Node, StatementForm, Token};
 
 use crate::expression::call_written;
+use luminus_checker_asking::function_drivers::Item;
+use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::Tried;
+use luminus_checker_state::layer::CheckerLayer;
 use luminus_names::marks::{Marking, marking};
 use luminus_names::role_table::Role;
 
@@ -180,82 +186,239 @@ pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool
     Ok(check.main_fits(type_).is_ok())
 }
 
-/// What the first thread holds, bound with no name before the first
-/// statement of the body of `main`: the call of `first_holds`, opened. Its
-/// local is kept, to end what is left of it at each exit of the body
-/// (`left`).
-pub(crate) fn holds<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<()> {
-    let Some((block, member)) = check.state.role(Role::FirstHolds) else {
-        return Ok(());
+/// Whether a function of the source is the whole value of `main` of the
+/// root module of a build, as the statement in work writes it.
+fn is_main_function(check: &Walking<'_>, function: Node) -> bool {
+    let run = &check.below.state;
+    let statement = run.statement();
+    let StatementForm::Definition { name, value, .. } = statement.statement(statement.root())
+    else {
+        return false;
     };
-    let mut walk = move |check: &mut Walking<'s>| {
-        let function = luminus_checker_state::resolve::member(check, block, member)?;
-        call_written(check, node, function, Vec::new())
+    if !run.names().header().root_module || statement.token_text(name) != MAIN {
+        return false;
+    }
+    let value = match marking(statement, value) {
+        Marking::Kind(_, operand) => operand,
+        _ => value,
     };
-    let whole = crate::statements::bind_walked_value(check, node, &mut walk)?;
-    let Value::Local(whole) = whole else {
-        return Err(luminus_rules::Wrong::Malformed.into());
-    };
-    let type_ = check.local_type(whole);
-    let weak = check.weak_head(type_)?;
-    let count = check.open(weak)?.count() as usize;
-    crate::statements::opened_statement(check, whole, &vec![None; count])?;
-    check.logs.started.insert(whole, ());
-    Ok(())
+    value == function
 }
 
-/// Whether a local is what the first thread held where `main` started.
-pub(crate) fn started(check: &Walking<'_>, local: luminus_rules::Local) -> bool {
-    check.logs.started.get(&local).is_some()
+/// What the body of `main` is entered under, after the binders its
+/// function writes: a binder with no name of each type, in the order the
+/// rules read them (`Check::main_fits`). None for any other function,
+/// and where the run plays no `Mask`. O(the declared values of the
+/// module).
+pub(crate) fn entered<'s>(
+    check: &mut Walking<'s>,
+    function: Node,
+    written: impl FnOnce(&mut Walking<'s>) -> Stopping<luminus_rules::Typed>,
+) -> Stopping<Vec<Item>> {
+    if !is_main_function(check, function) {
+        return Ok(Vec::new());
+    }
+    // A `main` of none of the three types is entered under nothing: its
+    // signature as written is read apart and given up, and the rules say
+    // whether it is one of them.
+    let fits = luminus_checker_state::checker::attempt(check, |check| {
+        let typed = written(check)?;
+        let type_ = check.value(&typed)?;
+        check.given_up(typed);
+        Ok(Tried::<(), bool>::GivenUp(check.main_fits(type_).is_ok()))
+    })?;
+    if !matches!(fits, Tried::GivenUp(true)) {
+        return Ok(Vec::new());
+    }
+    let mut items = Vec::new();
+    let Some(mask) = mask_at_top(check, function)? else {
+        return Ok(items);
+    };
+    items.push(Item::Stated(function, mask));
+    if let Some(owed) = obligations(check, function, true)? {
+        items.push(Item::Stated(function, owed));
+    }
+    for address in declared_addresses(check)? {
+        if let Some(device) = whole_device(check, function, address)? {
+            items.push(Item::Stated(function, device));
+        }
+    }
+    Ok(items)
 }
 
-/// At an exit of the body of `main`: what is left of what the first
-/// thread held, each token ended by the role that takes it, its binders
-/// left out, where the search answers the type of its last binder: asked
-/// once quietly, and given up, then by the call. A token none answers is
-/// left to the count.
-pub(crate) fn left<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<()> {
-    for role in [Role::MaskLeft, Role::ObligationsLeft] {
-        let Some((block, member)) = check.state.role(role) else {
+/// `Mask(first, .Top)`, where the run plays the three.
+fn mask_at_top(check: &mut Walking<'_>, node: Node) -> Stopping<Option<Value>> {
+    use luminus_checker_asking::library::{library_value, role_value};
+    let (Some(first), Some(bound)) = (
+        role_value(check, Role::FirstThread)?,
+        role_value(check, Role::Bound)?,
+    ) else {
+        return Ok(None);
+    };
+    let top = luminus_rules::enumerations::BoundForm::Top.number() as usize;
+    let Some(top) = luminus_checker_asking::unify::constructor_fields(check, bound, top, &[])?
+        .and_then(|at| at.value)
+    else {
+        return Ok(None);
+    };
+    let _ = node;
+    library_value(check, Role::Mask, &[first, top])
+}
+
+/// `Obligations(first, owed)`: with nothing owed where `nothing`, and
+/// else owing an unknown the search finds.
+fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<Option<Value>> {
+    use luminus_checker_asking::library::{library_value, role_value};
+    let (Some(former), Some(first)) = (
+        role_value(check, Role::Obligations)?,
+        role_value(check, Role::FirstThread)?,
+    ) else {
+        return Ok(None);
+    };
+    let Some(declared) = check.type_of_value(former)? else {
+        return Ok(None);
+    };
+    let mut telescope = check.telescope(declared)?;
+    luminus_checker_asking::unify::give_fitted(check, &mut telescope, first)?;
+    let list = check.parameter(&telescope)?;
+    let owed = if nothing {
+        let empty = luminus_rules::enumerations::ListForm::Nil.number() as usize;
+        match luminus_checker_asking::unify::constructor_fields(check, list, empty, &[])?
+            .and_then(|at| at.value)
+        {
+            Some(empty) => empty,
+            None => return Ok(None),
+        }
+    } else {
+        let list = check.written_typed(list)?;
+        let expected = check.as_expected(&list)?;
+        let (_, owed) = luminus_checker_asking::unify::unknown_at(
+            check,
+            expected,
+            luminus_checker_state::checker::node(node),
+            luminus_checker_state::unknowns::Purpose::Part,
+        )?;
+        check.value(&owed)?
+    };
+    library_value(check, Role::Obligations, &[first, owed])
+}
+
+/// The declared values of the module of type `Pointer(T)`, each an
+/// address the linker gives, as values with `T`, in the order of their
+/// names.
+/// O(the members of the module).
+fn declared_addresses(check: &mut Walking<'_>) -> Stopping<Vec<(Value, Value)>> {
+    let names = check.below.state.names();
+    let mut addresses = Vec::new();
+    for named in names.entries().values() {
+        let luminus_names::names::Stands::Member(block, member) = &named.stands else {
             continue;
         };
-        let answered = luminus_checker_state::checker::attempt(check, |check| {
-            let Some(function) = luminus_checker_asking::library::role_value(check, role)? else {
-                return Ok(Tried::GivenUp(false));
-            };
-            let Some(type_) = check.type_of_value(function)? else {
-                return Ok(Tried::GivenUp(false));
-            };
-            // Each binder before the last is found; the last is the
-            // token the role takes.
-            let mut telescope = check.telescope(type_)?;
-            while telescope.given() + 1 < telescope.count() {
-                let type_ = check.parameter(&telescope)?;
-                let type_ = check.written_typed(type_)?;
-                let expected = check.as_expected(&type_)?;
-                let (_, found) = luminus_checker_asking::unify::unknown_at(
-                    check,
-                    expected,
-                    luminus_checker_state::checker::node(node),
-                    luminus_checker_state::unknowns::Purpose::Part,
-                )?;
-                let found = check.value(&found)?;
-                luminus_checker_asking::unify::give_fitted(check, &mut telescope, found)?;
-            }
-            let asked = check.parameter(&telescope)?;
-            let found = luminus_checker_tokens::answer(check, node, asked, None)?;
-            Ok(Tried::<(), bool>::GivenUp(found.is_some()))
-        })?;
-        if !matches!(answered, Tried::GivenUp(true)) {
+        if !matches!(
+            block.declaration(*member),
+            Some(luminus_rules::terms::Declaration::External { .. })
+        ) {
             continue;
         }
-        let mut walk = move |check: &mut Walking<'s>| {
-            let function = luminus_checker_state::resolve::member(check, block, member)?;
-            call_written(check, node, function, Vec::new())
+        let address = check.computed_value(|check| {
+            luminus_checker_state::resolve::member(check, block, *member)
+        })?;
+        let Some(type_) = check.type_of_value(address)? else {
+            continue;
         };
-        let since = luminus_checker_asking::unify::Since::begin(check);
-        crate::statements::bind_walked(check, node, &mut walk)?;
-        crate::ends::settle_statement(check, since)?;
+        if let Some((
+            luminus_rules::terms::Known::Former {
+                memory: Some(luminus_rules::terms::Memory::Pointer),
+                ..
+            },
+            pointee,
+        )) = check.known_applied(type_)?
+            && let [pointee] = pointee[..]
+        {
+            addresses.push((address, pointee));
+        }
+    }
+    Ok(addresses)
+}
+
+/// The whole `Device` at a declared address of type `Pointer(held)`:
+/// `Device(T = held, at = address)`, its part left to the call, the whole
+/// by its default.
+fn whole_device(
+    check: &mut Walking<'_>,
+    node: Node,
+    (address, held): (Value, Value),
+) -> Stopping<Option<Value>> {
+    let Some(former) = luminus_checker_asking::library::role_value(check, Role::Device)? else {
+        return Ok(None);
+    };
+    let device = check.computed_value(|check: &mut Walking<'_>| {
+        let former = check.written_typed(former)?;
+        let held = check.written_typed(held)?;
+        let at = check.written_typed(address)?;
+        call_written(
+            check,
+            node,
+            former,
+            vec![
+                (Some("T"), Operand::Walked { node, part: held }),
+                (Some("at"), Operand::Walked { node, part: at }),
+            ],
+        )
+    })?;
+    Ok(Some(device))
+}
+
+/// At an exit of the body of `main`: what is left of what it was entered
+/// under, each token found by the search and ended by the rules
+/// (`Check::left_in_main`): the `Mask` at `.Top`, the `Obligations` of the
+/// first thread owing anything, and the whole `Device` at each declared
+/// address. A token none answers is left to the count.
+pub(crate) fn left(check: &mut Walking<'_>, node: Node) -> Stopping<()> {
+    let addresses = declared_addresses(check)?;
+    let mut asked: Vec<Asked> = vec![Asked::Mask, Asked::Obligations];
+    asked.extend(addresses.into_iter().map(Asked::Device));
+    for asked in asked {
+        let found = luminus_checker_state::checker::attempt(check, |check| {
+            let type_ = match asked {
+                Asked::Mask => mask_at_top(check, node)?,
+                Asked::Obligations => obligations(check, node, false)?,
+                Asked::Device(address) => whole_device(check, node, address)?,
+            };
+            let Some(type_) = type_ else {
+                return Ok(Tried::GivenUp(()));
+            };
+            let Some(held) = luminus_checker_tokens::answer(check, node, type_, None)? else {
+                return Ok(Tried::GivenUp(()));
+            };
+            // What the type asked left open, what the thread owes, is what
+            // the token found says.
+            luminus_checker_asking::unify::fit(check, held.type_, type_)?;
+            let token = luminus_rules::Typing::part_apart(check, |check| {
+                luminus_checker_tokens::moves::written(check, &held)
+            })?;
+            Ok(Tried::Kept(token))
+        })?;
+        if let Tried::Kept(token) = found {
+            check.left_in_main(token)?;
+        }
     }
     Ok(())
+}
+
+/// A token `main` may leave, which `left` asks the search for.
+#[derive(Clone, Copy)]
+enum Asked {
+    Mask,
+    Obligations,
+    Device((Value, Value)),
+}
+
+/// Whether a path that leaves to `depth` of the scope leaves the body of
+/// `main`.
+pub(crate) fn leaves_main(check: &Walking<'_>, depth: usize) -> bool {
+    check
+        .of_statement
+        .main_body
+        .is_some_and(|body| depth <= body)
 }

@@ -1,0 +1,23 @@
+//~ BUILD
+// library.md, main: `main` is entered under the whole `Device` of each
+// declared value of type `Pointer(T)`, which a function it calls finds,
+// and leaves each, whole or as a function gave it back, on every path; a
+// function other than `main` leaves none.
+(Effects, exit, Exited) = std.effects;
+(Pointer) = std.memory;
+(Device, read, write) = std.device;
+external UART0: Pointer(u32);
+external UART1: Pointer(u64);
+poke = function (device: Device(at = UART1) = _) -> (device) {
+    (device) = write(at = UART1, value = 1);
+    (device = device)
+};
+dropped = function (device: Device(at = UART0) = _) { }; //~ ERROR LUS4001
+main = function (effects: Effects(.Nil)) -> Result((effects: Effects(_)), Exited) { //~ RULE library.md#main
+    poke();
+    (got) = read(at = UART0);
+    match got == 0 {
+        .Yes { .Ok(value = (effects = effects)) }
+        .No { .Error(reason = exit(status = 1)) }
+    }
+};

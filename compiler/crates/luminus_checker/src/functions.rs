@@ -284,12 +284,32 @@ fn signature_walked(
         true => Some(Kind::Checked),
         false => kind.or(result.is_none().then_some(Kind::Runs)),
     };
-    let binders = of_signature(check, &binders);
+    let mut binders = of_signature(check, &binders);
+    // The body of `main` of one of its types is entered under what the
+    // first thread holds (`root_module.rs`).
+    let written = binders.clone();
+    binders.extend(crate::root_module::entered(check, node, |check| {
+        written_signature(check, stated, None, &written, (node, result))
+    })?);
+    let signature = written_signature(check, stated, awaited, &binders, (node, result))?;
+    Ok((signature, binders))
+}
+
+/// The function type a signature writes, its binders as its rule sees
+/// them and its result.
+fn written_signature(
+    check: &mut Walking<'_>,
+    stated: Option<Kind>,
+    awaited: Option<AwaitedSignature>,
+    binders: &[Item],
+    (node, result): (Node, Option<Node>),
+) -> Stopping<Typed> {
+    let statement = check.state.statement();
     let (signature, _) = binders_to(
         check,
         stated,
         (None, awaited),
-        &binders,
+        binders,
         |check| match result {
             Some(result) => {
                 // A result that is no tuple has no field to add.
@@ -313,7 +333,7 @@ fn signature_walked(
             None => unit_typed(check, node),
         },
     )?;
-    Ok((signature, binders))
+    Ok(signature)
 }
 
 /// A `function` with a body whose signature was read (`signature`), as
@@ -372,7 +392,7 @@ pub(crate) fn function_read<'s>(
                 BinderForm::Binder { name, .. } => Some(statement.token_text(name)),
                 _ => None,
             },
-            Item::Hole(_) | Item::Owed(..) => None,
+            Item::Hole(_) | Item::Stated(..) => None,
             Item::Closed(index, _) => Some(check.closed[*index as usize].name),
         })
         .collect();

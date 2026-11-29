@@ -114,8 +114,8 @@ for. This crate shows the command what it calls and no more:
   depth, and the local used whole after it.
 - `refreezing`: a fact thawed frozen again where its statement ends.
 - `root_module`: `main` of the root module of a build, its type, where
-  it may be named, and what the first thread holds in it from its first
-  statement and may leave at each exit.
+  it may be named, the binders its body is entered under, and what it
+  leaves at each exit, which the rules take (`Check::left_in_main`).
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
   the one level of constructors the core sees, the driver of the
   rule of each split they write (`split_driven`).

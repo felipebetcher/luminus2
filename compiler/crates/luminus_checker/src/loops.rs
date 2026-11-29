@@ -548,7 +548,7 @@ pub(crate) fn loop_<'s>(
         false => None,
     };
     if let Some((type_, _)) = &owed {
-        invariants.push(Item::Owed(node, *type_));
+        invariants.push(Item::Stated(node, *type_));
     }
     let found_owed = owed.map(|(_, held)| held);
     let entry = entry_invariants(check, node, &written, &invariants, found_owed.as_ref())?;
@@ -1563,7 +1563,7 @@ fn entry_invariants<'s>(
             }
             // What the thread owes is the token the entry found.
             let at = position - written.len();
-            if let (Some(Item::Owed(..)), Some(held)) = (invariants.get(at), owed) {
+            if let (Some(Item::Stated(..)), Some(held)) = (invariants.get(at), owed) {
                 let part = luminus_checker_tokens::moves::written(check, held)?;
                 return luminus_checker_tokens::checked::checked(
                     check,
