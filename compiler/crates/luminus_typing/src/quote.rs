@@ -17,9 +17,10 @@
 //! inside another block the path of that reading and the site; none
 //! where the reading stands under a mention with no site, which is of a
 //! block with no level. A sort keeps its level the same way, and a sort
-//! at a `max` is written at a site defined as that `max`
-//! (`Converting::sort_written`), so a term written back asks of its
-//! levels what was asked of the value and is not typed again for them.
+//! at a `max` is written at a site at least as high as each of its
+//! levels (`Converting::sort_written`), so a term written back asks of
+//! its levels what was asked of the value and is not typed again for
+//! them.
 //!
 //! A binding in scope is written as its name, and one out of scope as its
 //! value. The body of a function, a motive and a branch that are a
@@ -559,10 +560,9 @@ impl Quote {
                 // A sort at one level is written at that level: the site
                 // of the sort where it is of the block in work, its path
                 // where it is read under a mention. A sort at a `max`, or
-                // steps above a level, gets a new site defined as that
-                // `max` (`Converting::sort_written`), so the term reads at
-                // the level of the value. A sort at the lowest level has
-                // no site.
+                // steps above a level, gets a new site at least as high
+                // as each of its levels (`Converting::sort_written`). A
+                // sort at the lowest level has no site.
                 if level == luminus_conversion::level::Found::LOWEST {
                     return Ok(Self::builder(check).sort(class, None));
                 }
@@ -577,7 +577,7 @@ impl Quote {
                     }
                     _ => {
                         let site = check.new_site()?;
-                        check.sort_written(site, level);
+                        check.sort_written(site, level)?;
                         site
                     }
                 };

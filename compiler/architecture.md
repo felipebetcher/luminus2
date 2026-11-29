@@ -1225,11 +1225,10 @@ A value a rule writes back (quote) is written at the levels it stands
 at: a mention at the site or the path of its reading, a sort at one
 level at that level. So the term asks of its levels what was asked of
 the value, and is not typed again for them. A sort at a `max`, or steps
-above a level, is written at a site of its own defined as the `max` of
-those levels and of what its place asks below it, as the sort of a
-`type` is (`luminus_levels`, `Keeping::defined`): it stands at least as
-high as the value, and what is asked above it is asked of each level of
-the value.
+above a level, is written at a site of its own with each of those
+levels kept at most it (`luminus_rules`, `Converting::sort_written`):
+it stands at least as high as the value, so what its place asks above
+it holds of each level of the value.
 
 A `type` that nothing binds is set apart in a block of its own (A
 block). Its block states what the facts kept so far give its sites, and
