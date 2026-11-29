@@ -12,7 +12,6 @@
 
 use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
 use crate::state::roles::{played_call, role_mention};
-use crate::walk::arrays::ArrayType;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
@@ -103,6 +102,15 @@ pub(crate) fn equal_of_role(check: &mut Checker<'_>, at: At, sides: [Value; 3]) 
             ),
         )
     })
+}
+
+/// The array a type is, read at its weak head: its element, its length
+/// and its former applied to other arguments.
+#[derive(Clone, Copy)]
+pub(crate) struct ArrayType {
+    pub(crate) type_: Value,
+    pub(crate) held: Value,
+    pub(crate) length: Value,
 }
 
 /// The array a type is, or none.

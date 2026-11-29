@@ -1054,7 +1054,7 @@ const DECIDERS: &[Decider] = &[
                  unknowns the fit solves, some through the unknowns quote made of them",
             ),
             (
-                "luminus_checker/src/walk/some.rs free viewed",
+                "luminus_checker/src/tokens/checked.rs free viewed",
                 "the values of a view found from the type asked before the rule states it, a \
                  fit whose refusal gives the part back to the mismatch it was",
             ),
@@ -1729,7 +1729,7 @@ const DECIDERS: &[Decider] = &[
                 "the one reader of the neutral a value is",
             ),
             (
-                "luminus_checker/src/walk/some.rs free view_at",
+                "luminus_checker/src/tokens/checked.rs free view_at",
                 "waits on an unknown value a view is asked at",
             ),
             (
@@ -2375,6 +2375,14 @@ fn no_folder_of_the_checker_calls_one_above() {
 /// former but those of the cut built into the rules, and a former the
 /// search would handle by its name is refused here until it is a line.
 const TOKEN_ROLES: &[(&str, &str)] = &[
+    (
+        "Contents",
+        "a list of cells seen as the array expected where a part meets its type (`checked.rs`, `cells_where_array`)",
+    ),
+    (
+        "ArrayLength",
+        "the length of the array a list of cells is seen as where a part meets its type (`checked.rs`, `sized`)",
+    ),
     (
         "Pointer",
         "the address of a field and of a view, which the cut and the mend read (`pieces.rs`)",

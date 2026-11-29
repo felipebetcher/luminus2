@@ -307,7 +307,7 @@ the walk, as Lean's `MetaM` processes its postponed constraints and only
 the elaborator's loop resumes a postponed elaboration. What
 a layer below needs of the walk or of the search the walk hands down
 where it makes the checker (`state/checker.rs`, `Lent`): the value of a
-type with every entry left out, a part met at its type, the rule of a call over operands that may
+type with every entry left out, the rule of a call over operands that may
 be parts of the source, and, as data, the roles the deciders of the
 search answer. So the search for tokens proposes a call and the walk
 writes it, as rustc's `Providers` and Lean's pending synthesis keep

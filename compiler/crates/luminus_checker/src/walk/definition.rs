@@ -180,7 +180,6 @@ pub fn check_block<'s>(
                 left_out: |check, node, expected| {
                     crate::walk::statements::block_value(check, node, None, Some(expected))
                 },
-                meets: crate::walk::expression::met,
                 call_written: crate::walk::expression::call_written,
                 decided: &crate::search::deciders::DECIDED,
             },

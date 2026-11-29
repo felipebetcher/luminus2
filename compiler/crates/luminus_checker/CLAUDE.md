@@ -225,7 +225,9 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 ### `tokens/`: the search for tokens and the stages that fill what a statement left open
 
 - `checked`: the drivers of a part found where a type is asked: the
-  rule `checked` (`checked`, `by_rule`), where a part stands, and the
+  rule `checked` (`checked`, `by_rule`), the one place where a part
+  meets its type (`met`), by the rule, a list of cells as an array, an
+  address viewed or a cast, where a part stands, and the
   one driver of the rule of a call and of a tuple (`driven`), which
   answers each step.
 - `in_front`: writing in front of the statement in work: a statement
@@ -281,8 +283,7 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 
 ### `walk/`: the walk over the source, the top
 
-- `arrays`: a list written where an array is expected, and a list of
-  cells seen as an array.
+- `arrays`: a list written where an array is expected.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
   pattern read against the binders of the callee.
 - `casts`: a `match` on a proof written as a `cast` along an `ap`.
@@ -356,9 +357,8 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 - `signatures`: the binders of a function type as the source writes
   them, walked by the drivers of `function_drivers`.
 - `some`: some value of a type, which is a tuple type to the rules,
-  told by its shape (`Check::some_type`): where one is formed, packed,
-  gone through and viewed (`viewed`), and the some-type a local's cell is
-  at (`of_cell`).
+  told by its shape (`Check::some_type`): where one is formed, packed
+  and gone through, and the some-type a local's cell is at (`of_cell`).
 - `starts`: a write or a binding that starts a constructor, a value with
   an entry `.Uninitialized` at any depth: the cell cut at the constructor
   with its shell keeping it, each field given written in its cell, an

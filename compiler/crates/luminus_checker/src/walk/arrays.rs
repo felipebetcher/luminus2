@@ -26,26 +26,16 @@
 //! seen as an array.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::terms::Known;
-use luminus_rules::{Expected, Fresh, SizedPart, Standing, Typed, Value};
+use luminus_rules::{Expected, Fresh, Standing, Typed, Value};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node};
 
+use crate::asking::library::ArrayType;
 use crate::asking::library::{array_type, natural_expected, natural_value};
-use crate::asking::unify::unknown_at;
 use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
-use crate::state::unknowns::Purpose;
+use crate::tokens::checked::sized;
 use crate::walk::expression::check_against;
 use luminus_names::role_table::Role;
-
-/// The array a type is, read at its weak head: its element, its length
-/// and its former applied to other arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct ArrayType {
-    pub(crate) type_: Value,
-    pub(crate) held: Value,
-    pub(crate) length: Value,
-}
 
 /// Whether nothing runs where the part in work stands.
 fn erased_here(check: &Checker<'_>) -> bool {
@@ -251,111 +241,4 @@ fn literal<'s>(
         return Ok(typed);
     }
     crate::tokens::checked::checked(check, node, typed, expected)
-}
-
-/// A list of cells, walked, seen as the array `array`: the rules'
-/// `Sized`, its length a hole decided at the end of the statement.
-pub(crate) fn sized(
-    check: &mut Checker<'_>,
-    node: Node,
-    cells: Typed,
-    array: ArrayType,
-) -> Stopping<Typed> {
-    let Some((block, member)) = check.state.role(Role::ArrayLength) else {
-        return Err(crate::asking::library::missing(
-            check,
-            node,
-            Role::ArrayLength,
-            "a list of cells where an array is expected",
-        ));
-    };
-    let at = at_node(node);
-    let mut cells = Some(cells);
-    let step = check.sized(Fresh::NEW);
-    crate::asking::parts::driven(check, step, |check, part, expected| match part {
-        SizedPart::Type => Ok(check.written_typed(array.type_)?),
-        SizedPart::Statement => crate::state::resolve::member(check, block, member),
-        SizedPart::Cells => Ok(cells.take().ok_or(luminus_rules::Wrong::Malformed)?),
-        SizedPart::Length => {
-            let asked = crate::asking::parts::asked(expected)?;
-            Ok(unknown_at(check, asked, at, Purpose::Hole { owed: None })?.1)
-        }
-    })
-}
-
-/// A list of cells where an array is expected: the list seen as the
-/// array, its length owed. The part back where the type expected is no
-/// array, or the part no list of its cells.
-///
-/// A `List(T)` of values where cells are expected, a `List(Content(T))`
-/// or an array, is `contents(items)`, the list of its full cells
-/// (`language/memory.md`, Arrays), which decided equality and
-/// unification invert.
-pub(crate) fn cells_where_array(
-    check: &mut Checker<'_>,
-    node: Node,
-    typed: Typed,
-    asked: Expected,
-) -> Stopping<Result<Typed, Typed>> {
-    let expected = asked.type_();
-    let found = typed.type_();
-    let Some((Known::List, found_arguments)) = check.known_applied(found)? else {
-        return Ok(Err(typed));
-    };
-    let array = array_type(check, expected)?;
-    let of_cells = |check: &mut Checker<'_>, list: Value| -> Stopping<bool> {
-        let Some((Known::List, arguments)) = check.known_applied(list)? else {
-            return Ok(false);
-        };
-        Ok(match arguments.last() {
-            Some(&element) => matches!(check.known_applied(element)?, Some((Known::Content, _))),
-            None => false,
-        })
-    };
-    let cells_expected = array.is_some() || of_cells(check, expected)?;
-    let typed = match found_arguments.last() {
-        Some(&element)
-            if cells_expected
-                && !matches!(check.known_applied(element)?, Some((Known::Content, _))) =>
-        {
-            contents_of(check, node, typed)?
-        }
-        _ => typed,
-    };
-    let Some(array) = array else {
-        return Ok(
-            match crate::tokens::checked::by_rule(check, typed, asked)? {
-                Ok(checked) => Ok(checked),
-                Err(luminus_rules::Mismatched(typed, _)) => Err(typed),
-            },
-        );
-    };
-    // The rule of `Sized` asks that the array fit the list's type.
-    sized(check, node, typed, array).map(Ok)
-}
-
-/// `contents(items)`: a list of values as the list of their full cells.
-fn contents_of(check: &mut Checker<'_>, node: Node, items: Typed) -> Stopping<Typed> {
-    let Some((block, member)) = check.state.role(Role::Contents) else {
-        return Err(crate::asking::library::missing(
-            check,
-            node,
-            Role::Contents,
-            "a list of values where a list of cells is expected",
-        ));
-    };
-    let head = crate::state::resolve::member(check, block, member)?;
-    let subject = check.subject();
-    let at = at_node(node);
-    let mut items = Some(items);
-    crate::tokens::checked::called(check, head, &subject, 2, |check, parameter| {
-        match (parameter.position, items.take()) {
-            (1, Some(items)) => Ok::<_, Stop>(items),
-            (_, kept) => {
-                items = kept;
-                let asked = parameter.expected;
-                Ok(unknown_at(check, asked, at, Purpose::Hole { owed: None })?.1)
-            }
-        }
-    })
 }

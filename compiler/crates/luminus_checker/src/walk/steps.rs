@@ -484,7 +484,7 @@ impl<'s> Step<'s> {
                 value,
                 expected,
                 values,
-            } => crate::walk::some::view_at(check, node, value, expected, values),
+            } => crate::tokens::checked::view_at(check, node, value, expected, values),
             Self::Compare {
                 node,
                 relation,

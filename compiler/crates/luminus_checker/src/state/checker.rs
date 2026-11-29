@@ -593,9 +593,6 @@ pub(crate) struct Lent {
     /// The value of a type with every entry left out, as a block with no
     /// value at the node is (`walk/statements.rs`, `block_value`).
     pub(crate) left_out: for<'s> fn(&mut Checker<'s>, Node, Expected) -> Stopping<Typed>,
-    /// A part met at the type expected, as the walk meets it: by the
-    /// rule, as an array, a view or a cast (`walk/expression.rs`, `met`).
-    pub(crate) meets: for<'s> fn(&mut Checker<'s>, Node, Typed, Expected) -> Stopping<Typed>,
     /// The rule of a call over operands the checker gives, which the walk
     /// writes where an operand is a part of the source
     /// (`walk/expression.rs`, `call_written`).

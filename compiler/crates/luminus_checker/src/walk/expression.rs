@@ -80,14 +80,12 @@ use luminus_rules::{
 };
 use luminus_syntax::{Children, Expression, Node, Postfix, Token};
 
-use crate::asking::woken::fits;
 use crate::report::blame::{blame, text};
 use crate::report::printer::{constructor_field_signs, field_signs};
 use crate::state::checker::{Checker, Stop, Stopping, node as at_node, token as at_token};
 use crate::state::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use crate::state::roles::own;
-use crate::tokens::checked::{by_rule, checked, sort, stand_at, unknown_type, with_its_type};
-use crate::tokens::proof_casts::cast_where_equal;
+use crate::tokens::checked::{checked, sort, stand_at, unknown_type, with_its_type};
 use crate::tokens::waiting::postpone;
 use crate::walk::call::{Answer, Callee, Entries, One, argument, hole, read_entries};
 use crate::walk::casts::transport;
@@ -935,56 +933,6 @@ fn check_inferred(check: &mut Checker<'_>, node: Node, expected: Expected) -> St
     checked(check, node, typed, expected)
 }
 
-/// The part as the rule, the array or the cast gives it at the type
-/// expected (`checked`).
-pub(crate) fn met(
-    check: &mut Checker<'_>,
-    node: Node,
-    typed: Typed,
-    expected: Expected,
-) -> Stopping<Typed> {
-    let found = typed.type_();
-    let wanted = expected.type_();
-    let typed = match by_rule(check, typed, expected)? {
-        Ok(checked) => return Ok(checked),
-        Err(luminus_rules::Mismatched(typed, _)) => typed,
-    };
-    let typed = match crate::walk::arrays::cells_where_array(check, node, typed, expected)? {
-        Ok(sized) => return Ok(sized),
-        Err(typed) => typed,
-    };
-    // An address of a cell of a some-type where one of its value is.
-    let typed = match crate::walk::some::viewed(check, node, typed, expected)? {
-        Ok(viewed) => return Ok(viewed),
-        Err(typed) => typed,
-    };
-    // Two types that differ: one function at arguments proved equal is
-    // a cast, and any other pair the mismatch.
-    let sorts = (check.weak_head(found)?, check.weak_head(wanted)?);
-    if !matches!(sorts, (Value::Sort(..), Value::Sort(..)))
-        && let Ok(cast) = cast_where_equal(check, node, typed, wanted)?
-    {
-        return Ok(cast);
-    }
-    if let Some(message) = conversion_named(check, found, wanted) {
-        return Err(check.state.error_found_by(
-            Code::TypeMismatch,
-            "values.md#literals",
-            at_node(node),
-            Message::new(message),
-        ));
-    }
-    // The comparison says where the two differ.
-    fits(check, found, wanted, at_node(node))?;
-    Err(crate::report::printer::mismatch(
-        check,
-        found,
-        wanted,
-        "theory.md#conversion-and-equality",
-        at_node(node),
-    ))
-}
-
 /// A read of the cell at the address `at`, walked: `read` or `move_out`
 /// by the class of what the cell holds, bound in front from `began` and
 /// opened, its equation taken apart so that the value read is the
@@ -1127,31 +1075,6 @@ fn initialized(check: &mut Checker<'_>, node: Node, expected: Expected) -> Stopp
         checked(check, node, part, asked)
     })
     .map(Some)
-}
-
-/// What is said where a number of the integers stands where a part or a
-/// rational is expected: no number becomes one but by its conversion
-/// (`language/values.md`, Literals, Parts).
-fn conversion_named(
-    check: &mut Checker<'_>,
-    found: Value,
-    expected: Value,
-) -> Option<&'static str> {
-    let (Ok(found), Ok(expected)) = (check.numeric(found), check.numeric(expected)) else {
-        return None;
-    };
-    match (found, expected) {
-        (luminus_rules::Numeric::Natural, luminus_rules::Numeric::Part) => Some(
-            "a `Natural` is no part: the part of `n` above zero is `part(n)`, as in `part(n) / part(m)`",
-        ),
-        (
-            luminus_rules::Numeric::Natural | luminus_rules::Numeric::Integer,
-            luminus_rules::Numeric::Rational,
-        ) => Some(
-            "a number of the integers is no rational: the rational of `a` is `rational(a)`, as in `rational(a) / rational(b)`",
-        ),
-        _ => None,
-    }
 }
 
 /// A constructor called on its entries, against the type expected.
