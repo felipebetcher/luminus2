@@ -948,7 +948,7 @@ impl<'s> Check<'s> {
         });
         let name = name.map(|name| self.work.builder.name(name));
         self.named_in(sequence, name);
-        sequence.holds.join(verdict, members);
+        sequence.hold(self, verdict, members);
         self.bound_since(mark);
         Ok(binding)
     }

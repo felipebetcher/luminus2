@@ -234,18 +234,26 @@ impl<'s> Writing<'s> {
         let run = &mut check.elaboration;
         run.sequences_ended[self.serial as usize] = true;
         let serial = self.serial;
-        run.logs.held_late.retain(|(of, gave)| {
+        let mut gave = Vec::new();
+        run.logs.held_late.retain(|(of, walk)| {
             if *of == serial {
-                sequence.holds_walk(gave);
+                gave.push(walk.clone());
             }
             *of != serial
         });
         // A statement reserved in it whose part is not walked yet is a
         // call whose verdict is not known: the sequence leans on it.
-        for &(of, unknown) in &run.reservations_open {
-            if of == serial {
-                sequence.leans_on(luminus_rules::Leaned::Reserved(unknown));
-            }
+        let reserved: Vec<luminus_terms::Unknown> = run
+            .reservations_open
+            .iter()
+            .filter(|(of, _)| *of == serial)
+            .map(|&(_, unknown)| unknown)
+            .collect();
+        for walk in &gave {
+            sequence.holds_walk(check, walk);
+        }
+        for unknown in reserved {
+            sequence.leans_on(check, luminus_rules::Leaned::Reserved(unknown));
         }
         let ended = check
             .sequence_ends(Fresh::NEW, sequence, result)

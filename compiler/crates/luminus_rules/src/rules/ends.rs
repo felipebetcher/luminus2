@@ -246,10 +246,22 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Malformed` where a body is of a member the statement did not
-    /// reserve or declare ahead, and `LeftOpen` where a bracket is open
-    /// (`ends_outside_brackets`); nothing of the statement is ended then.
+    /// reserve or declare ahead, `LeftOpen` where a bracket is open
+    /// (`ends_outside_brackets`) or a sequence that holds a call did not
+    /// end, and `NewValueInsideExpression` where a call that gives a new
+    /// value is bound nowhere; nothing of the statement is ended then.
     pub fn statement_ends(&mut self, bodies: &[(Member, Typed)]) -> Result<StatementEnded, Wrong> {
         self.ends_outside_brackets()?;
+        // What a sequence holds is given where it ends: one that holds a
+        // call and did not end leaves it nowhere.
+        if self.count.sequences_holding > 0 {
+            return Err(Wrong::LeftOpen);
+        }
+        // A call that gives a new value has a name where the statement
+        // ends: nothing bound it in front, and nothing runs around it.
+        if self.count.new_values > 0 {
+            return Err(Wrong::NewValueInsideExpression);
+        }
         // A `type` it declared ends whole and judged.
         if !self.state.former_whole_all() || self.ended.judging.is_some() {
             return Err(Wrong::Malformed);

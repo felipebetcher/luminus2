@@ -203,7 +203,14 @@ pub struct Sequence {
     /// What the calls bound in front of its statements hold: the rules
     /// join each where they bind it (`bind_in_front`, `held_by_sequence`),
     /// and the sequence gives it where it ends (`sequence_ends`).
-    pub(crate) holds: crate::rules::count::Holds,
+    holds: crate::rules::count::Holds,
+    /// Whether it holds a call that is no term or leans on a member not
+    /// decided yet, counted by the check until it ends
+    /// (`Count::sequences_holding`).
+    holding: bool,
+    /// The calls typed and not bound where it was opened: a driver's mark
+    /// moves into it only calls typed since (`held_by_sequence`).
+    pub(crate) opened_at: crate::rules::count::Raised,
 }
 
 /// What a statement of a sequence leaves open to the end of the sequence.
@@ -220,16 +227,32 @@ impl Sequence {
     /// Says that the sequence holds what a walk taken up typed in a
     /// statement reserved in it (`Check::settle_reserved`), settled after
     /// the statement it stood in ended.
-    pub fn holds_walk(&mut self, gave: &crate::rules::count::WalkGave) {
-        self.holds.join(gave.verdict(), gave.members());
+    pub fn holds_walk(&mut self, check: &mut Check<'_>, gave: &crate::rules::count::WalkGave) {
+        self.hold(check, gave.verdict(), gave.members());
     }
 
     /// Says that the sequence leans on what may be a call that is no
     /// term, not decided yet: it holds more than it may, which only
     /// refuses more.
-    pub fn leans_on(&mut self, leaned: crate::rules::action::Leaned) {
-        self.holds
-            .join(crate::rules::action::Verdict::Undecided, &[leaned]);
+    pub fn leans_on(&mut self, check: &mut Check<'_>, leaned: crate::rules::action::Leaned) {
+        self.hold(check, crate::rules::action::Verdict::Undecided, &[leaned]);
+    }
+
+    /// Joins what one more part bound in front holds; one that is not a
+    /// term is counted by the check until the sequence ends, so a
+    /// sequence dropped with calls in it leaves its statement unable to
+    /// end. O(the members).
+    pub(crate) fn hold(
+        &mut self,
+        check: &mut Check<'_>,
+        verdict: crate::rules::action::Verdict,
+        members: &[crate::rules::action::Leaned],
+    ) {
+        if verdict != crate::rules::action::Verdict::Term && !self.holding {
+            self.holding = true;
+            check.count.sequences_holding += 1;
+        }
+        self.holds.join(verdict, members);
     }
 
     /// The environment of the names bound so far.
@@ -1772,6 +1795,8 @@ impl<'s> Check<'s> {
             opened: Vec::new(),
             depth: self.work.depth(),
             holds: crate::rules::count::Holds::default(),
+            holding: false,
+            opened_at: self.raised(),
         }
     }
 
@@ -2095,6 +2120,9 @@ impl<'s> Check<'s> {
         // stood in; the sequence, as a part of what holds it, gives what
         // those parts hold.
         self.gives(&sequence.holds);
+        if sequence.holding {
+            self.count.sequences_holding -= 1;
+        }
         let ends = SequenceEnds {
             node,
             sequence,

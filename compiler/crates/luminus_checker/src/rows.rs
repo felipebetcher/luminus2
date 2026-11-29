@@ -1919,7 +1919,7 @@ impl Rows {
                 }
             }
         }
-        check.held_by_sequence(&mut writing.sequence, mark);
+        check.held_by_sequence(&mut writing.sequence, mark)?;
         Ok(())
     }
 

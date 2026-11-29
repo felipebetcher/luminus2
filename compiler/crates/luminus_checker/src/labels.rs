@@ -231,9 +231,10 @@ pub(crate) fn label<'s>(
     // The entry gives the value of the sequence: what its calls give
     // that is a new value, the sequence gives, and not the statement in
     // work, which takes the label's parameter.
-    check.held_by_sequence(&mut writing.sequence, mark);
+    let held = check.held_by_sequence(&mut writing.sequence, mark);
     front::put(check, writing);
     outcome?;
+    held?;
     stand_at(check, at_node(node));
     let Some(&(_, Value::Local(value))) = bound.get(written.len()) else {
         return Err(luminus_rules::Wrong::Malformed.into());

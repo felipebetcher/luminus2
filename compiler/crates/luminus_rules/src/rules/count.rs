@@ -65,7 +65,10 @@
 //! does. How many such calls were typed and are not bound yet is a count
 //! the rules compare with a mark (`Raised`): a statement that binds its
 //! value, a function that holds its body and a driver that binds a part in
-//! front of its statement each read what was raised since their mark.
+//! front of its statement each read what was raised since their mark. A
+//! sequence that holds such calls, bound in front of its statements, is
+//! counted until it ends, and a statement ends only with none unbound
+//! and no such sequence open (`statement_ends`).
 //!
 //! **The replay** is `replay.rs`: one engine over the paths, and the
 //! count of uses, what the checker computes and what runs as analyses of
@@ -466,11 +469,17 @@ impl Holds {
 
 /// How many calls that are no term were typed and are not bound yet, and
 /// how many members not decided yet the calls typed lean on: a mark to
-/// compare with later.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+/// compare with later, made only by the rules (`Check::raised`), with
+/// the attempt it was made in. A driver that spends one
+/// (`Check::held_by_sequence`, `Check::stands_leaning`) is refused one
+/// made in an attempt given up, whose counts name calls taken back; one
+/// older than it should be binds more calls there, which refuses more
+/// or, for a sequence, moves calls typed inside it and no others.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Raised {
     new: u32,
     undecided: u32,
+    attempt: u32,
 }
 
 /// Where a part is walked: where nothing is counted, or in the counted
@@ -1112,6 +1121,10 @@ pub(crate) struct Count {
     held: Set<u32>,
     /// How many calls that are no term were typed and are not bound.
     pub(crate) new_values: u32,
+    /// How many sequences hold calls bound in front of their statements
+    /// and have not ended: a statement ends only where none does, so
+    /// what a sequence holds is given where it ends (`sequence_ends`).
+    pub(crate) sequences_holding: u32,
     /// The members not decided yet that the calls typed and not bound
     /// lean on.
     pub(crate) undecided: Vec<Leaned>,
@@ -1265,6 +1278,7 @@ pub(crate) struct CountMark {
     branch_fields: (u32, u32),
     held: Set<u32>,
     new_values: u32,
+    sequences_holding: u32,
     undecided: Vec<Leaned>,
     leans: usize,
     looked: usize,
@@ -1324,6 +1338,7 @@ impl Count {
             branch_fields: (0, 0),
             held: Set::default(),
             new_values: 0,
+            sequences_holding: 0,
             undecided: Vec::new(),
             leans: Vec::new(),
             looked: Vec::new(),
@@ -1519,6 +1534,7 @@ impl Count {
             branch_fields,
             held,
             new_values,
+            sequences_holding,
             undecided,
             leans,
             looked,
@@ -1580,6 +1596,7 @@ impl Count {
             branch_fields: *branch_fields,
             held: held.clone(),
             new_values: *new_values,
+            sequences_holding: *sequences_holding,
             undecided: undecided.clone(),
             leans: leans.len(),
             looked: looked.len(),
@@ -1687,6 +1704,7 @@ impl Count {
             branch_fields,
             held,
             new_values,
+            sequences_holding,
             undecided,
             leans,
             looked,
@@ -1721,6 +1739,7 @@ impl Count {
         self.branch_fields = branch_fields;
         self.held = held;
         self.new_values = new_values;
+        self.sequences_holding = sequences_holding;
         self.undecided = undecided;
         self.leans.truncate(leans);
         self.looked.truncate(looked);
@@ -1806,6 +1825,7 @@ impl<'s> Check<'s> {
         Raised {
             new: self.count.new_values,
             undecided: self.count.undecided.len() as u32,
+            attempt: self.serials.now(),
         }
     }
 
@@ -1827,7 +1847,10 @@ impl<'s> Check<'s> {
     /// lean on.
     #[must_use]
     pub fn undecided_since(&self, mark: Raised) -> &[Leaned] {
-        &self.count.undecided[mark.undecided as usize..]
+        self.count
+            .undecided
+            .get(mark.undecided as usize..)
+            .unwrap_or_default()
     }
 
     /// Says that the calls typed since a mark are bound: a statement in
@@ -1842,14 +1865,27 @@ impl<'s> Check<'s> {
     /// longer in the statement in work: the entry of a label, whose calls
     /// give the value of the sequence from there. The sequence holds it
     /// (`sequence_ends`). O(the members leaned on since).
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the mark was made in an attempt given up, or
+    /// before the sequence was opened: the calls it would move were not
+    /// typed in the sequence.
     pub fn held_by_sequence(
         &mut self,
         sequence: &mut crate::rules::typing::Sequence,
         mark: Raised,
-    ) {
+    ) -> Result<(), Wrong> {
+        self.alive(mark.attempt)?;
+        let opened = sequence.opened_at;
+        if mark.new < opened.new || mark.undecided < opened.undecided {
+            return Err(Wrong::Misplaced);
+        }
         let verdict = self.verdict_since(mark);
-        sequence.holds.join(verdict, self.undecided_since(mark));
+        let members = self.undecided_since(mark).to_vec();
+        sequence.hold(self, verdict, &members);
         self.bound_since(mark);
+        Ok(())
     }
 
     /// Says that what was typed since `mark`, which leans on members not
@@ -1860,8 +1896,10 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `NewValueInsideExpression` where a call that is no term was typed
-    /// since: that one needs a name.
+    /// since: that one needs a name; `Misplaced` where the mark was made
+    /// in an attempt given up.
     pub fn stands_leaning(&mut self, mark: Raised, spot: Spot) -> Result<(), Wrong> {
+        self.alive(mark.attempt)?;
         if self.verdict_since(mark) == Verdict::NoTerm {
             return Err(Wrong::NewValueInsideExpression);
         }
@@ -3850,6 +3888,7 @@ impl<'s> Check<'s> {
         self.count.whole_around.clear();
         self.count.erased = 0;
         self.count.new_values = 0;
+        self.count.sequences_holding = 0;
         self.count.undecided.clear();
         self.count.tracked = 0;
     }
