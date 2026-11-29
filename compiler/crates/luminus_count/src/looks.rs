@@ -164,7 +164,7 @@ impl Counting<'_> {
             type_ = part;
         }
         // A value that holds the mark of a cell in the frame is taken only
-        // where the cell ends (LUS4031), so no look is given it.
+        // where the cell ends (`Check::take`), so no look is given it.
         Ok(held.once() && !self.holds_frame(type_)?)
     }
 

@@ -173,12 +173,6 @@ LUS6011, LUS6014 and LUS9005 are deleted from the table
 (`luminus_diagnostics`): nothing gave them, and the text accepts the two
 crossings and makes every budget passed LUS9002.
 
-- LUS4031: memory.md, A local with an address: the frame mark is made and
-  taken by the checker alone, and no program can name or take it, so no
-  program can break the rule; a breach is a fault of the compiler
-  (LUS9003). Given by `luminus_typing` (`typed.rs`, `take_place_frame`)
-  through `luminus_checker` (`report/usage.rs`). The coverage test fails
-  on it.
 - LUS2016 for "no statement stands here to bind it in front"
   (`luminus_checker`: `walk/operators.rs`, `walk/places.rs`,
   `walk/records.rs`, `walk/cells.rs`): values.md names no such position,

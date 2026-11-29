@@ -53,7 +53,6 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::DefaultWhereItRuns => Code::DefaultDoesNotFit,
         FaultKind::Waits => Code::CannotInfer,
         FaultKind::NotClosed => Code::TermNotClosed,
-        FaultKind::FrameMarkOutOfPlace => Code::FrameMarkOutOfPlace,
         FaultKind::NotInHand => Code::ReadOfCellNotFull,
         FaultKind::Stuck => Code::ConstantIsStuck,
         FaultKind::CheckerMemoryEscapes => Code::ComputedValueCannotReachRuntime,
@@ -102,7 +101,6 @@ pub(crate) fn section(kind: FaultKind) -> &'static str {
         | FaultKind::CheckerMemoryEscapes
         | FaultKind::UndecidedPath
         | FaultKind::ChosenInProgram => "values.md#constants-and-keys",
-        FaultKind::FrameMarkOutOfPlace => "memory.md",
         FaultKind::NotInHand => "proofs.md#contents",
         FaultKind::LookedNotHeld | FaultKind::LookedTwice => "tokens.md#a-look",
         FaultKind::StepWhereOpened
@@ -147,9 +145,6 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::LookedTwice => {
             "`{name}` is given twice to one look, which reads tokens held together, each once"
-        }
-        FaultKind::FrameMarkOutOfPlace => {
-            "the mark of a cell in the frame is taken only where the cell ends: it does not leave the frame"
         }
         FaultKind::MayNotEndErased => {
             "this may not end: an `unbounded` loop, or a definition that holds one, stands where nothing runs or in a tracked function"

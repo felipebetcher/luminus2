@@ -51,10 +51,12 @@
 //! cell of the frame, a `Frame` or a tuple with one in a field
 //! (`known.rs`, `holds_frame`), is a `Typed` made with `Made::frame`. A
 //! rule takes one only where its cell ends (`end_cell`) or where the
-//! statement that opens what `cell` gave stands, and any other place is
-//! LUS4031 (`Check::take`). So a mark never leaves the frame, and each
-//! path ends the cell once, and the search for tokens never offers one
-//! elsewhere, as it offers a `Mask`. `Frame` has no instance of `NoMask`
+//! statement that opens what `cell` gave stands (`Check::take`). No
+//! program can name a mark (`language/memory.md`, A local with an
+//! address), so one given anywhere else is a part given in the wrong
+//! place, a fault of whoever drives the rules (`Misplaced`). So a mark
+//! never leaves the frame, and each path ends the cell once, and the
+//! search for tokens never offers one elsewhere, as it offers a `Mask`. `Frame` has no instance of `NoMask`
 //! too, so a value that holds a mark is no field and crosses to no thread
 //! (`judgment.rs`). One flag is read for each part taken, O(1).
 //!
@@ -132,7 +134,7 @@ pub struct Made {
     pub(crate) check: luminus_work::layer::Identity,
     /// Whether it is a local that holds the mark of a cell in the frame,
     /// which only `end_cell` and the statement that opens what `cell`
-    /// gave take (`Check::take`, LUS4031).
+    /// gave take (`Check::take`).
     pub(crate) frame: bool,
     /// The refinement in force where it was made: what the branches
     /// around had learned is true of it, so it is taken only where that
@@ -492,8 +494,8 @@ impl<'s> Typing<'s> {
     ///
     /// # Errors
     ///
-    /// As `take`, and `FrameMarkOutOfPlace` for a part that holds a mark
-    /// taken by a rule that takes none.
+    /// As `take`, and `Misplaced` for a part that holds a mark taken by
+    /// a rule that takes none.
     pub(crate) fn take_frame(&mut self, part: &Typed, takes_frame: bool) -> Result<(), Wrong> {
         self.take_place_frame(part, takes_frame)?;
         // What may not end it holds stands where it is taken.
@@ -528,11 +530,10 @@ impl<'s> Typing<'s> {
             return Err(Wrong::Misplaced);
         }
         // The mark of a cell in the frame is taken where its cell ends, or
-        // where what `cell` gave is opened: nothing else holds one.
+        // where what `cell` gave is opened: nothing else holds one, and no
+        // program names one.
         if part.made.frame && !takes_frame {
-            return Err(Wrong::Fault(
-                luminus_work::run::FaultKind::FrameMarkOutOfPlace,
-            ));
+            return Err(Wrong::Misplaced);
         }
         match part.made.logged {
             Some(logged) => self.stands(logged),

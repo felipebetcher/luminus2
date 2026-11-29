@@ -1160,7 +1160,8 @@ The block in work is the check's writer (`Check::work`).
   (`Known::Frame`, `Known::EndCell`): a part that holds a mark (a
   `Frame`, or a type with one in a field, `Check::holds_frame`) is
   taken only where `end_cell` takes its mark or where a statement opens
-  it (`Made::frame`, `Check::take_place`, LUS4031), so the mark never
+  it (`Made::frame`, `Check::take_place`; elsewhere `Misplaced`, a fault
+  of the driver, since no program names a mark), so the mark never
   leaves the frame and the count ends each cell once. `held` and
   `held_bounded` (`Known::Held`) stand only on a value the program has in hand
   (`Check::in_hand_value`, `language/memory.md`, Forgetting): a name

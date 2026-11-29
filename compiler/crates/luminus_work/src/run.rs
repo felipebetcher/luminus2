@@ -736,11 +736,6 @@ pub enum FaultKind {
     /// definition that may not end, stands where nothing runs or in a
     /// tracked function (`language/syntax.md`, Termination).
     MayNotEndErased,
-    /// A value that holds the mark of a cell in the frame is taken where
-    /// it is no mark of `end_cell` and no value a statement opens: the
-    /// mark would leave the frame (`language/memory.md`, A local with an
-    /// address).
-    FrameMarkOutOfPlace,
     /// `held` or `held_bounded` stands on a value that is not in hand: the
     /// value is not known filled, nor its addresses bounded
     /// (`language/memory.md`, Arrays, in hand).
