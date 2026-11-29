@@ -1,0 +1,12 @@
+//~ RULE theory.md#rules
+//~ RULE values.md#constants-and-keys
+// theory.md, Rules 6: what a binder the type calls through is given has
+// to end, a key as any other. A part whose walk waits is known once the
+// walk gives it, and so is a walk that waits inside it: what the inner
+// part holds is asked as the outer one is, and here it holds nothing.
+Flag = free type { Yes, No };
+Side = free type { Left, Right };
+choose = function (flag: constant Flag, a: Flag) -> Flag { a };
+ends = function (x: Flag) -> Flag {
+    choose(flag = { inner: Flag = match Side.Left { .Left { .No } }; inner }, a = x)
+};

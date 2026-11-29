@@ -35,6 +35,10 @@
 //! (`Check::fill_unknown`), what it holds goes through those steps and is
 //! taken where the unknown was, as if the part had stood there. So what
 //! may not end is neither lost nor taken as a mention where it was held.
+//! What the part holds of a walk that waited inside it is taken the same
+//! way, where and as the outer holding was taken (`holding_taken_at`, the
+//! one function that takes a holding by how it is taken, `Taking`), so the
+//! answer is the same whichever walks waited.
 //! A walk whose part is never given, its unknown solved by something
 //! else and the walk never taken up, would leave what was taken pending
 //! nowhere: the block is refused where it ends (`walk_not_given`).
@@ -307,11 +311,7 @@ impl<'s> Typing<'s> {
         }
         if !ends {
             let places = std::mem::take(&mut holding.places);
-            let whole = Holding {
-                places,
-                pending: Vec::new(),
-            };
-            self.holding_taken_at(whole, None, taken)?;
+            self.places_taken_at(places, None, taken)?;
             return Ok(holding.boxed());
         }
         for place in &mut holding.places {
@@ -364,13 +364,7 @@ impl<'s> Typing<'s> {
                     under.places.push(place);
                 }
                 Some(_) => {}
-                None if !place.applied => {
-                    let whole = Holding {
-                        places: vec![place],
-                        pending: Vec::new(),
-                    };
-                    self.holding_taken_at(whole, None, taken)?;
-                }
+                None if !place.applied => self.places_taken_at(vec![place], None, taken)?,
                 None => {
                     place.path.push(field);
                     if self.place_holds(&place) {
@@ -413,37 +407,60 @@ impl<'s> Typing<'s> {
                 let of = Some((part.type_(), whole));
                 let pending = !holding.pending.is_empty();
                 let at = self.taken_here(pending);
-                self.holding_taken_at(holding, of, &at)
+                self.holding_taken_at(holding, Taking::Taken(of), &at)
             }
             None => Ok(()),
         }
     }
 
-    /// `of` is the type and the value of the part, a record whose fields
-    /// a path may pass, read where code has to end. What a part walked
-    /// later will hold is kept, taken where `taken` stood once the walk
-    /// gives the part (`pending_given`).
+    /// A holding taken where `taken` stood, as `how` says. What a part
+    /// walked later will hold is kept and taken the same way once the
+    /// walk gives the part (`pending_given`), and so is what that part
+    /// holds of a walk inside it: one function takes each, so a holding
+    /// nested in another is taken as the one around it.
     fn holding_taken_at(
         &mut self,
         holding: Holding,
-        of: Option<PartRead>,
+        how: Taking,
         taken: &TakenAt,
     ) -> Result<(), Wrong> {
         for pending in holding.pending {
             let kept = PendingTaken {
                 pending,
                 at: *taken,
-                how: Taking::Taken(of),
+                how,
             };
             self.pending_taken(kept)?;
         }
+        match how {
+            Taking::Taken(of) => self.places_taken_at(holding.places, of, taken),
+            // What a binder the type of the callee calls through is given
+            // has to end.
+            Taking::CalledThrough => {
+                if !holding.places.is_empty() {
+                    self.logged_at(taken.place, |check| check.called_through_may_not_end());
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// The places a part holds, taken where `taken` stood. `of` is the
+    /// type and the value of the part, a record whose fields a path may
+    /// pass, read where code has to end.
+    fn places_taken_at(
+        &mut self,
+        places: Vec<Place>,
+        of: Option<PartRead>,
+        taken: &TakenAt,
+    ) -> Result<(), Wrong> {
         let (member, held, ends) = (taken.member, taken.held, taken.ends);
         let never = match (ends, held, of) {
             (true, false, Some((type_, whole))) => self.fields_never_called(type_, whole)?,
             _ => None,
         };
         let mut mentioned = false;
-        for place in holding.places {
+        for place in places {
             // Where code has to end, a field never called there holds
             // nothing that counts.
             if let (Some((_, never)), Some(first)) = (&never, place.at.first())
@@ -571,12 +588,8 @@ impl<'s> Typing<'s> {
         for field in pending.at.iter().rev() {
             holding = Self::built_holds([(*field, holding)]);
         }
-        match (holding, how) {
-            (Some(holding), Taking::Taken(of)) => self.holding_taken_at(*holding, of, &at)?,
-            (Some(_), Taking::CalledThrough) => {
-                self.logged_at(at.place, |check| check.called_through_may_not_end());
-            }
-            (None, _) => {}
+        if let Some(holding) = holding {
+            self.holding_taken_at(*holding, how, &at)?;
         }
         // A slot where nothing may not end is said nothing, and the
         // replay reads past it.
@@ -617,20 +630,9 @@ impl<'s> Typing<'s> {
         let Some(holding) = part.holding() else {
             return Ok(());
         };
-        if !holding.places.is_empty() {
-            self.called_through_may_not_end();
-            return Ok(());
-        }
+        let holding = holding.clone();
         let at = self.taken_here(false);
-        for pending in holding.pending.clone() {
-            let kept = PendingTaken {
-                pending,
-                at,
-                how: Taking::CalledThrough,
-            };
-            self.pending_taken(kept)?;
-        }
-        Ok(())
+        self.holding_taken_at(holding, Taking::CalledThrough, &at)
     }
 
     /// Whether what a place at the part itself holds reaches past the
@@ -831,7 +833,7 @@ impl<'s> Typing<'s> {
         let taken = self.taken_here(pending);
         let (whole, under) = self.split_bound(*holding);
         if let Some(whole) = whole {
-            self.holding_taken_at(*whole, None, &taken)?;
+            self.holding_taken_at(*whole, Taking::Taken(None), &taken)?;
         }
         Ok(under)
     }

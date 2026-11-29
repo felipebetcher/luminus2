@@ -133,14 +133,6 @@ what the compiler says, and where the defect is judged to be. Run one with
   not of the type of its binder": `Array(Byte, 8)` against
   `List(Content(Byte))`).
 
-- The closing run (`tunings=all pairs=all`) fails ten meetings, the
-  same at `0a5297f75`: `constants/keys.lus` (`named`) under the pairs of
-  `bound-local`, `tuple-field`, `tuple-pattern` and `under-match`, and
-  `constants/closed_in_front.lus` under `bound-local` with
-  `under-match`. The rewritten program reports LUS5003 at an argument of
-  a binder the function's type calls through (`choose(flag, a = x, b =
-  .No)`), which the program as written does not. Not located.
-
 ## The library, and what stays unverified
 
 The library now says what the text says: `threads.lus` has `Level`,
