@@ -15,7 +15,9 @@
 //! its calls go down by, the places it holds.
 //!
 //! A block ends in one function, `block_ends`, which takes the check and
-//! runs every judgment the block owes where it ends: what the classes
+//! runs every judgment the block owes where it ends: each comparison
+//! the walk went on past while it was blocked, asked once more
+//! (`owed.rs`), what the classes
 //! owed of a `type` that lacked constructors, the class and the
 //! proposition of each `type` not final when it was written, positivity
 //! and what a field holds of its thread, the copies the block demands,
@@ -50,6 +52,7 @@ use crate::rules::copies::{CopiesWalked, Cycles};
 use crate::rules::count::{Fault, Spot};
 use crate::rules::entries::Made;
 use crate::rules::holds::HoldsQuestion;
+use crate::rules::owed::Unmet;
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::stated::StatedRow;
 use crate::rules::termination::CycleMention;
@@ -143,6 +146,13 @@ pub struct BlockEnd {
     ///
     /// The first statement that does not stand, with its member.
     pub stated: Result<(), Refused>,
+    /// The comparisons the walk went on past while they were blocked,
+    /// each asked once more (`owed.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The first that is not equal.
+    pub comparisons: Result<(), Unmet>,
 }
 
 /// A block whose check ended (`Check::block_ends`): the check, and what
@@ -176,6 +186,9 @@ impl BlockEnd {
                     return refused(None, Wrong::Fault(fault.kind));
                 }
             }
+        }
+        if let Err(unmet) = &self.comparisons {
+            return refused(None, unmet.reason);
         }
         if let Some((former, refusal)) = self.formers.first() {
             return refused(Some(*former), wrong(refusal));
@@ -396,6 +409,7 @@ impl<'s> Check<'s> {
     /// it searched for. The answer holds what each refused, beside the
     /// check, which it reads and nobody writes.
     pub fn block_ends(mut self) -> Judged<'s> {
+        let comparisons = self.owed_at_end();
         let owed = self.settle_owed();
         let mut formers = Vec::new();
         for former in std::mem::take(&mut self.ended.formers) {
@@ -446,6 +460,7 @@ impl<'s> Check<'s> {
                 of_its_thread,
                 copies,
                 stated,
+                comparisons,
             },
         }
     }

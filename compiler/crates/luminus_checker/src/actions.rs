@@ -35,7 +35,7 @@ use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_rules::Reason;
 use luminus_terms::{Acts, Declaration, Member, Read};
 
-use luminus_rules::{Conversion, Wrong};
+use luminus_rules::Wrong;
 
 use crate::elaboration::{Elaborator, Stop, blame};
 use crate::names::Place;
@@ -96,15 +96,16 @@ pub(crate) fn settle(check: &mut Elaborator<'_>) {
     }
     crate::unknowns::clear_ready(check);
     for kept in check.elaboration.logs.late_comparisons.take() {
-        let comparison = kept.comparison;
-        let compared = luminus_rules::Check::where_asked(check, &comparison, |check| {
-            crate::unify::converted_at_last(check, comparison.found(), comparison.expected())
+        let owed = kept.owed;
+        let compared = luminus_rules::Check::where_asked(check, &owed.comparison(), |check| {
+            crate::unify::owed_at_last(check, owed)
         })
         .and_then(|compared| compared);
         let wrong = match compared {
-            Ok(Conversion::Equal) => continue,
-            Ok(Conversion::Apart(_)) => Wrong::Mismatch.into(),
-            Ok(Conversion::Blocked(_)) => Stop::from(Wrong::Mismatch),
+            Ok(crate::unify::AtLast::Discharged) => continue,
+            Ok(crate::unify::AtLast::Apart | crate::unify::AtLast::Waits(_)) => {
+                Stop::from(Wrong::Mismatch)
+            }
             Err(wrong) => wrong.into(),
         };
         blame(check, wrong, kept.place.at);

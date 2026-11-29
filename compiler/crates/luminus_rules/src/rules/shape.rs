@@ -413,7 +413,7 @@ impl<'s> Check<'s> {
         })
     }
 
-    fn flexible_shape(&self, flexible: Flexible) -> (Unknown, Environment) {
+    pub(crate) fn flexible_shape(&self, flexible: Flexible) -> (Unknown, Environment) {
         let node = self.state.region()[flexible];
         (node.unknown(), node.environment())
     }

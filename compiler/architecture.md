@@ -155,11 +155,20 @@ says only that the two differ: it holds no pair, and a comparison that
 answers it has caused nothing to be solved. A rule answers a blocked
 comparison to its driver as a step (below). A question the checker
 asks the rules, a fit or a value applied by the proposer, answers what
-it left blocked beside its answer (`Fitted`), whose answer comes only
-once the asker says what came of the pairs; a conversion the checker
+it left blocked beside its answer (`Fitted`); a conversion the checker
 asks is conversion alone. The rules call no one: the checker
-solves from the pairs in one place (`unify.rs`, `undecided`) and asks
-the rest again, never the two values whole. A
+solves from the pairs in one place (`unify.rs`, `undecided`), never the
+two values whole, and tells the rules nothing of what came of them. The
+rules ask the pairs again themselves; the rule goes on, or the answer
+comes, where they are equal, and is refused where one is apart. Where
+some are still blocked the walk goes on and the comparison is **owed**
+(`luminus_rules`, `owed.rs`): a row of the check, which only conversion
+answering equal discharges and an attempt given up takes back. The
+checker holds a handle on each row and asks it again once an unknown it
+waits on is solved; where the block ends the rules ask every row still
+owed once more, and a block with one that is not equal is not admitted.
+This is Agda's store of constraints: a definition with a constraint
+left unsolved is not accepted. A
 check a rule makes of what it derives itself, or a lookup, solves
 nothing and is conversion alone. Whoever
 needs more than the answer asks for it: where two types differ is the
@@ -188,9 +197,10 @@ a part found where a type is asked). Each value is taken by the method that adva
 so a driver gives a part only where a step asks it, and once, and has
 the result only from the last step. A step whose comparison conversion
 leaves blocked answers that it waits, with the pairs and the two types,
-having done nothing it must undo: the driver solves from the pairs or
-keeps them to ask again, answers what came of it, and the rule goes on
-from that step, with nothing walked again. The rule calls nothing of
+having done nothing it must undo: the driver solves what it can from
+the pairs, the rules ask them again, and the rule goes on from that
+step, the comparison owed where it is still blocked, with nothing
+walked again. The rule calls nothing of
 its driver, which holds it between two steps. What the rule puts in
 force for a part, as the refinement of a branch, the step that asks the
 part holds while the driver walks it, and the answer ends; so does a
@@ -225,8 +235,8 @@ type a rule asks a part at is an `Expected`, which only a rule makes. A
 value written back as a term is quote, which is in the rules and is
 reached only by a check that writes; its answer is
 typed by the driver of a finished term before a rule takes it, and a comparison
-that driver leaves blocked is handed back to the checker, which asks
-it again (`Check::take_handed_back`). What the checker
+that driver leaves blocked is owed and told to the checker, which asks
+it again (`Check::take_owed`). What the checker
 searches, the solution of an unknown, it writes through quote too, and
 the rules check it against the unknown's type as they give it (Unknowns).
 
@@ -1163,8 +1173,8 @@ What waits on an unknown hangs on a list of that unknown, and solving it
 wakes that list and nothing else. An answer a check keeps that more
 knowledge may change, that a value waits or the class of a type, hangs
 on the unknowns it met in the same way, and solving one drops those
-answers and no others (`luminus_values`, `answers.rs`). A comparison that waits is asked
-again. Conversion solves none: an unknown is solved from a pair a
+answers and no others (`luminus_values`, `answers.rs`). A comparison that waits is owed
+and asked again. Conversion solves none: an unknown is solved from a pair a
 blocked answer holds, or the question of where two types differ gives
 (`unify.rs`, `undecided`), alone, applied to variables, or inverted,
 only where one value fits, and a pair is asked again once what it

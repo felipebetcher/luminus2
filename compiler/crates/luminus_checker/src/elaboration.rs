@@ -466,7 +466,7 @@ pub(crate) struct BinderRecord<'s> {
 /// A comparison kept to the end of the block: it waited on the value of
 /// a binding decided there (`Elaboration::late`).
 pub(crate) struct LateComparison {
-    pub(crate) comparison: luminus_rules::Comparison,
+    pub(crate) owed: luminus_rules::Owed,
     pub(crate) place: Place,
 }
 
@@ -1185,6 +1185,7 @@ impl<R: Leaves> Leaves for crate::deciders::Unanswered<R> {
         }
     }
 }
+impl Leaves for crate::unify::AtLast {}
 impl Leaves for crate::measure::Down {}
 impl Leaves for crate::measure::Step {}
 impl Leaves for Stop {

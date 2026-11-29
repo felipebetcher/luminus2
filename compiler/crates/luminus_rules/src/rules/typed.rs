@@ -583,9 +583,9 @@ impl<'s> Check<'s> {
     /// the term at the type asked, or the term given back where the two
     /// types differ, for whoever may cast between them; where the
     /// comparison is blocked, that it waits (`Next::Waits`), the term
-    /// held, and the driver answers what came of the pairs
-    /// (`Waiting::answered`): so no run that can wait has a rule that
-    /// refuses there.
+    /// held, and the rule goes on once the driver solved what it could
+    /// from the pairs (`Waiting::answered`): so no run that can wait has
+    /// a rule that refuses there.
     ///
     /// # Errors
     ///

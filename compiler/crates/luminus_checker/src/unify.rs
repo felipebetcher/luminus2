@@ -10,7 +10,10 @@
 //! in one function (`undecided`): a pair headed by
 //! an unknown is solved where one value fits, by the rules below, and the
 //! rest are asked again as their unknowns are solved, never the two
-//! values whole.
+//! values whole. The search tells the rules nothing of what came of the
+//! pairs: they ask them again, and owe a comparison still blocked
+//! (`luminus_rules`, `owed.rs`), which this module keeps a handle on to
+//! ask again.
 //!
 //! An unknown that stands alone, read in the environment of the scope it
 //! was made in, is solved to the other side written back as a term of
@@ -57,7 +60,7 @@
 //! solves an unknown under a constructor. It is what fixes the values of
 //! a view where the type asked names a number (`some.rs`, `viewed`).
 //!
-//! A comparison that waits is kept in a list threaded from the unknown it
+//! A comparison owed is kept in a list threaded from the unknown it
 //! waits on, with the walks that wait on it (`walk.rs`); the rules
 //! tell the unknowns it gave a value (`Check::take_given`), and each
 //! one's list moves to a queue before the queue is read
@@ -68,11 +71,13 @@
 //! variables in the context of extensible unification", 1992): what a
 //! solution wakes is what waited on it, with no scan of what sleeps.
 //!
-//! When a definition ends, each comparison still waiting is asked once
+//! When a definition ends, each comparison still owed is asked once
 //! more with two calls of one definition compared by their arguments
-//! (`language/syntax.md`, Unification), under a checkpoint; one that does
-//! not come out equal is given up, with every unknown it solved. What
-//! waits after that is "cannot infer" for the oldest unknown left.
+//! (`language/syntax.md`, Unification), under a checkpoint; one the
+//! rules do not discharge is given up, with every unknown it solved.
+//! What waits after that is "cannot infer" for the oldest unknown left;
+//! a comparison owed past it is asked once more where the block ends,
+//! by the rules (`Check::block_ends`).
 //!
 //! **The end of a statement** fills what the statement left open by one
 //! list of stages, run by one driver (`stages`): the search for a token
@@ -135,8 +140,8 @@
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::Check;
 use luminus_rules::{
-    Blocked, Comparison, Conversion, EliminationShape, Environment, Fitted, GoesOn, HeadShape,
-    Held, Next, Refusal, Shape, Undecided, Value, Waiting as KernelWaiting, Wrong,
+    Blocked, Conversion, EliminationShape, Environment, Fitted, GoesOn, HeadShape, Held, Next,
+    Refusal, Shape, Undecided, Value, Waiting as KernelWaiting, Wrong,
 };
 use luminus_syntax::Expression;
 use luminus_terms::Read as _;
@@ -147,7 +152,7 @@ use crate::elaboration::{Elab, Elaborator, Stop, blame};
 use crate::names::{At, Place};
 use crate::unknowns::{Purpose, Waiting, Waits};
 use crate::walk::take_up_chosen;
-use luminus_rules::{Escape, Renaming};
+use luminus_rules::{Escape, Owed, Renaming};
 use luminus_structures::Map;
 
 /// Goes on from what conversion left blocked: each
@@ -159,15 +164,12 @@ use luminus_structures::Map;
 /// a pair again only after a solution of the round before, and the loop
 /// ends with the unknowns it can solve. Where nothing
 /// else moves, a `match` on an unknown against a value written with a
-/// constructor is inverted (`inverted`). What still waits is kept, where
-/// the rule hands its comparison, to be asked again once the unknown is
-/// solved, and the answer is then equal for now. O(the pairs, each
-/// solved or asked once for each unknown it waited on).
-pub(crate) fn undecided(
-    check: &mut Elaborator<'_>,
-    blocked: Blocked,
-    kept: Option<Comparison>,
-) -> Result<Conversion, Wrong> {
+/// constructor is inverted (`inverted`). What still waits is the answer,
+/// whose first pair says the unknown to wait on; the rules ask the pairs
+/// again themselves, and owe what is still blocked (`luminus_rules`,
+/// `owed.rs`). O(the pairs, each solved or asked once for each unknown
+/// it waited on).
+pub(crate) fn undecided(check: &mut Elaborator<'_>, blocked: Blocked) -> Result<Conversion, Wrong> {
     let mut pending = check.blocked_pairs(blocked);
     let mut waiting: Vec<Undecided> = Vec::new();
     let mut invertible = Vec::new();
@@ -215,21 +217,24 @@ pub(crate) fn undecided(
             break;
         }
     }
-    match (check.of_pairs(waiting), kept) {
-        (Conversion::Blocked(blocked), Some(comparison)) => {
-            if let Some(on) = check.first_waits_on(blocked) {
-                comparison_waits(check, comparison, on);
-            }
-            Ok(Conversion::Equal)
-        }
-        (answer, _) => Ok(answer),
+    Ok(check.of_pairs(waiting))
+}
+
+/// The unknown a comparison waits on once its pairs were gone on from
+/// (`undecided`): that of the first pair still blocked, or that the
+/// rules found where the search left none.
+fn waits_on(check: &Elaborator<'_>, answer: Conversion, owed: Owed) -> Option<Unknown> {
+    match answer {
+        Conversion::Blocked(blocked) => check.first_waits_on(blocked),
+        _ => None,
     }
+    .or(owed.waits_on())
 }
 
 /// A rule that is a value goes on from a step that waits (`luminus_rules`,
-/// `call.rs`): the pairs are solved or kept to be asked again, as
-/// `undecided` goes on from them with the comparison, and the rule is
-/// answered what came of them.
+/// `call.rs`): the pairs are solved from (`undecided`), the rules ask
+/// them again and go on, and a comparison they owe is kept to be asked
+/// again where the walk stands.
 pub(crate) fn went_on<'s, S: GoesOn>(
     check: &mut Elaborator<'s>,
     waiting: KernelWaiting<S>,
@@ -237,15 +242,24 @@ pub(crate) fn went_on<'s, S: GoesOn>(
     Ok(answered(check, waiting)??)
 }
 
-/// What the rule that waited answers once it is told what came of its
-/// pairs (`went_on`), its refusal as it is, for a driver that says one
-/// as the source names it.
+/// What the rule that waited answers once its pairs were gone on from
+/// (`went_on`), its refusal as it is, for a driver that says one as the
+/// source names it.
 pub(crate) fn answered<'s, S: GoesOn>(
     check: &mut Elaborator<'s>,
     waiting: KernelWaiting<S>,
 ) -> Result<Result<S::Step, Refusal>, Wrong> {
-    let answer = undecided(check, waiting.blocked(), Some(waiting.comparison()))?;
-    Ok(waiting.answered(check, answer))
+    let answer = undecided(check, waiting.blocked())?;
+    Ok(match waiting.answered(check) {
+        Ok((step, owed)) => {
+            if let Some(owed) = owed {
+                let on = waits_on(check, answer, owed);
+                owed_waits(check, owed, on);
+            }
+            Ok(step)
+        }
+        Err(refusal) => Err(refusal),
+    })
 }
 
 /// The step after one that compared: given, or gone on to from a wait
@@ -257,23 +271,60 @@ pub(crate) fn next<'s, S: GoesOn>(check: &mut Elaborator<'s>, next: Next<S>) -> 
     }
 }
 
+/// A comparison the rules owe, with the unknown to wait on.
+type OwedOn = (Owed, Option<Unknown>);
+
 /// The answer of a question of the rules that compares a value with a
 /// type on the way (`luminus_rules`, `Fitted`): the pairs of each
-/// comparison it left blocked are solved from (`undecided`), and a
-/// comparison that still waits is kept to be asked again where `kept`,
-/// as for a rule that waits; otherwise it refuses on what it waits on.
-/// The one place an asker goes on from what a question left blocked.
+/// comparison it left blocked are solved from (`undecided`), and the
+/// rules ask them again, owing what is still blocked; each comparison
+/// owed comes back with the unknown to wait on. The one place an asker
+/// goes on from what a question left blocked.
 fn answered_question<T>(
     check: &mut Elaborator<'_>,
     fitted: Fitted<T>,
-    kept: bool,
-) -> Result<T, Refusal> {
+) -> Result<(T, Vec<OwedOn>), Refusal> {
+    let answers = solved_from(check, &fitted)?;
+    let (answer, owed) = fitted.answered(check)?;
+    let owed = owed
+        .into_iter()
+        .zip(answers)
+        .filter_map(|(owed, answer)| Some((owed?, answer)))
+        .map(|(owed, answer)| (owed, waits_on(check, answer, owed)))
+        .collect();
+    Ok((answer, owed))
+}
+
+/// What the search makes of the pairs of each comparison a question
+/// left blocked (`undecided`), in their order.
+fn solved_from<T>(
+    check: &mut Elaborator<'_>,
+    fitted: &Fitted<T>,
+) -> Result<Vec<Conversion>, Wrong> {
     let waiting = fitted.waiting().to_vec();
     let mut answers = Vec::with_capacity(waiting.len());
-    for (blocked, comparison) in waiting {
-        answers.push(undecided(check, blocked, kept.then_some(comparison))?);
+    for (blocked, _) in waiting {
+        answers.push(undecided(check, blocked)?);
     }
-    fitted.answered(check, answers)
+    Ok(answers)
+}
+
+/// `answered_question`, each comparison owed kept to be asked again
+/// where the walk stands.
+fn answered_kept<T>(check: &mut Elaborator<'_>, fitted: Fitted<T>) -> Result<T, Refusal> {
+    let (answer, owed) = answered_question(check, fitted)?;
+    for (owed, on) in owed {
+        owed_waits(check, owed, on);
+    }
+    Ok(answer)
+}
+
+/// The answer of a question once the pairs it left blocked are solved
+/// from, where every comparison is equal: one still blocked refuses on
+/// what it waits on (`Fitted::settled`).
+fn settled_question<T>(check: &mut Elaborator<'_>, fitted: Fitted<T>) -> Result<T, Refusal> {
+    solved_from(check, &fitted)?;
+    fitted.settled(check)
 }
 
 /// What a question of the rules answers once what it left blocked is
@@ -281,7 +332,7 @@ fn answered_question<T>(
 /// kept to be asked again, and a refusal blamed at a place as a fit
 /// there is (`fits`).
 pub(crate) fn fitted_at<T>(check: &mut Elaborator<'_>, fitted: Fitted<T>, at: At) -> Elab<T> {
-    match answered_question(check, fitted, true) {
+    match answered_kept(check, fitted) {
         Ok(answer) => Ok(answer),
         Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => {
             Err(crate::printer::mismatch(
@@ -308,10 +359,8 @@ pub(crate) fn fit(
     found: Value,
     expected: Value,
 ) -> Result<(), Refusal> {
-    match fit_or_kept(check, found, expected)? {
-        None => Ok(()),
-        Some((_, unknown)) => Err(Refusal::Stuck(unknown)),
-    }
+    let fitted = fitted(check, found, expected)?;
+    settled_question(check, fitted)
 }
 
 /// Whether two values convert, by conversion alone and what it leaves
@@ -326,7 +375,7 @@ pub(crate) fn converted(
     right: Value,
 ) -> Result<Conversion, Wrong> {
     match check.conversion_asked(left, right)? {
-        Conversion::Blocked(blocked) => undecided(check, blocked, None),
+        Conversion::Blocked(blocked) => undecided(check, blocked),
         answer => Ok(answer),
     }
 }
@@ -358,7 +407,7 @@ pub(crate) fn applied(
     values: &[Value],
 ) -> Result<(Value, Value), Refusal> {
     let fitted = check.applied(callee, values)?;
-    answered_question(check, fitted, true)
+    answered_kept(check, fitted)
 }
 
 /// A tuple at its tuple type over values (`Check::tuple_at`), as
@@ -373,7 +422,7 @@ pub(crate) fn tuple_at(
     fields: &[Value],
 ) -> Result<Value, Refusal> {
     let fitted = check.tuple_at(tuple_type, fields)?;
-    answered_question(check, fitted, true)
+    answered_kept(check, fitted)
 }
 
 /// The next binder of a telescope given a value fitted to it
@@ -388,7 +437,7 @@ pub(crate) fn give_fitted(
     value: Value,
 ) -> Result<(), Refusal> {
     let fitted = check.give_fitted(telescope, value)?;
-    answered_question(check, fitted, true)
+    answered_kept(check, fitted)
 }
 
 /// The constructors of the `type` a value is of, given fields
@@ -404,7 +453,7 @@ pub(crate) fn constructor_fields(
     fields: &[Value],
 ) -> Result<Option<luminus_rules::ConstructorAt>, Refusal> {
     let fitted = check.constructor_fields(of, number, fields)?;
-    answered_question(check, fitted, true)
+    answered_kept(check, fitted)
 }
 
 /// A value written back as the part a rule asked for at a type
@@ -419,7 +468,7 @@ pub(crate) fn written_back(
     expected: luminus_rules::Expected,
 ) -> Result<luminus_rules::Typed, Refusal> {
     let fitted = check.written_back(value, expected)?;
-    answered_question(check, fitted, true)
+    answered_kept(check, fitted)
 }
 
 /// What solving a pair headed by an unknown comes to.
@@ -770,99 +819,119 @@ fn inverse(
 }
 
 /// Asks that a type found fit the type expected at a place: refused where
-/// they differ, kept where the answer waits on an unknown. Then asks again
-/// every comparison that an unknown solved since has woken.
+/// they differ, kept where the rules owe it (`luminus_rules`, `owed.rs`).
+/// Then asks again every comparison that an unknown solved since has
+/// woken.
 pub(crate) fn fits(check: &mut Elaborator<'_>, found: Value, expected: Value, at: At) -> Elab<()> {
     let place = check.elaboration.place(at);
-    compare(check, found, expected, place, None)?;
+    compare(check, found, expected, place)?;
     drain(check)
 }
 
+/// Compares a type found with the type expected, blamed at `place`:
+/// refused where they differ, kept where the rules owe it.
+fn compare(check: &mut Elaborator<'_>, found: Value, expected: Value, place: Place) -> Elab<()> {
+    let fitted = fitted(check, found, expected);
+    match fitted.and_then(|fitted| answered_question(check, fitted)) {
+        Ok(((), owed)) => {
+            for (owed, on) in owed {
+                owed_waits_at(check, owed, on, place);
+            }
+            Ok(())
+        }
+        Err(refusal) => Err(compare_refused(check, refusal, (found, expected), place)),
+    }
+}
+
 /// Compares a type found with the type expected where no place is
-/// blamed: what waits on an unknown is kept, and a refusal goes back to
-/// the walk, which blames it.
+/// blamed: what the rules owe is kept, and a refusal goes back to the
+/// walk, which blames it.
 pub(crate) fn fits_or_waits(
     check: &mut Elaborator<'_>,
     found: Value,
     expected: Value,
 ) -> Result<(), Refusal> {
-    match fit_or_kept(check, found, expected)? {
-        Some((comparison, unknown)) => {
-            comparison_waits(check, comparison, unknown);
-            Ok(())
-        }
-        None => Ok(()),
-    }
+    let fitted = fitted(check, found, expected)?;
+    answered_kept(check, fitted)
 }
 
-/// As `fit`, and where the comparison still waits, the comparison the
-/// rules made of it, which holds the refinement it was asked under, and
-/// what it waits on: whoever keeps it asks it again there
-/// (`Check::where_asked`).
-///
-/// # Errors
-///
-/// `Mismatch`, `Level`, and a comparison that waits where the rules
-/// handed none.
-fn fit_or_kept(
+/// The rules' fit of a type found to the type expected (`Check::fits`):
+/// the one place it is asked, whose answer every asker here goes on from
+/// (`answered_question`, `settled_question`).
+fn fitted(
     check: &mut Elaborator<'_>,
     found: Value,
     expected: Value,
-) -> Result<Option<(Comparison, Unknown)>, Refusal> {
-    let fitted = check.fits(found, expected)?;
-    let asked = fitted.waiting().first().map(|(_, comparison)| *comparison);
-    match (answered_question(check, fitted, false), asked) {
-        (Ok(()), _) => Ok(None),
-        (Err(Refusal::Stuck(unknown)), Some(comparison)) => Ok(Some((comparison, unknown))),
-        (Err(refusal), _) => Err(refusal),
-    }
+) -> Result<Fitted<()>, Refusal> {
+    check.fits(found, expected)
 }
 
-/// Keeps a comparison that waits on an unknown, where the walk stands,
-/// to ask it again once the unknown is solved.
-pub(crate) fn comparison_waits(
-    check: &mut Elaborator<'_>,
-    comparison: Comparison,
-    unknown: Unknown,
-) {
+/// Keeps a comparison the rules owe, where the walk stands, to ask it
+/// again once the unknown it waits on is solved; at once where it waits
+/// on none.
+fn owed_waits(check: &mut Elaborator<'_>, owed: Owed, on: Option<Unknown>) {
     let run = &check.elaboration;
     let place = run.place(run.standing_at);
-    crate::elaboration::unknowns(check)
-        .wait_new(unknown, Waiting::new(Waits::Comparison(comparison), place));
+    owed_waits_at(check, owed, on, place);
 }
 
-fn compare(
-    check: &mut Elaborator<'_>,
-    found: Value,
-    expected: Value,
-    place: Place,
-    kept: Option<u32>,
-) -> Elab<()> {
-    match fit_or_kept(check, found, expected) {
-        Ok(None) => {
-            if let Some(kept) = kept {
-                crate::elaboration::unknowns(check).settle(kept);
-            }
-            Ok(())
+/// `owed_waits`, blamed at `place` where it is refused.
+fn owed_waits_at(check: &mut Elaborator<'_>, owed: Owed, on: Option<Unknown>, place: Place) {
+    let step = Waiting::new(Waits::Owed(owed), place);
+    let unknowns = crate::elaboration::unknowns(check);
+    match on {
+        Some(on) => {
+            unknowns.wait_new(on, step);
         }
-        Ok(Some((comparison, unknown))) => {
+        None => unknowns.woken_new(step),
+    }
+}
+
+/// Asks a comparison the rules owe again, a step that waited (`drain`),
+/// under the refinement it was asked under: the rules ask it whole, the
+/// pairs it leaves blocked are solved from, and the rules ask them
+/// again. Discharged, the step is answered; still owed, it waits on the
+/// next unknown; apart, the mismatch is said at its place.
+fn owed_compared(check: &mut Elaborator<'_>, owed: Owed, place: Place, kept: u32) -> Elab<()> {
+    let comparison = owed.comparison();
+    let asked = check.owed_asked(owed);
+    match asked.and_then(|fitted| answered_question(check, fitted)) {
+        Ok(((), still)) => {
             let unknowns = crate::elaboration::unknowns(check);
-            match kept {
-                Some(kept) => unknowns.wait(unknown, kept),
+            match still.first() {
+                Some(&(_, Some(on))) => unknowns.wait(on, kept),
+                // Owed on nothing the search can name: asked again where
+                // the definition ends.
+                Some(&(_, None)) => {}
                 None => {
-                    unknowns.wait_new(unknown, Waiting::new(Waits::Comparison(comparison), place));
+                    unknowns.settle(kept);
                 }
             }
             Ok(())
         }
-        Err(refusal) if refusal.is_mismatch() => Err(crate::printer::mismatch(
+        Err(refusal) => {
+            let sides = (comparison.found(), comparison.expected());
+            Err(compare_refused(check, refusal, sides, place))
+        }
+    }
+}
+
+/// A comparison refused at a place: a mismatch says both types.
+fn compare_refused(
+    check: &mut Elaborator<'_>,
+    refusal: Refusal,
+    (found, expected): (Value, Value),
+    place: Place,
+) -> Stop {
+    match refusal.is_mismatch() {
+        true => crate::printer::mismatch(
             check,
             found,
             expected,
             "theory.md#conversion-and-equality",
             place.at,
-        )),
-        Err(refusal) => Err(blame(check, Stop::Refusal(refusal), place.at)),
+        ),
+        false => blame(check, Stop::Refusal(refusal), place.at),
     }
 }
 
@@ -977,11 +1046,10 @@ fn drain_since(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
         let waiting = crate::elaboration::step(check, kept);
         match waiting.what {
             Waits::Done => {}
-            Waits::Comparison(comparison) => {
+            Waits::Owed(owed) => {
                 let place = waiting.place;
-                Check::where_asked(check, &comparison, |check| {
-                    let (found, expected) = (comparison.found(), comparison.expected());
-                    compare(check, found, expected, place, Some(kept))
+                Check::where_asked(check, &owed.comparison(), |check| {
+                    owed_compared(check, owed, place, kept)
                 })??;
             }
             Waits::Kind(ref question) => {
@@ -1710,7 +1778,7 @@ fn default(check: &mut Elaborator<'_>, open: ValueOpen<'_>) -> Elab<()> {
     // Read and compared in the unknown's scope, under its refinement.
     in_own_scope(check, unknown, |check, _| {
         let binder = check.unknown_read_here(unknown)?;
-        compare(check, default, binder, place, None)
+        compare(check, default, binder, place)
     })
     .map_err(Stop::from)
     .and_then(|compared| compared)
@@ -3118,42 +3186,35 @@ pub(crate) fn answered_where_it_stands(check: &mut Elaborator<'_>, unknown: Unkn
 fn ask_at_last(check: &mut Elaborator<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
     for kept in kept {
         let waiting = crate::elaboration::step(check, kept as u32);
-        let Waits::Comparison(comparison) = waiting.what else {
+        let Waits::Owed(owed) = waiting.what else {
             continue;
         };
         let place = waiting.place;
+        let comparison = owed.comparison();
         let (found, expected) = (comparison.found(), comparison.expected());
-        // Kept where the two come out equal; what any other answer did is
+        // Kept where the rules discharge it; what any other answer did is
         // taken back.
         // An answer given up leaves what it waits on, or that the two are
         // apart, and none of its values.
         let tried = Check::where_asked(check, &comparison, |check| {
             crate::elaboration::attempt(check, |check| {
-                Ok(
-                    match crate::unify::converted_at_last(check, found, expected) {
-                        Ok(Conversion::Equal) => crate::elaboration::Tried::Kept(()),
-                        Ok(Conversion::Apart(apart)) => {
-                            crate::elaboration::Tried::GivenUp(Ok(Err(apart)))
-                        }
-                        Ok(Conversion::Blocked(blocked)) => match check.first_waits_on(blocked) {
-                            Some(on) => crate::elaboration::Tried::GivenUp(Ok(Ok(on))),
-                            None => crate::elaboration::Tried::GivenUp(Err(Wrong::Malformed)),
-                        },
-                        Err(wrong) => crate::elaboration::Tried::GivenUp(Err(wrong)),
-                    },
-                )
+                Ok(match owed_at_last(check, owed) {
+                    Ok(AtLast::Discharged) => crate::elaboration::Tried::Kept(()),
+                    Ok(other) => crate::elaboration::Tried::GivenUp(Ok(other)),
+                    Err(wrong) => crate::elaboration::Tried::GivenUp(Err(wrong)),
+                })
             })
         })?;
         let compared = match tried? {
-            crate::elaboration::Tried::Kept(()) => Ok(None),
-            crate::elaboration::Tried::GivenUp(other) => other.map(Some),
+            crate::elaboration::Tried::Kept(()) => Ok(AtLast::Discharged),
+            crate::elaboration::Tried::GivenUp(other) => other,
         };
         match compared {
-            Ok(None) => {
+            Ok(AtLast::Discharged) => {
                 crate::elaboration::unknowns(check).settle(kept as u32);
                 drain(check)?;
             }
-            Ok(Some(Ok(on))) => {
+            Ok(AtLast::Waits(on)) => {
                 // A value the end of the block decides is compared then.
                 // Only a comparison waits for it: a step of the walk that
                 // reads it is forced below. The call it stands for is of
@@ -3169,18 +3230,18 @@ fn ask_at_last(check: &mut Elaborator<'_>, kept: Vec<usize>, blames: bool) -> El
                         .logs
                         .late
                         .iter()
-                        .any(|late| late.unknown() == on)
+                        .any(|late| Some(late.unknown()) == on)
                 {
                     let unknowns = crate::elaboration::unknowns(check);
                     unknowns.settle(kept as u32);
                     let run = &mut check.elaboration;
                     run.logs
                         .late_comparisons
-                        .push(crate::elaboration::LateComparison { comparison, place });
+                        .push(crate::elaboration::LateComparison { owed, place });
                 }
             }
-            Ok(Some(Err(_))) if !blames => {}
-            Ok(Some(Err(_))) => {
+            Ok(AtLast::Apart) if !blames => {}
+            Ok(AtLast::Apart) => {
                 let error = Check::where_asked(check, &comparison, |check| {
                     crate::printer::mismatch(
                         check,
@@ -3198,6 +3259,43 @@ fn ask_at_last(check: &mut Elaborator<'_>, kept: Vec<usize>, blames: bool) -> El
         }
     }
     Ok(())
+}
+
+/// What a comparison owed comes to where it is asked at last.
+pub(crate) enum AtLast {
+    /// Conversion found it equal, and the rules discharged it.
+    Discharged,
+    /// It still waits, on this unknown where one is named.
+    Waits(Option<Unknown>),
+    Apart,
+}
+
+/// Asks a comparison owed at last (`Check::at_last`), where it was asked:
+/// two calls of one definition that wait are compared by their
+/// arguments, and the pairs are gone on from so too. The rules ask it
+/// whole and then the pairs again, and discharge it where it is equal.
+///
+/// # Errors
+///
+/// At the bound of the check, and for a value no typed term has.
+pub(crate) fn owed_at_last(check: &mut Elaborator<'_>, owed: Owed) -> Result<AtLast, Wrong> {
+    Check::at_last(check, |check| {
+        let asked = check.owed_asked(owed);
+        match asked.and_then(|fitted| answered_question(check, fitted)) {
+            Ok(((), still)) => Ok(match still.first() {
+                Some(&(_, on)) => AtLast::Waits(on),
+                None => AtLast::Discharged,
+            }),
+            Err(Refusal::Stuck(on)) => Ok(AtLast::Waits(Some(on))),
+            Err(refusal @ (Refusal::Differs(..) | Refusal::Wrong(_))) if refusal.is_mismatch() => {
+                Ok(AtLast::Apart)
+            }
+            Err(Refusal::Wrong(Wrong::Level) | Refusal::Differs(Wrong::Level, _)) => {
+                Ok(AtLast::Apart)
+            }
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
+        }
+    })
 }
 
 /// A binding by a pattern takes its value apart where it stands, so its
@@ -3236,7 +3334,7 @@ fn comparisons_asked(check: &mut Elaborator<'_>, unknowns: &[Unknown]) -> Elab<(
         let unknowns = &crate::elaboration::unknowns(check);
         let mut next = unknowns.first_waiting(unknown);
         while let Some(at) = next {
-            if matches!(unknowns.step(at).what, Waits::Comparison { .. })
+            if matches!(unknowns.step(at).what, Waits::Owed { .. })
                 && !kept.contains(&(at as usize))
             {
                 kept.push(at as usize);

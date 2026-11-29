@@ -28,10 +28,10 @@
 //! - `Waits`: a comparison of the step is blocked (`Waiting`,
 //!   `undecided.rs`), with the pairs conversion could not decide and the
 //!   two types. The step has done nothing it must undo: the part is
-//!   held, not taken. The driver solves from the pairs, or keeps them to
-//!   ask again once their unknowns are solved, and answers what came of
-//!   it (`Waiting::answered`); the rule goes on from that step, and
-//!   nothing walked is walked again.
+//!   held, not taken. The driver solves what it can from the pairs, the
+//!   rules ask them again (`Waiting::answered`), owing the comparison
+//!   where some are still blocked (`owed.rs`), and the rule goes on from
+//!   that step; nothing walked is walked again.
 //! - `Typed`: the call, typed, and its node written.
 //!
 //! A refusal is the error of the method that advances (`Refusal`); a

@@ -628,3 +628,66 @@ fn an_older_began_is_refused_while_a_newer_one_is_open() {
     assert_eq!(check.began_unused(older), Err(Wrong::Misplaced));
     assert_eq!(check.began_unused(newer), Ok(()));
 }
+
+/// A comparison a question left blocked that its asker goes on past is
+/// owed by the check: it is discharged only where conversion finds it
+/// equal, owed again where an attempt that discharged it is given up,
+/// and asked once more where the block ends, which refuses the block
+/// where it is not equal (`owed.rs`).
+#[test]
+fn a_comparison_gone_on_past_is_owed_until_conversion_finds_it_equal() {
+    let naturals = naturals();
+    // A member `zero: Natural = 0`, and an entry of `Natural` no term
+    // holds, compared with `0`.
+    let with_an_entry = |given: u32| {
+        let mut builder = TermBuilder::new();
+        let (entry, entry_term) = builder.unknown();
+        let natural = naturals.type_(&mut builder);
+        let zero = naturals.number(&mut builder, 0);
+        let given = naturals.number(&mut builder, given);
+        let member = builder.reserve();
+        builder.define(member, natural, zero);
+        let mut check = with_a_type(builder);
+        let natural = value_of(&mut check, natural);
+        check.declare_entry(entry, natural).unwrap();
+        let (entry_value, zero_value) =
+            (value_of(&mut check, entry_term), value_of(&mut check, zero));
+        // Gone on past while it is blocked: owed.
+        let fitted = check.fits(entry_value, zero_value).unwrap();
+        assert_eq!(fitted.waiting().len(), 1);
+        let ((), owed) = fitted.answered(&mut check).unwrap();
+        let Some(Some(owed)) = owed.first().copied() else {
+            panic!("a comparison still blocked is not owed");
+        };
+        assert!(check.still_owed(&owed));
+        // An attempt that solves the entry to `0` discharges it, and
+        // given up, owes it again.
+        let checkpoint = check.checkpoint();
+        check.give_entry(entry, zero, Showing::nothing()).unwrap();
+        let asked = check.owed_asked(owed).unwrap();
+        assert!(asked.waiting().is_empty());
+        assert!(!check.still_owed(&owed));
+        check.rollback(checkpoint);
+        assert!(check.still_owed(&owed));
+        // Given a value and never asked again: the end of the block asks.
+        check.give_entry(entry, given, Showing::nothing()).unwrap();
+        check.block_ends()
+    };
+    let judged = with_an_entry(1);
+    assert!(
+        judged
+            .end()
+            .comparisons
+            .is_err_and(|unmet| unmet.reason == Wrong::Mismatch)
+    );
+    assert!(
+        judged
+            .end()
+            .refused()
+            .is_some_and(|refused| refused.reason == Wrong::Mismatch)
+    );
+    let (frozen, _) = judged.admit(&mut Admissions::default(), &[]);
+    assert!(frozen.is_ok_and(|frozen| frozen.shown.admitted.is_err()));
+    // Given the value it is equal to, the end of the block finds it so.
+    assert!(with_an_entry(0).end().comparisons.is_ok());
+}

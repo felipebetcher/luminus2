@@ -2505,6 +2505,38 @@ fn block_end_said<'s>(
         Ok(None) => {}
     }
     crate::copies::said(check, &end.copies);
+    // A comparison the walk went on past that the rules found not equal
+    // where the block ends: said where it was asked, unless the block
+    // said an error already, which a statement that failed leaves.
+    let said = check
+        .elaboration
+        .logs
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.code.severity() == luminus_diagnostics::Severity::Error);
+    if let (Err(unmet), false) = (&end.comparisons, said) {
+        let place = Place::of_spot(unmet.spot).unwrap_or_else(|| {
+            let run = &check.elaboration;
+            run.place(run.standing_at)
+        });
+        let run = &mut check.elaboration;
+        run.statement = statements[place.statement as usize];
+        run.statement_index = place.statement;
+        match unmet.reason {
+            Wrong::Mismatch => {
+                crate::printer::mismatch(
+                    check,
+                    unmet.found,
+                    unmet.expected,
+                    "theory.md#conversion-and-equality",
+                    place.at,
+                );
+            }
+            reason => {
+                blame(check, reason.into(), place.at);
+            }
+        }
+    }
 }
 
 /// Where a field of a constructor is written, or its result where no

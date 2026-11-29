@@ -12,7 +12,7 @@ use crate::rules::action::Verdict;
 use crate::rules::check::Check;
 use crate::rules::entries::ReadAs;
 use crate::rules::entries::Showing;
-use crate::rules::run::{Refusal, Wrong};
+use crate::rules::run::{Conversion, Refusal, Wrong};
 use crate::rules::termination::AwaitedSignature;
 use crate::rules::typed::{Expected, Typed};
 use crate::rules::typing::Sequence;
@@ -354,7 +354,7 @@ impl<'s> Check<'s> {
     /// a statement, a motive, the type of a hypothesis. Where the value
     /// holds an unknown that is not written yet, an entry stands for it,
     /// and the two are kept for the driver to make one once what the
-    /// value waits on is given (`Check::take_stated_waiting`).
+    /// value waits on is given, owed (`Check::take_owed`).
     ///
     /// # Errors
     ///
@@ -575,9 +575,10 @@ impl<'s> Check<'s> {
     /// at another, the answer is the fit of the part's type to the
     /// unknown's, as the rule of a part found where a type is asked
     /// compares them (`checked`), with the comparison it left blocked
-    /// beside it (`Fitted`), which whoever filled it goes on from: the value is
-    /// given, and stands only once they are answered. O(1) beside the
-    /// fit and the type written.
+    /// beside it (`Fitted`), which whoever filled it goes on from. The
+    /// value is given at once, so that comparison is owed at once
+    /// (`owed.rs`): the block stands only once conversion finds it equal.
+    /// O(1) beside the fit and the type written.
     ///
     /// # Errors
     ///
@@ -629,7 +630,7 @@ impl<'s> Check<'s> {
                 }
             }
         };
-        let fitted = Fitted::new((), waiting, false);
+        let fitted = Fitted::owed_now(self, (), waiting);
         // A function or a tuple is bound with the unknown's type, which
         // the part fits.
         let term = self.with_its_type(unknown, part.term());
@@ -643,23 +644,45 @@ impl<'s> Check<'s> {
     /// Gives up the part a walk taken up gave for an unknown that a
     /// comparison solved while the walk waited, its value compared with
     /// the solution: what the part holds is taken where the unknown was,
-    /// as `fill_unknown` takes it. O(the holdings of the unknown taken).
+    /// as `fill_unknown` takes it, and the answer is the comparison of the
+    /// part's value with the solution, the two to be one, owed at once
+    /// where conversion leaves it blocked (`Fitted::owed_now`). O(the
+    /// holdings of the unknown taken, and the comparison).
     ///
     /// # Errors
     ///
     /// `Misplaced` where the unknown has no solution, or where the part
-    /// was not walked in its scope, or made in an attempt given up.
-    pub fn given_for_solved(&mut self, unknown: Unknown, mut part: Typed) -> Result<(), Wrong> {
+    /// was not walked in its scope, or made in an attempt given up; and
+    /// `Mismatch` where the value and the solution are apart.
+    pub fn given_for_solved(
+        &mut self,
+        unknown: Unknown,
+        mut part: Typed,
+    ) -> Result<Fitted<()>, Refusal> {
         self.alive(part.made.attempt)?;
-        if luminus_terms::Read::solution(&self.work, unknown).is_none()
-            || self.entry_environment(unknown) != Some(part.made.environment)
-        {
-            return Err(Wrong::Misplaced);
+        let solution = luminus_terms::Read::solution(&self.work, unknown);
+        let environment = self.entry_environment(unknown);
+        let (Some(solution), Some(environment)) = (solution, environment) else {
+            return Err(Wrong::Misplaced.into());
+        };
+        if environment != part.made.environment {
+            return Err(Wrong::Misplaced.into());
         }
+        let found = self.value(&part)?;
         let holding = part.holding_taken();
         self.pending_given(unknown, holding)?;
         self.given_up(part);
-        Ok(())
+        let expected = self.evaluate(solution, environment)?;
+        self.level_refused = false;
+        let comparison = crate::rules::undecided::Comparison::exact(self, found, expected);
+        let waiting = match self.conversion(found, expected)? {
+            Conversion::Blocked(blocked) => vec![(blocked, comparison)],
+            answer => {
+                self.fitted_after(comparison, answer)?;
+                Vec::new()
+            }
+        };
+        Ok(Fitted::owed_now(self, (), waiting))
     }
 
     /// A function or a tuple that solves an unknown, as the name of a

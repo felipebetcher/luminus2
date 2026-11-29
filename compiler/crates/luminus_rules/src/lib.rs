@@ -55,6 +55,7 @@ pub use rules::matching::{
     OfTake, Offer, Rest, RestStep, SplitKind, SplitStep, Stated, StatedWaits, Taking,
 };
 pub use rules::numbers::Numeric;
+pub use rules::owed::{Owed, OwedMade, Unmet};
 pub use rules::parts::{PartAsking, PartAt, PartRests, PartStep, PartWaits, Parts};
 pub use rules::reading::{Reading, Related, Relation, Source, StandsFor};
 pub use rules::rules_in_force::{Assignment, InForce, Rule, Rules, RulesByBlock, Status, Symbol};

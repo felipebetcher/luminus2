@@ -94,17 +94,34 @@ written (`search.rs`). The block in work is the check's writer
   nothing answers its driver the same three (`compared_as_it_stands`,
   `AsItStands`, with the unknowns its pairs wait on); its yes or no,
   `converts_as_it_stands`, is the rules' own, where an unknown is the
-  driver's to wait on. A rule that is a value asks a part at a
+  driver's to wait on. One unknown read in two environments that hold
+  the same values for its scope, and one unknown applied to values that
+  convert, is one value whatever it is solved to (`one_reading`,
+  `compare_heads`). A rule that is a value asks a part at a
   type by `has_type_or_waits`, which gives a blocked comparison back as
   its pairs and the two types (`Compared`), and the rule answers its
-  driver that it waits (`Waiting`); the driver's answer is told the run
-  and refused from the one place a fit refuses (`fitted_after`). A
-  question that is no rule, `Check::fits` and the proposer's
-  application of values (`applied.rs`, `constructor_fields`,
-  `written_back`), answers each comparison it left blocked beside its
-  answer (`Fitted`), which comes only from `Fitted::answered`, told what
-  came of each: the asker goes on from the pairs as a driver does from
-  a step that waits. Conversion alone (`Check::conversion`, and
+  driver that it waits (`Waiting`). A question that is no rule,
+  `Check::fits` and the proposer's application of values (`applied.rs`,
+  `constructor_fields`, `written_back`), answers each comparison it left
+  blocked beside its answer (`Fitted`). The driver solves what it can
+  from the pairs and tells the rules nothing of them: the rule goes on,
+  or the answer comes, only once the rules asked the pairs again
+  (`Waiting::answered`, `Fitted::answered`, `pairs_again`), a pair apart
+  refused from the one place a fit refuses (`fitted_after`). A
+  comparison still blocked there is **owed** (`owed.rs`): a row of the
+  check, discharged only where the rules ask it again and conversion
+  answers equal (`Check::owed_asked`), taken back with an attempt given
+  up, and asked once more where the block ends, which refuses the block
+  where it is not equal (`block_ends`, `Unmet`). So is a comparison the
+  rules go on past for themselves: a value a node states that waits on
+  an entry (`stated_value`), and one the driver of a finished term
+  leaves blocked reading a term written back; those are told to the
+  driver (`Check::take_owed`). The driver holds a handle on each row to
+  ask it again once an unknown it waits on is solved; one it never asks
+  is asked where the block ends. A question whose answer stands before
+  it is answered, an unknown given a value (`fill_unknown`) or a walk
+  given up for the solution (`given_for_solved`), owes what it left
+  blocked at once (`Fitted::owed_now`). Conversion alone (`Check::conversion`, and
   `Check::at_last` around it) is what an asker that solves from the
   pairs itself asks, and the whole of a question that solves nothing,
   as the unification of indices, a walk that asks whether it met a type
@@ -177,9 +194,9 @@ written (`search.rs`). The block in work is the check's writer
   of the block in work, or reads the node there where it is written
   already (`Fresh`). `Check::checked` is the rule of a part found where a type is
   asked, and the only one, of one step: where its comparison is
-  blocked, it answers that it waits (`Next`), and the driver keeps the
-  comparison to ask again, so no run that can wait has a rule that
-  refuses there. A part of another type is given back (`Mismatched`)
+  blocked, it answers that it waits (`Next`), and goes on once the
+  driver solved what it could, the comparison owed where it is still
+  blocked, so no run that can wait has a rule that refuses there. A part of another type is given back (`Mismatched`)
   for whoever casts, where the two are apart at once or once the driver
   answered (`GoesOn::refused`).
   A fit that refuses answers the two types with its refusal
@@ -229,8 +246,8 @@ written (`search.rs`). The block in work is the check's writer
   part stands, so its uses are counted at the binder that takes it, as a
   walk of the finished term counts them. A type written back from values
   (`written_typed`) is read by the driver of a finished term, and a
-  comparison it leaves blocked there is handed back
-  (`Check::take_handed_back`), the part taken at its type: the rules
+  comparison it leaves blocked there is owed and told to whoever runs
+  the rules (`Check::take_owed`), the part taken at its type: the rules
   that made the values compared their parts already, and whoever runs
   the rules asks it again. A value is written
   as the term that was checked: a `match` on a variable that a

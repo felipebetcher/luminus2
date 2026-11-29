@@ -52,7 +52,7 @@
 //! made can be reached again. Nothing is put on the trail outside an
 //! attempt.
 
-use luminus_rules::{Comparison, KindQuestion, Refinement, Value, Woken, Writer};
+use luminus_rules::{Comparison, KindQuestion, Owed, Refinement, Value, Woken, Writer};
 use luminus_terms::Read as _;
 use luminus_terms::{Class, Unknown};
 
@@ -148,9 +148,10 @@ impl<'s> Waiting<'s> {
 }
 
 pub(crate) enum Waits<'s> {
-    /// A comparison of a type found with the type expected, asked again
-    /// under the refinement it holds (`Check::where_asked`).
-    Comparison(Comparison),
+    /// A comparison the rules owe (`luminus_rules`, `owed.rs`), asked
+    /// again under the refinement it was asked under
+    /// (`Check::where_asked`).
+    Owed(Owed),
     /// A part of the source whose walk goes on once a type is known.
     Walk(Box<Walk<'s>>),
     /// The kind of a function type, asked again once a class it reads
@@ -381,8 +382,8 @@ impl<'s> Unknowns<'s> {
             let mut next = entry.waiting;
             while let Some(step) = next {
                 let waiting = &self.steps[step as usize];
-                if let Waits::Comparison(comparison) = waiting.what {
-                    out.push((entry.entry.unknown, comparison));
+                if let Waits::Owed(owed) = waiting.what {
+                    out.push((entry.entry.unknown, owed.comparison()));
                 }
                 next = waiting.next;
             }
@@ -409,7 +410,7 @@ impl<'s> Unknowns<'s> {
     /// A new step woken from the start: a comparison handed back, asked
     /// again at the next drain. An attempt given up drops it with the
     /// steps and the woken made since its mark.
-    fn woken_new(&mut self, step: Waiting<'s>) {
+    pub(crate) fn woken_new(&mut self, step: Waiting<'s>) {
         self.steps.push(step);
         self.ready.push(self.steps.len() as u32 - 1);
     }
@@ -493,7 +494,7 @@ impl<'s> Unknowns<'s> {
         if self.attempts > 0 {
             // A walk taken up is consumed where it is taken up.
             let again = match &what {
-                Waits::Comparison(comparison) => Some(Waits::Comparison(*comparison)),
+                Waits::Owed(owed) => Some(Waits::Owed(*owed)),
                 Waits::Kind(question) => Some(Waits::Kind(question.clone())),
                 Waits::Stages { unknown, ended } => Some(Waits::Stages {
                     unknown: *unknown,
@@ -606,11 +607,11 @@ impl<'s> Unknowns<'s> {
 
 /// Takes what the rules told since this was last done: each question of
 /// a kind that waits becomes a step that waits on its entry
-/// (`Check::take_kinds_waiting`), and so does each value a node states
-/// that could not be written yet, as the comparison of the entry written
-/// in its place with it (`Check::take_stated_waiting`); each comparison
-/// its driver left blocked reading a term written back is a step woken,
-/// asked again as a comparison kept is (`Check::take_handed_back`); then
+/// (`Check::take_kinds_waiting`), and so does each comparison the rules
+/// owe for themselves (`Check::take_owed`): that of a value a node states
+/// that could not be written yet with the entry written in its place,
+/// and one their driver left blocked reading a term written back, a
+/// step woken; then
 /// what waits on each entry given a value or a kind wakes
 /// (`Check::take_given`), in the order given. So a step kept before the
 /// entry it waits on was given wakes with it.
@@ -624,17 +625,22 @@ pub(crate) fn told(check: &mut Elaborator<'_>) {
         let step = Waiting::new(Waits::Kind(waits.question), place);
         unknowns.wait_new(waits.on, step);
     }
-    for waits in check.take_stated_waiting() {
+    for made in check.take_owed() {
+        let place = match made.entry {
+            Some(entry) => crate::elaboration::unknowns(check).entry(entry).place,
+            None => {
+                let run = &check.elaboration;
+                run.place(run.standing_at)
+            }
+        };
+        let step = Waiting::new(Waits::Owed(made.owed), place);
         let unknowns = &mut crate::elaboration::unknowns(check);
-        let place = unknowns.entry(waits.entry).place;
-        let what = Waits::Comparison(waits.comparison);
-        unknowns.wait_new(waits.on, Waiting::new(what, place));
-    }
-    for comparison in check.take_handed_back() {
-        let run = &check.elaboration;
-        let place = run.place(run.standing_at);
-        let step = Waiting::new(Waits::Comparison(comparison), place);
-        crate::elaboration::unknowns(check).woken_new(step);
+        match made.on {
+            Some(on) => {
+                unknowns.wait_new(on, step);
+            }
+            None => unknowns.woken_new(step),
+        }
     }
     for unknown in check.take_given() {
         crate::elaboration::unknowns(check).wake(unknown);

@@ -160,10 +160,6 @@ pub(crate) struct Entries {
     /// The questions of a kind that wait on an open entry since the
     /// driver last took them, in the order asked (`Check::take_kinds_waiting`).
     kinds_waiting: Vec<KindWaits>,
-    /// The values a node states that could not be written yet, each with
-    /// the entry written in its place, since the driver last took them,
-    /// in the order kept (`Check::take_stated_waiting`).
-    stated_waiting: Vec<StatedWaits>,
     /// What the part of each statement reserved in front gave, by the
     /// entry that stands for the statement's value, given with that value
     /// (`settle_reserved`) and taken back with it.
@@ -211,21 +207,6 @@ pub struct KindWaits {
     pub on: Unknown,
 }
 
-/// A value a node states that could not be written yet, which waits on
-/// an open entry: the entry written in its place is to be the value,
-/// compared by the driver once that one is given its value
-/// (`Check::stated_value`), as a comparison kept is, under the
-/// refinement it was kept under (`Check::where_asked`).
-#[derive(Clone, Copy, Debug)]
-pub struct StatedWaits {
-    /// The entry written in the value's place.
-    pub entry: Unknown,
-    /// The value of the entry where it was written, found, against the
-    /// value the node states, expected.
-    pub comparison: crate::rules::undecided::Comparison,
-    pub on: Unknown,
-}
-
 /// Where the table stood at a checkpoint.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct EntriesMark {
@@ -234,7 +215,6 @@ pub(crate) struct EntriesMark {
     told: usize,
     kinds_found: usize,
     kinds_waiting: usize,
-    stated_waiting: usize,
 }
 
 impl Entries {
@@ -246,7 +226,6 @@ impl Entries {
             told: Vec::new(),
             kinds_found: Vec::new(),
             kinds_waiting: Vec::new(),
-            stated_waiting: Vec::new(),
             verdicts: luminus_structures::Map::new(),
             made: Vec::new(),
         }
@@ -325,7 +304,6 @@ impl Entries {
             told: self.told.len(),
             kinds_found: self.kinds_found.len(),
             kinds_waiting: self.kinds_waiting.len(),
-            stated_waiting: self.stated_waiting.len(),
         }
     }
 
@@ -337,7 +315,6 @@ impl Entries {
     pub(crate) fn back<'s>(&mut self, mark: EntriesMark, work: &mut Writer<'s>) {
         self.told.truncate(mark.told);
         self.kinds_waiting.truncate(mark.kinds_waiting);
-        self.stated_waiting.truncate(mark.stated_waiting);
         for (unknown, before) in self.kinds_found.drain(mark.kinds_found..).rev() {
             work.find_kind(unknown, before.map(|(kind, _)| kind));
             if let Some(Entry::Kind { last }) = self.rows.get_mut(unknown.number()) {
@@ -452,9 +429,10 @@ impl<'s> Check<'s> {
         self.entries.kinds_waiting.push(KindWaits { question, on });
     }
 
-    /// Keeps a value a node states that waits on an open entry, with the
-    /// entry written in its place, for the driver to compare once that
-    /// one is given (`take_stated_waiting`).
+    /// Owes the comparison of a value a node states that waits on an
+    /// open entry with the entry written in its place, which the driver
+    /// asks again once that one is given (`take_owed`): the two are one
+    /// once both are known.
     pub(crate) fn stated_waits_on(
         &mut self,
         entry: Unknown,
@@ -463,11 +441,7 @@ impl<'s> Check<'s> {
         on: Unknown,
     ) {
         let comparison = crate::rules::undecided::Comparison::new(self, written, value);
-        self.entries.stated_waiting.push(StatedWaits {
-            entry,
-            comparison,
-            on,
-        });
+        self.owe_told(comparison, Some(on), Some(entry));
     }
 
     /// Keeps what the part of a statement reserved in front gave, beside
@@ -534,14 +508,6 @@ impl<'s> Check<'s> {
     /// those it kept. O(1) beside the list.
     pub fn take_kinds_waiting(&mut self) -> Vec<KindWaits> {
         std::mem::take(&mut self.entries.kinds_waiting)
-    }
-
-    /// The values a node states that wait, kept since this was last
-    /// asked, in the order kept: whoever drives compares each with the
-    /// entry written in its place once what it waits on is given. An
-    /// attempt given up takes back those it kept. O(1) beside the list.
-    pub fn take_stated_waiting(&mut self) -> Vec<StatedWaits> {
-        std::mem::take(&mut self.entries.stated_waiting)
     }
 
     /// The entries given a value since this was last asked, in the order

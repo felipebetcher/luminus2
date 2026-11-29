@@ -2822,8 +2822,7 @@ impl<'s> Check<'s> {
     /// what conversion left blocked stays blocked, and the rule refuses
     /// on the unknown it waits on.
     fn waited<S: GoesOn>(&mut self, waiting: Waiting<S>) -> Rule<S::Step> {
-        let blocked = Conversion::Blocked(waiting.blocked());
-        waiting.answered(self, blocked)
+        waiting.stays_blocked(self)
     }
 
     /// The step after one that compared, as the driver of a finished term answers
@@ -3472,12 +3471,9 @@ impl<'s> Check<'s> {
         // The part found, at the type expected, by the one rule of a part
         // found where a type is asked, which keeps the part whole. Reading
         // a term written back, a comparison left blocked is handed back
-        // to whoever runs the rules, and the part is at its type.
+        // to whoever runs the rules, owed, and the part is at its type.
         let checked = match self.checked(found, Expected(expected))? {
-            Next::Waits(waiting) if self.reading_back => {
-                self.handed_back.push(waiting.comparison());
-                waiting.answered(self, Conversion::Equal)?
-            }
+            Next::Waits(waiting) if self.reading_back => waiting.handed_back(self)?,
             next => self.went_on(next)?,
         };
         // A part of another type says both, as every refusal of a fit.

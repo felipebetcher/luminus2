@@ -94,13 +94,12 @@ pub struct Check<'s> {
     pub(crate) ended: crate::rules::ends::Ended,
     /// Whether the driver of a finished term reads a term written back from values
     /// (`written_typed`), whose parts the rules that made the values
-    /// compared already: a comparison it leaves blocked is handed back.
+    /// compared already: a comparison it leaves blocked is owed, and
+    /// told to whoever runs the rules (`Waiting::handed_back`).
     pub(crate) reading_back: bool,
-    /// The comparisons the driver of a finished term left blocked reading a term
-    /// written back: it takes the part at its type, and whoever runs the
-    /// rules asks each again (`take_handed_back`), as a rule that waits
-    /// hands its comparison to its driver.
-    pub(crate) handed_back: Vec<crate::rules::undecided::Comparison>,
+    /// The comparisons the walk went on past while conversion left them
+    /// blocked (`owed.rs`).
+    pub(crate) owing: crate::rules::owed::Owing,
     /// The facts about levels the rules ask, which a check that writes a
     /// block keeps (`new`, `luminus_levels`); none for a check that asks
     /// (`asking`).
@@ -137,7 +136,7 @@ impl Identity {
 /// ranges. Checkpoints nest, so one given up takes every serial made
 /// since with it, and the serials given up are disjoint ranges in order.
 /// What a rule hands its driver (`Typed`, `Expected`, `Later`, `Began`,
-/// `Subject`, `WalkGave`, `Comparison`) holds the serial of the innermost
+/// `Subject`, `WalkGave`, `Comparison`, `Owed`) holds the serial of the innermost
 /// attempt open where it was made, and a rule refuses it where that
 /// attempt was given up (`Check::outlived`): what it names, terms,
 /// values, refinements and records of the log, were taken back, and
@@ -212,7 +211,7 @@ pub struct Checkpoint<'s> {
     frame_taken: bool,
     layout_stuck: Option<crate::rules::layout::Stuck>,
     leans_at: usize,
-    handed_back: usize,
+    owing: crate::rules::owed::OwingMark,
     facts: Option<luminus_levels::Mark>,
 }
 
@@ -266,7 +265,7 @@ impl<'s> Check<'s> {
             identity: Identity::next(),
             replaced: false,
             reading_back: false,
-            handed_back: Vec::new(),
+            owing: crate::rules::owed::Owing::default(),
             keeping: None,
         }
     }
@@ -377,7 +376,7 @@ impl<'s> Check<'s> {
             ended: _,
             // Set and cleared around one reading, which no attempt cuts.
             reading_back: _,
-            handed_back,
+            owing,
             keeping,
             // A check is the one it is.
             identity: _,
@@ -404,7 +403,7 @@ impl<'s> Check<'s> {
             frame_taken: *frame_taken,
             layout_stuck: layout_stuck.clone(),
             leans_at: leans_at.len(),
-            handed_back: handed_back.len(),
+            owing: owing.mark(),
             facts: keeping.as_deref().map(Keeping::mark),
         }
     }
@@ -437,7 +436,7 @@ impl<'s> Check<'s> {
             frame_taken,
             layout_stuck,
             leans_at,
-            handed_back,
+            owing,
             facts,
         } = checkpoint;
         self.serials.given_up(serial);
@@ -457,7 +456,7 @@ impl<'s> Check<'s> {
         self.frame_taken = frame_taken;
         self.layout_stuck = layout_stuck;
         self.leans_at.truncate(leans_at);
-        self.handed_back.truncate(handed_back);
+        self.owing.back(owing);
         if let (Some(keeping), Some(facts)) = (self.keeping.as_deref_mut(), facts) {
             keeping.back(facts);
         }
@@ -465,6 +464,7 @@ impl<'s> Check<'s> {
         self.attempts -= 1;
         if self.attempts == 0 {
             self.entries.settled();
+            self.owing.settled();
         }
     }
 
@@ -483,6 +483,7 @@ impl<'s> Check<'s> {
         self.attempts -= 1;
         if self.attempts == 0 {
             self.entries.settled();
+            self.owing.settled();
         }
         self.state.region_mut().commit();
         self.memos.commit();
@@ -549,14 +550,6 @@ impl<'s> Check<'s> {
     )> {
         self.rows_asked.insert(row);
         self.stated.member(row)
-    }
-
-    /// The comparisons the driver of a finished term left blocked reading terms
-    /// written back since this was last asked (`handed_back`), for
-    /// whoever runs the rules to ask again. An attempt given up takes back
-    /// those it handed. O(1) beside the list.
-    pub fn take_handed_back(&mut self) -> Vec<crate::rules::undecided::Comparison> {
-        std::mem::take(&mut self.handed_back)
     }
 
     /// The rows the rules asked since this was last asked, each once, in

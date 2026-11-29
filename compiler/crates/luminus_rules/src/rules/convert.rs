@@ -633,23 +633,6 @@ impl<'s> Check<'s> {
         self.levels_asked(|check| check.conversion(left, right))
     }
 
-    /// `conversion_asked`, with the comparison of the two as the rules
-    /// keep one where the answer is blocked: whoever goes on from the
-    /// pairs keeps it to ask again under the refinement in force now
-    /// (`Check::where_asked`).
-    ///
-    /// # Errors
-    ///
-    /// As `conversion`.
-    pub fn conversion_kept(
-        &mut self,
-        found: Value,
-        expected: Value,
-    ) -> Result<(Conversion, crate::rules::undecided::Comparison), Wrong> {
-        let comparison = crate::rules::undecided::Comparison::new(self, found, expected);
-        Ok((self.conversion_asked(found, expected)?, comparison))
-    }
-
     /// Whether two values convert as they stand: an unknown one of them
     /// meets is not solved, and the two are then not known to be one.
     /// The rules' own question, where an unknown is the driver's and the
@@ -2440,6 +2423,12 @@ impl<'s> Check<'s> {
                                 self.reads_begin(rests, one, other, before, None, mode)
                             }
                         }
+                        (Head::Unknown(one), Head::Unknown(other))
+                            if one != other && !self.one_reading(one, other) =>
+                        {
+                            let heads = self.different();
+                            self.spine_level(rests, left_node, right_node, mode, heads, false)
+                        }
                         (Head::Cast(one), Head::Cast(other)) if one != other => {
                             rests.push(rest(SpineAt::Heads));
                             let casts = CastsRest {
@@ -2904,6 +2893,24 @@ impl<'s> Check<'s> {
         })
     }
 
+    /// Whether two readings of unknowns are one value whatever the
+    /// unknown is solved to: one unknown, read in two environments that
+    /// hold the same values for its scope, since its solution is a term
+    /// of that scope. O(the binders from the innermost to the last that
+    /// differs).
+    fn one_reading(
+        &self,
+        left: crate::rules::value::Flexible,
+        right: crate::rules::value::Flexible,
+    ) -> bool {
+        let (unknown, home) = self.flexible_shape(left);
+        let (other, read) = self.flexible_shape(right);
+        unknown == other
+            && self
+                .differing(home, read, self.work.unknown_depth(unknown))
+                .is_some_and(|differ| differ.is_empty())
+    }
+
     fn compare_heads<A: Difference>(
         &mut self,
         rests: &mut Vec<Rest<A>>,
@@ -2922,16 +2929,21 @@ impl<'s> Check<'s> {
             if mode == Mode::AsWritten {
                 return Ok(Step::Answer(self.different()));
             }
-            // One unknown applied to the same values as written is one
-            // value whatever it is solved to, as Agda and Lean answer a
-            // metavariable against itself at the same spine: compared as
-            // written, in a run of its own, and passed over where it does
-            // not show them one.
+            // One unknown applied to values that convert is one value
+            // whatever it is solved to, as Agda and Lean answer a
+            // metavariable against itself at spines that convert: the
+            // spines compared, in a run of its own, and passed over where
+            // it does not show them one, since the unknown may drop what
+            // differs.
             if left_unknown == right_unknown {
+                if let (Value::Unknown(left), Value::Unknown(right)) = (left, right)
+                    && self.one_reading(left, right)
+                {
+                    return Ok(Step::Answer(Conversion::Equal));
+                }
                 let trial = self.trial();
-                let written: Conversion = self.run(|check, rests| {
-                    check.written_begins(rests, left, right, Mode::AsWritten)
-                })?;
+                let written: Conversion =
+                    self.run(|check, rests| check.written_begins(rests, left, right, mode))?;
                 if written.is_equal() {
                     return Ok(Step::Answer(Conversion::Equal));
                 }

@@ -700,7 +700,7 @@ fn solved_beside(check: &mut Elaborator<'_>, found: Value, expected: Value) -> E
     }
     let tried = attempt(check, |check| {
         let answer = match check.blocked_beside(found, expected)? {
-            Some(blocked) => crate::unify::undecided(check, blocked, None)?,
+            Some(blocked) => crate::unify::undecided(check, blocked)?,
             None => Conversion::Equal,
         };
         let left = !matches!(answer, Conversion::Equal);

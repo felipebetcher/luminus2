@@ -1070,9 +1070,9 @@ const DECIDERS: &[Decider] = &[
         ".fits(",
         "luminus_checker/",
         &[(
-            "luminus_checker/src/unify.rs free fit_or_kept",
-            "the one asker of the rules' fit, which goes on from what it left blocked and \
-             hands on the comparison the rules made, for whoever keeps it",
+            "luminus_checker/src/unify.rs free fitted",
+            "the one asker of the rules' fit, whose answer the askers here go on from, \
+             the rules owing what it leaves blocked",
         )],
     ),
     // Which parts the rules only check is `Check::inferable`.

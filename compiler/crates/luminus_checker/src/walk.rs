@@ -65,7 +65,7 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::Check;
-use luminus_rules::{Conversion, Expected, Later, Subject, Typed, Value};
+use luminus_rules::{Expected, Later, Refusal, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::{Read as _, Unknown};
 
@@ -448,42 +448,33 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
 
 /// The part a walk gave, where a comparison solved the unknown that
 /// stood for it while the step waited: the part is of the unknown's type
-/// (`unify::fits`), and is its value, what either comparison leaves
-/// blocked kept to be asked again. The part's events stand where the walk stood
-/// (`Check::taken_up`), and its term is the unknown's value, so the part
-/// itself is given up. O(the two comparisons).
+/// (`unify::fits`), and is its value, which the rules compare with the
+/// solution as they give the part up (`Check::given_for_solved`), what
+/// either comparison leaves blocked owed and kept to be asked again. The
+/// part's events stand where the walk stood (`Check::taken_up`), and its
+/// term is the unknown's value. O(the two comparisons).
 fn solved_meanwhile(
     check: &mut Elaborator<'_>,
     placeholder: Unknown,
     typed: Typed,
     at: At,
 ) -> Elab<()> {
-    let (Some(type_), Some(environment), Some(solution)) = (
-        check.entry_type(placeholder),
-        check.entry_environment(placeholder),
-        check.writer().solution(placeholder),
-    ) else {
+    let Some(type_) = check.entry_type(placeholder) else {
         return Err(Stop::Refusal(luminus_rules::Wrong::Malformed.into()));
     };
     crate::unify::fits(check, typed.type_(), type_, at)?;
-    let found = check.value(&typed)?;
-    check.given_for_solved(placeholder, typed)?;
-    let expected = check.evaluate(solution, environment)?;
-    let answer = match check.conversion_kept(found, expected)? {
-        (Conversion::Blocked(blocked), comparison) => {
-            crate::unify::undecided(check, blocked, Some(comparison))?
+    match check.given_for_solved(placeholder, typed) {
+        Ok(fitted) => crate::unify::fitted_at(check, fitted, at),
+        Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => {
+            Err(crate::printer::mismatch(
+                check,
+                differ.found,
+                differ.expected,
+                "theory.md#conversion-and-equality",
+                at,
+            ))
         }
-        (answer, _) => answer,
-    };
-    match answer {
-        Conversion::Equal => Ok(()),
-        _ => Err(crate::printer::mismatch(
-            check,
-            found,
-            expected,
-            "theory.md#conversion-and-equality",
-            at,
-        )),
+        Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
     }
 }
 

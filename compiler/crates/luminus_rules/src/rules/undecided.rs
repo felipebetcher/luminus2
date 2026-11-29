@@ -45,18 +45,20 @@
 //! compared, with what it was given held and not taken. A step that
 //! compares one part answers `Next`, the step after it or that it waits;
 //! a rule of several steps has a variant that waits among its steps. The
-//! driver solves what it can from the pairs, keeps what still waits to
-//! ask again, and answers what came of it; the rule then goes on from
-//! that step (`GoesOn::go_on`), and the answer is refused or told the run
-//! from the one place a fit is (`Check::fitted_after`). Where the
-//! answer is refused, the rule says what it comes to (`GoesOn::refused`):
-//! the refusal, or, for the rule of a part found where a type is asked,
-//! the part given back for whoever casts. A question that is no rule,
-//! as a fit the checker asks or the proposer's application of values,
-//! answers each comparison it left blocked beside its answer (`Fitted`),
-//! and its asker goes on from them the same way. No one is handed a
-//! blocked answer to solve: conversion calls no one, and neither does any
-//! rule.
+//! driver solves what it can from the pairs; then the rules ask the
+//! pairs again (`pairs_again`) and the rule goes on from that step
+//! (`GoesOn::go_on`), where a pair apart is refused from the one place a
+//! fit is (`Check::fitted_after`) and the rule says what that comes to
+//! (`GoesOn::refused`): the refusal, or, for the rule of a part found
+//! where a type is asked, the part given back for whoever casts. Where
+//! pairs are still blocked, the comparison is owed (`owed.rs`): the walk
+//! goes on, and the block stands only once conversion finds it equal. A
+//! question that is no rule, as a fit the checker asks or the proposer's
+//! application of values, answers each comparison it left blocked
+//! beside its answer (`Fitted`), and its asker goes on from them the
+//! same way. No one is handed a blocked answer to solve, and no one
+//! tells the rules what came of one: conversion calls no one, and
+//! neither does any rule.
 //!
 //! The pairs hold values of the check, so they are kept in its region
 //! (`Region::blocked`), a pair or two lists joined in each node, and a
@@ -220,13 +222,16 @@ pub(crate) enum BlockedNode {
 /// in force where it was asked, where alone its answer holds, so it is
 /// answered only where that refinement is in force and asked again
 /// under it (`Check::where_asked`).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Comparison {
     found: Value,
     expected: Value,
     refined: Option<crate::rules::value::Refinement>,
     /// The attempt it was asked in (`Attempts`).
     attempt: u32,
+    /// Whether the found type is to fit the expected one, as a part fits
+    /// the type asked of it; the two are to be one where not.
+    fit: bool,
 }
 
 impl Comparison {
@@ -236,6 +241,15 @@ impl Comparison {
             expected,
             refined: check.refinement(),
             attempt: check.serials.now(),
+            fit: true,
+        }
+    }
+
+    /// A comparison of two values that are to be one.
+    pub(crate) fn exact(check: &Check<'_>, found: Value, expected: Value) -> Self {
+        Self {
+            fit: false,
+            ..Self::new(check, found, expected)
         }
     }
 
@@ -249,6 +263,18 @@ impl Comparison {
     #[must_use]
     pub fn expected(&self) -> Value {
         self.expected
+    }
+
+    pub(crate) fn refined(&self) -> Option<crate::rules::value::Refinement> {
+        self.refined
+    }
+
+    pub(crate) fn attempt(&self) -> u32 {
+        self.attempt
+    }
+
+    pub(crate) fn fit(&self) -> bool {
+        self.fit
     }
 }
 
@@ -264,10 +290,10 @@ pub(crate) enum Compared {
 /// a type expected that conversion left blocked (`call.rs`, the top).
 /// The step that compared has done nothing it must undo: what it was
 /// given is held here, not taken. Its driver reads the pairs and the two
-/// types, solves what it can or keeps the comparison to ask again once
-/// what it waits on is solved, and answers what came of it; the rule
-/// then goes on from that step. `S` is where the rule stopped, which
-/// only the rule reads.
+/// types and solves what it can; the rules then ask the pairs again and
+/// the rule goes on from that step, the comparison owed where they are
+/// still blocked (`owed.rs`). `S` is where the rule stopped, which only
+/// the rule reads.
 #[must_use]
 pub struct Waiting<S> {
     rule: S,
@@ -294,25 +320,64 @@ impl<S> Waiting<S> {
         self.comparison
     }
 
-    /// The rule goes on, given what came of the pairs: equal where the
-    /// driver solved them or keeps them to ask again, apart where a pair
-    /// is apart once solved, blocked where it neither solves nor keeps
-    /// them. A run with no unknown is never asked, and answers what it
-    /// was given.
+    /// The rule goes on, once its driver solved what it could from the
+    /// pairs: the rules ask the pairs again. Where they are equal the
+    /// rule goes on; where one is apart the rule is refused; where some
+    /// are still blocked the comparison is owed (`owed.rs`) and the rule
+    /// goes on, its driver given the handle to ask it again.
     ///
     /// # Errors
     ///
-    /// `Mismatch` or `Level` where the two are apart, the unknown a
-    /// blocked answer waits on, and what the next step refuses.
-    pub fn answered<'s>(self, check: &mut Check<'s>, answer: Conversion) -> Result<S::Step, Refusal>
+    /// `Mismatch` or `Level` where the two are apart, `Misplaced` where
+    /// the refinement it was asked under is not in force or its attempt
+    /// was given up, and what the next step refuses.
+    pub fn answered<'s>(
+        self,
+        check: &mut Check<'s>,
+    ) -> Result<(S::Step, Option<crate::rules::owed::Owed>), Refusal>
     where
         S: GoesOn,
     {
         check.answered_where_asked(&self.comparison)?;
-        match check.fitted_after(self.comparison, answer) {
-            Ok(()) => self.rule.go_on(check),
-            Err(refusal) => self.rule.refused(check, refusal),
+        match check.pairs_again(self.blocked)? {
+            Conversion::Equal => Ok((self.rule.go_on(check)?, None)),
+            Conversion::Blocked(left) => {
+                let waits_on = check.first_waits_on(left);
+                let owed = check.owe(self.comparison, waits_on);
+                Ok((self.rule.go_on(check)?, Some(owed)))
+            }
+            apart @ Conversion::Apart(_) => {
+                let refusal = match check.fitted_after(self.comparison, apart) {
+                    Err(refusal) => refusal,
+                    Ok(()) => Wrong::Malformed.into(),
+                };
+                Ok((self.rule.refused(check, refusal)?, None))
+            }
         }
+    }
+
+    /// The answer of a driver with no unknown, the driver of a finished
+    /// term: what conversion left blocked stays blocked, and the rule
+    /// refuses on the unknown it waits on, or answers that refusal its
+    /// own way (`GoesOn::refused`).
+    pub(crate) fn stays_blocked<'s>(self, check: &mut Check<'s>) -> Result<S::Step, Refusal>
+    where
+        S: GoesOn,
+    {
+        let refusal = check.refusal_of(self.blocked);
+        self.rule.refused(check, refusal)
+    }
+
+    /// The rule goes on past the comparison, which the rules owe and tell
+    /// whoever runs them to ask again (`Check::take_owed`): for the driver
+    /// of a finished term reading a term written back, whose parts the
+    /// rules that made the values compared already.
+    pub(crate) fn handed_back<'s>(self, check: &mut Check<'s>) -> Result<S::Step, Refusal>
+    where
+        S: GoesOn,
+    {
+        check.owe_told(self.comparison, None, None);
+        self.rule.go_on(check)
     }
 }
 
@@ -320,12 +385,18 @@ impl<S> Waiting<S> {
 /// a type on the way, as the proposer's application of values does: its
 /// answer, and each comparison conversion left blocked, which its asker
 /// goes on from as a driver goes on from a step that waits. The answer
-/// comes only from `Fitted::answered`, told what came of each, so no
-/// asker takes a blocked comparison for one that holds.
+/// comes only from `Fitted::answered`, where the rules ask the pairs
+/// again and owe what is still blocked, or from `Fitted::settled`, where
+/// what is still blocked refuses; so no asker takes a blocked comparison
+/// for one that holds.
 #[must_use]
 pub struct Fitted<T> {
     answer: T,
     waiting: Vec<(Blocked, Comparison)>,
+    /// For each comparison, the row it is owed as already, where what
+    /// the question did stands before it is answered (`fill_unknown`), or
+    /// it is a row asked again (`Check::owed_asked`).
+    owed: Vec<Option<u32>>,
     /// Whether the values compared are values given to binders: a
     /// mismatch is then `Unfitted`.
     of_values: bool,
@@ -333,10 +404,47 @@ pub struct Fitted<T> {
 
 impl<T> Fitted<T> {
     pub(crate) fn new(answer: T, waiting: Vec<(Blocked, Comparison)>, of_values: bool) -> Self {
+        let owed = vec![None; waiting.len()];
         Self {
             answer,
             waiting,
+            owed,
             of_values,
+        }
+    }
+
+    /// A question whose answer stands already, as an unknown given a
+    /// value: each comparison it left blocked is owed at once, so one
+    /// whose asker drops the answer stays owed. O(the comparisons).
+    pub(crate) fn owed_now<'s>(
+        check: &mut Check<'s>,
+        answer: T,
+        waiting: Vec<(Blocked, Comparison)>,
+    ) -> Self {
+        let owed = waiting
+            .iter()
+            .map(|&(blocked, comparison)| {
+                let waits_on = check.first_waits_on(blocked);
+                Some(check.owe(comparison, waits_on).index())
+            })
+            .collect();
+        Self {
+            answer,
+            waiting,
+            owed,
+            of_values: false,
+        }
+    }
+
+    /// A row asked again, whole (`Check::owed_asked`): the pairs it left
+    /// blocked answer for that row.
+    pub(crate) fn of_row(answer: T, waiting: Option<(Blocked, Comparison)>, row: u32) -> Self {
+        let owed = waiting.iter().map(|_| Some(row)).collect();
+        Self {
+            answer,
+            waiting: waiting.into_iter().collect(),
+            owed,
+            of_values: false,
         }
     }
 
@@ -346,34 +454,88 @@ impl<T> Fitted<T> {
         &self.waiting
     }
 
-    /// The answer, told what came of the pairs of each comparison, in
-    /// their order: refused or told the run from the one place a fit is
-    /// (`Check::fitted_after`).
+    /// The answer, once its asker solved what it could from the pairs:
+    /// the rules ask the pairs of each comparison again, in their order,
+    /// a pair apart refused from the one place a fit is
+    /// (`Check::fitted_after`), and each comparison still blocked owed
+    /// (`owed.rs`), its handle given in its place for the asker to ask it
+    /// again; none for each found equal, whose row is discharged.
     ///
     /// # Errors
     ///
-    /// `Mismatch`, or `Unfitted` for values given to binders, `Level`, the
-    /// unknown an answer still blocked waits on, and `Malformed` where the
-    /// answers are not one for each comparison.
+    /// `Mismatch`, or `Unfitted` for values given to binders, `Level`, and
+    /// `Misplaced` where the refinement a comparison was asked under is
+    /// not in force or its attempt was given up.
     pub fn answered<'s>(
         self,
         check: &mut Check<'s>,
-        answers: Vec<Conversion>,
-    ) -> Result<T, Refusal> {
-        if answers.len() != self.waiting.len() {
-            return Err(Wrong::Malformed.into());
-        }
-        for ((_, comparison), answer) in self.waiting.into_iter().zip(answers) {
+    ) -> Result<(T, Vec<Option<crate::rules::owed::Owed>>), Refusal> {
+        let of_values = self.of_values;
+        let mut owed = Vec::with_capacity(self.waiting.len());
+        for ((blocked, comparison), row) in self.waiting.into_iter().zip(self.owed) {
             check.answered_where_asked(&comparison)?;
-            match check.fitted_after(comparison, answer) {
-                Ok(()) => {}
-                Err(refusal) if self.of_values && refusal.is_mismatch() => {
-                    return Err(refusal.unfitted());
+            match check.pairs_again(blocked)? {
+                Conversion::Equal => {
+                    if let Some(row) = row {
+                        check.discharge(row);
+                    }
+                    owed.push(None);
                 }
-                Err(refusal) => return Err(refusal),
+                Conversion::Blocked(left) => {
+                    let waits_on = check.first_waits_on(left);
+                    let handle = match row.and_then(|row| check.owed_handle(row, waits_on)) {
+                        Some(handle) => handle,
+                        None => check.owe(comparison, waits_on),
+                    };
+                    owed.push(Some(handle));
+                }
+                apart @ Conversion::Apart(_) => {
+                    return Err(Self::refused(check, comparison, apart, of_values));
+                }
+            }
+        }
+        Ok((self.answer, owed))
+    }
+
+    /// The answer, where every comparison is found equal once its asker
+    /// solved what it could from the pairs: one still blocked refuses on
+    /// what it waits on, and is owed only where it was already.
+    ///
+    /// # Errors
+    ///
+    /// As `answered`, and the unknown a comparison still blocked waits on.
+    pub fn settled<'s>(self, check: &mut Check<'s>) -> Result<T, Refusal> {
+        let of_values = self.of_values;
+        for ((blocked, comparison), row) in self.waiting.into_iter().zip(self.owed) {
+            check.answered_where_asked(&comparison)?;
+            match check.pairs_again(blocked)? {
+                Conversion::Equal => {
+                    if let Some(row) = row {
+                        check.discharge(row);
+                    }
+                }
+                Conversion::Blocked(left) => return Err(check.refusal_of(left)),
+                apart @ Conversion::Apart(_) => {
+                    return Err(Self::refused(check, comparison, apart, of_values));
+                }
             }
         }
         Ok(self.answer)
+    }
+
+    /// The refusal of a comparison apart, `Unfitted` for values given to
+    /// binders.
+    fn refused(
+        check: &mut Check<'_>,
+        comparison: Comparison,
+        apart: Conversion,
+        of_values: bool,
+    ) -> Refusal {
+        match check.fitted_after(comparison, apart) {
+            Err(refusal) if of_values && refusal.is_mismatch() => refusal.unfitted(),
+            Err(refusal) => refusal,
+            Ok(()) => Wrong::Malformed.into(),
+        }
     }
 }
 
@@ -498,6 +660,28 @@ impl<'s> Check<'s> {
                 check.conversion(pair.left, pair.right)
             }
         })
+    }
+
+    /// The pairs of a blocked answer asked again by conversion alone, in
+    /// the order conversion met them, once whoever goes on from them
+    /// solved what it could, the unknown a pair waits on or another it
+    /// meets. Equal where every pair is, apart where one is, and blocked
+    /// on those left otherwise. O(the pairs, and the conversion of each).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub(crate) fn pairs_again(&mut self, blocked: Blocked) -> Result<Conversion, Wrong> {
+        self.level_refused = false;
+        let mut answer = Conversion::Equal;
+        for pair in self.blocked_pairs(blocked) {
+            let again = self.asked_again(&pair)?;
+            answer = self.and(answer, again);
+            if matches!(answer, Conversion::Apart(_)) {
+                return Ok(answer);
+            }
+        }
+        Ok(answer)
     }
 
     /// Asks of a pair as it was asked, the driver's `inside`: with levels
