@@ -1,0 +1,17 @@
+//~ RULE proofs.md#objective
+//~ RULE proofs.md#capturable
+// proofs.md, `Objective`: on a type variable a fact `Objective` in scope
+// answers, and the facts in scope are the hypotheses of a hole, an erased
+// field of a record in scope among them. So `held.plain` answers for `S`
+// as `plain` does, and the lambda captures `x` (syntax.md, What no lambda
+// captures). `logical.lus` holds the fact in its `Law` so.
+
+Held = ghost type (S: ghost Type) { public (plain: Objective(S), value: S) };
+Thunk = function (S: ghost Type) -> ghost Type { function () -> S };
+
+by_binder = function (S: ghost Type = _, plain: Objective(S), x: S) -> Thunk(S) {
+    function () { x }
+};
+by_field = function (S: ghost Type = _, held: Held(S), x: S) -> Thunk(S) {
+    function () { x }
+};

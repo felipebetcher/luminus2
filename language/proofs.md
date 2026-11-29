@@ -758,7 +758,10 @@ every part is objective, erased fields included:
   an index of a type names does not count;
 - on a type variable of any sort, an application of a variable or a
   projection, and a call that does not reduce, a fact `Objective` in scope
-  answers.
+  answers. The facts in scope are the hypotheses of a hole
+  ([Decided arithmetic](#decided-arithmetic), Hypotheses), so an erased
+  field of a record in scope is one: a `Law(S)` that holds `plain:
+  Objective(S)` answers for `S` wherever the `Law` is.
 
 So `ArrayList` is not objective. A type that is not objective is made so under
 a stamp, `At(Q, v)` ([Atomics](concurrency.md#atomics)). A hole that fails is
