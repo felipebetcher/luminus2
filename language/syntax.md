@@ -1557,7 +1557,9 @@ type written out, to declare.
 
 **A loop's type**, with no expected type, is made by the first exit whose type
 names nothing bound inside the loop, its body's locals and its invariants; the
-written variables are bound outside it ([`loop`](values.md#loop)). Every other
+written variables are bound outside it ([`loop`](values.md#loop)). A local
+with a value is that value in a type (rule 1 of
+[Rules](theory.md#rules)), and names nothing. Every other
 exit gives that type. When every exit names such a value, it is LUS2002 with
 the type the first one makes, to declare.
 

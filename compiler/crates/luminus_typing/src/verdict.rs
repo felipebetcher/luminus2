@@ -178,6 +178,16 @@ impl<'s> Typing<'s> {
     }
 }
 
+/// The variable a callee is a path of: the callee itself, or what a
+/// field of it at any depth is read of (`ops.forge` of `ops`). O(the
+/// projections).
+fn callee_root<T: Read>(reader: &T, mut callee: Term) -> Term {
+    while let Form::Projection { value, .. } = reader.form(callee) {
+        callee = value;
+    }
+    callee
+}
+
 /// The binders of a function type that a later binder's type or the
 /// result calls through, by their positions.
 pub fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
@@ -203,7 +213,7 @@ pub fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
         }
         let form = reader.form(term);
         if let Form::Application { function, .. } = form
-            && let Form::Variable(index) = reader.form(function)
+            && let Form::Variable(index) = reader.form(callee_root(reader, function))
             && let Some(out) = inside.outside(index)
             && let Among::Binder(position) = out.among(before)
         {
