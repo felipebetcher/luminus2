@@ -2710,6 +2710,18 @@ impl<'s> Counting<'s> {
         }
     }
 
+    /// The static cell mentioned here, refused but as the whole value of
+    /// a definition at the top level. In the body of a function nothing
+    /// computes it where it stands, and it is refused here; outside every
+    /// function the checker computes the value of the definition, which
+    /// is the cell where it is the whole value and is stuck at it
+    /// anywhere else, and says so (`constant.rs`). O(1).
+    pub(crate) fn static_mentioned(&mut self) {
+        if self.count.lambda.is_some() {
+            self.fault(FaultKind::StaticElsewhere, None, None);
+        }
+    }
+
     /// An `unbounded` loop whose function carries no `Obligations` of its
     /// thread with nothing owed, where code runs: one where nothing runs,
     /// or in a tracked function, is refused as what may not end.

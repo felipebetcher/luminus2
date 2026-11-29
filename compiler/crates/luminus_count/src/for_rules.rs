@@ -305,6 +305,9 @@ pub trait CountingForRules<'s> {
     fn may_not_end_here(&mut self) {
         CountingForRules::layer_for_rules_mut(self).may_not_end_here()
     }
+    fn static_mentioned(&mut self) {
+        CountingForRules::layer_for_rules_mut(self).static_mentioned()
+    }
     fn unbounded_owes(&mut self) {
         CountingForRules::layer_for_rules_mut(self).unbounded_owes()
     }

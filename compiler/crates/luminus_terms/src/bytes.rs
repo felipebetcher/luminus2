@@ -528,6 +528,7 @@ impl Out<'_> {
             Known::Fractional => self.word(45),
             Known::Divisible => self.word(47),
             Known::Shelled => self.word(48),
+            Known::StaticCell => self.word(50),
             Known::Frame => self.word(27),
             Known::EndCell => self.word(28),
             Known::Held => self.word(29),
@@ -1063,6 +1064,7 @@ impl In<'_> {
             46 => Known::Retype,
             47 => Known::Divisible,
             48 => Known::Shelled,
+            50 => Known::StaticCell,
             _ => return Err(Unreadable),
         })
     }

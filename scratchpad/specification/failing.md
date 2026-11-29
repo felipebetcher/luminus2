@@ -123,8 +123,13 @@ what the compiler says, and where the defect is judged to be. Run one with
   top-level definition makes a cell, written through its address in `main`;
   anywhere else it is LUS2029; a linear content left at `main`'s `}` is
   LUS4006. The compiler is stuck at `static` at the top level (LUS2029),
-  refuses the write as one to a top-level definition (LUS2040), and does
-  not refuse `static` inside a body. `static` is not built.
+  refuses the write as one to a top-level definition (LUS2040). `static`
+  is not built. The rules refuse it in the body of a function
+  (`luminus_count`, `log.rs`, `static_mentioned`), but a binding with no
+  type of a name to it, `f = static;`, is an alias the checker binds
+  with no term (`walk/statements.rs`, `module_bound`), so no mention
+  reaches the rules: the checker must write such a binding of a member
+  as a mention, as May not end counts one.
 - `memory/alloca.lus`. library.md, The stack: a call of `alloca` is the
   cell of a local with an address of type `Array(T, natural(count))`, so
   `buffer[0]` indexes it, and the cell ends full of `Coin`s at the end of a

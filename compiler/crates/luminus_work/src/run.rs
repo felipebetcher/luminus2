@@ -744,6 +744,10 @@ pub enum FaultKind {
     /// thread with nothing owed, which its entry and each call of its
     /// name take (`language/syntax.md`, May not end).
     UnboundedOwes,
+    /// The static cell mentioned anywhere but as the whole value of a
+    /// definition at the top level (`language/values.md`,
+    /// `memory.static`).
+    StaticElsewhere,
     /// `held` or `held_bounded` stands on a value that is not in hand: the
     /// value is not known filled, nor its addresses bounded
     /// (`language/memory.md`, Arrays, in hand).

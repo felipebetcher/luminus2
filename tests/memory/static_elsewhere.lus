@@ -1,0 +1,15 @@
+// values.md, `memory.static`: a cell of static memory stands only as the
+// whole value of a definition at the top level; anywhere else, called or
+// not, it is LUS2029, in a lambda as in a body.
+(Pointer, static) = std.memory;
+in_a_lambda = function (n: u8) -> u8 {
+    make = function (m: u8) -> u8 {
+        p = static(T = u8, value = 0); //~ ERROR LUS2029
+        m
+    };
+    make(m = n)
+};
+named = function (n: u8) -> u8 {
+    f: function (T: linear Type, value: constant T) -> constant Pointer(T) = static; //~ ERROR LUS2029
+    n
+};

@@ -543,6 +543,7 @@ impl<'s> Check<'s> {
             Known::ArrayLength => self.is_array_length(global)?,
             Known::Replicate => self.is_replicate(global)?,
             Known::Frame => self.is_frame(global)?,
+            Known::StaticCell => self.is_static_cell(global)?,
             Known::Obligations { list } => {
                 let list = self.companion(global, list)?;
                 self.is_known(list, |known| known == Known::List)
@@ -1210,6 +1211,29 @@ impl<'s> Check<'s> {
                 self.weak_head(result)?,
                 Value::Sort(Some(luminus_terms::Class::Tracked), _)
             ))
+    }
+
+    /// `static`: a declared function of two binders, a sort and a value
+    /// of it, to the known address of a cell of that type.
+    fn is_static_cell(&mut self, global: Global) -> Rule<bool> {
+        if !matches!(
+            self.state().declaration(self.work(), global),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let Some((types, own, result)) = self.opened_binders(type_, 2)? else {
+            return Ok(false);
+        };
+        let pointer = matches!(
+            self.known_applied(result)?,
+            Some((Known::Former { table: Some(Table::Address), .. }, ref given))
+                if given.len() == 1 && self.same(given[0], own[0])?
+        );
+        Ok(matches!(self.weak_head(types[0])?, Value::Sort(..))
+            && self.same(types[1], own[0])?
+            && pointer)
     }
 
     /// `Obligations(thread, owed)`: a declared former of two binders, the

@@ -648,6 +648,12 @@ pub enum Known {
     /// entry and each call of its name take (`language/syntax.md`, May
     /// not end).
     Obligations { list: Target },
+    /// `static(T, value)` of `memory.lus`, a declared function of a type
+    /// and a `constant` of it to a `constant Pointer` of it: a cell of
+    /// static memory, which stands only as the whole value of a
+    /// definition at the top level (`language/values.md`,
+    /// `memory.static`).
+    StaticCell,
     /// `Frame(T, at)`, a declared former of a type and an address to a
     /// `tracked` sort: the mark of a cell in the frame, which only the
     /// member stated `EndCell` takes.
@@ -887,6 +893,7 @@ impl Known {
             | Self::Content
             | Self::ArrayLength
             | Self::Replicate
+            | Self::StaticCell
             | Self::Frame
             | Self::EndCell
             | Self::Held

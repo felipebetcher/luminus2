@@ -55,7 +55,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::Waits => Code::CannotInfer,
         FaultKind::NotClosed => Code::TermNotClosed,
         FaultKind::NotInHand => Code::ReadOfCellNotFull,
-        FaultKind::Stuck => Code::ConstantIsStuck,
+        FaultKind::Stuck | FaultKind::StaticElsewhere => Code::ConstantIsStuck,
         FaultKind::CheckerMemoryEscapes => Code::ComputedValueCannotReachRuntime,
         FaultKind::UndecidedPath => Code::ConstantWrittenOnUndecidedPath,
         FaultKind::ChosenInProgram => Code::MarkDoesNotFit,
@@ -101,7 +101,8 @@ pub(crate) fn section(kind: FaultKind) -> &'static str {
         | FaultKind::Stuck
         | FaultKind::CheckerMemoryEscapes
         | FaultKind::UndecidedPath
-        | FaultKind::ChosenInProgram => "values.md#constants-and-keys",
+        | FaultKind::ChosenInProgram
+        | FaultKind::StaticElsewhere => "values.md#constants-and-keys",
         FaultKind::NotInHand => "proofs.md#contents",
         FaultKind::LookedNotHeld | FaultKind::LookedTwice => "tokens.md#a-look",
         FaultKind::StepWhereOpened
@@ -149,6 +150,9 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::MayNotEndErased => {
             "this may not end: an `unbounded` loop, or a definition that holds one, stands where nothing runs or in a tracked function"
+        }
+        FaultKind::StaticElsewhere => {
+            "stuck at `static`: a cell of static memory is the whole value of a definition at the top level, and stands nowhere else"
         }
         FaultKind::UnboundedOwes => {
             "an `unbounded` loop takes the `Obligations` of its thread with nothing owed at its entry and at each call of its name, and none is given it here"

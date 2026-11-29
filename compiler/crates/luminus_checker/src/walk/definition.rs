@@ -1454,6 +1454,7 @@ fn state_role(
         Role::FromBits => companion(Role::BitsOf).map(|bits_of| Known::FromBits { bits_of }),
         Role::Natural => Some(Known::Natural),
         Role::List => Some(Known::List),
+        Role::StaticCell => Some(Known::StaticCell),
         Role::Obligations => companion(Role::List).map(|list| Known::Obligations { list }),
         Role::Content => Some(Known::Content),
         Role::ArrayLength => Some(Known::ArrayLength),

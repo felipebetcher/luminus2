@@ -888,7 +888,10 @@ The block in work is the check's writer (`Check::work`).
   table lays out or the rules of a cell read (`Former`),
   `layout` (`Layout`), `rep` (`Rep`) and the words of the library it
   gives (`RepWord`), a static address (`StaticAddress`, whose call at
-  value forms is one), a range of an array and an address at another
+  value forms is one), the static cell (`StaticCell`, whose mention in
+  the body of a function is LUS2029, `static_mentioned`), the
+  `Obligations` of a thread (`Obligations`, which an `unbounded` join
+  point carries), a range of an array and an address at another
   type (`AtOffset`, `Retype`, each checked of the count of binders the
   step of an address reads by place), `Divisible`, whose instance a cut
   by field takes in the place of the shell (`divided.rs`), `Shelled`,

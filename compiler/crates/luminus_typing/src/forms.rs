@@ -1107,6 +1107,11 @@ impl<'s> Typing<'s> {
         {
             self.erased_mention();
         }
+        // The static cell stands only as the whole value of a definition
+        // at the top level, called or not.
+        if self.known_name(global) == Some(luminus_terms::Known::StaticCell) {
+            self.static_mentioned();
+        }
         match self.mention_runs(global) {
             Ok(()) | Err(Refusal::Stuck(_)) => {}
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),

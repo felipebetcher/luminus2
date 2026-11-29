@@ -104,6 +104,7 @@ roles! {
     Integer = "Integer",
     Bool = "Bool",
     List = "List",
+    StaticCell = "static",
     Obligations = "Obligations",
     Sign = "Sign",
     Width = "Width",
