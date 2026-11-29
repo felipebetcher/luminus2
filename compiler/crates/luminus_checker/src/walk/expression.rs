@@ -79,6 +79,7 @@ use luminus_rules::{
 };
 use luminus_syntax::{Children, Expression, Node, Postfix, Token};
 
+use crate::asking::woken::fits;
 use crate::report::blame::{blame, text};
 use crate::report::printer::{constructor_field_signs, field_signs};
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
@@ -86,7 +87,6 @@ use crate::state::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use crate::state::roles::own;
 use crate::tokens::checked::{by_rule, checked, sort, stand_at, unknown_type, with_its_type};
 use crate::tokens::proof_casts::cast_where_equal;
-use crate::tokens::stages::fits;
 use crate::tokens::waiting::postpone;
 use crate::walk::call::{Answer, Callee, Entries, One, argument, hole, read_entries};
 use crate::walk::casts::transport;

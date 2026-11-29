@@ -493,7 +493,24 @@ pub(crate) struct Written {
 pub(crate) type Held<'s> = (&'s Arc<Block>, Member, bool);
 
 /// The elaboration of one block (the module's header, Lifetimes).
+/// How a step that woke is taken up where it waits above the layer
+/// that takes up what woke (`asking/woken.rs`): a walk where it stopped,
+/// and the stages again for an unknown they kept waiting. The walk hands
+/// these down where it makes the checker, so the layers below it name
+/// nothing of it.
+#[derive(Clone, Copy)]
+pub(crate) struct TakeUp {
+    /// Takes up the walk kept at this serial of the steps that wait.
+    pub(crate) walk: for<'s> fn(&mut Elaborator<'s>, u32) -> Elab<()>,
+    /// Runs the stages again for an unknown, where its statement ended
+    /// or not.
+    pub(crate) stages: for<'s> fn(&mut Elaborator<'s>, Unknown, bool) -> Elab<()>,
+}
+
 pub(crate) struct Elaboration<'s> {
+    /// How the walk and the stages take up a step that woke, handed down
+    /// by the walk (`TakeUp`).
+    pub(crate) take_up: TakeUp,
     pub(crate) statement: Statement<'s>,
     pub(crate) statement_index: u32,
     /// The statements of the file, which a fix may write in front of
@@ -677,8 +694,10 @@ impl<'s> Elaboration<'s> {
         (statements, statement): (&'s [Statement<'s>], Statement<'s>),
         (names, program): (&'s Names, &'s Program),
         admissions: &'s mut luminus_rules::Admissions,
+        take_up: TakeUp,
     ) -> Self {
         Self {
+            take_up,
             admissions,
             program,
             statements,

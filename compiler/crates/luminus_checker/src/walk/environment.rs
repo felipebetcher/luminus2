@@ -197,7 +197,7 @@ pub(crate) fn closes(check: &mut Elaborator<'_>) -> Elab<()> {
             crate::asking::unify::fits_or_waits(check, value, solved).map_err(Stop::from)
         }
         None => match check.solve_to(kept, value, None)? {
-            Ok(()) => crate::tokens::stages::drain(check),
+            Ok(()) => crate::asking::woken::drain(check),
             Err(_) => Err(luminus_rules::Wrong::Malformed.into()),
         },
     }

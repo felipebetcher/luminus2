@@ -443,7 +443,7 @@ fn compared_ahead(check: &mut Elaborator<'_>, written: Value, expected: Value) -
         )
     })?;
     match tried {
-        Tried::Kept(()) => crate::tokens::stages::drain(check),
+        Tried::Kept(()) => crate::asking::woken::drain(check),
         Tried::GivenUp(()) => Ok(()),
     }
 }

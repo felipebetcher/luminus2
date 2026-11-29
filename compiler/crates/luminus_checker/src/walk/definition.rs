@@ -172,7 +172,15 @@ pub fn elaborate<'s>(
     let ranks = luminus_levels::LeastRanks::new(limits.steps);
     let mut check = Elaborator {
         check: Check::new(region, limits, ranks),
-        elaboration: Elaboration::new((statements, first), (names, program), admissions),
+        elaboration: Elaboration::new(
+            (statements, first),
+            (names, program),
+            admissions,
+            crate::state::elaboration::TakeUp {
+                walk: crate::walk::steps::take_up_woken,
+                stages: crate::tokens::stages::woken,
+            },
+        ),
     };
     // The rules of the lemmas of the blocks of the file before this one,
     // and of the modules below that state one.
@@ -1853,8 +1861,8 @@ fn declaration_converts(
     let declared_type = check.evaluate(type_, environment)?;
     let (_, written) = declared(check, written_type, first, None)?;
     let at = at_node(written_type);
-    crate::tokens::stages::fits(check, written, declared_type, at)?;
-    crate::tokens::stages::fits(check, declared_type, written, at)
+    crate::asking::woken::fits(check, written, declared_type, at)?;
+    crate::asking::woken::fits(check, declared_type, written, at)
 }
 
 /// The body of a member declared ahead, against its declared type.
@@ -2222,7 +2230,7 @@ fn type_labelled(
             let environment = check.writer().environment_now();
             let declared = check.evaluate(type_, environment)?;
             let found = check.value(&former_type)?;
-            crate::tokens::stages::fits(check, found, declared, name)?;
+            crate::asking::woken::fits(check, found, declared, name)?;
             member
         }
         None => reserve(check, name),
@@ -2356,7 +2364,7 @@ fn type_labelled(
     let formed = forming
         .ends(&mut check.check)
         .map_err(|refusal| blame(check, refusal.into(), name))?;
-    crate::tokens::stages::drain(check)?;
+    crate::asking::woken::drain(check)?;
     // Where what its class reads is not final, the rules ask it again
     // where the block ends, and the refusal is said at its name.
     let run = &mut check.elaboration;

@@ -293,19 +293,19 @@ unknowns, the logs and the lookups), `report/` (what it says), `asking/`
 (the readers and askers of the rules), `search/` (the search for
 proofs), `tokens/` (the search for tokens and the stages that fill what
 a statement left open) and `walk/` (the walk over the source, the top).
-A function calls functions of its folder and of the folders below it,
-but for seven calls, each from below to what takes the walk or the
-search up again or to a table above:
+A function calls functions of its folder and of the folders below it.
+What woke is taken up below the walk (`asking/woken.rs`): a step that
+wakes what waits, as a reading where a step stands that keeps a part of
+a loop's head, takes it up there, and the walk hands down how a walk and
+the stages are taken up where it makes the checker (`TakeUp`). Five
+calls still go from below to what takes the walk or the search up again
+or to a table above:
 
-- a reading where a step stands takes up what it woke
-  (`asking/heads.rs`, `kept_rested`, calls `tokens/stages.rs`,
-  `part_ends`);
 - a part found where a type is asked meets it by the walk's rule
   (`tokens/checked.rs`, `checked`, calls `walk/expression.rs`, `met`),
   which reads an array, a view and a cast;
-- the stages take up the steps that woke (`tokens/stages.rs`,
-  `drain_since`, calls `walk/steps.rs`, `take_up_woken`) and write a
-  token's statement (`token` calls `walk/statements.rs`, `block_value`);
+- the stages write a token's statement (`tokens/stages.rs`, `token`,
+  calls `walk/statements.rs`, `block_value`);
 - a move of the search writes its call (`tokens/moves.rs`,
   `moved_through`, calls `walk/expression.rs`, `call_written`);
 - two addresses are told apart by a goal the search for tokens proves

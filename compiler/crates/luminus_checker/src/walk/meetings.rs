@@ -1425,12 +1425,12 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> 
     match check.waits_on(result.type_())? {
         Some(unknown) => {
             if check.solve_to(unknown, decided, None)?.is_err() {
-                crate::tokens::stages::fits(check, decided, result.type_(), at_node(node))?;
+                crate::asking::woken::fits(check, decided, result.type_(), at_node(node))?;
             }
         }
-        None => crate::tokens::stages::fits(check, decided, result.type_(), at_node(node))?,
+        None => crate::asking::woken::fits(check, decided, result.type_(), at_node(node))?,
     }
-    crate::tokens::stages::drain(check)?;
+    crate::asking::woken::drain(check)?;
     Ok(tuple)
 }
 

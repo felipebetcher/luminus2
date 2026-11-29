@@ -492,7 +492,7 @@ fn kept_rested(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<bool> {
     for unknown in through {
         crate::state::elaboration::unknowns(check).wake(unknown);
     }
-    crate::tokens::stages::part_ends(check, mark)?;
+    crate::asking::woken::part_ends(check, mark)?;
     Ok(true)
 }
 

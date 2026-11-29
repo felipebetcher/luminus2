@@ -34,9 +34,9 @@
 
 use crate::asking::library::equation_goal;
 use crate::asking::parts::asked;
+use crate::asking::woken::fits;
 use crate::state::elaboration::{Elab, Elaborator, Stop, Tried, attempt, escaped, node as at_node};
 use crate::tokens::checked::{checked, sort, with_its_type};
-use crate::tokens::stages::fits;
 use crate::walk::casts::{Along, Cast, Equation, Pair, Proof};
 use luminus_rules::terms::Kind;
 use luminus_rules::{

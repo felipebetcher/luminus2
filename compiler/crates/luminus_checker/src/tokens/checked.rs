@@ -75,7 +75,7 @@ pub(crate) fn checked(
 ) -> Elab<Typed> {
     let woken = crate::state::unknowns::woken_so_far(check);
     let met = met(check, node, typed, expected)?;
-    crate::tokens::stages::part_ends(check, woken)?;
+    crate::asking::woken::part_ends(check, woken)?;
     Ok(met)
 }
 

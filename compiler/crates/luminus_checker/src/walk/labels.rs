@@ -191,7 +191,7 @@ pub(crate) fn label<'s>(
         })?;
         // The label is a name of the sequence with no name of the source.
         check.elaboration.enter(None, binding.name());
-        crate::tokens::stages::fits(check, own.type_(), result.type_(), at_node(node))?;
+        crate::asking::woken::fits(check, own.type_(), result.type_(), at_node(node))?;
         let depth = check.elaboration.scope.len();
         let ends = begin_ends(
             check,

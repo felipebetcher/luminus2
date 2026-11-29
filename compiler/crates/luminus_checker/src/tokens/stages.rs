@@ -2,8 +2,9 @@
 //! all of them (`stages`, `staged`): the search for tokens (`token`),
 //! the value of a type of one value, the table of instances, a
 //! hypothesis in scope (`Hypotheses`), the decisions of proofs and the
-//! default, each in its order (`Stage`), and the drain of what woke
-//! (`drain`, `part_ends`), each step woken taken up where it stopped.
+//! default, each in its order (`Stage`). What woke is taken up by
+//! `asking/woken.rs`, which runs the stages again for what they kept
+//! waiting (`woken`).
 //!
 //! A stage decides an unknown only in the scope it was made in
 //! (`asking/unify.rs`, `in_own_scope`). A value stage reads what it may fill from the
@@ -15,8 +16,9 @@
 
 use crate::asking::unify::{
     AtLast, Own, Since, answered_by_search, at_an_end, candidates, compare, hole_runs,
-    in_own_scope, owed_at_last, owed_compared,
+    in_own_scope, owed_at_last,
 };
+use crate::asking::woken::drain;
 use crate::report::blame::blame;
 use crate::search::deciders::{Decision, When};
 use crate::state::elaboration::{Elab, Elaborator, Stop};
@@ -27,79 +29,14 @@ use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Held, Refusal, Value, Wrong};
 use value_open::ValueOpen;
 
-/// Asks that a type found fit the type expected at a place: refused where
-/// they differ, kept where the rules owe it (`luminus_rules`, `owed.rs`).
-/// Then asks again every comparison that an unknown solved since has
-/// woken.
-pub(crate) fn fits(check: &mut Elaborator<'_>, found: Value, expected: Value, at: At) -> Elab<()> {
-    let place = check.elaboration.place(at);
-    compare(check, found, expected, place)?;
-    drain(check)
-}
-
-/// Takes up what was woken, until nothing is: a comparison is asked
-/// again, and a walk goes on (`walk/steps.rs`).
-pub(crate) fn drain(check: &mut Elaborator<'_>) -> Elab<()> {
-    drain_since(check, 0)
-}
-
-/// Takes up what was woken since `mark` (`Unknowns::woken_so_far`), and
-/// what that wakes: what was woken before is left to whoever is taking
-/// it up, a loop further out, so a step taken up comes after the one that
-/// woke it and never after one that only stood beside it. A walk taken
-/// up drains all that is woken once it is done (the mark goes back to
-/// the first woken), so from the first one on, the loop reads from the
-/// first woken: one loop, and no level of the stack for each walk taken
-/// up. Where the run holds what is woken to the end of the statement,
-/// nothing is taken up here: a step that cannot wait takes up what it
-/// woke through `part_ends`, held or not, so this is private.
-/// O(the steps taken up) beside what each costs.
-pub(crate) fn drain_since(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
-    let woken = check.limits().tuning.woken;
-    if crate::state::elaboration::unknowns(check).holds_woken(woken) {
-        return Ok(());
-    }
-    let mut mark = mark;
-    while let Some(kept) = crate::state::unknowns::next_ready(check, mark, woken) {
-        let waiting = crate::state::elaboration::step(check, kept);
-        match waiting.what {
-            Waits::Done => {}
-            Waits::Owed(owed) => {
-                let place = waiting.place;
-                luminus_rules::Typing::where_asked(check, &owed.comparison(), |check| {
-                    owed_compared(check, owed, place, kept)
-                })??;
-            }
-            Waits::Kind(ref question) => {
-                let (question, place) = (question.clone(), waiting.place);
-                crate::state::elaboration::unknowns(check).settle(kept);
-                let asked = check.kind_asked(question);
-                asked.map_err(|refusal| blame(check, Stop::Refusal(refusal), place.at))?;
-            }
-            // A walk taken up may solve what wakes the next, which is
-            // taken up after it, before anything woken earlier.
-            Waits::Walk(_) => {
-                check.nested(|check| crate::walk::steps::take_up_woken(check, kept))?;
-                mark = 0;
-            }
-            Waits::Stages { unknown, ended } => {
-                crate::state::elaboration::unknowns(check).settle(kept);
-                let ending = match ended {
-                    true => Ending::Taken,
-                    false => Ending::Woken,
-                };
-                check.nested(|check| stages(check, Over::One(unknown.index()), ending))?;
-            }
-        }
-    }
-    Ok(())
-}
-
-/// A part ends where it meets its type (`tokens/checked.rs`, `checked`):
-/// what its meeting woke since `mark` is taken up, held or not, as at
-/// the end of a statement.
-pub(crate) fn part_ends(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
-    at_an_end(check, |check| drain_since(check, mark))
+/// Runs the stages again for an unknown a stage kept waiting, now that
+/// what it waited on woke (`asking/woken.rs`, `drain_since`).
+pub(crate) fn woken(check: &mut Elaborator<'_>, unknown: Unknown, ended: bool) -> Elab<()> {
+    let ending = match ended {
+        true => Ending::Taken,
+        false => Ending::Woken,
+    };
+    stages(check, Over::One(unknown.index()), ending)
 }
 
 /// The one driver of the stages: each unknown of `over` that is open is

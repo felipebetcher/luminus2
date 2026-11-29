@@ -131,7 +131,7 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
     }
     opens(check, head)?;
     check.elaboration.heads[head].decided = Some(choices);
-    crate::tokens::stages::part_ends(check, woken)?;
+    crate::asking::woken::part_ends(check, woken)?;
     Ok(())
 }
 

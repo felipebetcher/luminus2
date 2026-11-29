@@ -72,10 +72,11 @@
 //! beside what each solution wakes.
 
 use crate::asking::unify::{Since, at_an_end};
+use crate::asking::woken::drain;
 use crate::report::blame::{open_message, open_section};
 use crate::state::elaboration::{Elab, Elaborator};
 use crate::state::unknowns::Purpose;
-use crate::tokens::stages::{Ending, Over, ask_at_last, drain, propositions_with_unknowns, stages};
+use crate::tokens::stages::{Ending, Over, ask_at_last, propositions_with_unknowns, stages};
 use crate::walk::steps::take_up_chosen;
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::At;
