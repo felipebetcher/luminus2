@@ -43,6 +43,8 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   side (`Checker`: `rules` and `state`), with what the walk lends the
   layers below it (`Lent`), the brackets of the rules the checker runs its code inside,
   the scope as a tree, and the walk from one scope to another.
+- `dependents`: the locals of the scope by the locals their types
+  name, entered when first asked for (`Dependents`).
 - `kept`: what an answer kept across steps of the walk read, the
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.
@@ -146,10 +148,13 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   they left blocked (`fit`, `converted`, `applied`, `give_fitted`,
   `tuple_at`, `constructor_fields`, `written_back`), and the
   hypotheses of the scope kept by head (`Hypotheses`).
+- `operands`: an operand of a call the checker writes (`Operand`).
 - `views`: the view of a type into a number system, an instance of
   `View` the table holds at its former, and the facts the checker makes
   through it: ranges, equations and differences of numbers, and a goal
   `a == b` read as one of numbers.
+- `woken`: what woke, taken up: a comparison or a kind asked again, and
+  a walk or the stages taken up through what the walk lends (`Lent`).
 
 ### `search/`: the search for proofs
 
@@ -238,10 +243,14 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 - `proof_casts`: a value cast along the proofs in scope, once the
   unknowns the two types fix beside where they differ are solved, and
   along the proofs a search found (`cast_along`).
+- `relation`: how two addresses stand to each other (`relation`,
+  `is_at`), a range or a cell by a goal the search proves where it
+  stands.
 - `stages`: the one driver of the stages that fill what a statement
   left open, each in its order (`Stage`): the search for tokens, the
   value of a type of one value, the table of instances, a hypothesis,
-  the decisions of proofs and the default; and the drain of what woke.
+  the decisions of proofs and the default, and again for an unknown a
+  stage kept waiting once what it waited on woke (`woken`).
 - `mod.rs`: the search for tokens: the requests of a call and
   the order they are answered in, what a request is and which
   candidates answer it (`request.rs`), the answer by an address
