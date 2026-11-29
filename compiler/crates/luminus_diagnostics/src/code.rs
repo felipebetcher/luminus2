@@ -78,7 +78,7 @@ codes! {
     RootsClash = 1013, Error, "a root that is not a directory, two roots with one name, one directory under two names, or a name that is a file and a folder", ["syntax.md#modules-and-visibility", "errors.md#what-a-run-reports"];
     UnknownAttribute = 1014, Error, "an unknown attribute", ["syntax.md#definitions"];
     AttributeDoesNotFit = 1015, Error, "an attribute that does not fit where it stands", ["syntax.md#definitions", "library.md#roles", "tokens.md#traits-and-instances"];
-    TypeMismatch = 2001, Error, "type mismatch", ["theory.md#conversion-and-equality", "proofs.md#equal-types", "memory.md#vectors", "syntax.md#definitions", "syntax.md#application", "syntax.md#blocks", "syntax.md#where-paths-meet", "theory.md#where-marks-are-written", "values.md#literals", "values.md#operators", "values.md#loop", "tokens.md#traits-and-instances"];
+    TypeMismatch = 2001, Error, "type mismatch", ["theory.md#conversion-and-equality", "proofs.md#equal-types", "memory.md#vectors", "syntax.md#definitions", "syntax.md#application", "syntax.md#blocks", "syntax.md#where-paths-meet", "theory.md#where-marks-are-written", "values.md#literals", "values.md#operators", "values.md#loop", "tokens.md#traits-and-instances", "errors.md#messages"];
     CannotInfer = 2002, Error, "cannot infer", ["syntax.md#application", "syntax.md#tuple-types", "tokens.md#the-search-for-tokens", "values.md#literals", "values.md#operators"];
     UniverseCycle = 2006, Error, "universe levels form a cycle", ["theory.md#universes"];
     WrongNumberOfArguments = 2008, Error, "wrong number of arguments", ["syntax.md#application"];
@@ -128,7 +128,7 @@ codes! {
     DepthNotBelowLevel = 3006, Error, "the depth of a type is not below a level", ["proofs.md#depth"];
     ObjectiveFails = 3007, Error, "`Objective` fails", ["proofs.md#objective"];
     ArithmeticHoleNotDecided = 3008, Error, "an arithmetic hole is not decided", ["proofs.md#decided-arithmetic"];
-    UsageDoesNotMatchClass = 4001, Error, "usage of a binder does not match its class", ["theory.md#classes", "values.md#loop", "library.md#main", "syntax.md#functions", "syntax.md#match", "syntax.md#where-paths-meet", "theory.md#where-marks-are-written", "theory.md#rules", "values.md#literals", "tokens.md#a-look"];
+    UsageDoesNotMatchClass = 4001, Error, "usage of a binder does not match its class", ["theory.md#classes", "values.md#loop", "library.md#main", "syntax.md#functions", "syntax.md#match", "syntax.md#where-paths-meet", "theory.md#where-marks-are-written", "theory.md#rules", "values.md#literals", "tokens.md#a-look", "proofs.md#decided-holes"];
     ErasedDefinitionUsedAtRuntime = 4002, Error, "an erased definition is used at runtime", ["theory.md#where-marks-are-written"];
     MatchWithNothingToLookAt = 4003, Error, "a match that runs has nothing to look at", ["theory.md#rules", "proofs.md#the-classical-module"];
     CaptureOfRuntimeVariable = 4004, Error, "a lambda or a local function captures a runtime variable", ["syntax.md#functions"];
@@ -159,7 +159,7 @@ codes! {
     ArrayCrossesByValue = 6010, Error, "an array crosses to C by value", ["compilation.md"];
     PromotedArgument = 6013, Error, "a C function with `...` is given what C promotes there", ["compilation.md"];
     VectorCrosses = 6015, Error, "a vector of other than 8 or 16 bytes crosses to C", ["compilation.md"];
-    AdmissionRefused = 7001, Error, "a block the rules accepted is refused where it is admitted: what its writer stated of it does not stand, a defect of the compiler", ["README.md#what-is-trusted", "errors.md#limits"];
+    AdmissionRefused = 7001, Error, "a block the rules accepted is refused where it is admitted: what its writer stated of it does not stand, a defect of the compiler", ["README.md#what-is-trusted", "errors.md#limits", "errors.md"];
     BudgetPassed = 9002, Error, "a budget of the run is passed", ["errors.md#limits", "errors.md"];
     CompilerFault = 9003, Error, "a fault of the compiler", ["errors.md#errors"];
     NotBuiltYet = 9004, Error, "a form the compiler does not build yet", ["errors.md#errors"];
