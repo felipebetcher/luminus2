@@ -223,6 +223,14 @@ pub enum Wrong {
     NoNumber,
     /// A number is not a value of its integer type.
     DoesNotFit,
+    /// A number written where a `Part` is expected is not above zero.
+    PartNotAboveZero,
+    /// A content asked forgotten in its cell is not of class `free`: a
+    /// value used once, or none of the program, cannot die in its cell.
+    NotForgettable,
+    /// A local bound where it is counted is written where nothing is
+    /// counted: nothing runs there, so the write changes nothing after it.
+    ErasedWriteToOuter,
     /// A list stands where no `List` is expected.
     ListUnexpected,
     /// A lemma a block states it reads a rule of computation from

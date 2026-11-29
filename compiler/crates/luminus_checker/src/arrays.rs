@@ -14,9 +14,10 @@
 //! runs the list of their cells seen as the array: the two have one
 //! value, the list of `.Initialized` of each item. A count other than
 //! the length expected is walked at its own count and cast (`Equal
-//! types`). `[e; n]` is the same, with `n` a closed number or a key
-//! where code runs: at a key, one item at the count the key is, a list in
-//! each copy.
+//! types`). `[e; n]` is the same at a closed `n`; at any other, one item
+//! at the array of that count, a list in each copy where `n` is a key;
+//! where code runs and `n` is neither, what holds the array has no
+//! layout, which the rules refuse (LUS6002).
 //!
 //! A list of cells found where an array is expected reaches here from
 //! `luminus_checker_tokens`, `checked.rs`, `checked`, as `cells_where_array`,
@@ -25,7 +26,6 @@
 //! Time: O(the items) for a literal, O(1) beside its parts for a list
 //! seen as an array.
 
-use luminus_diagnostics::{Code, Message};
 use luminus_rules::{Expected, Fresh, Standing, Typed, Value};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node};
@@ -34,7 +34,7 @@ use crate::expression::check_against;
 use crate::layer::Walking;
 use luminus_checker_asking::library::ArrayType;
 use luminus_checker_asking::library::{array_type, natural_expected, natural_value};
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_tokens::checked::sized;
 use luminus_names::role_table::Role;
 
@@ -169,39 +169,29 @@ pub(crate) fn repeated(
         Ok::<_, Stop>(check.value(&length)?)
     })?;
     let Some(words) = check.closed_natural(length)? else {
-        // A count a key gives is closed in each copy, where the array is
-        // its list; here it is the array at that count, which the rules
-        // hold as a value nothing opens (`luminus_rules`, `evaluate.rs`).
-        let named = check.locals_named(length)?;
-        if !named.is_empty() && named.iter().all(|local| check.is_constant(*local)) {
-            let at_count = array_of_length(check, array, length)?;
-            let asked = expected_of(check, at_count)?;
-            let cells = cells_type(check, node, array.held)?;
-            let walk = move |check: &mut Walking<'_>, _: usize, asked: Expected| {
-                let began = check.began();
-                let typed = check_against(check, item, asked)?;
-                crate::front::named(check, item, began, typed)
-            };
-            let step = check.array(Fresh::NEW, asked, cells, 1, true)?;
-            let typed =
-                luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
-                    walk(
-                        check,
-                        position,
-                        luminus_checker_asking::parts::asked(expected)?,
-                    )
-                })?;
-            return luminus_checker_tokens::checked::checked(check, node, typed, expected)
-                .map(Some);
-        }
-        return Err(check.state.error_found_by(
-            Code::NoLayout,
-            "memory.md#arrays",
-            at_node(count),
-            Message::new(
-                "where code runs, the length of an array is a closed number or a key: this one is neither, so the array has no layout",
-            ),
-        ));
+        // A count not closed is the array at that count, which the rules
+        // hold as a value nothing opens (`luminus_rules`, `evaluate.rs`):
+        // a key gives one closed in each copy, and where code runs any
+        // other leaves the array no layout, which the rules refuse of
+        // what holds it (`luminus_count`, LUS6002).
+        let at_count = array_of_length(check, array, length)?;
+        let asked = expected_of(check, at_count)?;
+        let cells = cells_type(check, node, array.held)?;
+        let walk = move |check: &mut Walking<'_>, _: usize, asked: Expected| {
+            let began = check.began();
+            let typed = check_against(check, item, asked)?;
+            crate::front::named(check, item, began, typed)
+        };
+        let step = check.array(Fresh::NEW, asked, cells, 1, true)?;
+        let typed =
+            luminus_checker_asking::parts::driven(check, step, |check, position, expected| {
+                walk(
+                    check,
+                    position,
+                    luminus_checker_asking::parts::asked(expected)?,
+                )
+            })?;
+        return luminus_checker_tokens::checked::checked(check, node, typed, expected).map(Some);
     };
     let walk = move |check: &mut Walking<'_>, _: usize, asked: Expected| {
         let began = check.began();

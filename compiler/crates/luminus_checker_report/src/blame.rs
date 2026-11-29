@@ -200,6 +200,13 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
             Wrong::Positivity => (Code::NotStrictlyPositive, "syntax.md#inductive-types", ""),
             Wrong::OfItsThreadStored => (Code::OfItsThreadStored, "concurrency.md#invariants", ""),
             Wrong::DoesNotFit => (Code::IntegerLiteralDoesNotFit, "values.md#literals", ""),
+            Wrong::PartNotAboveZero => (Code::PartWrittenWithZero, "values.md#literals", ""),
+            Wrong::ErasedWriteToOuter => (Code::ErasedWriteToOuterLocal, "syntax.md#blocks", ""),
+            Wrong::NotForgettable => (
+                Code::CellCannotDie,
+                "memory.md",
+                "move the value out of the cell first",
+            ),
             Wrong::NoNumber => (
                 Code::TypeMismatch,
                 "values.md#literals",

@@ -534,7 +534,11 @@ pub(super) fn content_taken(
     // A cell of another class is empty only where it holds nothing, which
     // is read where the step stands.
     let free = match check.access_parts(held.type_)? {
-        Some([of, ..]) => forgettable(check, of)?,
+        Some([of, ..]) => match check.forgettable(of) {
+            Ok(()) => true,
+            Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::NotForgettable)) => false,
+            Err(refusal) => return Err(refusal.into()),
+        },
         None => false,
     };
     if free && empty_as_it_stands(check, wanted)? {
@@ -571,16 +575,9 @@ pub(super) fn content_taken(
 /// token)`, where the value is of class `free`, and LUS4006 where it is
 /// used once, which is moved out first. The one rule of forgetting, which
 /// a request that asks a cell empty and the mend of a record asked empty
-/// both ask. A token whose former has no instance is not forgotten:
-/// LUS4006 too.
-/// Whether a content of the cell type `of` may be forgotten: its class is
-/// `free`, in the program and not used once.
-fn forgettable(check: &mut Tokens<'_>, of: Value) -> Stopping<bool> {
-    let class = check.class_of(of)?;
-    Ok(class.in_program == luminus_rules::Answer::Yes
-        && class.used_once == luminus_rules::Answer::No)
-}
-
+/// both ask, the class of the content decided by the rules
+/// (`Typing::forgettable`). A token whose former has no instance is not
+/// forgotten: LUS4006 too.
 pub(super) fn forgotten(
     check: &mut Tokens<'_>,
     node: Node,
@@ -590,8 +587,13 @@ pub(super) fn forgotten(
     let Some([of, at, content, _]) = check.access_parts(held.type_)? else {
         return Err(cannot_die(check, node));
     };
-    if !forgettable(check, of)? {
-        return Err(cannot_die(check, node));
+    // The rule of forgetting is the rules' (`Typing::forgettable`).
+    match check.forgettable(of) {
+        Ok(()) => {}
+        Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::NotForgettable)) => {
+            return Err(cannot_die(check, node));
+        }
+        Err(refusal) => return Err(refusal.into()),
     }
     if !moves {
         return Err(no_room(check, node));

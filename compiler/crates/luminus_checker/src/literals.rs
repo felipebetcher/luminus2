@@ -29,7 +29,8 @@
 //!
 //! Where a `Part` or a `Rational` is expected, a number is `fraction(n,
 //! 1)` of the module of its type (`fraction_of`, with `Role::PartFraction`
-//! and `Role::RationalFraction`), LUS2039 for a part not above zero. A
+//! and `Role::RationalFraction`), and a part is above zero by the rules'
+//! verdict on the literal (`Typing::literal_fits`, LUS2039). A
 //! number of the integers where a part or a rational is expected is
 //! LUS2001 with its conversion named (`expression.rs`,
 //! `conversion_named`).
@@ -268,13 +269,7 @@ pub(crate) fn number(
         }
         Numeric::Fixed { .. } => converted(check, node, expected, negative, &words),
         Numeric::Part => {
-            if negative || words.is_empty() {
-                return Err(check.state.error(
-                    Code::PartWrittenWithZero,
-                    at_node(node),
-                    Message::new("a part is above zero: no part is written with zero or below it"),
-                ));
-            }
+            check.literal_fits(expected.type_(), negative, &words)?;
             let typed = fraction_of(check, node, Role::PartFraction)?;
             luminus_checker_tokens::checked::checked(check, node, typed, expected)
         }

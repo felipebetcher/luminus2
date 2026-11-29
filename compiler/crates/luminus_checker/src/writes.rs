@@ -4,7 +4,8 @@
 //! **A write** `mutable x = e;` binds a new local of the name `x`, of the
 //! type of the local it hides read over the current values of the names
 //! the loops and parts in work write (`telescoped`), for the rest of its
-//! block. A part of a
+//! block. Where nothing is counted, a write to a local bound where it is
+//! counted is LUS4030, by the count's verdict (`Counting::may_write`). A part of a
 //! statement that writes a local bound outside it, a block or a `match`,
 //! gives the tuple of the values its writes leave and of its own value,
 //! and the statement in front opens it: the names written are bound again
@@ -852,7 +853,7 @@ pub(crate) fn write<'s>(
     if crate::cells::cell_of(check, local).is_some() {
         return crate::cells::written(check, item, local, value);
     }
-    if matches!(check.standing(), Standing::Erased) && check.bound_where_counted(local) {
+    if let Err(luminus_rules::Wrong::ErasedWriteToOuter) = check.may_write(local) {
         return Err(check.state.error(
             Code::ErasedWriteToOuterLocal,
             at_token(name),
