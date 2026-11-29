@@ -74,17 +74,16 @@
 //! solution wakes is what waited on it, with no scan of what sleeps.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_rules::terms::{Known, Read as _, Unknown};
+use luminus_rules::terms::{Class, Known, Read as _, Unknown};
 use luminus_rules::{
-    Blocked, Conversion, EliminationShape, Environment, Escape, Fitted, GoesOn, HeadShape, Next,
-    Owed, Refusal, Renaming, Shape, Undecided, Value, Waiting as KernelWaiting, Wrong,
+    Blocked, Conversion, EliminationShape, Environment, Escape, Fitted, GoesOn, HeadShape, Held,
+    Next, Owed, Refusal, Renaming, Shape, Undecided, Value, Waiting as KernelWaiting, Wrong,
 };
 
 use crate::blame::{blame, open_message, open_section};
 use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::ends::finished;
 use crate::names::{At, Place};
-use crate::stages::{Own, answered_by_search};
 use crate::unknowns::{Purpose, Waiting, Waits};
 use luminus_structures::Map;
 
@@ -2252,4 +2251,69 @@ pub(crate) fn hole_runs(check: &mut Elaborator<'_>, unknown: Unknown, at: At) ->
     check
         .elaboration
         .error(Code::HoleInRuntimePosition, at, message)
+}
+
+/// That the walk stands where an unknown was made (`in_own_scope`). A
+/// stage that reads the hypotheses or the locals of a scope to decide an
+/// unknown takes one, so it reads that unknown's scope and no other.
+pub(crate) struct Own {
+    unknown: Unknown,
+}
+
+impl Own {
+    /// The unknown whose scope the walk stands in.
+    pub(crate) fn unknown(&self) -> Unknown {
+        self.unknown
+    }
+}
+
+/// Runs a stage that decides an unknown where it was made, its `Standing`.
+/// Its statement ends in another scope: one that a branch, a body or a
+/// loop closed since left, or one with names bound in front of the
+/// statement after the unknown was made. A name of those is none of its
+/// scope, and a value found through it may read what the unknown cannot
+/// stand on: the result of a loop, bound in front of the statement the
+/// loop is the value of, taken as the proof of a hole inside the loop's
+/// own body is a call of the loop that does not go down. It runs under
+/// the refinement the unknown was made under, which the rules put in
+/// force (`Check::in_scope_of`). The only maker of an `Own`. O(the
+/// binders between the two scopes), none where the walk stands there
+/// already.
+pub(crate) fn in_own_scope<'s, T>(
+    check: &mut Elaborator<'s>,
+    unknown: Unknown,
+    stage: impl FnOnce(&mut Elaborator<'s>, &Own) -> T,
+) -> Result<T, Wrong> {
+    let own = Own { unknown };
+    let standing = crate::elaboration::standing_of(check, unknown);
+    let here = check.elaboration.standing(check.writer().environment_now());
+    if here.scope == standing.scope
+        && here.environment == standing.environment
+        && (here.self_value, here.self_type) == (standing.self_value, standing.self_type)
+    {
+        // The writer stands there already: the rules put the unknown's
+        // refinement in force, and the parts in work are its own.
+        return luminus_rules::Typing::in_scope_of(check, unknown, |check| stage(check, &own));
+    }
+    crate::elaboration::where_entry_stands(
+        check,
+        (unknown, crate::elaboration::Parts::Apart),
+        |check| stage(check, &own),
+    )
+}
+
+/// Whether a request left to the search is the search's to answer, read
+/// from its type: a token's, a fact, or one whose class is not known yet.
+/// One whose type turned out to hold no token, as `instance: A.Instance`
+/// once `A` is fixed, is a binder left out as any other: a comparison
+/// solves it and a value stage fills it. O(the class of the type).
+pub(crate) fn answered_by_search(
+    check: &mut Elaborator<'_>,
+    mark: Option<Class>,
+    type_: Value,
+) -> Elab<bool> {
+    Ok(match check.held(mark, type_, Held::Linear) {
+        Ok(Held::Tracked) | Err(Refusal::Stuck(_)) => true,
+        _ => crate::tokens::is_fact(check, type_)?,
+    })
 }

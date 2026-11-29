@@ -23,7 +23,7 @@
 //! Time: O(1) for a slot and a lookup; resolution is one path of goals,
 //! each step bounded by the budget of steps.
 
-use crate::decisions::{HELD, Held, role_key};
+use crate::decisions::{HELD, Held};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::Operand;
 use crate::names::{Key, Slot};
@@ -407,4 +407,16 @@ pub(crate) fn instance_written(
             .map(|(name, _)| (*name).to_owned()),
         InTable::RestsOn(..) | InTable::Absent => None,
     }
+}
+
+/// The key of a role's member: of a block admitted, or of the block in
+/// work.
+pub(crate) fn role_key(check: &mut Elaborator<'_>, role: Role) -> Option<Key> {
+    if let Some((block, member)) = check.elaboration.role(role) {
+        return Some((std::sync::Arc::as_ptr(block) as usize, member));
+    }
+    check
+        .elaboration
+        .role_in_work(role)
+        .map(|member| (0, member))
 }

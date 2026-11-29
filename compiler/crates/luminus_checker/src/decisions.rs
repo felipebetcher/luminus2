@@ -30,7 +30,7 @@
 
 use crate::decide::Head;
 use crate::elaboration::{Elab, Elaborator, Stop};
-use crate::instances::{is_former, key_of};
+use crate::instances::{is_former, key_of, role_key};
 use crate::names::{At, Key};
 use crate::operators::{Admitted, MemberOf, Operation, Relation};
 use crate::resolve::InTable;
@@ -114,18 +114,6 @@ pub(crate) const HELD: [(Role, &str, Held); 16] = [
         Held::Decision(Relation::NotEqual),
     ),
 ];
-
-/// The key of a role's member: of a block admitted, or of the block in
-/// work.
-pub(crate) fn role_key(check: &mut Elaborator<'_>, role: Role) -> Option<Key> {
-    if let Some((block, member)) = check.elaboration.role(role) {
-        return Some((std::sync::Arc::as_ptr(block) as usize, member));
-    }
-    check
-        .elaboration
-        .role_in_work(role)
-        .map(|member| (0, member))
-}
 
 /// The member at the head of a field of an instance, at its binders as
 /// variables.

@@ -68,12 +68,12 @@ use luminus_rules::{Expected, Numeric, Standing, Typed, Value};
 use luminus_syntax::{Expression, Node, Operands, TokenKind};
 
 use crate::constructors::construct_numbered;
-use crate::decisions::{Decides, Field, Held, decision_at, held, role_key};
+use crate::decisions::{Decides, Field, Held, decision_at, held};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::{
     Operand, call_written, check_against, checked, field_written, not_built, walked,
 };
-use crate::instances::{beyond_numbers, is_former, key_of, no_instance};
+use crate::instances::{beyond_numbers, is_former, key_of, no_instance, role_key};
 use crate::literals::library;
 use crate::role_table::Role;
 

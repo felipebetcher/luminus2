@@ -26,7 +26,7 @@
 //! rules, indexed by the head of the goal.
 //!
 //! **The driver** stands where the hole was made and under the
-//! refinement it was made under (`stages.rs`, `in_own_scope`), then:
+//! refinement it was made under (`unify.rs`, `in_own_scope`), then:
 //!
 //! - writes the proof under the binders opened (`Check::solve_proof`),
 //!   where it is checked against the type of the hole;
@@ -84,8 +84,7 @@ use crate::blame::blame;
 use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::names::At;
 use crate::role_table::Role;
-use crate::stages::{Own, in_own_scope};
-use crate::unify::Fact;
+use crate::unify::{Fact, Own, in_own_scope};
 
 /// What a decider answers of a goal.
 pub(crate) enum Answer {
@@ -1848,7 +1847,7 @@ fn mentioned(part: &ProofPart, values: &mut Vec<Value>) {
 }
 
 /// The hypotheses of the scope a hole that waits keeps, to be decided
-/// again from them where it was made (`stages.rs`, `in_own_scope`).
+/// again from them where it was made (`unify.rs`, `in_own_scope`).
 #[derive(Clone)]
 pub(crate) struct Kept {
     hypotheses: Given,

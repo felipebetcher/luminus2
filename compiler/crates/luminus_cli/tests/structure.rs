@@ -1326,7 +1326,7 @@ const DECIDERS: &[Decider] = &[
                 "the stage of the search takes only what it answers",
             ),
             (
-                "luminus_checker/src/stages.rs the module",
+                "luminus_checker/src/unify.rs the module",
                 "the one reader, declared",
             ),
         ],

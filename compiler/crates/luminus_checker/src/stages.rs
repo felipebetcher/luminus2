@@ -6,7 +6,7 @@
 //! (`drain`, `part_ends`), each step woken taken up where it stopped.
 //!
 //! A stage decides an unknown only in the scope it was made in
-//! (`in_own_scope`, `Own`). A value stage reads what it may fill from the
+//! (`unify.rs`, `in_own_scope`). A value stage reads what it may fill from the
 //! class of the unknown's type (`ValueOpen`), never from the role it was
 //! made with.
 //!
@@ -18,11 +18,12 @@ use crate::deciders::{Decision, When};
 use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::names::At;
 use crate::unify::{
-    AtLast, Since, at_an_end, candidates, compare, hole_runs, owed_at_last, owed_compared,
+    AtLast, Own, Since, answered_by_search, at_an_end, candidates, compare, hole_runs,
+    in_own_scope, owed_at_last, owed_compared,
 };
 use crate::unknowns::{Purpose, Waiting, Waits};
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_rules::terms::{Class, Read as _, Unknown};
+use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Held, Refusal, Value, Wrong};
 use value_open::ValueOpen;
 
@@ -847,22 +848,6 @@ pub(crate) mod value_open {
     }
 }
 
-/// Whether a request left to the search is the search's to answer, read
-/// from its type: a token's, a fact, or one whose class is not known yet.
-/// One whose type turned out to hold no token, as `instance: A.Instance`
-/// once `A` is fixed, is a binder left out as any other: a comparison
-/// solves it and a value stage fills it. O(the class of the type).
-pub(crate) fn answered_by_search(
-    check: &mut Elaborator<'_>,
-    mark: Option<Class>,
-    type_: Value,
-) -> Elab<bool> {
-    Ok(match check.held(mark, type_, Held::Linear) {
-        Ok(Held::Tracked) | Err(Refusal::Stuck(_)) => true,
-        _ => crate::tokens::is_fact(check, type_)?,
-    })
-}
-
 impl Open {
     /// The unknown at `index`, where it is open: none where it is solved,
     /// was given up, or is the kind of a function type, which no stage
@@ -1047,55 +1032,6 @@ pub(crate) fn default(check: &mut Elaborator<'_>, open: ValueOpen<'_>) -> Elab<(
     .map_err(Stop::from)
     .and_then(|compared| compared)
     .map_err(|stop| blame(check, stop, at))
-}
-
-/// That the walk stands where an unknown was made (`in_own_scope`). A
-/// stage that reads the hypotheses or the locals of a scope to decide an
-/// unknown takes one, so it reads that unknown's scope and no other.
-pub(crate) struct Own {
-    unknown: Unknown,
-}
-
-impl Own {
-    /// The unknown whose scope the walk stands in.
-    pub(crate) fn unknown(&self) -> Unknown {
-        self.unknown
-    }
-}
-
-/// Runs a stage that decides an unknown where it was made, its `Standing`.
-/// Its statement ends in another scope: one that a branch, a body or a
-/// loop closed since left, or one with names bound in front of the
-/// statement after the unknown was made. A name of those is none of its
-/// scope, and a value found through it may read what the unknown cannot
-/// stand on: the result of a loop, bound in front of the statement the
-/// loop is the value of, taken as the proof of a hole inside the loop's
-/// own body is a call of the loop that does not go down. It runs under
-/// the refinement the unknown was made under, which the rules put in
-/// force (`Check::in_scope_of`). The only maker of an `Own`. O(the
-/// binders between the two scopes), none where the walk stands there
-/// already.
-pub(crate) fn in_own_scope<'s, T>(
-    check: &mut Elaborator<'s>,
-    unknown: Unknown,
-    stage: impl FnOnce(&mut Elaborator<'s>, &Own) -> T,
-) -> Result<T, Wrong> {
-    let own = Own { unknown };
-    let standing = crate::elaboration::standing_of(check, unknown);
-    let here = check.elaboration.standing(check.writer().environment_now());
-    if here.scope == standing.scope
-        && here.environment == standing.environment
-        && (here.self_value, here.self_type) == (standing.self_value, standing.self_type)
-    {
-        // The writer stands there already: the rules put the unknown's
-        // refinement in force, and the parts in work are its own.
-        return luminus_rules::Typing::in_scope_of(check, unknown, |check| stage(check, &own));
-    }
-    crate::elaboration::where_entry_stands(
-        check,
-        (unknown, crate::elaboration::Parts::Apart),
-        |check| stage(check, &own),
-    )
 }
 
 /// Whether the decisions of proofs answer for an unknown of a role: a
