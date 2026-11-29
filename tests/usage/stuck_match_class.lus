@@ -1,0 +1,8 @@
+// theory.md, The class: a `match` that does not reduce has the class its
+// branches share, and counts as `linear` where they differ.
+Kind = ghost type { A, B };
+Coin = linear type { Heads, Tails };
+F = function (k: Kind) -> Type { match k { .A { u64 } .B { Coin } } };
+G = function (k: Kind) -> Type { match k { .A { u64 } .B { u32 } } };
+shared = function (k: constant Kind, x: G(k)) -> (a: G(k), b: G(k)) { (a = x, b = x) }; //~ RULE theory.md#the-class
+twice = function (k: constant Kind, x: F(k)) -> (a: F(k), b: F(k)) { (a = x, b = x) }; //~ ERROR LUS4001

@@ -1,0 +1,7 @@
+// syntax.md, A proposition left out, and tokens.md, Facts: where two facts
+// that say different things answer, the call names one; leaving it out is
+// LUS4020.
+(Pointer, Frozen) = std.memory;
+needs = function (at: Pointer(u64), c: ghost Content(u64) = _, fact: Frozen(at, c) = _) -> u64 { 0 };
+named = function (at: Pointer(u64), a: Frozen(at, 1), b: Frozen(at, 2)) -> u64 { needs(at, fact = a) }; //~ RULE syntax.md#application/a-proposition-left-out
+left_out = function (at: Pointer(u64), a: Frozen(at, 1), b: Frozen(at, 2)) -> u64 { needs(at) }; //~ ERROR LUS4020

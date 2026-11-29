@@ -1,0 +1,7 @@
+// values.md, Lists and arrays: `[e; n]` is `n` copies of `e`, of class
+// `free`; one of class `linear` is used `n` times (LUS4001).
+Coin = linear type { Heads, Tails };
+zeros = function () -> Array(u64, 2) { [0; 2] }; //~ RULE values.md#literals/lists-and-arrays
+coins = function (c: Coin) -> Array(Coin, 2) {
+    [c; 2] //~ ERROR LUS4001
+};

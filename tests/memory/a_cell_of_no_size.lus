@@ -1,0 +1,10 @@
+// memory.md, Addresses: a cell of no size is at any address, so what an
+// access tells of its address asks `sized: 0 < size(T)` (LUS3001 at a
+// cell of no size).
+(Pointer, Access, bounded) = std.memory;
+sized = function (p: Pointer(u64), v: ghost u64, h: Access(p, v)) -> (h) { //~ RULE memory.md#addresses
+    fact = bounded(T = u64, at = p, content = v, part = 1, sized = _, access = h).fact;
+};
+none = function (p: Pointer(Unit), v: ghost Unit, h: Access(p, v)) -> (h) {
+    fact = bounded(T = Unit, at = p, content = v, part = 1, sized = _, access = h).fact; //~ ERROR LUS3001
+};

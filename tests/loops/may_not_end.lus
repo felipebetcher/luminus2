@@ -2,9 +2,12 @@
 // or mentions such a definition. It runs, and nothing erased reaches it.
 
 // An `unbounded` loop owes no measure, and its definition may not end.
+// The loop asks the `Obligations` of the thread with nothing owed, which
+// this function does not hold (LUS4018): it keeps its type, and what
+// mentions it is checked as below.
 wait = function (start: u64) -> u64 { //~ RULE syntax.md#termination/may-not-end
     n = start;
-    loop spin unbounded {
+    loop spin unbounded { //~ ERROR LUS4018
         spin()
     }
 };

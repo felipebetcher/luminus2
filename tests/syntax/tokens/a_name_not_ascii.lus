@@ -1,0 +1,4 @@
+// syntax.md, Tokens: a source file is ASCII outside comments and strings,
+// so a letter that is no ASCII starts no token (LUS0002). Here é.
+cafe = 1;
+café = 2; //~ ERROR LUS0002

@@ -1,0 +1,16 @@
+// concurrency.md, Masks: a state that holds no value of its thread goes to
+// a thread, and its result comes back where it is joined.
+(Event, Effects, Blocking) = std.effects;
+(ThreadId, Mask) = std.invariant;
+(start, finish) = std.threads;
+Counted = function (state: (n: u64)) -> Type { u64 };
+worker = function (state: (n: u64), thread: ThreadId = _, done: List(Event) = _, effects: Effects(done) = _, root: Mask(thread, .Top) = _, may: Blocking = _)
+    -> (effects: Effects(append(_, done)) = _, root = _, may = _, result: Counted(state)) {
+    (result = state.n)
+};
+joined = function (n: u64, thread: ThreadId = _, done: List(Event) = _, effects: Effects(done) = _, root: Mask(thread, .Top) = _, may: Blocking = _) //~ RULE concurrency.md#invariants/masks
+    -> (effects: Effects(append(_, done)) = _, root = _, may = _, result: u64) {
+    (running) = start(R = Counted, state = (n = n), run = worker);
+    (result) = finish(running);
+    (result = result)
+};

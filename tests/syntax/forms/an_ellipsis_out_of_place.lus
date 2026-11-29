@@ -1,0 +1,6 @@
+// syntax.md, Grammar: `...` stands only in the binder list of the function
+// type that is the whole type of an `external` not marked `ghost` or
+// `tracked`.
+external printf: function (format: Pointer(Text), ...) -> i32; //~ RULE syntax.md#grammar
+external erased: ghost function (a: u8, ...) -> Unit; //~ ERROR LUS0001
+external moved: tracked function (a: u8, ...) -> Unit; //~ ERROR LUS0001

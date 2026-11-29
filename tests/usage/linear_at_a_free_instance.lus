@@ -1,0 +1,5 @@
+// theory.md, Where marks are written: `linear` on a type whose class is not
+// known asks that the type is `free` or `linear` at each instance, and a
+// `free` one is used once there.
+once = function (T: Type, value: linear T) -> T { value };
+five = function () -> u64 { once(T = u64, value = 5) }; //~ RULE theory.md#where-marks-are-written

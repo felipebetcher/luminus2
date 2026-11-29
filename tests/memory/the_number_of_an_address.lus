@@ -1,0 +1,17 @@
+// memory.md, The number of an address: `expose` gives the number of an
+// address with the fact that it was given out, and `from_exposed` takes it
+// back with the access in scope. `with_address` owes that the number is no
+// zero, and what an access tells of its address asks a cell with a size.
+(Pointer, Access, expose, from_exposed, with_address) = std.memory;
+round = function (p: Pointer(u64), v: ghost u64, h: Access(p, v)) -> (q: Pointer(u64), h) { //~ RULE memory.md#the-number-of-an-address
+    (number, same, exposed) = expose(at = p);
+    (back) = from_exposed(a = number, at = p);
+    (q = back)
+};
+at_zero = function (p: Pointer(u64)) -> Pointer(u64) {
+    with_address(at = p, a = 0).to //~ ERROR LUS3001
+};
+of_no_size = function (p: Pointer(Unit), v: ghost Unit, h: Access(p, v)) -> (n: u64, h) {
+    (number) = expose(at = p); //~ ERROR LUS3001
+    (n = number)
+};

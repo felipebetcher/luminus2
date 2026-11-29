@@ -1,0 +1,18 @@
+// values.md, How it ends, 4: a loop with no measure whose every turn does
+// an observable event, and whose thread owes nothing at each call of its
+// name, ends as a server loop ends; a loop whose turns do none is LUS5005.
+(ThreadId) = std.invariant;
+(Event, Effects, puts) = std.effects;
+(Obligations) = std.threads;
+serve = function (done: List(Event) = _, effects: Effects(done) = _, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) //~ RULE values.md#loop/how-it-ends
+    -> (effects: Effects(append(_, done)) = _) {
+    loop tick {
+        puts(text = "tick");
+        tick()
+    }
+};
+idle = function (n: u64, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> u64 {
+    loop tick {
+        tick() //~ ERROR LUS5005
+    }
+};

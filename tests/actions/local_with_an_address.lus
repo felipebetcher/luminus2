@@ -1,0 +1,18 @@
+// theory.md, Rules 6: a definition whose body, where it runs, binds a
+// local with an address is an action: a call of it is no term, and two
+// calls give two values.
+f = function (x: u64) -> u64 { //~ RULE theory.md#rules
+    y: u64 = x;
+    p = y.pointer;
+    y
+};
+twice = function () -> u64 {
+    a = f(x = 1);
+    b = f(x = 1);
+    same: Equal(a, b) = .Reflexivity; //~ ERROR LUS2001
+    a
+};
+in_a_type = function () -> u64 {
+    known: Equal(f(x = 1), 1) = _; //~ ERROR LUS4021
+    1
+};

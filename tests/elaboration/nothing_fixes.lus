@@ -1,0 +1,18 @@
+// syntax.md, A constructor with its type, and Tuple types, A loop's type:
+// what nothing fixes is LUS2002.
+fixed = function () -> u64 { //~ RULE syntax.md#application/a-constructor-with-its-type
+    x = List.Prepend(head = 1, tail = List(u64).Nil);
+    0
+};
+unfixed = function () -> u64 {
+    x = List.Nil; //~ ERROR LUS2002
+    0
+};
+inner = function () -> u64 {
+    v = loop l {
+        k: u64 = 1;
+        h: natural(k) == 1 = _;
+        l.break((same = h)) //~ ERROR LUS2002
+    };
+    0
+};

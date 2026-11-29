@@ -1,0 +1,14 @@
+//~ BUILD
+// library.md, main: the whole `Device` of each declared value of type
+// `Pointer(T)` is in scope in `main`; no `Access` is at a declared value.
+(Effects) = std.effects;
+(Pointer) = std.memory;
+(read) = std.device;
+external UART0: Pointer(u32);
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_)) { //~ RULE library.md#main
+    (got) = read(at = UART0);
+    (effects = effects)
+};
+plain = function () -> u32 {
+    UART0.dereference //~ ERROR LUS4018
+};

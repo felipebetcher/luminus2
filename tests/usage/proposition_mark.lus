@@ -1,0 +1,5 @@
+// theory.md, Where marks are written: `proposition` before the type of a
+// binder changes nothing where the type is a proposition, and has no
+// effect.
+same = function (n: u64, p: proposition Equal(n, n)) -> u64 { n }; //~ RULE theory.md#where-marks-are-written
+used = function (n: u64) -> u64 { same(n, p = .Reflexivity) };

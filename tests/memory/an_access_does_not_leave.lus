@@ -1,0 +1,12 @@
+// memory.md, A local with an address: the cell ends at the `}` of its
+// block, before the value is given, so an address may leave but an access
+// to it cannot (LUS4018).
+(Pointer, Access) = std.memory;
+address = function () -> Pointer(u64) { //~ RULE memory.md#a-local-with-an-address
+    x: u64 = 5;
+    x.pointer
+};
+access = function () -> (p: Pointer(u64), h: Access(p, 5)) { //~ ERROR LUS4018
+    x: u64 = 5;
+    (p = x.pointer, h = _)
+};

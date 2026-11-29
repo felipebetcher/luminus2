@@ -1,0 +1,12 @@
+// syntax.md, What no lambda captures: what a lambda captures is a path, so
+// naming `pair.n` captures that field alone, and naming `pair` whole
+// captures its `In` too (LUS4028).
+(View, In) = std.atomic;
+keep = function (v: ghost View, seen: In(v)) { };
+apply = function (f: function (x: u64) -> u64, x: u64) -> u64 { f(x) };
+by_path = function (v: ghost View, pair: ghost (n: u64, seen: In(v)), x: u64) -> u64 { //~ RULE syntax.md#functions/what-no-lambda-captures
+    apply(f = function (y) { k: ghost u64 = pair.n; y }, x)
+};
+whole = function (v: ghost View, pair: ghost (n: u64, seen: In(v)), x: u64) -> u64 {
+    apply(f = function (y) { keep(v, seen = pair.seen); y }, x) //~ ERROR LUS4028
+};

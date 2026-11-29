@@ -1,0 +1,29 @@
+// errors.md, What a run reports: every error that rests on no other is
+// reported, each at its own place, and what reads a part that failed is
+// not checked.
+//~ RULE errors.md#what-a-run-reports
+Word = free type { (bits: u64) };
+
+// Two bindings written with a type, each wrong: each keeps its type, so
+// neither rests on the other and both are said.
+two = function (w: Word, n: u64) -> Word {
+    a: u64 = w; //~ ERROR LUS2001
+    b: Word = n; //~ ERROR LUS2001
+    w
+};
+
+// A binding with no type whose value failed binds its name to nothing:
+// what reads it rests on it, and is not said.
+rests = function (w: Word) -> Word {
+    a = unknown_here(w); //~ ERROR LUS1004
+    b: u64 = a;
+    w
+};
+
+// Two statements of one body, the second reading what the first declares:
+// the first failed and kept its type, so the second is checked against it.
+kept = function (w: Word, n: u64) -> u64 {
+    a: Word = n; //~ ERROR LUS2001
+    b: u64 = a; //~ ERROR LUS2001
+    n
+};

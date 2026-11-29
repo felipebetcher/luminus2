@@ -69,10 +69,11 @@ syntax error is not checked further, and neither is a module that reaches it.
 Every error that rests on no other error is reported, each once, at its own
 place; an error that rests on another is not, so no error is a consequence
 of one already said. A part that fails, a statement, a binder, an entry, a
-pattern or a call, stands for what follows as what it declares: a
-definition or a binding written with a type keeps that type, and a call
-keeps its result type. What reads the value of a part that failed, or the
-type of one that declares none, rests on it and is not checked. So two
+pattern or a call, stands for what follows as a value assumed of what it
+declares: a definition or a binding written with a type keeps that type,
+and a call keeps its result type. What needs more of a part that failed
+than the type it declares, its value or the type of one that declares
+none, rests on it and is not checked. So two
 calls that are no term in one type are two errors, and so are an error in a
 forward declaration and one in its definition, which are two places; the
 binders of a call are checked in the order of the declaration, and one

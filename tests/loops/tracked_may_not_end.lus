@@ -1,0 +1,14 @@
+// syntax.md, May not end, and theory.md, Three kinds of function: a
+// tracked function ends, so an `unbounded` loop in it, or a mention of a
+// definition that may not end, is LUS5003.
+external Key: tracked Type;
+spin = tracked function (k: Key) -> Key {
+    loop forever unbounded { forever() } //~ ERROR LUS5003
+};
+waits = function (n: u64) -> u64 {
+    loop forever unbounded { forever() } //~ ERROR LUS4018
+};
+mentions = tracked function (k: Key) -> Key {
+    w = waits; //~ ERROR LUS5003
+    k
+};

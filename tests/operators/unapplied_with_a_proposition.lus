@@ -1,0 +1,7 @@
+// values.md, A name standing unapplied: a name of a function stands where a
+// function is expected, as the lambda that calls it; a proposition among
+// its binders that nothing fills is LUS2001.
+apply = function (f: function (a: u64, b: u64) -> u64, a: u64, b: u64) -> u64 { f(a, b) };
+larger = function (a: u64, b: u64) -> u64 { match a < b { .Yes { b } .No { a } } };
+picked = function (x: u64, y: u64) -> u64 { apply(f = larger, a = x, b = y) }; //~ RULE values.md#operators/a-name-standing-unapplied
+summed = function (x: u64, y: u64) -> u64 { apply(f = fixed_integer_sum, a = x, b = y) }; //~ ERROR LUS2001

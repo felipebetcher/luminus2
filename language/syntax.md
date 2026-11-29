@@ -1367,20 +1367,22 @@ log2 = function (n: Natural, fuel: Accessible(Less, n) = every_natural_is_access
 
 **May not end.** A definition **may not end** when it has an `unbounded` loop
 or mentions a definition that may not end; a mention is enough, a call is not
-needed, and a binding of it to a local is one. The checker works it out. Such a definition runs and code that runs
+needed, and a binding of it to a local is one. The checker works it out from
+what the definition writes, so it holds of a definition that failed too. Such a definition runs and code that runs
 calls it freely, but it is opaque to the checker: never unfolded, never erased,
 never in a type, never a proof, and a `constant` that reaches it is stuck
 ([Constants and keys](values.md#constants-and-keys)). A mention of it, or an
 `unbounded` loop, in an erased position, a binding written `ghost` included,
 or in a tracked function is LUS5003, which names the loop. A thread enters an
 `unbounded` loop, and calls its name, only while it owes nothing
-([Waits](concurrency.md#waits)): the entry and each call of the name ask the
-search for the `Obligations` of the thread with nothing owed,
-`Obligations(_, .Nil)`, which they take and give back as a look
-([A look](tokens.md#a-look)). A thread that owes a signal, and a function
-that holds no `Obligations`, has none to give: it is LUS4018. So a function
-that enters one takes the `Obligations` of its thread with nothing owed as a
-binder, `= _`, and a caller that owes has none to give it. A binding not
+([Waits](concurrency.md#waits)): the entry of the loop asks the search for
+the `Obligations` of the thread with nothing owed, `Obligations(_, .Nil)`,
+and the loop carries it as a token it takes at its entry, so each call of
+its name asks it again as it was ([`loop`](values.md#loop), Tokens). A
+thread that owes a signal, and a function that holds no `Obligations`, has
+none to give: it is LUS4018. So a function that enters one takes the
+`Obligations` of its thread with nothing owed as a binder, `= _`, and a
+caller that owes has none to give it. A binding not
 written `ghost` whose value may not end runs where it is written, whatever the class of its type:
 `never: Empty = loop forever unbounded { forever() };` proves nothing to the
 lines after it, which are never reached.

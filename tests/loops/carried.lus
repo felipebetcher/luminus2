@@ -43,10 +43,12 @@ held = function (start: u64) -> u64 {
     }
 };
 
-// An `unbounded` loop owes no measure.
+// An `unbounded` loop owes no measure. It asks the `Obligations` of the
+// thread with nothing owed, and this function holds none (syntax.md, May
+// not end).
 forever = function (start: u64) -> u64 {
     n = start;
-    loop spin unbounded {
+    loop spin unbounded { //~ ERROR LUS4018
         spin()
     }
 };

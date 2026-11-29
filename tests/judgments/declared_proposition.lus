@@ -1,0 +1,7 @@
+// theory.md, Rules 4: an `external` declared `-> proposition Type` promises
+// that its propositions are objective, so a lambda captures one.
+external Holds: function (n: Natural) -> proposition Type;
+apply = function (f: function (x: u64) -> u64, x: u64) -> u64 { f(x) };
+captured = function (n: Natural, h: Holds(n), x: u64) -> u64 { //~ RULE theory.md#rules
+    apply(f = function (y) { keep = h; y }, x)
+};

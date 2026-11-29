@@ -1,0 +1,6 @@
+// values.md, What the checker evaluates: a declared function reduces where
+// its type names its value, `(r: FixedInteger(s, w), same: P(r))` with
+// `P(r)` an equality of the view of `r` and a closed number; one of a
+// program of that shape reduces the same way.
+external five: function () -> (r: u64, same: natural(r) == 5);
+known: natural(five().r) == 5 = .Reflexivity; //~ RULE values.md#constants-and-keys/what-the-checker-evaluates

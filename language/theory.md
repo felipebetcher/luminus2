@@ -316,8 +316,10 @@ an address: used as a value where code runs, either is LUS4002.
      function, a function type or a lambda, whose type takes and gives
      nothing used once, is a term where the type of its function calls
      through it: a later binder's type or the result holds a call whose
-     callee is that binder. Such a call stands in that type and in the body,
-     and binding it gives that call:
+     callee is that binder, or a field of it at any depth whose type takes
+     and gives nothing used once, as `ops.forge(n = x)` of a binder `ops` of
+     a record. Such a call stands in that type and in the body, and binding
+     it gives that call:
 
      ```
      apply = function (k: function (x: u64) -> u64, x: u64) -> (value: u64, same: value == k(x)) {
@@ -862,7 +864,8 @@ condition, a goal of class `ghost` or a proposition, decided where the rule
 is read; where it is neither decided nor refuted, the goal is checked under
 each case. Such a rule is read by the driver of goals alone, never by
 conversion, and is asked neither to end nor to join. It stands in the file of
-the head of `G` and computes where a rule of computation would. A goal is
+the head of `G`, and is refused elsewhere (LUS2051), and computes where a
+rule of computation would. A goal is
 stated one way: a judgment the rules read off a type by its walk
 ([What a type is made of](#what-a-type-is-made-of)), as `Objective`, is
 stated at a former by an instance, and a rule of it is refused (LUS2051); an
