@@ -9,8 +9,9 @@
 //! Time: at a call, O(the frames of the fuels in work and their
 //! definitions).
 
-use crate::state::checker::{Checker, Stopping};
+use crate::state::checker::Stopping;
 use crate::state::unknowns::Purpose;
+use crate::tokens::layer::Tokens;
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
 use luminus_rules::Local;
@@ -107,14 +108,14 @@ impl Measured {
 /// `T` of its fuel's type, which the binder's type holds while the part
 /// is in work.
 pub(crate) fn at_call(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     function: Value,
     parameter: &Parameter,
     at: At,
 ) -> Option<Stopping<Typed>> {
     let position = parameter.position;
     if let Value::Local(join) = function
-        && check.state.logs.fueled.contains(&(join, position))
+        && check.logs.fueled.contains(&(join, position))
     {
         let inside = check.state.context.iter::<Fuel>().find_map(|(at, fuel)| {
             fuel.members
@@ -148,14 +149,13 @@ pub(crate) fn at_call(
 /// measure of the values it calls with, of one measure or of the order
 /// its body was found to go down by (`fuel_makers`).
 pub(crate) fn entry(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     join: Local,
     parameter: &Parameter,
     at: At,
 ) -> Stopping<Typed> {
     let measure = measure_of(check, parameter.expected.type_())?;
     let maker = check
-        .state
         .logs
         .fuel_makers
         .iter()
@@ -173,7 +173,7 @@ pub(crate) fn entry(
 }
 
 pub(crate) fn inner_call(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     (inside, callee): (usize, usize),
     parameter: &Parameter,
     at: At,
@@ -202,11 +202,11 @@ pub(crate) fn inner_call(
 }
 
 pub(crate) fn library_applied(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     name: Role,
     values: &[Value],
 ) -> Stopping<(Value, Value)> {
-    let (run, writer) = (&mut check.state, &mut check.rules);
+    let (run, writer) = check.below.state_and_rules();
     let Some((block, member)) = run.role(name) else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
@@ -220,7 +220,7 @@ pub(crate) fn library_applied(
 
 /// A member of the library at values.
 pub(crate) fn library_value(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     name: Role,
     values: &[Value],
 ) -> Stopping<Value> {
@@ -228,7 +228,7 @@ pub(crate) fn library_value(
 }
 
 /// The measure a fuel's type reads: `m` of `Accessible(less, m)`.
-pub(crate) fn measure_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Value> {
+pub(crate) fn measure_of(check: &mut Tokens<'_>, type_: Value) -> Stopping<Value> {
     let weak = check.weak_head(type_)?;
     type_argument(check, weak, 2)?.ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
@@ -236,7 +236,7 @@ pub(crate) fn measure_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Valu
 /// The definition of a cycle in work whose fuel a binder is: its type is
 /// `Accessible(T, ...)` with `T` the unknown of that fuel's type.
 pub(crate) fn member_callee(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     parameter: &Parameter,
 ) -> Stopping<Option<(usize, usize)>> {
     let weak = check.weak_head(parameter.expected.type_())?;
@@ -267,7 +267,7 @@ pub(crate) fn node_of(at: At) -> Stopping<luminus_syntax::Node> {
 
 /// An argument of a type that is a former at its arguments.
 pub(crate) fn type_argument(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     type_: Value,
     position: usize,
 ) -> Stopping<Option<Value>> {

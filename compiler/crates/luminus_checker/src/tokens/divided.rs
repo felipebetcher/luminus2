@@ -21,13 +21,14 @@
 //! Space: the pieces.
 
 use super::*;
+use crate::tokens::layer::Tokens;
 use luminus_rules::{CutPart, MendPart};
 
 /// The token of a former with an instance of `Divisible`, cut by field
 /// in front of the statement in work: each field in the program with
 /// the token at it. None where the former has no instance.
 pub(super) fn cut_through(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     held: &Held,
 ) -> Stopping<Option<Vec<(luminus_rules::FieldAt, Held)>>> {
@@ -74,7 +75,7 @@ pub(super) fn cut_through(
 /// shell of the instance's family (`tokens/pieces.rs`). None where the former
 /// has no instance.
 pub(super) fn cut_shelled<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Tokens<'s>,
     node: Node,
     held: &Held,
 ) -> Stopping<Option<Vec<(luminus_rules::Piece, Held)>>> {
@@ -90,7 +91,7 @@ pub(super) fn cut_shelled<'s>(
     let Some(family) = check.shelled_family(trait_at)? else {
         return Ok(None);
     };
-    let written = |check: &mut Checker<'s>| instance_mentioned(check, &instance);
+    let written = |check: &mut Tokens<'s>| instance_mentioned(check, &instance);
     crate::tokens::pieces::cut_shelled(check, node, held, family, &written).map(Some)
 }
 
@@ -100,7 +101,7 @@ pub(super) fn cut_shelled<'s>(
 /// is in scope: at its field, or itself mended from its own. None
 /// otherwise.
 pub(super) fn mended_through(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
     asked: &Asked,
@@ -174,12 +175,7 @@ pub(super) fn mended_through(
 
 /// The token of the type `type_` in scope at its address, or mended from
 /// its own pieces where its former is cut so. O(the tokens of its class).
-fn piece_of(
-    check: &mut Checker<'_>,
-    node: Node,
-    at: usize,
-    type_: Value,
-) -> Stopping<Option<Held>> {
+fn piece_of(check: &mut Tokens<'_>, node: Node, at: usize, type_: Value) -> Stopping<Option<Held>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };
@@ -201,7 +197,7 @@ fn piece_of(
 /// field and the address of the field at their places, as the
 /// instance's family is at them.
 fn piece_types(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     whole: Value,
     pieces: &luminus_rules::DividedPieces,
 ) -> Stopping<Vec<Value>> {
@@ -229,7 +225,7 @@ fn piece_types(
 
 /// The tuple type of the pieces, written through the rule of a tuple
 /// type.
-fn tuple_of(check: &mut Checker<'_>, types: &[Value]) -> Stopping<Typed> {
+fn tuple_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Typed> {
     crate::asking::function_drivers::tuple_type_driven(
         check,
         types.len(),

@@ -19,7 +19,7 @@ use luminus_syntax::Node;
 /// statement whose token the search finds, given back by the call that
 /// read it.
 pub(crate) fn refrozen<'s>(check: &mut Walking<'s>, since: usize) -> Stopping<()> {
-    let thawed = check.state.logs.thawed.split_off(since);
+    let thawed = check.below.logs.thawed.split_off(since);
     for (address, node, former) in thawed {
         let mut walk = move |check: &mut Walking<'s>| frozen_again(check, node, address, former);
         let since = crate::asking::unify::Since::begin(check);
@@ -34,7 +34,7 @@ pub(crate) fn refrozen<'s>(check: &mut Walking<'s>, since: usize) -> Stopping<()
 /// a fact is whole wherever it stands, at the end of a path as well as in
 /// a statement.
 pub(crate) fn refrozen_in_front(check: &mut Walking<'_>, since: usize) -> Stopping<()> {
-    let thawed = check.state.logs.thawed.split_off(since);
+    let thawed = check.below.logs.thawed.split_off(since);
     for (address, node, former) in thawed {
         let began = check.began();
         let call = frozen_again(check, node, address, former)?;

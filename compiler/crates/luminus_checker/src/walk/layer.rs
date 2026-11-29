@@ -19,6 +19,7 @@ use luminus_syntax::{Node, Statement};
 use crate::state::checker::{Checker, Written};
 use crate::state::layer::layer;
 use crate::state::logs::Appended;
+use crate::tokens::layer::Tokens;
 use crate::walk::local::{Closed, LocalMember};
 use crate::walk::meetings::Meetings;
 use luminus_names::names::{At, NotChecked};
@@ -29,7 +30,7 @@ use luminus_names::names::{At, NotChecked};
 pub(crate) struct Walking<'s> {
     /// The layer below, which the walk reaches by dereference, and by
     /// this field where a borrow of it stands beside one of the walk's.
-    pub(in crate::walk) below: Checker<'s>,
+    pub(in crate::walk) below: Tokens<'s>,
     /// The statements of the file, which a fix may write in front of
     /// (`walk/tags.rs`, the tag of a type of the file).
     pub(crate) statements: &'s [Statement<'s>],
@@ -60,7 +61,7 @@ pub(crate) struct Walking<'s> {
     changes: Trail<Change>,
 }
 
-layer!(Walking, below: Checker, Mark);
+layer!(Walking, below: Tokens, Mark, [Checker]);
 
 crate::state::logs::logs! {
     Logs, LogsMark;
@@ -158,9 +159,9 @@ pub(crate) struct Mark {
 }
 
 impl<'s> Walking<'s> {
-    pub(crate) fn new(checker: Checker<'s>, statements: &'s [Statement<'s>]) -> Self {
+    pub(crate) fn new(below: Tokens<'s>, statements: &'s [Statement<'s>]) -> Self {
         Self {
-            below: checker,
+            below,
             statements,
             statements_made: 0,
             fields: TrailedMap::default(),
@@ -184,7 +185,7 @@ impl<'s> Walking<'s> {
             ..
         } = self;
         (
-            below,
+            below.into_below(),
             Walked {
                 shapes,
                 logs,
@@ -197,7 +198,7 @@ impl<'s> Walking<'s> {
     /// (`state/checker.rs`, `start`): what lives for the one before is
     /// gone.
     pub(crate) fn start(&mut self, statement: Statement<'s>, index: u32) {
-        crate::state::checker::start(&mut self.below, statement, index);
+        self.below.start(statement, index);
         self.of_statement = OfStatement::default();
     }
 

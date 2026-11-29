@@ -20,8 +20,8 @@
 use std::hash::Hash;
 
 use luminus_diagnostics::Diagnostic;
+use luminus_rules::Local;
 use luminus_rules::terms::{Member, Unknown};
-use luminus_rules::{Local, Value};
 
 use luminus_names::names::Place;
 use luminus_structures::{TrailMark, TrailedMap};
@@ -189,24 +189,6 @@ logs! {
     /// The comparisons that wait on one of those values at the end of
     /// their statement, asked again when the block ends.
     late_comparisons: Appended<crate::state::checker::LateComparison>,
-    /// The addresses an access was thawed at for a call that gives it
-    /// back, to be frozen again after the read or the statement, with
-    /// where and the former of the token, whose instance of `Freezable`
-    /// freezes it (`tokens/`, `refrozen`).
-    thawed: Appended<(Value, luminus_syntax::Node, luminus_names::names::Key)>,
-    /// What the entry of a join point with a fuel passes, at the measure
-    /// of the values it calls with (`walk/measure.rs`).
-    fuel_makers: Appended<(Local, Value)>,
-    /// Each join point of the definition that has a fuel, with the
-    /// position of its fuel binder.
-    fueled: Appended<(Local, usize)>,
-    /// Each use of a token of the scope around a lambda read through its
-    /// environment (`walk/environment.rs`).
-    environments: Appended<crate::walk::environment::Reached>,
-    /// What a statement reserved in front of a statement of a sequence
-    /// gave once its part was walked, for the sequence to hold when it
-    /// ends (`front::settle`).
-    held_late: Appended<(u32, luminus_rules::WalkGave)>,
     /// The part as written that each local bound in front with no name
     /// was bound for, which a message names it by (`tokens/in_front.rs`,
     /// `bound_local`).

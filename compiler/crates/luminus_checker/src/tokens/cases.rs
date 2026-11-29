@@ -61,6 +61,7 @@
 use luminus_rules::{Arm, BranchPart, Expected, Fresh, MatchEnds, OfMatch, SplitStep, Step, Typed};
 
 use super::*;
+use crate::tokens::layer::Tokens;
 
 /// What the cases give a request.
 pub(super) enum Cased {
@@ -90,7 +91,7 @@ impl Scrutinee {
     /// `search/cases.rs`, `generalized`, reads a hypothesis); as it is where the
     /// scrutinee is that variable, or where it does not occur. O(the
     /// value).
-    fn read(&self, check: &mut Checker<'_>, value: Value) -> Value {
+    fn read(&self, check: &mut Tokens<'_>, value: Value) -> Value {
         if matches!(self.value, Value::Local(variable) if variable == self.variable) {
             return value;
         }
@@ -105,7 +106,7 @@ impl Scrutinee {
 /// of the variable the address or a token's waits on, among the
 /// candidates of the request (`Asking::candidate`).
 pub(super) fn under_each_case(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
     asked: &Asked,
@@ -258,7 +259,7 @@ pub(super) fn under_each_case(
 /// asked, the address of each token and the other side of each equation
 /// in scope with one of those as a side. None where there is none.
 fn scrutinee(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     address: Value,
     live: &[Held],
     at: usize,
@@ -313,7 +314,7 @@ fn scrutinee(
 /// variable the probe refined. O(the values met, each the equations with
 /// a side at its head), the values met at most the sides of the
 /// equations in scope and what each computes to.
-fn in_case(check: &mut Checker<'_>, scrutinee: &Scrutinee, value: Value) -> Stopping<Vec<Value>> {
+fn in_case(check: &mut Tokens<'_>, scrutinee: &Scrutinee, value: Value) -> Stopping<Vec<Value>> {
     let mut values = vec![scrutinee.read(check, value)];
     let mut at = 0;
     while at < values.len() {
@@ -342,7 +343,7 @@ fn in_case(check: &mut Checker<'_>, scrutinee: &Scrutinee, value: Value) -> Stop
 
 /// A value and the other side of each equation in scope it is a side
 /// of. O(the equations with a side at its head).
-fn sides(check: &mut Checker<'_>, value: Value) -> Stopping<Vec<Value>> {
+fn sides(check: &mut Tokens<'_>, value: Value) -> Stopping<Vec<Value>> {
     let mut read = vec![value];
     for (_, type_) in crate::asking::unify::equations_of_sides(check, (value, value))? {
         let Some([_, left, right]) = check.equal_sides(type_)? else {
@@ -359,7 +360,11 @@ fn sides(check: &mut Checker<'_>, value: Value) -> Stopping<Vec<Value>> {
 
 /// What `ask` answers with the variable refined to the constructor of
 /// that number, where it fits.
-fn under_fitting<'s, L: crate::state::layer::Layer<'s>, T>(
+fn under_fitting<
+    's,
+    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
+    T,
+>(
     check: &mut L,
     scrutinee: &Scrutinee,
     number: u32,
@@ -379,7 +384,7 @@ fn under_fitting<'s, L: crate::state::layer::Layer<'s>, T>(
 }
 
 /// What `ask` answers under the constructor of that number, which fits.
-fn under<'s, L: crate::state::layer::Layer<'s>, T>(
+fn under<'s, L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>, T>(
     check: &mut L,
     scrutinee: &Scrutinee,
     number: u32,
@@ -395,7 +400,7 @@ fn under<'s, L: crate::state::layer::Layer<'s>, T>(
 /// one value: the value one case computes it to where it is that in
 /// every case, and otherwise the `match` on the variable of each.
 fn one_value(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     scrutinee: &Scrutinee,
     values: &[Value],
@@ -437,7 +442,7 @@ fn one_value(
 /// first as it stands where all convert with it, else the value one case
 /// computes it to where every case converts with that. Writes nothing.
 fn alike(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     scrutinee: &Scrutinee,
     values: &[Value],
 ) -> Stopping<Option<Value>> {
@@ -476,7 +481,7 @@ fn alike(
 /// a `match` on the variable, opened into one name for each: the first,
 /// which answers the request.
 fn written_in_front(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     scrutinee: &Scrutinee,
     (live, fields): (&[Held], &[Vec<usize>]),
@@ -552,7 +557,7 @@ fn written_in_front(
 /// constructor that fits, whose body `branch` gives at the type of the
 /// branch, the case by its place among those that fit. The fields and
 /// the hypotheses of a branch are names of the scope while it is walked.
-fn matched<'s, L: crate::state::layer::Layer<'s>>(
+fn matched<'s, L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>>(
     check: &mut L,
     node: Node,
     scrutinee: &Scrutinee,
@@ -580,9 +585,9 @@ fn matched<'s, L: crate::state::layer::Layer<'s>>(
     // variable of the rule, so each branch has the type at its
     // constructor, and its hypothesis `Equal(e, .C(fields))` beside.
     let abstracted =
-        crate::tokens::motives::abstracts(check.checker(), scrutinee.value, scrutinee.type_)?;
+        crate::tokens::motives::abstracts(check.reach(), scrutinee.value, scrutinee.type_)?;
     let motive = crate::tokens::motives::motive_read_off(
-        check.checker(),
+        check.reach(),
         motive,
         scrutinee.value,
         asking.inside(),
@@ -593,7 +598,7 @@ fn matched<'s, L: crate::state::layer::Layer<'s>>(
         let next = match step {
             SplitStep::AsksHypothesis(asking) => {
                 let stated =
-                    crate::tokens::motives::stated(check.checker(), node, &asking.hypothesis())?;
+                    crate::tokens::motives::stated(check.reach(), node, &asking.hypothesis())?;
                 asking.answer(check.checker(), stated)
             }
             SplitStep::AsksBranch(mut asking) => {

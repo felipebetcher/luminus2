@@ -16,6 +16,7 @@
 //! answer.
 
 use super::*;
+use crate::tokens::layer::Tokens;
 
 /// A fact that answers a request: its value, its type, and the
 /// request's type with each argument proved the same written as asked.
@@ -24,7 +25,7 @@ pub(super) type FactFit = (Value, Value, Value);
 /// The facts in scope that answer a request, innermost first, those that
 /// convert with another counted once.
 pub(super) fn facts_answering(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
 ) -> Stopping<Vec<FactFit>> {
@@ -90,7 +91,7 @@ pub(super) fn facts_answering(
 
 /// The fact that answers a request; none where none does, and LUS4020
 /// where several that say different things do.
-fn answering_fact(check: &mut Checker<'_>, node: Node, asked: &Asked) -> Stopping<Option<FactFit>> {
+fn answering_fact(check: &mut Tokens<'_>, node: Node, asked: &Asked) -> Stopping<Option<FactFit>> {
     let answering = facts_answering(check, node, asked)?;
     match answering.as_slice() {
         [] => Ok(None),
@@ -102,7 +103,7 @@ fn answering_fact(check: &mut Checker<'_>, node: Node, asked: &Asked) -> Stoppin
 /// The search for a fact given last: the fact, or the fact cast in front
 /// to the arguments asked where `moves` allows it.
 pub(super) fn fact_found(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
     moves: bool,
@@ -136,7 +137,7 @@ pub(super) fn fact_found(
 /// `own`, of the type `type_` asked at `at`, at the end of its
 /// statement: whether it is solved.
 pub(crate) fn fact(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     own: &crate::asking::unify::Own,
     type_: Value,
     at: luminus_names::names::At,

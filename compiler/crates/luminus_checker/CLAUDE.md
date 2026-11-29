@@ -245,6 +245,10 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   bound or reserved in front, a local opened in front into names for its
   fields (`opened_local`), the front a body is, and the names of a
   lambda's environment reserved in front.
+- `layer`: this layer (`Tokens`): the statements reserved in front and
+  the sequences that ended, the accesses thawed, the fuels of the join
+  points, what a statement reserved in front gave, and the uses of a
+  lambda's environment.
 - `motives`: the one reading of the motive of a `match` off the type
   expected, its scrutinee abstracted where it is no variable
   (`motive_read_off`), which the rows and the search for tokens write

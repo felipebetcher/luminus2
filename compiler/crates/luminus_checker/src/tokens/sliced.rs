@@ -50,6 +50,7 @@
 
 use super::*;
 use crate::asking::addresses::Step;
+use crate::tokens::layer::Tokens;
 
 /// An access to an array read off its type: the element, the count, the
 /// address, the content (none where it is `.Uninitialized`) and the part.
@@ -61,7 +62,7 @@ struct Array {
     part: Value,
 }
 
-fn array(check: &mut Checker<'_>, held: &Held) -> Stopping<Option<Array>> {
+fn array(check: &mut Tokens<'_>, held: &Held) -> Stopping<Option<Array>> {
     let Some([of, at, content, part]) = check.access_parts(held.type_)? else {
         return Ok(None);
     };
@@ -89,7 +90,7 @@ fn array(check: &mut Checker<'_>, held: &Held) -> Stopping<Option<Array>> {
 /// piece at the step. None where the token is no array or its former has
 /// no instance of `Sliceable`.
 pub(super) fn cut_by(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     held: Held,
     step: Step,
@@ -130,7 +131,7 @@ pub(super) fn cut_by(
     }))
 }
 
-fn is_zero(check: &mut Checker<'_>, node: Node, number: Value) -> Stopping<bool> {
+fn is_zero(check: &mut Tokens<'_>, node: Node, number: Value) -> Stopping<bool> {
     let zero = crate::asking::library::natural_value(check, node, &[])?;
     check.converts_as_it_stands(number, zero)
 }
@@ -138,7 +139,7 @@ fn is_zero(check: &mut Checker<'_>, node: Node, number: Value) -> Stopping<bool>
 /// The operands every move of an array takes: the element, the count,
 /// the address, the content and the part.
 fn operands(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     array: &Array,
 ) -> Stopping<Vec<(&'static str, Operand)>> {
@@ -157,7 +158,7 @@ fn operands(
 /// `instance.cut(T, n, at, cells, part, k, access)`: the first `k` cells
 /// and the rest.
 fn cut<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Tokens<'s>,
     node: Node,
     instance: &Instance<'s>,
     held: &Held,
@@ -174,7 +175,7 @@ fn cut<'s>(
 /// `instance.as_cell(T, at, cells, part, access)`: an array of one cell
 /// as that cell.
 fn as_cell<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Tokens<'s>,
     node: Node,
     instance: &Instance<'s>,
     held: &Held,
@@ -200,7 +201,7 @@ fn as_cell<'s>(
 /// `reinterpreted.rs` takes bytes as cells). None where the former has
 /// no instance.
 pub(super) fn spread_whole(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     held: &Held,
 ) -> Stopping<Option<Held>> {
@@ -216,7 +217,7 @@ pub(super) fn spread_whole(
 /// `instance.spread(T, n, at, access)`: an array that is
 /// `.Uninitialized` as its cells, each `.Uninitialized`.
 fn spread<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Tokens<'s>,
     node: Node,
     instance: &Instance<'s>,
     held: &Held,
@@ -250,7 +251,7 @@ struct Piece {
 /// window no shell is at give nothing, and the windows do not tile.
 /// O(the tokens, each read and compared with the windows found).
 fn windows_mended(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     (former, at): (&Head, usize),
     shared: &crate::asking::addresses::Address,
@@ -322,7 +323,7 @@ fn windows_mended(
 /// conversion and at most one decided goal, then a move for each piece,
 /// each one call bound in front. Space: the pieces.
 pub(super) fn mended(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     (asked, content): (&Asked, Option<Value>),
     at: usize,
@@ -527,7 +528,7 @@ pub(super) fn mended(
 /// the array of one cell at `at` whose content is `cells`, the cell cast
 /// to its binder by the rule of the call.
 fn as_array<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Tokens<'s>,
     node: Node,
     instance: &Instance<'s>,
     (element, at, cells, part): (Value, Value, Value, Value),
@@ -547,7 +548,7 @@ fn as_array<'s>(
 /// `instance.gather(T, n, at, access)`: an array whose cells are each
 /// `.Uninitialized` as one that is.
 fn gather<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Tokens<'s>,
     node: Node,
     instance: &Instance<'s>,
     held: &Held,
@@ -575,7 +576,7 @@ fn gather<'s>(
 /// Time: for each piece, O(the calls of `take`, `drop` and `content_at`
 /// its content is written with) candidates, each compared with every
 /// piece by conversion. Space: the candidates.
-fn content_mended(check: &mut Checker<'_>, lists: &Lists, order: &[Piece]) -> Stopping<Value> {
+fn content_mended(check: &mut Tokens<'_>, lists: &Lists, order: &[Piece]) -> Stopping<Value> {
     // What each piece holds: a cell its content, an array the list of
     // its cells, each `.Uninitialized` where the array is.
     let mut contents = Vec::with_capacity(order.len());
@@ -681,7 +682,7 @@ fn content_mended(check: &mut Checker<'_>, lists: &Lists, order: &[Piece]) -> St
 /// the last, `content_at(take(1, c_j), 0)` of a cell, with `c_0` the base
 /// and `c_{j+1}` `drop(k_j, c_j)`. By conversion.
 fn unchanged_pieces(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     lists: &Lists,
     order: &[Piece],
     contents: &[Option<Value>],
@@ -715,7 +716,7 @@ fn unchanged_pieces(
 }
 
 /// The place of the content among the arguments of a token's type.
-fn content_position(check: &mut Checker<'_>, held: &Held) -> Stopping<usize> {
+fn content_position(check: &mut Tokens<'_>, held: &Held) -> Stopping<usize> {
     let Some(asked) = read(check, held.type_)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
@@ -735,7 +736,7 @@ struct Lists {
 }
 
 impl Lists {
-    fn new(check: &mut Checker<'_>, node: Node, element: Value) -> Stopping<Self> {
+    fn new(check: &mut Tokens<'_>, node: Node, element: Value) -> Stopping<Self> {
         let content = library(check, Role::Content, &[element])?;
         let zero = crate::asking::library::natural_value(check, node, &[])?;
         let one = crate::asking::library::natural_value(check, node, &[1])?;
@@ -747,25 +748,25 @@ impl Lists {
         })
     }
 
-    fn take(&self, check: &mut Checker<'_>, count: Value, items: Value) -> Stopping<Value> {
+    fn take(&self, check: &mut Tokens<'_>, count: Value, items: Value) -> Stopping<Value> {
         library(check, Role::Take, &[self.content, count, items])
     }
 
-    fn drop(&self, check: &mut Checker<'_>, count: Value, items: Value) -> Stopping<Value> {
+    fn drop(&self, check: &mut Tokens<'_>, count: Value, items: Value) -> Stopping<Value> {
         library(check, Role::Drop, &[self.content, count, items])
     }
 
-    fn append(&self, check: &mut Checker<'_>, left: Value, right: Value) -> Stopping<Value> {
+    fn append(&self, check: &mut Tokens<'_>, left: Value, right: Value) -> Stopping<Value> {
         library(check, Role::Append, &[self.content, left, right])
     }
 
-    fn replicate(&self, check: &mut Checker<'_>, count: Value, item: Value) -> Stopping<Value> {
+    fn replicate(&self, check: &mut Tokens<'_>, count: Value, item: Value) -> Stopping<Value> {
         library(check, Role::Replicate, &[self.content, count, item])
     }
 
     fn update(
         &self,
-        check: &mut Checker<'_>,
+        check: &mut Tokens<'_>,
         cells: Value,
         index: Value,
         value: Value,
@@ -773,18 +774,18 @@ impl Lists {
         library(check, Role::Update, &[self.element, cells, index, value])
     }
 
-    fn content_at(&self, check: &mut Checker<'_>, cells: Value, index: Value) -> Stopping<Value> {
+    fn content_at(&self, check: &mut Tokens<'_>, cells: Value, index: Value) -> Stopping<Value> {
         library(check, Role::ContentAt, &[self.element, cells, index])
     }
 
-    fn difference(&self, check: &mut Checker<'_>, high: Value, low: Value) -> Stopping<Value> {
+    fn difference(&self, check: &mut Tokens<'_>, high: Value, low: Value) -> Stopping<Value> {
         library(check, Role::TruncatedDifference, &[high, low])
     }
 
     /// `at_offset(at, from, count = count)` of the array of `cells` at `at`.
     fn offset(
         &self,
-        check: &mut Checker<'_>,
+        check: &mut Tokens<'_>,
         (cells, at): (Value, Value),
         from: Value,
         count: Value,
@@ -797,7 +798,7 @@ impl Lists {
     }
 }
 
-fn library(check: &mut Checker<'_>, role: Role, arguments: &[Value]) -> Stopping<Value> {
+fn library(check: &mut Tokens<'_>, role: Role, arguments: &[Value]) -> Stopping<Value> {
     crate::asking::library::library_value(check, role, arguments)?
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
@@ -810,7 +811,7 @@ fn library(check: &mut Checker<'_>, role: Role, arguments: &[Value]) -> Stopping
 /// .Uninitialized)`, as `forget_at` of `memory.lus` is written. None where
 /// the token is no array of a former with an instance of `Sliceable`.
 pub(super) fn forgotten_at(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     held: Held,
     index: Value,
@@ -860,7 +861,7 @@ pub(super) fn forgotten_at(
 /// from every chunk that meets it
 /// (`QuantifiedChunkSupport.removePermissions`).
 pub(super) fn inside(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
     at: usize,

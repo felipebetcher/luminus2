@@ -8,14 +8,15 @@
 //! Time: O(the steps of the two addresses), beside each proof asked.
 
 use crate::asking::addresses::*;
-use crate::state::checker::{Checker, Stopping};
+use crate::state::checker::Stopping;
+use crate::tokens::layer::Tokens;
 use luminus_names::role_table::Role;
 use luminus_rules::Value;
 use luminus_syntax::Node;
 
 /// `high` less `low`, 0 where the two convert.
 pub(crate) fn difference(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     high: Value,
     low: Value,
@@ -33,7 +34,7 @@ pub(crate) fn difference(
 /// high` where `strict`; where it is not, what the arithmetic found
 /// against it.
 pub(crate) fn proved_order(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     (low, high): (Value, Value),
     strict: bool,
@@ -54,7 +55,7 @@ pub(crate) fn proved_order(
 /// Whether two numbers are the same, by conversion or by decided
 /// arithmetic where the search stands.
 pub(crate) fn same_number(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     one: Value,
     other: Value,
@@ -95,7 +96,7 @@ pub(crate) enum Relation {
 /// by the roots, by conversion, then step by step from the root, each
 /// pair of steps by `step_relation`. O(the steps).
 pub(crate) fn relation(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &Address,
     held: &Address,
@@ -155,7 +156,7 @@ pub(crate) fn relation(
 /// range by conversion, then by decided arithmetic over the starts and
 /// the counts. At most eight decided goals.
 fn step_relation(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: Step,
     held: Step,
@@ -260,7 +261,7 @@ fn step_relation(
 /// values hold the same cell at two types, which neither proves apart.
 /// O(the values).
 fn view_relation(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     asked: luminus_rules::Arguments,
     held: Step,
 ) -> Stopping<Relation> {
@@ -288,7 +289,7 @@ fn view_relation(
 /// (`retype_retype`: the bytes seen at a type are the cell seen at it).
 /// Two other types are two views of its first bytes, which neither
 /// proves apart. O(one conversion and the array's type).
-fn retype_relation(check: &mut Checker<'_>, asked: Value, held: Step) -> Stopping<Relation> {
+fn retype_relation(check: &mut Tokens<'_>, asked: Value, held: Step) -> Stopping<Relation> {
     let Step::Retype(held) = held else {
         return Ok(Relation::Doubt(
             "a cell seen at another type and a step inside it".to_string(),
@@ -307,7 +308,7 @@ fn retype_relation(check: &mut Checker<'_>, asked: Value, held: Step) -> Stoppin
 /// search stands: what they found against a goal not proved, and the
 /// budget that stopped one.
 struct Numbers<'c, 's> {
-    check: &'c mut Checker<'s>,
+    check: &'c mut Tokens<'s>,
     node: Node,
     why: String,
     stopped: Option<luminus_rules::Budget>,
@@ -435,7 +436,7 @@ impl Numbers<'_, '_> {
 /// Whether an address is the one `target` reads as, each step by
 /// conversion.
 pub(crate) fn is_at(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     address: Value,
     target: &Address,

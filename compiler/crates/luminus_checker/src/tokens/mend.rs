@@ -9,6 +9,7 @@
 //! nesting of the cell type as written. Space: the pieces found.
 
 use super::*;
+use crate::tokens::layer::Tokens;
 
 /// The token of the former `former` at an address mended from the
 /// pieces of its cut, where its shell is in scope, of a family of that
@@ -18,7 +19,7 @@ use super::*;
 /// what the pieces hold (`language/memory.md`, The mend). None where no
 /// such shell is at the address.
 pub(super) fn mended_at(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     (asked, former): (Option<Value>, &Head),
     target: &crate::asking::addresses::Address,
@@ -241,7 +242,7 @@ pub(super) fn mended_at(
 /// A token of `family` emptied where it holds a value: forgotten
 /// (`moves.rs`, `forgotten`).
 pub(super) fn emptied(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     held: Held,
     family: Value,
@@ -267,7 +268,7 @@ pub(super) fn emptied(
 /// there; for an access, one taken back from a view too. The family is
 /// none where the token is an access whose family is not at hand.
 pub(super) fn piece_at(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     target: &crate::asking::addresses::Address,
     (family, former): (Option<Value>, &Head),
@@ -292,7 +293,7 @@ pub(super) fn piece_at(
 }
 
 /// The content a request fixes, where it fixes one.
-pub(super) fn asked_content(check: &mut Checker<'_>, asked: &Asked) -> Stopping<Option<Value>> {
+pub(super) fn asked_content(check: &mut Tokens<'_>, asked: &Asked) -> Stopping<Option<Value>> {
     match asked.roles.content {
         Some(position) if !is_open(check, asked.arguments[position])? => {
             Ok(Some(asked.arguments[position]))
@@ -303,7 +304,7 @@ pub(super) fn asked_content(check: &mut Checker<'_>, asked: &Asked) -> Stopping<
 
 /// The tokens a shell names in `taken`, in order, each a local no use on
 /// the path to here spent, where it is one.
-pub(super) fn named_tokens(check: &mut Checker<'_>, taken: Value) -> Stopping<Vec<Option<Held>>> {
+pub(super) fn named_tokens(check: &mut Tokens<'_>, taken: Value) -> Stopping<Vec<Option<Held>>> {
     let Some(named) = check.named_pieces(taken)? else {
         return Ok(Vec::new());
     };
@@ -320,7 +321,7 @@ pub(super) fn named_tokens(check: &mut Checker<'_>, taken: Value) -> Stopping<Ve
 }
 
 /// A token in scope of a type all of whose values are one.
-pub(super) fn token_of_type(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Held>> {
+pub(super) fn token_of_type(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<Held>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };

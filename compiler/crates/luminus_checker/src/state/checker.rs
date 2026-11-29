@@ -497,7 +497,6 @@ pub(crate) struct Mark<'s> {
     searching: Option<Searching>,
     finishing: bool,
     conditions_asked: usize,
-    reservations_open: TrailMark,
     heads: TrailMark,
     unreached: u32,
     changes: TrailMark,
@@ -621,15 +620,6 @@ pub(crate) struct CheckerState<'s> {
 
     /// Where each member of the block was reserved, by its number.
     pub(crate) places: Vec<Place>,
-    /// Which sequences written so far have ended, by their serial
-    /// (`Writing::serial`), and what a statement reserved in front of a
-    /// statement of one gave once its part was walked, for the sequence
-    /// to hold when it ends (`front::settle`).
-    pub(crate) sequences_ended: Vec<bool>,
-    /// The statements reserved in front whose part is not walked yet,
-    /// each with the serial of its sequence and the unknown that names
-    /// it: a sequence that ends before one is settled leans on it.
-    pub(crate) reservations_open: TrailedMap<Unknown, u32>,
     /// The search's index of the log of the count (`state/path_index.rs`).
     pub(crate) index: crate::state::path_index::Index,
     /// The heads of the loops, in work or decided (`asking/heads.rs`).
@@ -705,8 +695,6 @@ impl<'s> CheckerState<'s> {
             conditions_asked: Vec::new(),
             cycles: crate::state::termination::Cycles::default(),
             places: Vec::new(),
-            sequences_ended: Vec::new(),
-            reservations_open: TrailedMap::default(),
             index: crate::state::path_index::Index::default(),
             heads: Default::default(),
             unreached: 0,
@@ -732,8 +720,6 @@ impl<'s> CheckerState<'s> {
         self.unknowns.start();
         self.finishing = false;
         self.logs.kept_decisions.clear();
-        self.logs.fueled.clear();
-        self.logs.fuel_makers.clear();
         self.context = Context::default();
         self.of_statement = OfStatement::default();
     }
@@ -1130,7 +1116,6 @@ impl<'s> CheckerState<'s> {
             // One for each member, taken back where an attempt given up
             // takes back the members it reserved (`give_up`).
             places: _,
-            sequences_ended: _,
             // What was read stays read, for the answer that leaves it.
             roles_read: _,
             // Memos of what is frozen, and indices checked against what
@@ -1163,7 +1148,6 @@ impl<'s> CheckerState<'s> {
             searching,
             finishing,
             conditions_asked,
-            reservations_open,
             heads,
             unreached,
         } = self;
@@ -1196,7 +1180,6 @@ impl<'s> CheckerState<'s> {
             searching: *searching,
             finishing: *finishing,
             conditions_asked: conditions_asked.len(),
-            reservations_open: reservations_open.mark(),
             heads: heads.mark(),
             unreached: *unreached,
             changes: changes.mark(),
@@ -1211,7 +1194,6 @@ impl<'s> CheckerState<'s> {
         self.unknowns.keep(mark.unknowns);
         self.logs.keep(mark.logs);
         self.context.keep(mark.context);
-        self.reservations_open.commit();
         self.heads.commit();
         self.changes.commit();
     }
@@ -1225,7 +1207,6 @@ impl<'s> CheckerState<'s> {
         self.heads.back(mark.heads);
         self.premises.back(mark.premises);
         self.own.back(mark.own);
-        self.reservations_open.back(mark.reservations_open);
         // The scope as it stood, before the binders' records come back:
         // what is left is left by the origins it was entered under.
         self.move_to(mark.here);

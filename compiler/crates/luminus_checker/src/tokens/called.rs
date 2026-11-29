@@ -19,9 +19,9 @@ use crate::asking::unify::is_fact;
 use crate::asking::unify::unknown_at;
 use crate::report::blame::text;
 use crate::state::checker::Stop;
+use crate::state::checker::Stopping;
 use crate::state::checker::address;
 use crate::state::checker::node as at_node;
-use crate::state::checker::{Checker, Stopping};
 use crate::state::layer::Layer;
 use crate::state::path_index;
 use crate::state::roles::role_mention;
@@ -30,6 +30,7 @@ use crate::tokens::CallInWork;
 use crate::tokens::checked::checked;
 use crate::tokens::checked::stand_at;
 use crate::tokens::in_front::alone;
+use crate::tokens::layer::Tokens;
 use crate::tokens::moves::written;
 use crate::tokens::refuted_arguments;
 use crate::tokens::waiting::claimed_by_type;
@@ -77,7 +78,10 @@ pub(crate) fn no_entry<L>(_: &mut L, _: Node, _: Node, _: Parameter, _: &Sign) -
 /// default otherwise. A binder none fills is left out, as in a call
 /// of the source. An operand that is a part of the source is walked by
 /// `entry`.
-pub(crate) fn call_written<'s, L: crate::state::layer::Layer<'s>>(
+pub(crate) fn call_written<
+    's,
+    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
+>(
     check: &mut L,
     node: Node,
     function: Typed,
@@ -122,7 +126,7 @@ pub(crate) fn call_written<'s, L: crate::state::layer::Layer<'s>>(
     if by_position.next().is_some() {
         return Err(Stop::from(luminus_rules::Wrong::ArgumentCount));
     }
-    stand_at(check.checker(), at_node(node));
+    stand_at(check.reach(), at_node(node));
     let subject = check.checker().subject();
     fill_and_call(check, node, function, subject, signs, filled, entry)
 }
@@ -130,7 +134,10 @@ pub(crate) fn call_written<'s, L: crate::state::layer::Layer<'s>>(
 /// The rule of a call whose entries are filled: each binder its operand,
 /// or what a call that leaves it out gets. An operand that is a part of
 /// the source is walked by `entry`.
-pub(crate) fn fill_and_call<'s, L: crate::state::layer::Layer<'s>>(
+pub(crate) fn fill_and_call<
+    's,
+    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
+>(
     check: &mut L,
     node: Node,
     function: Typed,
@@ -146,11 +153,11 @@ pub(crate) fn fill_and_call<'s, L: crate::state::layer::Layer<'s>>(
         .iter()
         .map(|operand| match operand {
             None | Some(Operand::LeftOut(_)) => true,
-            Some(Operand::Node(entry)) => entry_left_out(check.checker(), Some(*entry)),
+            Some(Operand::Node(entry)) => entry_left_out(check.reach(), Some(*entry)),
             Some(Operand::Walked { .. } | Operand::Value { .. } | Operand::Values { .. }) => false,
         })
         .collect();
-    let last = crate::tokens::given_last(check.checker(), &telescope, &left_out)?;
+    let last = crate::tokens::given_last(check.reach(), &telescope, &left_out)?;
     let step = check
         .checker()
         .call(Fresh::NEW, function, &subject, count)?;
@@ -159,9 +166,9 @@ pub(crate) fn fill_and_call<'s, L: crate::state::layer::Layer<'s>>(
         // The fuel of a loop that reads a binder given last is given last
         // too.
         if filled[position].is_none()
-            && (parameter.last || !crate::tokens::goes_last(check.checker(), position))
+            && (parameter.last || !crate::tokens::goes_last(check.reach(), position))
             && let Some(fuel) =
-                crate::tokens::fuel::at_call(check.checker(), callee, &parameter, at_node(node))
+                crate::tokens::fuel::at_call(check.reach(), callee, &parameter, at_node(node))
         {
             return fuel.map(Answer::from);
         }
@@ -173,7 +180,10 @@ pub(crate) fn fill_and_call<'s, L: crate::state::layer::Layer<'s>>(
 /// What a binder of a call or a field of a tuple the checker writes is
 /// given: its operand, walked by `entry` where it is a part of the
 /// source, or what stands for it where it is left out.
-pub(crate) fn operand_answer<'s, L: crate::state::layer::Layer<'s>>(
+pub(crate) fn operand_answer<
+    's,
+    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
+>(
     check: &mut L,
     node: Node,
     operand: Option<Operand>,
@@ -184,29 +194,29 @@ pub(crate) fn operand_answer<'s, L: crate::state::layer::Layer<'s>>(
     match operand {
         Some(Operand::Node(given)) => entry(check, node, given, parameter, sign),
         Some(Operand::Walked { node: at, part }) => {
-            stand_at(check.checker(), at_node(at));
-            checked(check.checker(), at, part, parameter.expected).map(Answer::from)
+            stand_at(check.reach(), at_node(at));
+            checked(check.reach(), at, part, parameter.expected).map(Answer::from)
         }
         Some(Operand::Value { node: at, value }) => {
-            stand_at(check.checker(), at_node(at));
+            stand_at(check.reach(), at_node(at));
             let type_ = parameter.expected.type_();
             let part = luminus_rules::Typing::part_apart(check, |check| {
                 Ok::<_, Stop>(check.checker().written_operand(value, Some(type_))?)
             })?;
-            checked(check.checker(), at, part, parameter.expected).map(Answer::from)
+            checked(check.reach(), at, part, parameter.expected).map(Answer::from)
         }
         Some(Operand::Values { node: at, values }) => {
-            stand_at(check.checker(), at_node(at));
+            stand_at(check.reach(), at_node(at));
             let count = values.len();
             crate::tokens::checked::tupled(check, parameter.expected, count, |check, field| {
                 let part = values[field.position];
                 let part =
                     crate::asking::unify::written_back(check.checker(), part, field.expected)?;
-                checked(check.checker(), at, part, field.expected).map(Answer::from)
+                checked(check.reach(), at, part, field.expected).map(Answer::from)
             })
             .map(Answer::from)
         }
-        None | Some(Operand::LeftOut(_)) => left_out(check.checker(), node, parameter, sign),
+        None | Some(Operand::LeftOut(_)) => left_out(check.reach(), node, parameter, sign),
     }
 }
 
@@ -215,13 +225,13 @@ pub(crate) fn operand_answer<'s, L: crate::state::layer::Layer<'s>>(
 /// (`language/syntax.md`, `_` at a call). The one answer, for a call over
 /// entries and over operands alike (`fill_and_call`): a token given `_`
 /// is then searched for where a token left out is.
-pub(crate) fn entry_left_out(check: &Checker<'_>, entry: Option<Node>) -> bool {
+pub(crate) fn entry_left_out(check: &Tokens<'_>, entry: Option<Node>) -> bool {
     let statement = check.state.statement;
     entry.is_none_or(|entry| matches!(statement.expression(entry), Expression::Hole))
 }
 
 /// Which binders the entries of a call leave out (`entry_left_out`).
-pub(crate) fn entries_left_out(check: &Checker<'_>, filled: &[Option<Node>]) -> Vec<bool> {
+pub(crate) fn entries_left_out(check: &Tokens<'_>, filled: &[Option<Node>]) -> Vec<bool> {
     filled
         .iter()
         .map(|&entry| entry_left_out(check, entry))
@@ -232,7 +242,7 @@ pub(crate) fn entries_left_out(check: &Checker<'_>, filled: &[Option<Node>]) -> 
 /// which carries what the end of the statement needs to fill it. A written
 /// binder that runs is refused.
 pub(crate) fn left_out(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     call: Node,
     parameter: Parameter,
     sign: &Sign,
@@ -316,7 +326,7 @@ pub(crate) fn left_out(
 /// Whether a binder is a token of one value, which a call that leaves it
 /// out gives last, for the search to find once the call's other
 /// arguments are walked.
-pub(crate) fn one_token(check: &mut Checker<'_>, parameter: &Parameter) -> Stopping<bool> {
+pub(crate) fn one_token(check: &mut Tokens<'_>, parameter: &Parameter) -> Stopping<bool> {
     if parameter.erased {
         return Ok(false);
     }
@@ -334,7 +344,7 @@ pub(crate) fn one_token(check: &mut Checker<'_>, parameter: &Parameter) -> Stopp
 /// the token the search found, or an unknown where it waits. None where
 /// the binder is no token the call asked, which its driver then answers.
 pub(crate) fn answered_last(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     parameter: Parameter,
     name: Option<String>,
@@ -425,7 +435,7 @@ pub(crate) fn answered_last(
 /// none of this.
 #[inline(never)]
 pub(crate) fn constructing(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     expected: Value,
     which: Which,
@@ -502,7 +512,7 @@ pub(crate) fn constructing(
 }
 
 pub(crate) fn unknown_constructor(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     written: Option<&str>,
     constructors: &[Constructor],
@@ -514,7 +524,7 @@ pub(crate) fn unknown_constructor(
 
 /// LUS2024 with the type expected already written.
 pub(crate) fn unknown_constructor_of(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     written: Option<&str>,
     constructors: &[Constructor],
@@ -552,7 +562,10 @@ pub(crate) fn unknown_constructor_of(
 
 /// The tuple of a some-type whose value `value` writes, given the type
 /// the value has there: each parameter left out is found from it.
-pub(crate) fn through<'s, L: crate::state::layer::Layer<'s>>(
+pub(crate) fn through<
+    's,
+    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
+>(
     check: &mut L,
     node: Node,
     expected: Expected,
@@ -574,7 +587,7 @@ pub(crate) fn through<'s, L: crate::state::layer::Layer<'s>>(
         }
         let value = value.take().ok_or(luminus_rules::Wrong::FieldCount)?;
         let typed = value(check, parameter.expected)?;
-        checked(check.checker(), node, typed, parameter.expected)
+        checked(check.reach(), node, typed, parameter.expected)
     })
 }
 
@@ -588,7 +601,7 @@ pub(crate) fn through<'s, L: crate::state::layer::Layer<'s>>(
 /// decided only at the end of the statement, as the binder of `absurd()`
 /// is: `dead` says the body is in such a branch. None elsewhere.
 pub(crate) fn refuted_body(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     expected: Expected,
     dead: bool,
@@ -636,7 +649,7 @@ pub(crate) fn refuted_body(
 
 /// The error of a block with no value where the type expected has no
 /// value with every entry left out.
-pub(crate) fn no_value(check: &mut Checker<'_>, node: Node) -> Stop {
+pub(crate) fn no_value(check: &mut Tokens<'_>, node: Node) -> Stop {
     check.state.error_found_by(
         Code::BlockHasNoValue,
         "syntax.md#blocks",
@@ -675,7 +688,7 @@ pub(crate) struct Constructing {
 /// a type no token answers (`tokens/mod.rs`, `buildable`). None where
 /// the type is neither. O(the fields) beside what each costs.
 pub(crate) fn built(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     expected: Expected,
 ) -> Stopping<Option<Typed>> {
@@ -708,7 +721,7 @@ pub(crate) fn built(
 /// some-type is the one tuple type a constructor goes through
 /// (`through`).
 pub(crate) fn constructed(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     expected: Expected,
 ) -> Stopping<Typed> {

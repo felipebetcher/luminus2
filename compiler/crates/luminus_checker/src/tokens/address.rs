@@ -9,10 +9,11 @@
 
 use super::*;
 use crate::asking::token_requests::holds_unknown;
+use crate::tokens::layer::Tokens;
 
 /// The answer of a former with an address.
 pub(super) fn by_address(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     (type_, asked): (Value, &Asked),
     at: usize,
@@ -190,7 +191,7 @@ pub(super) fn by_address(
 /// it stands answers it (`language/tokens.md`, Where the search runs).
 /// O(the tokens of its former in scope) matches.
 fn at_open_address(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
     at: usize,
@@ -226,7 +227,7 @@ struct Compared {
 /// candidate of the request is not compared (`Asking::candidate`).
 /// O(the tokens of the former).
 fn compared(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
     at: usize,
@@ -287,7 +288,7 @@ fn compared(
 /// pieces below it, at the content the mend gives where none is asked
 /// (`sliced.rs`, `mended`); none where no pieces tile it.
 pub(super) fn mended_below(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
     at: usize,
@@ -323,7 +324,7 @@ pub(super) fn mended_below(
 
 /// LUS4008: a token in scope at an address neither proved the same as
 /// the one asked nor apart from it, with what the arithmetic found.
-pub(super) fn in_doubt(check: &mut Checker<'_>, node: Node, why: String) -> Stop {
+pub(super) fn in_doubt(check: &mut Tokens<'_>, node: Node, why: String) -> Stop {
     let message = if why.is_empty() {
         Message::new(
             "a token in scope is at an address neither proved the same as the one asked nor apart from it",
@@ -347,7 +348,7 @@ pub(super) fn in_doubt(check: &mut Checker<'_>, node: Node, why: String) -> Stop
 /// into one, and the part asked taken of it. A former with no part has
 /// one piece. O(the pieces) comparisons of parts and joins.
 pub(super) fn taken(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
     address: Option<Value>,
@@ -394,12 +395,12 @@ pub(super) fn taken(
 }
 
 /// Whether a request is for an `Access`, which a mend gives.
-fn asks_access(check: &mut Checker<'_>, asked: &Asked) -> bool {
+fn asks_access(check: &mut Tokens<'_>, asked: &Asked) -> bool {
     role_head(check, Role::Access).is_some_and(|access| asked.head == access)
 }
 
 /// Whether a token is an `Access`, which is cut with its shell.
-fn is_access(check: &mut Checker<'_>, held: &Held) -> Stopping<bool> {
+fn is_access(check: &mut Tokens<'_>, held: &Held) -> Stopping<bool> {
     Ok(match read(check, held.type_)? {
         Some(asked) => asks_access(check, &asked),
         None => false,
@@ -421,7 +422,7 @@ pub(super) type Above = (Held, Vec<crate::asking::addresses::Step>);
 /// where it is neither the same nor apart.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn compare(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
     (at, address): (usize, Value),
@@ -494,7 +495,7 @@ pub(super) fn compare(
 /// each by the cut of its kind (`asking/addresses.rs`, The steps): a field step
 /// by the cut of the record, the piece at the cell of the field.
 pub(super) fn cut_down(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     held: Held,
     steps: &[crate::asking::addresses::Step],
@@ -570,7 +571,7 @@ pub(super) fn cut_down(
 /// the proofs that each is the same as its own, bound in front with no
 /// name.
 pub(super) fn cast_to(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     held: Held,
     asked: &Asked,
@@ -590,7 +591,7 @@ pub(super) fn cast_to(
 /// request left open (`log_entries::answers`), then as
 /// `cast_to` at the positions proved the same.
 pub(super) fn cast_fit(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     fit: super::request::Fit,
     asked: &Asked,
@@ -647,14 +648,17 @@ pub(super) fn cast_fit(
 /// statement in work with no name: the local bound. The part and its
 /// cast stand as the value of that name, held as its type holds it,
 /// whatever position the statement in work stands in.
-pub(super) fn cast_in_front<'s, L: crate::state::layer::Layer<'s>>(
+pub(super) fn cast_in_front<
+    's,
+    L: crate::state::layer::Layer<'s> + crate::state::layer::Reaches<Tokens<'s>>,
+>(
     check: &mut L,
     node: Node,
     walk: &(dyn Fn(&mut L) -> Stopping<Typed> + Sync),
     expected: Value,
 ) -> Stopping<Local> {
-    let Some(statement) = crate::tokens::in_front::statement_began(check.checker()) else {
-        return Err(no_room(check.checker(), node));
+    let Some(statement) = crate::tokens::in_front::statement_began(check.reach()) else {
+        return Err(no_room(check.reach(), node));
     };
     let made = crate::tokens::in_front::write_in_front(check, statement, (), |check, ()| {
         let began = check.checker().began();
@@ -664,7 +668,7 @@ pub(super) fn cast_in_front<'s, L: crate::state::layer::Layer<'s>>(
             luminus_rules::Typing::given_to_name(check, expected, |check| {
                 let part = walk(check)?;
                 match crate::tokens::proof_casts::cast_where_equal(
-                    check.checker(),
+                    check.reach(),
                     node,
                     part,
                     expected,
@@ -676,11 +680,11 @@ pub(super) fn cast_in_front<'s, L: crate::state::layer::Layer<'s>>(
             .map_err(Stop::from)
             .and_then(|cast| cast)
         })?;
-        crate::tokens::in_front::opened(check.checker(), node, began, cast, 1)
+        crate::tokens::in_front::opened(check.reach(), node, began, cast, 1)
     })?;
     match made.as_deref() {
         Some(&[local]) => Ok(local),
-        _ => Err(no_room(check.checker(), node)),
+        _ => Err(no_room(check.reach(), node)),
     }
 }
 
@@ -690,7 +694,7 @@ pub(super) fn cast_in_front<'s, L: crate::state::layer::Layer<'s>>(
 /// address, or of one above it cut down to it. None where no access in
 /// scope covers the address. O(the accesses in scope).
 pub(crate) fn token_of_field(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     address: Value,
     field: u32,
@@ -739,7 +743,7 @@ pub(crate) fn token_of_field(
 /// same. A token above is found only where `above` asks it. O(the
 /// tokens of the class), each one relation.
 pub(crate) fn at_address(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     address: Value,
     above: bool,
@@ -751,7 +755,7 @@ pub(crate) fn at_address(
     let tokens = of_class(check, crate::asking::addresses::Root::Local(root))?;
     let (live, spent) = sorted(check, tokens)?;
     let asked = crate::asking::addresses::read(check, address)?;
-    let placed = |check: &mut Checker<'_>, tokens: Vec<Held>| -> Stopping<Vec<Held>> {
+    let placed = |check: &mut Tokens<'_>, tokens: Vec<Held>| -> Stopping<Vec<Held>> {
         let mut found = Vec::new();
         for held in tokens {
             let Some(theirs) = address_of(check, held.type_)? else {
@@ -775,7 +779,7 @@ pub(crate) fn at_address(
 /// The content the innermost access in scope at an address holds, a
 /// local or a field of one, spent or not; none where none is.
 pub(crate) fn held_at(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     address: Value,
 ) -> Stopping<Option<Value>> {
@@ -791,7 +795,7 @@ pub(crate) fn held_at(
 /// The part of the access at `address`, or above it, that no use on the
 /// path spent; none where no access is there.
 pub(crate) fn access_part_at(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     address: Value,
 ) -> Stopping<Option<Value>> {
@@ -810,7 +814,7 @@ pub(crate) fn access_part_at(
 /// where no token at it states one (`language/memory.md`, A variant in a
 /// cell).
 pub(crate) fn stated_constructor(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     of: Value,
     address: Value,
@@ -834,7 +838,7 @@ pub(crate) fn stated_constructor(
 /// place of the one it has, the content held of type `held`; none for
 /// any other type.
 pub(crate) fn access_holding(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     type_: Value,
     held: Value,
     value: Value,
@@ -876,14 +880,14 @@ pub(crate) fn access_holding(
 }
 
 /// The address of an `Access`; none for any other type.
-pub(crate) fn access_address(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Value>> {
+pub(crate) fn access_address(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<Value>> {
     Ok(access_parts(check, type_)?.map(|(at, _)| at))
 }
 
 /// The address and the content of an `Access`; none for any other type,
 /// as the rules know it (`Check::access_parts`).
 pub(super) fn access_parts(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     type_: Value,
 ) -> Stopping<Option<(Value, Value)>> {
     Ok(check

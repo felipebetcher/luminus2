@@ -147,7 +147,7 @@ fn block_in<'s>(
         let begun = check.statement_depth();
         statement_begins(check, begun, false);
         let since = Since::begin(check);
-        let thawed = check.state.logs.thawed.len();
+        let thawed = check.below.logs.thawed.len();
         walked = statement(check, item)
             .and_then(|()| settle_statement(check, since))
             .and_then(|()| crate::walk::refreezing::refrozen(check, thawed))

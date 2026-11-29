@@ -22,6 +22,19 @@ use luminus_rules::{Typed, Value, Wrong};
 
 use crate::state::checker::Checker;
 
+/// A layer reaches itself and each layer below it: a function below
+/// that runs code of a layer above is generic over the layer given, and
+/// reaches its own through this.
+pub(crate) trait Reaches<L> {
+    fn reach(&mut self) -> &mut L;
+}
+
+impl<L> Reaches<L> for L {
+    fn reach(&mut self) -> &mut L {
+        self
+    }
+}
+
 /// A layer of the checker: it drives the rules, holds the `Checker` at
 /// its bottom, and marks its own state with that of the layers below.
 pub(crate) trait Layer<'s>: luminus_rules::Driver<'s> + Sized {
@@ -112,9 +125,9 @@ pub(crate) trait Layer<'s>: luminus_rules::Driver<'s> + Sized {
 /// The parts of a layer above the bottom: the layer below it, which it
 /// reaches by dereference, drives the rules through and marks its own
 /// fields with (`mark_own`, `keep_own`, `back_own`, by its mark):
-/// `layer!(Upper, below: Lower, Mark)`.
+/// `layer!(Upper, below: Lower, Mark, [the layers further down])`.
 macro_rules! layer {
-    ($upper:ident, $below:ident: $lower:ident, $mark:ty) => {
+    ($upper:ident, $below:ident: $lower:ident, $mark:ty, [$($further:ident),*]) => {
         impl<'s> std::ops::Deref for $upper<'s> {
             type Target = $lower<'s>;
 
@@ -128,6 +141,18 @@ macro_rules! layer {
                 &mut self.$below
             }
         }
+
+        impl<'s> crate::state::layer::Reaches<$lower<'s>> for $upper<'s> {
+            fn reach(&mut self) -> &mut $lower<'s> {
+                &mut self.$below
+            }
+        }
+
+        $(impl<'s> crate::state::layer::Reaches<$further<'s>> for $upper<'s> {
+            fn reach(&mut self) -> &mut $further<'s> {
+                crate::state::layer::Reaches::<$further<'s>>::reach(&mut self.$below)
+            }
+        })*
 
         impl<'s> luminus_rules::Driver<'s> for $upper<'s> {
             fn check(&mut self) -> &mut luminus_rules::Typing<'s> {

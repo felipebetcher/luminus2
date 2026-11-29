@@ -96,8 +96,9 @@
 //! each request waiting.
 
 use super::*;
-use crate::state::checker::{Checker, Stopping};
+use crate::state::checker::Stopping;
 use crate::state::unknowns::{Claim, Waiting, Waits};
+use crate::tokens::layer::Tokens;
 use crate::walk::steps::{MovesKept, Step, Walk};
 use luminus_names::names::At;
 use luminus_rules::terms::{Read as _, Unknown};
@@ -129,7 +130,7 @@ impl Moves {
 /// reserved in front for its moves, its step kept on `on`, and its token
 /// claimed. LUS2002 where no statement stands to reserve moves in.
 pub(super) fn deferred(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
     from: Option<Held>,
@@ -184,7 +185,7 @@ pub(super) fn deferred(
 /// the scope outside the tuple type, so the second does not read the
 /// first field, which the token may fill with a field of a name, no
 /// variable to solve over.
-fn moved_type(check: &mut Checker<'_>, at: luminus_names::names::At) -> Stopping<Expected> {
+fn moved_type(check: &mut Tokens<'_>, at: luminus_names::names::At) -> Stopping<Expected> {
     let mut types = Vec::with_capacity(2);
     for _ in 0..2 {
         let typed = crate::tokens::checked::unknown_type(check, at)?;
@@ -198,7 +199,7 @@ fn moved_type(check: &mut Checker<'_>, at: luminus_names::names::At) -> Stopping
 /// the first field of the statement reserved for them, at the type of
 /// the binder.
 pub(crate) fn moved_token(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     token: Local,
     expected: Expected,
@@ -211,7 +212,7 @@ pub(crate) fn moved_token(
 /// on is solved: a block whose statements are the moves and whose value
 /// is the token asked and the tuple of the tokens the moves left, against
 /// the tuple type of the statement reserved for them.
-pub(crate) fn moves_written(check: &mut Checker<'_>, moves: Moves) -> Stopping<Typed> {
+pub(crate) fn moves_written(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
     let Moves {
         node,
         type_,
@@ -278,7 +279,7 @@ pub(crate) fn moves_written(check: &mut Checker<'_>, moves: Moves) -> Stopping<T
 
 /// The first field of the tuple type of the statement reserved for
 /// moves, where it is known: the type of the binder of the request.
-fn asked_at_binder(check: &mut Checker<'_>, expected: Expected) -> Stopping<Option<Value>> {
+fn asked_at_binder(check: &mut Tokens<'_>, expected: Expected) -> Stopping<Option<Value>> {
     let weak = check.weak_head(expected.type_())?;
     let telescope = check.open(weak)?;
     let first = check.parameter(&telescope)?;
@@ -288,7 +289,7 @@ fn asked_at_binder(check: &mut Checker<'_>, expected: Expected) -> Stopping<Opti
 /// What a deferred request takes of its token once its part compares:
 /// the moves `part_taken` writes, then what it takes of the content; or,
 /// where the comparison waits again, its moves reserved again here.
-fn from_token(check: &mut Checker<'_>, node: Node, type_: Value, held: Held) -> Stopping<Answer> {
+fn from_token(check: &mut Tokens<'_>, node: Node, type_: Value, held: Held) -> Stopping<Answer> {
     let asked = read(check, type_)?.ok_or(luminus_rules::Wrong::Malformed)?;
     let position = asked.roles.part.ok_or(luminus_rules::Wrong::Malformed)?;
     let address = asked.roles.address.map(|at| asked.arguments[at]);
@@ -307,7 +308,7 @@ fn from_token(check: &mut Checker<'_>, node: Node, type_: Value, held: Held) -> 
 }
 
 /// The tuple type of these types, its binders unnamed.
-fn tuple_type_of(check: &mut Checker<'_>, types: &[Value]) -> Stopping<Expected> {
+fn tuple_type_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Expected> {
     let depth = check.state.scope.len();
     let tuple = crate::asking::function_drivers::tuple_type_driven(
         check,
@@ -329,7 +330,7 @@ fn tuple_type_of(check: &mut Checker<'_>, types: &[Value]) -> Stopping<Expected>
 
 /// The claims that hold where the search stands: open, their mark on the
 /// path.
-fn holding(check: &mut Checker<'_>) -> Vec<Claim> {
+fn holding(check: &mut Tokens<'_>) -> Vec<Claim> {
     let claims = crate::state::checker::unknowns(check).claims().to_vec();
     claims
         .into_iter()
@@ -345,7 +346,7 @@ fn holding(check: &mut Checker<'_>) -> Vec<Claim> {
 
 /// The unknown whose solution ends the claim on a token in hand, where a
 /// claim holds it here.
-pub(super) fn claimed(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Option<Unknown> {
+pub(super) fn claimed(check: &mut Tokens<'_>, local: Local, path: &[u32]) -> Option<Unknown> {
     holding(check)
         .into_iter()
         .rev()
@@ -363,7 +364,7 @@ pub(super) fn claimed(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Op
 /// asked; with the token claimed, where one is. A claim whose type has no
 /// head yet may come to any former.
 pub(super) fn blocking(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
 ) -> Stopping<Option<(Unknown, Option<Held>)>> {
@@ -426,7 +427,7 @@ pub(super) fn blocking(
 /// ends first. It stands where the request stood, and ends when the
 /// request is answered.
 pub(crate) fn claimed_by_type(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     type_: Value,
     request: Unknown,
     later: &luminus_rules::Later,
@@ -469,7 +470,7 @@ pub(crate) fn claimed_by_type(
 /// the claims are pressed and what that woke is taken up
 /// (`walk/meetings.rs`, `pressed`): LUS2002 for what it waits on, where
 /// that was left out, since no later statement fixes it for this path.
-pub(crate) fn still_reserved(check: &mut Checker<'_>) -> Stopping<()> {
+pub(crate) fn still_reserved(check: &mut Tokens<'_>) -> Stopping<()> {
     match holding(check).into_iter().find(|claim| claim.reserved) {
         Some(claim) => Err(crate::asking::unify::cannot_infer(check, claim.on)),
         None => Ok(()),
@@ -482,7 +483,7 @@ pub(crate) fn still_reserved(check: &mut Checker<'_>) -> Stopping<()> {
 /// those that reserved moves, where `reserved` says so. A claim that
 /// still holds is left as it is: the moves of a request a default woke
 /// are a walk, which the walk takes up (`walk/meetings.rs`, `pressed`).
-pub(super) fn press(check: &mut Checker<'_>, reserved: bool) -> Stopping<()> {
+pub(super) fn press(check: &mut Tokens<'_>, reserved: bool) -> Stopping<()> {
     let mut asked: Vec<Unknown> = Vec::new();
     while pressed_once(check, reserved, &mut asked)? {}
     Ok(())
@@ -491,7 +492,7 @@ pub(super) fn press(check: &mut Checker<'_>, reserved: bool) -> Stopping<()> {
 /// A round of `press`, over the claims whose unknowns no round before
 /// asked (`asked`): whether there was any.
 pub(crate) fn pressed_once(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     reserved: bool,
     asked: &mut Vec<Unknown>,
 ) -> Stopping<bool> {
@@ -514,7 +515,7 @@ pub(crate) fn pressed_once(
 /// for the step and its type: `type_`, or an unknown where the step finds
 /// its type. O(1).
 pub(crate) fn postpone<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Tokens<'s>,
     step: Step<'s>,
     type_: Option<Expected>,
     on: Unknown,
@@ -583,7 +584,7 @@ pub(crate) fn postpone<'s>(
 /// Whether a statement may be reserved in front of the statement in work
 /// (`in_front::reserved`): code runs there, and a sequence stands to take
 /// it.
-pub(crate) fn may_reserve(check: &Checker<'_>) -> bool {
+pub(crate) fn may_reserve(check: &Tokens<'_>) -> bool {
     !matches!(check.standing(), luminus_rules::Standing::Erased)
         && crate::tokens::in_front::statement_began(check).is_some()
 }
@@ -596,7 +597,7 @@ pub(crate) fn may_reserve(check: &Checker<'_>) -> bool {
 /// (`may_reserve`), and then nothing is made. O(1) beside the type
 /// written.
 pub(crate) fn keep_moves<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Tokens<'s>,
     moves: crate::tokens::Moves,
     on: Unknown,
     at: At,

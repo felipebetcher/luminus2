@@ -523,8 +523,8 @@ fn role_member<'s>(
 /// The body of a join point with a fuel begins: its calls are kept from
 /// here on.
 pub(crate) fn begins(check: &mut Walking<'_>, join: Local, position: usize, made: Made) {
+    check.below.logs.fueled.push((join, position));
     let run = &mut check.below.state;
-    run.logs.fueled.push((join, position));
     run.context.push(Fuel {
         members: vec![Measured::of(Callee::Join(join), position, made)],
         current: 0,
@@ -597,11 +597,11 @@ pub(crate) fn ends(
         for call in &measured.calls {
             solve_call(check, call, Value::Local(binder))?;
         }
-        check.state.logs.fuel_makers.push((join, every));
+        check.below.logs.fuel_makers.push((join, every));
         return Ok(order);
     }
     let maker = decide(check, &fuel, place, what)?;
-    check.state.logs.fuel_makers.push((join, maker));
+    check.below.logs.fuel_makers.push((join, maker));
     Ok(vec![measured.position as u32])
 }
 

@@ -3405,7 +3405,7 @@ fn integer_constants(text: &str) -> Vec<String> {
 }
 
 /// Every table the checker keeps across steps of the walk, the
-/// fields of each layer (`CheckerState`, `Walking`), of each `OfStatement`
+/// fields of each layer (`CheckerState`, `Tokens`, `Walking`), of each `OfStatement`
 /// and `Logs`, and of the two indices that are a `Map`, a `Set` or a
 /// `Keyed`, each with what it is: an answer read
 /// again, with what keeps it where it holds (a `Stamp` of what its reading
@@ -3445,7 +3445,7 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the place of each local in scope",
     ),
     (
-        "luminus_checker/src/state/checker.rs CheckerState reservations_open",
+        "luminus_checker/src/tokens/layer.rs Tokens reservations_open",
         "no answer: the statements reserved in front whose part is not walked yet, by their unknown, each with the serial of its sequence",
     ),
     (
@@ -3575,6 +3575,7 @@ fn every_table_of_the_checker_is_listed() {
         for (owner, opening) in [
             ("CheckerState", "pub(crate) struct CheckerState<'s>"),
             ("OfStatement", "pub(crate) struct OfStatement<'s>"),
+            ("Tokens", "pub(crate) struct Tokens<'s>"),
             ("Walking", "pub(crate) struct Walking<'s>"),
             ("Logs", "logs! "),
             ("Hypotheses", "pub(crate) struct Hypotheses"),

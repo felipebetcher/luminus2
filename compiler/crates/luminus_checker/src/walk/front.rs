@@ -261,10 +261,13 @@ pub(crate) fn settle(
     let unknown = reservation.reserved.unknown();
     check.settle_reserved(reservation.reserved, gave)?;
     decided_late(check, Value::Local(local))?;
-    let run = &mut check.below.state;
-    run.reservations_open.remove(&unknown);
-    if !run.sequences_ended[reservation.serial as usize] && verdict != Verdict::Term {
-        run.logs.held_late.push((reservation.serial, gave.clone()));
+    check.reservations_open.remove(&unknown);
+    if !check.sequences_ended[reservation.serial as usize] && verdict != Verdict::Term {
+        check
+            .below
+            .logs
+            .held_late
+            .push((reservation.serial, gave.clone()));
     }
     Ok(())
 }

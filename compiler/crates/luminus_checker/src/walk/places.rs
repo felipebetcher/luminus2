@@ -537,7 +537,7 @@ fn element_read(check: &mut Walking<'_>, node: Node, array: Typed, index: Node) 
         Role::MoveOutAt
     };
     let began = check.began();
-    let thawed = check.state.logs.thawed.len();
+    let thawed = check.below.logs.thawed.len();
     let call = element_call(check, node, name, array, Operand::Node(index))?;
     known_read(check, node, (began, thawed), call)
 }

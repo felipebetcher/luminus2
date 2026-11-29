@@ -101,7 +101,7 @@ pub(crate) fn begins(
     binder: Local,
     kept: Unknown,
 ) {
-    let first = check.state.logs.environments.len();
+    let first = check.below.logs.environments.len();
     let lambdas = check.lambdas_open();
     check.state.context.push(EnvironmentInWork {
         node,
@@ -156,8 +156,8 @@ pub(crate) fn closes(check: &mut Walking<'_>) -> Stopping<()> {
     };
     let mut fields: Vec<(Option<String>, Value)> = Vec::new();
     let mut seen: Vec<(Local, Vec<u32>)> = Vec::new();
-    for at in first..check.state.logs.environments.len() {
-        let reached = check.state.logs.environments[at].clone();
+    for at in first..check.below.logs.environments.len() {
+        let reached = check.below.logs.environments[at].clone();
         if reached.kept != kept
             || seen
                 .iter()

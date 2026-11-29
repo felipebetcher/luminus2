@@ -45,7 +45,8 @@
 //! of types and numbers. Space: the pieces.
 
 use super::*;
-use crate::state::checker::{Checker, Stopping};
+use crate::state::checker::Stopping;
+use crate::tokens::layer::Tokens;
 use luminus_names::role_table::Role;
 use luminus_rules::Value;
 
@@ -58,7 +59,7 @@ struct Cell {
     part: Value,
 }
 
-fn cell(check: &mut Checker<'_>, held: &Held) -> Stopping<Cell> {
+fn cell(check: &mut Tokens<'_>, held: &Held) -> Stopping<Cell> {
     let Some([of, at, content, part]) = check.access_parts(held.type_)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
@@ -75,7 +76,7 @@ fn cell(check: &mut Checker<'_>, held: &Held) -> Stopping<Cell> {
 /// asked. None where the token's former has no instance of
 /// `Reinterpretable`.
 pub(super) fn cut_by(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     held: Held,
     to: Value,
@@ -148,7 +149,7 @@ pub(super) fn cut_by(
 /// narrower cell is taken back by the mend of the range of its bytes
 /// with the rest (`narrower_mended`).
 pub(super) fn mended(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     (asked, at): (&Asked, usize),
     of: Value,
@@ -235,7 +236,7 @@ pub(super) fn mended(
 /// range is mended with the pieces after it as any range of an array is.
 /// LUS4018 where the rest is not in scope.
 fn narrower_mended(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     bytes: Held,
     (asked, at): (&Asked, usize),
@@ -289,7 +290,7 @@ fn narrower_mended(
 /// `as_full_bytes` of one below part 1, whose content is to be a value
 /// (LUS4019 otherwise, as a cut below part 1 is).
 fn to_bytes<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Tokens<'s>,
     node: Node,
     instance: &Instance<'s>,
     held: &Held,
@@ -325,7 +326,7 @@ fn to_bytes<'s>(
 /// `as_uninitialized` where they are all `.Uninitialized`, else
 /// `as_value`.
 fn from_bytes<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Tokens<'s>,
     node: Node,
     instance: &Instance<'s>,
     held: &Held,
@@ -388,7 +389,7 @@ fn from_bytes<'s>(
 /// The proof of a goal where the move is written, by the deciders: the
 /// error `code` says, with what they found, where it fails.
 fn proof_of(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     goal: Value,
     (code, said, said_why): (Code, &'static str, &'static str),
@@ -419,7 +420,7 @@ fn proof_of(
 
 /// The proof that `bytes` are a value of `of`, by the decider of `Valid`
 /// (`search/valid.rs`): LUS3005 where they are none, with what it found.
-fn valid_proof(check: &mut Checker<'_>, node: Node, of: Value, bytes: Value) -> Stopping<Value> {
+fn valid_proof(check: &mut Tokens<'_>, node: Node, of: Value, bytes: Value) -> Stopping<Value> {
     let goal = crate::search::valid::goal(check, of, bytes)?;
     proof_of(
         check,
@@ -435,7 +436,7 @@ fn valid_proof(check: &mut Checker<'_>, node: Node, of: Value, bytes: Value) -> 
 
 /// Whether the cells of an array of type `of` are `[.Uninitialized; n]`,
 /// by conversion: an empty cell's bytes, and an empty array spread.
-fn all_empty(check: &mut Checker<'_>, cells: Value, of: Value) -> Stopping<bool> {
+fn all_empty(check: &mut Tokens<'_>, cells: Value, of: Value) -> Stopping<bool> {
     let array =
         crate::asking::library::array_type(check, of)?.ok_or(luminus_rules::Wrong::Malformed)?;
     let empty = crate::asking::library::empty_cells(check, array.held, array.length)?;
@@ -444,7 +445,7 @@ fn all_empty(check: &mut Checker<'_>, cells: Value, of: Value) -> Stopping<bool>
 
 /// The token cast to the same token at `address`, along the proof
 /// decided equality writes that the two addresses are one.
-fn at_address(check: &mut Checker<'_>, node: Node, held: Held, address: Value) -> Stopping<Held> {
+fn at_address(check: &mut Tokens<'_>, node: Node, held: Held, address: Value) -> Stopping<Held> {
     let Some(asked) = read(check, held.type_)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
@@ -465,7 +466,7 @@ fn at_address(check: &mut Checker<'_>, node: Node, held: Held, address: Value) -
 
 /// Whether `bytes` is the type of the bytes of a cell of `of`,
 /// `Array(Byte, size(of))`, its count by conversion.
-fn is_bytes_of(check: &mut Checker<'_>, bytes: Value, of: Value) -> Stopping<bool> {
+fn is_bytes_of(check: &mut Tokens<'_>, bytes: Value, of: Value) -> Stopping<bool> {
     let Some(count) = crate::asking::library::bytes_count(check, bytes)? else {
         return Ok(false);
     };
@@ -475,7 +476,7 @@ fn is_bytes_of(check: &mut Checker<'_>, bytes: Value, of: Value) -> Stopping<boo
 
 /// A token below part 1 whose content is not known to be a value has no
 /// bytes to give: another holder may hold them as they are (LUS4019).
-fn below_whole(check: &mut Checker<'_>, node: Node) -> Stop {
+fn below_whole(check: &mut Tokens<'_>, node: Node) -> Stop {
     let message = Message::new(
         "the bytes of a cell below part 1 are asked, and its content is not known to be a value: below part 1 only a value with no empty cell is seen as its bytes",
     );
@@ -483,7 +484,7 @@ fn below_whole(check: &mut Checker<'_>, node: Node) -> Stop {
 }
 
 /// A diagnostic of a move, found by the rule of the search.
-fn reported(check: &mut Checker<'_>, node: Node, code: Code, message: Message) -> Stop {
+fn reported(check: &mut Tokens<'_>, node: Node, code: Code, message: Message) -> Stop {
     let diagnostic =
         luminus_diagnostics::Diagnostic::new(code, check.state.place(at_node(node)), message)
             .found_by("tokens.md#the-search-for-tokens");

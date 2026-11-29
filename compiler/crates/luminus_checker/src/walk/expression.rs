@@ -987,7 +987,7 @@ pub(crate) fn read_at(
         ));
     };
     let function = crate::state::resolve::member(check, block, member)?;
-    let thawed = check.state.logs.thawed.len();
+    let thawed = check.below.logs.thawed.len();
     let read = call_written(check, node, function, vec![(Some("at"), at)])?;
     crate::walk::places::known_read(check, node, (began, thawed), read)
 }

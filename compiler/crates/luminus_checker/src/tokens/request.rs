@@ -21,6 +21,7 @@
 
 use super::*;
 use crate::asking::token_requests::{computed, headed, is_open, matching};
+use crate::tokens::layer::Tokens;
 
 /// A token type read at its weak head: its head, the value of the head
 /// where it is no former, and the arguments of its last call.
@@ -58,7 +59,7 @@ pub(crate) type Bound = Vec<(Variable, Value)>;
 /// path to here spent, and those spent with where. `function`, the value
 /// of a head that is no former, is what each candidate's converts with.
 pub(super) fn candidates(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     (head, function): (&Head, Option<Value>),
 ) -> Stopping<(Vec<Held>, Vec<Spent>)> {
     let tokens = crate::asking::unify::tokens_here(check, head)?;
@@ -70,7 +71,7 @@ pub(super) fn candidates(
 /// address (`asking/addresses.rs`), innermost first by root: those no use on the
 /// path to here spent, and those spent with where.
 pub(super) fn at_class(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     (head, function): (&Head, Option<Value>),
     address: Value,
 ) -> Stopping<(Vec<Held>, Vec<Spent>)> {
@@ -90,7 +91,7 @@ pub(super) fn at_class(
 /// equation by whoever asks. O(the links of the class and the tokens of
 /// its roots).
 pub(super) fn of_class(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     key: crate::asking::addresses::Root,
 ) -> Stopping<Vec<crate::asking::unify::Token>> {
     let roots: Vec<crate::asking::addresses::Root> = match key {
@@ -111,7 +112,7 @@ pub(super) fn of_class(
 /// no former, those whose value converts with `function` (`Head`). One
 /// conversion of two spines for each.
 fn same_head(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     function: Option<Value>,
     tokens: Vec<crate::asking::unify::Token>,
 ) -> Stopping<Vec<crate::asking::unify::Token>> {
@@ -133,7 +134,7 @@ fn same_head(
 /// Tokens of the scope sorted into those no use on the path to here
 /// spent, and those spent with where.
 pub(super) fn sorted(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     tokens: Vec<crate::asking::unify::Token>,
 ) -> Stopping<(Vec<Held>, Vec<Spent>)> {
     let (mut live, mut spent) = (Vec::new(), Vec::new());
@@ -209,7 +210,7 @@ pub(super) fn sorted(
 /// comparisons, each a decided goal only where conversion does not
 /// answer.
 pub(super) fn by_arguments(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
     live: Vec<Held>,
@@ -296,7 +297,7 @@ pub(super) type NotHeld = (Value, Value);
 /// but at a log whose index does not grow from the start the request
 /// asks, with that index and that start.
 pub(super) fn answering(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
     live: Vec<Held>,
@@ -378,7 +379,7 @@ pub(super) fn answering(
 
 /// An argument of a token type, by its position.
 pub(super) fn argument_of(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     type_: Value,
     position: usize,
 ) -> Stopping<Value> {
@@ -416,7 +417,7 @@ pub(super) enum Same {
 /// nowhere: only its answer is read. The search chooses where it stands,
 /// so the two are read there (`heads::where_it_stands`).
 pub(super) fn same_argument(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     of: Value,
     theirs: Value,
@@ -432,7 +433,7 @@ pub(super) fn same_argument(
 /// a part that differs opens, and where the search stands the door
 /// around it keeps what it rested on (`same_argument`).
 fn compared_same(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     of: Value,
     theirs: Value,
@@ -468,7 +469,7 @@ fn compared_same(
 /// stands. A decision a budget stopped is that budget's error, so no
 /// part opens because a limit ran out.
 pub(crate) fn same_part(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     of: Value,
     one: Value,
@@ -484,7 +485,7 @@ pub(crate) fn same_part(
 
 /// Two arguments that do not convert, compared by decided equality.
 fn decided(
-    check: &mut Checker<'_>,
+    check: &mut Tokens<'_>,
     node: Node,
     of: Value,
     theirs: Value,
@@ -535,11 +536,11 @@ pub(crate) enum Proved {
 
 /// Decides a goal quietly, from the hypotheses where the search stands:
 /// its proof, or what was found against it.
-pub(crate) fn prove(check: &mut Checker<'_>, node: Node, goal: Value) -> Stopping<Proved> {
+pub(crate) fn prove(check: &mut Tokens<'_>, node: Node, goal: Value) -> Stopping<Proved> {
     use crate::search::deciders::Quietly;
-    let values = |check: &mut Checker<'_>, refutation: crate::search::deciders::Refutation| {
-        refutation.values(check)
-    };
+    let values =
+        |check: &mut crate::state::checker::Checker<'_>,
+         refutation: crate::search::deciders::Refutation| { refutation.values(check) };
     Ok(
         match crate::search::deciders::quietly(check, goal, Some(at_node(node)), None, values)? {
             Quietly::Proved(proof) => Proved::Yes(proof),
