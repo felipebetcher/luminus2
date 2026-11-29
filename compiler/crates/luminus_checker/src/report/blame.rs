@@ -149,7 +149,7 @@ pub(crate) fn blame<'s, C: crate::report::printer::Says<'s>>(
                 "a key stands among the binders of a definition at the top level or of a declared function, and its type names no binder before it that runs",
             ),
             Wrong::CopyFails(stopped) => crate::report::copies::error_of(stopped),
-            Wrong::InstanceGrows => (
+            Wrong::InstanceGrows(_) => (
                 Code::InstanceGrows,
                 "values.md#constants-and-keys",
                 "an argument of a key or a `Type` binder grows around its cycle of calls",

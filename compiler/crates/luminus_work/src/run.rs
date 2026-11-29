@@ -142,8 +142,9 @@ pub enum Wrong {
     CopyFails(crate::run::CopyStopped),
     /// An instance binder of a cycle of the block is given an argument
     /// that grows from a binder it reaches again (`copies.rs`,
-    /// `Cycles`): the cycle would make copies without end.
-    InstanceGrows,
+    /// `Cycles`): the cycle would make copies without end. Where the
+    /// argument is given.
+    InstanceGrows(Spot),
     /// The scrutinee of a `match` is not of a `type`.
     NotAnInductive,
     /// The branches of a `match` are not in the order of the

@@ -237,19 +237,10 @@ fn close_part(check: &mut Elaborator<'_>, members: &[Member]) {
         }
     }
     // An instance binder that grows around the cycle makes copies
-    // without end (`language/values.md`, Keys): the part is refused so,
-    // and how it ends is not asked.
-    let mut grows = false;
-    for place in instances.growing() {
-        grows = true;
-        run.logs.diagnostics.push(Diagnostic::new(
-            Code::InstanceGrows,
-            place,
-            Message::new(
-                "this argument grows from a binder that reaches it again around the cycle: each turn would need a copy of its own",
-            ),
-        ));
-    }
+    // without end (`language/values.md`, Keys): the rules refuse the
+    // block where it ends (`luminus_rules`, `ends.rs`, `InstanceGrows`),
+    // and how the part ends is not asked.
+    let grows = !instances.growing().is_empty();
     // In the order of the source: the call blamed is the first.
     calls.sort_by_key(|call| call.place.statement);
     let lists = if failed {

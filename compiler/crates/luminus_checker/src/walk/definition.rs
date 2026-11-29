@@ -631,6 +631,14 @@ pub(crate) fn admission_refused(
             crate::state::elaboration::passed("the kernel", budget),
         )
         .found_by("errors.md#limits"),
+        Wrong::InstanceGrows(at) => Diagnostic::new(
+            Code::InstanceGrows,
+            Place::of_spot(at).unwrap_or(place),
+            Message::new(
+                "this argument grows from a binder that reaches it again around the cycle: each \
+                 turn would need a copy of its own",
+            ),
+        ),
         reason => Diagnostic::new(
             Code::KernelRefuses,
             place,
