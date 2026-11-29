@@ -41,7 +41,7 @@
 //! inside the block, whose value hands out that reservation's fields.
 //!
 //! **Where paths meet** what a path leaves is read where it stands (an end
-//! of a `match`, `meetings.rs`, `met`; a call of a loop, `heads.rs`,
+//! of a `match`, `meetings.rs`, `met`; a call of a loop, `loop_heads.rs`,
 //! `path`), and the rest of the block is read under it, while the second
 //! name of a reservation has no type until its moves are written. So the
 //! claims of moves reserved on the path are pressed there first
@@ -462,7 +462,7 @@ pub(super) fn claimed_by_type(
 
 /// The requests that wait on the path to here, answered before what the
 /// path leaves is read where it meets another (`meetings.rs`, `met`;
-/// `heads.rs`, `path`): such a reading takes apart where it stands, and
+/// `loop_heads.rs`, `path`): such a reading takes apart where it stands, and
 /// the rest of its block is read under it, so it presses them by the
 /// last step of unification, as a binding by a pattern presses what its
 /// value's type waits on (`stages.rs`, `asked_for`). A request that still

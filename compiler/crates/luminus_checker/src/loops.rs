@@ -255,14 +255,14 @@ pub(crate) fn comes_back<'s>(
     // meeting of the exits are decided here, each over what was walked.
     let head = check.elaboration.context.get::<InWork>(of).head;
     if let Some(head) = head {
-        crate::heads::decided_where_read(check, head)?;
+        crate::loop_heads::decided_where_read(check, head)?;
     }
     if let Some(meeting) = meeting {
         crate::meetings::decided_where_read(check, node, meeting)?;
     }
     let call = match head {
         Some(head) => {
-            let path = crate::heads::path(check, node, head)?;
+            let path = crate::loop_heads::path(check, node, head)?;
             call_on_path(check, node, (head, path, Some(*entries)))?
         }
         None => call_loop(check, node, of, Some(*entries))?,
@@ -387,7 +387,7 @@ pub(crate) fn jumped<'s>(
         && crate::heads::waits(check, head)
         && let Some(on) = crate::heads::waited_on(check, head)
     {
-        let path = crate::heads::path(check, node, head)?;
+        let path = crate::loop_heads::path(check, node, head)?;
         let step = crate::walk::Step::Turn {
             node,
             head,
@@ -405,7 +405,7 @@ pub(crate) fn jumped<'s>(
     // A head a call that comes back decided already gives this call its
     // path at once.
     if let Some(head) = check.elaboration.context.get::<InWork>(jump.of).head {
-        let path = crate::heads::path(check, node, head)?;
+        let path = crate::loop_heads::path(check, node, head)?;
         return turned(check, node, (head, path, Some(jump.entries)), expected);
     }
     let typed = call_loop(check, node, jump.of, Some(jump.entries))?;
@@ -826,7 +826,7 @@ fn join_in<'s>(
                 front::body(check, (asked, Some(ends)), |check| {
                     let walked = self::body(check, body, asked)?;
                     if let Some(head) = head {
-                        crate::heads::decide(check, head)?;
+                        crate::loop_heads::decide(check, head)?;
                     }
                     Ok(walked)
                 })

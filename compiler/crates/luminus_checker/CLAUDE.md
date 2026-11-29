@@ -189,6 +189,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   index differs and a loop's head at each call, as it stands.
 - `logs`: what the elaboration of a block appends, held in one value so
   that an attempt given up drops all of it.
+- `loop_heads`: the decision of the parts of a loop's head over the
+  paths, each call of the loop a path (`path`, `decide`), and what a
+  step that fails at a call says (`failing`).
 - `loops`: a `loop`, a function in a body that calls itself, the
   jumps to them and what a join point is handed, with the driver of the
   end of a join point (`join_ended`).

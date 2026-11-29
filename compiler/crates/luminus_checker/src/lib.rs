@@ -39,6 +39,7 @@ mod literals;
 mod local;
 mod log_entries;
 mod logs;
+mod loop_heads;
 mod loops;
 mod marks;
 mod measure;

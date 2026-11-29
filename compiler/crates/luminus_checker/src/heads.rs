@@ -1,6 +1,7 @@
 //! The head of a loop, where its entry and its calls meet
 //! (`language/values.md`, `loop`, The carried type;
-//! `language/syntax.md`, Where paths meet).
+//! `language/syntax.md`, Where paths meet), and the readers where a
+//! step stands. The decision over the paths is `loop_heads.rs`.
 //!
 //! **The parts.** A value used once that a loop carries, whose type is a
 //! former called on arguments, is typed at the head of a turn as that
@@ -107,7 +108,7 @@ use crate::writes::{Rebinding, WriterLevel};
 /// The head of a loop in work or decided, by its place among
 /// `Elaboration::heads`.
 pub(crate) struct Head<'s> {
-    node: Node,
+    pub(crate) node: Node,
     /// The join point, and what its calls give before the opened parts
     /// and after them.
     pub(crate) join: luminus_rules::Local,
@@ -116,10 +117,10 @@ pub(crate) struct Head<'s> {
     /// The binder of the parts, as the signature holds it, and what the
     /// calls wait on, an unknown type the decision solves.
     opened: Option<(luminus_rules::Local, Unknown)>,
-    parts: Vec<Part<'s>>,
-    paths: Vec<Path>,
+    pub(crate) parts: Vec<Part<'s>>,
+    pub(crate) paths: Vec<Path>,
     /// For each part, where the decision left it; none before it.
-    decided: Option<Vec<Choice>>,
+    pub(crate) decided: Option<Vec<Choice>>,
     body: Option<Body>,
 }
 
@@ -164,15 +165,15 @@ struct Body {
 
 /// A call of the loop: where it stood, by the unknown that stands for
 /// it, and the value of each part there, none where no token answers.
-struct Path {
-    at: Option<Unknown>,
+pub(crate) struct Path {
+    pub(crate) at: Option<Unknown>,
     /// The token that answers each value carried with parts, by its place,
     /// with the casts that show its index at each log is `join(t0, part)`.
-    answers: Vec<Answered>,
-    values: Vec<Option<Value>>,
+    pub(crate) answers: Vec<Answered>,
+    pub(crate) values: Vec<Option<Value>>,
     /// The type of each part's place at the call, read over the token's
     /// own arguments before it.
-    types: Vec<Option<Value>>,
+    pub(crate) types: Vec<Option<Value>>,
 }
 
 /// The token that answers a value carried with parts on a path: the
@@ -183,7 +184,7 @@ pub(crate) type Answered = (usize, crate::tokens::Held, Vec<crate::casts::Along>
 
 /// What a part is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Choice {
+pub(crate) enum Choice {
     /// A step fixed it.
     Fixed,
     Kept,
@@ -251,85 +252,9 @@ pub(crate) fn waited_on(check: &Elaborator<'_>, head: usize) -> Option<Unknown> 
         .map(|(_, unknown)| unknown)
 }
 
-/// A call of the loop at `node`, a path of its head: which token answers
-/// each value carried that has parts, and the value of each part there,
-/// LUS2001 where an index at a log does not hold the entry's. The answer
-/// is the path's place; where the call stands is told once it
-/// waits (`stands`).
-pub(crate) fn path(check: &mut Elaborator<'_>, node: Node, head: usize) -> Elab<usize> {
-    // What the path leaves is read here, so a request on it that waits
-    // is answered first (`tokens/waiting.rs`, `pressed`).
-    crate::tokens::pressed(check)?;
-    let carried: Vec<(usize, Handed<'_>)> = {
-        let head = &check.elaboration.heads[head];
-        let mut seen: Vec<usize> = head.parts.iter().map(|part| part.carried).collect();
-        seen.dedup();
-        seen.into_iter().map(|at| (at, head.carried[at])).collect()
-    };
-    let mut answers: Vec<(usize, Option<crate::tokens::Held>)> = Vec::new();
-    let mut taken: Vec<crate::tokens::Held> = Vec::new();
-    for (index, handed) in carried {
-        let held = answering(check, handed, &taken)?;
-        if let Some(held) = &held {
-            taken.push(held.clone());
-        }
-        answers.push((index, held));
-    }
-    let parts: Vec<(usize, u32, Option<LogStart>)> = check.elaboration.heads[head]
-        .parts
-        .iter()
-        .map(|part| (part.carried, part.argument, part.log))
-        .collect();
-    let mut values = Vec::with_capacity(parts.len());
-    let mut types = Vec::with_capacity(parts.len());
-    let mut casts: Vec<(usize, Vec<crate::casts::Along>)> = Vec::new();
-    for (carried, argument, log) in parts {
-        let held = answers
-            .iter()
-            .find(|(index, _)| *index == carried)
-            .and_then(|(_, held)| held.as_ref());
-        let at = match held {
-            Some(held) => crate::meetings::part_at(check, held.type_, &[argument])?,
-            None => None,
-        };
-        types.push(at.map(|(_, type_)| type_));
-        values.push(match (at, log) {
-            (Some((index, _)), Some((log, start))) => {
-                let Some(taken) = grown(check, (&log, start), index, argument)? else {
-                    let at = at_node(node);
-                    return Err(crate::log_entries::not_held(check, at, (index, start)));
-                };
-                casts.push((carried, taken.steps));
-                Some(taken.entry)
-            }
-            (at, _) => at.map(|(value, _)| value),
-        });
-    }
-    let paths = &mut check.elaboration.heads[head].paths;
-    let answers = answers
-        .into_iter()
-        .filter_map(|(index, held)| {
-            let held = held?;
-            let steps = casts
-                .iter()
-                .filter(|(of, _)| *of == index)
-                .flat_map(|(_, steps)| steps.iter().cloned())
-                .collect();
-            Some((index, held, steps))
-        })
-        .collect();
-    paths.push(Path {
-        at: None,
-        answers,
-        values,
-        types,
-    });
-    Ok(paths.len() - 1)
-}
-
 /// What a path's index at a log added to the index at the entry, as it
 /// stands (`log_entries::taken_off`): the head decides the part by it.
-fn grown(
+pub(crate) fn grown(
     check: &mut Elaborator<'_>,
     (log, start): (&crate::log_entries::Log, Value),
     index: Value,
@@ -387,7 +312,7 @@ pub(crate) fn stands(check: &mut Elaborator<'_>, head: usize, path: usize, at: U
 /// token of its former, not taken already, that keeps the most of the
 /// binder's type. None where none does, or two keep as much: the call
 /// says it when it is taken up.
-fn answering(
+pub(crate) fn answering(
     check: &mut Elaborator<'_>,
     handed: Handed<'_>,
     taken: &[crate::tokens::Held],
@@ -402,67 +327,6 @@ fn answering(
         }));
     }
     crate::meetings::keeping_most(check, type_, taken)
-}
-
-/// Decides the head once the body is walked, solves its parts, and wakes
-/// the calls that wait on it.
-pub(crate) fn decide(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
-    if !waits(check, head) {
-        return Ok(());
-    }
-    let count = check.elaboration.heads[head].parts.len();
-    let mut choices: Vec<Choice> = (0..count)
-        .map(|part| {
-            let unknown = check.elaboration.heads[head].parts[part].unknown;
-            match check.writer().solution(unknown).is_some() {
-                true => Choice::Fixed,
-                false => Choice::Kept,
-            }
-        })
-        .collect();
-    // Rounds, each moving every part that fails at a call one candidate
-    // down, until none fails.
-    loop {
-        let failing = failing(check, head, &choices)?;
-        if failing.is_empty() {
-            break;
-        }
-        for part in failing {
-            choices[part] = next(check, head, part, choices[part]);
-        }
-    }
-    // What the solutions wake, the calls first, is taken up here, held or
-    // not, before the join point's function ends.
-    let woken = crate::unknowns::woken_so_far(check);
-    let unsolved = applied(check, head, &choices)?;
-    if !unsolved.is_empty() {
-        return Err(luminus_rules::Wrong::Malformed.into());
-    }
-    opens(check, head)?;
-    check.elaboration.heads[head].decided = Some(choices);
-    crate::stages::part_ends(check, woken)?;
-    Ok(())
-}
-
-/// A head read where a call of its loop that comes back stands
-/// (`loops.rs`, `comes_back`): the call gives the loop's result there,
-/// which reads every part, so each part is kept, as a step that cannot
-/// wait keeps what it reads, and the head is decided over the paths
-/// walked so far. A call walked before that gives a part another value
-/// does not fit its join point, LUS2001 at that call.
-pub(crate) fn decided_where_read(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
-    if !waits(check, head) {
-        return Ok(());
-    }
-    let parts: Vec<Unknown> = check.elaboration.heads[head]
-        .parts
-        .iter()
-        .map(|part| part.unknown)
-        .collect();
-    for unknown in parts {
-        keeps(check, unknown)?;
-    }
-    decide(check, head)
 }
 
 /// A reading by a step that cannot wait, the one door through which such
@@ -707,7 +571,7 @@ pub(crate) fn waiting_part(check: &Elaborator<'_>, unknown: Unknown) -> bool {
 /// A step that cannot wait met `unknown` (`where_it_stands`): where it is
 /// a part of a head that waits, it is kept, and the answer is whether it
 /// was.
-fn keeps(check: &mut Elaborator<'_>, unknown: Unknown) -> Elab<bool> {
+pub(crate) fn keeps(check: &mut Elaborator<'_>, unknown: Unknown) -> Elab<bool> {
     let found = check
         .elaboration
         .heads
@@ -788,7 +652,11 @@ pub(crate) fn divided_pieces(
 }
 
 /// Every part solved as `choices` say: the parts that could not be.
-fn applied(check: &mut Elaborator<'_>, head: usize, choices: &[Choice]) -> Elab<Vec<usize>> {
+pub(crate) fn applied(
+    check: &mut Elaborator<'_>,
+    head: usize,
+    choices: &[Choice],
+) -> Elab<Vec<usize>> {
     let mut unsolved = Vec::new();
     for (part, &choice) in choices.iter().enumerate() {
         if !solve(check, head, part, choice)? {
@@ -799,7 +667,7 @@ fn applied(check: &mut Elaborator<'_>, head: usize, choices: &[Choice]) -> Elab<
 }
 
 /// The candidate after `choice` for a part.
-fn next(check: &Elaborator<'_>, head: usize, part: usize, choice: Choice) -> Choice {
+pub(crate) fn next(check: &Elaborator<'_>, head: usize, part: usize, choice: Choice) -> Choice {
     let follows = check.elaboration.heads[head].parts[part].follows.len();
     match choice {
         Choice::Kept if follows > 0 => Choice::Follows(0),
@@ -808,91 +676,18 @@ fn next(check: &Elaborator<'_>, head: usize, part: usize, choice: Choice) -> Cho
     }
 }
 
-/// The parts that fail at some call with every part solved to its
-/// candidate, in an attempt given up.
-fn failing(check: &mut Elaborator<'_>, head: usize, choices: &[Choice]) -> Elab<Vec<usize>> {
-    use crate::elaboration::Tried;
-    let tried = crate::elaboration::attempt(check, |check| {
-        let mut failing = applied(check, head, choices)?;
-        let paths = check.elaboration.heads[head].paths.len();
-        for path in 0..paths {
-            let Some(at) = check.elaboration.heads[head].paths[path].at else {
-                continue;
-            };
-            let failed =
-                crate::elaboration::where_entry_stands(check, (at, Parts::Kept), |check| {
-                    let mut failed = Vec::new();
-                    for (part, &choice) in choices.iter().enumerate() {
-                        if !matches!(choice, Choice::Kept | Choice::Follows(_)) {
-                            continue;
-                        }
-                        if !holds(check, head, (path, part), choice)? {
-                            failed.push(part);
-                        }
-                    }
-                    Ok::<_, Stop>(failed)
-                })??;
-            failing.extend(failed);
-        }
-        failing.sort_unstable();
-        failing.dedup();
-        Ok(Tried::<(), Vec<usize>>::GivenUp(failing))
-    })?;
-    match tried {
-        Tried::GivenUp(failing) => Ok(failing),
-        Tried::Kept(()) => Ok(Vec::new()),
-    }
-}
-
-/// Whether a part's value at a call is what its candidate is there.
-fn holds(
-    check: &mut Elaborator<'_>,
-    head: usize,
-    (path, part): (usize, usize),
-    choice: Choice,
-) -> Elab<bool> {
-    let (Some(value), Some(there)) = (
-        check.elaboration.heads[head].paths[path].values[part],
-        check.elaboration.heads[head].paths[path].types[part],
-    ) else {
-        return Ok(false);
-    };
-    let (node, entry, type_) = {
-        let at = &check.elaboration.heads[head];
-        (at.node, at.parts[part].entry, at.parts[part].type_)
-    };
-    // Where the type of its place at the call is not the candidate's, an
-    // argument before it differs there: a part, which moves on its own,
-    // or one that is no part, where the call does not fit whatever this
-    // part is, LUS2001 at the call. The call says nothing of this part,
-    // and two values of two types are never compared.
-    if !check.converts_with_parts_open(there, type_)? {
-        return Ok(true);
-    }
-    let asked = match choice {
-        Choice::Kept => crate::writes::telescoped(check, entry)?,
-        Choice::Follows(at) => {
-            let (name, _, view) = check.elaboration.heads[head].parts[part].follows[at];
-            let current = crate::writes::current(check, name)?;
-            let current = check.value(&current)?;
-            match view {
-                Some(view) => number(check, view, current)?,
-                None => current,
-            }
-        }
-        Choice::Fixed | Choice::Opened(_) => return Ok(true),
-    };
-    crate::tokens::same_part(check, node, type_, value, asked)
-}
-
 /// The number of a value through the view of its type.
-fn number(check: &mut Elaborator<'_>, view: crate::views::ViewOf, value: Value) -> Elab<Value> {
+pub(crate) fn number(
+    check: &mut Elaborator<'_>,
+    view: crate::views::ViewOf,
+    value: Value,
+) -> Elab<Value> {
     let callee = luminus_rules::Callee::Field(view.view, 0);
     Ok(crate::unify::applied(check, callee, &[value])?.0)
 }
 
 /// What the calls wait on solved, once the parts are: they are taken up.
-fn opens(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
+pub(crate) fn opens(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
     let Some((binder, gate)) = check.elaboration.heads[head].opened else {
         return Ok(());
     };

@@ -1300,7 +1300,7 @@ const DECIDERS: &[Decider] = &[
                 "an end of a `match` or a block, before what crosses is read",
             ),
             (
-                "luminus_checker/src/heads.rs free path",
+                "luminus_checker/src/loop_heads.rs free path",
                 "a call of a loop, before the tokens that answer its parts are read",
             ),
         ],
@@ -1796,7 +1796,7 @@ const DECIDERS: &[Decider] = &[
                 "the starts of a log that keep as much, one where their indices are one",
             ),
             (
-                "luminus_checker/src/heads.rs free holds",
+                "luminus_checker/src/loop_heads.rs free holds",
                 "a head's decision: whether a part's place at a call is of its candidate's type",
             ),
             (
