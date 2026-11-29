@@ -36,10 +36,10 @@
 
 use luminus_terms::{Class, Kind};
 
-use crate::conversion::class::Answer;
-use crate::conversion::layout::CType;
 use crate::statements::check::Check;
 use crate::value::{RigidNode, Value};
+use luminus_conversion::class::Answer;
+use luminus_conversion::layout::CType;
 use luminus_work::run::Wrong;
 
 /// The C type of a declared function that runs.
@@ -157,7 +157,7 @@ impl<'s> Check<'s> {
         let mut parameters = Vec::new();
         let mut binders = Vec::new();
         let mut before = None;
-        let mut laying = crate::conversion::layout::Laying::new();
+        let mut laying = luminus_conversion::layout::Laying::new();
         let mut position = 0;
         while telescope.given() < telescope.count() {
             if variadic == Some(position) {

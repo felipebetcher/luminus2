@@ -43,10 +43,10 @@
 //! keeps of them.
 
 use super::{Analysis, At, Match, Paths, Rule, Using};
-use crate::conversion::class::Held;
 use crate::count::layer::Counting;
 use crate::count::log::{Event, Framed};
 use crate::value::Value;
+use luminus_conversion::class::Held;
 use luminus_terms::{Instruction, Known};
 use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;

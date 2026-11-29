@@ -12,7 +12,7 @@ impl<'s> Counting<'s> {
     /// of the walk of a type (`walk.rs`, `Holds`).
     pub(crate) fn holds_frame(&mut self, type_: Value) -> Rule<bool> {
         self.walk(
-            &mut crate::conversion::walk::Holds(crate::conversion::walk::Sought::Frame),
+            &mut luminus_conversion::walk::Holds(luminus_conversion::walk::Sought::Frame),
             type_,
         )
     }
@@ -21,7 +21,7 @@ impl<'s> Counting<'s> {
     /// only tracked functions pass on (`walk.rs`, `Holds`).
     pub(crate) fn holds_opened(&mut self, type_: Value) -> Rule<bool> {
         self.walk(
-            &mut crate::conversion::walk::Holds(crate::conversion::walk::Sought::Opened),
+            &mut luminus_conversion::walk::Holds(luminus_conversion::walk::Sought::Opened),
             type_,
         )
     }

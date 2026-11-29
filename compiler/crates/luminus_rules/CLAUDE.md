@@ -43,13 +43,14 @@ another, so no rule on mentions could stand here.
 ## How it is laid out
 
 The rules are layers, lowest first (`compiler/architecture.md`, Who
-runs the rules). The lowest, the block in work, is the crate
-`luminus_work`; the others are trees of this crate, and a module names
+runs the rules). The two lowest are crates: the block in work,
+`luminus_work`, and conversion, `luminus_conversion`, whose modules are
+named below by their file as before; the others are trees of this crate, and a module names
 nothing of a tree after its own (`luminus_cli`, `tests/structure.rs`,
 `LAYERS`). Each tree holds the check at its layer (`layer.rs`: the
 struct that holds the layer beneath, its own fields, private to the
 tree, and its mark), and its rules are that struct's methods.
-- `conversion/`: weak head (`weak_head.rs`), conversion and what it
+- `luminus_conversion`: weak head (`weak_head.rs`), conversion and what it
   leaves blocked (`convert.rs`, `undecided.rs`), the rules of
   computation (`computation.rs`), the steps a comparison opens
   (`spine.rs`, `equation.rs`, `cast.rs`, rows of `Equal` in

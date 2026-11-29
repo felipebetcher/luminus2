@@ -479,7 +479,7 @@ impl<'s> Typing<'s> {
     /// place, or a new variable where there is no value.
     fn give_field(
         &mut self,
-        telescope: &mut crate::conversion::telescope::Telescope,
+        telescope: &mut luminus_conversion::telescope::Telescope,
         value: Option<Value>,
     ) -> Result<Value, Wrong> {
         match value {
@@ -529,7 +529,7 @@ impl<'s> Typing<'s> {
             return Ok(false);
         }
         let class = self.class_of(binder.type_)?;
-        Ok(class.in_program == crate::conversion::class::Answer::Yes)
+        Ok(class.in_program == luminus_conversion::class::Answer::Yes)
     }
 
     /// Checks that `cell` is the cell type of the field `field` of the
@@ -861,9 +861,9 @@ impl<'s> Typing<'s> {
             return Ok(false);
         };
         match self.compared_as_it_stands(part, whole)? {
-            crate::conversion::convert::AsItStands::Equal => Ok(true),
-            crate::conversion::convert::AsItStands::Apart => Ok(false),
-            crate::conversion::convert::AsItStands::Waits(on) => match on.first() {
+            luminus_conversion::convert::AsItStands::Equal => Ok(true),
+            luminus_conversion::convert::AsItStands::Apart => Ok(false),
+            luminus_conversion::convert::AsItStands::Waits(on) => match on.first() {
                 Some(&unknown) => Err(Refusal::Stuck(unknown)),
                 None => Ok(false),
             },
@@ -925,8 +925,8 @@ impl<'s> Typing<'s> {
             }
             let class = self.class_of(binder.type_)?;
             let tracked = binder.mark == Some(Class::Tracked)
-                || (class.in_program == crate::conversion::class::Answer::No
-                    && class.used_once == crate::conversion::class::Answer::Yes);
+                || (class.in_program == luminus_conversion::class::Answer::No
+                    && class.used_once == luminus_conversion::class::Answer::Yes);
             if !tracked || value.is_none() {
                 continue;
             }
@@ -1051,7 +1051,7 @@ impl<'s> Typing<'s> {
             return Ok(None);
         };
         if self
-            .instance_premises(crate::conversion::judgment::Judgment::Splits, node)?
+            .instance_premises(luminus_conversion::judgment::Judgment::Splits, node)?
             .is_none()
         {
             return Ok(None);

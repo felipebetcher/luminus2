@@ -74,13 +74,13 @@
 
 use luminus_terms::{Declaration, Member, Polarity, Target};
 
-use crate::conversion::mentions::{Mentions, Met, Walk};
 use crate::evaluate::Arm;
 use crate::statements::check::Check;
 use crate::value::{
     Arguments, ClosureNode, Elimination, Environment, Global, Head, Local, Mention, Neutral,
     RigidNode, Value,
 };
+use luminus_conversion::mentions::{Mentions, Met, Walk};
 use luminus_structures::Map;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;

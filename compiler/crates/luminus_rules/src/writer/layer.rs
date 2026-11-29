@@ -37,7 +37,7 @@ impl<'s> Writing<'s> {
         keeping: Option<Box<luminus_levels::Keeping<'s>>>,
     ) -> Self {
         let work = Work::new(work, region, limits);
-        let converting = crate::conversion::layer::Converting::new(work, keeping);
+        let converting = luminus_conversion::layer::Converting::new(work, keeping);
         let counting = crate::count::layer::Counting::new(converting);
         Self::new(Typing::new(counting))
     }
@@ -72,8 +72,8 @@ impl<'s> Layer<'s> for Writing<'s> {
     }
 }
 
-impl<'s> crate::conversion::layer::ConvertingLayer<'s> for Writing<'s> {
-    fn converting(&mut self) -> &mut crate::conversion::layer::Converting<'s> {
+impl<'s> luminus_conversion::layer::ConvertingLayer<'s> for Writing<'s> {
+    fn converting(&mut self) -> &mut luminus_conversion::layer::Converting<'s> {
         self
     }
 }

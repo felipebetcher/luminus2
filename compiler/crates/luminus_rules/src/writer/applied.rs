@@ -33,13 +33,13 @@
 
 use luminus_terms::Target as Import;
 
-use crate::conversion::telescope::Telescope;
-use crate::conversion::undecided::{Blocked, Comparison};
 use crate::typing::typed::Expected;
 use crate::typing::waiting::Compared;
 use crate::typing::waiting::Fitted;
 use crate::value::Value;
 use crate::writer::layer::Writing;
+use luminus_conversion::telescope::Telescope;
+use luminus_conversion::undecided::{Blocked, Comparison};
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Differ, Refusal, Wrong};
 

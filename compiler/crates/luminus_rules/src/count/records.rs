@@ -3,10 +3,10 @@
 //!
 //! Time: O(the fields before it). Space: none.
 
-use crate::conversion::telescope::Record;
 use crate::count::layer::Counting;
 use crate::value::RigidNode;
 use crate::value::Value;
+use luminus_conversion::telescope::Record;
 use luminus_terms::Class;
 use luminus_terms::Declaration;
 use luminus_work::run::Rule;

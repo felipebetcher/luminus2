@@ -8,7 +8,6 @@ use luminus_work::entries::Leaned;
 
 use luminus_terms::{Bound, Term, Unknown};
 
-use crate::conversion::undecided::Conversion;
 use crate::typing::entries::ReadAs;
 use crate::typing::entries::Showing;
 use crate::typing::forms::Sequence;
@@ -21,6 +20,7 @@ use crate::typing::typed::{Expected, Typed};
 use crate::typing::waiting::Fitted;
 use crate::value::{Environment, Value};
 use crate::writer::layer::Writing;
+use luminus_conversion::undecided::Conversion;
 use luminus_work::entries::Verdict;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -529,7 +529,7 @@ impl<'s> Writing<'s> {
         self.given_up(part);
         let expected = self.evaluate(solution, environment)?;
         let levels = self.levels_mark();
-        let comparison = crate::conversion::undecided::Comparison::exact(self, found, expected);
+        let comparison = luminus_conversion::undecided::Comparison::exact(self, found, expected);
         let waiting = match self.conversion(found, expected)? {
             Conversion::Blocked(blocked) => vec![(blocked, comparison)],
             answer => {

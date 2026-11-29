@@ -33,11 +33,11 @@
 
 use luminus_terms::{Class, Primitive};
 
-use crate::conversion::addresses::AddressStep;
 use crate::typing::layer::Typing;
 use crate::typing::parts::{PartAt, PartStep, Parts};
 use crate::typing::typed::Typed;
 use crate::value::Value;
+use luminus_conversion::addresses::AddressStep;
 use luminus_work::builder::Fresh;
 use luminus_work::run::Rule;
 use luminus_work::run::Spot;

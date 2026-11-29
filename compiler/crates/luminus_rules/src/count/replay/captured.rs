@@ -22,9 +22,9 @@
 
 use luminus_terms::Kind;
 
-use crate::conversion::judgment::{JudgedFacts, Judgment, Premises};
 use crate::count::layer::Counting;
 use crate::count::log::Capture;
+use luminus_conversion::judgment::{JudgedFacts, Judgment, Premises};
 use luminus_work::run::FaultKind;
 use luminus_work::run::Rule;
 

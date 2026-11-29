@@ -90,12 +90,6 @@
 
 use luminus_terms::{Branch, Class, Declaration, Known, Name, Term, Variable};
 
-use crate::conversion::constructors::Fitted;
-use crate::conversion::layer::Aside;
-use crate::conversion::mentions::{Mentions, Met, Walk};
-use crate::conversion::telescope::Telescope;
-use crate::conversion::undecided::Conversion;
-use crate::conversion::unify::Equation;
 use crate::count::log::{Subject, SubjectKind};
 use crate::evaluate::Arm;
 use crate::typing::forms::StatementAt;
@@ -106,6 +100,12 @@ use crate::typing::waiting::GoesOn;
 use crate::typing::waiting::Next;
 use crate::typing::waiting::Waiting;
 use crate::value::{Arguments, Environment, Frame, Mention, Refinement, RigidNode, Value};
+use luminus_conversion::constructors::Fitted;
+use luminus_conversion::layer::Aside;
+use luminus_conversion::mentions::{Mentions, Met, Walk};
+use luminus_conversion::telescope::Telescope;
+use luminus_conversion::undecided::Conversion;
+use luminus_conversion::unify::Equation;
 use luminus_work::builder::Fresh;
 use luminus_work::run::Rule;
 use luminus_work::run::refusal;
@@ -647,7 +647,7 @@ impl<'s> Typing<'s> {
         // built (rule 5 of Rules): it never returns.
         let never = matches!(
             self.constructor_built(former, number, constructor),
-            Ok(crate::conversion::built::Built::Never)
+            Ok(luminus_conversion::built::Built::Never)
         );
         if never {
             self.unreached_branch_begins();

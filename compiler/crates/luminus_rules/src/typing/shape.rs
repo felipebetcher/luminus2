@@ -19,7 +19,6 @@ use luminus_terms::{
     Target,
 };
 
-use crate::conversion::telescope::Telescope;
 use crate::evaluate::Arm;
 use crate::typing::forms::Names;
 use crate::typing::layer::Typing;
@@ -27,6 +26,7 @@ use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Head, Instance, Literal,
     LiteralNode, Local, Neutral, Value,
 };
+use luminus_conversion::telescope::Telescope;
 use luminus_terms::Default;
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Wrong};
@@ -47,7 +47,7 @@ pub type BranchBody = (Body, Vec<Value>);
 /// A value, one level deep.
 #[derive(Clone, Copy, Debug)]
 pub enum Shape<'s> {
-    Sort(Option<Class>, crate::conversion::level::Found),
+    Sort(Option<Class>, luminus_conversion::level::Found),
     /// Read through `Check::open`.
     FunctionType,
     /// Read through `Check::open`.
@@ -708,7 +708,7 @@ impl<'s> Typing<'s> {
         Ok(Body(ClosureNode::new(
             node.instance(),
             term,
-            crate::conversion::layer::Converting::inside(telescope),
+            luminus_conversion::layer::Converting::inside(telescope),
         )))
     }
 
@@ -1556,7 +1556,7 @@ impl<'s> Typing<'s> {
                     work,
                     closure.instance(),
                     term,
-                    crate::conversion::layer::Converting::inside(telescope),
+                    luminus_conversion::layer::Converting::inside(telescope),
                 )
             })?),
         })

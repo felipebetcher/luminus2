@@ -1,6 +1,6 @@
 # Architecture
 
-The compiler is thirteen crates. A dependency points down this table, and
+The compiler is fourteen crates. A dependency points down this table, and
 no crate depends on one below it.
 
 | Crate | Holds | Depends on |
@@ -10,7 +10,8 @@ no crate depends on one below it.
 | `luminus_levels` | universe levels as data: the facts a check keeps, what a block states of them and its check, the ranks | terms, structures |
 | `luminus_values` | values and their evaluation: the region, environments, instances, the machine, collection, numbers as values | levels, terms, structures |
 | `luminus_work` | the lowest layer of the rules: the block in work with its open entries, the rows and rules of computation in force, what a rule answers and refuses, and the check at this layer | values, levels, terms, structures |
-| `luminus_rules` | the rules of the language, once, in layers above the work, and the blocks of a run that stood | work, values, levels, terms, structures |
+| `luminus_conversion` | the second layer of the rules: weak head, conversion and what it leaves blocked, the rules of computation in force, the steps a comparison opens, the reading of numbers, and what conversion asks of a type | work, values, levels, terms, structures |
+| `luminus_rules` | the rules of the language, once, in the layers above conversion, and the blocks of a run that stood | conversion, work, values, levels, terms, structures |
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
 | `luminus_decide` | the search that decides a hole | terms, rules, structures |
@@ -96,8 +97,8 @@ of its struct:
 | Layer | Where | Holds | Its rules |
 |---|---|---|---|
 | `Work` | `luminus_work` | the writer of the block in work, the machine of evaluation, the open entries, the attempts, the limits, the rows in force | evaluating, the attempts, the entries, the rows |
-| `Converting` | `luminus_rules`, `conversion/` | the answers of conversion and the walk beside the region, the comparisons and walks in work, the rules of computation in force, the facts about levels | weak head, conversion and what it leaves blocked, the rules of computation, the steps a comparison opens, the reading of numbers, the class, the walk of a type, the judgments, levels |
-| `Counting` | `conversion/` above, `count/` | the log of the count of uses, what each body ran, the leans | the log, its replay and the analyses it calls, looks |
+| `Converting` | `luminus_conversion` | the answers of conversion and the walk beside the region, the comparisons and walks in work, the rules of computation in force, the facts about levels | weak head, conversion and what it leaves blocked, the rules of computation, the steps a comparison opens, the reading of numbers, the class, the walk of a type, the judgments, levels |
+| `Counting` | `luminus_rules`, `count/` | the log of the count of uses, what each body ran, the leans | the log, its replay and the analyses it calls, looks |
 | `Typing` | `typing/` | what each binding holds and leans on, the bodies in work and the mentions termination logs, the comparisons owed | every rule of a form, `Typed` and the steps, the brackets, the driver of a finished term, quote |
 | `Writing` | `writer/` | nothing | the solution of an unknown, a proof, the call of the rules over values, whether a lemma states a rule |
 | `Check` | `statements/` | what the statements that ended logged | the end of a statement and of a block, the rules of a declaration, admission, positivity, copies, crossing to C |

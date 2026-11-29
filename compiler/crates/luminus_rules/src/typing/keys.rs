@@ -31,7 +31,7 @@ impl<'s> Typing<'s> {
     /// given yet, counted from the first of them. O(the binders).
     pub(crate) fn keys(
         &self,
-        telescope: &crate::conversion::telescope::Telescope,
+        telescope: &luminus_conversion::telescope::Telescope,
     ) -> Result<Vec<u32>, Wrong> {
         let node = self.state.region()[telescope.closure()];
         let mut keys = Vec::new();

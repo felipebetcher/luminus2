@@ -31,7 +31,7 @@ impl<'s> Counting<'s> {
             .state
             .constructor_mentions(&self.work, former.mention());
         for (constructor, built) in constructors.into_iter().zip(built) {
-            if built == crate::conversion::built::Built::Never {
+            if built == luminus_conversion::built::Built::Never {
                 continue;
             }
             let before = self.state.region().refined();

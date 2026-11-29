@@ -1,0 +1,43 @@
+# Conversion
+
+The second layer of the rules (`compiler/architecture.md`, Who runs the
+rules): weak head, conversion with the pairs it leaves blocked, the
+rules of computation in force, the steps a comparison opens, the
+reading of numbers, and what conversion asks of a type. It is one
+knot of mutual recursion: each of its parts calls weak head or
+conversion back, and the measure of the call graph that cut the rules
+into layers found no smaller layer in it.
+
+It depends on `luminus_work` (the layer beneath, the block in work),
+`luminus_values`, `luminus_levels`, `luminus_terms` and
+`luminus_structures`. It knows nothing of the count of uses, of typing,
+of a `Typed`, of a step or of a statement: those are `luminus_rules`',
+which holds this layer beneath its own.
+
+- `layer.rs` is the check at this layer (`Converting`): the answers kept
+  beside the region (`memos.rs`), the comparisons and walks in work,
+  the rules of computation in force, the facts about levels kept, and
+  whether the checker runs what is computed; its mark and rollback; and
+  the traits a layer above implements, `ConvertingLayer` and `Aside`,
+  whose code is the upper layer's own.
+- `weak_head.rs`, `convert.rs`, `undecided.rs`, `spine.rs`,
+  `computation.rs`: weak head, the machine of conversion, what it leaves
+  blocked and the one place a fit refuses (`fitted_after`), the one list
+  of the steps that open a neutral by comparing, the rules of
+  computation.
+- `equation.rs`, `cast.rs`, `equality.rs`, `proposition.rs`,
+  `checked.rs`, `addresses.rs`, `layout.rs`, `layout_node.rs`, `rep.rs`,
+  `floats.rs`, `numbers.rs`, `calls.rs`: the steps a comparison opens and
+  what they read: a declared function by its equation, a cast, a row of
+  `Equal`, a `match` on a proof, a call the checker runs, a step of an
+  address, a layout, `rep`, floats, what a type is to a number, the type
+  of a call.
+- `reading.rs`, `arithmetic.rs`: the one reader of numbers and the
+  layers of a number.
+- `telescope.rs`, `walk.rs`, `class.rs`, `built.rs`, `judgment.rs`,
+  `constructors.rs`, `kinds.rs`, `level.rs`, `mentions.rs`, `unify.rs`,
+  `known.rs`, `goals.rs`, `sites.rs`: what conversion asks of a type and
+  of a value: the telescope, the walk of a type and its properties, the
+  class, what can be built, the judgments, the constructors of a `type`,
+  kinds, levels, mentions, the unification of indices, the names the
+  rules know, the head of a goal, a new site.

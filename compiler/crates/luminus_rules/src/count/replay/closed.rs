@@ -36,11 +36,11 @@
 //! part left and each binder.
 
 use super::{Analysis, At, Entered, Paths, Rule, Using};
-use crate::conversion::class::Held;
 use crate::count::layer::Counting;
 use crate::count::log::{Event, Fault, StuckAt, SubjectKind};
 use crate::value::Value;
 use crate::value::{Holding, Origin};
+use luminus_conversion::class::Held;
 use luminus_structures::Map;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;

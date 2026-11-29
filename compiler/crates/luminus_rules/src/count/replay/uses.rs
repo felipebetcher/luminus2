@@ -52,10 +52,10 @@
 //! bound, and one for each field a path names.
 
 use super::{Analysis, At, Entered, Match, Paths, Rule, Using};
-use crate::conversion::class::Held;
 use crate::count::layer::Counting;
 use crate::count::log::{Event, Fault, SubjectKind};
 use crate::value::{Local, Origin, Value};
+use luminus_conversion::class::Held;
 use luminus_structures::Map;
 use luminus_work::layer::Nesting;
 use luminus_work::run::FaultKind;

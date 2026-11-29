@@ -150,9 +150,6 @@
 
 use luminus_terms::{Binder, Class, Declaration, Kind, Known, Term};
 
-use crate::conversion::class::Held;
-use crate::conversion::telescope::Record;
-use crate::conversion::telescope::Telescope;
 use crate::count::log::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
 use crate::typing::holds::Holding;
 use crate::typing::layer::Typing;
@@ -162,6 +159,9 @@ use crate::typing::waiting::Compared;
 use crate::typing::waiting::GoesOn;
 use crate::typing::waiting::Waiting;
 use crate::value::Value;
+use luminus_conversion::class::Held;
+use luminus_conversion::telescope::Record;
+use luminus_conversion::telescope::Telescope;
 use luminus_work::builder::Fresh;
 use luminus_work::entries::Leaned;
 use luminus_work::entries::Verdict;
@@ -1294,8 +1294,8 @@ impl<'s> Typing<'s> {
             let open = left_out.get(position) == Some(&true) && !binder.constant;
             let token = open
                 && matches!(self.class_of(type_), Ok(class)
-                    if class.in_program != crate::conversion::class::Answer::Yes
-                        && class.used_once != crate::conversion::class::Answer::No);
+                    if class.in_program != luminus_conversion::class::Answer::Yes
+                        && class.used_once != luminus_conversion::class::Answer::No);
             if open && !token {
                 asked.push(position);
             }

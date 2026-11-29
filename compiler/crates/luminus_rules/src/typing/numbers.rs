@@ -8,10 +8,10 @@
 use luminus_terms::Unknown;
 use luminus_terms::{Form, Known};
 
-use crate::conversion::numbers::Numeric;
 use crate::typing::layer::Typing;
 use crate::typing::typed::{Expected, Typed};
 use crate::value::{Arguments, Value};
+use luminus_conversion::numbers::Numeric;
 use luminus_work::builder::Fresh;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;

@@ -92,13 +92,13 @@
 use luminus_terms::Unknown;
 use luminus_terms::{Class, Instruction, Kind, Kinded, Member};
 
-use crate::conversion::class::{Answered, Held};
-use crate::conversion::layer::Aside;
-use crate::conversion::telescope::Telescope;
 use crate::count::action::{FunctionMark, Ran, Reason};
 use crate::count::layer::Counting;
 use crate::evaluate::Kinding;
 use crate::value::{Holding, Local, Origin, Value};
+use luminus_conversion::class::{Answered, Held};
+use luminus_conversion::layer::Aside;
+use luminus_conversion::telescope::Telescope;
 use luminus_structures::Set;
 use luminus_work::entries::Leaned;
 use luminus_work::entries::Verdict;
@@ -1940,8 +1940,8 @@ impl<'s> Counting<'s> {
         };
         let type_ = self.state.region()[local].type_();
         Ok(matches!(
-            self.held(mark, type_, crate::conversion::class::Held::Linear)?,
-            crate::conversion::class::Held::Free | crate::conversion::class::Held::Linear
+            self.held(mark, type_, luminus_conversion::class::Held::Linear)?,
+            luminus_conversion::class::Held::Free | luminus_conversion::class::Held::Linear
         ))
     }
 
@@ -2972,7 +2972,7 @@ impl<'s> Counting<'s> {
     pub(crate) fn value_ends_path(&mut self, type_: Value) {
         if matches!(
             self.built(type_),
-            Ok(crate::conversion::built::Built::Never)
+            Ok(luminus_conversion::built::Built::Never)
         ) {
             self.log(Event::Unreached);
         }
@@ -3090,8 +3090,8 @@ impl<'s> Counting<'s> {
                 given,
             } => {
                 let class = self.class_of(result)?;
-                if class.in_program == crate::conversion::class::Answer::No
-                    && class.used_once == crate::conversion::class::Answer::No
+                if class.in_program == luminus_conversion::class::Answer::No
+                    && class.used_once == luminus_conversion::class::Answer::No
                 {
                     None
                 } else {
@@ -3107,7 +3107,7 @@ impl<'s> Counting<'s> {
                 && self.held(mark, type_, Held::Linear)? != Held::Ghost)
                 .then_some(FaultKind::OpenedPassed),
             Obligation::InProgram { type_ } => (self.class_of(type_)?.in_program
-                == crate::conversion::class::Answer::No)
+                == luminus_conversion::class::Answer::No)
                 .then_some(FaultKind::ClassDoesNotBelong),
             Obligation::CalledThrough { value } => {
                 let forced = self.evaluating(|machine, work| machine.force(work, value))?;

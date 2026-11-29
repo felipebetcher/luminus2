@@ -556,7 +556,7 @@ impl Quote {
                 // gets a new site, and the rule of its place says what
                 // the new level is above. A sort at the lowest level has
                 // no site.
-                if level == crate::conversion::level::Found::LOWEST {
+                if level == luminus_conversion::level::Found::LOWEST {
                     return Ok(Self::builder(check).sort(class, None));
                 }
                 let written = check

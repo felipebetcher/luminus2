@@ -80,13 +80,6 @@ use luminus_terms::{
     SequenceStatement, Site, StatementCursor, Target, Term, Variable,
 };
 
-use crate::conversion::class::Held;
-use crate::conversion::level::Found;
-use crate::conversion::numbers::Numeric;
-use crate::conversion::telescope::Record;
-use crate::conversion::telescope::Telescope;
-use crate::conversion::undecided::Comparison;
-use crate::conversion::undecided::Conversion;
 use crate::count::log::{Given, Obligation, Raised, Subject, SubjectKind};
 use crate::count::records::Told;
 use crate::evaluate::Arm;
@@ -111,6 +104,13 @@ use crate::typing::waiting::GoesOn;
 use crate::typing::waiting::Next;
 use crate::typing::waiting::Waiting;
 use crate::value::{Environment, Frame, Value};
+use luminus_conversion::class::Held;
+use luminus_conversion::level::Found;
+use luminus_conversion::numbers::Numeric;
+use luminus_conversion::telescope::Record;
+use luminus_conversion::telescope::Telescope;
+use luminus_conversion::undecided::Comparison;
+use luminus_conversion::undecided::Conversion;
 use luminus_work::builder::Fresh;
 use luminus_work::entries::Verdict;
 use luminus_work::layer::Nesting;

@@ -7,11 +7,11 @@
 //! with the fields read of it) to tell what a path used. Space: none
 //! beside the log of the count.
 
-use crate::conversion::unify::Equation;
 use crate::typing::brackets::Driver;
 use crate::typing::layer::Typing;
 use crate::value::Closure;
 use crate::value::{Environment, Refinement, Value};
+use luminus_conversion::unify::Equation;
 use luminus_work::run::{Refusal, Wrong};
 
 /// A constructor that fits a value, asked before a split is written

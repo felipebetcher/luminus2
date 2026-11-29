@@ -53,7 +53,7 @@ impl<'s> Typing<'s> {
     pub(crate) fn instruction(
         &mut self,
         function: Value,
-        telescope: &crate::conversion::telescope::Telescope,
+        telescope: &luminus_conversion::telescope::Telescope,
     ) -> Result<Option<crate::count::log::Instructed>, Wrong> {
         let Value::Rigid(rigid) = self.evaluating(|machine, work| machine.force(work, function))?
         else {

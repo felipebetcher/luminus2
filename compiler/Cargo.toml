@@ -17,6 +17,7 @@ luminus_terms = { path = "crates/luminus_terms" }
 luminus_levels = { path = "crates/luminus_levels" }
 luminus_values = { path = "crates/luminus_values" }
 luminus_work = { path = "crates/luminus_work" }
+luminus_conversion = { path = "crates/luminus_conversion" }
 luminus_rules = { path = "crates/luminus_rules" }
 luminus_syntax = { path = "crates/luminus_syntax" }
 luminus_diagnostics = { path = "crates/luminus_diagnostics" }

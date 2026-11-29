@@ -42,9 +42,9 @@
 
 use luminus_terms::{Class, Kind};
 
-use crate::conversion::class::Held;
 use crate::count::layer::Counting;
 use crate::value::{Elimination, Head, Holding, Local, Origin, Value};
+use luminus_conversion::class::Held;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 

@@ -51,12 +51,12 @@
 
 use luminus_terms::{Acts, Declaration, Member, Read, Term};
 
-use crate::conversion::class::Held;
 use crate::count::layer::Counting;
 use crate::count::log::Raised;
 use crate::value::{
     Closure, Elimination, Global, Head, Holding, LiteralNode, Local, Neutral, Origin, Value,
 };
+use luminus_conversion::class::Held;
 use luminus_work::entries::Leaned;
 use luminus_work::entries::Verdict;
 use luminus_work::layer::Nesting;
@@ -361,6 +361,6 @@ impl<'s> Counting<'s> {
     /// Whether a value of a type may hold a code address: the property of
     /// the walk of a type (`walk.rs`, `HoldsCode`).
     pub(crate) fn holds_code(&mut self, type_: Value) -> Rule<bool> {
-        self.walk(&mut crate::conversion::walk::HoldsCode, type_)
+        self.walk(&mut luminus_conversion::walk::HoldsCode, type_)
     }
 }

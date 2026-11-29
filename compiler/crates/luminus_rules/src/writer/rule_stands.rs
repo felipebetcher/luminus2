@@ -84,9 +84,9 @@ use luminus_terms::{Among, Block, Declaration, Form, Inside, Member, Read, Term}
 
 use luminus_structures::{GrowingStack, deeper, natural};
 
-use crate::conversion::undecided::Conversion;
 use crate::value::{Environment, Instance, Local, Region, Value};
 use crate::writer::layer::Writing;
+use luminus_conversion::undecided::Conversion;
 use luminus_structures::Map;
 use luminus_work::builder::Writer;
 use luminus_work::layer::Nesting;
@@ -857,7 +857,7 @@ impl<'s> Writing<'s> {
             // class `ghost`, as `Filled(v)`.
             let goal = self.is_proposition(type_)?
                 || (rule.of_a_goal()
-                    && self.class_of(type_)? == crate::conversion::class::TypeClass::GHOST);
+                    && self.class_of(type_)? == luminus_conversion::class::TypeClass::GHOST);
             if !goal {
                 return Ok(Some(RuleRefused::ConditionNoGoal(condition)));
             }

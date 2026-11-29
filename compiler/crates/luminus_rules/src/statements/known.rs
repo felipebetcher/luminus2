@@ -24,9 +24,9 @@ use luminus_terms::{
     Stating, Table, Target, Term,
 };
 
-use crate::conversion::class::Held;
-use crate::conversion::layout_node::{LayoutField, LayoutNode, ScalarKind};
 use crate::statements::check::Check;
+use luminus_conversion::class::Held;
+use luminus_conversion::layout_node::{LayoutField, LayoutNode, ScalarKind};
 
 /// The mention a block states it read beside its terms, by the role a
 /// rule asks for and the member that role names (`Known::stating`), the
@@ -36,8 +36,8 @@ pub(crate) type StatedReads = luminus_structures::Map<
     (Stating, Option<luminus_work::rules_in_force::Symbol>),
     (Term, luminus_work::rules_in_force::Symbol),
 >;
-use crate::conversion::layer::Aside;
 use crate::value::{Arguments, Global, RigidNode, Value};
+use luminus_conversion::layer::Aside;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -483,10 +483,10 @@ impl<'s> Check<'s> {
             Known::Allocates => self.is_allocator(global)?,
             Known::StaticAddress => self.is_static_address(global)?,
             Known::AtOffset => {
-                self.is_address_at_offset(global, crate::conversion::addresses::AT_OFFSET_BINDERS)?
+                self.is_address_at_offset(global, luminus_conversion::addresses::AT_OFFSET_BINDERS)?
             }
             Known::Retype => {
-                self.is_address_at_offset(global, crate::conversion::addresses::RETYPE_BINDERS)?
+                self.is_address_at_offset(global, luminus_conversion::addresses::RETYPE_BINDERS)?
             }
             Known::Outer => self.is_outer(global)?,
             Known::Packing { packs, unaligned } => {

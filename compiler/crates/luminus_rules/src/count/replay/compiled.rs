@@ -36,12 +36,12 @@
 //! the functions beside a standing in work owe.
 
 use super::{Analysis, At, Entered, Paths, Rule};
-use crate::conversion::class::Held;
 use crate::count::layer::Counting;
 use crate::count::log::Event;
 use crate::value::Head;
 use crate::value::Mention;
 use crate::value::{Origin, RigidNode, Value};
+use luminus_conversion::class::Held;
 use luminus_terms::Declaration;
 use luminus_terms::Form;
 use luminus_terms::Kind;
@@ -349,7 +349,7 @@ impl<'s> Counting<'s> {
         let Some(words) = self.layout_words(layout)? else {
             return Ok(true);
         };
-        let mut laying = crate::conversion::layout::Laying::keeping_stuck();
+        let mut laying = luminus_conversion::layout::Laying::keeping_stuck();
         let laid = self.laid(words, type_, &mut laying);
         let stuck = laying.stuck.unwrap_or_default();
         if laid?.is_some() {

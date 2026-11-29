@@ -11,11 +11,11 @@
 
 use luminus_terms::{Class, Declaration, Member, Read, Target, Term};
 
-use crate::conversion::class::{Answer, Held};
 use crate::count::log::Obligation;
 use crate::statements::check::Check;
 use crate::typing::typed::{Expected, Typed};
 use crate::value::{Environment, Global, Value};
+use luminus_conversion::class::{Answer, Held};
 use luminus_work::run::FaultKind;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -111,8 +111,8 @@ impl<'s> Check<'s> {
             Some(Class::Ghost | Class::Tracked) => false,
             _ => {
                 let class = self.class_of(type_)?;
-                class.in_program == crate::conversion::class::Answer::Yes
-                    && class.used_once == crate::conversion::class::Answer::No
+                class.in_program == luminus_conversion::class::Answer::Yes
+                    && class.used_once == luminus_conversion::class::Answer::No
             }
         };
         let address = matches!(
@@ -269,7 +269,7 @@ impl<'s> Check<'s> {
         &mut self,
         type_: Term,
         former: Member,
-        levels: &[crate::conversion::level::Found],
+        levels: &[luminus_conversion::level::Found],
     ) -> Result<(), Refusal> {
         let root = self.state.root();
         let former =

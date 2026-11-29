@@ -99,7 +99,7 @@ impl<'s> Typing<'s> {
                 // own: the type the entry is given raises it.
                 let type_ = match type_ {
                     Value::Sort(None, level)
-                        if level == crate::conversion::level::Found::LOWEST =>
+                        if level == luminus_conversion::level::Found::LOWEST =>
                     {
                         self.some_sort()?
                     }

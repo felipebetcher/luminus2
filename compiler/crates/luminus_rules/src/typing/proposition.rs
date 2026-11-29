@@ -25,9 +25,9 @@
 
 use luminus_terms::{Declaration, Known, Member, Read, Target};
 
-use crate::conversion::mentions::{Mentions, Met, Walk};
 use crate::typing::layer::Typing;
 use crate::value::{Arguments, Global, RigidNode, Value};
+use luminus_conversion::mentions::{Mentions, Met, Walk};
 use luminus_work::run::FaultKind;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
@@ -176,7 +176,7 @@ impl<'s> Typing<'s> {
             let (global, arguments) = (node.global(), node.arguments());
             let (true, Some(given)) = (
                 self.is_known(global, |known| {
-                    known == Known::Judged(crate::conversion::judgment::Judgment::Objective)
+                    known == Known::Judged(luminus_conversion::judgment::Judgment::Objective)
                 }),
                 arguments,
             ) else {

@@ -51,9 +51,9 @@
 use luminus_terms::Unknown;
 use luminus_terms::{BinderLevel, Depth, Read as _, Term};
 
-use crate::conversion::layer::Aside;
 use crate::typing::layer::Typing;
 use crate::value::{Environment, Refinement, Value};
+use luminus_conversion::layer::Aside;
 use luminus_work::entries::Entry;
 use luminus_work::entries::KindWaits;
 use luminus_work::entries::Leaned;
@@ -150,7 +150,7 @@ impl<'s> Typing<'s> {
         value: Value,
         on: Unknown,
     ) {
-        let comparison = crate::conversion::undecided::Comparison::new(self, written, value);
+        let comparison = luminus_conversion::undecided::Comparison::new(self, written, value);
         self.owe_told(comparison, Some(on), Some(entry));
     }
 

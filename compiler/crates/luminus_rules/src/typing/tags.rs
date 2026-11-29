@@ -30,11 +30,11 @@
 
 use luminus_terms::{Primitive, Read};
 
-use crate::conversion::layout::TagBytes;
 use crate::typing::layer::Typing;
 use crate::typing::parts::{PartAt, PartStep, Parts};
 use crate::typing::typed::Typed;
 use crate::value::Value;
+use luminus_conversion::layout::TagBytes;
 use luminus_work::builder::Fresh;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;

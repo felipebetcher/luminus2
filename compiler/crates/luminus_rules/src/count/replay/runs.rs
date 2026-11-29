@@ -29,9 +29,9 @@
 use luminus_terms::Member;
 
 use super::{Analysis, At, Entered, Match, Paths, Rule, Using};
-use crate::conversion::class::Held;
 use crate::count::layer::Counting;
 use crate::count::log::{Event, SubjectKind};
+use luminus_conversion::class::Held;
 use luminus_structures::Set;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;

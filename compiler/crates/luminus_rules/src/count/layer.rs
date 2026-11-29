@@ -6,9 +6,9 @@
 //! Time: a mark is O(1); a rollback what was logged and kept since.
 //! Space: the log.
 
-use crate::conversion::layer::{Converting, ConvertingMark};
 use crate::count::log::{Count, CountMark};
 use crate::count::memos::{CountMemos, CountMemosMark};
+use luminus_conversion::layer::{Converting, ConvertingMark};
 use luminus_work::entries::Leaned;
 use luminus_work::layer::{Layer, Work};
 use luminus_work::run::Spot;
@@ -296,8 +296,8 @@ impl<'s> Layer<'s> for Counting<'s> {
     }
 }
 
-impl<'s> crate::conversion::layer::ConvertingLayer<'s> for Counting<'s> {
-    fn converting(&mut self) -> &mut crate::conversion::layer::Converting<'s> {
+impl<'s> luminus_conversion::layer::ConvertingLayer<'s> for Counting<'s> {
+    fn converting(&mut self) -> &mut luminus_conversion::layer::Converting<'s> {
         self
     }
 }

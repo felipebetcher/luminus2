@@ -44,9 +44,6 @@ use std::sync::Arc;
 use luminus_structures::Set;
 use luminus_terms::{Block, Class, Declaration, Holds, Member, Read, Site, Term, Unknown};
 
-use crate::conversion::class::TypeClass;
-use crate::conversion::layer::Aside;
-use crate::conversion::telescope::Telescope;
 use crate::count::action::Reason;
 use crate::count::log::Fault;
 use crate::statements::admitted::{Admissions, Refused, Shown};
@@ -59,6 +56,9 @@ use crate::typing::quote::{Escape, Target};
 use crate::typing::termination::CycleMention;
 use crate::typing::typed::Typed;
 use crate::value::{Environment, Local, Region, Value};
+use luminus_conversion::class::TypeClass;
+use luminus_conversion::layer::Aside;
+use luminus_conversion::telescope::Telescope;
 use luminus_work::builder::{NotFrozen, Writer};
 use luminus_work::entries::Made;
 use luminus_work::run::Spot;
@@ -416,11 +416,11 @@ impl<'s> Check<'s> {
                 .and_then(|()| check.proposition_holds(former))
         });
         match asked {
-            crate::conversion::class::Answered::NotFinal(_) => {
+            luminus_conversion::class::Answered::NotFinal(_) => {
                 self.ended.formers.push(former);
                 Ok(())
             }
-            crate::conversion::class::Answered::Final(asked) => asked,
+            luminus_conversion::class::Answered::Final(asked) => asked,
         }
     }
 
@@ -821,7 +821,7 @@ macro_rules! reads_of {
         }
         fn level_blamed(&self) -> Option<Site> {
             let $check = self;
-            crate::conversion::layer::Converting::level_blamed($shared)
+            luminus_conversion::layer::Converting::level_blamed($shared)
         }
         fn sites_made(&self) -> &[(Site, Spot)] {
             let $check = self;
@@ -849,7 +849,7 @@ macro_rules! reads_of {
         }
         fn class_of(&mut self, type_: Value) -> Result<TypeClass, Refusal> {
             let $check = self;
-            crate::conversion::layer::Converting::class_of($unique, type_)
+            luminus_conversion::layer::Converting::class_of($unique, type_)
         }
         fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Wrong> {
             let $check = self;

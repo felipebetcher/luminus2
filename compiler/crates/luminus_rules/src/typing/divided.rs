@@ -39,10 +39,10 @@
 //! conversion of the family at its arguments; reading a family is
 //! O(the arguments of its former).
 
-use crate::conversion::addresses::AddressStep;
 use crate::typing::cells::{FieldAt, FieldCell};
 use crate::typing::layer::Typing;
 use crate::value::Value;
+use luminus_conversion::addresses::AddressStep;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 

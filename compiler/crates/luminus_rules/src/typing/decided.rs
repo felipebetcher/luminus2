@@ -33,12 +33,12 @@
 
 use luminus_terms::arithmetic::Certificate;
 
-use crate::conversion::judgment::{Fact, FactRead, JudgedFacts, Judgment, Premises};
 use crate::typing::asked::Asked;
 use crate::typing::layer::Typing;
 use crate::typing::parts::{PartAt, PartStep, Parts};
 use crate::typing::typed::Typed;
 use crate::value::Value;
+use luminus_conversion::judgment::{Fact, FactRead, JudgedFacts, Judgment, Premises};
 use luminus_work::builder::Fresh;
 use luminus_work::certificate::refutes;
 use luminus_work::run::{Refusal, Wrong};

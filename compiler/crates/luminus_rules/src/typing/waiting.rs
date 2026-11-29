@@ -6,11 +6,11 @@
 //! Time: O(the pairs blocked) to answer a step. Space: the pairs and the
 //! rule held.
 
-use crate::conversion::undecided::Blocked;
-use crate::conversion::undecided::Comparison;
-use crate::conversion::undecided::Conversion;
-use crate::conversion::undecided::Undecided;
 use crate::typing::layer::Typing;
+use luminus_conversion::undecided::Blocked;
+use luminus_conversion::undecided::Comparison;
+use luminus_conversion::undecided::Conversion;
+use luminus_conversion::undecided::Undecided;
 use luminus_work::run::Refusal;
 use luminus_work::run::Wrong;
 

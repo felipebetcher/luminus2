@@ -42,13 +42,13 @@
 
 use luminus_terms::Unknown;
 
-use crate::conversion::layer::Aside;
-use crate::conversion::undecided::Comparison;
-use crate::conversion::undecided::Conversion;
 use crate::typing::layer::Typing;
 use crate::typing::waiting::Compared;
 use crate::typing::waiting::Fitted;
 use crate::value::Value;
+use luminus_conversion::layer::Aside;
+use luminus_conversion::undecided::Comparison;
+use luminus_conversion::undecided::Conversion;
 use luminus_work::run::Spot;
 use luminus_work::run::{Refusal, Wrong};
 

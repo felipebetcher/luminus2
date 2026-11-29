@@ -6,13 +6,13 @@
 //! Time: O(1) for each step beside the comparisons it asks. Space: the
 //! parts held.
 
-use crate::conversion::telescope::Telescope;
 use crate::typing::layer::Typing;
 use crate::typing::parts::PartAt;
 use crate::typing::parts::PartStep;
 use crate::typing::parts::Parts;
 use crate::typing::typed::Typed;
 use crate::value::Value;
+use luminus_conversion::telescope::Telescope;
 use luminus_work::builder::Fresh;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;

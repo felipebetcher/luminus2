@@ -13,11 +13,11 @@
 use luminus_structures::Map;
 use luminus_terms::Term;
 
-use crate::conversion::level::Found;
 use crate::count::layer::{Counting, CountingMark};
 use crate::typing::memos::{TypingMemos, TypingMemosMark};
 use crate::typing::owed::{Owing, OwingMark};
 use crate::typing::termination::{Recursion, RecursionMark};
+use luminus_conversion::level::Found;
 use luminus_work::layer::{Layer, Work};
 
 /// The check at the layer of typing.
@@ -213,8 +213,8 @@ impl<'s> Layer<'s> for Typing<'s> {
     }
 }
 
-impl<'s> crate::conversion::layer::ConvertingLayer<'s> for Typing<'s> {
-    fn converting(&mut self) -> &mut crate::conversion::layer::Converting<'s> {
+impl<'s> luminus_conversion::layer::ConvertingLayer<'s> for Typing<'s> {
+    fn converting(&mut self) -> &mut luminus_conversion::layer::Converting<'s> {
         self
     }
 }

@@ -85,10 +85,10 @@ mod uses;
 
 use luminus_terms::{Class, Kind};
 
-use crate::conversion::class::Held;
 use crate::count::layer::Counting;
 use crate::count::log::{Computes, Event, Faults, Framed, Given, SubjectKind};
 use crate::value::{Local, Origin, Refinement, Value};
+use luminus_conversion::class::Held;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;
 use luminus_work::run::{Refusal, Wrong};
@@ -891,7 +891,7 @@ impl<'s> Counting<'s> {
                 let type_ = self.state.region()[local].type_();
                 let never = matches!(
                     self.built(type_),
-                    Ok(crate::conversion::built::Built::Never)
+                    Ok(luminus_conversion::built::Built::Never)
                 );
                 let paths = &mut replay.paths;
                 let ends = never && !paths.never_returns;

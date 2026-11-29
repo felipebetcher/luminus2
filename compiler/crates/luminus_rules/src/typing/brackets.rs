@@ -9,8 +9,6 @@
 //! Time: O(1) to open and to close a bracket, beside what the code costs.
 //! Space: one mark for each bracket open.
 
-use crate::conversion::undecided::Comparison;
-use crate::conversion::undecided::Undecided;
 use crate::count::log::Apart;
 use crate::count::log::Computes;
 use crate::count::log::DefinitionBegun;
@@ -27,6 +25,8 @@ use crate::typing::termination::Body;
 use crate::typing::typed::Typed;
 use crate::value::Environment;
 use crate::value::Value;
+use luminus_conversion::undecided::Comparison;
+use luminus_conversion::undecided::Undecided;
 use luminus_terms::Depth;
 use luminus_terms::Member;
 use luminus_terms::Unknown;

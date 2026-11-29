@@ -69,11 +69,11 @@
 
 use luminus_terms::{Declaration, Known};
 
-use crate::conversion::class::Held;
-use crate::conversion::layer::Aside;
 use crate::count::layer::Counting;
 use crate::count::log::StuckAt;
 use crate::value::{Elimination, Head, LiteralNode, Origin, Value};
+use luminus_conversion::class::Held;
+use luminus_conversion::layer::Aside;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
@@ -247,7 +247,7 @@ impl<'s> Counting<'s> {
         &mut self,
         work: &mut Vec<Walked>,
         parts: crate::value::Arguments,
-        mut telescope: Option<crate::conversion::telescope::Telescope>,
+        mut telescope: Option<luminus_conversion::telescope::Telescope>,
         parameters: u32,
     ) -> Rule<()> {
         for at in 0..parts.count() {
@@ -433,7 +433,7 @@ impl<'s> Counting<'s> {
     /// chosen at compile time: the property of the walk of a type
     /// (`walk.rs`, `HoldsChosen`).
     pub(crate) fn holds_chosen(&mut self, type_: Value) -> Rule<bool> {
-        self.walk(&mut crate::conversion::walk::HoldsChosen, type_)
+        self.walk(&mut luminus_conversion::walk::HoldsChosen, type_)
     }
 
     /// The variables a value names, as written, each once, in the order
@@ -445,15 +445,15 @@ impl<'s> Counting<'s> {
     /// At the bound of the check.
     pub fn locals_named(&mut self, value: Value) -> Result<Vec<crate::value::Local>, Wrong> {
         let mut named = Vec::new();
-        let mut sought = |found: crate::conversion::mentions::Met| {
-            if let crate::conversion::mentions::Met::Local(local) = found
+        let mut sought = |found: luminus_conversion::mentions::Met| {
+            if let luminus_conversion::mentions::Met::Local(local) = found
                 && !named.contains(&local)
             {
                 named.push(local);
             }
             false
         };
-        let mut walk = crate::conversion::mentions::Walk::new(&mut sought);
+        let mut walk = luminus_conversion::mentions::Walk::new(&mut sought);
         self.mentions(&mut walk, value, false)?;
         Ok(named)
     }
