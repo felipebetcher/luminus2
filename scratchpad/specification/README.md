@@ -17,6 +17,15 @@ writes the programs the map lacks.
 ## Open
 
 - `failing.md`: what fails, and where the defect is.
+- A local function the checker runs, inside a definition declared ahead,
+  does not unfold before the cycle of that definition is whole, so a call
+  of it there, `c = g(a = 4)`, stays a stuck call where values.md says it
+  gives a value form. Nothing refuses it (the value of such a call is
+  judged only for the checker's memory, LUS2035), and nothing builds the
+  program yet to need the value: `constants/checker_function_local.lus`
+  under the rewrite `declared-ahead` shows it. The cycle of a local
+  function the checker runs is its own (values.md, Functions the checker
+  runs), and the unfolding should say so.
 - The count of programs written to break a guarantee where two rules meet,
   and of those that showed a defect. A program counts once, under the
   guarantee it attacks; one that the text accepts counts under the part of
