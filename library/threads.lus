@@ -43,6 +43,7 @@ public Signal = ghost type { public (name: Name, level: Level) };
 // `Obligations(first, .Nil)` from its first statement (library.md, main),
 // `spawn` alone splits one, and an `unbounded` loop asks the one of its
 // thread with nothing owed (syntax.md, May not end).
+#[role(Obligations)]
 public external Obligations: function (thread: ThreadId, owed: List(Signal)) -> tracked Type;
 
 // A wait on a signal of level `level` asks that it is below every level the

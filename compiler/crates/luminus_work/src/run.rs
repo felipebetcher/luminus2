@@ -740,6 +740,10 @@ pub enum FaultKind {
     /// definition that may not end, stands where nothing runs or in a
     /// tracked function (`language/syntax.md`, Termination).
     MayNotEndErased,
+    /// An `unbounded` loop whose function carries no `Obligations` of its
+    /// thread with nothing owed, which its entry and each call of its
+    /// name take (`language/syntax.md`, May not end).
+    UnboundedOwes,
     /// `held` or `held_bounded` stands on a value that is not in hand: the
     /// value is not known filled, nor its addresses bounded
     /// (`language/memory.md`, Arrays, in hand).

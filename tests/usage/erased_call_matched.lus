@@ -15,7 +15,7 @@ field = function (n: u64) -> u64 {
     };
     apply(k = n)
 };
-one = function (n: u64) -> u64 { //~ RULE theory.md#rules/matching-with-nothing-to-look-at
+one = function (n: u64) -> u64 { //~ RULE theory.md#rules
     match alone(n) {
         .One { n }
     }

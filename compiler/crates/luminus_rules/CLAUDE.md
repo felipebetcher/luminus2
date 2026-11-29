@@ -663,7 +663,11 @@ The block in work is the check's writer (`Check::work`).
   says where it stood: the value of the definition logs the places, an
   argument of a former stands, and anywhere else it is a mention, which
   an `unbounded` join point is too: the definition may not end there,
-  and where code has to end it is LUS5003 (`MayNotEndErased`).
+  and where code has to end it is LUS5003 (`MayNotEndErased`). Where
+  code runs, the type of an `unbounded` join point has a binder of the
+  known `Obligations` at `.Nil`, which its entry and each call of its
+  name take (`carries_obligations`, `join.rs`); one with none is
+  LUS4018 (`UnboundedOwes`).
   Admission checks each place logged is covered by one stated
   (`stated_holds`, `MayNotEnd`). A definition whose whole value holds
   what may not end never unfolds. A run that writes a block asks what a

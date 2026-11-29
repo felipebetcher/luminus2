@@ -2710,6 +2710,15 @@ impl<'s> Counting<'s> {
         }
     }
 
+    /// An `unbounded` loop whose function carries no `Obligations` of its
+    /// thread with nothing owed, where code runs: one where nothing runs,
+    /// or in a tracked function, is refused as what may not end.
+    pub(crate) fn unbounded_owes(&mut self) {
+        if self.count.erased == 0 && self.count.tracked == 0 {
+            self.fault(FaultKind::UnboundedOwes, None, None);
+        }
+    }
+
     /// Marks where a statement of the sequence in work begins, for the
     /// statements a driver binds in front of it (`Check::in_front`): the replay
     /// keeps how many positions stand there. O(1).

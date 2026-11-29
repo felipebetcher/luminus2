@@ -100,13 +100,21 @@ what the compiler says, and where the defect is judged to be. Run one with
   the attributes of a declaration (`Statement::attributes`), and the
   checker reads none of them (`walk/definition.rs`, the arm of
   `StatementForm::Declaration`): `display` finds no instance (LUS2002).
-- An `unbounded` loop entered where no `Obligations(_, .Nil)` answers.
-  syntax.md, May not end: LUS4018 at the entry. The compiler asks nothing:
-  `loops/may_not_end.lus` (`wait`), `loops/carried.lus` (`forever`),
-  `usage/ghost_match_runs.lus` (`never`), `loops/tracked_may_not_end.lus`
-  (`waits`), `termination/record_given_to_a_binder.lus` (`waits`),
-  `concurrency/waits.lus` (`owing`, after `make_signal`). Defect:
-  the checker (`walk/loops.rs`); the library now declares the token.
+- An `unbounded` loop entered where an `Obligations(_, .Nil)` answers.
+  syntax.md, May not end: the loop carries the token, taken at its entry
+  and at each call of its name. The rules refuse a loop whose function
+  type carries none (`luminus_typing`, `join.rs`, `carries_obligations`,
+  LUS4018), and the checker never writes one: `concurrency/waits.lus`,
+  `spins`, is refused where the text accepts it, and so are the
+  `unbounded` loops of `library/system.lus` (`wait_ever`),
+  `library/mutex.lus` and `library/arc.lus`, which no program reaches.
+  Defect: the checker, `walk/loops.rs`, `loop_`: for an `unbounded` loop
+  the carried tokens must hold a request of `Obligations(_, .Nil)` (the
+  known name of the role `Obligations`, at the first constructor of its
+  `List`), answered by the search at the entry as a binder taken is, so
+  the join point's type has that binder and each call of its name passes
+  it again; where the search finds none it writes the type without it
+  and the rule's LUS4018 stands.
 - `memory/device_in_main`. library.md, `main`: the whole `Device` of each
   declared `Pointer` is in scope in `main`, so `read(at = UART0)` finds it.
   The compiler says LUS4018: `main` is given no `Device`.
@@ -145,7 +153,7 @@ examples, which hold the `Obligations` their `unbounded` loops and their
 waits on the outside world ask. `effects.lus` has `Observable`. What the
 checker does not ask yet, and so stays unverified:
 
-- No declaration carries `#[role(...)]` for `Obligations`, `Signal`,
+- No declaration carries `#[role(...)]` for `Signal`,
   `Below`, `make_signal`, `set_signal`, `Observable` or the signals a loop
   waits on: library.md lists them as roles, and a role the checker does
   not know is LUS1015 (library.md, Roles). Defect: the checker's table of
@@ -153,8 +161,6 @@ checker does not ask yet, and so stays unverified:
 - `main` is given no `Obligations(first, .Nil)` (library.md, `main`), so
   the `unbounded` loop of `examples/flag.lus` cannot be entered from it.
   Defect: the checker.
-- The entry of an `unbounded` loop asks nothing, so a loop with no
-  `Obligations` is accepted (above, An `unbounded` loop entered...).
 - A turn that waits (values.md, How it ends, 3) and a server loop (4) are
   not read: `loops/server.lus`, `serve`, is LUS5005 where the text accepts
   it. Defect: the checker (`walk/loops.rs` and the measure).
@@ -182,7 +188,7 @@ crossings and makes every budget passed LUS9002.
 
 ## Sections whose codes no program is refused by for that section
 
-`sections_have_refusals` lists 31 pairs of a section and a code it names.
+`sections_have_refusals` lists 30 pairs of a section and a code it names.
 Each was read. Four the text restated from another section (LUS2006 in
 concurrency.md, LUS1005, LUS1003 and LUS2016 in tokens.md, LUS3001 in
 proofs.md, `Valid`): the text now refers to the section that states them,
@@ -211,8 +217,7 @@ arrow; the text states the rule in the section before it.
 
 **The refusal is written, and the compiler does not give it** (each is an
 entry above): library.md#main LUS4006 and library.md#the-stack LUS4006
-(`static` and `alloca` are not built), syntax.md#termination LUS4018 (the
-entry of an `unbounded` loop asks nothing), memory.md#floats LUS2029 (`literals/nan_in_a_constant.lus`: the
+(`static` and `alloca` are not built), memory.md#floats LUS2029 (`literals/nan_in_a_constant.lus`: the
 compiler computes `0.0 / 0.0` in a `constant`; `luminus_values`),
 tokens.md#the-search-for-tokens LUS4022 (`modules/tokens`, `vault_spent`:
 the compiler says LUS4018 where a request would open a value whose
@@ -224,9 +229,8 @@ cut of an access whose content is a variable).
 
 ## Rules with no accepting program
 
-`rules_have_programs` lists ten: `compilation.md` (its intro, Values,
+`rules_have_programs` lists nine: `compilation.md` (its intro, Values,
 Symbols, Atomics), which need a program that runs; `concurrency.md#waits`
 and its three lead-ins, and `syntax.md#termination/may-not-end`, which
-need the `Obligations` of the library; and
-`theory.md#conversion-and-equality/rules-of-a-goal`, whose program the
-checker refuses.
+need the checker to give an `unbounded` loop the `Obligations` of its
+thread.

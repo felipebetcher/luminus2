@@ -43,7 +43,7 @@ use crate::store::{Entry, Node, Store, Tag, pack_target, unpack_target};
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
-pub const FORMAT: u32 = 6;
+pub const FORMAT: u32 = 7;
 
 /// Bytes that are no block of this format.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -449,6 +449,10 @@ impl Out<'_> {
             Known::Nodes { natural } => {
                 self.word(8);
                 self.target(natural);
+            }
+            Known::Obligations { list } => {
+                self.word(49);
+                self.target(list);
             }
             Known::Former {
                 table,
@@ -929,6 +933,9 @@ impl In<'_> {
             },
             8 => Known::Nodes {
                 natural: self.target()?,
+            },
+            49 => Known::Obligations {
+                list: self.target()?,
             },
             9 => {
                 let table = match self.word()? {

@@ -35,6 +35,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::MayNotEndErased | FaultKind::CalledThroughMayNotEnd => {
             Code::MayNotEndInErasedPosition
         }
+        FaultKind::UnboundedOwes => Code::NoAccessHere,
         FaultKind::ErasedFunctionRuns => Code::ErasedDefinitionUsedAtRuntime,
         FaultKind::NothingToLookAt => Code::MatchWithNothingToLookAt,
         FaultKind::NoTermWhereNothingRuns
@@ -86,7 +87,7 @@ pub(crate) fn section(kind: FaultKind) -> &'static str {
             "syntax.md#functions"
         }
         FaultKind::JoinNotCalled => "values.md#loop",
-        FaultKind::MayNotEndErased => "syntax.md#termination",
+        FaultKind::MayNotEndErased | FaultKind::UnboundedOwes => "syntax.md#termination",
         FaultKind::ErasedFunctionRuns
         | FaultKind::MarkDoesNotFit
         | FaultKind::MarkInsideChangesClass
@@ -148,6 +149,9 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::MayNotEndErased => {
             "this may not end: an `unbounded` loop, or a definition that holds one, stands where nothing runs or in a tracked function"
+        }
+        FaultKind::UnboundedOwes => {
+            "an `unbounded` loop takes the `Obligations` of its thread with nothing owed at its entry and at each call of its name, and none is given it here"
         }
         FaultKind::JoinNotCalled => {
             "the name of a loop is no value: it stands only as a call, `name()`, or as `name.break(...)`"

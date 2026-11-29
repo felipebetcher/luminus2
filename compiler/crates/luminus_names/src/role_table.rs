@@ -104,6 +104,7 @@ roles! {
     Integer = "Integer",
     Bool = "Bool",
     List = "List",
+    Obligations = "Obligations",
     Sign = "Sign",
     Width = "Width",
     FixedInteger = "FixedInteger",

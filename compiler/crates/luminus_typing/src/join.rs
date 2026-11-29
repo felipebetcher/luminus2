@@ -342,9 +342,14 @@ impl InAttempt<JoinFunction> {
         check.leave();
         let calls = check.join_body_calls(true)?;
         taken?;
-        // A loop that may not end makes the definition around it one.
+        // A loop that may not end makes the definition around it one, and
+        // carries the `Obligations` of its thread with nothing owed, which
+        // its entry and each call of its name take.
         if order.is_none() {
             check.may_not_end();
+            if !check.carries_obligations(binding.type_())? {
+                check.unbounded_owes();
+            }
         }
         if let Some(order) = order {
             let measures: Vec<Measure> = order.iter().map(|&at| Measure::Parameter(at)).collect();
@@ -371,6 +376,28 @@ impl InAttempt<JoinFunction> {
             });
         }
         Ok(Value::Local(binding.local))
+    }
+}
+
+impl Typing<'_> {
+    /// Whether a function type has a binder of the known `Obligations` at
+    /// `.Nil`, the first constructor of its `List`: what an `unbounded`
+    /// loop carries. O(the binders).
+    fn carries_obligations(&mut self, type_: Value) -> Result<bool, Refusal> {
+        let mut telescope = self.telescope(type_)?;
+        while telescope.given() < telescope.count() {
+            let binder = self.parameter(&telescope)?;
+            if let Some((luminus_terms::Known::Obligations { .. }, given)) =
+                self.known_applied(binder)?
+                && let [_, owed] = given[..]
+                && let Some((_, 0)) =
+                    self.evaluating(|machine, work| machine.constructor_of(work, owed))?
+            {
+                return Ok(true);
+            }
+            self.bind(&mut telescope)?;
+        }
+        Ok(false)
     }
 }
 
