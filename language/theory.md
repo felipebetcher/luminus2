@@ -664,9 +664,9 @@ injective ([Equal types](proofs.md#equal-types)).
 
 | `T` | `Equal(a, b)` |
 |---|---|
+| a proposition | `Unit` |
 | a function type `function (x: A) -> B` | `function (x: A) -> Equal(a(x), b(x))` |
 | `proposition Type`, or any sort where `a` and `b` are propositions | `(to: function (p: a) -> b, back: function (q: b) -> a)` |
-| a proposition | `Unit` |
 | a declared former with a view `v` into a number system ([Decided arithmetic](proofs.md#decided-arithmetic)) | `Equal(v(a), v(b))` |
 | a tuple type | the tuple of the equalities of the fields, each under the earlier ones |
 | a `type`, `a` and `b` written with one constructor | the tuple of the equalities of its fields, each under the earlier ones |
