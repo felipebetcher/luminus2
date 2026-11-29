@@ -73,18 +73,20 @@
 
 use std::rc::Rc;
 
-use luminus_diagnostics::{Code, Message};
+use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::Unknown;
 use luminus_rules::{
-    Budget, DecidedPart, Escape, Expected, GoalHead, HeadShape, Local, ProofPart, ProofStep,
-    Refusal, Shape, Value,
+    Budget, DecidedPart, Escape, Expected, GoalHead, HeadShape, Local, Numeric, ProofPart,
+    ProofStep, Refusal, Shape, Value,
 };
 
 use crate::blame::blame;
-use crate::elaboration::{Elab, Elaborator, Stop};
+use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::names::At;
 use crate::role_table::Role;
 use crate::unify::{Fact, Own, in_own_scope};
+use luminus_structures::natural;
+use luminus_syntax::{Node, Token};
 
 /// What a decider answers of a goal.
 pub(crate) enum Answer {
@@ -973,7 +975,7 @@ pub(crate) fn hole_quietly(
         return Err(luminus_rules::Wrong::Malformed.into());
     }
     let expected = check.as_type(goal)?;
-    let (hole, typed) = crate::expression::unknown_at(
+    let (hole, typed) = crate::unify::unknown_at(
         check,
         expected,
         at,
@@ -1425,7 +1427,7 @@ fn played(
 
 /// The role and decider of a head a goal is read to: a member, or a call
 /// of a definition, that plays a role with a decider.
-fn played_at(check: &mut Elaborator<'_>, head: Value) -> Elab<Option<(Role, Decider)>> {
+pub(crate) fn played_at(check: &mut Elaborator<'_>, head: Value) -> Elab<Option<(Role, Decider)>> {
     Ok(match check.shape(head)?.0 {
         Shape::Rigid(mentioned, _) => played(check, mentioned),
         Shape::Neutral(neutral) => match check.neutral(neutral).head {
@@ -1434,31 +1436,6 @@ fn played_at(check: &mut Elaborator<'_>, head: Value) -> Elab<Option<(Role, Deci
         },
         _ => None,
     })
-}
-
-/// Whether the head of a type has a decider, read a step at a time as a
-/// goal is: a goal form. Where `opens`, a function type is opened and its
-/// result read, as the driver reads a goal: what LUS2053 asks of a binder
-/// left out. Where not, a function type is none: a hypothesis of the
-/// scope whose type is a goal form is one, and a fact of function type is
-/// kept by the head of its result (`unify.rs`, `Hypotheses`). O(the steps
-/// of the head).
-pub(crate) fn answers(check: &mut Elaborator<'_>, type_: Value, opens: bool) -> Elab<bool> {
-    let read = check.goal_head(
-        type_,
-        &mut |check, function| {
-            if !opens {
-                return Ok::<_, Stop>(None);
-            }
-            let mut telescope = check.telescope(function)?;
-            while telescope.given() < telescope.count() {
-                check.bind(&mut telescope)?;
-            }
-            Ok(Some(check.result(&telescope)?))
-        },
-        &mut played_at,
-    )?;
-    Ok(matches!(read, GoalHead::Stopped(..)))
 }
 
 /// The answer of the decider of the head, or where there is none, of the
@@ -1571,7 +1548,7 @@ fn one_constructor_built<'s>(
     let mut steps = Vec::new();
     let Some((block, former, constructor, arguments)) = former else {
         // A tuple type: its fields in order.
-        let Some((fields, _)) = crate::expression::field_signs(check, type_)? else {
+        let Some((fields, _)) = crate::printer::field_signs(check, type_)? else {
             return Ok(Err(Answer::NotMine));
         };
         let Some(mut telescope) = fields.telescope else {
@@ -1650,7 +1627,7 @@ fn one_constructor_built<'s>(
         luminus_rules::Callee::Member(former_target),
         &at_goal,
     )?;
-    let Some(equation) = crate::contents::library_value(check, Role::Equal, &[sort, built, type_])?
+    let Some(equation) = crate::library::library_value(check, Role::Equal, &[sort, built, type_])?
     else {
         return Ok(Err(Answer::NotMine));
     };
@@ -1925,7 +1902,7 @@ fn reported(
                 && let luminus_syntax::Expression::Number(token) =
                     check.elaboration.statement.expression(node)
             {
-                return crate::literals::does_not_fit(check, node, token, type_, message);
+                return crate::deciders::does_not_fit(check, node, token, type_, message);
             }
         }
         Some(Failing::Said(code, section, said)) => {
@@ -1961,7 +1938,7 @@ pub(crate) enum Failing {
     /// the checker computes it (`literals.rs`, `converted`): LUS2015.
     Literal(Value),
     /// The proof of a cast between two types, found and expected
-    /// (`casts.rs`, `waiting_proof`): LUS2001 of them.
+    /// (`proof_casts.rs`, `waiting_proof`): LUS2001 of them.
     Cast(Value, Value),
     /// What the part says, with the section of its rule (`rows.rs`, the
     /// proof a `match` on a class of a quotient owes).
@@ -1992,4 +1969,84 @@ fn danger(check: &mut Elaborator<'_>, proof: Value, hole: Unknown) -> Elab<Dange
             None => Danger::None,
         },
     )
+}
+
+/// The sign and the words of a number as written.
+pub(crate) fn read(check: &Elaborator<'_>, token: Token) -> (bool, Vec<u32>) {
+    luminus_syntax::number_value(check.elaboration.statement.token_text(token))
+}
+
+/// LUS2015: a literal whose fit failed (`language/values.md`, Literals).
+/// At a type of a closed sign and width the message names the type and
+/// its range; at another it is what the hole read, `failed`.
+pub(crate) fn does_not_fit(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    token: Token,
+    type_: Value,
+    failed: Message,
+) -> Stop {
+    let literal = check.elaboration.statement.token_text(token).to_owned();
+    let closed = match check.numeric(type_) {
+        Ok(Numeric::Fixed {
+            signed: Some(signed),
+            bits: Some(bits),
+        }) => Some((signed, bits)),
+        _ => None,
+    };
+    let Some((signed, bits)) = closed else {
+        let type_ = crate::printer::printed(check, type_);
+        let (negative, words) = read(check, token);
+        if !fits_a_word(negative, &words) {
+            return check.elaboration.error(
+                Code::IntegerLiteralDoesNotFit,
+                at_node(node),
+                Message::new(
+                    "`{literal}` is no value of `{type}`: no integer type holds a number of more than 64 bits",
+                )
+                .with("literal", Named::Text(literal))
+                .with("type", Named::Text(type_)),
+            );
+        }
+        let message = failed
+            .with("literal", Named::Text(literal))
+            .with("type", Named::Text(type_))
+            .reworded(
+                "`{literal}` is no value of `{type}`: `{goal}` fails where {values}; the hypotheses read are {hypotheses}",
+            );
+        return check
+            .elaboration
+            .error(Code::IntegerLiteralDoesNotFit, at_node(node), message);
+    };
+    let power = |bits: u32| natural::shifted_left(&[1], u64::from(bits));
+    let below = |number: Vec<u32>| natural::difference(&number, &[1]).unwrap_or_default();
+    let (lowest, highest) = if signed {
+        let half = power(bits.saturating_sub(1));
+        (
+            format!("-{}", natural::to_decimal(&half)),
+            natural::to_decimal(&below(half)),
+        )
+    } else {
+        ("0".to_owned(), natural::to_decimal(&below(power(bits))))
+    };
+    let type_ = crate::printer::printed(check, type_);
+    check.elaboration.error(
+        Code::IntegerLiteralDoesNotFit,
+        at_node(node),
+        Message::new("`{literal}` is no value of `{type}`, whose values are {lowest} to {highest}")
+            .with("literal", Named::Text(literal))
+            .with("type", Named::Text(type_))
+            .with("lowest", Named::Text(lowest))
+            .with("highest", Named::Text(highest)),
+    )
+}
+
+/// Whether a number is a value of `u64`, or of `i64` below zero: of
+/// some integer type.
+pub(crate) fn fits_a_word(negative: bool, words: &[u32]) -> bool {
+    if negative {
+        natural::difference(words, &[1]).is_some_and(|below| natural::bits(&below) < 64)
+    } else {
+        natural::bits(words) <= 64
+    }
 }

@@ -26,24 +26,24 @@
 use luminus_diagnostics::{Code, Message};
 
 use luminus_rules::terms::Class;
-use luminus_rules::{Expected, Fresh, Refusal, Sequence, Shape, Standing, Typed, Value};
+use luminus_rules::{Expected, Fresh, Sequence, Shape, Standing, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Pattern, StatementForm, Token};
 
 use crate::blame::blame;
+use crate::checked::{checked, stand_at};
 use crate::constructors::{Which, construct, marked_type};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
 use crate::ends::settle_statement;
-use crate::expression::{
-    check_against, checked, infer, not_built, operand, role_mention, stand_at, text, unknown_at,
-    written_type,
-};
-use crate::front::{self, Front};
+use crate::expression::{check_against, infer, not_built, operand, text, written_type};
+use crate::front::Front;
+use crate::in_front::alone;
 use crate::marks::{Marking, marking};
 use crate::names::Stands;
 use crate::paths::{Leaves, leave};
 use crate::role_table::Role;
+use crate::roles::role_mention;
 use crate::tuples::tuple;
-use crate::unify::Since;
+use crate::unify::{Since, unknown_at};
 use crate::unknowns::Purpose;
 
 /// The statements of a block being written as one sequence, and the frame
@@ -424,7 +424,7 @@ fn lend(check: &mut Elaborator<'_>, lent: bool) -> bool {
 
 /// The sequence of the block in work, taken to add a statement to it.
 pub(crate) fn writing<'s>(check: &mut Elaborator<'s>) -> Elab<Writing<'s>> {
-    front::take(check).ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+    crate::in_front::take(check).ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
 
 /// Whether a value takes the type expected of it, where a `Unit` is
@@ -529,18 +529,6 @@ pub(crate) fn block_value(
     }
 }
 
-/// The constructor a value of a type is of, told by the type alone: the
-/// one it has, or the one its indices leave that can be built
-/// (`Check::alone`). None where it waits. It reads the indices where it
-/// stands (`heads::where_it_stands`).
-pub(crate) fn alone(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<u32>> {
-    match crate::heads::refusing_where_it_stands(check, |check| check.alone(type_))? {
-        Ok(alone) => Ok(alone),
-        Err(Refusal::Stuck(_)) => Ok(None),
-        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong.into()),
-    }
-}
-
 /// A body with no value where the hypotheses in scope contradict
 /// (`language/syntax.md`, A branch that contradicts): the `match` with no
 /// branch on a hole of `Empty` the contradiction decides where it stands
@@ -575,7 +563,7 @@ pub(crate) fn refuted_body(
         loop {
             step = match step {
                 luminus_rules::SplitStep::AsksHypothesis(asking) => {
-                    let stated = crate::rows::stated(check, node, &asking.hypothesis())?;
+                    let stated = crate::motives::stated(check, node, &asking.hypothesis())?;
                     asking.answer(check, stated)?
                 }
                 luminus_rules::SplitStep::Waits(waiting) => {
@@ -885,7 +873,7 @@ pub(crate) fn statement<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<()> 
                         false => block_type(check, &mut writing),
                     };
                     if let Err(stop) = typed_block {
-                        front::put(check, writing);
+                        crate::in_front::put(check, writing);
                         return Err(stop);
                     }
                     let written = value;
@@ -900,7 +888,7 @@ pub(crate) fn statement<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<()> 
                         &others,
                         (typed, value),
                     );
-                    front::put(check, writing);
+                    crate::in_front::put(check, writing);
                     bound?;
                     // A field the pattern binds that has a cell gets it.
                     crate::places::pattern_cells(check, item, pattern)
@@ -1096,7 +1084,7 @@ pub(crate) fn opened_statement<'s>(
             locals.push(local);
         }
     }
-    front::put(check, writing);
+    crate::in_front::put(check, writing);
     opened?;
     Ok(locals)
 }
@@ -1172,9 +1160,9 @@ fn bind_with<'s>(
         let binding = valued.bound(check, &mut writing.sequence, name)?;
         Ok((writing.entered(check, written, binding), binding))
     });
-    front::put(check, writing);
+    crate::in_front::put(check, writing);
     let (level, binding) = named?;
-    front::decided_late(check, binding)?;
+    crate::in_front::decided_late(check, binding)?;
     Ok((level, binding))
 }
 

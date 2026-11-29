@@ -134,6 +134,7 @@ use luminus_rules::{
 use crate::deciders::{self, Answer, Failure, Proof, Split};
 use crate::elaboration::{Elab, Elaborator};
 use crate::role_table::Role;
+use crate::roles::called;
 use luminus_structures::{Map, Set};
 
 /// The form of a goal: an equation, or `Empty`, which a contradiction of
@@ -1735,7 +1736,7 @@ fn given_after(
             }
             continue;
         }
-        let Ok(Some((fields, _))) = crate::expression::field_signs(check, type_) else {
+        let Ok(Some((fields, _))) = crate::printer::field_signs(check, type_) else {
             continue;
         };
         let head = crate::unify::head_of(check, type_)?;
@@ -1819,7 +1820,7 @@ fn indexed_last(
     check: &mut Elaborator<'_>,
     [of, left, right]: [Value; 3],
 ) -> Elab<Option<[Value; 3]>> {
-    let Some((fields, _)) = crate::expression::field_signs(check, of)? else {
+    let Some((fields, _)) = crate::printer::field_signs(check, of)? else {
         return Ok(None);
     };
     let (Some(mut telescope), Some(last)) = (fields.telescope, fields.count.checked_sub(1)) else {
@@ -2252,27 +2253,6 @@ fn same_stuck(check: &Elaborator<'_>, before: Value, after: Value) -> bool {
         }
 }
 
-/// The member and the arguments of a call of a definition, where a
-/// neutral is one.
-pub(crate) fn called<'s>(
-    check: &luminus_rules::Check<'s>,
-    neutral: luminus_rules::Neutral,
-) -> Option<Call<'s>> {
-    let shape = check.neutral(neutral);
-    let (HeadShape::Definition(mentioned), Some(EliminationShape::Apply(arguments))) =
-        (shape.head, shape.elimination)
-    else {
-        return None;
-    };
-    // The call eliminates the head itself, or the head alone.
-    if let Some(of) = shape.of
-        && check.neutral(of).elimination.is_some()
-    {
-        return None;
-    }
-    Some((mentioned.block, mentioned.member, arguments))
-}
-
 /// A value of a `type` of one constructor and no index that is not
 /// written with it, read as that constructor at its fields (`language/
 /// theory.md`, Eta): the node of the constructor's value. None for a
@@ -2411,7 +2391,7 @@ fn seen_node<'s>(
     {
         return Ok(None);
     }
-    let Some(array) = crate::arrays::array_type(check, type_)? else {
+    let Some(array) = crate::library::array_type(check, type_)? else {
         return Ok(None);
     };
     let Some(list_type) = check.type_of_value(list)? else {
@@ -2866,7 +2846,7 @@ fn numbers_apart(
         &[of, one, other],
     )?
     .0;
-    let Some(goal) = crate::contents::library_value(check, Role::Not, &[equation])? else {
+    let Some(goal) = crate::library::library_value(check, Role::Not, &[equation])? else {
         return Ok(false);
     };
     let closing = std::mem::replace(&mut check.elaboration.closing, true);
@@ -3521,7 +3501,7 @@ fn refutation_at(
             ))
         };
         // A record or a tuple: its field of such a type.
-        if let Some((fields, _)) = crate::expression::field_signs(check, type_)? {
+        if let Some((fields, _)) = crate::printer::field_signs(check, type_)? {
             let Some(mut telescope) = fields.telescope else {
                 return Ok(None);
             };
@@ -3691,7 +3671,7 @@ fn excluded_equality(
     if !matches!(check.weak_head(of)?, Value::TupleType(_)) {
         return Ok(Part::Step(proof));
     }
-    let Some((signs, _)) = crate::expression::field_signs(check, of)? else {
+    let Some((signs, _)) = crate::printer::field_signs(check, of)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let mut tuple = signs.telescope.ok_or(luminus_rules::Wrong::Malformed)?;

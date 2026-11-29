@@ -75,43 +75,14 @@ use luminus_structures::natural;
 use luminus_syntax::{Children, Node, Token};
 
 use crate::constructors::construct_numbered;
+use crate::deciders::{fits_a_word, read};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
-use crate::expression::{Operand, call_written, check_against, role_mention};
+use crate::expression::{Operand, call_written, check_against};
+use crate::library::library;
 use crate::role_table::Role;
 use crate::stages::fits;
-use crate::walk::{Step, postpone};
-
-/// A name of the library that a form of the language stands for, with
-/// its type: LUS1004, naming the form, where the run has none.
-pub(crate) fn library(
-    check: &mut Elaborator<'_>,
-    node: Node,
-    name: Role,
-    form: &'static str,
-) -> Elab<Typed> {
-    match role_mention(check, name)? {
-        Some(found) => Ok(found),
-        None => Err(missing(check, node, name, form)),
-    }
-}
-
-/// What is said where a form reads a role that no declaration of the run
-/// plays, or none the file sees (LUS1004, `language/library.md`, Roles).
-pub(crate) fn missing(
-    check: &mut Elaborator<'_>,
-    node: Node,
-    name: Role,
-    form: &'static str,
-) -> Stop {
-    check.elaboration.error_found_by(
-        Code::UnknownName,
-        "library.md#roles",
-        at_node(node),
-        Message::new("{form} reads the role `{name}`, which no declaration of this run plays")
-            .with("form", Named::Text(form.to_owned()))
-            .with("name", Named::Text(name.name().to_owned())),
-    )
-}
+use crate::tokens::waiting::postpone;
+use crate::walk::Step;
 
 /// A type of the library as a value.
 fn library_type(
@@ -122,11 +93,6 @@ fn library_type(
 ) -> Elab<Value> {
     let typed = library(check, node, name, form)?;
     Ok(check.value(&typed)?)
-}
-
-/// The sign and the words of a number as written.
-pub(crate) fn read(check: &Elaborator<'_>, token: Token) -> (bool, Vec<u32>) {
-    luminus_syntax::number_value(check.elaboration.statement.token_text(token))
 }
 
 /// A number at an integer type that computation does not show it fits:
@@ -154,7 +120,7 @@ fn converted(
         let first = crate::elaboration::unknowns(check).len();
         let built = call_written(check, node, function, Vec::new())?;
         fit_holes(check, first, &["e"], expected);
-        return crate::expression::checked(check, node, built, expected);
+        return crate::checked::checked(check, node, built, expected);
     }
     // The type is read where nothing runs, and written back.
     let reading = check.read_type();
@@ -174,73 +140,8 @@ fn converted(
         vec![(Some("x"), Operand::Walked { node, part: number })],
     )?;
     fit_holes(check, first, &["fits", "under"], expected);
-    let to = crate::expression::field_written(check, built, 0)?;
-    crate::expression::checked(check, node, to, expected)
-}
-
-/// LUS2015: a literal whose fit failed (`language/values.md`, Literals).
-/// At a type of a closed sign and width the message names the type and
-/// its range; at another it is what the hole read, `failed`.
-pub(crate) fn does_not_fit(
-    check: &mut Elaborator<'_>,
-    node: Node,
-    token: Token,
-    type_: Value,
-    failed: Message,
-) -> Stop {
-    let literal = check.elaboration.statement.token_text(token).to_owned();
-    let closed = match check.numeric(type_) {
-        Ok(Numeric::Fixed {
-            signed: Some(signed),
-            bits: Some(bits),
-        }) => Some((signed, bits)),
-        _ => None,
-    };
-    let Some((signed, bits)) = closed else {
-        let type_ = crate::printer::printed(check, type_);
-        let (negative, words) = read(check, token);
-        if !fits_a_word(negative, &words) {
-            return check.elaboration.error(
-                Code::IntegerLiteralDoesNotFit,
-                at_node(node),
-                Message::new(
-                    "`{literal}` is no value of `{type}`: no integer type holds a number of more than 64 bits",
-                )
-                .with("literal", Named::Text(literal))
-                .with("type", Named::Text(type_)),
-            );
-        }
-        let message = failed
-            .with("literal", Named::Text(literal))
-            .with("type", Named::Text(type_))
-            .reworded(
-                "`{literal}` is no value of `{type}`: `{goal}` fails where {values}; the hypotheses read are {hypotheses}",
-            );
-        return check
-            .elaboration
-            .error(Code::IntegerLiteralDoesNotFit, at_node(node), message);
-    };
-    let power = |bits: u32| natural::shifted_left(&[1], u64::from(bits));
-    let below = |number: Vec<u32>| natural::difference(&number, &[1]).unwrap_or_default();
-    let (lowest, highest) = if signed {
-        let half = power(bits.saturating_sub(1));
-        (
-            format!("-{}", natural::to_decimal(&half)),
-            natural::to_decimal(&below(half)),
-        )
-    } else {
-        ("0".to_owned(), natural::to_decimal(&below(power(bits))))
-    };
-    let type_ = crate::printer::printed(check, type_);
-    check.elaboration.error(
-        Code::IntegerLiteralDoesNotFit,
-        at_node(node),
-        Message::new("`{literal}` is no value of `{type}`, whose values are {lowest} to {highest}")
-            .with("literal", Named::Text(literal))
-            .with("type", Named::Text(type_))
-            .with("lowest", Named::Text(lowest))
-            .with("highest", Named::Text(highest)),
-    )
+    let to = crate::checked::field_written(check, built, 0)?;
+    crate::checked::checked(check, node, to, expected)
 }
 
 /// The holes a call made since `first` for the binders `names`: the fit
@@ -265,16 +166,6 @@ fn fit_holes(check: &mut Elaborator<'_>, first: usize, names: &[&str], expected:
     }
 }
 
-/// Whether a number is a value of `u64`, or of `i64` below zero: of
-/// some integer type.
-fn fits_a_word(negative: bool, words: &[u32]) -> bool {
-    if negative {
-        natural::difference(words, &[1]).is_some_and(|below| natural::bits(&below) < 64)
-    } else {
-        natural::bits(words) <= 64
-    }
-}
-
 /// The word a literal is converted from: `u64`, or `i64` below zero.
 fn word_type(
     check: &mut Elaborator<'_>,
@@ -286,7 +177,7 @@ fn word_type(
     let subject = check.subject();
     // The constructors of `Sign` and `Width`, numbered as the rules
     // read them (`luminus_rules`, `enumerations.rs`).
-    let built = crate::call::called(check, former, &subject, 2, |check, parameter| {
+    let built = crate::checked::called(check, former, &subject, 2, |check, parameter| {
         let number = match parameter.position {
             0 if negative => enumerations::Sign::Signed.number(),
             0 => enumerations::Sign::Unsigned.number(),
@@ -381,11 +272,11 @@ pub(crate) fn number(
                 ));
             }
             let typed = fraction_of(check, node, Role::PartFraction)?;
-            crate::expression::checked(check, node, typed, expected)
+            crate::checked::checked(check, node, typed, expected)
         }
         Numeric::Rational => {
             let typed = fraction_of(check, node, Role::RationalFraction)?;
-            crate::expression::checked(check, node, typed, expected)
+            crate::checked::checked(check, node, typed, expected)
         }
         Numeric::Float { double } => float_at(check, node, expected, double),
         Numeric::Other => Err(Stop::from(luminus_rules::Wrong::NoNumber)),
@@ -456,9 +347,9 @@ fn float_at(
     let Some(double) = double else {
         let (single, double) = (bits(false)?, bits(true)?);
         let form = "a float at a precision that is a key";
-        let function = crate::literals::library(check, node, Role::FloatLiteral, form)?;
+        let function = crate::library::library(check, node, Role::FloatLiteral, form)?;
         let built =
-            crate::call::called(
+            crate::checked::called(
                 check,
                 function,
                 &subject,
@@ -473,27 +364,28 @@ fn float_at(
                     _ => Ok(check.number(Fresh::NEW, parameter.expected, false, &double)?),
                 },
             )?;
-        return crate::expression::checked(check, node, built, expected);
+        return crate::checked::checked(check, node, built, expected);
     };
     let words = bits(double)?;
     let form = "a float";
-    let function = crate::literals::library(check, node, Role::FromBits, form)?;
-    let built = crate::call::called(
-        check,
-        function,
-        &subject,
-        2,
-        |check, parameter| match parameter.position {
-            0 => Ok::<_, Stop>(crate::unify::written_back(
-                check,
-                precision,
-                parameter.expected,
-            )?),
-            _ => Ok(check.number(Fresh::NEW, parameter.expected, false, &words)?),
-        },
-    )?;
-    let float = crate::expression::field_written(check, built, 0)?;
-    crate::expression::checked(check, node, float, expected)
+    let function = crate::library::library(check, node, Role::FromBits, form)?;
+    let built =
+        crate::checked::called(
+            check,
+            function,
+            &subject,
+            2,
+            |check, parameter| match parameter.position {
+                0 => Ok::<_, Stop>(crate::unify::written_back(
+                    check,
+                    precision,
+                    parameter.expected,
+                )?),
+                _ => Ok(check.number(Fresh::NEW, parameter.expected, false, &words)?),
+            },
+        )?;
+    let float = crate::checked::field_written(check, built, 0)?;
+    crate::checked::checked(check, node, float, expected)
 }
 
 /// A number where a part or a rational is expected (`language/values.md`,
@@ -501,7 +393,7 @@ fn float_at(
 /// the number and `1`, which computes its one spelling.
 fn fraction_of(check: &mut Elaborator<'_>, node: Node, fraction: Role) -> Elab<Typed> {
     let form = "a number where a part or a rational is expected";
-    let function = crate::literals::library(check, node, fraction, form)?;
+    let function = crate::library::library(check, node, fraction, form)?;
     let natural = library(check, node, Role::Natural, form)?;
     let natural = check.as_expected(&natural)?;
     let one = luminus_rules::Typing::part_apart(check, |check| {
@@ -657,7 +549,7 @@ pub(crate) fn vector(
                 (Some("x"), Operand::Node(first)),
             ],
         )?;
-        crate::expression::field_written(check, built, 0)
+        crate::checked::field_written(check, built, 0)
     })?;
     if !rest.is_empty() {
         // Each lane is a `u64`, read where nothing runs and written back.
@@ -690,11 +582,11 @@ pub(crate) fn vector(
                         (Some("x"), Operand::Node(item)),
                     ],
                 )?;
-                crate::expression::field_written(check, built, 0)
+                crate::checked::field_written(check, built, 0)
             })?;
         }
     }
-    crate::expression::checked(check, node, vector, expected).map(Some)
+    crate::checked::checked(check, node, vector, expected).map(Some)
 }
 
 /// LUS2001: a vector literal of a count no lanes have.

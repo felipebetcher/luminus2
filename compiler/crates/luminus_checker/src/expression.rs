@@ -40,7 +40,7 @@
 //! operand each take the place as it stands. A read of a cell is
 //! `read(at = p)` or `move_out(at = p)` by the class of what `p` points
 //! to, bound in front and opened, its equation `same` taken apart so that
-//! the value read is the content (`read_at`, `front::taken_apart`). Each
+//! the value read is the content (`read_at`, `crate::in_front::taken_apart`). Each
 //! leaves the access out for the search.
 //!
 //! A `T` where a `Content(T)` is expected is its `.Initialized`: a
@@ -72,30 +72,34 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 
-use luminus_rules::terms::{Class, Kind, Member, Read, Target, Unknown};
+use luminus_rules::terms::{Kind, Member, Read, Target};
 use luminus_rules::{
-    Asked, AwaitedBody, AwaitedSignature, Escape, Expected, Fresh, Refusal, Shape, Sign, Standing,
+    Asked, AwaitedBody, AwaitedSignature, Escape, Expected, Fresh, Refusal, Shape, Standing,
     Subject, Typed, Value,
 };
 use luminus_syntax::{Children, Expression, Node, Postfix, Token};
 
 use crate::blame::blame;
 use crate::call::{Answer, Callee, Entries, One, argument, hole, read_entries};
-use crate::casts::{cast_where_equal, transport};
+use crate::casts::transport;
+use crate::checked::{by_rule, checked, sort, stand_at, unknown_type, with_its_type};
 use crate::constructors::{Which, construct, construct_numbered, former_applied};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
 use crate::front::{self, named};
 use crate::functions::{Awaited, Before, function, lambda};
 use crate::marks::{Marking, marking};
-use crate::names::{At, Stands};
+use crate::names::Stands;
 use crate::places::{Place, Root, Step as PlaceStep};
+use crate::printer::{constructor_field_signs, field_signs};
+use crate::proof_casts::cast_where_equal;
 use crate::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use crate::role_table::Role;
+use crate::roles::own;
 use crate::stages::fits;
-use crate::statements::{Writing, block};
+use crate::statements::block;
+use crate::tokens::waiting::postpone;
 use crate::tuples::{tuple, tuple_of_its_fields, tuple_type};
-use crate::unknowns::Purpose;
-use crate::walk::{Step, postpone};
+use crate::walk::Step;
 
 pub(crate) fn text(name: &str) -> Named {
     Named::Text(name.to_owned())
@@ -127,57 +131,10 @@ pub(crate) fn escaped(escape: Escape) -> Stop {
     }
 }
 
-/// The rule of a hole at a type a rule asked, and what the unknown
-/// stands for: its role, and where it is blamed.
-pub(crate) fn unknown_at(
-    check: &mut Elaborator<'_>,
-    expected: Expected,
-    at: At,
-    role: Purpose,
-) -> Elab<(Unknown, Typed)> {
-    let (unknown, typed) = check.hole(expected)?;
-    let computed = check.computed_here();
-    let place = check.elaboration.place(at);
-    let entry = crate::elaboration::unknowns(check).entry_mut(unknown);
-    (entry.role, entry.place, entry.computed) = (role, place, computed);
-    Ok((unknown, typed))
-}
-
-/// The unknown that stands for a part whose walk waits, at a node: it
-/// holds what the part will hold (`Check::walk_waits`).
-pub(crate) fn placeholder_at(
-    check: &mut Elaborator<'_>,
-    expected: Expected,
-    at: At,
-) -> Elab<(Unknown, Typed)> {
-    let (unknown, typed) = check.walk_waits(expected)?;
-    let computed = check.computed_here();
-    let place = check.elaboration.place(at);
-    let entry = crate::elaboration::unknowns(check).entry_mut(unknown);
-    (entry.role, entry.place, entry.computed) = (Purpose::Part, place, computed);
-    Ok((unknown, typed))
-}
-
-/// A type left to be found, at a node: an unknown that is some type.
-pub(crate) fn unknown_type(check: &mut Elaborator<'_>, at: At) -> Elab<Typed> {
-    let (unknown, typed) = check.type_hole()?;
-    let place = check.elaboration.place(at);
-    crate::elaboration::unknowns(check).entry_mut(unknown).place = place;
-    Ok(typed)
-}
-
 /// A type left to be found, as the type a part is checked against.
 pub(crate) fn unknown_expected(check: &mut Elaborator<'_>, node: Node) -> Elab<Expected> {
     let typed = unknown_type(check, at_node(node))?;
     Ok(check.as_expected(&typed)?)
-}
-
-/// Says where what is walked next stands, for the count of uses.
-pub(crate) fn stand_at(check: &mut Elaborator<'_>, at: crate::names::At) {
-    let run = &mut check.elaboration;
-    run.standing_at = at;
-    let place = run.place(at);
-    check.at(place.spot());
 }
 
 /// An expression, typed.
@@ -838,7 +795,7 @@ pub(crate) fn unapplied<'s>(
     // The lambda over the binders of the type expected, which calls the
     // function: it states no kind, and takes that of the type expected.
     let depth = check.elaboration.scope.len();
-    let lambda = crate::functions::function_driven(
+    let lambda = crate::function_drivers::function_driven(
         check,
         (expected, None),
         None,
@@ -854,7 +811,7 @@ pub(crate) fn unapplied<'s>(
                 .iter()
                 .map(|entry| entry.local)
                 .collect();
-            front::body(check, (result, None), |check| {
+            crate::in_front::body(check, (result, None), |check| {
                 let began = check.began();
                 let function = crate::resolve::member(check, block, member)?;
                 let mut operands = Vec::new();
@@ -887,7 +844,7 @@ pub(crate) fn unapplied<'s>(
 /// nothing runs, in what the checker computes already and at the top
 /// level, it changes nothing (`language/values.md`, One modality). Before
 /// a type it stands only at the head of the type of a binder (LUS2018).
-fn computed(
+pub(crate) fn computed(
     check: &mut Elaborator<'_>,
     node: Node,
     operand: Node,
@@ -940,7 +897,7 @@ fn check_inferred(check: &mut Elaborator<'_>, node: Node, expected: Expected) ->
     // is packed, and where a number is, a word is read: the part then
     // stands in the rule that takes it, so it is walked apart.
     let wanted = expected.type_();
-    let read = crate::some::fields(check, wanted)?.is_some()
+    let read = crate::pieces::fields(check, wanted)?.is_some()
         || matches!(
             check.numeric(wanted),
             Ok(luminus_rules::Numeric::Natural | luminus_rules::Numeric::Integer)
@@ -964,47 +921,14 @@ fn check_inferred(check: &mut Elaborator<'_>, node: Node, expected: Expected) ->
     checked(check, node, typed, expected)
 }
 
-/// A part against the type expected, the one place where the two meet:
-/// the rule fits them; else a list of cells is seen as the array
-/// expected; else, where the two are one function at arguments proved
-/// equal, the part is cast (`casts.rs`); else the mismatch, with where
-/// the comparison says the two differ. The cast is tried only where the
-/// rule refused, so a part that fits pays nothing for it.
-///
-/// What the meeting solved wakes the parts that waited on it, and they
-/// are taken up here, before the part is given back: the part ends where
-/// it meets its type, as a statement ends, so whoever reads its value
-/// next reads no part of it still open that could go on (`stages.rs`,
-/// `part_ends`). A `match` that read an operand still open would wait,
-/// and one taken up after the loop around it went on no longer stands
-/// in that loop. Only what this meeting woke: what was woken before it
-/// is being taken up further out. O(1) where nothing woke.
-pub(crate) fn checked(
+/// The part as the rule, the array or the cast gives it at the type
+/// expected (`checked`).
+pub(crate) fn met(
     check: &mut Elaborator<'_>,
     node: Node,
     typed: Typed,
     expected: Expected,
 ) -> Elab<Typed> {
-    let woken = crate::unknowns::woken_so_far(check);
-    let met = met(check, node, typed, expected)?;
-    crate::stages::part_ends(check, woken)?;
-    Ok(met)
-}
-
-/// The rule of a part found where a type is asked (`Check::checked`),
-/// driven: the part at the type, or given back where the two differ.
-pub(crate) fn by_rule(
-    check: &mut Elaborator<'_>,
-    typed: Typed,
-    expected: Expected,
-) -> Elab<luminus_rules::Checked> {
-    let next = check.checked(typed, expected)?;
-    crate::unify::next(check, next)
-}
-
-/// The part as the rule, the array or the cast gives it at the type
-/// expected (`checked`).
-fn met(check: &mut Elaborator<'_>, node: Node, typed: Typed, expected: Expected) -> Elab<Typed> {
     let found = typed.type_();
     let wanted = expected.type_();
     let typed = match by_rule(check, typed, expected)? {
@@ -1088,7 +1012,7 @@ pub(crate) fn read_at(
     let free = matches!(check.class_of(held?)?, class if class.in_program == luminus_rules::Answer::Yes && class.used_once == luminus_rules::Answer::No);
     let name = if free { Role::Read } else { Role::MoveOut };
     let Some((block, member)) = check.elaboration.role(name) else {
-        return Err(crate::literals::missing(
+        return Err(crate::library::missing(
             check,
             node,
             name,
@@ -1373,27 +1297,6 @@ fn expected_kind(check: &mut Elaborator<'_>, expected: Expected) -> Elab<Option<
     Ok(check.telescope(expected.type_())?.kind())
 }
 
-/// A sort written at a new site, with its type: the sort one level up,
-/// so that a type written back from it stands at the level it has. A
-/// sort written `lowest` is at the lowest level, and has no site.
-pub(crate) fn sort(check: &mut Elaborator<'_>, class: Option<Class>, lowest: bool) -> Elab<Typed> {
-    Ok(check.sort(Fresh::NEW, class, lowest)?)
-}
-
-/// A mention of a member of the block in work.
-pub(crate) fn own(check: &mut Elaborator<'_>, member: Member) -> Elab<Typed> {
-    // A definition of a cycle walked again stands for the definition
-    // with a fuel there (`measure.rs`, `again_part`).
-    let member = check
-        .elaboration
-        .cycles
-        .renamed
-        .iter()
-        .find(|(of, _)| *of == member)
-        .map_or(member, |(_, fueled)| *fueled);
-    Ok(check.mention(Fresh::NEW, Target::Own(member))?)
-}
-
 /// A name that stands alone: a binder in scope, a name of the block in
 /// work, a name of the file that an earlier statement brought, or a
 /// `public` name of the prelude (`resolve.rs`).
@@ -1496,40 +1399,6 @@ pub(crate) fn unknown_name(run: &mut crate::elaboration::Elaboration<'_>, name: 
         at_token(name),
         message.with("name", text(written)),
     )
-}
-
-/// Whether a role is played where the walk stands, writing nothing
-/// (`roles.rs`).
-pub(crate) fn role_in_scope(check: &mut Elaborator<'_>, role: Role) -> bool {
-    let run = &mut check.elaboration;
-    run.role_in_work(role).is_some() || run.role(role).is_some()
-}
-
-/// The member that plays a role, as the checker mentions it for a term it
-/// writes itself, whatever the file binds the role's name to. None where
-/// the run has none the file sees (`roles.rs`).
-pub(crate) fn role_mention(check: &mut Elaborator<'_>, role: Role) -> Elab<Option<Typed>> {
-    if let Some(member) = check.elaboration.role_in_work(role) {
-        return own(check, member).map(Some);
-    }
-    match check.elaboration.role(role) {
-        Some((block, member)) => crate::resolve::member(check, block, member).map(Some),
-        None => Ok(None),
-    }
-}
-
-/// The member that plays a role, as a value: its mention a part walked
-/// for its value alone and given up (`Elaborator::computed_value`). A
-/// mention left to no rule is read where the walk stood, and a member
-/// that is erased, as `Equal`, would be one used where code runs.
-pub(crate) fn role_value(check: &mut Elaborator<'_>, role: Role) -> Elab<Option<Value>> {
-    if !role_in_scope(check, role) {
-        return Ok(None);
-    }
-    let value = check.computed_value(|check| {
-        role_mention(check, role)?.ok_or_else(|| Stop::from(luminus_rules::Wrong::Malformed))
-    })?;
-    Ok(Some(value))
 }
 
 /// A primary and what follows it: calls, and a constructor after the type
@@ -1867,51 +1736,6 @@ pub(crate) fn operand<'s>(
     crate::places::read(check, node, Place { root, steps })
 }
 
-/// A term whose type the rules find. A part the rules only check
-/// against a type (`Check::inferable`) that stands as the value a field
-/// is read of, a pattern opens or a `match` looks at is bound by a
-/// sequence with its type, which gives its name. `began` is where its
-/// walk began.
-pub(crate) fn with_its_type(
-    check: &mut Elaborator<'_>,
-    typed: Typed,
-    began: luminus_rules::Began,
-) -> Elab<Typed> {
-    if check.inferable(&typed) {
-        check.began_unused(began)?;
-        return Ok(typed);
-    }
-    // A part walked apart stays apart: the block of its name stands
-    // where a rule takes it, as the part would have.
-    match typed.standing_anywhere() {
-        Ok(walked) => {
-            let block = luminus_rules::Typing::part_apart(check, move |check| {
-                bound_with_type(check, walked, began)
-            })?;
-            Ok(block)
-        }
-        Err(typed) => bound_with_type(check, typed, began),
-    }
-}
-
-/// A part bound to a name, as the block `{ name = part; name }`, which
-/// states the type of the part.
-fn bound_with_type(
-    check: &mut Elaborator<'_>,
-    typed: Typed,
-    began: luminus_rules::Began,
-) -> Elab<Typed> {
-    let depth = check.elaboration.scope.len();
-    let mut writing = Writing::new(check, 1, None);
-    let binding = check.bind_in_front(&mut writing.sequence, (typed, began), None, false)?;
-    writing.entered(check, None, binding);
-    let Value::Local(local) = binding else {
-        return Err(luminus_rules::Wrong::Malformed.into());
-    };
-    let name = check.variable(Fresh::NEW, local)?;
-    writing.finish(check, depth, name)
-}
-
 /// Whether what stands before a dot is a type, so that the dot names a
 /// constructor of it: its type is a sort, or it is the former of a `type`.
 /// Anything else is a value, and the dot reads a field of it.
@@ -1934,62 +1758,6 @@ fn stands_for_a_type(check: &mut Elaborator<'_>, typed: &Typed) -> Elab<bool> {
             _ => false,
         },
     )
-}
-
-/// The fields of a record type, and what each writes beside its type;
-/// none where the type is no record.
-pub(crate) fn field_signs(
-    check: &mut Elaborator<'_>,
-    type_: Value,
-) -> Elab<Option<(luminus_rules::Fields, Vec<Sign>)>> {
-    let fields = check.fields(type_)?;
-    signs_of(check, type_, fields)
-}
-
-/// The fields of a value of a type with their names, read off its
-/// constructor (`Check::fields_by_constructor`): those of a record, of
-/// the constructor a branch knows the value is, or of the one the
-/// indices of its type leave. With no value, the type alone tells.
-pub(crate) fn constructor_field_signs(
-    check: &mut Elaborator<'_>,
-    type_: Value,
-    value: Option<Value>,
-) -> Elab<Option<(luminus_rules::Fields, Vec<Sign>)>> {
-    let fields = check.fields_by_constructor(type_, value)?;
-    signs_of(check, type_, fields)
-}
-
-/// The fields of the constructor of that number of a type, with the
-/// signs of their binders; none where it has no such constructor.
-pub(crate) fn constructor_field_signs_at(
-    check: &mut Elaborator<'_>,
-    type_: Value,
-    constructor: u32,
-) -> Elab<Option<(luminus_rules::Fields, Vec<Sign>)>> {
-    let fields = check.fields_at_constructor(type_, constructor)?;
-    signs_of(check, type_, fields)
-}
-
-fn signs_of(
-    check: &mut Elaborator<'_>,
-    type_: Value,
-    fields: Option<luminus_rules::Fields>,
-) -> Elab<Option<(luminus_rules::Fields, Vec<Sign>)>> {
-    let Some(fields) = fields else {
-        let weak = check.weak_head(type_)?;
-        if let (Shape::Unknown { unknown, .. }, _) = check.shape(weak)? {
-            return Err(Stop::Refusal(Refusal::Stuck(unknown)));
-        }
-        return Ok(None);
-    };
-    let signs = match &fields.telescope {
-        Some(telescope) => {
-            let all = check.signature(telescope)?;
-            all[telescope.given() as usize..].to_vec()
-        }
-        None => Vec::new(),
-    };
-    Ok(Some((fields, signs)))
 }
 
 /// What a constructor or a tuple of a type is, for the reading of its
@@ -2033,7 +1801,7 @@ pub(crate) fn project<'s>(
         );
         let Some(position) = position else {
             // A path goes through some value of a type to the value.
-            if let Some(count) = crate::some::fields(check, value.type_())? {
+            if let Some(count) = crate::pieces::fields(check, value.type_())? {
                 let whole = with_its_type(check, value, subject.began())?;
                 value = check.projection(Fresh::NEW, whole, &subject, count as u32 - 1)?;
                 subject = check.subject();
@@ -2146,7 +1914,7 @@ pub(crate) fn call<'s>(
     let mut met = met_in_one_binder(check, node, function_type, &filled, &left_out)?;
     let last = crate::tokens::given_last(check, &telescope, &left_out)?;
     let step = check.call(Fresh::NEW, function, &subject, count)?;
-    crate::call::driven(check, last, step, |check, parameter| {
+    crate::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         match met.remove(&position) {
             Some(Met::Binder(type_)) => {
@@ -2279,7 +2047,7 @@ fn met_in_one_binder(
             crate::operators::Domain::Integer => Role::Integer,
             _ => Role::Natural,
         };
-        let system = crate::literals::library(check, call, system, form)?;
+        let system = crate::library::library(check, call, system, form)?;
         let of = check.as_expected(&system)?;
         let system = check.value(&system)?;
         met.insert(binder, Met::Binder(system));
@@ -2369,7 +2137,7 @@ pub(crate) fn call_written(
     let telescope = check.telescope(function.type_())?;
     let signs = check.signature(&telescope)?;
     // A role's binders are named as its text names them, which the
-    // declaration fits by place (`roles.rs`, `fits_expected`); any other
+    // declaration fits by place (`expected_types.rs`, `fits_expected`); any other
     // function's as it declares them.
     let callee = check.value(&function)?;
     let texts = match check.member_alone(callee)? {
@@ -2497,7 +2265,7 @@ fn fill_and_call(
         .collect();
     let last = crate::tokens::given_last(check, &telescope, &left_out)?;
     let step = check.call(Fresh::NEW, function, &subject, count)?;
-    crate::call::driven(check, last, step, |check, parameter| {
+    crate::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         // The fuel of a loop that reads a binder given last is given last
         // too.
@@ -2538,7 +2306,7 @@ fn operand_answer(
         Some(Operand::Values { node: at, values }) => {
             stand_at(check, at_node(at));
             let count = values.len();
-            crate::call::tupled(check, parameter.expected, count, |check, field| {
+            crate::checked::tupled(check, parameter.expected, count, |check, field| {
                 let part = values[field.position];
                 let part = crate::unify::written_back(check, part, field.expected)?;
                 checked(check, at, part, field.expected).map(Answer::from)
@@ -2574,7 +2342,7 @@ pub(crate) fn tuple_written(
     let last = crate::tokens::given_last(check, &telescope, &left_out)?;
     stand_at(check, at_node(node));
     let step = check.tuple(Fresh::NEW, expected, signs.len())?;
-    crate::call::driven(check, last, step, |check, parameter| {
+    crate::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         let operand = filled[position].take();
         operand_answer(check, node, operand, parameter, &signs[position])
@@ -2634,7 +2402,7 @@ fn given_back(
     if asked_names == has_names || !asks_every_given {
         return checked(check, node, called, result);
     }
-    let Some(locals) = front::opened(check, node, began, called, has_names.len())? else {
+    let Some(locals) = crate::in_front::opened(check, node, began, called, has_names.len())? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let mut operands = Vec::new();
@@ -2662,34 +2430,6 @@ fn given_back(
         operands.push((name, Operand::Walked { node, part }));
     }
     tuple_written(check, node, operands, result)
-}
-
-/// The field of that number of a value the checker wrote, with its
-/// type.
-pub(crate) fn field_written(check: &mut Elaborator<'_>, typed: Typed, field: u32) -> Elab<Typed> {
-    let subject = check.subject();
-    Ok(check.projection(Fresh::NEW, typed, &subject, field)?)
-}
-
-/// The role `Equal` at a type and two sides; LUS1004 where the run does
-/// not play it with `Unit` and `Empty`.
-pub(crate) fn equal_of_role(check: &mut Elaborator<'_>, at: At, sides: [Value; 3]) -> Elab<Value> {
-    let equal = match role_value(check, Role::Equal)? {
-        Some(former) => {
-            Some(crate::unify::applied(check, luminus_rules::Callee::Value(former), &sides)?.0)
-        }
-        None => None,
-    };
-    equal.ok_or_else(|| {
-        check.elaboration.error_found_by(
-            Code::UnknownName,
-            "library.md#roles",
-            at,
-            Message::new(
-                "the checker states an `Equal` here, which reads the roles `Equal`, `Unit` and `Empty`, and this run does not play them all",
-            ),
-        )
-    })
 }
 
 /// The rule of a `match` over the branches of the source. The motive is
@@ -2766,7 +2506,7 @@ fn refined_path<'s>(
         else {
             return Ok(None);
         };
-        let Some(bindings) = crate::front::opened_local(check, at, fields.count)? else {
+        let Some(bindings) = crate::in_front::opened_local(check, at, fields.count)? else {
             return Ok(None);
         };
         let Some(Value::Local(field)) = bindings.get(index).copied() else {

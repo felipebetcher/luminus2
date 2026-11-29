@@ -90,7 +90,6 @@
 
 use std::rc::Rc;
 
-use luminus_rules::terms::Read as _;
 use luminus_rules::{
     Budget, EliminationShape, HeadShape, Local, ProofCase, ProofPart, ProofStep, Shape, Value,
 };
@@ -98,11 +97,12 @@ use luminus_rules::{
 use crate::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
 use crate::elaboration::{Elab, Elaborator};
 use crate::role_table::Role;
+use crate::shapes::{constructor_head, former_of};
 use luminus_structures::Set;
 
 /// The former of a type, as the hypotheses are kept by head
 /// (`unify.rs`, `head_of`).
-type Former = (usize, u32);
+pub(crate) type Former = (usize, u32);
 
 /// What a value waits on by a `match`.
 #[derive(Clone, Copy)]
@@ -280,7 +280,7 @@ pub(crate) fn split(
         let deciders::Split::Equality { of, left, right } = named else {
             continue;
         };
-        let Some(equation) = crate::casts::equation_goal(check, goal.at(), [of, left, right])?
+        let Some(equation) = crate::library::equation_goal(check, goal.at(), [of, left, right])?
         else {
             continue;
         };
@@ -314,13 +314,13 @@ fn by_bounds(check: &mut Elaborator<'_>, goal: &Goal<'_>, read: &[Value]) -> Ela
             continue;
         };
         if let Some(least) = least {
-            facts.extend(crate::contents::library_value(
+            facts.extend(crate::library::library_value(
                 check,
                 Role::NaturalLessOrEqual,
                 &[least, atom],
             )?);
         }
-        facts.extend(crate::contents::library_value(
+        facts.extend(crate::library::library_value(
             check,
             Role::NaturalLessOrEqual,
             &[atom, greatest],
@@ -448,20 +448,6 @@ fn waited_variable(
     Ok(check
         .constructors_split(type_)?
         .map(|count| (variable, type_, count)))
-}
-
-/// The former at the weak head of a type, by the address of its block
-/// and its place there.
-pub(crate) fn former_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Former>> {
-    Ok(
-        match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)? {
-            Some((mentioned, _)) => Some((
-                crate::constructors::address(mentioned.block).unwrap_or(0),
-                mentioned.member.index() as u32,
-            )),
-            _ => None,
-        },
-    )
 }
 
 /// The scrutinees of the `match`es the values wait on, in the order the
@@ -668,7 +654,7 @@ pub(crate) fn case_bound(
     }
     let mut hypotheses = Vec::with_capacity(probe.hypotheses.len());
     for equation in &probe.hypotheses {
-        let Some(equal) = crate::expression::role_value(check, Role::Equal)? else {
+        let Some(equal) = crate::library::role_value(check, Role::Equal)? else {
             return Ok(None);
         };
         let sides = [equation.left_type, equation.left, equation.right];
@@ -840,37 +826,6 @@ fn split_decision(
 /// A constructor head: the block of its former, its former and its
 /// number.
 pub(crate) type ConstructorHead = (usize, luminus_rules::terms::Member, u32);
-
-/// The constructor a value is written with at its weak head, a list
-/// literal read as its constructors; none for any other value.
-pub(crate) fn constructor_head(
-    check: &mut Elaborator<'_>,
-    value: Value,
-) -> Elab<Option<ConstructorHead>> {
-    let mut weak = check.weak_head(value)?;
-    if let (Shape::Literal(literal), _) = check.shape(weak)?
-        && let luminus_rules::LiteralShape::List { .. } = check.literal(literal)
-    {
-        weak = check.constructor_written(weak)?;
-    }
-    let Some((mentioned, _)) =
-        crate::shapes::called(check, crate::shapes::Stands::AsItStands, weak)?
-    else {
-        return Ok(None);
-    };
-    let declaration = match mentioned.block {
-        Some(block) => block.declaration(mentioned.member),
-        None => check.writer().declaration(mentioned.member),
-    };
-    let Some(luminus_rules::terms::Declaration::Constructor { former, number, .. }) = declaration
-    else {
-        return Ok(None);
-    };
-    let block = mentioned
-        .block
-        .map_or(0, |block| std::sync::Arc::as_ptr(block) as usize);
-    Ok(Some((block, former, number)))
-}
 
 /// Whether a call is inverted (`language/proofs.md`, Decided equality,
 /// Inversion): it waits on a `match` on a variable, and in every case

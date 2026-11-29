@@ -45,7 +45,7 @@
 //! the search's (`tokens/facts.rs`); an unknown whose type is a
 //! proposition, or a `type` of class `ghost` stated of values
 //! (`Check::found_in_scope`), or a goal
-//! whose head has a decider (`deciders::answers`), takes the
+//! whose head has a decider (`unify::answers`), takes the
 //! innermost variable in scope, or field at any depth of a record or of a
 //! tuple in scope, whose type converts with it. Those whose type still
 //! holds an unknown when the other stages of the statement are done are

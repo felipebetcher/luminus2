@@ -43,12 +43,12 @@ pub(super) fn cut_through(
     // Read where the cut stands.
     let pieces = crate::heads::divided_pieces(check, trait_at, held.type_)??;
     let types = piece_types(check, held.type_, &pieces)?;
-    let Some(statement) = crate::front::statement_began(check) else {
+    let Some(statement) = crate::in_front::statement_began(check) else {
         return Err(no_room(check, node));
     };
     let count = types.len();
     let token = token_walked(check, held)?;
-    let made = crate::front::write_in_front(check, statement, token, |check, token| {
+    let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
         let began = check.began();
         let mut token = Some(token);
         let step = check.cut(Fresh::NEW, true);
@@ -57,7 +57,7 @@ pub(super) fn cut_through(
             CutPart::Instance => instance_mentioned(check, &instance),
             CutPart::Access => Ok(token.take().ok_or(luminus_rules::Wrong::Malformed)?),
         })?;
-        crate::front::opened(check, node, began, cut, count)
+        crate::in_front::opened(check, node, began, cut, count)
     })?;
     let Some(locals) = made.filter(|locals| locals.len() == count) else {
         return Err(no_room(check, node));
@@ -143,7 +143,7 @@ pub(super) fn mended_through(
         };
         found.push(held);
     }
-    let Some(statement) = crate::front::statement_began(check) else {
+    let Some(statement) = crate::in_front::statement_began(check) else {
         return Err(no_room(check, node));
     };
     let count = found.len();
@@ -151,7 +151,7 @@ pub(super) fn mended_through(
     for piece in &found {
         walked.push(Some(token_walked(check, piece)?));
     }
-    let made = crate::front::write_in_front(check, statement, walked, |check, mut walked| {
+    let made = crate::in_front::write_in_front(check, statement, walked, |check, mut walked| {
         let began = check.began();
         let step = check.mend(Fresh::NEW, count, true);
         let mend = crate::parts::driven(check, step, |check, part, _| match part {
@@ -163,7 +163,7 @@ pub(super) fn mended_through(
                 .and_then(Option::take)
                 .ok_or(luminus_rules::Wrong::Malformed)?),
         })?;
-        crate::front::opened(check, node, began, mend, 1)
+        crate::in_front::opened(check, node, began, mend, 1)
     })?;
     match made.as_deref() {
         Some(&[local]) => Ok(Some(held_local(check, local)?)),
@@ -207,7 +207,7 @@ fn piece_types(
         let mut types = Vec::with_capacity(pieces.fields.len());
         for &(field, cell) in &pieces.fields {
             // A field that mentions others is at its cell, a some-type.
-            let cell = crate::cells::cell_type(check, of, field, cell)?;
+            let cell = crate::pieces::cell_type(check, of, field, cell)?;
             let address = crate::pieces::field_address(check, at, field, cell)?;
             let type_ = check.replaced(whole, &[Step::Unfold, Step::Argument(type_place)], cell)?;
             let type_ = check.replaced(
@@ -224,7 +224,7 @@ fn piece_types(
 /// The tuple type of the pieces, written through the rule of a tuple
 /// type.
 fn tuple_of(check: &mut Elaborator<'_>, types: &[Value]) -> Elab<Typed> {
-    crate::signatures::tuple_type_driven(
+    crate::function_drivers::tuple_type_driven(
         check,
         types.len(),
         |check, position, _| {

@@ -51,11 +51,13 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Standing, Subject, Typed, Value};
 use luminus_syntax::{Children, Node, NodeKind, Postfix, Token};
 
+use crate::checked::{stand_at, unknown_type};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
-use crate::expression::{Operand, call_with, stand_at, unknown_type};
+use crate::expression::{Operand, call_with};
 use crate::front;
+use crate::heads::standing;
 use crate::labels::{jumps_out, label};
-use crate::loops::{Handed, InWork, current_standing, handed_type, of_a_cell, standing, used_once};
+use crate::loops::{Handed, InWork, current_standing, handed_type, of_a_cell, used_once};
 use luminus_structures::Map;
 
 /// A part in work whose ends give what it writes.
@@ -508,7 +510,7 @@ fn result_type<'s>(
     let level = WriterLevel::now(check);
     let first = fields.len();
     let count = first + carried.len();
-    crate::signatures::tuple_type_driven(
+    crate::function_drivers::tuple_type_driven(
         check,
         count,
         |check, position, _| {
@@ -624,7 +626,7 @@ pub(crate) fn exit<'s>(
         return match value {
             Some(local) => {
                 let typed = check.variable(Fresh::NEW, local)?;
-                crate::expression::checked(check, node, typed, expected)
+                crate::checked::checked(check, node, typed, expected)
             }
             None => crate::statements::block_value(check, node, None, Some(expected)),
         };
@@ -660,7 +662,7 @@ pub(crate) fn exit<'s>(
         let subject = check.subject();
         let function = check.variable(Fresh::NEW, label)?;
         let called = call_with(check, node, function, subject, operands, None)?;
-        return crate::expression::checked(check, node, called, expected);
+        return crate::checked::checked(check, node, called, expected);
     }
     // A token handed on is asked of the search, as a call asks one it
     // leaves out.
@@ -674,7 +676,7 @@ pub(crate) fn exit<'s>(
     let last = crate::tokens::given_last(check, &telescope, &left_out)?;
     let count = written.len() + 1 + carried.len();
     let step = check.tuple(Fresh::NEW, expected, count)?;
-    crate::call::driven(check, last, step, |check, parameter| {
+    crate::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         if left_out[position] {
             return crate::call::argument(check, node, None, parameter, &signs[position]);
@@ -691,7 +693,7 @@ pub(crate) fn exit<'s>(
         } else {
             current_standing(check, carried[position - written.len() - 1].origin)?
         };
-        crate::expression::checked(check, node, part, parameter.expected)
+        crate::checked::checked(check, node, part, parameter.expected)
             .map(crate::call::Answer::from)
     })
 }
@@ -737,7 +739,7 @@ pub(crate) fn opened<'s>(
     let began = subject.began();
     // The tuple is a name in front, and the statement opens the name:
     // its fields are those of the name's slot, held as the tuple is.
-    let Some(local) = front::bound_local(check, node, began, result)? else {
+    let Some(local) = crate::in_front::bound_local(check, node, began, result)? else {
         return Err(check.elaboration.error_found_by(
             Code::CallIsNoTerm,
             "theory.md#rules",
@@ -745,7 +747,7 @@ pub(crate) fn opened<'s>(
             Message::new("this writes a local, and nothing runs here"),
         ));
     };
-    let Some(mut writing) = front::take(check) else {
+    let Some(mut writing) = crate::in_front::take(check) else {
         return Err(check.elaboration.error_found_by(
             Code::CallIsNoTerm,
             "theory.md#rules",
@@ -769,7 +771,7 @@ pub(crate) fn opened<'s>(
     // The name is opened where the statement in front stands, its use
     // and all.
     let statement = writing.statement;
-    let outcome = crate::front::write_in_front(check, statement, (), |check, ()| {
+    let outcome = crate::in_front::write_in_front(check, statement, (), |check, ()| {
         let subject = check.subject();
         let result = check.variable(Fresh::NEW, local)?;
         bindings = check.open_statement(&mut writing.sequence, result, &subject, &interned)?;
@@ -789,7 +791,7 @@ pub(crate) fn opened<'s>(
             }
         }
     }
-    front::put(check, writing);
+    crate::in_front::put(check, writing);
     outcome?;
     stand_at(check, at_node(node));
     let Some(Value::Local(value)) = value else {
@@ -881,7 +883,7 @@ pub(crate) fn writing_part<'s>(
     let after = match meeting {
         Some(meeting) => {
             if !crate::meetings::decide(check, node, meeting)? {
-                return crate::expression::checked(check, node, walked, value).map(Some);
+                return crate::checked::checked(check, node, walked, value).map(Some);
             }
             crate::meetings::opened_fields(check, meeting)
         }
@@ -897,7 +899,7 @@ pub(crate) fn writing_part<'s>(
             luminus_rules::Typing::computed(check, |check| check.variable(Fresh::NEW, local))?;
         front::bound_constant(check, (node, name), began, part)?;
     }
-    crate::expression::checked(check, node, opened, value).map(Some)
+    crate::checked::checked(check, node, opened, value).map(Some)
 }
 
 /// `mutable name = value;` (`language/syntax.md`, Blocks): a new local

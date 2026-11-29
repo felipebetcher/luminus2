@@ -61,9 +61,10 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Held, Standing, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 
+use crate::checked::{stand_at, unknown_type};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
-use crate::expression::{Operand, call_with, check_against, stand_at, unknown_type};
-use crate::front;
+use crate::expression::{Operand, call_with, check_against};
+use crate::heads::{standing, standing_for};
 use crate::labels::label;
 use crate::signatures::{Item, SourceBinders};
 use crate::writes::{
@@ -121,22 +122,6 @@ pub(crate) fn used_once(check: &mut Elaborator<'_>, local: luminus_rules::Local)
         check.held(mark, type_, Held::Linear),
         Ok(Held::Linear | Held::Tracked)
     )
-}
-
-/// The local that stands for one handed on where the walk is.
-pub(crate) fn standing(check: &Elaborator<'_>, handed: Handed<'_>) -> Elab<luminus_rules::Local> {
-    standing_for(check, handed.origin)
-}
-
-/// The local that stands for an origin where the walk is.
-pub(crate) fn standing_for(
-    check: &Elaborator<'_>,
-    origin: luminus_rules::Local,
-) -> Elab<luminus_rules::Local> {
-    match check.elaboration.standing_for(origin) {
-        Some((_, local)) => Ok(local),
-        None => Err(luminus_rules::Wrong::Malformed.into()),
-    }
 }
 
 /// The value of a local handed on where the walk stands, typed apart,
@@ -395,7 +380,8 @@ pub(crate) fn jumped<'s>(
             entries: jump.entries,
             expected,
         };
-        let placeholder = crate::walk::postpone(check, step, Some(expected), on, at_node(node))?;
+        let placeholder =
+            crate::tokens::waiting::postpone(check, step, Some(expected), on, at_node(node))?;
         let value = check.value(&placeholder)?;
         if let Some(at) = check.waits_on(value)? {
             crate::heads::stands(check, head, path, at);
@@ -409,7 +395,7 @@ pub(crate) fn jumped<'s>(
         return turned(check, node, (head, path, Some(jump.entries)), expected);
     }
     let typed = call_loop(check, node, jump.of, Some(jump.entries))?;
-    crate::expression::checked(check, node, typed, expected)
+    crate::checked::checked(check, node, typed, expected)
 }
 
 /// A call of a loop: its written variables and what it carries at their
@@ -498,7 +484,7 @@ pub(crate) fn turned<'s>(
     expected: Expected,
 ) -> Elab<Typed> {
     let typed = call_on_path(check, node, (head, path, entries))?;
-    crate::expression::checked(check, node, typed, expected)
+    crate::checked::checked(check, node, typed, expected)
 }
 
 /// The call of a loop's join point on a path of its decided head: the
@@ -634,18 +620,18 @@ pub(crate) fn loop_<'s>(
     let Some((value, meeting)) = own else {
         // The call is the end itself.
         return match expected {
-            Some(expected) => crate::expression::checked(check, node, call, expected),
+            Some(expected) => crate::checked::checked(check, node, call, expected),
             None => Ok(call),
         };
     };
     if !tuple {
-        return crate::expression::checked(check, node, call, value);
+        return crate::checked::checked(check, node, call, value);
     }
     let after = crate::meetings::opened_fields(check, meeting);
     let opened = opened(check, node, &subject, call, &handed.0, &after)?;
     // The value comes out at the type its field states, which fits the
     // one expected, waiting where an unknown does.
-    crate::expression::checked(check, node, opened, value)
+    crate::checked::checked(check, node, opened, value)
 }
 
 /// The join point of a loop, bound in front of the statement in work.
@@ -659,7 +645,7 @@ fn join_point<'s>(
     unbounded: bool,
     body: Node,
 ) -> Elab<InWork<'s>> {
-    let Some(mut writing) = front::take(check) else {
+    let Some(mut writing) = crate::in_front::take(check) else {
         return Err(check.elaboration.error_found_by(
             Code::CallIsNoTerm,
             "theory.md#rules",
@@ -668,7 +654,7 @@ fn join_point<'s>(
         ));
     };
     let statement = writing.statement;
-    let outcome = crate::front::write_in_front(check, statement, (), |check, ()| {
+    let outcome = crate::in_front::write_in_front(check, statement, (), |check, ()| {
         join_in(
             check,
             &mut writing,
@@ -680,7 +666,7 @@ fn join_point<'s>(
             body,
         )
     });
-    front::put(check, writing);
+    crate::in_front::put(check, writing);
     outcome
 }
 
@@ -773,7 +759,7 @@ fn join_in<'s>(
     let source = SourceBinders::new(check, invariants);
     let expected = binding.expected();
     let rebinding = Rebinding::of(check, written, layout.opened, carried)?;
-    let function = crate::functions::function_driven(
+    let function = crate::function_drivers::function_driven(
         check,
         (expected, Some(awaited)),
         Some(kind),
@@ -823,7 +809,7 @@ fn join_in<'s>(
                 crate::heads::enters(check, head, reads, &binders);
             }
             under_binders(check, (&rebinding, level), |check| {
-                front::body(check, (asked, Some(ends)), |check| {
+                crate::in_front::body(check, (asked, Some(ends)), |check| {
                     let walked = self::body(check, body, asked)?;
                     if let Some(head) = head {
                         crate::loop_heads::decide(check, head)?;
@@ -1013,10 +999,10 @@ fn parted<'s>(
         }
         let local = standing(check, handed)?;
         let type_ = check.local_type(local);
-        let Some(arguments) = crate::meetings::arguments(check, type_)? else {
+        let Some(arguments) = crate::heads::arguments(check, type_)? else {
             continue;
         };
-        let types = crate::meetings::argument_types(check, type_, &arguments)?;
+        let types = crate::heads::argument_types(check, type_, &arguments)?;
         let declared = crate::log_entries::logs_of(check, type_)?;
         let mut follows = Vec::with_capacity(arguments.len());
         let mut parts = Vec::with_capacity(arguments.len());
@@ -1085,7 +1071,7 @@ fn followed<'s>(
 /// The tuple type of the parts of what a loop carries, each erased, at
 /// its type at the entry: the type of its opened binder (`heads.rs`).
 fn opened_tuple(check: &mut Elaborator<'_>, types: &[Value]) -> Elab<Value> {
-    let typed = crate::signatures::tuple_type_driven(
+    let typed = crate::function_drivers::tuple_type_driven(
         check,
         types.len(),
         |check, position, _| {
@@ -1132,7 +1118,7 @@ fn part_unknowns(
         }
         let depth = check.elaboration.scope.len();
         let level = WriterLevel::now(check);
-        let typed = crate::signatures::function_type_driven(
+        let typed = crate::function_drivers::function_type_driven(
             check,
             written.len() + 1,
             Some(luminus_rules::terms::Kind::Erased),
@@ -1183,7 +1169,7 @@ fn part_unknowns(
             },
         );
         let expected = check.as_expected(&typed?.0)?;
-        let (unknown, hole) = crate::expression::unknown_at(
+        let (unknown, hole) = crate::unify::unknown_at(
             check,
             expected,
             at_node(node),
@@ -1292,7 +1278,7 @@ fn signature<'s>(
         }
         made.push(values);
     }
-    let typed = crate::signatures::function_type_driven(
+    let typed = crate::function_drivers::function_type_driven(
         check,
         layout.count(),
         Some(kind),
@@ -1334,7 +1320,7 @@ fn signature<'s>(
                         .map(|entry| entry.local)
                         .collect();
                     let value = check.value(&type_)?;
-                    let mut arguments = crate::meetings::arguments(check, value)?
+                    let mut arguments = crate::heads::arguments(check, value)?
                         .ok_or(luminus_rules::Wrong::Malformed)?;
                     for (position, (argument, part)) in
                         arguments.iter_mut().zip(&made[at]).enumerate()
@@ -1432,7 +1418,7 @@ fn signature<'s>(
             // The result is an unknown under the binders, which the
             // meeting solves to what it decides, read over them.
             Some(meeting) => {
-                let typed = crate::expression::unknown_type(check, at_node(node))?;
+                let typed = crate::checked::unknown_type(check, at_node(node))?;
                 let value = check.value(&typed)?;
                 let inner = check
                     .waits_on(value)?
@@ -1485,7 +1471,7 @@ fn entry_invariants<'s>(
     // The tuple's type, and the tuple, are settled before the body: what
     // waits in them is taken up here.
     let since = crate::unify::Since::begin(check);
-    let typed = crate::signatures::tuple_type_driven(
+    let typed = crate::function_drivers::tuple_type_driven(
         check,
         count,
         |check, position, _| match written.get(position) {
@@ -1534,11 +1520,11 @@ fn entry_invariants<'s>(
             .collect();
         let last = crate::tokens::given_last(check, &telescope, &left_out)?;
         let step = check.tuple(Fresh::NEW, expected, count)?;
-        crate::call::driven(check, last, step, |check, parameter| {
+        crate::checked::driven(check, last, step, |check, parameter| {
             let position = parameter.position;
             if let Some(name) = written.get(position) {
                 let part = current(check, name)?;
-                return crate::expression::checked(check, node, part, parameter.expected)
+                return crate::checked::checked(check, node, part, parameter.expected)
                     .map(crate::call::Answer::from);
             }
             crate::call::argument(check, node, None, parameter, &signs[position])
@@ -1626,7 +1612,7 @@ fn handed_operands<'s>(
             Some((_, held, steps)) => {
                 let part = luminus_rules::Typing::part_apart(check, |check| {
                     let token = crate::tokens::written(check, held)?;
-                    crate::casts::cast_along(check, node, token, steps)
+                    crate::proof_casts::cast_along(check, node, token, steps)
                 })?;
                 Operand::Walked { node, part }
             }
@@ -2123,14 +2109,14 @@ pub(crate) fn local_recursion<'s>(
     body: Node,
     result: Expected,
 ) -> Elab<Typed> {
-    let Some(mut writing) = front::take(check) else {
+    let Some(mut writing) = crate::in_front::take(check) else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let statement = writing.statement;
-    let joined = crate::front::write_in_front(check, statement, (), |check, ()| {
+    let joined = crate::in_front::write_in_front(check, statement, (), |check, ()| {
         recursive_join(check, &mut writing, node, label, (type_, names), body)
     });
-    front::put(check, writing);
+    crate::in_front::put(check, writing);
     let join = joined?;
     let subject = check.subject();
     let function = check.variable(Fresh::NEW, join)?;
@@ -2144,7 +2130,7 @@ pub(crate) fn local_recursion<'s>(
         operands.push(Operand::Walked { node, part });
     }
     let called = call_with(check, node, function, subject, operands, None)?;
-    crate::expression::checked(check, node, called, result)
+    crate::checked::checked(check, node, called, result)
 }
 
 fn recursive_join<'s>(
@@ -2187,7 +2173,7 @@ fn recursive_join<'s>(
         .context
         .push(Recursive { label, join, depth });
     let expected = binding.expected();
-    let function = crate::functions::function_driven(
+    let function = crate::function_drivers::function_driven(
         check,
         (expected, Some(awaited)),
         None,
@@ -2206,7 +2192,9 @@ fn recursive_join<'s>(
                 check.elaboration.enter_marked(None, local, mark);
             }
         },
-        |check, _, asked| front::body(check, (asked, None), |check| self::body(check, body, asked)),
+        |check, _, asked| {
+            crate::in_front::body(check, (asked, None), |check| self::body(check, body, asked))
+        },
     );
     check.elaboration.context.pop::<Recursive>();
     let function = match function {

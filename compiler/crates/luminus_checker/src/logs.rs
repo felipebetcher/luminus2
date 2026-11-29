@@ -240,7 +240,7 @@ logs! {
     /// The reasons found for the members that have their bodies.
     reasons: Appended<(Member, luminus_rules::Reason)>,
     /// The bindings whose values wait for the end of the block, which
-    /// decides the members their calls lean on (`front::decided_late`).
+    /// decides the members their calls lean on (`in_front::decided_late`).
     late: Appended<luminus_rules::Late>,
     /// The comparisons that wait on one of those values at the end of
     /// their statement, asked again when the block ends.
@@ -279,7 +279,7 @@ logs! {
     /// The fields written of locals with no address (`records.rs`).
     written_fields: Appended<crate::records::Written>,
     /// The part as written that each local bound in front with no name
-    /// was bound for, which a message names it by (`front.rs`,
+    /// was bound for, which a message names it by (`in_front.rs`,
     /// `bound_local`).
     as_written: Keyed<Local, String>,
     /// Each decided hole that waits, with the hypotheses of its scope it

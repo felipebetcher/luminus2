@@ -381,7 +381,7 @@ const DECIDERS: &[Decider] = &[
                 "the type of a fact found",
             ),
             (
-                "luminus_checker/src/tokens/request.rs free read",
+                "luminus_checker/src/token_requests.rs free read",
                 "the type of a function called",
             ),
             (
@@ -597,7 +597,7 @@ const DECIDERS: &[Decider] = &[
     // waits: three copies each read a part of that (unit 35). The others
     // that read the call of a neutral ask another question of it.
     (
-        "equality::called(",
+        "roles::called(",
         "luminus_checker/",
         &[
             (
@@ -810,7 +810,7 @@ const DECIDERS: &[Decider] = &[
                 "sends a marked node to `marking`",
             ),
             (
-                "luminus_checker/src/signatures.rs free argument_holes",
+                "luminus_checker/src/function_drivers.rs free argument_holes",
                 "a walk of the syntax that looks through every prefix and reads none",
             ),
             (
@@ -860,7 +860,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_checker/",
         &[
             (
-                "luminus_checker/src/front.rs free opened_local",
+                "luminus_checker/src/in_front.rs free opened_local",
                 "a local opened in front into names for its fields: a call bound in front, the \
                  tokens it gives back into scope, and a record on the path a `match` reads, of \
                  the program or of the search, so that the path is refined as it stands; and the \
@@ -911,20 +911,20 @@ const DECIDERS: &[Decider] = &[
                  that uses the token as a move does",
             ),
             (
-                "luminus_checker/src/front.rs free taken_apart",
+                "luminus_checker/src/in_front.rs free taken_apart",
                 "the equation a read gives, taken apart in front so that the value read is the \
                  content",
             ),
             (
-                "luminus_checker/src/front.rs free bind",
+                "luminus_checker/src/in_front.rs free bind",
                 "a part walked for the statement in work, bound in front of it from where it began",
             ),
             (
-                "luminus_checker/src/front.rs free reserved_local",
+                "luminus_checker/src/in_front.rs free reserved_local",
                 "a statement reserved for a part whose walk waits, which hands in the unknown that stands for the part",
             ),
             (
-                "luminus_checker/src/walk.rs free keep_moves",
+                "luminus_checker/src/tokens/waiting.rs free keep_moves",
                 "the mark of the moves of a request that waits, taken in front of its statement, \
                  where they are written once it is answered",
             ),
@@ -997,14 +997,14 @@ const DECIDERS: &[Decider] = &[
         ],
     ),
     // A part meets the type expected of it in one place, which takes up
-    // what the meeting woke before the part is read (`expression.rs`,
+    // what the meeting woke before the part is read (`checked.rs`,
     // `checked`): a part left woken and not taken up is read open by the
     // next rule, as a `match` read a literal of its scrutinee.
     (
         ".checked(",
         "luminus_checker/",
         &[(
-            "luminus_checker/src/expression.rs free by_rule",
+            "luminus_checker/src/checked.rs free by_rule",
             "the one driver of the rule, which the meeting under `checked` reaches, and \
              its steps: a list of cells seen as the array expected, the family of a cast",
         )],
@@ -1162,7 +1162,7 @@ const DECIDERS: &[Decider] = &[
                  given, and reads no scope",
             ),
             (
-                "luminus_checker/src/casts.rs free decided_equation",
+                "luminus_checker/src/proof_casts.rs free decided_equation",
                 "the proof of a pair of a cast, where the walk stands",
             ),
             (
@@ -1513,7 +1513,7 @@ const DECIDERS: &[Decider] = &[
         "check.alone(",
         "luminus_checker/",
         &[(
-            "luminus_checker/src/statements.rs free alone",
+            "luminus_checker/src/in_front.rs free alone",
             "the one reader of the constructor a type leaves where a step stands",
         )],
     ),
@@ -1552,7 +1552,7 @@ const DECIDERS: &[Decider] = &[
                 "a form that names nothing",
             ),
             (
-                "luminus_checker/src/signatures.rs free argument_holes",
+                "luminus_checker/src/function_drivers.rs free argument_holes",
                 "a `_` entry of a call in a signature is a binder of it",
             ),
             (
@@ -1607,7 +1607,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_checker/",
         &[
             (
-                "luminus_checker/src/cases.rs free constructor_head",
+                "luminus_checker/src/shapes.rs free constructor_head",
                 "a list written as a literal read as its constructors, as the rules read it",
             ),
             (
@@ -1663,7 +1663,7 @@ const DECIDERS: &[Decider] = &[
                 "a type that is a sort or may become one: an unknown or a call that waits",
             ),
             (
-                "luminus_checker/src/expression.rs free signs_of",
+                "luminus_checker/src/printer.rs free signs_of",
                 "waits on an unknown head where the fields of a type are asked",
             ),
             (
@@ -1675,11 +1675,11 @@ const DECIDERS: &[Decider] = &[
                 "`Names::shape`, the block of a shape, no value",
             ),
             (
-                "luminus_checker/src/meetings.rs free arguments",
+                "luminus_checker/src/heads.rs free arguments",
                 "where paths meet a type is read before any definition in it unfolds",
             ),
             (
-                "luminus_checker/src/meetings.rs free same_head",
+                "luminus_checker/src/heads.rs free same_head",
                 "where paths meet a type is read before any definition in it unfolds",
             ),
             (
@@ -1699,7 +1699,7 @@ const DECIDERS: &[Decider] = &[
                 "waits on an unknown head where the constructors of a type are asked",
             ),
             (
-                "luminus_checker/src/shapes.rs free called_as_it_stands",
+                "luminus_checker/src/printer.rs free called_as_it_stands",
                 "the one reader of the member at a value's head",
             ),
             (
@@ -1735,11 +1735,11 @@ const DECIDERS: &[Decider] = &[
                 "an argument of a request that is an unknown, refuted by the contradiction",
             ),
             (
-                "luminus_checker/src/tokens/request.rs free headed",
+                "luminus_checker/src/token_requests.rs free headed",
                 "the search reads the type a request asks by every head",
             ),
             (
-                "luminus_checker/src/tokens/request.rs free matched",
+                "luminus_checker/src/token_requests.rs free matched",
                 "the search compares a candidate with a request by every head",
             ),
             (
@@ -1776,7 +1776,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_checker/",
         &[
             (
-                "luminus_checker/src/meetings.rs free differ",
+                "luminus_checker/src/heads.rs free differ",
                 "the parts that differ where paths meet open",
             ),
             (
@@ -2408,19 +2408,16 @@ const TOKEN_ROLES: &[(&str, &str)] = &[
 ];
 
 /// The places that mention a member by its role as a part
-/// (`expression.rs`, `role_mention`), each with the rule that takes the
+/// (`roles.rs`, `role_mention`), each with the rule that takes the
 /// part. A part no rule takes is read where the walk stood, so a mention
 /// of an erased member, as `Equal`, made for its value alone is one used
 /// where code runs: the value alone is `role_value`, which gives the part
 /// up once its value is read (`computed_value`).
 const ROLE_MENTIONS: &[(&str, &str)] = &[
     (
-        "luminus_checker/src/expression.rs",
-        "`role_value` gives it up once its value is read (`computed_value`)",
-    ),
-    (
-        "luminus_checker/src/literals.rs",
-        "`library`, a part its callers give a rule: a callee, a type",
+        "luminus_checker/src/library.rs",
+        "`role_value` gives it up once its value is read (`computed_value`); `library`, a part \
+         its callers give a rule: a callee, a type",
     ),
     (
         "luminus_checker/src/roles.rs",
@@ -2431,7 +2428,7 @@ const ROLE_MENTIONS: &[(&str, &str)] = &[
         "`Unit` and `Empty` as types, each taken by `as_expected` or the rule of a type",
     ),
     (
-        "luminus_checker/src/rows.rs",
+        "luminus_checker/src/motives.rs",
         "`Empty` as the type of a branch, taken by the rule of the branch",
     ),
     (

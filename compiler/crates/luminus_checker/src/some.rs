@@ -18,15 +18,12 @@ use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Shape, Type
 use luminus_syntax::{Children, Expression, Node, Postfix};
 
 use crate::call::{Callee, Entries, One, read_entries};
+use crate::checked::checked;
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
-use crate::expression::{check_against, checked, infer, unknown_at};
+use crate::expression::{check_against, infer};
+use crate::pieces::fields;
+use crate::unify::unknown_at;
 use crate::unknowns::Purpose;
-
-/// How many fields a type has where it is a some-type, read by the
-/// rules' one reader of its shape (`Check::some_type`).
-pub(crate) fn fields(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<usize>> {
-    Ok(check.some_type(type_)?.map(|count| count as usize))
-}
 
 /// What the walk of a some-type keeps between the steps of its rule.
 struct Forming {
@@ -162,7 +159,7 @@ pub(crate) fn formed<'s>(
         arguments: Vec::new(),
     };
     let count = left.len() + 1;
-    let type_ = crate::signatures::tuple_type_driven(
+    let type_ = crate::function_drivers::tuple_type_driven(
         check,
         count,
         |check, position, _| {
@@ -220,14 +217,15 @@ pub(crate) fn formed<'s>(
             let (head, subject) = (head, subject);
             let mut arguments = std::mem::take(&mut forming.arguments).into_iter();
             let count = signs.len();
-            let applied = crate::call::called(check, head, &subject, count, |check, parameter| {
-                let typed = match arguments.next() {
-                    Some(Argument::Walked(walked)) => walked,
-                    Some(Argument::Field(local)) => check.variable(Fresh::NEW, local)?,
-                    None => return Err(luminus_rules::Wrong::ArgumentCount.into()),
-                };
-                checked(check, node, typed, parameter.expected)
-            })?;
+            let applied =
+                crate::checked::called(check, head, &subject, count, |check, parameter| {
+                    let typed = match arguments.next() {
+                        Some(Argument::Walked(walked)) => walked,
+                        Some(Argument::Field(local)) => check.variable(Fresh::NEW, local)?,
+                        None => return Err(luminus_rules::Wrong::ArgumentCount.into()),
+                    };
+                    checked(check, node, typed, parameter.expected)
+                })?;
             let name = Some(check.check.name("self"));
             Ok(BinderPart {
                 name,
@@ -288,7 +286,7 @@ pub(crate) fn through<'s>(
     value: impl FnOnce(&mut Elaborator<'s>, Expected) -> Elab<Typed>,
 ) -> Elab<Typed> {
     let mut value = Some(value);
-    crate::call::tupled(check, expected, count, |check, parameter| {
+    crate::checked::tupled(check, expected, count, |check, parameter| {
         if parameter.position + 1 < count {
             return Ok::<_, Stop>(
                 unknown_at(check, parameter.expected, at_node(node), Purpose::Made)?.1,
@@ -370,7 +368,13 @@ pub(crate) fn view_at(
                 expected,
                 values,
             };
-            return crate::walk::postpone(check, step, Some(expected), unknown, at_node(node));
+            return crate::tokens::waiting::postpone(
+                check,
+                step,
+                Some(expected),
+                unknown,
+                at_node(node),
+            );
         }
     }
     let Some(some) = check.pointed(walked.type_())? else {
@@ -498,7 +502,7 @@ fn left_out(
         Ok(())
     };
     let count = left.len() + 1;
-    let typed = crate::signatures::tuple_type_driven(
+    let typed = crate::function_drivers::tuple_type_driven(
         check,
         count,
         |check, position, _| {

@@ -25,6 +25,7 @@
 //! O(the words of their numbers). Space: the arguments of the call.
 
 use super::*;
+use crate::tokens::report::named;
 
 /// The instance of a trait of the moves at the former of a token
 /// (`language/tokens.md`, The moves): the member the table holds at the
@@ -34,7 +35,7 @@ use super::*;
 /// left out, for the end of the move's statement to decide. None where
 /// the table holds none, or the former is of the block in work, which no
 /// block before it can give an instance.
-pub(super) struct Instance<'s> {
+pub(crate) struct Instance<'s> {
     of: InstanceOf<'s>,
     arguments: Vec<Value>,
 }
@@ -81,7 +82,7 @@ enum InstanceOf<'s> {
 /// whose family abstracts the part; none, for one whose family abstracts
 /// every argument it does not fix, as `Forgettable`'s.
 #[derive(Clone, Copy)]
-pub(super) enum Applied {
+pub(crate) enum Applied {
     ButPart,
     Nothing,
 }
@@ -103,7 +104,7 @@ pub(super) fn fractional<'s>(
 /// past its binders, is `Fractional` of a family headed by `r.f`, as a
 /// field of a class of Lean that is an instance of another is one at its
 /// own projection (`instance` on a structure's parent projection).
-pub(super) fn instance_of<'s>(
+pub(crate) fn instance_of<'s>(
     check: &mut Elaborator<'s>,
     trait_: Role,
     asked: &Asked,
@@ -174,7 +175,7 @@ fn field_instance(
     let Some(record_type) = check.type_of_value(record)? else {
         return Ok(None);
     };
-    let Some((_, signs)) = crate::expression::field_signs(check, record_type)? else {
+    let Some((_, signs)) = crate::printer::field_signs(check, record_type)? else {
         return Ok(None);
     };
     for field in 0..signs.len() as u32 {
@@ -462,7 +463,7 @@ pub(super) fn natural(
     node: Node,
     words: &[u32],
 ) -> Elab<Option<Value>> {
-    let Some(of) = crate::contents::library_value(check, Role::Natural, &[])? else {
+    let Some(of) = crate::library::library_value(check, Role::Natural, &[])? else {
         return Ok(None);
     };
     let _ = node;
@@ -675,7 +676,7 @@ pub(super) fn pointed(check: &mut Elaborator<'_>, asked: &Asked) -> Elab<Option<
 /// A token as a part, walked where it is asked: the local and the fields
 /// read of it.
 pub(crate) fn written(check: &mut Elaborator<'_>, held: &Held) -> Elab<Typed> {
-    if let Some(part) = crate::environment::through(check, held.local, &held.path, held.type_)? {
+    if let Some(part) = crate::in_front::through(check, held.local, &held.path, held.type_)? {
         return Ok(part);
     }
     let subjects: Vec<luminus_rules::Subject> = held.path.iter().map(|_| check.subject()).collect();
@@ -735,7 +736,7 @@ pub(super) fn moved_through<'s>(
     operands: Vec<(&'static str, Operand)>,
     count: usize,
 ) -> Elab<Vec<Local>> {
-    let Some(statement) = crate::front::statement_began(check) else {
+    let Some(statement) = crate::in_front::statement_began(check) else {
         return Err(no_room(check, node));
     };
     // An instance that is a function is applied in a statement of its
@@ -749,12 +750,13 @@ pub(super) fn moved_through<'s>(
             for &argument in &instance.arguments {
                 given.push((None, value_operand(check, node, argument)?));
             }
-            let bound = crate::front::write_in_front(check, statement, given, |check, given| {
-                let began = check.began();
-                let at = instance_mentioned(check, instance)?;
-                let applied = crate::expression::call_written(check, node, at, given)?;
-                crate::front::opened(check, node, began, applied, 1)
-            })?;
+            let bound =
+                crate::in_front::write_in_front(check, statement, given, |check, given| {
+                    let began = check.began();
+                    let at = instance_mentioned(check, instance)?;
+                    let applied = crate::expression::call_written(check, node, at, given)?;
+                    crate::in_front::opened(check, node, began, applied, 1)
+                })?;
             match bound.as_deref() {
                 Some(&[bound]) => Some(bound),
                 _ => return Err(no_room(check, node)),
@@ -765,7 +767,7 @@ pub(super) fn moved_through<'s>(
         .into_iter()
         .map(|(name, operand)| (Some(name), operand))
         .collect();
-    let made = crate::front::write_in_front(check, statement, operands, |check, operands| {
+    let made = crate::in_front::write_in_front(check, statement, operands, |check, operands| {
         let began = check.began();
         let applied = match bound {
             Some(bound) => check.variable(Fresh::NEW, bound)?,
@@ -774,9 +776,9 @@ pub(super) fn moved_through<'s>(
         let Some(index) = crate::decisions::field_index(check, applied.type_(), field)? else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
-        let function = crate::expression::field_written(check, applied, index as u32)?;
+        let function = crate::checked::field_written(check, applied, index as u32)?;
         let call = crate::expression::call_written(check, node, function, operands)?;
-        crate::front::opened(check, node, began, call, count)
+        crate::in_front::opened(check, node, began, call, count)
     })?;
     match made {
         Some(made) => Ok(made),
@@ -786,7 +788,7 @@ pub(super) fn moved_through<'s>(
 
 /// The instance as a part: the member's mention, or the field of the
 /// record it is.
-pub(super) fn instance_mentioned<'s>(
+pub(crate) fn instance_mentioned<'s>(
     check: &mut Elaborator<'s>,
     instance: &Instance<'s>,
 ) -> Elab<Typed> {
@@ -794,7 +796,63 @@ pub(super) fn instance_mentioned<'s>(
         InstanceOf::Member(block, member) => crate::resolve::member(check, block, member),
         InstanceOf::Field(record, field) => {
             let record = check.written_typed(record)?;
-            crate::expression::field_written(check, record, field)
+            crate::checked::field_written(check, record, field)
         }
     }
+}
+
+/// LUS4019 where a token holds less than the part asked: the token, the
+/// part it holds and the part asked, with a note where each part of a
+/// token at the same address that a use spent went
+/// (`language/tokens.md`, What a request takes).
+pub(crate) fn part_short(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    asked: &Asked,
+    address: Option<Value>,
+    held: &Held,
+    position: usize,
+) -> Stop {
+    let wanted = crate::printer::printed(check, asked.arguments[position]);
+    let has = match argument_of(check, held.type_, position) {
+        Ok(has) => crate::printer::printed(check, has),
+        Err(_) => "_".to_owned(),
+    };
+    // A token a move made has no name: its type names it.
+    let token = match named(check, held) {
+        unnamed if unnamed == "`_`" => {
+            format!("the token `{}`", crate::printer::printed(check, held.type_))
+        }
+        token => token,
+    };
+    let message = Message::new("part {asked} is asked, and {token} holds part {held}")
+        .with("asked", Named::Text(wanted))
+        .with("token", Named::Text(token))
+        .with("held", Named::Text(has));
+    let mut diagnostic = luminus_diagnostics::Diagnostic::new(
+        Code::AccessNotWhole,
+        check.elaboration.place(at_node(node)),
+        message,
+    )
+    .found_by("tokens.md#the-search-for-tokens");
+    let spent = match address {
+        Some(address) => at_class(check, asked.key(), address),
+        None => candidates(check, asked.key()),
+    }
+    .map_or_else(|_| Vec::new(), |(_, spent)| spent);
+    for (went, place) in spent {
+        let Some(place) = place else {
+            continue;
+        };
+        let part = match argument_of(check, went.type_, position) {
+            Ok(part) => crate::printer::printed(check, part),
+            Err(_) => continue,
+        };
+        diagnostic = diagnostic.with_note(
+            place,
+            Message::new("part {part} went here").with("part", Named::Text(part)),
+        );
+    }
+    check.elaboration.logs.diagnostics.push(diagnostic);
+    Stop::Reported
 }

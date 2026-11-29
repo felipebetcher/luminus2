@@ -103,7 +103,7 @@ pub(crate) fn valid(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer>
 /// Whether the bytes are `to_bytes(item)` at a type that converts with
 /// `T`, as they stand.
 fn own_bytes(check: &mut Elaborator<'_>, held: Value, bytes: Value) -> Elab<bool> {
-    let Some(call) = crate::roles::library_call(
+    let Some(call) = crate::library::library_call(
         check,
         crate::shapes::Stands::AsItStands,
         bytes,
@@ -192,7 +192,7 @@ type Asked = (Target, Value, Value);
 /// The constructor of `Valid`, `T` and the bytes, where the type is
 /// `Valid(T, bytes)`.
 fn asked(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Asked>> {
-    let Some(call) = crate::roles::library_call(
+    let Some(call) = crate::library::library_call(
         check,
         crate::shapes::Stands::AsItStands,
         type_,
@@ -275,7 +275,7 @@ fn valid_value(
         bytes: &laid,
         read,
         words: Vec::new(),
-        natural: match contents::library_value(check, Role::Natural, &[])? {
+        natural: match crate::library::library_value(check, Role::Natural, &[])? {
             Some(natural) => natural,
             None => return Ok(Err(Unread::Because(NO_LIBRARY))),
         },
@@ -363,7 +363,7 @@ fn reason(field: usize) -> &'static str {
 /// `.Exact` at `from_bytes` of a proof of `Valid` of the bytes, each
 /// field a part. LUS3005 where none holds.
 pub(crate) fn kept(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let Some(call) = crate::roles::library_call(
+    let Some(call) = crate::library::library_call(
         check,
         crate::shapes::Stands::AsItStands,
         goal.type_(),
@@ -427,7 +427,7 @@ fn kept_of(
     }
     // `.Exact`, at the value a proof of `Valid` of the bytes reads.
     let mut steps = Vec::new();
-    let Some(asked) = contents::library_value(check, Role::Valid, &[held, bytes])? else {
+    let Some(asked) = crate::library::library_value(check, Role::Valid, &[held, bytes])? else {
         return Ok(fails("Kept", NO_LIBRARY));
     };
     // The proof as it was built, not a local that names it: its value is
@@ -500,7 +500,7 @@ fn alone_proved(
 /// hand by `held_bounded`; otherwise the goal it computes to, with the
 /// bound of each value in hand it reads a hypothesis.
 pub(crate) fn bounded(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let Some(call) = crate::roles::library_call(
+    let Some(call) = crate::library::library_call(
         check,
         crate::shapes::Stands::AsItStands,
         goal.type_(),
@@ -526,7 +526,7 @@ pub(crate) fn bounded(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answe
     }
     // What `Bounded` computes to: a goal of another head, or none.
     let opened = check.weak_head(asked)?;
-    if crate::roles::library_call(
+    if crate::library::library_call(
         check,
         crate::shapes::Stands::AsItStands,
         opened,
@@ -617,7 +617,7 @@ fn in_hand_read(
                 }
             }
             Value::Neutral(neutral) => {
-                if let Some((_, _, arguments)) = crate::equality::called(check, neutral) {
+                if let Some((_, _, arguments)) = crate::roles::called(check, neutral) {
                     for position in 0..arguments.count() {
                         work.push(check.argument_at(arguments, position)?);
                     }
@@ -764,7 +764,7 @@ impl Bytes {
 
 /// `values` where the bytes are `contents(numbers(values))`.
 fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
-    let Some(call) = crate::roles::library_call(
+    let Some(call) = crate::library::library_call(
         check,
         crate::shapes::Stands::AsItStands,
         bytes,
@@ -777,7 +777,7 @@ fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
         return Ok(None);
     };
     Ok(
-        match crate::roles::library_call(
+        match crate::library::library_call(
             check,
             crate::shapes::Stands::AsItStands,
             list,
@@ -793,7 +793,7 @@ fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
 
 /// `layout(T)`, as the rules compute it; none where it is stuck.
 fn layout_of(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<Value>> {
-    let Some(layout) = contents::library_value(check, Role::LayoutOf, &[held])? else {
+    let Some(layout) = crate::library::library_value(check, Role::LayoutOf, &[held])? else {
         return Ok(None);
     };
     let weak = check.weak_head(layout)?;
@@ -811,20 +811,20 @@ fn closed_size(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<u64>> {
 
 /// `size(T)`, `size_of(layout(T))`, as a value, closed or not.
 pub(crate) fn size(check: &mut Elaborator<'_>, of: Value) -> Elab<Value> {
-    let layout = contents::library_value(check, Role::LayoutOf, &[of])?
+    let layout = crate::library::library_value(check, Role::LayoutOf, &[of])?
         .ok_or(luminus_rules::Wrong::Malformed)?;
     size_of(check, layout)
 }
 
 /// `Valid(T, bytes)`, the goal of a move from bytes to a cell.
 pub(crate) fn goal(check: &mut Elaborator<'_>, of: Value, bytes: Value) -> Elab<Value> {
-    contents::library_value(check, Role::Valid, &[of, bytes])?
+    crate::library::library_value(check, Role::Valid, &[of, bytes])?
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
 
 /// `size_of(layout)`.
 fn size_of(check: &mut Elaborator<'_>, layout: Value) -> Elab<Value> {
-    contents::library_value(check, Role::SizeOf, &[layout])?
+    crate::library::library_value(check, Role::SizeOf, &[layout])?
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
 
@@ -1054,12 +1054,13 @@ fn stretch_scalar(
             };
             let count = natural(check, reading.natural, count)?;
             let (Some(dropped), Some(from_numbers)) = (
-                contents::library_value(check, Role::Drop, &[word, at, values])?,
+                crate::library::library_value(check, Role::Drop, &[word, at, values])?,
                 bytes_member(check, Role::FromNumbers),
             ) else {
                 return Ok(None);
             };
-            let Some(window) = contents::library_value(check, Role::Take, &[word, count, dropped])?
+            let Some(window) =
+                crate::library::library_value(check, Role::Take, &[word, count, dropped])?
             else {
                 return Ok(None);
             };
@@ -1076,7 +1077,8 @@ fn stretch_scalar(
             )
         }
         ScalarKind::Byte {} => {
-            let Some(number_at) = contents::library_value(check, Role::NumberAt, &[values, at])?
+            let Some(number_at) =
+                crate::library::library_value(check, Role::NumberAt, &[values, at])?
             else {
                 return Ok(None);
             };
@@ -1144,7 +1146,7 @@ fn tag_number(
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(Err(Unread::Because(NOT_READ)));
         };
-        let Some(call) = crate::roles::library_call(
+        let Some(call) = crate::library::library_call(
             check,
             crate::shapes::Stands::AsItStands,
             byte,
@@ -1197,7 +1199,7 @@ fn digit_of_scope(
             continue;
         };
         let Some(equation) =
-            crate::casts::equation_goal(check, reading.goal.at(), [of, n, literal])?
+            crate::library::equation_goal(check, reading.goal.at(), [of, n, literal])?
         else {
             continue;
         };
@@ -1287,7 +1289,7 @@ fn closed_bytes(check: &mut Elaborator<'_>, contents: &[Value]) -> Elab<Option<V
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
-        let Some(call) = crate::roles::library_call(
+        let Some(call) = crate::library::library_call(
             check,
             crate::shapes::Stands::AsItStands,
             byte,
@@ -1343,7 +1345,7 @@ fn integer(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Opt
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
-        let Some(call) = crate::roles::library_call(
+        let Some(call) = crate::library::library_call(
             check,
             crate::shapes::Stands::AsItStands,
             byte,
@@ -1408,19 +1410,19 @@ fn word_read(
         natural(check, reading.natural, size)?,
     );
     let (Some(dropped), Some(word)) = (
-        contents::library_value(check, Role::Drop, &[content, start, reading.read])?,
-        contents::library_value(check, Role::FixedIntegerBytes, &[sign, width, value])?,
+        crate::library::library_value(check, Role::Drop, &[content, start, reading.read])?,
+        crate::library::library_value(check, Role::FixedIntegerBytes, &[sign, width, value])?,
     ) else {
         return Ok(false);
     };
     let (Some(window), Some(word)) = (
-        contents::library_value(check, Role::Take, &[content, size, dropped])?,
-        contents::library_value(check, Role::Contents, &[byte, word])?,
+        crate::library::library_value(check, Role::Take, &[content, size, dropped])?,
+        crate::library::library_value(check, Role::Contents, &[byte, word])?,
     ) else {
         return Ok(false);
     };
     let Some(equation) =
-        crate::casts::equation_goal(check, reading.goal.at(), [list, window, word])?
+        crate::library::equation_goal(check, reading.goal.at(), [list, window, word])?
     else {
         return Ok(false);
     };
@@ -1457,7 +1459,7 @@ fn address(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Opt
         let Some(byte) = contents::initialized_value(check, *content)? else {
             return Ok(None);
         };
-        let Some(call) = crate::roles::library_call(
+        let Some(call) = crate::library::library_call(
             check,
             crate::shapes::Stands::AsItStands,
             byte,
@@ -1512,7 +1514,7 @@ fn array(
     start: u64,
 ) -> Elab<Read> {
     let not_read = Ok(Err(Unread::Because(NOT_READ)));
-    let Some(array) = crate::arrays::array_type(check, held)? else {
+    let Some(array) = crate::library::array_type(check, held)? else {
         return not_read;
     };
     let element_size = size_of(check, element)?;
@@ -1629,7 +1631,7 @@ fn initialized_cells(
     let Some(initialized) = constructor_at(check, Role::Content, 1) else {
         return Ok(None);
     };
-    let Some(cell_type) = contents::library_value(check, Role::Content, &[held])? else {
+    let Some(cell_type) = crate::library::library_value(check, Role::Content, &[held])? else {
         return Ok(None);
     };
     let mut cells = Vec::with_capacity(items.len());

@@ -37,12 +37,12 @@
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_rules::terms::{Block, Member, Read, Term};
-use luminus_rules::{Asked, Conversion, Environment, Typed, Value, Wrong};
+use luminus_rules::terms::{Block, Member, Target};
+use luminus_rules::{Asked, EliminationShape, Fresh, HeadShape, Typed, Value, Wrong};
 use luminus_syntax::{BinderForm, Expression, Node, Statement, StatementForm, SyntaxTree};
 
 use crate::elaboration::{Elab, Elaboration, Elaborator, Stop, node as at_node};
-use crate::expression::{own, role_mention};
+use crate::equality::Call;
 use crate::role_table::Role;
 use luminus_structures::Map;
 
@@ -50,10 +50,10 @@ use luminus_structures::Map;
 /// plays it, which its own name in the text stands for.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Reading {
-    role: Role,
-    member: Member,
+    pub(crate) role: Role,
+    pub(crate) member: Member,
     /// A role the text reads that the run does not play.
-    missing: Option<Role>,
+    pub(crate) missing: Option<Role>,
 }
 
 /// Every expected type, parsed once in a process: an `external` for each
@@ -116,7 +116,7 @@ pub(crate) fn binder_names(role: Role) -> Option<Vec<Option<&'static str>>> {
 }
 
 /// The statement of a part of an expected type, and the node of its type.
-fn text(role: Role, part: Option<u32>) -> (Statement<'static>, Node) {
+pub(crate) fn text(role: Role, part: Option<u32>) -> (Statement<'static>, Node) {
     let texts = texts();
     let index = texts.statements[&(role, part)];
     let statement = texts
@@ -129,61 +129,6 @@ fn text(role: Role, part: Option<u32>) -> (Statement<'static>, Node) {
         unreachable!("each part is an `external`");
     };
     (statement, declared_type)
-}
-
-/// Checks a member that plays a role against the role's expected type
-/// (Agda's `BUILTIN`, `Agda.TypeChecking.Rules.Builtin`, checked against
-/// the type its table writes): the walk reads the text by role, the
-/// rules convert it with the declared type, which fills its holes,
-/// and the binders of both agree in mark and in whether a call writes
-/// them, which is how a call places its entries. Their names are not
-/// compared: a call the checker writes names the binders of the text,
-/// read at the place they have in it (`binder_names`, `expression.rs`,
-/// `call_written`), so a declaration names its binders as it likes. A
-/// `type` is checked so at its former and at each
-/// constructor the text lists, a constructor binder by binder. What does not fit is LUS1015 at the
-/// attribute, and a role the text reads that the run does not play is
-/// LUS1004 there. A text that does not elaborate otherwise, as one whose
-/// holes leave the kind of its function open, is a fault of this table,
-/// LUS9003, so it fails every program that loads the library, never
-/// passing for a declaration that does not fit. The constructors of a
-/// type the rules read by their place are its names in its order
-/// (`names_fit`). Nothing the walk did stays.
-///
-/// Time: the walk of the text and one conversion, O(the nodes of the two
-/// types), for each part.
-pub(crate) fn fits_expected(
-    check: &mut Elaborator<'_>,
-    role: Role,
-    member: Member,
-    attribute: Node,
-) -> Elab<()> {
-    names_fit(check, role, member, attribute)?;
-    let Some(expected) = role.expected() else {
-        return Ok(());
-    };
-    let mut parts = vec![(None, expected.type_, member)];
-    for &(number, text) in expected.constructors {
-        let constructor = check
-            .elaboration
-            .constructors(None, member)
-            .and_then(|constructors| constructors.get(number as usize))
-            .map(|constructor| constructor.member);
-        let Some(constructor) = constructor else {
-            return Err(differs(check, role, attribute, text));
-        };
-        parts.push((Some(number), text, constructor));
-    }
-    for (part, written, of) in parts {
-        let (fits, missing) = part_fits(check, (role, member, attribute), part, of)?;
-        if let Some(missing) = missing {
-            return Err(not_played(check, role, missing, attribute));
-        }
-        if !fits {
-            return Err(differs(check, role, attribute, written));
-        }
-    }
-    Ok(())
 }
 
 /// The constructors of the type that plays a role, by name in the order
@@ -214,7 +159,12 @@ pub(crate) fn reads_constructors(role: Role) -> bool {
 
 /// LUS1015 where the constructors of the type that plays a role are not
 /// those the rules read it by, in its order (`constructor_names`).
-fn names_fit(check: &mut Elaborator<'_>, role: Role, member: Member, attribute: Node) -> Elab<()> {
+pub(crate) fn names_fit(
+    check: &mut Elaborator<'_>,
+    role: Role,
+    member: Member,
+    attribute: Node,
+) -> Elab<()> {
     let Some(names) = constructor_names(role) else {
         return Ok(());
     };
@@ -270,7 +220,12 @@ pub(crate) fn not_played(
 }
 
 /// LUS1015: the declaration is not of the type its role is read at.
-fn differs(check: &mut Elaborator<'_>, role: Role, attribute: Node, expected: &str) -> Stop {
+pub(crate) fn differs(
+    check: &mut Elaborator<'_>,
+    role: Role,
+    attribute: Node,
+    expected: &str,
+) -> Stop {
     check.elaboration.error_found_by(
         Code::AttributeDoesNotFit,
         "library.md#roles",
@@ -281,149 +236,13 @@ fn differs(check: &mut Elaborator<'_>, role: Role, attribute: Node, expected: &s
     )
 }
 
-/// Whether the member `of` has the type of a part of the expected type
-/// of a role, and a role the text reads that the run does not play.
-fn part_fits(
-    check: &mut Elaborator<'_>,
-    (role, member, attribute): (Role, Member, Node),
-    part: Option<u32>,
-    of: Member,
-) -> Elab<(bool, Option<Role>)> {
-    let declared = check
-        .writer()
-        .declaration(of)
-        .ok_or(Wrong::Malformed)?
-        .type_();
-    let (statement, node) = text(role, part);
-    // What the comparison does is never kept: it only reads whether the
-    // two fit.
-    let tried = crate::elaboration::attempt(check, |check| {
-        let run = &mut check.elaboration;
-        let statement = std::mem::replace(&mut run.statement, statement);
-        let of_statement = std::mem::take(&mut run.of_statement);
-        let context = std::mem::take(&mut run.context);
-        run.reading_role = Some(Reading {
-            role,
-            member,
-            missing: None,
-        });
-        let first = crate::elaboration::unknowns(check).len();
-        let fits = compared(check, node, declared, first, part.is_some());
-        let run = &mut check.elaboration;
-        let missing = run.reading_role.take().and_then(|reading| reading.missing);
-        // A text that does not elaborate, but for a role it reads that
-        // the run does not play, is a fault of the table, whatever the
-        // declaration is: none.
-        let fits = match fits {
-            Ok(Fit::TextUnread) if missing.is_none() => None,
-            fits => Some(matches!(fits, Ok(Fit::Fits))),
-        };
-        run.statement = statement;
-        run.of_statement = of_statement;
-        run.context = context;
-        Ok(crate::elaboration::Tried::<(), _>::GivenUp((fits, missing)))
-    })?;
-    let (fits, missing) = match tried {
-        crate::elaboration::Tried::GivenUp(left) => left,
-        crate::elaboration::Tried::Kept(()) => (Some(false), None),
-    };
-    let Some(fits) = fits else {
-        let text = role.expected().map_or("", |expected| expected.type_);
-        return Err(check.elaboration.error(
-            Code::CompilerFault,
-            at_node(attribute),
-            Message::new("the expected type of the role `{role}` does not elaborate: `{text}`")
-                .with("role", Named::Text(role.name().to_owned()))
-                .with("text", Named::Text(text.to_owned())),
-        ));
-    };
-    Ok((fits, missing))
-}
-
-/// How the type a text writes compares with a declared type.
-enum Fit {
-    Fits,
-    Differs,
-    /// The text itself does not elaborate.
-    TextUnread,
-}
-
-/// Whether the type a text writes at `node` is the declared type, holes
-/// filled, with binders that a call reads alike, or whether the text
-/// does not elaborate at all. A constructor is compared binder by binder
-/// and by its result (`by_binders`).
-fn compared(
-    check: &mut Elaborator<'_>,
-    node: Node,
-    declared: Term,
-    first: usize,
-    constructor: bool,
-) -> Elab<Fit> {
-    let Ok(typed) = crate::definition::declared_driven(check, |check| {
-        crate::expression::type_form(check, node)
-    }) else {
-        return Ok(Fit::TextUnread);
-    };
-    let expected = check.value(&typed)?;
-    let declared = check.evaluate(declared, Environment::EMPTY)?;
-    let compare = |check: &mut Elaborator<'_>| -> Elab<Conversion> {
-        if constructor {
-            by_binders(check, expected, declared)
-        } else {
-            Ok(crate::unify::converted_at_last(check, expected, declared)?)
-        }
-    };
-    let answer = compare(check)?;
-    if answer.differs() {
-        return Ok(Fit::Differs);
-    }
-    // What waited on a hole the comparison filled is taken up, and the
-    // two are compared again where the answer waited.
-    crate::unify::finish(check, first)?;
-    if !matches!(answer, Conversion::Equal) && !matches!(compare(check)?, Conversion::Equal) {
-        return Ok(Fit::Differs);
-    }
-    Ok(match signatures_agree(check, expected, declared)? {
-        true => Fit::Fits,
-        false => Fit::Differs,
-    })
-}
-
-/// Two function types compared binder by binder, under one variable for
-/// each, and then by their results, their kinds aside: the type of a
-/// constructor has the kind its rule gives, which no `type` writes.
-fn by_binders(check: &mut Elaborator<'_>, expected: Value, declared: Value) -> Elab<Conversion> {
-    let (Value::FunctionType(_), Value::FunctionType(_)) =
-        (check.weak_head(expected)?, check.weak_head(declared)?)
-    else {
-        return Ok(crate::unify::converted_at_last(check, expected, declared)?);
-    };
-    let start = check.reading_starts();
-    let (expected_type, declared_type) = (expected, declared);
-    let mut expected = check.telescope(expected)?;
-    let mut declared = check.telescope(declared)?;
-    if expected.count() != declared.count() {
-        return Ok(check.different_since(start, expected_type, declared_type));
-    }
-    let mut answer = Conversion::Equal;
-    for _ in 0..expected.count() {
-        let (one, other) = (check.parameter(&expected)?, check.parameter(&declared)?);
-        match crate::unify::converted_at_last(check, one, other)? {
-            different @ Conversion::Apart(_) => return Ok(different),
-            Conversion::Equal => {}
-            waits => answer = check.and(answer, waits),
-        }
-        let variable = check.bind(&mut declared)?;
-        crate::unify::give_fitted(check, &mut expected, variable)?;
-    }
-    let (one, other) = (check.result(&expected)?, check.result(&declared)?);
-    let next = crate::unify::converted_at_last(check, one, other)?;
-    Ok(check.and(answer, next))
-}
-
 /// Whether two function types have binders of one mark each, written or
 /// left out alike; true of two types that are no function types.
-fn signatures_agree(check: &mut Elaborator<'_>, expected: Value, declared: Value) -> Elab<bool> {
+pub(crate) fn signatures_agree(
+    check: &mut Elaborator<'_>,
+    expected: Value,
+    declared: Value,
+) -> Elab<bool> {
     let (Value::FunctionType(_), Value::FunctionType(_)) =
         (check.weak_head(expected)?, check.weak_head(declared)?)
     else {
@@ -571,34 +390,9 @@ pub(crate) fn rows_told(check: &mut Elaborator<'_>) -> Vec<luminus_rules::Stated
     asked
 }
 
-/// The arguments of a value that is a call of the member that plays one
-/// of `roles`, read where `stands` says (`shapes.rs`): through its
-/// bindings, as every reader that steps a value is
-/// (`Check::read_through`), where a call of a declared member is rigid
-/// and a call of a definition waits, and both are read. A reader of a
-/// former's role through a definition that names it gives the weak head.
-/// None for any other value. The one reader of whether a value is a call
-/// of a role's member (`luminus_cli/tests/structure.rs`, `DECIDERS`).
-/// O(the bindings on the way and the roles).
-pub(crate) fn library_call(
-    check: &mut Elaborator<'_>,
-    stands: crate::shapes::Stands,
-    value: Value,
-    roles: &[Role],
-) -> Elab<Option<Vec<Value>>> {
-    let read = |check: &mut Elaborator<'_>| {
-        let through = check.read_through(value)?;
-        played_call(check, through, roles)
-    };
-    match stands {
-        crate::shapes::Stands::AsItStands => read(check),
-        crate::shapes::Stands::WhereTheStepStands => crate::heads::where_it_stands(check, read),
-    }
-}
-
 /// The arguments of `value`, read through, where it is a call of the
 /// member that plays one of `roles`, rigid or waiting.
-fn played_call(
+pub(crate) fn played_call(
     check: &mut Elaborator<'_>,
     value: Value,
     roles: &[Role],
@@ -607,7 +401,7 @@ fn played_call(
         (_, luminus_rules::Shape::Rigid(mentioned, Some(arguments))) => {
             (mentioned.block, mentioned.member, arguments)
         }
-        (Value::Neutral(neutral), _) => match crate::equality::called(check, neutral) {
+        (Value::Neutral(neutral), _) => match crate::roles::called(check, neutral) {
             Some(call) => call,
             None => return Ok(None),
         },
@@ -640,4 +434,52 @@ pub(crate) fn plays(
         .elaboration
         .role(role)
         .is_some_and(|(played, its)| std::sync::Arc::ptr_eq(played, block) && its == member)
+}
+
+/// A mention of a member of the block in work.
+pub(crate) fn own(check: &mut Elaborator<'_>, member: Member) -> Elab<Typed> {
+    // A definition of a cycle walked again stands for the definition
+    // with a fuel there (`measure.rs`, `again_part`).
+    let member = check
+        .elaboration
+        .cycles
+        .renamed
+        .iter()
+        .find(|(of, _)| *of == member)
+        .map_or(member, |(_, fueled)| *fueled);
+    Ok(check.mention(Fresh::NEW, Target::Own(member))?)
+}
+
+/// The member that plays a role, as the checker mentions it for a term it
+/// writes itself, whatever the file binds the role's name to. None where
+/// the run has none the file sees (`roles.rs`).
+pub(crate) fn role_mention(check: &mut Elaborator<'_>, role: Role) -> Elab<Option<Typed>> {
+    if let Some(member) = check.elaboration.role_in_work(role) {
+        return own(check, member).map(Some);
+    }
+    match check.elaboration.role(role) {
+        Some((block, member)) => crate::resolve::member(check, block, member).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// The member and the arguments of a call of a definition, where a
+/// neutral is one.
+pub(crate) fn called<'s>(
+    check: &luminus_rules::Check<'s>,
+    neutral: luminus_rules::Neutral,
+) -> Option<Call<'s>> {
+    let shape = check.neutral(neutral);
+    let (HeadShape::Definition(mentioned), Some(EliminationShape::Apply(arguments))) =
+        (shape.head, shape.elimination)
+    else {
+        return None;
+    };
+    // The call eliminates the head itself, or the head alone.
+    if let Some(of) = shape.of
+        && check.neutral(of).elimination.is_some()
+    {
+        return None;
+    }
+    Some((mentioned.block, mentioned.member, arguments))
 }

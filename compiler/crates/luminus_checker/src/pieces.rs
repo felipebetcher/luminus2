@@ -139,7 +139,7 @@ pub(crate) fn access_family(check: &mut Elaborator<'_>, access: [Value; 4]) -> E
     };
     let piece = library_at(check, Role::NamedPiece, &[])?;
     let taken = constructor_at(check, Role::List, 0, &[piece])?;
-    let natural = crate::contents::library_value(check, Role::Natural, &[])?
+    let natural = crate::library::library_value(check, Role::Natural, &[])?
         .ok_or(luminus_rules::Wrong::Malformed)?;
     let kept = constructor_at(check, Role::Option, 0, &[natural])?;
     let declared = sited_type(check, (block, member))?;
@@ -196,7 +196,7 @@ fn piece_type(
 ) -> Elab<Value> {
     match piece {
         Piece::Cell { field, cell, value } => {
-            let cell = crate::cells::cell_type(check, of, field, cell)?;
+            let cell = crate::pieces::cell_type(check, of, field, cell)?;
             let address = field_address(check, at, field, cell)?;
             let content = content(check, cell, value)?;
             family_at(check, family, [cell, address, content, part])
@@ -250,13 +250,13 @@ fn shell_type(
         let item = constructor_at(check, Role::NamedPiece, 0, &[type_, token])?;
         taken = constructor_at(check, Role::List, 1, &[piece, item, taken])?;
     }
-    let natural = crate::contents::library_value(check, Role::Natural, &[])?
+    let natural = crate::library::library_value(check, Role::Natural, &[])?
         .ok_or(luminus_rules::Wrong::Malformed)?;
     let kept = match kept {
         None => constructor_at(check, Role::Option, 0, &[natural])?,
         Some(number) => {
             let words: &[u32] = if number == 0 { &[] } else { &[number] };
-            let number = crate::arrays::natural_value(check, node, words)?;
+            let number = crate::library::natural_value(check, node, words)?;
             constructor_at(check, Role::Option, 1, &[natural, number])?
         }
     };
@@ -283,7 +283,7 @@ fn pieces_type(
     let bound = std::cell::RefCell::new(Vec::with_capacity(pieces.len()));
     let types = std::cell::RefCell::new(Vec::with_capacity(pieces.len()));
     let count = pieces.len() + 1;
-    crate::signatures::tuple_type_driven(
+    crate::function_drivers::tuple_type_driven(
         check,
         count,
         |check, position, _| {
@@ -409,12 +409,12 @@ fn cut_of<'s>(
         }
         Err(refusal) => return Err(refusal.into()),
     };
-    let Some(statement) = crate::front::statement_began(check) else {
+    let Some(statement) = crate::in_front::statement_began(check) else {
         return Err(no_room(check, node));
     };
     let count = pieces.len() + 1;
     let token = token_walked(check, held)?;
-    let made = crate::front::write_in_front(check, statement, token, |check, token| {
+    let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
         let began = check.began();
         let mut token = Some(token);
         let step = check.cut(Fresh::NEW, instance.is_some());
@@ -426,7 +426,7 @@ fn cut_of<'s>(
                 None => Err(Wrong::Malformed.into()),
             },
         })?;
-        crate::front::opened(check, node, began, cut, count)
+        crate::in_front::opened(check, node, began, cut, count)
     })?;
     let Some(locals) = made.filter(|locals| locals.len() == count) else {
         return Err(no_room(check, node));
@@ -469,7 +469,7 @@ pub(crate) fn mend(
     for piece in derived {
         pieces.push(piece_of(check, piece)?);
     }
-    let Some(statement) = crate::front::statement_began(check) else {
+    let Some(statement) = crate::in_front::statement_began(check) else {
         return Err(no_room(check, node));
     };
     let count = pieces.len();
@@ -478,7 +478,7 @@ pub(crate) fn mend(
     for piece in &pieces {
         walked.push(Some(token_walked(check, piece)?));
     }
-    let made = crate::front::write_in_front(
+    let made = crate::in_front::write_in_front(
         check,
         statement,
         (shell, walked),
@@ -495,7 +495,7 @@ pub(crate) fn mend(
                 };
                 Ok(walked.ok_or(Wrong::Malformed)?)
             })?;
-            crate::front::opened(check, node, began, mend, 1)
+            crate::in_front::opened(check, node, began, mend, 1)
         },
     )?;
     match made.as_deref() {
@@ -572,7 +572,7 @@ pub(crate) fn record_of(
         Some(before) => Some(unpack(check, inner, before)?),
         None => None,
     };
-    let Some((record, _)) = crate::expression::field_signs(check, inner)? else {
+    let Some((record, _)) = crate::printer::field_signs(check, inner)? else {
         return Ok(None);
     };
     let Some(mut telescope) = record.telescope else {
@@ -607,7 +607,7 @@ fn record_of_cell(
 ) -> Elab<Option<Value>> {
     // The record within the cell type: the type itself, or the value of
     // a some-type at the parameters `before` packs.
-    let outer = crate::some::fields(check, of)?;
+    let outer = crate::pieces::fields(check, of)?;
     let record = match (outer, before) {
         (Some(count), Some(before)) => {
             let weak = check.weak_head(of)?;
@@ -629,7 +629,7 @@ fn record_of_cell(
     let mut old_types = Vec::new();
     if let Some(inner_before) = inner_before
         && let Some((old, _)) =
-            crate::expression::constructor_field_signs(check, record, Some(inner_before))?
+            crate::printer::constructor_field_signs(check, record, Some(inner_before))?
         && let Some(mut telescope) = old.telescope
     {
         for field in 0..old.count as u32 {
@@ -641,8 +641,8 @@ fn record_of_cell(
     // The constructor the shell was cut at: a variant is mended to that
     // one and no other (`language/memory.md`, A variant in a cell).
     let found = match (inner_before, kept) {
-        (None, Some(kept)) => crate::expression::constructor_field_signs_at(check, record, kept)?,
-        _ => crate::expression::constructor_field_signs(check, record, inner_before)?,
+        (None, Some(kept)) => crate::printer::constructor_field_signs_at(check, record, kept)?,
+        _ => crate::printer::constructor_field_signs(check, record, inner_before)?,
     };
     let Some((record_fields, signs)) = found else {
         return Ok(None);
@@ -764,4 +764,57 @@ fn record_of_cell(
         }
         _ => built,
     }))
+}
+
+/// The cell type of a field of the record of the frame of the cell type
+/// `of`: its type where it mentions nothing, and otherwise the some-type
+/// of what it mentions, each erased, then the field, written through the
+/// rule of a tuple type (`luminus_rules`, `cells.rs`).
+pub(crate) fn cell_type(
+    check: &mut Elaborator<'_>,
+    of: Value,
+    field: luminus_rules::FieldAt,
+    cell: luminus_rules::FieldCell,
+) -> Elab<Value> {
+    let luminus_rules::FieldCell::Mentions = cell else {
+        return match cell {
+            luminus_rules::FieldCell::Type(type_) => Ok(type_),
+            _ => Err(luminus_rules::Wrong::Malformed.into()),
+        };
+    };
+    let count = check.cell_binder_types(of, field, &[])?.len();
+    let bound = std::cell::RefCell::new(Vec::with_capacity(count));
+    let typed = crate::function_drivers::tuple_type_driven(
+        check,
+        count,
+        |check, position, _| {
+            let given = bound.borrow().clone();
+            let types = check.cell_binder_types(of, field, &given)?;
+            let type_ = *types.get(position).ok_or(luminus_rules::Wrong::Malformed)?;
+            let last = position + 1 == count;
+            let mark = (!last).then_some(luminus_rules::terms::Class::Ghost);
+            // The value of a some-type is named `self` (`some.rs`).
+            let name = last.then(|| check.check.name("self"));
+            Ok::<_, Stop>(luminus_rules::BinderPart {
+                name,
+                mark,
+                constant: false,
+                type_: check.written_typed(type_)?,
+            })
+        },
+        |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
+        |check, position, variable| {
+            // Each binder is in scope for the types of those after it.
+            let mark = (position + 1 < count).then_some(luminus_rules::terms::Class::Ghost);
+            check.elaboration.enter_marked(None, variable, mark);
+            bound.borrow_mut().push(variable);
+        },
+    );
+    Ok(check.value(&typed?)?)
+}
+
+/// How many fields a type has where it is a some-type, read by the
+/// rules' one reader of its shape (`Check::some_type`).
+pub(crate) fn fields(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<usize>> {
+    Ok(check.some_type(type_)?.map(|count| count as usize))
 }

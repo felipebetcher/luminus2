@@ -40,7 +40,7 @@
 //! each cast the taking off writes is one. Each step
 //! that uses a law is a cast of the token at the place in its type where
 //! the law applies, with the law applied there as its proof
-//! (`casts::cast_along`); a step by conversion writes nothing. The rules
+//! (`proof_casts::cast_along`); a step by conversion writes nothing. The rules
 //! type each cast, so the walk is trusted for nothing. In a free monoid,
 //! as a log of lists is, the entries are unique: left division. The
 //! arguments are tried in their order, so no order of paths chooses.
@@ -79,82 +79,17 @@
 use luminus_diagnostics::Value as Named;
 use luminus_rules::terms::{Kind, Member, Read as _, Target};
 use luminus_rules::{BinderPart, DefaultPart, Step, Typed, Value};
-use luminus_syntax::{Node, Token};
+use luminus_syntax::Node;
 
 use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::role_table::Role;
 use crate::shapes::Stands;
 
-/// Writes the monoid of each log the attribute at `node` names and states
-/// the log on the former, whose type is `type_`. A name that is no binder
-/// of the former, or one named twice, is LUS1015; a value that is no
-/// monoid at the binder's type is refused where it is checked. What the
-/// values leave to find is found as the statement's own, after its type:
-/// `first` is the first unknown of the statement.
-pub(crate) fn declared(
-    check: &mut Elaborator<'_>,
-    (node, logs): (Node, &[(Token, Node)]),
-    (former, type_): (Member, Value),
-    first: usize,
-) -> Elab<()> {
-    let telescope = check.telescope(type_)?;
-    let signs = check.signature(&telescope)?;
-    let mut named: Vec<usize> = Vec::with_capacity(logs.len());
-    for &(name, value) in logs {
-        let text = check.elaboration.statement.token_text(name);
-        let Some(binder) = signs
-            .iter()
-            .position(|sign| sign.name.as_deref() == Some(text))
-            .filter(|binder| !named.contains(binder))
-        else {
-            return Err(crate::attributes::does_not_fit(check, node));
-        };
-        named.push(binder);
-        let monoid = monoid_member(check, value, type_, binder)?;
-        let log = luminus_rules::terms::Log {
-            binder: binder as u32,
-            monoid: Target::Own(monoid),
-        };
-        check.check.state_log(former, log);
-    }
-    crate::unify::finish(check, first)
-}
-
-/// The member a log's monoid is: `function (the binders up to the
-/// index) -> Monoid(the index's type)`, its body the value written.
-fn monoid_member(
-    check: &mut Elaborator<'_>,
-    value: Node,
-    type_: Value,
-    binder: usize,
-) -> Elab<Member> {
-    let depth = check.elaboration.scope.len();
-    let signature = monoid_type(check, value, type_, binder);
-    check.elaboration.leave(depth);
-    let signature = signature?;
-    let asked = check.as_expected(&signature)?;
-    crate::expression::lifted_member(check, value, |check, awaited, written| {
-        let written = check.written_signature(asked.type_(), written)?;
-        let depth = check.elaboration.scope.len();
-        let function = crate::functions::function_driven(
-            check,
-            (asked, Some(awaited)),
-            Some(Kind::Erased),
-            binder + 1,
-            |_, _| None,
-            |check, _, local, mark| check.elaboration.enter_marked(None, local, mark),
-            |check, _, result| crate::expression::check_against(check, value, result),
-        );
-        check.elaboration.leave(depth);
-        Ok((written, asked.type_(), function?))
-    })
-}
-
 /// The type of a log's monoid, typed by the rule of a function type: the
 /// binders of the former up to `binder`, each of its type there, to the
 /// `Monoid` at the type of `binder`. LUS1004 where the run plays no
 /// `Monoid`.
-fn monoid_type(
+pub(crate) fn monoid_type(
     check: &mut Elaborator<'_>,
     value: Node,
     type_: Value,
@@ -166,7 +101,7 @@ fn monoid_type(
     // the type of each.
     let bound = std::cell::RefCell::new(Vec::with_capacity(binder + 1));
     let types = std::cell::RefCell::new(Vec::with_capacity(binder + 1));
-    let (typed, _) = crate::signatures::function_type_driven(
+    let (typed, _) = crate::function_drivers::function_type_driven(
         check,
         binder + 1,
         Some(Kind::Erased),
@@ -193,7 +128,7 @@ fn monoid_type(
         },
         |check, _| {
             let index = types.borrow()[binder];
-            let Some(monoid) = crate::expression::role_value(check, Role::Monoid)? else {
+            let Some(monoid) = crate::library::role_value(check, Role::Monoid)? else {
                 return Err(no_monoid(check, value));
             };
             let (applied, _) =
@@ -455,7 +390,7 @@ pub(crate) enum Answers {
 
 /// A request's index at a log, `join(t, u)` with `t` fixed, answered by
 /// a candidate's: `t` taken off the candidate's index, and `u` matched
-/// with the entries (`request.rs`, `matching`).
+/// with the entries (`token_requests.rs`, `matching`).
 pub(crate) fn answers(
     check: &mut Elaborator<'_>,
     log: &Log,

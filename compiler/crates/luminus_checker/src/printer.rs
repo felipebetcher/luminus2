@@ -43,10 +43,10 @@ use luminus_rules::terms::{
     Binder, BinderLevel, Block, Class, Declaration, Default, Depth, Ends, Form, Index, Inside,
     Kind, Kinded, Member, Named, Opened, Primitive, Read, SequenceStatement, Target, Term, Unknown,
 };
-use luminus_rules::{Check, Judged, Reads, Value};
+use luminus_rules::{Arguments, Check, Judged, Reads, Refusal, Shape, Sign, Value, Wrong};
 
 use crate::decisions::{HELD, Held};
-use crate::elaboration::Elaborator;
+use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::operators::{Domain, FUNCTIONS};
 use crate::role_table::Role;
 use luminus_structures::Set;
@@ -1218,11 +1218,11 @@ fn local_names(check: &mut Elaborator<'_>, term: Term) -> Vec<(BinderLevel, Loca
             continue;
         };
         let type_ = check.local_type(local);
-        let fields = match crate::expression::field_signs(check, type_) {
+        let fields = match crate::printer::field_signs(check, type_) {
             Ok(Some((_, signs))) => Some(signs.into_iter().map(|sign| sign.name).collect()),
             _ => None,
         };
-        let constructors = match crate::shapes::called_as_it_stands(check, type_) {
+        let constructors = match crate::printer::called_as_it_stands(check, type_) {
             Ok(Some((mentioned, _))) => {
                 let reader = match mentioned.block {
                     None => Reader::Work(check.writer()),
@@ -1236,7 +1236,7 @@ fn local_names(check: &mut Elaborator<'_>, term: Term) -> Vec<(BinderLevel, Loca
             _ => None,
         };
         let pointed = match check.pointed(type_) {
-            Ok(Some(of)) => match crate::expression::field_signs(check, of) {
+            Ok(Some(of)) => match crate::printer::field_signs(check, of) {
                 Ok(Some((_, signs))) => Some(signs.into_iter().map(|sign| sign.name).collect()),
                 _ => None,
             },
@@ -1701,4 +1701,73 @@ pub(crate) fn read_number_operations(check: &mut Elaborator<'_>) {
             }
         }
     }
+}
+
+/// The fields of a record type, and what each writes beside its type;
+/// none where the type is no record.
+pub(crate) fn field_signs(
+    check: &mut Elaborator<'_>,
+    type_: Value,
+) -> Elab<Option<(luminus_rules::Fields, Vec<Sign>)>> {
+    let fields = check.fields(type_)?;
+    signs_of(check, type_, fields)
+}
+
+/// The fields of a value of a type with their names, read off its
+/// constructor (`Check::fields_by_constructor`): those of a record, of
+/// the constructor a branch knows the value is, or of the one the
+/// indices of its type leave. With no value, the type alone tells.
+pub(crate) fn constructor_field_signs(
+    check: &mut Elaborator<'_>,
+    type_: Value,
+    value: Option<Value>,
+) -> Elab<Option<(luminus_rules::Fields, Vec<Sign>)>> {
+    let fields = check.fields_by_constructor(type_, value)?;
+    signs_of(check, type_, fields)
+}
+
+/// The fields of the constructor of that number of a type, with the
+/// signs of their binders; none where it has no such constructor.
+pub(crate) fn constructor_field_signs_at(
+    check: &mut Elaborator<'_>,
+    type_: Value,
+    constructor: u32,
+) -> Elab<Option<(luminus_rules::Fields, Vec<Sign>)>> {
+    let fields = check.fields_at_constructor(type_, constructor)?;
+    signs_of(check, type_, fields)
+}
+
+pub(crate) fn signs_of(
+    check: &mut Elaborator<'_>,
+    type_: Value,
+    fields: Option<luminus_rules::Fields>,
+) -> Elab<Option<(luminus_rules::Fields, Vec<Sign>)>> {
+    let Some(fields) = fields else {
+        let weak = check.weak_head(type_)?;
+        if let (Shape::Unknown { unknown, .. }, _) = check.shape(weak)? {
+            return Err(Stop::Refusal(Refusal::Stuck(unknown)));
+        }
+        return Ok(None);
+    };
+    let signs = match &fields.telescope {
+        Some(telescope) => {
+            let all = check.signature(telescope)?;
+            all[telescope.given() as usize..].to_vec()
+        }
+        None => Vec::new(),
+    };
+    Ok(Some((fields, signs)))
+}
+
+/// `called`, as the value stands, for a rule's reading that answers a
+/// refusal of the rules'.
+pub(crate) fn called_as_it_stands<'s>(
+    check: &mut Check<'s>,
+    value: Value,
+) -> Result<Option<(luminus_rules::Mentioned<'s>, Option<Arguments>)>, Wrong> {
+    let weak = check.weak_head(value)?;
+    Ok(match check.shape(weak)?.0 {
+        Shape::Rigid(mentioned, arguments) => Some((mentioned, arguments)),
+        _ => None,
+    })
 }

@@ -22,7 +22,7 @@
 //! again from its source, in a statement made for it (`again_part`): each
 //! definition `f` gets a definition with a fuel, its function walked under
 //! the fuel, a name of the part standing for its definition with a fuel
-//! there (`expression.rs`, `own`); then each `f` is its function calling
+//! there (`roles.rs`, `own`); then each `f` is its function calling
 //! its definition with a fuel at the fuel of its measure. The first body
 //! was never read, since a definition unfolds only once its cycle is
 //! whole (`Check::stand_at`), and the new one replaces it
@@ -84,7 +84,7 @@ use luminus_rules::{
 };
 
 use crate::deciders::Quietly;
-use crate::elaboration::{Elab, Elaboration, Elaborator};
+use crate::elaboration::{Elab, Elaborator};
 use crate::names::{At, Place};
 use crate::role_table::Role;
 use crate::unknowns::Purpose;
@@ -180,7 +180,7 @@ pub(crate) fn binder<'s>(
     let accessible = role_member(check, Role::Accessible)?;
     let subject = check.subject();
     let function = crate::resolve::member(check, accessible.0, accessible.1)?;
-    let type_ = crate::call::called(check, function, &subject, 3, |check, parameter| {
+    let type_ = crate::checked::called(check, function, &subject, 3, |check, parameter| {
         Ok::<_, crate::elaboration::Stop>(check.hole_of(parameter.expected.type_())?.1)
     })?;
     let fuel_type = check.value(&type_)?;
@@ -234,7 +234,7 @@ pub(crate) fn fueled_type<'s>(
     let depth = check.elaboration.scope.len();
     let telescope = std::cell::RefCell::new(telescope);
     let mut made = None;
-    let typed = crate::signatures::function_type_driven(
+    let typed = crate::function_drivers::function_type_driven(
         check,
         count + 1,
         kind,
@@ -278,7 +278,7 @@ pub(crate) fn fueled_type<'s>(
                 DefaultShape::Found => DefaultPart::Found,
                 DefaultShape::Given(default) => {
                     let typed = check.written_typed(default)?;
-                    DefaultPart::Given(crate::expression::checked(check, node, typed, asked)?)
+                    DefaultPart::Given(crate::checked::checked(check, node, typed, asked)?)
                 }
             })
         },
@@ -735,8 +735,7 @@ fn inner_call(
     parameter: &Parameter,
     at: At,
 ) -> Elab<Typed> {
-    let (fuel, typed) =
-        crate::expression::unknown_at(check, parameter.expected, at, Purpose::Made)?;
+    let (fuel, typed) = crate::unify::unknown_at(check, parameter.expected, at, Purpose::Made)?;
     let passed = check.value(&typed)?;
     let run = &mut check.elaboration;
     let call = Call {
@@ -771,7 +770,7 @@ fn entry(check: &mut Elaborator<'_>, join: Local, parameter: &Parameter, at: At)
         None => library_value(check, Role::EveryNaturalIsAccessible, &[measure])?,
     };
     let typed = check.written_typed(value)?;
-    crate::expression::checked(check, node_of(at)?, typed, parameter.expected)
+    crate::checked::checked(check, node_of(at)?, typed, parameter.expected)
 }
 
 fn node_of(at: At) -> Elab<luminus_syntax::Node> {
@@ -1091,7 +1090,7 @@ fn below(check: &mut Elaborator<'_>, binder: Local, call: &Call) -> Elab<Result<
     let smaller_measure = measure_of(check, asked)?;
     let fuel = Value::Local(binder);
     let fuel_type = check.local_type(binder);
-    let Some((fields, _)) = crate::expression::field_signs(check, fuel_type)? else {
+    let Some((fields, _)) = crate::printer::field_signs(check, fuel_type)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let Some(telescope) = fields.telescope else {
@@ -1329,7 +1328,7 @@ fn step_at(check: &mut Elaborator<'_>, binder: Local, call: &Call, measure: Valu
 /// The goal of `fuel.below` at a smaller measure: `less(m', m)`.
 fn below_goal(check: &mut Elaborator<'_>, binder: Local, smaller_measure: Value) -> Elab<Value> {
     let fuel_type = check.local_type(binder);
-    let Some((fields, _)) = crate::expression::field_signs(check, fuel_type)? else {
+    let Some((fields, _)) = crate::printer::field_signs(check, fuel_type)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let Some(telescope) = fields.telescope else {
@@ -1477,7 +1476,7 @@ pub(crate) struct Source {
     pub(crate) statement: u32,
     pub(crate) value: luminus_syntax::Node,
     /// Whether it was walked again already.
-    walked: bool,
+    pub(crate) walked: bool,
 }
 
 impl Source {
@@ -1496,46 +1495,6 @@ impl Source {
             walked: false,
         })
     }
-}
-
-/// Whether a part whose calls go down by no list is walked again with a
-/// fuel: each of its definitions was written by its statement as a
-/// function and was not walked again, and the library gives a fuel.
-pub(crate) fn walks_again(
-    run: &mut Elaboration<'_>,
-    writer: &luminus_rules::Writer<'_>,
-    members: &[Member],
-) -> bool {
-    members.iter().all(|member| {
-        run.cycles
-            .sources
-            .get(member)
-            .is_some_and(|source| !source.walked)
-            && !type_names_any(writer, *member, members)
-    }) && run.role(Role::EveryNaturalIsAccessible).is_some()
-}
-
-/// Whether the declared type of a definition names one of `members`,
-/// through the solutions of the unknowns it holds: a type is no body,
-/// and a name of the cycle there is not walked again, so such a cycle
-/// goes down by its lists or not at all. O(the nodes of the type).
-fn type_names_any(writer: &luminus_rules::Writer<'_>, member: Member, members: &[Member]) -> bool {
-    use luminus_rules::terms::{Declaration, Form, Read, Target};
-    let type_ = match writer.declaration(member) {
-        Some(Declaration::Definition { type_, .. } | Declaration::Declared { type_ }) => type_,
-        _ => return false,
-    };
-    let mut work = vec![type_];
-    while let Some(term) = work.pop() {
-        match writer.form(term) {
-            Form::Mention(Target::Own(named), _) if members.contains(&named) => return true,
-            Form::Unknown { unknown, .. } => work.extend(writer.solution(unknown)),
-            form => form.parts(|branch| writer.branch_form(branch), &mut |part, _| {
-                work.push(part)
-            }),
-        }
-    }
-    false
 }
 
 /// Walks again each part owed it (`walks_again`).
@@ -1594,7 +1553,7 @@ struct Again<'s> {
 /// definition with a fuel, its type with a last binder `fuel:
 /// Accessible(T, less, m)`, whose body is `f`'s function walked again,
 /// in one statement for the cycle, where a name of the cycle stands for
-/// its definition with a fuel (`expression.rs`, `own`). Each call leaves
+/// its definition with a fuel (`roles.rs`, `own`). Each call leaves
 /// the fuel out and is kept where it stands (`at_call`), and once every
 /// body is walked the cycle's measure is found, one order for all of it,
 /// each definition's measure a value over its binders (`decide`). The
@@ -1788,7 +1747,7 @@ fn walk_fueled<'s>(
             .as_expected(&again.typed)
             .map_err(crate::elaboration::Stop::from)?;
         luminus_rules::Typing::definition_walk(check, |check| {
-            crate::functions::function_driven(
+            crate::function_drivers::function_driven(
                 check,
                 (expected, Some(awaited)),
                 None,
@@ -1809,7 +1768,7 @@ fn walk_fueled<'s>(
                 },
                 |check, _, asked| {
                     crate::loops::function_body(check, |check| {
-                        crate::front::body(check, (asked, None), |check| {
+                        crate::in_front::body(check, (asked, None), |check| {
                             crate::loops::body(check, body, asked)
                         })
                     })
@@ -1848,7 +1807,7 @@ fn rewritten<'s>(
     let body = luminus_rules::Typing::definition_body(check, again.member, |check, awaited, _| {
         crate::definition::body_driven(check, again.member, |check, expected| {
             let depth = check.elaboration.scope.len();
-            crate::functions::function_driven(
+            crate::function_drivers::function_driven(
                 check,
                 (expected, Some(awaited)),
                 None,
@@ -1866,7 +1825,7 @@ fn rewritten<'s>(
                 },
                 |check, _, asked| {
                     crate::loops::function_body(check, |check| {
-                        crate::front::body(check, (asked, None), |check| {
+                        crate::in_front::body(check, (asked, None), |check| {
                             let locals: Vec<Value> = check.elaboration.scope[depth..]
                                 .iter()
                                 .map(|entry| entry.local)
@@ -1876,7 +1835,7 @@ fn rewritten<'s>(
                                 luminus_rules::terms::Target::Own(fueled),
                             )?;
                             let subject = check.subject();
-                            let called = crate::call::called(
+                            let called = crate::checked::called(
                                 check,
                                 callee,
                                 &subject,
@@ -1888,7 +1847,7 @@ fn rewritten<'s>(
                                         };
                                         let typed =
                                             check.variable(luminus_rules::Fresh::NEW, local)?;
-                                        return crate::expression::checked(
+                                        return crate::checked::checked(
                                             check,
                                             node,
                                             typed,
@@ -1903,15 +1862,10 @@ fn rewritten<'s>(
                                     )?
                                     .0;
                                     let typed = check.written_typed(value)?;
-                                    crate::expression::checked(
-                                        check,
-                                        node,
-                                        typed,
-                                        parameter.expected,
-                                    )
+                                    crate::checked::checked(check, node, typed, parameter.expected)
                                 },
                             )?;
-                            crate::expression::checked(check, node, called, asked)
+                            crate::checked::checked(check, node, called, asked)
                         })
                     })
                 },

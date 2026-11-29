@@ -76,11 +76,13 @@
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::{Class, Known, Read as _, Unknown};
 use luminus_rules::{
-    Blocked, Conversion, EliminationShape, Environment, Escape, Fitted, GoesOn, HeadShape, Held,
-    Next, Owed, Refusal, Renaming, Shape, Undecided, Value, Waiting as KernelWaiting, Wrong,
+    Blocked, Conversion, EliminationShape, Environment, Escape, Expected, Fitted, GoalHead, GoesOn,
+    HeadShape, Held, Next, Owed, Refusal, Renaming, Shape, Typed, Undecided, Value,
+    Waiting as KernelWaiting, Wrong,
 };
 
 use crate::blame::{blame, open_message, open_section};
+use crate::deciders::played_at;
 use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::ends::finished;
 use crate::names::{At, Place};
@@ -887,7 +889,7 @@ fn inverted(
     if check.writer().solution(unknown).is_some() {
         return Ok(false);
     }
-    let Some(target) = crate::cases::constructor_head(check, other)? else {
+    let Some(target) = crate::shapes::constructor_head(check, other)? else {
         return Ok(false);
     };
     let Some(type_) = check.entry_type(unknown) else {
@@ -902,7 +904,7 @@ fn inverted(
         // The head the constructor gives is read, and solving taken back.
         let tried = crate::elaboration::attempt(check, |check| {
             let head = solved_as(check, unknown, type_, number).and_then(|solved| match solved {
-                true => crate::cases::constructor_head(check, flexible),
+                true => crate::shapes::constructor_head(check, flexible),
                 false => Ok(None),
             });
             Ok(crate::elaboration::Tried::<(), _>::GivenUp(head))
@@ -1197,7 +1199,7 @@ pub(crate) fn head_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(
         && let Some((block, member)) = check.elaboration.role(role)
     {
         return Ok(Some((
-            crate::constructors::address(Some(block)).unwrap_or(0),
+            crate::elaboration::address(Some(block)).unwrap_or(0),
             member.index() as u32,
         )));
     }
@@ -1207,7 +1209,7 @@ pub(crate) fn head_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(
     ) {
         return Ok(None);
     }
-    crate::cases::former_of(check, type_)
+    crate::shapes::former_of(check, type_)
 }
 
 /// Enters the hypotheses of the binders of the scope that are not
@@ -1444,7 +1446,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::kept::Aside) -> Elab
                     .push(linked);
             }
             if matches!(check.found_in_scope(type_), Ok(true))
-                || crate::deciders::answers(check, type_, false)?
+                || crate::unify::answers(check, type_, false)?
             {
                 let head = head_of(check, type_)?;
                 let found = Hypothesis {
@@ -1498,7 +1500,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::kept::Aside) -> Elab
                     .or_default()
                     .push(found);
                 continue;
-            } else if crate::deciders::answers(check, type_, true)? {
+            } else if crate::unify::answers(check, type_, true)? {
                 // A function type to a goal form whose head is no former,
                 // as `Solid(T)` to `Filled(value)`: kept with no head.
                 let found = Hypothesis {
@@ -1518,7 +1520,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::kept::Aside) -> Elab
                     .push(found);
                 continue;
             }
-            let Ok(Some((fields, signs))) = crate::expression::field_signs(check, type_) else {
+            let Ok(Some((fields, signs))) = crate::printer::field_signs(check, type_) else {
                 continue;
             };
             let head = head_of(check, type_)?;
@@ -1964,12 +1966,12 @@ fn side_of(check: &mut Elaborator<'_>, value: Value) -> Elab<Side> {
     Ok(match check.shape(value)?.0 {
         Shape::Local(local) => Side::Variable(local),
         Shape::Rigid(mentioned, _) => Side::Member(
-            crate::constructors::address(mentioned.block).unwrap_or(0),
+            crate::elaboration::address(mentioned.block).unwrap_or(0),
             mentioned.member.index() as u32,
         ),
-        Shape::Neutral(neutral) => match crate::equality::called(check, neutral) {
+        Shape::Neutral(neutral) => match crate::roles::called(check, neutral) {
             Some((block, member, _)) => Side::Member(
-                crate::constructors::address(block).unwrap_or(0),
+                crate::elaboration::address(block).unwrap_or(0),
                 member.index() as u32,
             ),
             None => Side::Other,
@@ -2316,4 +2318,52 @@ pub(crate) fn answered_by_search(
         Ok(Held::Tracked) | Err(Refusal::Stuck(_)) => true,
         _ => crate::tokens::is_fact(check, type_)?,
     })
+}
+
+/// The rule of a hole at a type a rule asked, and what the unknown
+/// stands for: its role, and where it is blamed.
+pub(crate) fn unknown_at(
+    check: &mut Elaborator<'_>,
+    expected: Expected,
+    at: At,
+    role: Purpose,
+) -> Elab<(Unknown, Typed)> {
+    let (unknown, typed) = check.hole(expected)?;
+    let computed = check.computed_here();
+    let place = check.elaboration.place(at);
+    let entry = crate::elaboration::unknowns(check).entry_mut(unknown);
+    (entry.role, entry.place, entry.computed) = (role, place, computed);
+    Ok((unknown, typed))
+}
+
+/// Whether the head of a type has a decider, read a step at a time as a
+/// goal is: a goal form. Where `opens`, a function type is opened and its
+/// result read, as the driver reads a goal: what LUS2053 asks of a binder
+/// left out. Where not, a function type is none: a hypothesis of the
+/// scope whose type is a goal form is one, and a fact of function type is
+/// kept by the head of its result (`unify.rs`, `Hypotheses`). O(the steps
+/// of the head).
+pub(crate) fn answers(check: &mut Elaborator<'_>, type_: Value, opens: bool) -> Elab<bool> {
+    let read = check.goal_head(
+        type_,
+        &mut |check, function| {
+            if !opens {
+                return Ok::<_, Stop>(None);
+            }
+            let mut telescope = check.telescope(function)?;
+            while telescope.given() < telescope.count() {
+                check.bind(&mut telescope)?;
+            }
+            Ok(Some(check.result(&telescope)?))
+        },
+        &mut played_at,
+    )?;
+    Ok(matches!(read, GoalHead::Stopped(..)))
+}
+
+/// Whether a type is a fact the search answers: a fact of the kernel
+/// (`Check::is_fact`) whose head no decider answers, as the judgments
+/// `Objective` and `Splits` are answered (`deciders.rs`).
+pub(crate) fn is_fact(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
+    Ok(check.is_fact(type_)? && !crate::unify::answers(check, type_, false)?)
 }

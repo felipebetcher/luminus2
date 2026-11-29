@@ -68,9 +68,10 @@ use luminus_syntax::{Children, Expression, Node, Token};
 use crate::elaboration::{
     Elab, Elaborator, Parts, Stop, Surroundings, elsewhere, node as at_node, token as at_token,
 };
-use crate::expression::{Operand, call_with, own};
+use crate::expression::{Operand, call_with};
 use crate::functions::Signature;
 use crate::names::At;
+use crate::roles::own;
 
 /// A local of the scope a member closes over, which is a binder of the
 /// member: its name, the local, its type there, whether it is a

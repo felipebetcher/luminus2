@@ -17,13 +17,6 @@
 
 use super::*;
 
-/// Whether a type is a fact the search answers: a fact of the kernel
-/// (`Check::is_fact`) whose head no decider answers, as the judgments
-/// `Objective` and `Splits` are answered (`deciders.rs`).
-pub(crate) fn is_fact(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
-    Ok(check.is_fact(type_)? && !crate::deciders::answers(check, type_, false)?)
-}
-
 /// A fact that answers a request: its value, its type, and the
 /// request's type with each argument proved the same written as asked.
 pub(super) type FactFit = (Value, Value, Value);

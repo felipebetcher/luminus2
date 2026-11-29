@@ -68,7 +68,7 @@ pub(crate) fn field_number(
     name: Token,
 ) -> Elab<Option<u32>> {
     let type_ = check.local_type(local);
-    let Some((_, signs)) = crate::expression::field_signs(check, type_)? else {
+    let Some((_, signs)) = crate::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
     let written = check.elaboration.statement.token_text(name);
@@ -87,7 +87,7 @@ pub(crate) fn any_written(check: &Elaborator<'_>, local: Local) -> bool {
 /// has under the fields before it as they are now.
 fn field_of(check: &mut Elaborator<'_>, local: Local, name: Token) -> Elab<Option<(u32, Value)>> {
     let type_ = check.local_type(local);
-    let Some((fields, signs)) = crate::expression::field_signs(check, type_)? else {
+    let Some((fields, signs)) = crate::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
     let written = check.elaboration.statement.token_text(name);
@@ -212,7 +212,7 @@ fn rebuilt(
     if crate::unify::private_constructor(check, type_)? {
         return Err(private(check, first));
     }
-    let Some((record, signs)) = crate::expression::field_signs(check, type_)? else {
+    let Some((record, signs)) = crate::printer::field_signs(check, type_)? else {
         return Err(no_field(check, first));
     };
     let written = check.elaboration.statement.token_text(first);
@@ -229,7 +229,7 @@ fn rebuilt(
     let along = |check: &mut Elaborator<'_>, field: u32| -> Elab<Typed> {
         let mut at = check.variable(Fresh::NEW, base)?;
         for &step in path.iter().chain(std::iter::once(&field)) {
-            at = crate::expression::field_written(check, at, step)?;
+            at = crate::checked::field_written(check, at, step)?;
         }
         Ok(at)
     };
@@ -294,13 +294,13 @@ pub(crate) fn whole<'s>(
         return Ok(None);
     }
     let type_ = check.local_type(local);
-    let Some((fields, signs)) = crate::expression::field_signs(check, type_)? else {
+    let Some((fields, signs)) = crate::printer::field_signs(check, type_)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     // The type of each field at the fields as they are now, and as they
     // were when the local was bound: two telescopes, as a telescope given
     // a value writes its frame.
-    let Some((before, _)) = crate::expression::field_signs(check, type_)? else {
+    let Some((before, _)) = crate::printer::field_signs(check, type_)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let (mut now, mut was) = (fields.telescope, before.telescope);
@@ -323,7 +323,7 @@ pub(crate) fn whole<'s>(
                     crate::pieces::Unwritten::AsItWas => (
                         luminus_rules::Typing::part_apart(check, |check| {
                             let whole = check.variable(Fresh::NEW, local)?;
-                            crate::expression::field_written(check, whole, field)
+                            crate::checked::field_written(check, whole, field)
                         })?,
                         as_it_was,
                     ),
@@ -334,12 +334,8 @@ pub(crate) fn whole<'s>(
                             let typed = check.written_typed(type_now)?;
                             let expected = check.as_expected(&typed)?;
                             let role = crate::unknowns::Purpose::Hole { owed: None };
-                            let (_, hole) = crate::expression::unknown_at(
-                                check,
-                                expected,
-                                at_node(node),
-                                role,
-                            )?;
+                            let (_, hole) =
+                                crate::unify::unknown_at(check, expected, at_node(node), role)?;
                             Ok::<_, crate::elaboration::Stop>(hole)
                         })?;
                         let value = check.value(&part)?;

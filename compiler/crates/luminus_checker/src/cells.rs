@@ -39,6 +39,7 @@ use luminus_syntax::{Node, Token};
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::{Operand, call_written};
+use crate::pieces::cell_type;
 use crate::role_table::Role;
 
 /// The cell of a local with an address, kept beside its address.
@@ -208,7 +209,7 @@ fn in_front(
     call: luminus_rules::Typed,
     count: usize,
 ) -> Elab<Vec<Local>> {
-    match crate::front::opened(check, node, began, call, count)? {
+    match crate::in_front::opened(check, node, began, call, count)? {
         Some(names) => Ok(names),
         None => Err(check.elaboration.error_found_by(
             Code::OperatorCannotBeUsed,
@@ -269,7 +270,7 @@ pub(crate) fn read(
             ));
         };
         // A cell of a some-type holds the value packed.
-        let value = match crate::some::fields(check, cell.held)? {
+        let value = match crate::pieces::fields(check, cell.held)? {
             Some(count) => check.field_of(value, count as u32 - 1)?,
             None => value,
         };
@@ -423,7 +424,7 @@ impl<'s> Library<'s> {
 pub(crate) fn role<'s>(check: &mut Elaborator<'s>, node: Node, name: Role) -> Elab<Library<'s>> {
     match check.elaboration.role(name) {
         Some((block, member)) => Ok(Library { block, member }),
-        None => Err(crate::literals::missing(
+        None => Err(crate::library::missing(
             check,
             node,
             name,
@@ -502,7 +503,7 @@ pub(crate) fn field_of(
     // cell).
     let (found, stated) = match check.cell_record(of)? {
         Some(record) => (
-            crate::expression::constructor_field_signs(check, record, None)?,
+            crate::printer::constructor_field_signs(check, record, None)?,
             true,
         ),
         None => {
@@ -513,7 +514,7 @@ pub(crate) fn field_of(
             };
             match stated {
                 Some(constructor) => (
-                    crate::expression::constructor_field_signs_at(check, of, constructor)?,
+                    crate::printer::constructor_field_signs_at(check, of, constructor)?,
                     true,
                 ),
                 None => (None, false),
@@ -612,51 +613,4 @@ pub(crate) fn content_field(
         Some(held) => crate::tokens::written(check, &held),
         None => Err(no_access(check)),
     }
-}
-
-/// The cell type of a field of the record of the frame of the cell type
-/// `of`: its type where it mentions nothing, and otherwise the some-type
-/// of what it mentions, each erased, then the field, written through the
-/// rule of a tuple type (`luminus_rules`, `cells.rs`).
-pub(crate) fn cell_type(
-    check: &mut Elaborator<'_>,
-    of: Value,
-    field: luminus_rules::FieldAt,
-    cell: luminus_rules::FieldCell,
-) -> Elab<Value> {
-    let luminus_rules::FieldCell::Mentions = cell else {
-        return match cell {
-            luminus_rules::FieldCell::Type(type_) => Ok(type_),
-            _ => Err(luminus_rules::Wrong::Malformed.into()),
-        };
-    };
-    let count = check.cell_binder_types(of, field, &[])?.len();
-    let bound = std::cell::RefCell::new(Vec::with_capacity(count));
-    let typed = crate::signatures::tuple_type_driven(
-        check,
-        count,
-        |check, position, _| {
-            let given = bound.borrow().clone();
-            let types = check.cell_binder_types(of, field, &given)?;
-            let type_ = *types.get(position).ok_or(luminus_rules::Wrong::Malformed)?;
-            let last = position + 1 == count;
-            let mark = (!last).then_some(luminus_rules::terms::Class::Ghost);
-            // The value of a some-type is named `self` (`some.rs`).
-            let name = last.then(|| check.check.name("self"));
-            Ok::<_, Stop>(luminus_rules::BinderPart {
-                name,
-                mark,
-                constant: false,
-                type_: check.written_typed(type_)?,
-            })
-        },
-        |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
-        |check, position, variable| {
-            // Each binder is in scope for the types of those after it.
-            let mark = (position + 1 < count).then_some(luminus_rules::terms::Class::Ghost);
-            check.elaboration.enter_marked(None, variable, mark);
-            bound.borrow_mut().push(variable);
-        },
-    );
-    Ok(check.value(&typed?)?)
 }

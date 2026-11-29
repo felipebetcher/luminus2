@@ -82,7 +82,7 @@
 //! binding. So `match count { other { 0 } }` counts as `other = count; 0`.
 //! The rules reach `Equal` only through a mention, so the type of a
 //! hypothesis is the role `Equal`, whatever the file binds that name to
-//! (`expression.rs`, `role_mention`), and a branch that has one in a run
+//! (`roles.rs`, `role_mention`), and a branch that has one in a run
 //! that does not play it is LUS1004. A `match` on a class of a quotient that
 //! gives data takes for its proof the innermost local that proves it, or
 //! that gives it at the two values and the proof that they are related, or
@@ -102,19 +102,21 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::{
-    Arm, BinderPart, BranchPart, DefaultPart, Equation, Exclusion, Expected, Fresh, Hypothesis,
-    MatchEnds, Motive, Next, Offer, Refusal, RestStep, Shape, SplitKind, SplitStep, Stated,
-    Subject, Typed, Value, Wrong,
+    Arm, BinderPart, BranchPart, DefaultPart, Equation, Expected, Fresh, MatchEnds, Next, Offer,
+    Refusal, RestStep, Shape, SplitKind, SplitStep, Subject, Typed, Value, Wrong,
 };
 use luminus_syntax::{Children, Node, Pattern, Token};
 
 use crate::call::{Entries, One, read_entries};
+use crate::checked::stand_at;
 use crate::constructors::unknown_constructor;
-use crate::elaboration::{Elab, Elaborator, Stop, Tried, node as at_node, token as at_token};
-use crate::expression::{Operand, builds, call_with, check_against, field_signs, stand_at, text};
-use crate::front::{self, Front};
+use crate::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
+use crate::expression::{Operand, builds, call_with, check_against, text};
+use crate::front::Front;
 use crate::loops::Handed;
+use crate::motives::{abstracts, empty, equal_of, motive_read_off, stated};
 use crate::names::Constructor;
+use crate::printer::field_signs;
 use crate::statements::Writing;
 use luminus_structures::Map;
 
@@ -296,14 +298,14 @@ pub(crate) fn match_rows<'s>(
         .collect();
     let shared = rows.shared(check, &written)?;
     if !shared.is_empty()
-        && let Some(mut writing) = front::take(check)
+        && let Some(mut writing) = crate::in_front::take(check)
     {
         let joined = rows.join_rows(check, &mut writing, (&written, shared), expected);
-        front::put(check, writing);
+        crate::in_front::put(check, writing);
         joined?;
     }
     let ends = crate::writes::ends_at(check, node);
-    front::body(check, (expected, ends), |check| {
+    crate::in_front::body(check, (expected, ends), |check| {
         rows.tree(check, written, expected)
     })
 }
@@ -540,7 +542,7 @@ impl Rows {
         let type_ = self.places[place].type_;
         let statement = check.elaboration.statement;
         if !matches!(statement.pattern(pattern), Pattern::Tuple { .. })
-            && let Some(count) = crate::some::fields(check, type_)?
+            && let Some(count) = crate::pieces::fields(check, type_)?
         {
             return Ok(Kind::Through(count));
         }
@@ -556,7 +558,7 @@ impl Rows {
         let mut of = None;
         let constructors = match check.shape(weak)? {
             (Shape::Rigid(mentioned, _), _) => {
-                of = crate::constructors::address(mentioned.block);
+                of = crate::elaboration::address(mentioned.block);
                 check
                     .elaboration
                     .constructors(mentioned.block, mentioned.member)
@@ -1182,7 +1184,7 @@ impl Rows {
         self.dead += dead;
         check.elaboration.unreached += dead;
         let ends = self.ends(check);
-        let body = front::body(check, (expected, ends), |check| {
+        let body = crate::in_front::body(check, (expected, ends), |check| {
             check.nested(|check| self.tree(check, inner, expected))
         });
         check.elaboration.unreached -= dead;
@@ -1205,11 +1207,11 @@ impl Rows {
             // No row looks at the scrutinee: it is still a statement of
             // what is written, with no name.
             self.untaken = false;
-            let Some(mut writing) = front::take(check) else {
+            let Some(mut writing) = crate::in_front::take(check) else {
                 return Err(Wrong::Malformed.into());
             };
             let bound = self.bind_place(check, &mut writing, 0, None);
-            front::put(check, writing);
+            crate::in_front::put(check, writing);
             bound?;
         }
         match row.gives {
@@ -1295,7 +1297,7 @@ impl Rows {
         let since = crate::unify::Since::begin(check);
         let called = call_with(check, body, function, subject, operands, None)?;
         crate::ends::settle_statement(check, since)?;
-        crate::expression::checked(check, body, called, expected)
+        crate::checked::checked(check, body, called, expected)
     }
 
     /// The bodies the tree takes on several paths, in the order they are
@@ -1381,7 +1383,7 @@ impl Rows {
             crate::role_table::Role::Equal,
             crate::role_table::Role::Empty,
         ] {
-            if !crate::expression::role_in_scope(check, name) {
+            if !crate::library::role_in_scope(check, name) {
                 return Ok(Vec::new());
             }
         }
@@ -1422,7 +1424,7 @@ impl Rows {
             .collect();
         let carried = crate::loops::carried(check, body, &texts)?;
         let at = writing.statement;
-        let local = crate::front::write_in_front(check, at, (), |check, ()| {
+        let local = crate::in_front::write_in_front(check, at, (), |check, ()| {
             Self::join_in(
                 check,
                 writing,
@@ -1471,7 +1473,7 @@ impl Rows {
         let level = crate::writes::WriterLevel::now(check);
         let rebinding =
             crate::writes::Rebinding::standing_for(Self::stood_for(check, names, carried)?);
-        let function = crate::functions::function_driven(
+        let function = crate::function_drivers::function_driven(
             check,
             (binding.expected(), Some(awaited)),
             Some(kind),
@@ -1501,7 +1503,7 @@ impl Rows {
             |check, _, asked| {
                 let ends = crate::writes::ends_at(check, body);
                 crate::writes::under_binders(check, (&rebinding, level), |check| {
-                    front::body(check, (asked, ends), |check| {
+                    crate::in_front::body(check, (asked, ends), |check| {
                         check_against(check, body, asked)
                     })
                 })
@@ -1528,7 +1530,7 @@ impl Rows {
             });
         }
         for &handed in carried {
-            stands_for.push(Some(crate::loops::standing(check, handed)?));
+            stands_for.push(Some(crate::heads::standing(check, handed)?));
         }
         Ok(stands_for)
     }
@@ -1556,7 +1558,7 @@ impl Rows {
             given.push((Some(statement.token_text(name)), type_, None));
         }
         for &handed in carried {
-            let local = crate::loops::standing(check, handed)?;
+            let local = crate::heads::standing(check, handed)?;
             let mark = check.elaboration.mark_of_local(local);
             given.push((handed.name, check.local_type(local), mark));
         }
@@ -1571,7 +1573,7 @@ impl Rows {
                     })
                     .collect()
             };
-        let typed = crate::signatures::function_type_driven(
+        let typed = crate::function_drivers::function_type_driven(
             check,
             given.len() + facts.len(),
             Some(kind),
@@ -1621,7 +1623,7 @@ impl Rows {
             // over them (`meetings.rs`, `read_under`).
             |check, _| {
                 if let Some(meeting) = meeting {
-                    let typed = crate::expression::unknown_type(check, at_node(body))?;
+                    let typed = crate::checked::unknown_type(check, at_node(body))?;
                     let value = check.value(&typed)?;
                     let inner = check.waits_on(value)?.ok_or(Wrong::Malformed)?;
                     let rebinding = crate::writes::Rebinding::standing_for(stands_for.clone());
@@ -1846,7 +1848,7 @@ impl Rows {
             });
         }
         let typed = crate::tuples::tuple_of(check, self.node, fields, true)?;
-        crate::expression::checked(check, self.node, typed, expected)
+        crate::checked::checked(check, self.node, typed, expected)
     }
 
     /// A binding whose pattern has sides and whose `else` has branches,
@@ -1886,7 +1888,7 @@ impl Rows {
         // The entry takes the subject the statement entered, so the label
         // stands in front from inside it.
         let at = check.statement_depth();
-        let made = crate::front::write_in_front(check, at, (), |check, ()| {
+        let made = crate::in_front::write_in_front(check, at, (), |check, ()| {
             writing.reserve(check, all.len() + 1);
             let binding = crate::labels::label_bound(check, &mut writing.sequence, |check| {
                 Self::join_signature(
@@ -1904,7 +1906,7 @@ impl Rows {
                 gives: expected.type_(),
             });
             let ends = self.ends(check);
-            let entry = front::body(check, (expected, ends), |check| {
+            let entry = crate::in_front::body(check, (expected, ends), |check| {
                 self.tree(check, rows, expected)
             });
             self.rest = None;
@@ -1945,7 +1947,7 @@ impl Rows {
             names: Vec::new(),
             gives: Gives::Names,
         }];
-        let typed = front::body(check, (motive, None), |check| {
+        let typed = crate::in_front::body(check, (motive, None), |check| {
             self.tree(check, written, motive)
         })?;
         let order = self.order.take().unwrap_or_default();
@@ -2044,11 +2046,11 @@ impl Rows {
                 continue;
             }
             stand_at(check, at_token(name));
-            let Some(mut writing) = front::take(check) else {
+            let Some(mut writing) = crate::in_front::take(check) else {
                 return Err(Wrong::Malformed.into());
             };
             let bound = self.bind_place(check, &mut writing, place, Some(name));
-            front::put(check, writing);
+            crate::in_front::put(check, writing);
             bound?;
         }
         Ok(())
@@ -2227,66 +2229,6 @@ struct Arms<'r> {
     places: usize,
 }
 
-/// Whether the motive of a `match` on `value`, of `type_`, is read off
-/// the type expected with the scrutinee abstracted (`language/syntax.md`,
-/// Refinement): a scrutinee that is no variable, which no refinement
-/// reaches. One whose type has one value, a proof or a token, is every
-/// value of its type: nothing of the type expected is read as it.
-pub(crate) fn abstracts(check: &mut Elaborator<'_>, value: Value, type_: Value) -> Elab<bool> {
-    Ok(!matches!(check.weak_head(value)?, Value::Local(_))
-        && !check.one_value_type(type_)?
-        && matches!(check.one_value(type_), Ok(None)))
-}
-
-/// The motive of a `match` on `value` at the type expected, its rule's
-/// variable under `inside`: where it `abstracts`, the type expected with
-/// each occurrence of the scrutinee read as that variable, where it
-/// occurs and the family so read types; otherwise the type expected.
-/// The `match` a program writes and the one the search for tokens writes
-/// on an address that waits (`tokens/cases.rs`) take it so. O(the type
-/// expected), and one typing of the family.
-pub(crate) fn motive_read_off(
-    check: &mut Elaborator<'_>,
-    expected: Expected,
-    value: Value,
-    inside: luminus_rules::Environment,
-    abstracted: bool,
-) -> Elab<Motive> {
-    let constant = Motive::Constant(expected);
-    if !abstracted {
-        return Ok(constant);
-    }
-    let level = check.writer().depth().innermost().ok_or(Wrong::Malformed)?;
-    Ok(
-        match luminus_rules::quote_abstracting(check, expected.type_(), value, level) {
-            Ok(read) if read.occurs => {
-                family_motive(check, read.family, inside)?.unwrap_or(constant)
-            }
-            _ => constant,
-        },
-    )
-}
-
-/// The motive of a `match` read off the type expected, the scrutinee
-/// abstracted, where it types: a family under the variable of the rule.
-/// None where it does not, and what typing it did is given up.
-fn family_motive(
-    check: &mut Elaborator<'_>,
-    family: luminus_rules::terms::Term,
-    inside: luminus_rules::Environment,
-) -> Elab<Option<Motive>> {
-    let tried = crate::elaboration::attempt(check, |check| {
-        Ok(match check.infer(family, inside) {
-            Ok(family) => Tried::Kept(family),
-            Err(_) => Tried::GivenUp(()),
-        })
-    })?;
-    Ok(match tried {
-        Tried::Kept(family) => Some(Motive::Family(family)),
-        Tried::GivenUp(()) => None,
-    })
-}
-
 /// Whether a pattern has an or-pattern in it, at any depth. O(the
 /// pattern), with a stack of its own.
 fn has_sides(check: &Elaborator<'_>, pattern: Node) -> bool {
@@ -2308,12 +2250,6 @@ fn has_sides(check: &Elaborator<'_>, pattern: Node) -> bool {
         }
     }
     false
-}
-
-/// The `Equal` in scope at the type and the two sides of an equation.
-fn equal_of(check: &mut Elaborator<'_>, node: Node, equation: &Equation) -> Elab<Value> {
-    let sides = [equation.left_type, equation.left, equation.right];
-    crate::expression::equal_of_role(check, at_node(node), sides)
 }
 
 /// The proof a `match` on a class of a quotient owes, that its branch
@@ -2370,7 +2306,7 @@ fn respected(
         if check.converts_as_it_stands(result, goal)? {
             let subject = check.subject();
             let function = check.variable(Fresh::NEW, local)?;
-            return crate::call::called(check, function, &subject, 3, |check, parameter| {
+            return crate::checked::called(check, function, &subject, 3, |check, parameter| {
                 let Value::Local(name) = names[parameter.position] else {
                     return Err(Stop::from(Wrong::Malformed));
                 };
@@ -2416,154 +2352,6 @@ fn respected(
     ))
 }
 
-/// The type a branch states for a hypothesis the rule asks of: the
-/// `Equal` in scope at the type and the two sides of its equation
-/// (`language/syntax.md`, The hypothesis of a branch). It is made as a
-/// value: the names the branch binds are not open in the builder yet, and
-/// `hypothesis_type` writes it once they are.
-pub(crate) fn stated(
-    check: &mut Elaborator<'_>,
-    node: Node,
-    hypothesis: &Hypothesis<'_>,
-) -> Elab<Option<Value>> {
-    match &hypothesis.stated {
-        Stated::Equation(equation) => equal_of(check, node, equation).map(Some),
-        // A file that knows no `Equal` or no `Empty` states none.
-        Stated::Excluded(exclusion) => {
-            for name in [
-                crate::role_table::Role::Equal,
-                crate::role_table::Role::Empty,
-            ] {
-                if !crate::expression::role_in_scope(check, name) {
-                    return Ok(None);
-                }
-            }
-            excluded(check, node, exclusion).map(Some)
-        }
-    }
-}
-
-/// The type of a hypothesis of the default branch, that the scrutinee is
-/// no value of a constructor with a branch of its own: `function (fields,
-/// Equal(scrutinee, .C(fields))) -> Empty`, written by the rule of a
-/// function type, its binders the fields of the constructor at the
-/// parameters of the type of the scrutinee (`language/syntax.md`, The
-/// hypotheses of a branch). O(the fields).
-fn excluded(check: &mut Elaborator<'_>, node: Node, exclusion: &Exclusion) -> Elab<Value> {
-    let fields = check.excluded_fields(exclusion)?;
-    let count = fields
-        .as_ref()
-        .map_or(0, |fields| (fields.count() - fields.given()) as usize);
-    let exclusion = *exclusion;
-    // The fields' telescope, given each binder as it is bound, and the
-    // binders bound so far.
-    let state = std::cell::RefCell::new((fields, Vec::new()));
-    let typed = crate::signatures::function_type_driven(
-        check,
-        count + 1,
-        Some(luminus_rules::terms::Kind::Erased),
-        (None, None),
-        |check, position, _| {
-            let type_ = {
-                let (fields, bound) = &*state.borrow();
-                if position < count {
-                    check.parameter(fields.as_ref().ok_or(Wrong::Malformed)?)?
-                } else {
-                    let value = check.excluded_value(&exclusion, bound)?;
-                    let sides = match check.exclusion_indices(&exclusion)? {
-                        None => [exclusion.scrutinee_type, exclusion.scrutinee, value],
-                        Some((family, indices)) => {
-                            indexed_sides(check, &exclusion, family, indices, bound, value)?
-                        }
-                    };
-                    crate::expression::equal_of_role(check, at_node(node), sides)?
-                }
-            };
-            // Nothing runs in it: a field of a type used once is no use
-            // of a value.
-            Ok::<_, Stop>(BinderPart {
-                name: None,
-                mark: Some(luminus_rules::terms::Class::Ghost),
-                constant: false,
-                type_: check.written_typed(type_)?,
-            })
-        },
-        |_, _, _, _| Ok(DefaultPart::Written),
-        |check, position, local| {
-            if position < count {
-                let mut guard = state.borrow_mut();
-                let (fields, bound) = &mut *guard;
-                if let Some(fields) = fields {
-                    // A field given its value is read by the rule again.
-                    let _ = crate::unify::give_fitted(check, fields, local);
-                }
-                bound.push(local);
-            }
-            check.elaboration.enter(None, local);
-        },
-        |check, _| empty(check, node),
-    );
-    let (typed, _) = typed?;
-    Ok(check.value(&typed)?)
-}
-
-/// The sides of the `Equal` an exclusion of a `type` with an index
-/// states: the tuple type of the indices and of the type at them, the
-/// tuple of the indices of the scrutinee and of it, and the tuple of the
-/// indices the constructor gives and of its value at `fields`. O(the
-/// indices).
-fn indexed_sides(
-    check: &mut Elaborator<'_>,
-    exclusion: &Exclusion,
-    family: luminus_rules::Telescope,
-    indices: Vec<Value>,
-    fields: &[Value],
-    value: Value,
-) -> Elab<[Value; 3]> {
-    let count = indices.len();
-    let state = std::cell::RefCell::new((family, Vec::with_capacity(count)));
-    let typed = crate::signatures::tuple_type_driven(
-        check,
-        count + 1,
-        |check, position, _| {
-            let type_ = {
-                let (family, bound) = &*state.borrow();
-                if position < count {
-                    check.parameter(family)?
-                } else {
-                    check.excluded_family(exclusion, bound)?
-                }
-            };
-            Ok::<_, Stop>(BinderPart {
-                name: None,
-                mark: None,
-                constant: false,
-                type_: check.written_typed(type_)?,
-            })
-        },
-        |_, _, _, _| Ok(DefaultPart::Written),
-        |check, position, local| {
-            if position < count {
-                let mut guard = state.borrow_mut();
-                let (family, bound) = &mut *guard;
-                let _ = crate::unify::give_fitted(check, family, local);
-                bound.push(local);
-            }
-            check.elaboration.enter(None, local);
-        },
-    );
-    let of = check.value(&typed?)?;
-    let mut left = indices;
-    left.push(exclusion.scrutinee);
-    let mut right = check.excluded_indices(exclusion, fields)?;
-    right.push(value);
-    Ok([
-        of,
-        crate::unify::tuple_at(check, of, &left)?,
-        crate::unify::tuple_at(check, of, &right)?,
-    ])
-}
-
 /// Checks a pattern that opens a record against its type: a tuple
 /// pattern on a tuple, the constructor of the record on a record.
 fn opens(check: &mut Elaborator<'_>, type_: Value, pattern: Node, of_tuple: bool) -> Elab<()> {
@@ -2584,7 +2372,7 @@ fn opens(check: &mut Elaborator<'_>, type_: Value, pattern: Node, of_tuple: bool
     let (of, known) = match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
     {
         Some((mentioned, _)) if !of_tuple => (
-            crate::constructors::address(mentioned.block),
+            crate::elaboration::address(mentioned.block),
             check
                 .elaboration
                 .constructors(mentioned.block, mentioned.member)
@@ -2752,13 +2540,13 @@ fn pattern_value(check: &mut Elaborator<'_>, pattern: Node, type_: Value) -> Ela
 /// `function (Equal(left, right)) -> Empty` at a type, written by the
 /// rule of a function type.
 fn difference(check: &mut Elaborator<'_>, node: Node, sides: [Value; 3]) -> Elab<Value> {
-    let typed = crate::signatures::function_type_driven(
+    let typed = crate::function_drivers::function_type_driven(
         check,
         1,
         Some(luminus_rules::terms::Kind::Erased),
         (None, None),
         |check, _, _| {
-            let equal = crate::expression::equal_of_role(check, at_node(node), sides)?;
+            let equal = crate::library::equal_of_role(check, at_node(node), sides)?;
             Ok::<_, Stop>(BinderPart {
                 name: None,
                 mark: None,
@@ -2772,19 +2560,4 @@ fn difference(check: &mut Elaborator<'_>, node: Node, sides: [Value; 3]) -> Elab
     );
     let (typed, _) = typed?;
     Ok(check.value(&typed)?)
-}
-
-/// The known `Empty`, mentioned.
-fn empty(check: &mut Elaborator<'_>, node: Node) -> Elab<Typed> {
-    let empty = crate::expression::role_mention(check, crate::role_table::Role::Empty)?;
-    empty.ok_or_else(|| {
-        check.elaboration.error_found_by(
-            Code::UnknownName,
-            "library.md#roles",
-            at_node(node),
-            Message::new(
-                "the checker states an `Empty` here, which reads the roles `Empty`, `Unit` and `Equal`, and this run does not play them all",
-            ),
-        )
-    })
 }

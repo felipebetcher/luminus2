@@ -533,7 +533,7 @@ pub(crate) struct Elaboration<'s> {
         (luminus_rules::terms::Unknown, crate::names::Slot, Value),
     >,
     /// The role whose expected type the walk reads, where it reads one
-    /// (`roles.rs`, `fits_expected`): its names are roles.
+    /// (`expected_types.rs`, `fits_expected`): its names are roles.
     pub(crate) reading_role: Option<crate::roles::Reading>,
     pub(crate) own: Map<&'s str, Own>,
     pub(crate) own_types: Map<Member, Vec<Constructor>>,
@@ -757,7 +757,7 @@ impl<'s> Elaboration<'s> {
     ///
     /// When the local is in scope already: a local has one record, read
     /// by the unknowns made while it is open, and a statement in front
-    /// is entered once, under its name, where it is bound (`front.rs`,
+    /// is entered once, under its name, where it is bound (`in_front.rs`,
     /// `bind`). The rows of an or-pattern enter one local on paths that
     /// leave the scope between them, so no token used up by entering
     /// can stand for this.
@@ -1326,4 +1326,11 @@ impl Searching {
         self.splits = self.splits.saturating_sub(1);
         left
     }
+}
+
+/// The address of a block, as `Elaboration::sees` is told it.
+pub(crate) fn address(
+    block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
+) -> Option<usize> {
+    block.map(|block| std::sync::Arc::as_ptr(block) as usize)
 }

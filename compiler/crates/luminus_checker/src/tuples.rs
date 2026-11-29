@@ -8,15 +8,19 @@
 use luminus_diagnostics::{Code, Message};
 
 use luminus_rules::terms::Class;
-use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Shape, Sign, Typed, Value};
+use luminus_rules::{
+    Asked, BinderPart, DefaultPart, Expected, Fresh, QuoteTarget, Shape, Sign, Typed, Value,
+    quote_naming,
+};
 use luminus_syntax::{Expression, Node};
 
 use crate::call::{Entries, One, argument, read_entries};
+use crate::checked::checked;
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
-use crate::expression::{builds, checked, escaped, infer, left_out_of};
+use crate::expression::{builds, escaped, infer, left_out_of};
 use crate::front::named;
-use crate::signatures::{SourceBinders, as_written, of_signature};
-use luminus_rules::{QuoteTarget, quote_naming};
+use crate::function_drivers::of_signature;
+use crate::signatures::{SourceBinders, as_written};
 
 /// The rule of a tuple type over the binders of the source: the type
 /// typed. Where it is the result of a function, a `_` in the place of an
@@ -30,7 +34,7 @@ pub(crate) fn tuple_type(check: &mut Elaborator<'_>, binders: &[Node]) -> Elab<T
         as_written(binders)
     };
     let source = SourceBinders::new(check, binders);
-    let typed = crate::signatures::tuple_type_driven(
+    let typed = crate::function_drivers::tuple_type_driven(
         check,
         binders.len(),
         |check, position, _| source.binder(check, position),
@@ -102,7 +106,7 @@ pub(crate) fn tuple<'s>(
         None => Vec::new(),
     };
     let step = check.tuple(Fresh::NEW, expected, count)?;
-    crate::call::driven(check, last, step, |check, parameter| {
+    crate::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         argument(check, node, fields[position], parameter, &signs[position])
     })
@@ -195,7 +199,7 @@ pub(crate) fn tuple_of<'s>(
     // The type of each field of the type written so far; its variable is
     // the entry of the scope its binder made.
     let mut types: Vec<Value> = Vec::new();
-    let tuple_type = crate::signatures::tuple_type_driven(
+    let tuple_type = crate::function_drivers::tuple_type_driven(
         check,
         fields.len(),
         |check, position, _| {
@@ -243,7 +247,7 @@ pub(crate) fn tuple_of<'s>(
     );
     let expected = check.as_expected(&tuple_type?)?;
     let count = fields.len();
-    crate::call::tupled(check, expected, count, |check, parameter| {
+    crate::checked::tupled(check, expected, count, |check, parameter| {
         let field = &mut fields[parameter.position];
         let (part, held) = (field.part.take(), field.held);
         // A field a pattern bound is its place, used where it stands.

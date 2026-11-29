@@ -301,7 +301,7 @@ fn taken(
                         })
                     }
                     Step::Index(index) => {
-                        if crate::arrays::array_type(check, value.type_())?.is_none() {
+                        if crate::library::array_type(check, value.type_())?.is_none() {
                             return Err(no_array(check, node));
                         }
                         if erased && used != Use::Address {
@@ -360,7 +360,7 @@ fn taken(
                         check, value, subject, name,
                     )?)),
                     Step::Index(index) => {
-                        if crate::arrays::array_type(check, value.type_())?.is_none() {
+                        if crate::library::array_type(check, value.type_())?.is_none() {
                             return Err(no_array(check, node));
                         }
                         if erased {
@@ -406,7 +406,7 @@ fn taken(
                         crate::cells::Field::Content(..) => Err(no_cell(check, node)),
                     },
                     Step::Index(index) => {
-                        if crate::arrays::array_type(check, held)?.is_none() {
+                        if crate::library::array_type(check, held)?.is_none() {
                             return Err(no_array(check, node));
                         }
                         if erased && used != Use::Address {
@@ -462,7 +462,7 @@ fn element_type(check: &mut Elaborator<'_>, node: Node, array: &Typed) -> Elab<V
     let Some(held) = check.pointed(array.type_())? else {
         return Err(no_array(check, node));
     };
-    match crate::arrays::array_type(check, held)? {
+    match crate::library::array_type(check, held)? {
         Some(element) => Ok(element.held),
         None => Err(no_array(check, node)),
     }
@@ -492,7 +492,7 @@ fn copied(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
 pub(crate) fn read_cell(check: &mut Elaborator<'_>, node: Node, at: Typed) -> Elab<Typed> {
     read_where_it_stands(check, node, &at)?;
     let some = match check.pointed(at.type_())? {
-        Some(held) => crate::some::fields(check, held)?,
+        Some(held) => crate::pieces::fields(check, held)?,
         None => None,
     };
     let began = check.began();
@@ -538,7 +538,7 @@ pub(crate) fn known_read(
     let (Some(&value), Some(&same)) = (names.first(), names.get(1)) else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    crate::front::taken_apart(check, node, same, 0)?;
+    crate::in_front::taken_apart(check, node, same, 0)?;
     crate::tokens::refrozen_in_front(check, thawed)?;
     Ok(check.variable(Fresh::NEW, value)?)
 }
@@ -631,7 +631,7 @@ fn index_type(check: &mut Elaborator<'_>, node: Node, array: &Typed) -> Elab<Val
     let Some(held) = check.pointed(array.type_())? else {
         return Err(no_array(check, node));
     };
-    let Some(of) = crate::arrays::array_type(check, held)? else {
+    let Some(of) = crate::library::array_type(check, held)? else {
         return Err(no_array(check, node));
     };
     let at = check.value(array)?;
@@ -715,7 +715,7 @@ pub(crate) fn write_cell(
                     )?;
                     let type_ = check.written_typed(held)?;
                     let expected = check.as_expected(&type_)?;
-                    crate::expression::checked(check, value, typed, expected)
+                    crate::checked::checked(check, value, typed, expected)
                 })?;
                 Operand::Walked { node: value, part }
             }
@@ -793,7 +793,7 @@ fn in_front(
 }
 
 /// A call opened in front of the statement in work into `count` names
-/// (`front::opened`); refused where no statement stands to bind it.
+/// (`in_front::opened`); refused where no statement stands to bind it.
 fn opened(
     check: &mut Elaborator<'_>,
     node: Node,
@@ -801,7 +801,7 @@ fn opened(
     call: Typed,
     count: usize,
 ) -> Elab<Vec<luminus_rules::Local>> {
-    let Some(bindings) = crate::front::opened(check, node, began, call, count)? else {
+    let Some(bindings) = crate::in_front::opened(check, node, began, call, count)? else {
         return Err(check.elaboration.error_found_by(
             Code::OperatorCannotBeUsed,
             "values.md#operators",
@@ -938,7 +938,7 @@ fn own_address(
             return Ok(false);
         }
         let written = check.elaboration.statement.token_text(field);
-        let Some((fields, signs)) = crate::expression::field_signs(check, type_)? else {
+        let Some((fields, signs)) = crate::printer::field_signs(check, type_)? else {
             return Ok(false);
         };
         let Some(position) = signs

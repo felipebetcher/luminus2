@@ -9,12 +9,13 @@
 //! Time: what the rule costs, and the binders of the signature
 //! for each refusal.
 
-use luminus_diagnostics::{Code, Message};
+use luminus_diagnostics::Message;
 use luminus_rules::{CrossingRefused, Place as CrossingPlace, Value};
 use luminus_syntax::{Expression, Node, Token};
 
-use crate::contents::library_value;
+use crate::copies::refused_code;
 use crate::elaboration::{Elab, Elaborator, node as at_node, token as at_token};
+use crate::library::library_value;
 use crate::names::ExternalSymbol;
 use crate::role_table::Role;
 
@@ -43,7 +44,7 @@ pub(crate) fn declared(
         };
         let at = match place {
             CrossingPlace::Parameter(number) => {
-                crate::signatures::signature_binder(check, node, crossing.binders[number])
+                crate::function_drivers::signature_binder(check, node, crossing.binders[number])
             }
             CrossingPlace::Result => match statement.expression(node) {
                 Expression::Function { result, .. } => result,
@@ -77,14 +78,4 @@ pub(crate) fn declared(
         place,
     });
     Ok(())
-}
-
-/// The code of what does not cross, for a declaration and for a copy
-/// alike.
-pub(crate) fn refused_code(refused: CrossingRefused) -> Code {
-    match refused {
-        CrossingRefused::Array => Code::ArrayCrossesByValue,
-        CrossingRefused::Promoted => Code::PromotedArgument,
-        CrossingRefused::Vector => Code::VectorCrosses,
-    }
 }

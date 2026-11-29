@@ -43,7 +43,7 @@
 //! (`#[role(name)]`) is stated so in its block, and a shape the rule does
 //! not read is LUS1015 at the attribute (`state_role`); a role with an
 //! expected type is checked against the type the role is read at
-//! (`roles.rs`, `fits_expected`).
+//! (`expected_types.rs`, `fits_expected`).
 //!
 //! The shape of a `type` and of its constructors is not judged here: the
 //! rules of a declaration answer as each is declared
@@ -71,7 +71,7 @@ use crate::blocks::BlockSource;
 use crate::elaboration::{
     Elab, Elaboration, Elaborator, Own, Stop, Written, node as at_node, token as at_token,
 };
-use crate::expression::{check_against, infer, not_built, own};
+use crate::expression::{check_against, infer, not_built};
 use crate::functions::function;
 use crate::marks::{Marking, marking};
 use crate::names::{
@@ -80,6 +80,7 @@ use crate::names::{
 };
 use crate::resolve::{no_field, stands_for};
 use crate::role_table::Role;
+use crate::roles::own;
 use crate::signatures::{as_written, binders_to};
 use crate::unify::finish;
 use luminus_structures::{Map, Set};
@@ -826,7 +827,7 @@ fn statement<'s>(check: &mut Elaborator<'s>, exports: &mut Vec<Export>) -> Elab<
             let member = member.map(|(member, _)| member);
             let declared = declared.and_then(|(_, type_, _)| match (&attributes.log, member) {
                 (Some((node, logs)), Some(member)) => {
-                    crate::log_entries::declared(check, (*node, logs), (member, type_), first)
+                    crate::logs_declared::declared(check, (*node, logs), (member, type_), first)
                 }
                 _ => Ok(()),
             });
@@ -951,7 +952,7 @@ fn statement<'s>(check: &mut Elaborator<'s>, exports: &mut Vec<Export>) -> Elab<
                 let outcome = outcome.and_then(|()| match (&attributes.log, member) {
                     (Some((node, logs)), Some(member)) => {
                         let type_ = crate::log_entries::former_type(check, member)?;
-                        crate::log_entries::declared(check, (*node, logs), (member, type_), first)
+                        crate::logs_declared::declared(check, (*node, logs), (member, type_), first)
                     }
                     _ => Ok(()),
                 });
@@ -1291,7 +1292,7 @@ fn trait_known(
 /// the shape: a shape the rule does not read is LUS1015 at the attribute,
 /// and a role it names beside itself that the run does not have is
 /// LUS1004 there. A role with an expected type is checked against it as
-/// well (`roles.rs`, `fits_expected`).
+/// well (`expected_types.rs`, `fits_expected`).
 fn state_role(
     check: &mut Elaborator<'_>,
     role: Option<(Role, Node)>,
@@ -1724,7 +1725,7 @@ fn state_role(
                 .with("role", Named::Text(name.name().to_owned())),
         ));
     }
-    if let Err(stop) = crate::roles::fits_expected(check, name, member, node) {
+    if let Err(stop) = crate::expected_types::fits_expected(check, name, member, node) {
         // A member stated no known name stands as any other.
         let _ = check.check.state_known(member, None);
         return Err(stop);
@@ -2580,7 +2581,7 @@ fn at_parameters(
         return Ok(head);
     }
     let subject = check.subject();
-    let applied = crate::call::called(check, head, &subject, count, |check, parameter| {
+    let applied = crate::checked::called(check, head, &subject, count, |check, parameter| {
         let Value::Local(local) = check.elaboration.scope[depth + parameter.position].local else {
             return Err(Stop::from(luminus_rules::Wrong::Malformed));
         };

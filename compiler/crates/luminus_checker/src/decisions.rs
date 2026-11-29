@@ -177,7 +177,7 @@ pub(crate) fn field_index(
     type_: Value,
     field: &str,
 ) -> Elab<Option<usize>> {
-    let Some((_, signs)) = crate::expression::field_signs(check, type_)? else {
+    let Some((_, signs)) = crate::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
     Ok(signs
@@ -635,7 +635,7 @@ pub(crate) fn decision_value(
             crate::unify::applied(check, luminus_rules::Callee::Value(decision), operands)?.0
         }
     };
-    let Some(type_) = crate::contents::library_value(check, Role::Decision, &[proposition])? else {
+    let Some(type_) = crate::library::library_value(check, Role::Decision, &[proposition])? else {
         return Ok(None);
     };
     Ok(Some((value, type_)))

@@ -64,7 +64,7 @@ use crate::walk::Walk;
 #[derive(Clone, Debug)]
 pub(crate) enum Purpose {
     /// The value of a binding the end of the block decides
-    /// (`front::decided_late`): no comparison solves it.
+    /// (`in_front::decided_late`): no comparison solves it.
     Late,
     /// A `_` of the source. `owed` is the mark and the type of the binder
     /// it is given to, where how that binder holds a value waited on an

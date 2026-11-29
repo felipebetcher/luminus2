@@ -634,7 +634,7 @@ compare, so they stand with conversion and not with evaluation: reading
 the head of a value opens a cast, and evaluating a term does not. The
 checker writes one where a `match` on a proof of `Equal` gives data,
 and wherever a part meets a type expected that it does not fit
-(`expression::checked`, the one place they meet): where the two types
+(`checked::checked`, the one place they meet): where the two types
 are one function, any function, at arguments that a proof in scope or a
 decider shows equal, the part is cast along each pair, with the family
 the type with a variable at the place of the pair. Where the two hold
@@ -896,7 +896,7 @@ declaration is checked where it plays its role, by each reader it has: a
 `Known` by its rule when the block states it, and a role the
 checker writes into terms against the type it writes it at, written
 once beside its variant as source text whose names are roles
-(`roles.rs`, `fits_expected`).
+(`expected_types.rs`, `fits_expected`).
 
 ## Classes and the count of uses
 

@@ -46,8 +46,7 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `blocks`: the statements of a file grouped into blocks, and the paths a
   file writes from a root.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
-  pattern read against the binders of the callee, and the one driver of
-  the rule of a call and of a tuple (`driven`), which answers each step.
+  pattern read against the binders of the callee.
 - `cases`: proof by cases, the stage of the driver where no decider
   proved a goal that waits on a `match`: what it waits on split, each
   case asked of the driver again, a value that is no variable taken over
@@ -57,9 +56,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
   (`deciders::Split`), whether a call is inverted (`inverse`), and the
   walk for what a value waits on by a `match` (`waited`), which the
   search for tokens reads too.
-- `casts`: casts and equal types: a value cast along the proofs in
-  scope, once the unknowns the two types fix beside where they differ
-  are solved, and a `match` on a proof written as a `cast` along an `ap`.
+- `casts`: a `match` on a proof written as a `cast` along an `ap`.
+- `checked`: the drivers of a part found where a type is asked: the
+  rule `checked` (`checked`, `by_rule`), where a part stands, and the
+  one driver of the rule of a call and of a tuple (`driven`), which
+  answers each step.
 - `cells`: a binder with an address, and a value in no place that is
   indexed, as a cell in the frame.
 - `conditional`: the rules of computation with a condition, read by the
@@ -132,16 +133,20 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `equality`: decided equality, and its explanation written as a proof;
   the equalities of the terms it and the arithmetic share, until
   nothing is new (`Exchange`).
+- `expected_types`: a declaration that plays a role checked against the
+  role's expected type (`fits_expected`).
 - `expression`: the walk over an expression, each form asking the
-  rule for it, and the one driver of the rule of a part found
-  where a type is asked (`by_rule`); the forms of a module of their own
-  are walked there.
+  rule for it; the forms of a module of their own are walked there.
 - `front`: a part that gives a new value, bound in front of its
-  statement, and a local opened in front into names for its fields
-  (`opened_local`).
-- `functions`: a function and a lambda, the one reading of a signature
-  (`Signature`), which serves a function in a body and a member of its
-  own alike, and the one driver of the rule of a function (`driven`).
+  statement.
+- `function_drivers`: the drivers of a telescope of binders, of a
+  function type, of a tuple type and of a function, each of which
+  leaves the scope as it found it on every path, so no caller leaves the
+  binders it entered open; and the binders of a signature as the source
+  writes them, with the holes in the place of their arguments.
+- `functions`: a function and a lambda, and the one reading of a
+  signature (`Signature`), which serves a function in a body and a
+  member of its own alike.
 - `heads`: the head of a loop, where its entry and its calls meet: a
   part of the type of each value carried with parts is an unknown, at a
   log what the turns add to the index at the entry (`Part::log`), the
@@ -163,6 +168,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   `cut_pieces`, `divided_pieces`).
 - `instances`: the table of instances: the slot of a declaration, its
   lookup and the stage that solves an unknown at a slot (`from_table`).
+- `in_front`: writing in front of the statement in work: a statement
+  bound or reserved in front, a local opened in front into names for its
+  fields (`opened_local`), the front a body is, and the names of a
+  lambda's environment reserved in front.
 - `judgment`: the decider of the judgments read off a type, `Objective`,
   `Splits`, `Capturable`, `NoSize`, `Plain`, `NoMask` and `OneValue`: the walk
   of a finished term with the facts of the scope as data, and each premise of an
@@ -179,14 +188,19 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `local`: a member a block binds by name, written over the locals it
   mentions, a `type` that nothing binds as the block of its shape, and
   the label of a `type`.
-- `log_entries`: logs (`#[log(binder = monoid)]`): the monoid of each
-  written as a member of its own over the former's binders up to its
-  index, and stated on the former (`Stated::logs`); the one reader of
+- `library`: a member of the library read and applied by its role,
+  the types the search writes of them (an array, an equation), and the
+  one finder of a call of the member that plays a role
+  (`library_call`), read through bindings, rigid or waiting.
+- `log_entries`: logs (`#[log(binder = monoid)]`): the one reader of
   the logs of a token's former (`stated`, read by `logs_of` and
   `declares_log`); and the taking off of the start of a log from an
   index (`taken_off`), which the search reads where a type asks entries
   to be found (`answers`), where the step stands, and a meeting where an
   index differs and a loop's head at each call, as it stands.
+- `logs_declared`: the monoid of each log a former declares, written as
+  a member of its own over the former's binders up to its index, and
+  stated on the former (`Stated::logs`).
 - `logs`: what the elaboration of a block appends, held in one value so
   that an attempt given up drops all of it.
 - `loop_heads`: the decision of the parts of a loop's head over the
@@ -203,6 +217,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `meetings`: where the paths of a block, a `match` and a loop meet,
   and the tokens their ends leave; an index at a log that differs is
   its start joined with what each end added (`Opening::Entries`).
+- `motives`: the one reading of the motive of a `match` off the type
+  expected, its scrutinee abstracted where it is no variable
+  (`motive_read_off`), which the rows and the search for tokens write
+  their `match` with, and the exclusions of a default branch.
 - `names`: the names of a file, the module a file is once checked, and
   the modules of a run; what a block gives them (`Elaborated`), which
   holds the `Admitted` of the block where it stood, and its block bare
@@ -235,9 +253,14 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the error stands, for messages and `luminus dump core`; and LUS2001,
   both sides of a mismatch. A value of a message is written as it
   computes (`quote_settled` of the rules).
+- `proof_casts`: a value cast along the proofs in scope, once the
+  unknowns the two types fix beside where they differ are solved, and
+  along the proofs a search found (`cast_along`).
 - `records`: a write to a field of a local with no address, at any
   depth, and the local used whole after it.
-- `resolve`: what a name and a path of the source stand for.
+- `refreezing`: a fact thawed frozen again where its statement ends.
+- `resolve`: what a name and a path of the source stand for, and the
+  instance the table holds at a slot (`Elaboration::instance`).
 - `role_table`: the roles the compiler reads (`Role`, one closed list
   written by `roles!` with the type each is read at), and the run's
   table of their declarations (`Roles`, `declared`).
@@ -249,10 +272,7 @@ it is for, the rule it runs, its cost and what it does not read yet.
   where it may be named.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
   the one level of constructors the core sees, the driver of the
-  rule of each split they write (`split_driven`), and the one
-  reading of the motive of a `match` off the type expected, its
-  scrutinee abstracted where it is no variable (`motive_read_off`), which
-  the search for tokens writes its `match` with too.
+  rule of each split they write (`split_driven`).
 - `shapes`: the readers that take a value apart by its shape, one for
   each question (the member at its head, the member it is a call of, the
   kind of a type, the neutral it is, a literal), each told where it
@@ -260,11 +280,7 @@ it is for, the rule it runs, its cost and what it does not read yet.
   loop's head the reading rests on (`heads::where_it_stands`); the
   structure test lists who else reads the rules' `shape` (`DECIDERS`).
 - `signatures`: the binders of a function type as the source writes
-  them, the holes in the place of their arguments, and the one driver
-  of a telescope of binders, of a function type and of a tuple type
-  (`function_type_driven`, `tuple_type_driven`), each of which, as
-  `functions::function_driven`, leaves the scope as it found it on every
-  path, so no caller leaves the binders it entered open.
+  them, walked by the drivers of `function_drivers`.
 - `some`: some value of a type, which is a tuple type to the rules,
   told by its shape (`Check::some_type`): where one is formed, packed,
   gone through and viewed (`viewed`), and the some-type a local's cell is
@@ -290,6 +306,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   index of the scope (`unify.rs`, `by_root` and `by_term`): the
   arithmetic at its atoms (`of_atoms`), the closure at its nodes in the
   rounds of the rules with a condition (`instances`).
+- `token_requests`: what a request of the search for tokens reads: the
+  head of the type asked, whether it is open, whether a token matches
+  it, and the address it names.
 - `tokens`: the search for tokens, a folder: the requests of a call and
   the order they are answered in (`mod.rs`), what a request is and which
   candidates answer it (`request.rs`), what the path used, read from
@@ -385,7 +404,7 @@ a second declaration is LUS1007, a shape the rule does not read LUS1015
 (`definition.rs`, `state_role`), and a form whose role the run lacks is
 LUS1004, naming the form. A role the checker writes into terms carries
 the type it is read at, as source text beside its variant, and a
-declaration of another type is LUS1015 at its attribute (`roles.rs`,
+declaration of another type is LUS1015 at its attribute (`expected_types.rs`,
 `fits_expected`). A call the checker writes fills a written binder by
 its place and a binder with a default by its name
 (`expression.rs`, `call_with_defaults`), so the names of a role's

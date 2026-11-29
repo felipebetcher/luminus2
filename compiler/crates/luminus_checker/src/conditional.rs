@@ -536,7 +536,7 @@ fn decided(
     if let Ok(named) = goal.named_part(check, condition, &[], proof)? {
         return Ok(Some(Some(named)));
     }
-    let Some(negation) = crate::contents::library_value(check, Role::Not, &[condition])? else {
+    let Some(negation) = crate::library::library_value(check, Role::Not, &[condition])? else {
         return Ok(Some(None));
     };
     Ok(match goal.part(check, negation, &[])? {

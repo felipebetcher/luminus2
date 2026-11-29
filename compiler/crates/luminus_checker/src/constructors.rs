@@ -14,11 +14,13 @@ use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Node, Token};
 
 use crate::call::{Answer, Entries, One, argument, read_entries};
-use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
-use crate::expression::{Operand, builds, call_with, checked, left_out_of, stand_at, text};
+use crate::checked::{checked, stand_at};
+use crate::elaboration::{Elab, Elaborator, Stop, address, node as at_node};
+use crate::expression::{Operand, builds, call_with, left_out_of, text};
+use crate::in_front::alone;
 use crate::marks::marking;
 use crate::names::Constructor;
-use crate::statements::{alone, no_value};
+use crate::statements::no_value;
 
 /// The type a constructor is asked of, where a former stands before the
 /// dot: the former as applied, or with every parameter left out, each
@@ -43,7 +45,7 @@ pub(crate) fn former_applied<'s>(
     let signs = check.signature(&telescope)?;
     let subject = check.subject();
     let count = signs.len();
-    let applied = crate::call::called(check, typed, &subject, count, |check, parameter| {
+    let applied = crate::checked::called(check, typed, &subject, count, |check, parameter| {
         let position = parameter.position;
         argument(check, former, None, parameter, &signs[position])
     })?;
@@ -61,7 +63,7 @@ pub(crate) fn construct<'s>(
     entries: Option<Children<'s>>,
 ) -> Elab<Typed> {
     // A some-type is the one tuple type a constructor goes through.
-    if let Some(count) = crate::some::fields(check, expected.type_())? {
+    if let Some(count) = crate::pieces::fields(check, expected.type_())? {
         return crate::some::through(check, node, expected, count, |check, asked| {
             check.nested(|check| construct(check, node, asked, name, entries))
         });
@@ -106,7 +108,7 @@ pub(crate) fn construct<'s>(
     left_out.extend(left_out_of(check, &fields));
     let last = crate::tokens::given_last(check, &telescope, &left_out)?;
     let step = check.call(Fresh::NEW, head, &subject, count_all)?;
-    let built = crate::call::driven(check, last, step, |check, parameter| {
+    let built = crate::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
         match parameters.filter(|_| position < count) {
             Some(parameters) => {
@@ -156,7 +158,7 @@ pub(crate) fn construct_numbered(
     let subject = check.subject();
     let mut field = Some(field);
     let count_all = signs.len();
-    let built = crate::call::called(check, head, &subject, count_all, |check, parameter| {
+    let built = crate::checked::called(check, head, &subject, count_all, |check, parameter| {
         let position = parameter.position;
         match parameters.filter(|_| position < count) {
             Some(parameters) => {
@@ -177,13 +179,6 @@ pub(crate) fn construct_numbered(
         }
     })?;
     checked(check, node, built, expected)
-}
-
-/// The address of a block, as `Elaboration::sees` is told it.
-pub(crate) fn address(
-    block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
-) -> Option<usize> {
-    block.map(|block| std::sync::Arc::as_ptr(block) as usize)
 }
 
 /// Which constructor of the type expected a value is written with.
@@ -221,7 +216,7 @@ pub(crate) fn record_of(
     if matches!(check.weak_head(type_)?, Value::TupleType(_)) {
         let mut parts: Vec<Option<Operand>> = parts.into_iter().map(Some).collect();
         let count = parts.len();
-        return crate::call::tupled(check, expected, count, |check, parameter| {
+        return crate::checked::tupled(check, expected, count, |check, parameter| {
             let Some(Operand::Walked { node: at, part }) = parts[parameter.position].take() else {
                 return Err(Stop::from(luminus_rules::Wrong::Malformed));
             };

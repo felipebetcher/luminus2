@@ -50,13 +50,13 @@
 //! columns. Space: the mentions of the open definitions.
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
-use luminus_rules::terms::{Declaration, Holds, Measure, Member, Read, Target};
+use luminus_rules::terms::{Declaration, Holds, Measure, Member, Read as _, Target};
 use luminus_rules::{Below, Candidates, CycleMention, HeldWhere, HoldsQuestion, Passed};
-use luminus_structures::strongly_connected;
+use luminus_structures::{Map, Set, strongly_connected};
 
-use crate::elaboration::Elaborator;
+use crate::elaboration::{Elaboration, Elaborator};
 use crate::names::Place;
-use luminus_structures::{Map, Set};
+use crate::role_table::Role;
 
 type Mention = CycleMention;
 
@@ -262,7 +262,7 @@ fn close_part(check: &mut Elaborator<'_>, members: &[Member]) {
             // A part is walked again with a fuel (`measure.rs`), once and
             // where the statements wrote its functions. It stays open and
             // unfolds nowhere meanwhile.
-            Err(_) if crate::measure::walks_again(run, writer.writer(), members) => {
+            Err(_) if crate::termination::walks_again(run, writer.writer(), members) => {
                 run.cycles.again.push(members.to_vec());
                 run.cycles.open.retain(|member| !members.contains(member));
                 return;
@@ -590,4 +590,48 @@ fn minimal(mut places: Vec<Holds>) -> Box<[Holds]> {
         }
     }
     kept.into_boxed_slice()
+}
+
+/// Whether a part whose calls go down by no list is walked again with a
+/// fuel: each of its definitions was written by its statement as a
+/// function and was not walked again, and the library gives a fuel.
+pub(crate) fn walks_again(
+    run: &mut Elaboration<'_>,
+    writer: &luminus_rules::Writer<'_>,
+    members: &[Member],
+) -> bool {
+    members.iter().all(|member| {
+        run.cycles
+            .sources
+            .get(member)
+            .is_some_and(|source| !source.walked)
+            && !type_names_any(writer, *member, members)
+    }) && run.role(Role::EveryNaturalIsAccessible).is_some()
+}
+
+/// Whether the declared type of a definition names one of `members`,
+/// through the solutions of the unknowns it holds: a type is no body,
+/// and a name of the cycle there is not walked again, so such a cycle
+/// goes down by its lists or not at all. O(the nodes of the type).
+pub(crate) fn type_names_any(
+    writer: &luminus_rules::Writer<'_>,
+    member: Member,
+    members: &[Member],
+) -> bool {
+    use luminus_rules::terms::{Declaration, Form, Read, Target};
+    let type_ = match writer.declaration(member) {
+        Some(Declaration::Definition { type_, .. } | Declaration::Declared { type_ }) => type_,
+        _ => return false,
+    };
+    let mut work = vec![type_];
+    while let Some(term) = work.pop() {
+        match writer.form(term) {
+            Form::Mention(Target::Own(named), _) if members.contains(&named) => return true,
+            Form::Unknown { unknown, .. } => work.extend(writer.solution(unknown)),
+            form => form.parts(|branch| writer.branch_form(branch), &mut |part, _| {
+                work.push(part)
+            }),
+        }
+    }
+    false
 }

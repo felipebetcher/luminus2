@@ -14,7 +14,7 @@ use super::*;
 /// field; the address of the `Frozen` is kept to be frozen again after
 /// the statement (`refrozen`). None where no `Frozen` is at the address
 /// or above it.
-pub(super) fn thawed(
+pub(crate) fn thawed(
     check: &mut Elaborator<'_>,
     node: Node,
     asked: &Asked,
@@ -49,7 +49,7 @@ pub(super) fn thawed(
         (Role::TextAddress, Role::TextFrozen),
         (Role::ConstantAddress, Role::ConstantFrozen),
     ] {
-        if let Some(arguments) = crate::roles::library_call(
+        if let Some(arguments) = crate::library::library_call(
             check,
             crate::shapes::Stands::WhereTheStepStands,
             asked_address.root,
@@ -108,62 +108,4 @@ pub(super) fn thawed(
         return Ok(Some(cut_down(check, node, held, &steps)?));
     }
     Ok(None)
-}
-
-/// Freezes again, after the statement that thawed them, the accesses a
-/// fact gave since `since`: each `instance.freeze(at)` at its address, a
-/// statement whose token the search finds, given back by the call that
-/// read it.
-pub(crate) fn refrozen<'s>(check: &mut Elaborator<'s>, since: usize) -> Elab<()> {
-    let thawed = check.elaboration.logs.thawed.split_off(since);
-    for (address, node, former) in thawed {
-        let mut walk = move |check: &mut Elaborator<'s>| frozen_again(check, node, address, former);
-        let since = crate::unify::Since::begin(check);
-        crate::statements::bind_walked(check, node, &mut walk)?;
-        crate::ends::settle_statement(check, since)?;
-    }
-    Ok(())
-}
-
-/// Freezes again, in front of the statement in work, the accesses a fact
-/// gave since `since` to a read, which gave them back: so a read through
-/// a fact is whole wherever it stands, at the end of a path as well as in
-/// a statement.
-pub(crate) fn refrozen_in_front(check: &mut Elaborator<'_>, since: usize) -> Elab<()> {
-    let thawed = check.elaboration.logs.thawed.split_off(since);
-    for (address, node, former) in thawed {
-        let began = check.began();
-        let call = frozen_again(check, node, address, former)?;
-        if crate::front::bound_local(check, node, began, call)?.is_none() {
-            return Err(luminus_rules::Wrong::Malformed.into());
-        }
-    }
-    Ok(())
-}
-
-/// The call `instance.freeze(at = address)` of the instance of
-/// `Freezable` at the former, its token found by the search.
-pub(super) fn frozen_again(
-    check: &mut Elaborator<'_>,
-    node: Node,
-    address: Value,
-    former: crate::names::Key,
-) -> Elab<Typed> {
-    let asked = Asked {
-        head: Head::Former(former),
-        function: None,
-        arguments: Vec::new(),
-        roles: Roles::default(),
-        types: Vec::new(),
-    };
-    let Some(instance) = instance_of(check, Role::Freezable, &asked, Applied::Nothing)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
-    };
-    let freezes = instance_mentioned(check, &instance)?;
-    let Some(index) = crate::decisions::field_index(check, freezes.type_(), "freeze")? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
-    };
-    let freeze = crate::expression::field_written(check, freezes, index as u32)?;
-    let at = value_operand(check, node, address)?;
-    crate::expression::call_written(check, node, freeze, vec![(Some("at"), at)])
 }

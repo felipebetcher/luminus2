@@ -19,21 +19,23 @@
 //! each copy.
 //!
 //! A list of cells found where an array is expected reaches here from
-//! `expression.rs`, `checked`, as `cells_where_array`,
+//! `checked.rs`, `checked`, as `cells_where_array`,
 //! before any cast is tried.
 //!
 //! Time: O(the items) for a literal, O(1) beside its parts for a list
 //! seen as an array.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::terms::{Known, Table};
+use luminus_rules::terms::Known;
 use luminus_rules::{Expected, Fresh, SizedPart, Standing, Typed, Value};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node};
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
-use crate::expression::{check_against, unknown_at};
+use crate::expression::check_against;
+use crate::library::{array_type, natural_expected, natural_value};
 use crate::role_table::Role;
+use crate::unify::unknown_at;
 use crate::unknowns::Purpose;
 
 /// The array a type is, read at its weak head: its element, its length
@@ -43,68 +45,6 @@ pub(crate) struct ArrayType {
     pub(crate) type_: Value,
     pub(crate) held: Value,
     pub(crate) length: Value,
-}
-
-/// The array a type is, or none.
-pub(crate) fn array_type(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<ArrayType>> {
-    let Some((
-        Known::Former {
-            table: Some(Table::Array),
-            ..
-        },
-        arguments,
-    )) = check.known_applied(type_)?
-    else {
-        return Ok(None);
-    };
-    let [held, length] = arguments[..] else {
-        return Ok(None);
-    };
-    Ok(Some(ArrayType {
-        type_: check.weak_head(type_)?,
-        held,
-        length,
-    }))
-}
-
-/// The count of an `Array(Byte, n)`, raw memory (`language/memory.md`,
-/// Bytes); none for any other type. `Array` and `Byte` are read by the
-/// former each is to the backend's table, which their roles state.
-pub(crate) fn bytes_count(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Value>> {
-    let Some(array) = array_type(check, type_)? else {
-        return Ok(None);
-    };
-    Ok(match check.known_applied(array.held)? {
-        Some((
-            Known::Former {
-                table: Some(Table::Byte),
-                ..
-            },
-            _,
-        )) => Some(array.length),
-        _ => None,
-    })
-}
-
-/// `Array(Byte, count)`.
-pub(crate) fn bytes_type(check: &mut Elaborator<'_>, count: Value) -> Elab<Value> {
-    let byte = crate::contents::library_value(check, Role::Byte, &[])?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
-    crate::contents::library_value(check, Role::Array, &[byte, count])?
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
-}
-
-/// `[.Uninitialized; count]`, the cells of an empty array of `element`.
-pub(crate) fn empty_cells(check: &mut Elaborator<'_>, element: Value, count: Value) -> Elab<Value> {
-    let content = crate::contents::library_value(check, Role::Content, &[element])?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
-    let Some(empty) =
-        crate::unify::constructor_fields(check, content, 0, &[])?.and_then(|at| at.value)
-    else {
-        return Err(luminus_rules::Wrong::Malformed.into());
-    };
-    crate::contents::library_value(check, Role::Replicate, &[content, count, empty])?
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
 
 /// Whether nothing runs where the part in work stands.
@@ -127,7 +67,7 @@ fn cells_type(check: &mut Elaborator<'_>, node: Node, held: Value) -> Elab<Value
         Some(writer.import(block, member))
     };
     let (Some(content), Some(list)) = (member(Role::Content), member(Role::List)) else {
-        return Err(crate::literals::missing(
+        return Err(crate::library::missing(
             check,
             node,
             Role::Content,
@@ -175,22 +115,6 @@ fn expected_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Expected> {
     Ok(check.as_expected(&typed)?)
 }
 
-/// The `Natural` asked of a length.
-fn natural_expected(check: &mut Elaborator<'_>, node: Node) -> Elab<Expected> {
-    let natural = crate::literals::library(check, node, Role::Natural, "an array")?;
-    Ok(check.as_expected(&natural)?)
-}
-
-/// A closed `Natural` as a value.
-pub(crate) fn natural_value(check: &mut Elaborator<'_>, node: Node, words: &[u32]) -> Elab<Value> {
-    let expected = natural_expected(check, node)?;
-    let words = words.to_vec();
-    let number = luminus_rules::Typing::part_apart(check, move |check| {
-        Ok::<_, Stop>(check.number(Fresh::NEW, expected, false, &words)?)
-    })?;
-    Ok(check.value(&number)?)
-}
-
 /// A list written where an array is expected; none where none is.
 pub(crate) fn list(
     check: &mut Elaborator<'_>,
@@ -229,7 +153,7 @@ pub(crate) fn repeated(
         let asked = expected_of(check, cells)?;
         let walked = luminus_rules::Typing::part_apart(check, |check| {
             let typed = crate::literals::repeated(check, node, item, count)?;
-            crate::expression::checked(check, node, typed, asked)
+            crate::checked::checked(check, node, typed, asked)
         })?;
         return sized(check, node, walked, array).map(Some);
     }
@@ -258,7 +182,7 @@ pub(crate) fn repeated(
             let typed = crate::parts::driven(check, step, |check, position, expected| {
                 walk(check, position, crate::parts::asked(expected)?)
             })?;
-            return crate::expression::checked(check, node, typed, expected).map(Some);
+            return crate::checked::checked(check, node, typed, expected).map(Some);
         }
         return Err(check.elaboration.error_found_by(
             Code::NoLayout,
@@ -322,7 +246,7 @@ fn literal<'s>(
     if at_count.is_none() {
         return Ok(typed);
     }
-    crate::expression::checked(check, node, typed, expected)
+    crate::checked::checked(check, node, typed, expected)
 }
 
 /// A list of cells, walked, seen as the array `array`: the rules'
@@ -334,7 +258,7 @@ pub(crate) fn sized(
     array: ArrayType,
 ) -> Elab<Typed> {
     let Some((block, member)) = check.elaboration.role(Role::ArrayLength) else {
-        return Err(crate::literals::missing(
+        return Err(crate::library::missing(
             check,
             node,
             Role::ArrayLength,
@@ -395,7 +319,7 @@ pub(crate) fn cells_where_array(
         _ => typed,
     };
     let Some(array) = array else {
-        return Ok(match crate::expression::by_rule(check, typed, asked)? {
+        return Ok(match crate::checked::by_rule(check, typed, asked)? {
             Ok(checked) => Ok(checked),
             Err(luminus_rules::Mismatched(typed, _)) => Err(typed),
         });
@@ -407,7 +331,7 @@ pub(crate) fn cells_where_array(
 /// `contents(items)`: a list of values as the list of their full cells.
 fn contents_of(check: &mut Elaborator<'_>, node: Node, items: Typed) -> Elab<Typed> {
     let Some((block, member)) = check.elaboration.role(Role::Contents) else {
-        return Err(crate::literals::missing(
+        return Err(crate::library::missing(
             check,
             node,
             Role::Contents,
@@ -418,7 +342,7 @@ fn contents_of(check: &mut Elaborator<'_>, node: Node, items: Typed) -> Elab<Typ
     let subject = check.subject();
     let at = at_node(node);
     let mut items = Some(items);
-    crate::call::called(check, head, &subject, 2, |check, parameter| {
+    crate::checked::called(check, head, &subject, 2, |check, parameter| {
         match (parameter.position, items.take()) {
             (1, Some(items)) => Ok::<_, Stop>(items),
             (_, kept) => {

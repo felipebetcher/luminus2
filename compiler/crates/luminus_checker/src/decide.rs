@@ -46,13 +46,13 @@ pub(crate) fn decided(check: &mut Elaborator<'_>, node: Node, proposition: Node)
         ));
     };
     let expected = decision_of(check, node, proposition)?;
-    crate::expression::checked(check, node, decision, expected)
+    crate::checked::checked(check, node, decision, expected)
 }
 
 /// `Decision(P)`, as the type a part is asked at.
 fn decision_of(check: &mut Elaborator<'_>, node: Node, proposition: Value) -> Elab<Expected> {
-    let Some(type_) = crate::contents::library_value(check, Role::Decision, &[proposition])? else {
-        return Err(crate::literals::missing(
+    let Some(type_) = crate::library::library_value(check, Role::Decision, &[proposition])? else {
+        return Err(crate::library::missing(
             check,
             node,
             Role::Decision,
@@ -108,7 +108,7 @@ pub(crate) fn decision(
         Err(_) if !found => return Ok(None),
         Err(stop) => return Err(stop),
     };
-    let function = crate::literals::library(check, node, Role::DecideNot, "`decide`")?;
+    let function = crate::library::library(check, node, Role::DecideNot, "`decide`")?;
     let decided = Operand::Walked { node, part };
     Ok(Some(crate::expression::call_written(
         check,

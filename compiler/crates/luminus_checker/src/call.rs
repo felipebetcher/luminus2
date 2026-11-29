@@ -46,12 +46,16 @@
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_rules::terms::Class;
 use luminus_rules::{
-    Asked, CallStep, DefaultShape, Expected, Held, Parameter, Refusal, Sign, Standing, Typed,
+    Asked, DefaultShape, Expected, Held, Parameter, Refusal, Sign, Standing, Typed,
 };
 use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
 
 use crate::elaboration::{Elab, Elaborator, node as at_node, token as at_token};
 use crate::expression::check_against;
+use crate::tokens::moves::written;
+use crate::tokens::waiting::{claimed_by_type, moved_token};
+use crate::tokens::{CallInWork, index, refuted_arguments};
+use crate::unify::is_fact;
 use crate::unknowns::Purpose;
 use luminus_structures::Map;
 
@@ -353,93 +357,6 @@ impl From<Typed> for Answer {
     }
 }
 
-/// The checker's driver of the rule of a call or of a tuple
-/// (`luminus_rules`, `call.rs`), from its first step: `argument`
-/// answers each binder the rule asks, which `last` says whether it gives
-/// last. Where the other arguments are walked, the search for what is
-/// given last runs, before any of them is asked again; a comparison the
-/// rule finds blocked is solved from its pairs where one value fits, and
-/// what still waits is kept to be asked again once its unknown is solved
-/// (`unify.rs`, `undecided`), and the rule goes on. The call is the call
-/// in work while its arguments are walked (`tokens/`, `CallInWork`).
-/// O(the binders) beside what each argument and each step costs.
-pub(crate) fn driven<'s, A: Into<Answer>>(
-    check: &mut Elaborator<'s>,
-    last: Vec<bool>,
-    step: CallStep,
-    mut argument: impl FnMut(&mut Elaborator<'s>, Parameter) -> Elab<A>,
-) -> Elab<Typed> {
-    check
-        .elaboration
-        .context
-        .push(crate::tokens::CallInWork::new(last));
-    let typed = steps(check, step, &mut argument);
-    check.elaboration.context.pop::<crate::tokens::CallInWork>();
-    typed
-}
-
-/// The rule of a call of `function`, which the walk asked `subject` of,
-/// driven over `count` arguments of which it gives none last.
-pub(crate) fn called<'s, A: Into<Answer>>(
-    check: &mut Elaborator<'s>,
-    function: Typed,
-    subject: &luminus_rules::Subject,
-    count: usize,
-    argument: impl FnMut(&mut Elaborator<'s>, Parameter) -> Elab<A>,
-) -> Elab<Typed> {
-    let step = check.call(luminus_rules::Fresh::NEW, function, subject, count)?;
-    driven(check, Vec::new(), step, argument)
-}
-
-/// The rule of a tuple of `count` fields at the type expected, driven,
-/// giving none last.
-pub(crate) fn tupled<'s, A: Into<Answer>>(
-    check: &mut Elaborator<'s>,
-    expected: Expected,
-    count: usize,
-    field: impl FnMut(&mut Elaborator<'s>, Parameter) -> Elab<A>,
-) -> Elab<Typed> {
-    let step = check.tuple(luminus_rules::Fresh::NEW, expected, count)?;
-    driven(check, Vec::new(), step, field)
-}
-
-/// The steps of `driven`, each answered until the call is typed.
-fn steps<'s, A: Into<Answer>>(
-    check: &mut Elaborator<'s>,
-    mut step: CallStep,
-    argument: &mut impl FnMut(&mut Elaborator<'s>, Parameter) -> Elab<A>,
-) -> Elab<Typed> {
-    // Where the search for what is given last is blamed: at the first
-    // binder given last.
-    let mut searched_at = None;
-    loop {
-        step = match step {
-            CallStep::Asks(asking) => match argument(check, asking.parameter())?.into() {
-                Answer::Given(part) => asking.answer(check, part)?,
-                Answer::Last(node) => {
-                    searched_at.get_or_insert(node);
-                    let position = asking.parameter().position;
-                    let (next, variable) = asking.answer_last(check)?;
-                    crate::tokens::stands_for(check, position, variable);
-                    next
-                }
-            },
-            CallStep::OthersWalked(walked) => {
-                if let Some(node) = searched_at {
-                    crate::tokens::search_call(check, node)?;
-                }
-                walked.go_on(check)?
-            }
-            CallStep::AsksAgain(asking) => match argument(check, asking.parameter())?.into() {
-                Answer::Given(part) => asking.answer(check, part)?,
-                Answer::Last(_) => return Err(luminus_rules::Wrong::Malformed.into()),
-            },
-            CallStep::Waits(waiting) => crate::unify::went_on(check, *waiting)?,
-            CallStep::Typed(typed) => return Ok(typed),
-        }
-    }
-}
-
 /// The argument of a binder of a call, a constructor or a tuple: its
 /// entry against the type of the binder, or what stands for a binder left
 /// out. The term is kept for the application, and the answer is its
@@ -524,7 +441,7 @@ fn left_out(
             crate::tokens::asked_empty(check, type_)?;
             return Ok(Answer::Last(call));
         }
-        if let Some(found) = crate::tokens::answered_last(check, call, parameter, name.clone())? {
+        if let Some(found) = crate::call::answered_last(check, call, parameter, name.clone())? {
             return Ok(Answer::Given(found));
         }
     }
@@ -559,7 +476,7 @@ fn left_out(
         Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
     };
     let (unknown, typed) =
-        crate::expression::unknown_at(check, parameter.expected, at_node(call), role)?;
+        crate::unify::unknown_at(check, parameter.expected, at_node(call), role)?;
     // A proposition whose type holds no unknown is answered where it
     // stands, by a hypothesis in scope or a decider; only one whose type
     // holds an unknown waits for the end of its statement, after the
@@ -595,7 +512,7 @@ pub(crate) fn hole(
     if let Some((_, _, local)) = of_signature {
         let typed = check.variable(luminus_rules::Fresh::NEW, local)?;
         return match expected {
-            Some(expected) => crate::expression::checked(check, node, typed, expected),
+            Some(expected) => crate::checked::checked(check, node, typed, expected),
             None => Ok(typed),
         };
     }
@@ -643,9 +560,106 @@ pub(crate) fn hole(
     let expected = match expected {
         Some(expected) => expected,
         None => {
-            let type_ = crate::expression::unknown_type(check, at_node(node))?;
+            let type_ = crate::checked::unknown_type(check, at_node(node))?;
             check.as_expected(&type_)?
         }
     };
-    Ok(crate::expression::unknown_at(check, expected, at_node(node), role)?.1)
+    Ok(crate::unify::unknown_at(check, expected, at_node(node), role)?.1)
+}
+
+/// The token for a binder of the call in work given last, asked again:
+/// the token the search found, or an unknown where it waits. None where
+/// the binder is no token the call asked, which its driver then answers.
+pub(crate) fn answered_last(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    parameter: Parameter,
+    name: Option<String>,
+) -> Elab<Option<Typed>> {
+    // A value the search found for it, as the entries of a log.
+    let entry = check
+        .elaboration
+        .context
+        .last::<CallInWork>()
+        .and_then(|call| {
+            let (_, variable) = call
+                .standing
+                .iter()
+                .find(|(position, _)| *position == parameter.position)?;
+            let (_, value) = call
+                .entries
+                .iter()
+                .find(|(standing, _)| standing == variable)?;
+            Some(*value)
+        });
+    if let Some(value) = entry {
+        return Ok(Some(check.written_typed(value)?));
+    }
+    let answer = check
+        .elaboration
+        .context
+        .last::<CallInWork>()
+        .and_then(|call| {
+            call.found
+                .as_ref()?
+                .iter()
+                .find(|(position, _)| *position == parameter.position)
+                .cloned()
+        });
+    match answer {
+        None => Ok(None),
+        Some((_, crate::tokens::Answer::Held(held))) => written(check, &held).map(Some),
+        Some((_, crate::tokens::Answer::Fact(value))) => Ok(Some(check.written_typed(value)?)),
+        // A hole the contradiction decides where the call stands, so a
+        // step after it reads a token and no unknown; where what its type
+        // leaves open is not fixed yet, at the end of the statement or of
+        // the definition.
+        Some((_, crate::tokens::Answer::Refuted(at))) => {
+            let type_ = at.unwrap_or(parameter.expected.type_());
+            refuted_arguments(check, node, type_)?;
+            let asked = check.as_type(type_)?;
+            let (hole, typed) = crate::unify::unknown_at(
+                check,
+                asked,
+                at_node(node),
+                Purpose::Hole { owed: None },
+            )?;
+            if !check.holds_unknown(type_)? {
+                crate::deciders::contradicted(check, hole, type_, at_node(node))?;
+            }
+            crate::checked::checked(check, node, typed, parameter.expected).map(Some)
+        }
+        Some((_, crate::tokens::Answer::Built)) => {
+            crate::statements::block_value(check, node, None, Some(parameter.expected)).map(Some)
+        }
+        Some((_, crate::tokens::Answer::Moved(token, _))) => {
+            moved_token(check, node, token, parameter.expected).map(Some)
+        }
+        Some((_, crate::tokens::Answer::Waits)) => {
+            let later = index::later(check);
+            let stands = later;
+            let type_ = parameter.expected.type_();
+            let (request, typed) = crate::unify::unknown_at(
+                check,
+                parameter.expected,
+                at_node(node),
+                Purpose::Token {
+                    name,
+                    later,
+                    default: match parameter.default {
+                        luminus_rules::DefaultShape::Given(default) => Some(default),
+                        luminus_rules::DefaultShape::Written
+                        | luminus_rules::DefaultShape::Found => None,
+                    },
+                    mark: parameter.mark,
+                },
+            )?;
+            // A token whose type is not known yet claims what it may come
+            // to; a fact is copied, and claims nothing.
+            if !is_fact(check, type_)? {
+                claimed_by_type(check, type_, request, &stands)?;
+            }
+            Ok(Some(typed))
+        }
+    }
 }

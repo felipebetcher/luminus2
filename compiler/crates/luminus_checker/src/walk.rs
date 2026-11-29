@@ -42,7 +42,7 @@
 //! A call or a `match` that waits where code runs may give a new value
 //! once it is walked, and terms are written around where it stood
 //! meanwhile. So a statement is reserved in front of the statement in
-//! work when it is kept (`front::reserved`, `Check::reserve`), and the
+//! work when it is kept (`in_front::reserved`, `Check::reserve`), and the
 //! part is the name of that statement: what the name is, a binding of
 //! the part or a new value, is decided when the walk is taken up, and
 //! nothing can have opened the value of an unknown that has none.
@@ -69,11 +69,12 @@ use luminus_rules::{Expected, Later, Refusal, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 
 use crate::blame::blame;
+use crate::checked::checked;
 use crate::elaboration::{Elab, Elaborator, Stop};
-use crate::expression::{call, check_against, checked, match_on, project};
+use crate::expression::{call, check_against, match_on, project};
 use crate::names::At;
 use crate::tuples::tuple_of_its_fields;
-use crate::unknowns::{Waiting, Waits};
+use crate::unknowns::Waits;
 
 /// A step of the walk that reads the head of a type, with what it was
 /// given.
@@ -154,94 +155,16 @@ pub(crate) enum Step<'s> {
 
 /// A step that waits. It is taken up where its placeholder was made.
 pub(crate) struct Walk<'s> {
-    step: Step<'s>,
+    pub(crate) step: Step<'s>,
     /// The unknown that stands for its term: its type is the entry's.
-    placeholder: Unknown,
-    later: Later,
+    pub(crate) placeholder: Unknown,
+    pub(crate) later: Later,
     /// The statement whose value it stood in; none at the top of a
     /// definition.
-    statement: Option<u32>,
+    pub(crate) statement: Option<u32>,
     /// The statement reserved in front of that one, which the step
-    /// fills where it may give a new value (`front::reserved`).
-    reservation: Option<crate::front::Reservation>,
-}
-
-/// Keeps a step until `on` is solved. The answer is the term that stands
-/// for the step and its type: `type_`, or an unknown where the step finds
-/// its type. O(1).
-pub(crate) fn postpone<'s>(
-    check: &mut Elaborator<'s>,
-    step: Step<'s>,
-    type_: Option<Expected>,
-    on: Unknown,
-    at: At,
-) -> Elab<Typed> {
-    let began = check.began();
-    let later = crate::tokens::index::later(check);
-    let run = &mut check.elaboration;
-    let place = run.place(at);
-    let asked = match type_ {
-        Some(type_) => type_,
-        None => {
-            let typed = crate::expression::unknown_type(check, at)?;
-            check.as_expected(&typed)?
-        }
-    };
-    let (placeholder, typed) = crate::expression::placeholder_at(check, asked, at)?;
-    // The walk goes on where its placeholder was made, without the name
-    // reserved for it.
-    // A call or a `match` may give a new value once it is walked: a
-    // statement is reserved in front of the one in work, and the part
-    // is its name.
-    let (typed, reservation) = match &step {
-        Step::Call { node, .. } | Step::Match { node, .. } => {
-            let text = crate::front::as_written(check.elaboration.statement, *node);
-            match crate::front::reserved(check, (text, Some(*node)), began, &typed)? {
-                Some((name, reservation)) => (name, Some(reservation)),
-                None => (typed, None),
-            }
-        }
-        Step::Kept { text, .. } => {
-            match crate::front::reserved(check, (text.clone(), None), began, &typed)? {
-                Some((name, reservation)) => (name, Some(reservation)),
-                None => (typed, None),
-            }
-        }
-        // A call of a loop is a jump at the end of its path: nothing stands
-        // in front of it.
-        Step::Check { .. }
-        | Step::Project { .. }
-        | Step::View { .. }
-        | Step::Meet { .. }
-        | Step::Turn { .. }
-        | Step::Compare { .. }
-        | Step::Moves(_) => {
-            check.began_unused(began)?;
-            (typed, None)
-        }
-    };
-    let run = &mut check.elaboration;
-    let walk = Walk {
-        step,
-        placeholder,
-        later,
-        statement: run
-            .context
-            .last::<crate::context::OpenStatement>()
-            .map(|open| open.0),
-        reservation,
-    };
-    crate::elaboration::unknowns(check)
-        .wait_walk(on, Waiting::new(Waits::Walk(Box::new(walk)), place));
-    Ok(typed)
-}
-
-/// Whether a statement may be reserved in front of the statement in work
-/// (`front::reserved`): code runs there, and a sequence stands to take
-/// it.
-pub(crate) fn may_reserve(check: &Elaborator<'_>) -> bool {
-    !matches!(check.standing(), luminus_rules::Standing::Erased)
-        && crate::front::statement_began(check).is_some()
+    /// fills where it may give a new value (`in_front::reserved`).
+    pub(crate) reservation: Option<crate::front::Reservation>,
 }
 
 /// The moves of a request kept until what it waits on is solved
@@ -252,66 +175,6 @@ pub(crate) struct MovesKept {
     pub(crate) names: [luminus_rules::Local; 2],
     pub(crate) until: Unknown,
     pub(crate) mark: Option<u32>,
-}
-
-/// Keeps the moves of a request until `on` is solved, in a statement
-/// reserved in front of the statement in work, of the tuple type `moves`
-/// says (`tokens/waiting.rs`), opened at once into a name for each of its
-/// two fields: those two names, the unknown its part is, and the event of
-/// the log its part stands at. None where no statement may be reserved
-/// (`may_reserve`), and then nothing is made. O(1) beside the type
-/// written.
-pub(crate) fn keep_moves<'s>(
-    check: &mut Elaborator<'s>,
-    moves: crate::tokens::Moves,
-    on: Unknown,
-    at: At,
-) -> Elab<Option<MovesKept>> {
-    let Some(statement) = crate::front::statement_began(check).filter(|_| may_reserve(check))
-    else {
-        return Ok(None);
-    };
-    // The moves stand in front of the statement, as the moves the search
-    // writes at once do: their part is marked there.
-    let (began, later) = crate::front::write_in_front(check, statement, (), |check, ()| {
-        let began = check.began();
-        (began, crate::tokens::index::later(check))
-    });
-    let mark = later.stands_at();
-    let place = check.elaboration.place(at);
-    let expected = moves.expected();
-    let (placeholder, typed) = crate::expression::placeholder_at(check, expected, at)?;
-    let text = format!(
-        "the moves of {}",
-        crate::front::as_written(check.elaboration.statement, moves.node())
-    );
-    let Some((local, reservation)) =
-        crate::front::reserved_local(check, (text, None), began, &typed)?
-    else {
-        return Err(luminus_rules::Wrong::Malformed.into());
-    };
-    let node = moves.node();
-    let Some(&[token, rest]) = crate::front::opened_names(check, node, local, 2)?.as_deref() else {
-        return Err(luminus_rules::Wrong::Malformed.into());
-    };
-    let run = &mut check.elaboration;
-    let walk = Walk {
-        step: Step::Moves(Box::new(moves)),
-        placeholder,
-        later,
-        statement: run
-            .context
-            .last::<crate::context::OpenStatement>()
-            .map(|open| open.0),
-        reservation: Some(reservation),
-    };
-    crate::elaboration::unknowns(check)
-        .wait_walk(on, Waiting::new(Waits::Walk(Box::new(walk)), place));
-    Ok(Some(MovesKept {
-        names: [token, rest],
-        until: placeholder,
-        mark,
-    }))
 }
 
 /// What a part that waits does for itself where its statement or its

@@ -8,14 +8,14 @@
 //! answers it, the cast or the split, is what the comparison decides.
 //!
 //! **What it reserves.** The search of the call gives it a statement
-//! reserved in front of the call's statement (`front::reserved`,
+//! reserved in front of the call's statement (`in_front::reserved`,
 //! `Check::reserve`), of the tuple type of two unknown types, the token
 //! asked and the tokens the moves leave, and the binder of the call is
 //! the first field of that name: the call is written whole now, and
 //! nothing after it waits on its token. The part of the statement is
 //! kept as a step of the walk on the unknown the comparison waited on
 //! (`walk.rs`, `Step::Moves`), taken up at its mark when that unknown is
-//! solved: a block of its own (`front::body`), whose statements are the
+//! solved: a block of its own (`in_front::body`), whose statements are the
 //! moves, written from where the search stopped, and whose value is the
 //! token and the tokens the moves left. So the moves stand in the term
 //! where the request stood, and the replay counts them there, before
@@ -96,9 +96,12 @@
 //! each request waiting.
 
 use super::*;
-use crate::unknowns::Claim;
-use luminus_rules::Expected;
-use luminus_rules::terms::Read as _;
+use crate::elaboration::{Elab, Elaborator};
+use crate::names::At;
+use crate::unknowns::{Claim, Waiting, Waits};
+use crate::walk::{MovesKept, Step, Walk};
+use luminus_rules::terms::{Read as _, Unknown};
+use luminus_rules::{Expected, Typed};
 
 /// A request whose moves wait, as `Step::Moves` keeps it: its call, its
 /// type, the tuple type of the statement reserved for its moves, and the
@@ -147,7 +150,7 @@ pub(super) fn deferred(
         },
     };
     let claimed_type = token.as_ref().map_or(type_, |held| held.type_);
-    if !crate::walk::may_reserve(check) {
+    if !crate::tokens::waiting::may_reserve(check) {
         return Err(crate::unify::waits_not_yet(check, on, at));
     }
     let expected = moved_type(check, at)?;
@@ -161,7 +164,7 @@ pub(super) fn deferred(
         names: [token_name, rest],
         until,
         mark,
-    }) = crate::walk::keep_moves(check, moves, on, at)?
+    }) = crate::tokens::waiting::keep_moves(check, moves, on, at)?
     else {
         return Err(crate::unify::waits_not_yet(check, on, at));
     };
@@ -184,7 +187,7 @@ pub(super) fn deferred(
 fn moved_type(check: &mut Elaborator<'_>, at: crate::names::At) -> Elab<Expected> {
     let mut types = Vec::with_capacity(2);
     for _ in 0..2 {
-        let typed = crate::expression::unknown_type(check, at)?;
+        let typed = crate::checked::unknown_type(check, at)?;
         types.push(check.value(&typed)?);
         check.given_up(typed);
     }
@@ -194,14 +197,14 @@ fn moved_type(check: &mut Elaborator<'_>, at: crate::names::At) -> Elab<Expected
 /// The token for the binder of a request whose moves wait: the name of
 /// the first field of the statement reserved for them, at the type of
 /// the binder.
-pub(super) fn moved_token(
+pub(crate) fn moved_token(
     check: &mut Elaborator<'_>,
     node: Node,
     token: Local,
     expected: Expected,
 ) -> Elab<Typed> {
     let token = check.variable(Fresh::NEW, token)?;
-    crate::expression::checked(check, node, token, expected)
+    crate::checked::checked(check, node, token, expected)
 }
 
 /// The moves of a request taken up where they stand, once what it waited
@@ -223,7 +226,7 @@ pub(crate) fn moves_written(check: &mut Elaborator<'_>, moves: Moves) -> Elab<Ty
         Some(asked) => asked,
         None => type_,
     };
-    crate::front::body(check, (expected, None), |check| {
+    crate::in_front::body(check, (expected, None), |check| {
         let depth = check.elaboration.scope.len();
         let answer = match from {
             Some(held) => from_token(check, node, type_, held)?,
@@ -252,20 +255,20 @@ pub(crate) fn moves_written(check: &mut Elaborator<'_>, moves: Moves) -> Elab<Ty
         }
         let rest = tuple_type_of(check, &types)?;
         let mut fields = [Some(token), None];
-        crate::call::tupled(check, expected, 2, |check, parameter| {
+        crate::checked::tupled(check, expected, 2, |check, parameter| {
             match fields[parameter.position].take() {
                 Some(token) => {
                     let part = token_walked(check, &token)?;
-                    crate::expression::checked(check, node, part, parameter.expected)
+                    crate::checked::checked(check, node, part, parameter.expected)
                 }
                 None => {
                     let mut tokens = left.iter();
-                    let tuple = crate::call::tupled(check, rest, left.len(), |check, field| {
+                    let tuple = crate::checked::tupled(check, rest, left.len(), |check, field| {
                         let held = tokens.next().ok_or(luminus_rules::Wrong::Malformed)?;
                         let part = token_walked(check, held)?;
-                        crate::expression::checked(check, node, part, field.expected)
+                        crate::checked::checked(check, node, part, field.expected)
                     })?;
-                    crate::expression::checked(check, node, tuple, parameter.expected)
+                    crate::checked::checked(check, node, tuple, parameter.expected)
                 }
             }
         })
@@ -305,7 +308,7 @@ fn from_token(check: &mut Elaborator<'_>, node: Node, type_: Value, held: Held) 
 /// The tuple type of these types, its binders unnamed.
 fn tuple_type_of(check: &mut Elaborator<'_>, types: &[Value]) -> Elab<Expected> {
     let depth = check.elaboration.scope.len();
-    let tuple = crate::signatures::tuple_type_driven(
+    let tuple = crate::function_drivers::tuple_type_driven(
         check,
         types.len(),
         |check, position, _| {
@@ -414,13 +417,13 @@ pub(super) fn blocking(
 }
 
 /// A request left to the end of its statement whose type waits on a
-/// default where the search ran (`mod.rs`, `answered_last`), as `state:
+/// default where the search ran (`call.rs`, `answered_last`), as `state:
 /// A.State(instance)` before the default of `A`, claims what its type may
 /// come to: a later request it could answer waits for it, so the two are
 /// answered in the order of the source, though the later one's statement
 /// ends first. It stands where the request stood, and ends when the
 /// request is answered.
-pub(super) fn claimed_by_type(
+pub(crate) fn claimed_by_type(
     check: &mut Elaborator<'_>,
     type_: Value,
     request: Unknown,
@@ -499,4 +502,143 @@ pub(super) fn press(check: &mut Elaborator<'_>, reserved: bool) -> Elab<()> {
         crate::stages::defaults_for(check, &on)?;
         asked.extend(on);
     }
+}
+
+/// Keeps a step until `on` is solved. The answer is the term that stands
+/// for the step and its type: `type_`, or an unknown where the step finds
+/// its type. O(1).
+pub(crate) fn postpone<'s>(
+    check: &mut Elaborator<'s>,
+    step: Step<'s>,
+    type_: Option<Expected>,
+    on: Unknown,
+    at: At,
+) -> Elab<Typed> {
+    let began = check.began();
+    let later = crate::tokens::index::later(check);
+    let run = &mut check.elaboration;
+    let place = run.place(at);
+    let asked = match type_ {
+        Some(type_) => type_,
+        None => {
+            let typed = crate::checked::unknown_type(check, at)?;
+            check.as_expected(&typed)?
+        }
+    };
+    let (placeholder, typed) = crate::checked::placeholder_at(check, asked, at)?;
+    // The walk goes on where its placeholder was made, without the name
+    // reserved for it.
+    // A call or a `match` may give a new value once it is walked: a
+    // statement is reserved in front of the one in work, and the part
+    // is its name.
+    let (typed, reservation) = match &step {
+        Step::Call { node, .. } | Step::Match { node, .. } => {
+            let text = crate::in_front::as_written(check.elaboration.statement, *node);
+            match crate::in_front::reserved(check, (text, Some(*node)), began, &typed)? {
+                Some((name, reservation)) => (name, Some(reservation)),
+                None => (typed, None),
+            }
+        }
+        Step::Kept { text, .. } => {
+            match crate::in_front::reserved(check, (text.clone(), None), began, &typed)? {
+                Some((name, reservation)) => (name, Some(reservation)),
+                None => (typed, None),
+            }
+        }
+        // A call of a loop is a jump at the end of its path: nothing stands
+        // in front of it.
+        Step::Check { .. }
+        | Step::Project { .. }
+        | Step::View { .. }
+        | Step::Meet { .. }
+        | Step::Turn { .. }
+        | Step::Compare { .. }
+        | Step::Moves(_) => {
+            check.began_unused(began)?;
+            (typed, None)
+        }
+    };
+    let run = &mut check.elaboration;
+    let walk = Walk {
+        step,
+        placeholder,
+        later,
+        statement: run
+            .context
+            .last::<crate::context::OpenStatement>()
+            .map(|open| open.0),
+        reservation,
+    };
+    crate::elaboration::unknowns(check)
+        .wait_walk(on, Waiting::new(Waits::Walk(Box::new(walk)), place));
+    Ok(typed)
+}
+
+/// Whether a statement may be reserved in front of the statement in work
+/// (`in_front::reserved`): code runs there, and a sequence stands to take
+/// it.
+pub(crate) fn may_reserve(check: &Elaborator<'_>) -> bool {
+    !matches!(check.standing(), luminus_rules::Standing::Erased)
+        && crate::in_front::statement_began(check).is_some()
+}
+
+/// Keeps the moves of a request until `on` is solved, in a statement
+/// reserved in front of the statement in work, of the tuple type `moves`
+/// says (`tokens/waiting.rs`), opened at once into a name for each of its
+/// two fields: those two names, the unknown its part is, and the event of
+/// the log its part stands at. None where no statement may be reserved
+/// (`may_reserve`), and then nothing is made. O(1) beside the type
+/// written.
+pub(crate) fn keep_moves<'s>(
+    check: &mut Elaborator<'s>,
+    moves: crate::tokens::Moves,
+    on: Unknown,
+    at: At,
+) -> Elab<Option<MovesKept>> {
+    let Some(statement) = crate::in_front::statement_began(check).filter(|_| may_reserve(check))
+    else {
+        return Ok(None);
+    };
+    // The moves stand in front of the statement, as the moves the search
+    // writes at once do: their part is marked there.
+    let (began, later) = crate::in_front::write_in_front(check, statement, (), |check, ()| {
+        let began = check.began();
+        (began, crate::tokens::index::later(check))
+    });
+    let mark = later.stands_at();
+    let place = check.elaboration.place(at);
+    let expected = moves.expected();
+    let (placeholder, typed) = crate::checked::placeholder_at(check, expected, at)?;
+    let text = format!(
+        "the moves of {}",
+        crate::in_front::as_written(check.elaboration.statement, moves.node())
+    );
+    let Some((local, reservation)) =
+        crate::in_front::reserved_local(check, (text, None), began, &typed)?
+    else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let node = moves.node();
+    let Some(&[token, rest]) = crate::in_front::opened_names(check, node, local, 2)?.as_deref()
+    else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let run = &mut check.elaboration;
+    let walk = Walk {
+        step: Step::Moves(Box::new(moves)),
+        placeholder,
+        later,
+        statement: run
+            .context
+            .last::<crate::context::OpenStatement>()
+            .map(|open| open.0),
+        reservation: Some(reservation),
+    };
+    crate::elaboration::unknowns(check)
+        .wait_walk(on, Waiting::new(Waits::Walk(Box::new(walk)), place));
+    Ok(Some(MovesKept {
+        names: [token, rest],
+        until: placeholder,
+        mark,
+    }))
 }

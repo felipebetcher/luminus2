@@ -79,6 +79,8 @@ use luminus_structures::{Integer, Rational};
 
 use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::names::At;
+use crate::role_table::Role;
+use crate::views::view_of;
 
 /// The decider of a goal of arithmetic, where the rules' reading reads
 /// it (`deciders.rs`): the goal and its hypotheses read, the problem
@@ -88,9 +90,9 @@ pub(crate) fn arithmetic(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<An
     let hypotheses = goal.hypotheses(check)?;
     let answer = from_hypotheses(check, goal, hypotheses)?;
     // An equation of a type with a view the reading does not read is
-    // read through the view (`views.rs`, `through_goal`).
+    // read through the view (`through_goal`).
     if matches!(answer, Answer::NotMine)
-        && let Some(through) = crate::views::through_goal(check, goal)?
+        && let Some(through) = crate::decided::through_goal(check, goal)?
     {
         return Ok(through);
     }
@@ -343,7 +345,7 @@ fn typed_atoms(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value
         };
         let type_ = match (check.type_of_waiting(atom)?, role) {
             (Some(type_), _) => Some(type_),
-            (None, Some(role)) => crate::contents::library_value(check, role, &[])?,
+            (None, Some(role)) => crate::library::library_value(check, role, &[])?,
             (None, None) => None,
         };
         if let Some(type_) = type_ {
@@ -414,7 +416,7 @@ fn in_hand_bounds(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Va
         let Some(&number_of) = arguments.last() else {
             continue;
         };
-        let Some(call) = crate::roles::library_call(
+        let Some(call) = crate::library::library_call(
             check,
             crate::shapes::Stands::AsItStands,
             number_of,
@@ -826,4 +828,66 @@ fn fault(check: &mut Elaborator<'_>, at: At) -> Stop {
         at,
         Message::new("the hypotheses a decided goal used do not decide it alone"),
     )
+}
+
+/// A goal `a == b` at a type with a view, read through it: the goal
+/// `number(a) == number(b)`, asked as a part of the goal under the same
+/// hypotheses, and its proof given to `injective` (`Role::ViewInjective`).
+/// None where the goal is no such `Equal`, or the part is not proved.
+pub(crate) fn through_goal(
+    check: &mut Elaborator<'_>,
+    goal: &crate::deciders::Goal<'_>,
+) -> Elab<Option<crate::deciders::Answer>> {
+    let Some(found) = check.relation(goal.type_())? else {
+        return Ok(None);
+    };
+    if found.relation != luminus_rules::Relation::Equal {
+        return Ok(None);
+    }
+    let Some(view) = view_of(check, found.of)? else {
+        return Ok(None);
+    };
+    // `number(a) == number(b)`, at the number system.
+    let number = luminus_rules::Callee::Field(view.view, 0);
+    let left = crate::unify::applied(check, number, &[found.left])?.0;
+    let right = crate::unify::applied(check, number, &[found.right])?.0;
+    let Some((block, member)) = check.elaboration.role(Role::Equal) else {
+        return Ok(None);
+    };
+    let equal = check.check.import(block, member);
+    let Ok((numbers, _)) = crate::unify::applied(
+        check,
+        luminus_rules::Callee::Member(equal),
+        &[view.system, left, right],
+    ) else {
+        return Ok(None);
+    };
+    let mut steps = Vec::new();
+    let proof = match goal.named_part(check, numbers, &[], &mut steps)? {
+        Ok(proof) => proof,
+        Err(answer) => return Ok(Some(answer)),
+    };
+    let Some((block, member)) = check.elaboration.role(Role::ViewInjective) else {
+        return Ok(None);
+    };
+    let target = check.check.import(block, member);
+    let given = [
+        view.of,
+        view.system,
+        view.view,
+        found.left,
+        found.right,
+        proof,
+    ];
+    let Ok((value, _)) =
+        crate::unify::applied(check, luminus_rules::Callee::Member(target), &given)
+    else {
+        return Ok(None);
+    };
+    Ok(Some(crate::deciders::Answer::Proved(
+        crate::deciders::Proof {
+            steps,
+            result: luminus_rules::ProofPart::Value(value),
+        },
+    )))
 }

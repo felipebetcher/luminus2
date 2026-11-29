@@ -37,7 +37,7 @@
 //! (`Elaboration::constructors`), its declaration, and whether two
 //! values are one (`same_member`); the member a value is a call of,
 //! rigid or waiting (`member_called`); whether it is a call of the member
-//! a role names (`roles::library_call`, and `operators::plays` of a
+//! a role names (`library::library_call`, and `roles::plays` of a
 //! member read); the kind of a type (`kind`); the neutral a value is
 //! (`stuck`); and whether it is a literal (`literal`). A reader of a
 //! rule that answers the rules' refusal reads the head as it stands
@@ -49,7 +49,10 @@
 
 use luminus_rules::{Arguments, Check, Mentioned, Neutral, Shape, Value, Wrong};
 
+use crate::cases::{ConstructorHead, Former};
 use crate::elaboration::{Elab, Elaborator};
+use crate::printer::called_as_it_stands;
+use luminus_rules::terms::Read as _;
 
 /// A member called: its block, none for the block in work, the member
 /// and its arguments, none where it is not called.
@@ -105,21 +108,8 @@ pub(crate) fn called<'s>(
     read(check, stands, value, called_as_it_stands)
 }
 
-/// `called`, as the value stands, for a rule's reading that answers a
-/// refusal of the rules'.
-pub(crate) fn called_as_it_stands<'s>(
-    check: &mut Check<'s>,
-    value: Value,
-) -> Result<Option<(Mentioned<'s>, Option<Arguments>)>, Wrong> {
-    let weak = check.weak_head(value)?;
-    Ok(match check.shape(weak)?.0 {
-        Shape::Rigid(mentioned, arguments) => Some((mentioned, arguments)),
-        _ => None,
-    })
-}
-
 /// The member `value` is a call of at its weak head, rigid, or waiting
-/// as a call of a definition with no value yet (`equality::called`):
+/// as a call of a definition with no value yet (`roles::called`):
 /// its block, none for the block in work, the member and its arguments,
 /// none where it is not called. None for any other value.
 pub(crate) fn member_called<'s>(
@@ -133,7 +123,7 @@ pub(crate) fn member_called<'s>(
             Shape::Rigid(mentioned, arguments) => {
                 Some((mentioned.block, mentioned.member, arguments))
             }
-            Shape::Neutral(neutral) => crate::equality::called(check, neutral)
+            Shape::Neutral(neutral) => crate::roles::called(check, neutral)
                 .map(|(block, member, arguments)| (block, member, Some(arguments))),
             _ => None,
         })
@@ -188,4 +178,49 @@ pub(crate) fn same_member(one: &Mentioned<'_>, other: &Mentioned<'_>) -> bool {
             (None, None) => true,
             _ => false,
         }
+}
+
+/// The former at the weak head of a type, by the address of its block
+/// and its place there.
+pub(crate) fn former_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Former>> {
+    Ok(
+        match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)? {
+            Some((mentioned, _)) => Some((
+                crate::elaboration::address(mentioned.block).unwrap_or(0),
+                mentioned.member.index() as u32,
+            )),
+            _ => None,
+        },
+    )
+}
+
+/// The constructor a value is written with at its weak head, a list
+/// literal read as its constructors; none for any other value.
+pub(crate) fn constructor_head(
+    check: &mut Elaborator<'_>,
+    value: Value,
+) -> Elab<Option<ConstructorHead>> {
+    let mut weak = check.weak_head(value)?;
+    if let (Shape::Literal(literal), _) = check.shape(weak)?
+        && let luminus_rules::LiteralShape::List { .. } = check.literal(literal)
+    {
+        weak = check.constructor_written(weak)?;
+    }
+    let Some((mentioned, _)) =
+        crate::shapes::called(check, crate::shapes::Stands::AsItStands, weak)?
+    else {
+        return Ok(None);
+    };
+    let declaration = match mentioned.block {
+        Some(block) => block.declaration(mentioned.member),
+        None => check.writer().declaration(mentioned.member),
+    };
+    let Some(luminus_rules::terms::Declaration::Constructor { former, number, .. }) = declaration
+    else {
+        return Ok(None);
+    };
+    let block = mentioned
+        .block
+        .map_or(0, |block| std::sync::Arc::as_ptr(block) as usize);
+    Ok(Some((block, former, number)))
 }

@@ -114,10 +114,11 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::terms::{Read as _, Unknown};
-use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Shape, Typed, Value};
+use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 use luminus_syntax::Node;
 
 use crate::elaboration::{Elab, Elaborator, Stop, Tried, node as at_node};
+use crate::heads::{argument_types, arguments, covering, differing, most};
 use crate::tokens::Held;
 
 /// A `match` whose ends meet, in work or decided.
@@ -374,7 +375,7 @@ pub(crate) fn end<'s>(
             }
             (false, Some(Value::Local(local))) => {
                 let typed = check.variable(Fresh::NEW, local)?;
-                crate::expression::checked(check, node, typed, expected)
+                crate::checked::checked(check, node, typed, expected)
             }
             (false, _) => crate::statements::block_value(check, node, None, Some(expected)),
         };
@@ -644,7 +645,8 @@ fn met<'s>(
         given,
         expected,
     };
-    let placeholder = crate::walk::postpone(check, step, Some(expected), on, at_node(node))?;
+    let placeholder =
+        crate::tokens::waiting::postpone(check, step, Some(expected), on, at_node(node))?;
     Ok(match holds {
         Some(holds) => placeholder.holding_as(holds),
         None => placeholder,
@@ -828,7 +830,7 @@ fn entries_left(
 
 /// What an end after the first answers for each token that crosses, and
 /// the parts its answers open.
-fn answered(
+pub(crate) fn answered(
     check: &mut Elaborator<'_>,
     node: Node,
     meeting: usize,
@@ -889,7 +891,7 @@ fn answered(
 }
 
 /// The tokens an end leaves: those live there, but what its value holds.
-fn left(
+pub(crate) fn left(
     check: &mut Elaborator<'_>,
     given: Option<luminus_rules::Local>,
 ) -> Elab<Vec<(usize, Held)>> {
@@ -967,7 +969,7 @@ fn open_arguments(
             };
             let typed = check.written_typed(binder)?;
             let expected = check.as_expected(&typed)?;
-            let (unknown, hole) = crate::expression::unknown_at(
+            let (unknown, hole) = crate::unify::unknown_at(
                 check,
                 expected,
                 at_node(node),
@@ -1009,78 +1011,11 @@ fn kept_most(
     }
 }
 
-/// The token of the former of `type_` that keeps the most of it where the
-/// walk stands, none where none does or two keep as much: a loop's head
-/// reads it at a call, and the call says what is wrong when it is made.
-pub(crate) fn keeping_most(
-    check: &mut Elaborator<'_>,
-    type_: Value,
-    answered: &[Held],
-) -> Elab<Option<Held>> {
-    Ok(match most(check, (type_, &[]), (answered, None))? {
-        Most::One(held) => Some(held),
-        Most::None | Most::Several => None,
-    })
-}
-
 /// Which token keeps the most of a type.
-enum Most {
+pub(crate) enum Most {
     One(Held),
     None,
     Several,
-}
-
-/// The live token of the former of `type_`, not answered already and not
-/// the value given, whose parts that differ from `type_` with `opened`
-/// open are among those of every other.
-fn most(
-    check: &mut Elaborator<'_>,
-    (type_, opened): (Value, &[Vec<u32>]),
-    (answered, given): (&[Held], Option<luminus_rules::Local>),
-) -> Elab<Most> {
-    let Some(former) = crate::tokens::token_head(check, type_)? else {
-        return Ok(Most::None);
-    };
-    let mut candidates: Vec<(Held, Vec<Vec<u32>>)> = Vec::new();
-    for (_, held) in crate::unify::live_held(check)? {
-        if Some(held.local) == given
-            || answered
-                .iter()
-                .any(|answer| answer.local == held.local && answer.path == held.path)
-            || crate::tokens::token_head(check, held.type_)?.as_ref() != Some(&former)
-        {
-            continue;
-        }
-        let differ = differing(check, type_, opened, held.type_)?;
-        candidates.push((held, differ));
-    }
-    let none = candidates.is_empty();
-    let mut best = covering(candidates);
-    Ok(match best.len() {
-        1 => Most::One(best.swap_remove(0)),
-        0 if none => Most::None,
-        _ => Most::Several,
-    })
-}
-
-/// The candidates whose parts that differ are among those of every
-/// other: those that keep the most.
-fn covering<T>(candidates: Vec<(T, Vec<Vec<u32>>)>) -> Vec<T> {
-    let covers = |small: &[Vec<u32>], large: &[Vec<u32>]| {
-        small
-            .iter()
-            .all(|path| large.iter().any(|other| path.starts_with(other)))
-    };
-    let best: Vec<bool> = (0..candidates.len())
-        .map(|one| {
-            (0..candidates.len()).all(|other| covers(&candidates[one].1, &candidates[other].1))
-        })
-        .collect();
-    candidates
-        .into_iter()
-        .zip(best)
-        .filter_map(|((candidate, _), best)| best.then_some(candidate))
-        .collect()
 }
 
 /// The error of a token the first end leaves that this one has none of.
@@ -1105,53 +1040,6 @@ fn stays_in_branch(check: &mut Elaborator<'_>, node: Node) -> Stop {
             "a token here has a type that names what only this branch has: give it in the value of the branch",
         ),
     )
-}
-
-/// The parts at which `other` differs from `type_` with `opened` open,
-/// compared from the top: the former is the same, each argument is kept
-/// where it converts, compared in turn where both are one head called on
-/// arguments, and opened otherwise.
-fn differing(
-    check: &mut Elaborator<'_>,
-    type_: Value,
-    opened: &[Vec<u32>],
-    other: Value,
-) -> Elab<Vec<Vec<u32>>> {
-    let mut found = Vec::new();
-    let (Some(mine), Some(theirs)) = (arguments(check, type_)?, arguments(check, other)?) else {
-        return Ok(found);
-    };
-    for (at, (mine, theirs)) in mine.into_iter().zip(theirs).enumerate() {
-        differ(check, (mine, theirs), vec![at as u32], opened, &mut found)?;
-    }
-    Ok(found)
-}
-
-fn differ(
-    check: &mut Elaborator<'_>,
-    (mine, theirs): (Value, Value),
-    path: Vec<u32>,
-    opened: &[Vec<u32>],
-    found: &mut Vec<Vec<u32>>,
-) -> Elab<()> {
-    if opened.iter().any(|open| path.starts_with(open)) {
-        return Ok(());
-    }
-    if check.converts_with_parts_open(mine, theirs)? {
-        return Ok(());
-    }
-    if same_head(check, mine, theirs)?
-        && let (Some(left), Some(right)) = (arguments(check, mine)?, arguments(check, theirs)?)
-    {
-        for (at, pair) in left.into_iter().zip(right).enumerate() {
-            let mut deeper = path.clone();
-            deeper.push(at as u32);
-            check.nested(|check| differ(check, pair, deeper, opened, found))?;
-        }
-        return Ok(());
-    }
-    found.push(path);
-    Ok(())
 }
 
 /// The parts of a value that name a local of the scope from `depth` on,
@@ -1192,54 +1080,6 @@ fn names_inside(check: &mut Elaborator<'_>, value: Value, depth: usize) -> Elab<
         }
     }
     Ok(false)
-}
-
-/// The arguments of a former, a constructor or a declared member called
-/// on them, read before any definition in it is unfolded; none for any
-/// other value.
-pub(crate) fn arguments(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<Vec<Value>>> {
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(value)? else {
-        return Ok(None);
-    };
-    let mut values = Vec::with_capacity(arguments.count() as usize);
-    for position in 0..arguments.count() {
-        values.push(check.argument_at(arguments, position)?);
-    }
-    Ok(Some(values))
-}
-
-/// Whether two values are one former, constructor or declared member.
-fn same_head(check: &mut Elaborator<'_>, one: Value, other: Value) -> Elab<bool> {
-    let (Shape::Rigid(left, _), _) = check.shape(one)? else {
-        return Ok(false);
-    };
-    let (Shape::Rigid(right, _), _) = check.shape(other)? else {
-        return Ok(false);
-    };
-    Ok(crate::shapes::same_member(&left, &right))
-}
-
-/// The types of the binders of the head of a value called on `values`,
-/// each under the values before it.
-pub(crate) fn argument_types(
-    check: &mut Elaborator<'_>,
-    value: Value,
-    values: &[Value],
-) -> Elab<Vec<Value>> {
-    let forced = check.force(value)?;
-    let Some(declared) = check.head_type(forced)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
-    };
-    let mut telescope = check.telescope(declared)?;
-    let mut types = Vec::with_capacity(values.len());
-    for &value in values {
-        if telescope.given() >= telescope.count() {
-            break;
-        }
-        types.push(check.parameter(&telescope)?);
-        crate::unify::give_fitted(check, &mut telescope, value)?;
-    }
-    Ok(types)
 }
 
 /// The part of a value at a path, and the type of its binder there.
@@ -1611,7 +1451,7 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
     }
     fields.push((Some("value"), value, None));
     for &one in &handed {
-        let local = crate::loops::standing(check, one)?;
+        let local = crate::heads::standing(check, one)?;
         let mark = check.elaboration.mark_of_local(local);
         fields.push((one.name, check.local_type(local), mark));
     }
@@ -1623,7 +1463,7 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
         fields.push((None, type_, Some(luminus_rules::terms::Class::Ghost)));
     }
     if unreached {
-        let empty = crate::contents::library_value(check, crate::role_table::Role::Empty, &[])?
+        let empty = crate::library::library_value(check, crate::role_table::Role::Empty, &[])?
             .ok_or(luminus_rules::Wrong::Malformed)?;
         fields.push((None, empty, Some(luminus_rules::terms::Class::Ghost)));
     }
@@ -1636,7 +1476,7 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
     // The opened parts are binders of the tuple type, entered in the scope
     // after the written names, the value and what is handed.
     let opened_from = depth + written.len() + 1 + handed.len();
-    crate::signatures::tuple_type_driven(
+    crate::function_drivers::tuple_type_driven(
         check,
         first + crosses.len(),
         |check, position, _| {
@@ -1750,13 +1590,13 @@ pub(crate) fn give<'s>(
     let value = match value {
         EndValue::Named(local) => local,
         EndValue::Part(part) if !tuple => {
-            return crate::expression::checked(check, node, part, expected);
+            return crate::checked::checked(check, node, part, expected);
         }
         EndValue::Part(_) => return Err(luminus_rules::Wrong::Malformed.into()),
     };
     if !tuple {
         let typed = check.variable(Fresh::NEW, value)?;
-        return crate::expression::checked(check, node, typed, expected);
+        return crate::checked::checked(check, node, typed, expected);
     }
     let mut opened = Vec::with_capacity(shared.len());
     for members in &shared {
@@ -1790,7 +1630,7 @@ pub(crate) fn give<'s>(
             End::Ended | End::Refuted => Vec::new(),
         };
     let count = written.len() + 1 + handed.len() + opened.len() + tokens.len();
-    crate::call::tupled(check, expected, count, |check, parameter| {
+    crate::checked::tupled(check, expected, count, |check, parameter| {
         let position = parameter.position;
         let after = position.saturating_sub(written.len() + 1);
         let part = if position < written.len() {
@@ -1804,9 +1644,9 @@ pub(crate) fn give<'s>(
         } else {
             let (held, steps) = &tokens[after - handed.len() - opened.len()];
             let token = crate::tokens::written(check, held)?;
-            crate::casts::cast_along(check, node, token, steps)?
+            crate::proof_casts::cast_along(check, node, token, steps)?
         };
-        crate::expression::checked(check, node, part, parameter.expected)
+        crate::checked::checked(check, node, part, parameter.expected)
             .map(crate::call::Answer::from)
     })
 }
@@ -1836,7 +1676,7 @@ fn entries_cast(
 /// after which the path ends (`statements.rs`, `refuted_body`).
 pub(crate) fn refuted(check: &mut Elaborator<'_>, node: Node, expected: Expected) -> Elab<Typed> {
     match crate::statements::refuted_body(check, node, expected, true)? {
-        Some(typed) => crate::expression::checked(check, node, typed, expected),
+        Some(typed) => crate::checked::checked(check, node, typed, expected),
         None => Err(crate::statements::no_value(check, node)),
     }
 }
@@ -2137,7 +1977,7 @@ fn read_back(
     }
     let typed = check.written_typed(type_)?;
     let expected = check.as_expected(&typed)?;
-    let (_, hole) = crate::expression::unknown_at(
+    let (_, hole) = crate::unify::unknown_at(
         check,
         expected,
         at_node(node),

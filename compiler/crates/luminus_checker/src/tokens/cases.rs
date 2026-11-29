@@ -30,7 +30,7 @@
 //! case chose, the one its case chose first, checked at the type asked
 //! (cast along what the case proves where the two do not convert), then
 //! the others in order. It is the `match` the program would write on that
-//! scrutinee (`rows.rs`, `motive_read_off`): a value that is no variable
+//! scrutinee (`motives.rs`, `motive_read_off`): a value that is no variable
 //! is read in the type asked as the variable of the rule, and each branch
 //! has its equation with the constructor, `Equal(e, .C(fields))`, which
 //! the cast reads (`language/syntax.md`, The hypotheses of a branch). Each
@@ -476,16 +476,16 @@ fn written_in_front(
     (live, fields): (&[Held], &[Vec<usize>]),
     types: &[Value],
 ) -> Elab<Held> {
-    let Some(statement) = crate::front::statement_began(check) else {
+    let Some(statement) = crate::in_front::statement_began(check) else {
         return Err(no_room(check, node));
     };
     let count = types.len();
-    let made = crate::front::write_in_front(check, statement, (), |check, ()| {
+    let made = crate::in_front::write_in_front(check, statement, (), |check, ()| {
         let began = check.began();
         let motive = if count == 1 {
             check.written_typed(types[0])?
         } else {
-            crate::signatures::tuple_type_driven(
+            crate::function_drivers::tuple_type_driven(
                 check,
                 count,
                 |check, position, _| {
@@ -512,11 +512,11 @@ fn written_in_front(
                         let tokens = &fields[case];
                         if count == 1 {
                             let token = written(check, &live[tokens[0]])?;
-                            return crate::expression::checked(check, node, token, expected);
+                            return crate::checked::checked(check, node, token, expected);
                         }
-                        crate::call::tupled(check, expected, count, |check, parameter| {
+                        crate::checked::tupled(check, expected, count, |check, parameter| {
                             let token = written(check, &live[tokens[parameter.position]])?;
-                            crate::expression::checked(check, node, token, parameter.expected)
+                            crate::checked::checked(check, node, token, parameter.expected)
                         })
                     },
                 )
@@ -524,7 +524,7 @@ fn written_in_front(
             .map_err(Stop::from)
             .and_then(|typed| typed)
         })?;
-        crate::front::opened(check, node, began, typed, count)
+        crate::in_front::opened(check, node, began, typed, count)
     })?;
     match made.as_deref() {
         Some([first, ..]) => held_local(check, *first),
@@ -563,14 +563,19 @@ fn matched(
     // have: a value that is no variable is read in the type asked as the
     // variable of the rule, so each branch has the type at its
     // constructor, and its hypothesis `Equal(e, .C(fields))` beside.
-    let abstracted = crate::rows::abstracts(check, scrutinee.value, scrutinee.type_)?;
-    let motive =
-        crate::rows::motive_read_off(check, motive, scrutinee.value, asking.inside(), abstracted)?;
+    let abstracted = crate::motives::abstracts(check, scrutinee.value, scrutinee.type_)?;
+    let motive = crate::motives::motive_read_off(
+        check,
+        motive,
+        scrutinee.value,
+        asking.inside(),
+        abstracted,
+    )?;
     let mut step: SplitStep<OfMatch> = asking.answer(check, motive)?;
     loop {
         let next = match step {
             SplitStep::AsksHypothesis(asking) => {
-                let stated = crate::rows::stated(check, node, &asking.hypothesis())?;
+                let stated = crate::motives::stated(check, node, &asking.hypothesis())?;
                 asking.answer(check, stated)
             }
             SplitStep::AsksBranch(mut asking) => {

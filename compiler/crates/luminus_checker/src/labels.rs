@@ -22,10 +22,11 @@
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node};
 
+use crate::checked::{stand_at, unknown_type};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
-use crate::expression::{check_against, stand_at, unknown_type};
-use crate::front;
-use crate::loops::{Handed, InWork, Recursive, calls_a_loop, handed_locals, not_a_jump, standing};
+use crate::expression::check_against;
+use crate::heads::standing;
+use crate::loops::{Handed, InWork, Recursive, calls_a_loop, handed_locals, not_a_jump};
 use crate::writes::{
     Ends, Rebinding, WriterLevel, begin_ends, end_ends, places_of, read_after, type_of,
     written_locals,
@@ -154,14 +155,14 @@ pub(crate) fn label<'s>(
         }
     };
     let declared_value = value;
-    let Some(mut writing) = front::take(check) else {
+    let Some(mut writing) = crate::in_front::take(check) else {
         return Err(not_a_jump(check, node));
     };
     // The sequence stands at an end of a part in work, whose jumps stand
     // at the ends of the part.
     let at = writing.ends.zip(writing.sequence.expected());
     let Some((outer, result)) = at else {
-        front::put(check, writing);
+        crate::in_front::put(check, writing);
         return Err(not_a_jump(check, node));
     };
     // The entry is checked against a type of its own, which the type of
@@ -178,7 +179,7 @@ pub(crate) fn label<'s>(
         .collect();
     let mut bound = Vec::with_capacity(names.len());
     let mark = check.raised();
-    let outcome = crate::front::write_in_front(check, statement, (), |check, ()| {
+    let outcome = crate::in_front::write_in_front(check, statement, (), |check, ()| {
         let binding = label_bound(check, &mut writing.sequence, |check| {
             label_signature(
                 check,
@@ -211,7 +212,7 @@ pub(crate) fn label<'s>(
         );
         // The entry is a body of its own, where what it binds in front
         // stands.
-        let entry = front::body(check, (own, Some(ends)), |check| {
+        let entry = crate::in_front::body(check, (own, Some(ends)), |check| {
             check_against(check, node, own)
         });
         end_ends(check);
@@ -232,7 +233,7 @@ pub(crate) fn label<'s>(
     // that is a new value, the sequence gives, and not the statement in
     // work, which takes the label's parameter.
     let held = check.held_by_sequence(&mut writing.sequence, mark);
-    front::put(check, writing);
+    crate::in_front::put(check, writing);
     outcome?;
     held?;
     stand_at(check, at_node(node));
@@ -240,7 +241,7 @@ pub(crate) fn label<'s>(
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let parameter = check.variable(Fresh::NEW, value)?;
-    crate::expression::checked(check, node, parameter, declared_value)
+    crate::checked::checked(check, node, parameter, declared_value)
 }
 
 /// The function type of a label: what its part writes and is used once
@@ -263,7 +264,7 @@ fn label_signature<'s>(
     }
     let rebinding = Rebinding::of(check, written, true, carried)?;
     let level = WriterLevel::now(check);
-    let typed = crate::signatures::function_type_driven(
+    let typed = crate::function_drivers::function_type_driven(
         check,
         given.len(),
         Some(kind),

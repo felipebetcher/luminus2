@@ -103,7 +103,7 @@ pub(crate) fn slot_of(
     {
         ((std::sync::Arc::as_ptr(block) as usize, member), argument)
     } else {
-        let Some((trait_, Some(arguments))) = crate::shapes::called_as_it_stands(check, type_)?
+        let Some((trait_, Some(arguments))) = crate::printer::called_as_it_stands(check, type_)?
         else {
             return Ok(None);
         };
@@ -118,7 +118,7 @@ pub(crate) fn slot_of(
     if let Some(unknown) = check.waits_on(weak)? {
         return Err(luminus_rules::Refusal::Stuck(unknown));
     }
-    match crate::shapes::called_as_it_stands(check, weak)? {
+    match crate::printer::called_as_it_stands(check, weak)? {
         Some((former, _)) if is_former(check, &former) => Ok(Some((trait_, key_of(&former)))),
         _ => Ok(None),
     }
@@ -130,7 +130,7 @@ pub(crate) fn slot_of(
 /// instance.
 pub(crate) fn of_the_table(check: &mut Elaborator<'_>, type_: Value) -> bool {
     matches!(
-        crate::shapes::called_as_it_stands(check, type_),
+        crate::printer::called_as_it_stands(check, type_),
         Ok(Some((_, Some(arguments)))) if arguments.count() > 0
     )
 }
@@ -279,7 +279,7 @@ pub(crate) fn applied(
                     default: None,
                     owed: None,
                 };
-                let (unknown, typed) = crate::expression::unknown_at(check, expected, at, role)?;
+                let (unknown, typed) = crate::unify::unknown_at(check, expected, at, role)?;
                 let value = check.value(&typed)?;
                 crate::unify::give_fitted(check, &mut telescope, value)?;
                 arguments.push((unknown, value, expected.type_()));
@@ -319,10 +319,10 @@ pub(crate) fn no_instance(
     if let Some(role) = role
         && role_key(check, role).is_none()
     {
-        return crate::literals::missing(check, node, role, spelling.form());
+        return crate::library::missing(check, node, role, spelling.form());
     }
     if role_key(check, domain.former()).is_none() {
-        return crate::literals::missing(check, node, domain.former(), spelling.form());
+        return crate::library::missing(check, node, domain.former(), spelling.form());
     }
     check.elaboration.error_found_by(
         Code::TypeMismatch,
@@ -393,7 +393,7 @@ pub(crate) fn instance_written(
 ) -> Option<String> {
     let (block, member) = check.elaboration.role(trait_)?;
     let trait_ = (std::sync::Arc::as_ptr(block) as usize, member);
-    let (former, _) = crate::shapes::called_as_it_stands(check, type_).ok()??;
+    let (former, _) = crate::printer::called_as_it_stands(check, type_).ok()??;
     let run = &check.elaboration;
     match run.instance((trait_, key_of(&former))) {
         InTable::Declared(Some(block), member) => run

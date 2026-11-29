@@ -149,11 +149,11 @@ fn moved(
     stated: Value,
     into: bool,
 ) -> Elab<Held> {
-    let Some(statement) = crate::front::statement_began(check) else {
+    let Some(statement) = crate::in_front::statement_began(check) else {
         return Err(no_room(check, node));
     };
     let token = token_walked(check, held)?;
-    let made = crate::front::write_in_front(check, statement, token, |check, token| {
+    let made = crate::in_front::write_in_front(check, statement, token, |check, token| {
         let began = check.began();
         let mut token = Some(token);
         let step = check.viewed(Fresh::NEW, into);
@@ -161,7 +161,7 @@ fn moved(
             ViewedPart::Type => Ok(check.written_typed(stated)?),
             ViewedPart::Token => Ok(token.take().ok_or(luminus_rules::Wrong::Malformed)?),
         })?;
-        crate::front::opened(check, node, began, moved, 1)
+        crate::in_front::opened(check, node, began, moved, 1)
     })?;
     match made.as_deref() {
         Some(&[local]) => held_local(check, local),

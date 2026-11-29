@@ -18,7 +18,7 @@
 //! and written once what it waited on is solved (`waiting.rs`).
 //!
 //! **A request** is the type of the binder: a head and its arguments
-//! (`Head`, `request.rs`, `headed`). The head is what the type reduces to:
+//! (`Head`, `token_requests.rs`, `headed`). The head is what the type reduces to:
 //! a declared former, or a value that does not reduce, a type variable
 //! `P` or a spine such as `A.Owned` of a key record `A`, the arguments
 //! being those of its last call. The search reads three of them by their
@@ -154,28 +154,33 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::Unknown;
-use luminus_rules::{Budget, Fresh, Local, Parameter, Shape, Typed, Value};
+use luminus_rules::{Budget, Fresh, Local, Typed, Value};
 use luminus_syntax::Node;
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::Operand;
+pub(crate) use crate::refreezing::{refrozen, refrozen_in_front};
 use crate::role_table::Role;
+use crate::token_requests::*;
+pub(crate) use crate::token_requests::{address_of, is_open, matching};
+pub(crate) use crate::tokens::report::token_head;
+pub(crate) use crate::unify::is_fact;
 use crate::unknowns::Purpose;
 
 mod address;
 mod cases;
 mod divided;
 mod facts;
-mod frozen;
+pub(crate) mod frozen;
 pub(crate) mod index;
 mod mend;
-mod moves;
+pub(crate) mod moves;
 mod reinterpreted;
 mod report;
-mod request;
+pub(crate) mod request;
 mod sliced;
 mod viewed;
-mod waiting;
+pub(crate) mod waiting;
 
 use address::*;
 use cases::*;
@@ -192,13 +197,10 @@ pub(crate) use address::{
     access_address, access_holding, access_part_at, at_address, held_at, stated_constructor,
     token_of_field,
 };
-pub(crate) use facts::{fact, is_fact};
-pub(crate) use frozen::{refrozen, refrozen_in_front};
+pub(crate) use facts::fact;
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
 pub(crate) use report::no_room;
-pub(crate) use request::{
-    Bound, Matched, Proved, address_of, is_open, matching, prove, same_part, token_head,
-};
+pub(crate) use request::{Bound, Matched, Proved, prove, same_part};
 pub(crate) use waiting::{Moves, moves_written, pressed};
 
 /// What a request is answered by, and the tokens of the scope are kept
@@ -234,7 +236,7 @@ fn member_key(
     block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
     member: luminus_rules::terms::Member,
 ) -> crate::names::Key {
-    (crate::constructors::address(block).unwrap_or(0), member)
+    (crate::elaboration::address(block).unwrap_or(0), member)
 }
 
 impl Head {
@@ -265,7 +267,7 @@ pub(crate) fn role_head(check: &mut Elaborator<'_>, role: Role) -> Option<Head> 
 
 /// The arguments of a token type the search reads by their type.
 #[derive(Clone, Copy, Default)]
-pub(super) struct Roles {
+pub(crate) struct Roles {
     pub(super) address: Option<usize>,
     pub(super) part: Option<usize>,
     pub(super) content: Option<usize>,
@@ -293,7 +295,7 @@ impl Asking<'_> {
 }
 
 /// A token type read by its former.
-pub(super) struct Asked {
+pub(crate) struct Asked {
     pub(super) head: Head,
     /// The value of a head that is no former, which a candidate's
     /// converts with (`same_head`).
@@ -325,7 +327,7 @@ pub(crate) struct Held {
 /// A token a use on the path spent, with where.
 pub(super) type Spent = (Held, Option<crate::names::Place>);
 
-/// A call whose arguments are walked (`call.rs`, `driven`): which of its
+/// A call whose arguments are walked (`checked.rs`, `driven`): which of its
 /// binders are given last, the variables that stand for those given so
 /// far, the tokens asked among them with their types and marks where
 /// they were first asked, and what the search found for them, once it
@@ -362,7 +364,7 @@ impl CallInWork {
 
 /// What the search found for a binder given last.
 #[derive(Clone)]
-pub(super) enum Answer {
+pub(crate) enum Answer {
     Held(Held),
     /// None, in a scope that contradicts: the contradiction answers, at
     /// the type of a token whose address only decided equality proved the
@@ -515,7 +517,7 @@ fn cell_asked_empty(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(Va
         ) {
             continue;
         }
-        if let Some(call) = crate::roles::library_call(
+        if let Some(call) = crate::library::library_call(
             check,
             crate::shapes::Stands::WhereTheStepStands,
             read,
@@ -898,7 +900,7 @@ fn fixed_by_another(check: &mut Elaborator<'_>, type_: Value, others: &[Value]) 
 /// through every application: a former, a constructor, and a call that
 /// does not reduce, as `append(d, done)` with `d` given last, which
 /// `is_open` reads too. O(the nodes of the value down to them).
-pub(super) fn given_last_in(
+pub(crate) fn given_last_in(
     check: &mut Elaborator<'_>,
     value: Value,
     found: &mut Vec<Local>,
@@ -933,103 +935,6 @@ pub(super) fn halved(check: &mut Elaborator<'_>, node: Node, held: Held) -> Elab
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     split(check, node, &held, (half, half))
-}
-
-/// The token for a binder of the call in work given last, asked again:
-/// the token the search found, or an unknown where it waits. None where
-/// the binder is no token the call asked, which its driver then answers.
-pub(crate) fn answered_last(
-    check: &mut Elaborator<'_>,
-    node: Node,
-    parameter: Parameter,
-    name: Option<String>,
-) -> Elab<Option<Typed>> {
-    // A value the search found for it, as the entries of a log.
-    let entry = check
-        .elaboration
-        .context
-        .last::<CallInWork>()
-        .and_then(|call| {
-            let (_, variable) = call
-                .standing
-                .iter()
-                .find(|(position, _)| *position == parameter.position)?;
-            let (_, value) = call
-                .entries
-                .iter()
-                .find(|(standing, _)| standing == variable)?;
-            Some(*value)
-        });
-    if let Some(value) = entry {
-        return Ok(Some(check.written_typed(value)?));
-    }
-    let answer = check
-        .elaboration
-        .context
-        .last::<CallInWork>()
-        .and_then(|call| {
-            call.found
-                .as_ref()?
-                .iter()
-                .find(|(position, _)| *position == parameter.position)
-                .cloned()
-        });
-    match answer {
-        None => Ok(None),
-        Some((_, Answer::Held(held))) => written(check, &held).map(Some),
-        Some((_, Answer::Fact(value))) => Ok(Some(check.written_typed(value)?)),
-        // A hole the contradiction decides where the call stands, so a
-        // step after it reads a token and no unknown; where what its type
-        // leaves open is not fixed yet, at the end of the statement or of
-        // the definition.
-        Some((_, Answer::Refuted(at))) => {
-            let type_ = at.unwrap_or(parameter.expected.type_());
-            refuted_arguments(check, node, type_)?;
-            let asked = check.as_type(type_)?;
-            let (hole, typed) = crate::expression::unknown_at(
-                check,
-                asked,
-                at_node(node),
-                Purpose::Hole { owed: None },
-            )?;
-            if !check.holds_unknown(type_)? {
-                crate::deciders::contradicted(check, hole, type_, at_node(node))?;
-            }
-            crate::expression::checked(check, node, typed, parameter.expected).map(Some)
-        }
-        Some((_, Answer::Built)) => {
-            crate::statements::block_value(check, node, None, Some(parameter.expected)).map(Some)
-        }
-        Some((_, Answer::Moved(token, _))) => {
-            moved_token(check, node, token, parameter.expected).map(Some)
-        }
-        Some((_, Answer::Waits)) => {
-            let later = index::later(check);
-            let stands = later;
-            let type_ = parameter.expected.type_();
-            let (request, typed) = crate::expression::unknown_at(
-                check,
-                parameter.expected,
-                at_node(node),
-                Purpose::Token {
-                    name,
-                    later,
-                    default: match parameter.default {
-                        luminus_rules::DefaultShape::Given(default) => Some(default),
-                        luminus_rules::DefaultShape::Written
-                        | luminus_rules::DefaultShape::Found => None,
-                    },
-                    mark: parameter.mark,
-                },
-            )?;
-            // A token whose type is not known yet claims what it may come
-            // to; a fact is copied, and claims nothing.
-            if !is_fact(check, type_)? {
-                claimed_by_type(check, type_, request, &stands)?;
-            }
-            Ok(Some(typed))
-        }
-    }
 }
 
 /// What the search gives a request.
@@ -1278,25 +1183,25 @@ pub(super) fn find_among(
 /// asker then proves it again. O(one decided goal).
 fn refuted_in_front(check: &mut Elaborator<'_>, node: Node) -> Elab<()> {
     use crate::elaboration::Tried;
-    let Some(statement) = crate::front::statement_began(check) else {
+    let Some(statement) = crate::in_front::statement_began(check) else {
         return Ok(());
     };
-    let Some(empty) = crate::expression::role_mention(check, Role::Empty)? else {
+    let Some(empty) = crate::roles::role_mention(check, Role::Empty)? else {
         return Ok(());
     };
     crate::elaboration::attempt(check, |check| {
         let mut decided = false;
-        let bound = crate::front::write_in_front(check, statement, (), |check, ()| {
+        let bound = crate::in_front::write_in_front(check, statement, (), |check, ()| {
             let began = check.began();
             let asked = check.as_expected(&empty)?;
-            let (hole, proof) = crate::expression::unknown_at(
+            let (hole, proof) = crate::unify::unknown_at(
                 check,
                 asked,
                 at_node(node),
                 Purpose::Hole { owed: None },
             )?;
             decided = crate::deciders::contradicted(check, hole, asked.type_(), at_node(node))?;
-            crate::front::bound_local(check, node, began, proof)
+            crate::in_front::bound_local(check, node, began, proof)
         })?;
         Ok(match decided && bound.is_some() {
             true => Tried::Kept(()),
@@ -1315,7 +1220,7 @@ fn refuted_in_front(check: &mut Elaborator<'_>, node: Node) -> Elab<()> {
 /// is at stake at the end of a meeting (`meetings.rs`, `reached`).
 pub(crate) fn contradicts(check: &mut Elaborator<'_>, node: Node) -> Elab<bool> {
     luminus_rules::Typing::aside(check, |check| {
-        let Some(empty) = crate::contents::library_value(check, Role::Empty, &[])? else {
+        let Some(empty) = crate::library::library_value(check, Role::Empty, &[])? else {
             return Ok::<_, Stop>(false);
         };
         Ok(matches!(prove(check, node, empty)?, Proved::Yes(_)))
@@ -1329,7 +1234,7 @@ pub(crate) fn contradicts(check: &mut Elaborator<'_>, node: Node) -> Elab<bool> 
 /// none is taken, and nothing after reads it open. An argument whose type
 /// waits on another is left to what fixes that one. O(the arguments of
 /// the request), each one decided goal.
-fn refuted_arguments(check: &mut Elaborator<'_>, node: Node, type_: Value) -> Elab<()> {
+pub(crate) fn refuted_arguments(check: &mut Elaborator<'_>, node: Node, type_: Value) -> Elab<()> {
     let Some(asked) = read(check, type_)? else {
         return Ok(());
     };
@@ -1413,12 +1318,12 @@ pub(super) fn opened_alone(check: &mut Elaborator<'_>, node: Node, head: &Head) 
     for (_, local) in crate::unify::live_tokens(check)?.into_iter().rev() {
         let weak = check.local_type(local);
         let weak = check.weak_head(weak)?;
-        if crate::expression::field_signs(check, weak)?.is_some()
+        if crate::printer::field_signs(check, weak)?.is_some()
             || crate::unify::private_constructor(check, weak)?
         {
             continue;
         }
-        let Some(constructor) = crate::statements::alone(check, weak)? else {
+        let Some(constructor) = crate::in_front::alone(check, weak)? else {
             continue;
         };
         let Some(mut telescope) = check.fields_at(weak, constructor)? else {
@@ -1430,7 +1335,7 @@ pub(super) fn opened_alone(check: &mut Elaborator<'_>, node: Node, head: &Head) 
             holds = reaches(check, field, head, &mut Vec::new())?;
             check.bind(&mut telescope)?;
         }
-        if holds && crate::front::taken_apart(check, node, local, constructor)? {
+        if holds && crate::in_front::taken_apart(check, node, local, constructor)? {
             return Ok(true);
         }
     }
@@ -1464,9 +1369,9 @@ fn reaches(
     if crate::unify::private_constructor(check, weak)? {
         return Ok(false);
     }
-    let telescope = match crate::expression::field_signs(check, weak)? {
+    let telescope = match crate::printer::field_signs(check, weak)? {
         Some((fields, _)) => fields.telescope,
-        None => match crate::statements::alone(check, weak)? {
+        None => match crate::in_front::alone(check, weak)? {
             Some(constructor) => check.fields_at(weak, constructor)?,
             None => None,
         },
@@ -1497,6 +1402,6 @@ pub(crate) fn buildable(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> 
         return Ok(false);
     }
     let weak = check.weak_head(type_)?;
-    Ok(crate::statements::alone(check, weak)?.is_some()
+    Ok(crate::in_front::alone(check, weak)?.is_some()
         && !crate::unify::private_constructor(check, weak)?)
 }

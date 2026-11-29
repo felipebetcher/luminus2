@@ -199,7 +199,7 @@ pub(crate) fn sum(check: &mut Elaborator<'_>, one: Value, other: Value) -> Elab<
     if is_zero(check, one)? {
         return Ok(other);
     }
-    crate::contents::library_value(check, Role::NaturalSum, &[one, other])?
+    crate::library::library_value(check, Role::NaturalSum, &[one, other])?
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
 
@@ -536,7 +536,7 @@ fn retype_relation(check: &mut Elaborator<'_>, asked: Value, held: Step) -> Elab
     if check.converts_as_it_stands(asked, held)? {
         return Ok(Relation::Same);
     }
-    Ok(match crate::arrays::bytes_count(check, held)? {
+    Ok(match crate::library::bytes_count(check, held)? {
         Some(_) => Relation::Inside(vec![Step::Retype(asked)]),
         None => Relation::Doubt("one cell seen at two types".to_string()),
     })
@@ -562,11 +562,11 @@ impl Numbers<'_, '_> {
         if self.closed_order(one, other)?.is_some() {
             return Ok(None);
         }
-        let Some(natural) = crate::contents::library_value(self.check, Role::Natural, &[])? else {
+        let Some(natural) = crate::library::library_value(self.check, Role::Natural, &[])? else {
             return Ok(None);
         };
         let node = crate::elaboration::node(self.node);
-        let Some(goal) = crate::casts::equation_goal(self.check, node, [natural, one, other])?
+        let Some(goal) = crate::library::equation_goal(self.check, node, [natural, one, other])?
         else {
             return Ok(None);
         };
@@ -621,7 +621,7 @@ impl Numbers<'_, '_> {
     }
 
     fn order(&mut self, role: Role, low: Value, high: Value) -> Elab<bool> {
-        match crate::contents::library_value(self.check, role, &[low, high])? {
+        match crate::library::library_value(self.check, role, &[low, high])? {
             Some(goal) => self.proved(goal),
             None => Ok(false),
         }
@@ -651,7 +651,7 @@ impl Numbers<'_, '_> {
     }
 
     fn one(&mut self) -> Elab<Value> {
-        crate::arrays::natural_value(self.check, self.node, &[1])
+        crate::library::natural_value(self.check, self.node, &[1])
     }
 
     fn sum(&mut self, one: Value, other: Value) -> Elab<Value> {
@@ -662,9 +662,9 @@ impl Numbers<'_, '_> {
     /// down to its own start is cut at no offset.
     fn difference(&mut self, high: Value, low: Value) -> Elab<Value> {
         if self.check.converts_as_it_stands(high, low)? {
-            return crate::arrays::natural_value(self.check, self.node, &[]);
+            return crate::library::natural_value(self.check, self.node, &[]);
         }
-        crate::contents::library_value(self.check, Role::TruncatedDifference, &[high, low])?
+        crate::library::library_value(self.check, Role::TruncatedDifference, &[high, low])?
             .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
     }
 }

@@ -75,7 +75,7 @@ pub(crate) fn said<'s, C: crate::printer::Says<'s>>(
                 }
             };
             run.logs.diagnostics.push(Diagnostic::new(
-                crate::crossing::refused_code(refused),
+                crate::copies::refused_code(refused),
                 place,
                 Message::new(text),
             ));
@@ -132,5 +132,15 @@ pub(crate) fn error_of(stopped: CopyStopped) -> (Code, &'static str, &'static st
             "compilation.md",
             "the copy this call makes erases a binder that its body hands to a declared function, or looks at with a `match` of several arms",
         ),
+    }
+}
+
+/// The code of what does not cross, for a declaration and for a copy
+/// alike.
+pub(crate) fn refused_code(refused: CrossingRefused) -> Code {
+    match refused {
+        CrossingRefused::Array => Code::ArrayCrossesByValue,
+        CrossingRefused::Promoted => Code::PromotedArgument,
+        CrossingRefused::Vector => Code::VectorCrosses,
     }
 }

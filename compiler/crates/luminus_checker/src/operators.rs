@@ -67,14 +67,13 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::{Expected, Numeric, Standing, Typed, Value};
 use luminus_syntax::{Expression, Node, Operands, TokenKind};
 
+use crate::checked::{checked, field_written};
 use crate::constructors::construct_numbered;
 use crate::decisions::{Decides, Field, Held, decision_at, held};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
-use crate::expression::{
-    Operand, call_written, check_against, checked, field_written, not_built, walked,
-};
+use crate::expression::{Operand, call_written, check_against, not_built, walked};
 use crate::instances::{beyond_numbers, is_former, key_of, no_instance, role_key};
-use crate::literals::library;
+use crate::library::library;
 use crate::role_table::Role;
 
 /// What the operands of an operation are: a number of the table. A
@@ -781,14 +780,14 @@ fn machine_result(
     // Hoisting).
     let in_place = match check.standing() {
         Standing::Constant { .. } => true,
-        Standing::Erased => !crate::front::erased_statement_here(check),
+        Standing::Erased => !crate::in_front::erased_statement_here(check),
         _ => false,
     } || !check.elaboration.context.any::<crate::front::Front>();
     let typed = if in_place {
         check.began_unused(began)?;
         typed
     } else {
-        match crate::front::bound(check, node, began, typed)? {
+        match crate::in_front::bound(check, node, began, typed)? {
             Ok(name) => name,
             Err(_) => {
                 return Err(check.elaboration.error_found_by(
@@ -1024,7 +1023,7 @@ pub(crate) fn compared<'s>(
         if let Some(on) = waits {
             // The comparison's type is found when it is walked, and met
             // with what it stands in then, as where it is walked at once.
-            let type_ = crate::expression::unknown_type(check, at_node(node))?;
+            let type_ = crate::checked::unknown_type(check, at_node(node))?;
             let expected = check.as_expected(&type_)?;
             let step = crate::walk::Step::Compare {
                 node,
@@ -1034,7 +1033,13 @@ pub(crate) fn compared<'s>(
                 proposition,
                 expected,
             };
-            return crate::walk::postpone(check, step, Some(expected), on, at_node(node));
+            return crate::tokens::waiting::postpone(
+                check,
+                step,
+                Some(expected),
+                on,
+                at_node(node),
+            );
         }
     }
     let kinds = [
@@ -1275,7 +1280,7 @@ fn addresses(
     let form = spelling.form();
     let named = |check: &mut Elaborator<'_>, name: Role| match check.elaboration.role(name) {
         Some((block, member)) => crate::resolve::member(check, block, member),
-        None => Err(crate::literals::missing(check, node, name, form)),
+        None => Err(crate::library::missing(check, node, name, form)),
     };
     let [left, right] = operands;
     if matches!(relation, Relation::Less | Relation::LessOrEqual) {

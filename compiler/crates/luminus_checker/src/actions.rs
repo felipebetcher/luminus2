@@ -16,7 +16,7 @@
 //! each member found.
 //!
 //! A binding of a call that leans on a member not decided yet has, until
-//! the answer, an unknown for its value (`front::decided_late`,
+//! the answer, an unknown for its value (`in_front::decided_late`,
 //! `Purpose::Late`), so no rule opened it: the answer decides each such
 //! binding, a new value or its call, and a comparison that waited on one
 //! is asked then, as Agda wakes the constraints of a mutual block blocked

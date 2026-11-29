@@ -1,7 +1,7 @@
 //! A function and a lambda (`language/syntax.md`, Functions, Lambdas).
 //!
 //! A function's signature is walked into its type first (`signatures.rs`),
-//! then its body under its binders as a front (`front.rs`, `body`). The
+//! then its body under its binders as a front (`in_front.rs`, `body`). The
 //! signature is read once, where the function is written (`Signature`):
 //! a function a block binds by name is read so before its statement, and
 //! that reading is the type of the function in the body or, where the
@@ -32,19 +32,17 @@
 use luminus_diagnostics::{Code, Message};
 
 use luminus_rules::terms::{Kind, Unknown};
-use luminus_rules::{
-    Asked, AwaitedBody, AwaitedSignature, Environment, Expected, Fresh, FunctionStep, Refusal,
-    Typed, Value,
-};
+use luminus_rules::{Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Typed, Value};
 use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
 
 use crate::call::{Callee, Entries, One, read_entries};
+use crate::checked::stand_at;
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::ends::settle_statement;
-use crate::expression::{stand_at, text, written_type};
-use crate::front::{self};
+use crate::expression::{text, written_type};
+use crate::function_drivers::{argument_holes, driven, of_signature};
 use crate::marks::{Marking, marking};
-use crate::signatures::{Item, argument_holes, binders_to, of_signature};
+use crate::signatures::{Item, binders_to};
 use crate::statements::{unit_typed, writing};
 use crate::unify::Since;
 
@@ -402,7 +400,7 @@ pub(crate) fn function_read<'s>(
                     .map(|entry| entry.local)
                     .collect();
                 crate::loops::function_body(check, |check| {
-                    front::body(check, (result, None), |check| match recursive {
+                    crate::in_front::body(check, (result, None), |check| match recursive {
                         true => crate::loops::local_recursion(
                             check,
                             node,
@@ -426,66 +424,6 @@ pub(crate) fn function_read<'s>(
         type_,
         signature: Some(signature),
     })
-}
-
-/// The rule of a function, driven (`luminus_rules`, `binders.rs`): each
-/// binder states none and takes the type's, named as `name` says at its
-/// position; `entered` is told each binder entered before the next part
-/// is walked, and `body` walks the body under every binder at the result
-/// type.
-pub(crate) fn driven<'s>(
-    check: &mut Elaborator<'s>,
-    mut step: FunctionStep,
-    mut name: impl FnMut(&mut Elaborator<'s>, usize) -> Option<luminus_rules::terms::Name>,
-    mut entered: impl FnMut(&mut Elaborator<'s>, usize, Value, Option<luminus_rules::terms::Class>),
-    body: impl FnOnce(&mut Elaborator<'s>, Environment, Expected) -> Elab<Typed>,
-) -> Elab<Typed> {
-    let mut body = Some(body);
-    loop {
-        step = match step {
-            FunctionStep::Binder(asking) => {
-                for &(position, local, mark) in asking.entered() {
-                    entered(check, position, local, mark);
-                }
-                let named = name(check, asking.position());
-                asking.answer_stated(check, named)?
-            }
-            FunctionStep::Body(asking) => {
-                for &(position, local, mark) in asking.entered() {
-                    entered(check, position, local, mark);
-                }
-                let body = body.take().ok_or(luminus_rules::Wrong::Malformed)?;
-                let walked = body(check, asking.inside(), asking.expected())?;
-                asking.answer(check, walked)?
-            }
-            FunctionStep::Waits(waiting) => crate::unify::went_on(check, *waiting)?,
-            FunctionStep::Typed(typed) => return Ok(typed),
-        }
-    }
-}
-
-/// The rule of a function against the type expected, of the kind
-/// `stated` where it states one and of `count` binders, driven
-/// (`driven`); `awaited` is given where it is the body a member or a join
-/// point in work awaits (`luminus_rules`, `AwaitedBody`). The binders
-/// `entered` enters are left when the rule ends, on every path: the scope
-/// is a bracket the caller cannot leave open.
-pub(crate) fn function_driven<'s>(
-    check: &mut Elaborator<'s>,
-    (expected, awaited): (Expected, Option<AwaitedBody>),
-    stated: Option<Kind>,
-    count: usize,
-    name: impl FnMut(&mut Elaborator<'s>, usize) -> Option<luminus_rules::terms::Name>,
-    entered: impl FnMut(&mut Elaborator<'s>, usize, Value, Option<luminus_rules::terms::Class>),
-    body: impl FnOnce(&mut Elaborator<'s>, Environment, Expected) -> Elab<Typed>,
-) -> Elab<Typed> {
-    let depth = check.elaboration.scope.len();
-    let typed = check
-        .function(Fresh::NEW, expected, (stated, count), awaited)
-        .map_err(Stop::from)
-        .and_then(|step| driven(check, step, name, entered, body));
-    check.elaboration.leave(depth);
-    typed
 }
 
 /// Compares the type a function's signature writes with the type
@@ -575,7 +513,7 @@ pub(crate) fn lambda<'s>(
         })
     };
     // A lambda states no kind: it takes that of the type expected.
-    crate::functions::function_driven(
+    crate::function_drivers::function_driven(
         check,
         (expected, awaited),
         None,
@@ -600,7 +538,7 @@ pub(crate) fn lambda<'s>(
                 crate::environment::begins(check, node, binder, kept);
             }
             let walked = crate::loops::function_body(check, |check| {
-                front::body(check, (result, None), |check| {
+                crate::in_front::body(check, (result, None), |check| {
                     // Each pattern is a binding of its binder, in order, in
                     // front of the body.
                     for (pattern, local) in opened {
@@ -622,7 +560,7 @@ pub(crate) fn lambda<'s>(
                             &[],
                             (typed, local),
                         );
-                        front::put(check, writing);
+                        crate::in_front::put(check, writing);
                         bound?;
                     }
                     crate::loops::body(check, body, result)
@@ -665,7 +603,7 @@ pub(crate) fn warn_defaults(check: &mut Elaborator<'_>, binders: &[Item], type_:
     let mut positions = Vec::new();
     for (position, type_) in found_by_no_rule {
         if !crate::instances::of_the_table(check, type_)
-            && !matches!(crate::deciders::answers(check, type_, true), Ok(true))
+            && !matches!(crate::unify::answers(check, type_, true), Ok(true))
         {
             positions.push(position);
         }

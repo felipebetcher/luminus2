@@ -45,6 +45,7 @@ use luminus_diagnostics::{Code, Message};
 
 use crate::deciders::{Answer, Failure, Goal, Proof};
 use crate::elaboration::{Elab, Elaborator};
+use crate::library::library_value;
 use crate::role_table::Role;
 
 /// The decider of `Full(content)` (`deciders.rs`): a content
@@ -106,7 +107,7 @@ pub(crate) fn full(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> 
 /// type, a type that holds no array, the cells of an array, a value in
 /// hand.
 pub(crate) fn filled_goal(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let Some(read) = crate::roles::library_call(
+    let Some(read) = crate::library::library_call(
         check,
         crate::shapes::Stands::AsItStands,
         goal.type_(),
@@ -169,7 +170,7 @@ pub(crate) fn filled_goal(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<A
 /// The decider of `FilledCells(cells)` (`deciders.rs`): a fact, the cells
 /// of an array in hand, a list written out.
 pub(crate) fn filled_cells(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let Some(read) = crate::roles::library_call(
+    let Some(read) = crate::library::library_call(
         check,
         crate::shapes::Stands::AsItStands,
         goal.type_(),
@@ -425,22 +426,6 @@ pub(crate) fn fact(
     Ok(None)
 }
 
-/// A member of the library applied, as a value; none where the run has
-/// no such member before the statement in work.
-pub(crate) fn library_value(
-    check: &mut Elaborator<'_>,
-    name: Role,
-    arguments: &[Value],
-) -> Elab<Option<Value>> {
-    let Some((block, member)) = check.elaboration.role(name) else {
-        return Ok(None);
-    };
-    let target = check.check.import(block, member);
-    Ok(Some(
-        crate::unify::applied(check, luminus_rules::Callee::Member(target), arguments)?.0,
-    ))
-}
-
 /// The equations that step each `length` read as an atom, one step each,
 /// skipping the atoms of `done`, which it adds them to.
 pub(crate) fn length_steps(
@@ -474,7 +459,7 @@ pub(crate) fn length_steps(
 /// The equation that steps `length(list)` of a list that is an array,
 /// `array_length`.
 fn length_step(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<(Value, Value)>> {
-    let Some(length) = crate::roles::library_call(
+    let Some(length) = crate::library::library_call(
         check,
         crate::shapes::Stands::AsItStands,
         atom,
@@ -489,7 +474,7 @@ fn length_step(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<(Value, V
     let list = check.force(list)?;
     if matches!(list, Value::Local(_) | Value::Neutral(_))
         && let Some(type_) = check.type_of_waiting(list)?
-        && let Some(array) = crate::arrays::array_type(check, type_)?
+        && let Some(array) = crate::library::array_type(check, type_)?
     {
         return lemma(check, Role::ArrayLength, &[array.held, array.length, list]);
     }
@@ -519,7 +504,7 @@ pub(crate) fn reflexive(
     one: Value,
     other: Value,
 ) -> Elab<Option<(Value, Value)>> {
-    let Some(former) = crate::expression::role_value(check, Role::Equal)? else {
+    let Some(former) = crate::library::role_value(check, Role::Equal)? else {
         return Ok(None);
     };
     let type_ = crate::unify::applied(

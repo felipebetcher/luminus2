@@ -5,62 +5,7 @@
 //! name them, and O(the scope) to name a binder held `ghost`.
 
 use super::*;
-
-/// LUS4019 where a token holds less than the part asked: the token, the
-/// part it holds and the part asked, with a note where each part of a
-/// token at the same address that a use spent went
-/// (`language/tokens.md`, What a request takes).
-pub(super) fn part_short(
-    check: &mut Elaborator<'_>,
-    node: Node,
-    asked: &Asked,
-    address: Option<Value>,
-    held: &Held,
-    position: usize,
-) -> Stop {
-    let wanted = crate::printer::printed(check, asked.arguments[position]);
-    let has = match argument_of(check, held.type_, position) {
-        Ok(has) => crate::printer::printed(check, has),
-        Err(_) => "_".to_owned(),
-    };
-    // A token a move made has no name: its type names it.
-    let token = match named(check, held) {
-        unnamed if unnamed == "`_`" => {
-            format!("the token `{}`", crate::printer::printed(check, held.type_))
-        }
-        token => token,
-    };
-    let message = Message::new("part {asked} is asked, and {token} holds part {held}")
-        .with("asked", Named::Text(wanted))
-        .with("token", Named::Text(token))
-        .with("held", Named::Text(has));
-    let mut diagnostic = luminus_diagnostics::Diagnostic::new(
-        Code::AccessNotWhole,
-        check.elaboration.place(at_node(node)),
-        message,
-    )
-    .found_by("tokens.md#the-search-for-tokens");
-    let spent = match address {
-        Some(address) => at_class(check, asked.key(), address),
-        None => candidates(check, asked.key()),
-    }
-    .map_or_else(|_| Vec::new(), |(_, spent)| spent);
-    for (went, place) in spent {
-        let Some(place) = place else {
-            continue;
-        };
-        let part = match argument_of(check, went.type_, position) {
-            Ok(part) => crate::printer::printed(check, part),
-            Err(_) => continue,
-        };
-        diagnostic = diagnostic.with_note(
-            place,
-            Message::new("part {part} went here").with("part", Named::Text(part)),
-        );
-    }
-    check.elaboration.logs.diagnostics.push(diagnostic);
-    Stop::Reported
-}
+use crate::token_requests::headed;
 
 /// The error of a request no token answers: LUS4018, naming the request
 /// and the tokens of its former in scope, the candidates the search read,
@@ -122,7 +67,7 @@ pub(super) fn several<'h>(
 }
 
 /// A token as the program names it: its local and its fields.
-pub(super) fn named(check: &Elaborator<'_>, held: &Held) -> String {
+pub(crate) fn named(check: &Elaborator<'_>, held: &Held) -> String {
     let mut text = check.elaboration.named_local(held.local).to_owned();
     for field in &held.path {
         text.push_str(&format!(".{field}"));
@@ -217,4 +162,9 @@ fn ghost_held(check: &mut Elaborator<'_>, head: Head) -> Option<String> {
         }
     }
     None
+}
+
+/// The head of a token type, as the search reads it.
+pub(crate) fn token_head(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Head>> {
+    Ok(headed(check, type_)?.map(|headed| headed.head))
 }

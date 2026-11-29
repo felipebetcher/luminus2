@@ -124,7 +124,7 @@ pub(crate) fn instances(
         let node = Node(facts.read as u32);
         facts.read += 1;
         let (value, type_) = reader.read_at(node);
-        if crate::roles::library_call(
+        if crate::library::library_call(
             check,
             crate::shapes::Stands::AsItStands,
             type_,
@@ -192,7 +192,7 @@ fn bounded(check: &mut Elaborator<'_>, found: &Found) -> Elab<Vec<Fact>> {
     let [type_, at, content, part] = found.parts;
     let mut made = fact_of(check, Role::TokenBounded, &found.parts, 1, &[access], &[1])?;
     for (frozen, frozen_type) in frozen_at(check, at)? {
-        let Some(arguments) = crate::roles::library_call(
+        let Some(arguments) = crate::library::library_call(
             check,
             crate::shapes::Stands::AsItStands,
             frozen_type,
@@ -477,7 +477,7 @@ fn numbered(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<Value>> {
     let Some(&number_of) = arguments.last() else {
         return Ok(None);
     };
-    let Some(call) = crate::roles::library_call(
+    let Some(call) = crate::library::library_call(
         check,
         crate::shapes::Stands::AsItStands,
         number_of,
@@ -503,7 +503,7 @@ fn frozen_at(check: &mut Elaborator<'_>, at: Value) -> Elab<Vec<Fact>> {
     );
     let mut found = Vec::new();
     for (fact, type_) in crate::unify::facts_here(check, head)? {
-        let Some(arguments) = crate::roles::library_call(
+        let Some(arguments) = crate::library::library_call(
             check,
             crate::shapes::Stands::AsItStands,
             type_,

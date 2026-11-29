@@ -12,7 +12,7 @@
 //!
 //! Inside the lambda, a token of the scope around is no capture: the
 //! first use of one on a path, by its name or by the search, reserves a
-//! name in front of the statement in work (`front::reserved`), and the
+//! name in front of the statement in work (`in_front::reserved`), and the
 //! part of that name is the field of the environment binder that holds
 //! the token, a step that waits on the type of the environment
 //! (`walk.rs`, `Step::Kept`). Where the body ends, before its end meets
@@ -47,19 +47,19 @@ use luminus_rules::terms::{Class, Read as _, Unknown};
 use luminus_rules::{BinderPart, DefaultPart, Held as Holding, Local, Typed, Value};
 
 use crate::elaboration::{Elab, Elaborator, Stop};
-use crate::walk::Step;
+use crate::in_front::{in_force, through};
 
 /// A lambda whose environment is in work: its node, the binder its body
 /// reads the tokens of the scope around through, the unknown that binder
 /// is of, how many lambdas were open in its body, where its reaches
 /// begin in the log, and whether its type is solved.
 pub(crate) struct EnvironmentInWork {
-    node: luminus_syntax::Node,
-    binder: Local,
-    kept: Unknown,
-    lambdas: usize,
-    first: usize,
-    closed: bool,
+    pub(crate) node: luminus_syntax::Node,
+    pub(crate) binder: Local,
+    pub(crate) kept: Unknown,
+    pub(crate) lambdas: usize,
+    pub(crate) first: usize,
+    pub(crate) closed: bool,
 }
 
 /// A token of the scope around read through an environment: the
@@ -67,11 +67,11 @@ pub(crate) struct EnvironmentInWork {
 /// reserved for it with the place of that name in the scope.
 #[derive(Clone)]
 pub(crate) struct Reached {
-    kept: Unknown,
-    local: Local,
-    path: Vec<u32>,
-    type_: Value,
-    reserved: Option<(Local, usize)>,
+    pub(crate) kept: Unknown,
+    pub(crate) local: Local,
+    pub(crate) path: Vec<u32>,
+    pub(crate) type_: Value,
+    pub(crate) reserved: Option<(Local, usize)>,
 }
 
 /// The binder of a lambda that is its environment, where the type expected
@@ -120,111 +120,6 @@ pub(crate) fn ends(check: &mut Elaborator<'_>) -> Elab<()> {
     closed
 }
 
-/// The environment the walk reads the scope around through: the
-/// innermost, where the innermost lambda open is its own and it is not
-/// closed.
-fn in_force(check: &Elaborator<'_>) -> Option<usize> {
-    let (at, in_work) = check.elaboration.context.innermost::<EnvironmentInWork>()?;
-    (in_work.lambdas == check.lambdas_open() && !in_work.closed).then_some(at)
-}
-
-/// Whether the search offers a token of the scope around the innermost
-/// lambda: only through an environment, and not where a name reserved
-/// for it stands in the scope, which the search finds as it is.
-pub(crate) fn offers(check: &Elaborator<'_>, local: Local, path: &[u32]) -> bool {
-    in_force(check).is_some() && reserved_here(check, local, path).is_none()
-}
-
-/// The name reserved for a token of the scope around that stands where
-/// the walk is.
-fn reserved_here(check: &Elaborator<'_>, local: Local, path: &[u32]) -> Option<Local> {
-    let at = in_force(check)?;
-    let first = check.elaboration.context.get::<EnvironmentInWork>(at).first;
-    let scope = &check.elaboration.scope;
-    check.elaboration.logs.environments[first..]
-        .iter()
-        .rev()
-        .filter(|reached| reached.local == local && reached.path == path)
-        .filter_map(|reached| reached.reserved)
-        .find(|&(name, place)| {
-            scope
-                .get(place)
-                .is_some_and(|entry| entry.local == Value::Local(name))
-        })
-        .map(|(name, _)| name)
-}
-
-/// A token of the scope around the innermost lambda as a part, where an
-/// environment reads it: the name reserved for it where one stands, or a
-/// new one. None where no environment is in force, or the local is no
-/// token of the scope around.
-pub(crate) fn through(
-    check: &mut Elaborator<'_>,
-    local: Local,
-    path: &[u32],
-    type_: Value,
-) -> Elab<Option<Typed>> {
-    if !check.made_outside_lambda(local) {
-        return Ok(None);
-    }
-    let Some(at) = in_force(check) else {
-        return Ok(None);
-    };
-    if let Some(name) = reserved_here(check, local, path) {
-        return Ok(Some(check.variable(luminus_rules::Fresh::NEW, name)?));
-    }
-    let (node, binder, kept, first) = {
-        let in_work = check.elaboration.context.get::<EnvironmentInWork>(at);
-        (in_work.node, in_work.binder, in_work.kept, in_work.first)
-    };
-    // The field of the token: its place among the tokens reached so far,
-    // in the order of their first use.
-    let mut fields: Vec<(Local, &[u32])> = Vec::new();
-    for reached in &check.elaboration.logs.environments[first..] {
-        if !fields
-            .iter()
-            .any(|&(other, other_path)| other == reached.local && other_path == reached.path)
-        {
-            fields.push((reached.local, &reached.path));
-        }
-    }
-    let field = fields
-        .iter()
-        .position(|&(other, other_path)| other == local && other_path == path)
-        .unwrap_or(fields.len()) as u32;
-    let text = written_name(check, local, path);
-    let depth = check.elaboration.scope.len();
-    let step = Step::Kept {
-        binder,
-        field,
-        text,
-    };
-    let expected = check.as_type(type_)?;
-    let typed = crate::walk::postpone(
-        check,
-        step,
-        Some(expected),
-        kept,
-        crate::elaboration::node(node),
-    )?;
-    // The name reserved stands at the end of the scope, where the walk
-    // stands in a sequence.
-    let reserved = (check.elaboration.scope.len() == depth + 1)
-        .then(|| match check.elaboration.scope[depth].local {
-            Value::Local(name) => Some((name, depth)),
-            _ => None,
-        })
-        .flatten();
-    check.elaboration.logs.environments.push(Reached {
-        kept,
-        local,
-        path: path.to_vec(),
-        type_,
-        reserved,
-    });
-    Ok(Some(typed))
-}
-
 /// A name of the scope around the innermost lambda, read where it is
 /// written: through the environment where it is a token.
 pub(crate) fn named(check: &mut Elaborator<'_>, local: Local) -> Elab<Option<Typed>> {
@@ -236,17 +131,6 @@ pub(crate) fn named(check: &mut Elaborator<'_>, local: Local) -> Elab<Option<Typ
         Holding::Tracked => through(check, local, &[], type_),
         _ => Ok(None),
     }
-}
-
-/// How a message names a token read through the environment: its name and
-/// the fields read of it.
-fn written_name(check: &Elaborator<'_>, local: Local, path: &[u32]) -> String {
-    let mut text = check.elaboration.named_local(local).to_owned();
-    for field in path {
-        text.push('.');
-        text.push_str(&field.to_string());
-    }
-    text
 }
 
 /// Closes the environment in force where the body of its lambda ends,
@@ -283,7 +167,7 @@ pub(crate) fn closes(check: &mut Elaborator<'_>) -> Elab<()> {
         fields.push((name, reached.type_));
         seen.push((reached.local, reached.path));
     }
-    let tuple = crate::signatures::tuple_type_driven(
+    let tuple = crate::function_drivers::tuple_type_driven(
         check,
         fields.len(),
         |check, position, _| {

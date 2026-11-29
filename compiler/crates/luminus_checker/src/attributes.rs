@@ -262,7 +262,7 @@ pub(crate) struct Attributes {
     /// `instance`, where it is written.
     pub(crate) instance: Option<Node>,
     /// `log(binder = monoid, ...)`, and each binder named with the value
-    /// of its monoid, which `log_entries::declared` reads once the former
+    /// of its monoid, which `logs_declared::declared` reads once the former
     /// is declared.
     pub(crate) log: Option<(Node, Vec<(Token, Node)>)>,
 }

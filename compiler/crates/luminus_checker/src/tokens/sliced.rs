@@ -65,7 +65,7 @@ fn array(check: &mut Elaborator<'_>, held: &Held) -> Elab<Option<Array>> {
     let Some([of, at, content, part]) = check.access_parts(held.type_)? else {
         return Ok(None);
     };
-    let Some(shape) = crate::arrays::array_type(check, of)? else {
+    let Some(shape) = crate::library::array_type(check, of)? else {
         return Ok(None);
     };
     let cells = match crate::heads::content_value(
@@ -103,7 +103,7 @@ pub(super) fn cut_by(
     // A cell is the range of one cell at its index, then that cell.
     let (from, count) = match step {
         Step::Range { from, count } => (from, count),
-        Step::Cell(index) => (index, crate::arrays::natural_value(check, node, &[1])?),
+        Step::Cell(index) => (index, crate::library::natural_value(check, node, &[1])?),
         Step::Field(_) | Step::View(_) | Step::Retype(_) => return Ok(None),
     };
     let mut held = held;
@@ -128,7 +128,7 @@ pub(super) fn cut_by(
 }
 
 fn is_zero(check: &mut Elaborator<'_>, node: Node, number: Value) -> Elab<bool> {
-    let zero = crate::arrays::natural_value(check, node, &[])?;
+    let zero = crate::library::natural_value(check, node, &[])?;
     check.converts_as_it_stands(number, zero)
 }
 
@@ -335,7 +335,7 @@ pub(super) fn mended(
     let Some(pointed) = pointed(check, asked)? else {
         return Ok(None);
     };
-    let Some(shape) = crate::arrays::array_type(check, pointed)? else {
+    let Some(shape) = crate::library::array_type(check, pointed)? else {
         return Ok(None);
     };
     let (element, count) = (shape.held, shape.length);
@@ -602,14 +602,14 @@ fn content_mended(check: &mut Elaborator<'_>, lists: &Lists, order: &[Piece]) ->
     for content in contents.iter().flatten() {
         let mut at = *content;
         loop {
-            let inner = if let Some(call) = crate::roles::library_call(
+            let inner = if let Some(call) = crate::library::library_call(
                 check,
                 crate::shapes::Stands::WhereTheStepStands,
                 at,
                 &[Role::Take, Role::Drop],
             )? {
                 call.get(2).copied()
-            } else if let Some(call) = crate::roles::library_call(
+            } else if let Some(call) = crate::library::library_call(
                 check,
                 crate::shapes::Stands::WhereTheStepStands,
                 at,
@@ -732,8 +732,8 @@ struct Lists {
 impl Lists {
     fn new(check: &mut Elaborator<'_>, node: Node, element: Value) -> Elab<Self> {
         let content = library(check, Role::Content, &[element])?;
-        let zero = crate::arrays::natural_value(check, node, &[])?;
-        let one = crate::arrays::natural_value(check, node, &[1])?;
+        let zero = crate::library::natural_value(check, node, &[])?;
+        let one = crate::library::natural_value(check, node, &[1])?;
         Ok(Self {
             element,
             content,
@@ -793,7 +793,7 @@ impl Lists {
 }
 
 fn library(check: &mut Elaborator<'_>, role: Role, arguments: &[Value]) -> Elab<Value> {
-    crate::contents::library_value(check, role, arguments)?
+    crate::library::library_value(check, role, arguments)?
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
 
@@ -822,7 +822,7 @@ pub(super) fn forgotten_at(
     let there = lists.content_at(check, cells, index)?;
     let content = library(check, Role::Content, &[array.element])?;
     let at_node = crate::elaboration::node(node);
-    if let Some(goal) = crate::casts::equation_goal(check, at_node, [content, there, empty])?
+    if let Some(goal) = crate::library::equation_goal(check, at_node, [content, there, empty])?
         && let Proved::Yes(_) = prove(check, node, goal)?
     {
         return Ok(Some(held));
@@ -864,11 +864,11 @@ pub(super) fn inside(
     let Some(pointed) = pointed(check, asked)? else {
         return Ok(None);
     };
-    let Some(shape) = crate::arrays::array_type(check, pointed)? else {
+    let Some(shape) = crate::library::array_type(check, pointed)? else {
         return Ok(None);
     };
     let target = crate::addresses::read(check, asked.arguments[at])?;
-    let zero = crate::arrays::natural_value(check, node, &[])?;
+    let zero = crate::library::natural_value(check, node, &[])?;
     let (shared, first) = match target.steps.split_last() {
         Some((&Step::Range { from, .. }, shared)) => (shared.to_vec(), from),
         _ => (target.steps.clone(), zero),

@@ -95,7 +95,7 @@ pub(crate) fn drain_since(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
     Ok(())
 }
 
-/// A part ends where it meets its type (`expression.rs`, `checked`):
+/// A part ends where it meets its type (`checked.rs`, `checked`):
 /// what its meeting woke since `mark` is taken up, held or not, as at
 /// the end of a statement.
 pub(crate) fn part_ends(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
