@@ -47,18 +47,17 @@ use luminus_terms::{Block, Class, Declaration, Holds, Member, Read, Site, Term, 
 use crate::statements::admitted::{Admissions, Refused, Shown};
 use crate::statements::check::Check;
 use crate::statements::copies::{CopiesWalked, Cycles};
-use crate::typing::forms::Fields;
-use crate::typing::holds::HoldsQuestion;
-use crate::typing::owed::Unmet;
-use crate::typing::quote::{Escape, Target};
-use crate::typing::termination::CycleMention;
-use crate::typing::typed::Typed;
 use crate::value::{Environment, Local, Region, Value};
 use luminus_conversion::class::TypeClass;
-use luminus_conversion::layer::Aside;
 use luminus_conversion::telescope::Telescope;
 use luminus_count::action::Reason;
 use luminus_count::log::Fault;
+use luminus_typing::forms::Fields;
+use luminus_typing::holds::HoldsQuestion;
+use luminus_typing::owed::Unmet;
+use luminus_typing::quote::{Escape, Target};
+use luminus_typing::termination::CycleMention;
+use luminus_typing::typed::Typed;
 use luminus_work::builder::{NotFrozen, Writer};
 use luminus_work::entries::Made;
 use luminus_work::run::Spot;
@@ -71,16 +70,10 @@ pub(crate) struct Ended {
     reasons: Vec<(Member, Reason)>,
     not_ending: Vec<(Member, Holds)>,
     mentions: Vec<CycleMention>,
-    /// Each `type` whose class and proposition were not final when it
-    /// had its last constructor: they are asked where the block ends.
-    formers: Vec<Member>,
     /// Every row the rules asked in the block (`take_rows_asked`).
     pub(crate) rows_asked: Set<StatedRow>,
     /// How many members the block had when the last statement ended.
     members_before: usize,
-    /// The `type` of the statement in work that has its last constructor
-    /// and whose stated class is not asked yet (`Forming::ends`).
-    pub(crate) judging: Option<Member>,
 }
 
 /// What a statement that stood logged, for whoever searches with it.
@@ -170,7 +163,7 @@ pub struct BlockEnd {
 pub struct Judged<'s> {
     check: Check<'s>,
     end: BlockEnd,
-    stood: crate::typing::layer::Checkpoint<'s>,
+    stood: luminus_typing::layer::Checkpoint<'s>,
 }
 
 impl BlockEnd {
@@ -271,7 +264,7 @@ impl<'s> Check<'s> {
             return Err(Wrong::NewValueInsideExpression);
         }
         // A `type` it declared ends whole and judged.
-        if !self.state.former_whole_all() || self.ended.judging.is_some() {
+        if !self.state.former_whole_all() || self.judging().is_some() {
             return Err(Wrong::Malformed);
         }
         let typing = self.first_body();
@@ -333,7 +326,7 @@ impl<'s> Check<'s> {
         self.ends_outside_brackets()?;
         // A `type` it left lacking constructors stays so.
         self.state.forming(None);
-        self.ended.judging = None;
+        self.judging_ended();
         self.discard_count();
         self.take_reasons();
         self.take_not_ending();
@@ -401,29 +394,6 @@ impl<'s> Check<'s> {
         self.declares(false);
     }
 
-    /// Asks of a `type` that has its last constructor what its stated
-    /// class and a `proposition` it states ask of its fields. Where what
-    /// was read is not final, a `type` of the block that lacks
-    /// constructors, it is asked again where the block ends.
-    ///
-    /// # Errors
-    ///
-    /// `MarkDoesNotFit`, `FieldNotObjective`, and what the classes refuse.
-    pub(crate) fn former_ends(&mut self, former: Member) -> Result<(), Refusal> {
-        let asked = self.answered(|check| {
-            check
-                .stated_class_fits(former)
-                .and_then(|()| check.proposition_holds(former))
-        });
-        match asked {
-            luminus_conversion::class::Answered::NotFinal(_) => {
-                self.ended.formers.push(former);
-                Ok(())
-            }
-            luminus_conversion::class::Answered::Final(asked) => asked,
-        }
-    }
-
     /// Ends the check: runs every judgment the block in work owes where
     /// it ends (the top of this module), once the driver has stated what
     /// it searched for. The answer holds what each refused, beside the
@@ -433,7 +403,7 @@ impl<'s> Check<'s> {
         let walk_not_given = self.walk_not_given();
         let owed = self.settle_owed();
         let mut formers = Vec::new();
-        for former in std::mem::take(&mut self.ended.formers) {
+        for former in self.take_formers_owed() {
             let asked = self
                 .stated_class_fits(former)
                 .and_then(|()| self.proposition_holds(former));
@@ -813,11 +783,11 @@ macro_rules! reads_of {
         }
         fn local_type(&self, local: Local) -> Value {
             let $check = self;
-            crate::typing::layer::Typing::local_type($shared, local)
+            luminus_typing::layer::Typing::local_type($shared, local)
         }
         fn telescope_names(&self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong> {
             let $check = self;
-            crate::typing::layer::Typing::telescope_names($shared, telescope)
+            luminus_typing::layer::Typing::telescope_names($shared, telescope)
         }
         fn level_blamed(&self) -> Option<Site> {
             let $check = self;
@@ -829,7 +799,7 @@ macro_rules! reads_of {
         }
         fn scope_depth(&self, unknown: Unknown) -> Option<luminus_terms::Depth> {
             let $check = self;
-            crate::typing::layer::Typing::scope_depth($shared, unknown)
+            luminus_typing::layer::Typing::scope_depth($shared, unknown)
         }
         fn scope_local(
             &self,
@@ -837,15 +807,15 @@ macro_rules! reads_of {
             level: luminus_terms::BinderLevel,
         ) -> Option<Local> {
             let $check = self;
-            crate::typing::layer::Typing::scope_local($shared, unknown, level)
+            luminus_typing::layer::Typing::scope_local($shared, unknown, level)
         }
         fn take_made(&mut self) -> Vec<Made> {
             let $check = self;
-            crate::typing::layer::Typing::take_made($unique)
+            luminus_typing::layer::Typing::take_made($unique)
         }
         fn quote_settled(&mut self, value: Value, target: Target) -> Result<Term, Escape> {
             let $check = self;
-            crate::typing::quote::quote_settled($unique, value, target)
+            luminus_typing::quote::quote_settled($unique, value, target)
         }
         fn class_of(&mut self, type_: Value) -> Result<TypeClass, Refusal> {
             let $check = self;
@@ -853,7 +823,7 @@ macro_rules! reads_of {
         }
         fn fields(&mut self, type_: Value) -> Result<Option<Fields>, Wrong> {
             let $check = self;
-            crate::typing::layer::Typing::fields($unique, type_)
+            luminus_typing::layer::Typing::fields($unique, type_)
         }
         fn field_type(
             &mut self,
@@ -866,7 +836,7 @@ macro_rules! reads_of {
         }
         fn field_of(&mut self, value: Value, field: u32) -> Result<Value, Wrong> {
             let $check = self;
-            crate::typing::layer::Typing::field_of($unique, value, field)
+            luminus_typing::layer::Typing::field_of($unique, value, field)
         }
     };
 }

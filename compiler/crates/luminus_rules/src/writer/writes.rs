@@ -8,19 +8,19 @@ use luminus_work::entries::Leaned;
 
 use luminus_terms::{Bound, Term, Unknown};
 
-use crate::typing::entries::ReadAs;
-use crate::typing::entries::Showing;
-use crate::typing::forms::Sequence;
-use crate::typing::quote::{
-    ClosedBinder, Escape, Renaming, Target, quote, quote_closed, quote_over_locals, quote_renamed,
-    quote_within,
-};
-use crate::typing::termination::AwaitedSignature;
-use crate::typing::typed::{Expected, Typed};
-use crate::typing::waiting::Fitted;
 use crate::value::{Environment, Value};
 use crate::writer::layer::Writing;
 use luminus_conversion::undecided::Conversion;
+use luminus_typing::entries::ReadAs;
+use luminus_typing::entries::Showing;
+use luminus_typing::forms::Sequence;
+use luminus_typing::quote::{
+    ClosedBinder, Escape, Renaming, Target, quote, quote_closed, quote_over_locals, quote_renamed,
+    quote_within,
+};
+use luminus_typing::termination::AwaitedSignature;
+use luminus_typing::typed::{Expected, Typed};
+use luminus_typing::waiting::Fitted;
 use luminus_work::entries::Verdict;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -32,13 +32,6 @@ pub struct ConstructorAt {
 }
 
 impl<'s> Writing<'s> {
-    /// A term a rule of the writer wrote at the scope now, at the type
-    /// the rule gives it: an unknown, a value written back.
-    pub(crate) fn written_here(&mut self, term: Term, type_: Value) -> Typed {
-        let environment = self.work.environment_now();
-        self.part_now(term, type_, environment)
-    }
-
     /// The rule of a solution: an unknown is the value a comparison found
     /// it equals, written in the unknown's scope, through `renaming`
     /// where the unknown is read in another environment than its own.
@@ -80,10 +73,10 @@ impl<'s> Writing<'s> {
         type_: Value,
         spine: &[crate::value::Local],
         value: Value,
-        restricts: crate::typing::quote::Restricts,
+        restricts: luminus_typing::quote::Restricts,
     ) -> Result<Result<(), Escape>, Wrong> {
         self.solve_written(unknown, |check| {
-            crate::typing::quote::quote_over_spine(check, value, unknown, type_, spine, restricts)
+            luminus_typing::quote::quote_over_spine(check, value, unknown, type_, spine, restricts)
         })
     }
 
@@ -243,33 +236,9 @@ impl<'s> Writing<'s> {
             }
         }
     }
-
-    /// Reads a term written back from a value by the driver of a finished
-    /// term, where nothing is counted: no rule wrote it, and the mentions
-    /// and the calls it holds of members of the block in work whose cycle
-    /// is not whole are logged so (`termination.rs`), as a rule logs
-    /// them. O(the term).
-    pub(crate) fn written_read(
-        &mut self,
-        term: Term,
-        environment: Environment,
-    ) -> Result<(), Wrong> {
-        let read = self.read_at(term, environment, ReadAs::Inferred, false);
-        match read {
-            Ok(_) | Err(Refusal::Stuck(_)) => Ok(()),
-            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
-        }
-    }
 }
 
 impl<'s> Writing<'s> {
-    /// A new unknown of a type in the scope now, as a term and its value;
-    /// whoever runs the rules says what fills it.
-    pub(crate) fn unknown_here(&mut self, type_: Value) -> Result<(Unknown, Term), Wrong> {
-        let environment = self.work.environment_now();
-        self.unknown_in(type_, environment)
-    }
-
     /// The value of an unknown made in the scope now, read here: what a
     /// comparison that would solve it compares. O(1).
     ///
@@ -280,19 +249,6 @@ impl<'s> Writing<'s> {
         let term = self.work.builder.unknown_mention(unknown);
         let environment = self.work.environment_now();
         self.evaluate(term, environment)
-    }
-
-    /// The rule of a hole: a new unknown of the scope now, a term of the
-    /// type a rule asked of it, whose solution unification or the end of
-    /// its statement gives. O(1).
-    ///
-    /// # Errors
-    ///
-    /// None yet: making an unknown refuses nothing.
-    pub fn hole(&mut self, expected: Expected) -> Result<(Unknown, Typed), Refusal> {
-        let type_ = self.asked_at(expected)?;
-        let (unknown, term) = self.unknown_here(type_)?;
-        Ok((unknown, self.written_here(term, type_)))
     }
 
     /// The rule of the unknown that stands for a part whose walk waits
@@ -323,18 +279,6 @@ impl<'s> Writing<'s> {
         self.hole(expected)
     }
 
-    /// The rule of a hole where a type is asked: a new unknown that is
-    /// some type. O(1).
-    ///
-    /// # Errors
-    ///
-    /// None yet: making an unknown refuses nothing.
-    pub fn type_hole(&mut self) -> Result<(Unknown, Typed), Refusal> {
-        let any = self.some_sort()?;
-        let any = self.expected(any);
-        self.hole(any)
-    }
-
     /// The constructors of the `type` a value is of at its arguments, where
     /// it is one: for each, the type of each field, given the fields
     /// before it as `fields` says, and the value of the constructor at
@@ -362,7 +306,7 @@ impl<'s> Writing<'s> {
         of: Value,
         number: usize,
         fields: &[Value],
-        waits: &mut crate::writer::applied::Waits,
+        waits: &mut luminus_typing::writes::Waits,
     ) -> Result<Option<ConstructorAt>, Refusal> {
         let Value::Rigid(rigid) = self.weak_head(of)? else {
             return Ok(None);
@@ -455,17 +399,17 @@ impl<'s> Writing<'s> {
         // refinement or one around it, and is fitted under that
         // refinement alone (`Check::in_scope_of`): what a branch entered
         // since learned shows nothing of the unknown.
-        self.alive(part.made.attempt)?;
+        self.alive(part.attempt())?;
         let refined = self.entries.refinement(unknown).flatten();
-        if self.entry_environment(unknown) != Some(part.made.environment)
+        if self.entry_environment(unknown) != Some(part.environment())
             || self.refinement() != refined
-            || !self.state.region().encloses(part.made.refined, refined)
+            || !self.state.region().encloses(part.refined(), refined)
         {
             return Err(Wrong::Misplaced.into());
         }
         // The walk that gives it placed its events where it stood
         // (`Check::taken_up`): none are left to stand here.
-        if part.made.logged.is_some_and(|logged| !logged.is_empty()) {
+        if part.carries_events() {
             return Err(Wrong::Misplaced.into());
         }
         let type_ = self
@@ -479,8 +423,8 @@ impl<'s> Writing<'s> {
             match self.has_type_or_waits(part.type_(), type_, |check| {
                 check.value(&part).map_err(Refusal::from)
             })? {
-                crate::typing::waiting::Compared::Holds => Vec::new(),
-                crate::typing::waiting::Compared::Waits(blocked, comparison) => {
+                luminus_typing::waiting::Compared::Holds => Vec::new(),
+                luminus_typing::waiting::Compared::Waits(blocked, comparison) => {
                     vec![(blocked, comparison)]
                 }
             }
@@ -514,13 +458,13 @@ impl<'s> Writing<'s> {
         unknown: Unknown,
         mut part: Typed,
     ) -> Result<Fitted<()>, Refusal> {
-        self.alive(part.made.attempt)?;
+        self.alive(part.attempt())?;
         let solution = luminus_terms::Read::solution(&self.work, unknown);
         let environment = self.entry_environment(unknown);
         let (Some(solution), Some(environment)) = (solution, environment) else {
             return Err(Wrong::Misplaced.into());
         };
-        if environment != part.made.environment {
+        if environment != part.environment() {
             return Err(Wrong::Misplaced.into());
         }
         let found = self.value(&part)?;
@@ -680,65 +624,6 @@ impl<'s> Writing<'s> {
         self.written_read_back(term, ReadAs::Signature(signature))
     }
 
-    /// The type of a sequence, which the other branches of a statement
-    /// that takes a value apart give: the type expected of it, or, where
-    /// none is, an unknown type it then has. The rule of a hole, for the
-    /// type of a sequence.
-    ///
-    /// # Errors
-    ///
-    /// None yet: making an unknown refuses nothing.
-    pub fn sequence_type(&mut self, sequence: &mut Sequence) -> Result<Expected, Refusal> {
-        if let Some(expected) = sequence.expected() {
-            return Ok(expected);
-        }
-        let (_, term) = self.unknown_here(Value::sort(None))?;
-        let environment = self.work.environment_now();
-        let type_ = self.evaluate(term, environment)?;
-        let expected = self.expected(type_);
-        sequence.set_expected(expected);
-        Ok(expected)
-    }
-
-    /// A value written back as the part a rule asked for at a type: a
-    /// parameter a constructor takes from the type expected, a side of a
-    /// cast. The term is the value written, by quote, and the type read
-    /// off the value is fitted to the type asked (`fitted_by_its_type`),
-    /// so a value of another type is refused here and not at the
-    /// definition; a function, whose type is not on its head, is checked
-    /// where its term is walked. This is the one door of the typed terms.
-    ///
-    /// # Errors
-    ///
-    /// `Unfitted`, and what writing the value back refuses.
-    pub fn written_back(
-        &mut self,
-        value: Value,
-        expected: Expected,
-    ) -> Result<Fitted<Typed>, Refusal> {
-        self.asked_at(expected)?;
-        let mut waits = Vec::new();
-        self.fitted_by_its_type(value, expected.type_(), &mut waits)?;
-        let mentions = self.own_written();
-        let term = self.stated_value(value, expected.type_(), &[])?;
-        // Where nothing is counted, the driver of a finished term reads the part
-        // there, and logs what it mentions of the block in work; so does
-        // this, as no rule walked it. Where code runs, the value is one a
-        // rule walked where it stood.
-        if self.own_written() != mentions && self.in_erased() {
-            let environment = self.work.environment_now();
-            self.written_read(term, environment)?;
-        }
-        let typed = self.written_here(term, expected.type_());
-        // The term is the value written: the rule that takes it reads the
-        // value it was written from, which a comparison then meets as it
-        // stands elsewhere, and not one evaluated again from the term.
-        typed
-            .value
-            .set(Some((value, self.state.region().dropped())));
-        Ok(Fitted::new(typed, waits, true))
-    }
-
     /// The rule of a part bound in front of the statement in work: a
     /// statement of the sequence that binds a name, unnamed in the
     /// source, to the part, of the type the rule found for it, which the
@@ -825,7 +710,7 @@ impl<'s> Writing<'s> {
         name: Option<&str>,
     ) -> Result<(Value, Reserved), Refusal> {
         self.began_taken(&began)?;
-        self.alive(part.made.attempt)?;
+        self.alive(part.attempt())?;
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None), &[])?;
         self.room(sequence, 1);
@@ -859,7 +744,7 @@ impl<'s> Writing<'s> {
             binding,
             Reserved {
                 part: part.term(),
-                environment: part.made.environment,
+                environment: part.environment(),
                 value,
                 local,
             },

@@ -35,10 +35,10 @@
 //!   none fails here in the commit that writes it, whether or not a
 //!   program reaches it.
 //! - The rules are layers (`compiler/architecture.md`, Who runs the
-//!   rules): the crates `luminus_work`, `luminus_conversion` and
-//!   `luminus_count`, whose boundaries keep them below, then the trees
-//!   `typing`, `writer` and `statements` of `luminus_rules`, in that
-//!   order. A path from one tree
+//!   rules): the crates `luminus_work`, `luminus_conversion`,
+//!   `luminus_count` and `luminus_typing`, whose boundaries keep them
+//!   below, then the trees `writer` and `statements` of
+//!   `luminus_rules`, in that order. A path from one tree
 //!   to a later one fails here (`LAYERS`, `UPWARD` lists each one left
 //!   with what removes it). Each layer's check is a struct of its tree
 //!   whose fields only the tree reads, and the methods of a tree are its
@@ -75,31 +75,31 @@ const UPWARD: &[(&str, &str, &str)] = &[];
 /// and the file, and what bounds the depth of the recursion.
 const RECURSIONS: &[(&str, &str)] = &[
     (
-        "luminus_rules/src/typing/holds.rs call_holds_at",
+        "luminus_typing/src/holds.rs call_holds_at",
         "one level for each walk that waited inside a walk that waited, whose part held what the \
          part of the inner walk holds: what a part holds is taken through the holdings of the \
          unknowns it holds, each given before it, the nesting of the source",
     ),
     (
-        "luminus_rules/src/typing/holds.rs field_holds_at",
+        "luminus_typing/src/holds.rs field_holds_at",
         "one level for each walk that waited inside a walk that waited, whose part held what the \
          part of the inner walk holds: what a part holds is taken through the holdings of the \
          unknowns it holds, each given before it, the nesting of the source",
     ),
     (
-        "luminus_rules/src/typing/holds.rs holding_taken_at",
+        "luminus_typing/src/holds.rs holding_taken_at",
         "one level for each walk that waited inside a walk that waited, whose part held what the \
          part of the inner walk holds: what a part holds is taken through the holdings of the \
          unknowns it holds, each given before it, the nesting of the source",
     ),
     (
-        "luminus_rules/src/typing/holds.rs pending_resolved",
+        "luminus_typing/src/holds.rs pending_resolved",
         "one level for each walk that waited inside a walk that waited, whose part held what the \
          part of the inner walk holds: what a part holds is taken through the holdings of the \
          unknowns it holds, each given before it, the nesting of the source",
     ),
     (
-        "luminus_rules/src/typing/holds.rs pending_taken",
+        "luminus_typing/src/holds.rs pending_taken",
         "one level for each walk that waited inside a walk that waited, whose part held what the \
          part of the inner walk holds: what a part holds is taken through the holdings of the \
          unknowns it holds, each given before it, the nesting of the source",
@@ -236,7 +236,7 @@ const DECIDERS: &[Decider] = &[
                 "the one walk of a spine for the steps of a rule that compares",
             ),
             (
-                "luminus_rules/src/typing/termination.rs method made_of",
+                "luminus_typing/src/termination.rs method made_of",
                 "the variable a piece is made of, the head of its spine",
             ),
             (
@@ -256,7 +256,7 @@ const DECIDERS: &[Decider] = &[
                 "a binding of a fraction type, no spine",
             ),
             (
-                "luminus_rules/src/typing/cells.rs method frame_of_record",
+                "luminus_typing/src/cells.rs method frame_of_record",
                 "a binding of a record type, no spine",
             ),
         ],
@@ -301,7 +301,7 @@ const DECIDERS: &[Decider] = &[
     // value that waits for another question, said beside it.
     (
         "type_of_waiting(",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
         &[
             (
                 "luminus_conversion/src/convert.rs the module",
@@ -340,7 +340,7 @@ const DECIDERS: &[Decider] = &[
                 "the type of a record whose field an address names",
             ),
             (
-                "luminus_rules/src/typing/writes.rs method type_of_value",
+                "luminus_typing/src/writes.rs method type_of_value",
                 "the type of a value a proposer applies or fits to a binder",
             ),
         ],
@@ -432,7 +432,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         ".opened_value(",
-        "luminus_rules/src/|luminus_work/src/|luminus_conversion/src/|luminus_count/src/",
+        "luminus_rules/src/|luminus_work/src/|luminus_conversion/src/|luminus_count/src/|luminus_typing/src/",
         &[
             (
                 "luminus_conversion/src/goals.rs method goal_read",
@@ -476,7 +476,7 @@ const DECIDERS: &[Decider] = &[
     // back (`FactRead::Owed`).
     (
         "FactAsked::",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
         &[
             (
                 "luminus_conversion/src/judgment.rs method fact_answering",
@@ -499,7 +499,7 @@ const DECIDERS: &[Decider] = &[
     // rules name the judgment.
     (
         "Judgment::OneValue",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
         &[
             (
                 "luminus_conversion/src/judgment.rs method one_value_walk",
@@ -540,7 +540,7 @@ const DECIDERS: &[Decider] = &[
     // beside the block of another.
     (
         "Global {",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
         &[
             (
                 "luminus_values/src/evaluate.rs method resolve_in",
@@ -654,7 +654,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         "Declaration::Constructor",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
         &[
             (
                 "luminus_values/src/evaluate.rs method taken",
@@ -689,7 +689,7 @@ const DECIDERS: &[Decider] = &[
                 "the Sign and the Width of a fixed type, by the number of their constructors",
             ),
             (
-                "luminus_rules/src/typing/call.rs method builds_a_value",
+                "luminus_typing/src/call.rs method builds_a_value",
                 "what a name before a dot builds: a declaration, not a value",
             ),
             (
@@ -705,7 +705,7 @@ const DECIDERS: &[Decider] = &[
                 "positivity reads the constructors of a former",
             ),
             (
-                "luminus_rules/src/typing/holds.rs method fields_never_called",
+                "luminus_typing/src/holds.rs method fields_never_called",
                 "a field of a record read as its constructor declares it, not as a value",
             ),
         ],
@@ -722,7 +722,7 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         ".plain",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
         &[
             (
                 "luminus_values/src/value.rs method neutral",
@@ -957,7 +957,7 @@ const DECIDERS: &[Decider] = &[
     // alone took a `match` on such a name for one that runs.
     (
         "Origin::Constant",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
         &[
             (
                 "luminus_count/src/constant.rs method is_constant",
@@ -1024,9 +1024,9 @@ const DECIDERS: &[Decider] = &[
     // sequence says it stands (`Check::statement_part`).
     (
         ".statements.push(",
-        "luminus_rules/src/|luminus_work/src/|luminus_conversion/src/|luminus_count/src/",
+        "luminus_rules/src/|luminus_work/src/|luminus_conversion/src/|luminus_count/src/|luminus_typing/src/",
         &[(
-            "luminus_rules/src/typing/forms.rs method push_written",
+            "luminus_typing/src/forms.rs method push_written",
             "the one writer of a statement of a sequence a rule writes",
         )],
     ),
@@ -1133,7 +1133,7 @@ const DECIDERS: &[Decider] = &[
     // met an unknown not solved yet (`convert.rs`, `No`).
     (
         "No { made",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
         &[(
             "luminus_conversion/src/convert.rs method different_after",
             "the one maker of a difference, from the reading that found it",
@@ -1357,7 +1357,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_",
         &[
             (
-                "luminus_rules/src/typing/decided.rs method taken",
+                "luminus_typing/src/decided.rs method taken",
                 "the rule, which read it",
             ),
             (
@@ -1365,7 +1365,7 @@ const DECIDERS: &[Decider] = &[
                 "the hole the checker read in the block in work",
             ),
             (
-                "luminus_rules/src/typing/quote.rs method of_neutral",
+                "luminus_typing/src/quote.rs method of_neutral",
                 "a decided value written back, read again by `decided_reads`",
             ),
         ],
@@ -1843,7 +1843,7 @@ const DECIDERS: &[Decider] = &[
     // checked states.
     (
         ".branch_with(",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
         &[
             (
                 "luminus_work/src/builder.rs method write_branch",
@@ -1858,33 +1858,33 @@ const DECIDERS: &[Decider] = &[
                 "a proof by cases on a value, its hypotheses those of the probe of the value",
             ),
             (
-                "luminus_rules/src/typing/quote.rs method match_written",
+                "luminus_typing/src/quote.rs method match_written",
                 "a `match` written back, what it states, as many as the probe of a variable gives where its scrutinee is the variable of a motive",
             ),
             (
-                "luminus_rules/src/typing/quote.rs method sequence",
+                "luminus_typing/src/quote.rs method sequence",
                 "a statement that takes a value apart written back, what it states",
             ),
         ],
     ),
     (
         "bound_equations(",
-        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_values/",
+        "luminus_rules/|luminus_work/|luminus_conversion/|luminus_count/|luminus_typing/|luminus_values/",
         &[
             (
-                "luminus_rules/src/typing/matching.rs the module",
+                "luminus_typing/src/matching.rs the module",
                 "the answer, where it is defined",
             ),
             (
-                "luminus_rules/src/typing/matching.rs method hypotheses",
+                "luminus_typing/src/matching.rs method hypotheses",
                 "the rule, at a branch of a `match`",
             ),
             (
-                "luminus_rules/src/typing/matching.rs method bind",
+                "luminus_typing/src/matching.rs method bind",
                 "the rule, at a statement that takes a value apart",
             ),
             (
-                "luminus_rules/src/typing/search.rs method probe",
+                "luminus_typing/src/search.rs method probe",
                 "the probe, for whoever writes a branch",
             ),
         ],
@@ -2679,7 +2679,7 @@ fn the_rules_run_code_of_whoever_drives_them_only_in_a_bracket() {
 fn the_driver_names_every_part_of_a_form() {
     let file = sources()
         .into_iter()
-        .find(|file| name_of(file) == "luminus_rules/src/typing/forms.rs")
+        .find(|file| name_of(file) == "luminus_typing/src/forms.rs")
         .expect("the driver is read");
     let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
     let bytes = text.as_bytes();
@@ -2745,10 +2745,7 @@ const COSTLESS: &[(&str, &str)] = &[
     ),
     ("luminus_conversion/src/lib.rs", "the modules of the crate"),
     ("luminus_count/src/lib.rs", "the modules of the crate"),
-    (
-        "luminus_rules/src/typing/mod.rs",
-        "the modules of a layer of the rules",
-    ),
+    ("luminus_typing/src/lib.rs", "the modules of the crate"),
     (
         "luminus_rules/src/statements/mod.rs",
         "the modules of a layer of the rules",

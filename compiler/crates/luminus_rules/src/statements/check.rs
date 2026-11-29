@@ -7,10 +7,10 @@
 
 use luminus_levels::{Keeping, LevelsKept, Ranks};
 
-use crate::typing::layer::Typing;
 use crate::value::Region;
 use crate::writer::layer::Writing;
 use luminus_conversion::layer::Converting;
+use luminus_typing::layer::Typing;
 use luminus_work::builder::Writer;
 use luminus_work::layer::{Layer, Work};
 use luminus_work::run::Limits;
@@ -110,7 +110,7 @@ impl<'s> luminus_conversion::layer::ConvertingLayer<'s> for Check<'s> {
     }
 }
 
-impl<'s> crate::typing::brackets::Driver<'s> for Check<'s> {
+impl<'s> luminus_typing::brackets::Driver<'s> for Check<'s> {
     fn check(&mut self) -> &mut Typing<'s> {
         self
     }

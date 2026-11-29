@@ -1,0 +1,122 @@
+//! The rule of a number: what a type is to a number written at it
+//! (`Numeric`), and that a literal fits the range of an integer type
+//! (`number_fits`). What a number is as a value is `luminus_values`'
+//! (`numbers.rs`).
+//!
+//! Time: O(the words of the number). Space: none.
+
+use luminus_terms::Unknown;
+use luminus_terms::{Form, Known};
+
+use crate::layer::Typing;
+use crate::typed::{Expected, Typed};
+use crate::value::{Arguments, Value};
+use luminus_conversion::numbers::Numeric;
+use luminus_work::builder::Fresh;
+use luminus_work::run::Rule;
+use luminus_work::run::Wrong;
+
+impl<'s> Typing<'s> {
+    /// The unknown the sign or the width of an integer type waits on,
+    /// where one does: a number written at the type waits with it.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn numeric_waits(&mut self, type_: Value) -> Result<Option<Unknown>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let node = self.state.region()[rigid];
+        if !matches!(
+            self.known_name(node.global()),
+            Some(Known::FixedInteger { .. })
+        ) {
+            return Ok(None);
+        }
+        let arguments = node.arguments().unwrap_or(Arguments::NONE);
+        for position in 0..arguments.count() {
+            let argument = self
+                .state
+                .region()
+                .value(arguments.start() + position)
+                .ok_or(Wrong::Malformed)?;
+            if let Some(unknown) = self.waits_on(argument)? {
+                return Ok(Some(unknown));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The rule of a number: its type is the `Natural` and it is not
+    /// below zero, or an integer type of a closed sign and width that
+    /// it fits. O(the words of the number).
+    ///
+    /// # Errors
+    ///
+    /// `NoNumber` where the type is none of those, `Mismatch` for a
+    /// number below zero at the `Natural`, `DoesNotFit`, and the
+    /// unknown the type waits on.
+    pub fn number(
+        &mut self,
+        node: Fresh,
+        expected: Expected,
+        negative: bool,
+        magnitude: &[u32],
+    ) -> Rule<Typed> {
+        let type_ = self.asked_at(expected)?;
+        self.number_fits(type_, negative, magnitude)?;
+        // The type of a `Natural` is written as the `type` itself, which
+        // is what evaluation reads of it.
+        let stated = match self.numeric(type_)? {
+            Numeric::Natural => self.weak_head(type_)?,
+            _ => type_,
+        };
+        let sort = Value::sort(None);
+        let stated = self.stated(node, stated, sort, |form| match form {
+            Form::Number { type_, .. } => Some(type_),
+            _ => None,
+        })?;
+        Ok(self.typed(node, type_, None, |builder| {
+            builder.number(stated, negative, magnitude)
+        }))
+    }
+
+    /// Whether a number fits a type: a `Natural` is no number below
+    /// zero, and an integer type holds it in its width.
+    pub fn number_fits(&mut self, type_: Value, negative: bool, magnitude: &[u32]) -> Rule<()> {
+        use luminus_structures::natural;
+        match self.numeric(type_)? {
+            Numeric::Natural if negative => Err(Wrong::Mismatch.into()),
+            Numeric::Natural => Ok(()),
+            Numeric::Fixed {
+                signed: Some(signed),
+                bits: Some(bits),
+            } => {
+                let fits = match (signed, negative) {
+                    (false, false) => natural::bits(magnitude) <= u64::from(bits),
+                    (false, true) => false,
+                    (true, false) => natural::bits(magnitude) < u64::from(bits),
+                    // The lowest value is one further from zero than
+                    // the highest.
+                    (true, true) => {
+                        let before =
+                            natural::difference(magnitude, &[1]).ok_or(Wrong::Malformed)?;
+                        natural::bits(&before) < u64::from(bits)
+                    }
+                };
+                if fits {
+                    Ok(())
+                } else {
+                    Err(Wrong::DoesNotFit.into())
+                }
+            }
+            Numeric::Integer
+            | Numeric::Fixed { .. }
+            | Numeric::Part
+            | Numeric::Rational
+            | Numeric::Float { .. }
+            | Numeric::Other => Err(Wrong::NoNumber.into()),
+        }
+    }
+}

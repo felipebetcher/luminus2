@@ -1,7 +1,6 @@
 //! The rules of the language, once, and the blocks of a run that stood.
 
 mod statements;
-mod typing;
 mod writer;
 
 pub use luminus_values::enumerations;
@@ -43,6 +42,61 @@ pub use luminus_count::logged::LoggedEvent;
 pub use luminus_count::replay::compiled::Copy;
 pub use luminus_count::replay::compiled::Demanded;
 pub use luminus_structures::Stacks;
+pub use luminus_typing::binders::{
+    AskingBinder, AskingBody, AskingDefault, AskingFunctionBinder, AskingFunctionDefault,
+    AskingResult, Binders, BindersStep, BindersWaits, Closing, Entered, Function, FunctionStep,
+    FunctionTypeStep, FunctionTyped, FunctionWaits, OfFunctionType, OfTupleType, TupleTypeStep,
+};
+pub use luminus_typing::brackets::Driver;
+pub use luminus_typing::brackets::Later;
+pub use luminus_typing::call::{
+    Asking, AskingAgain, CallStep, CallWaits, GivenLast, OthersWalked, Parameter,
+};
+pub use luminus_typing::cell_views::{ViewPart, ViewedPart};
+pub use luminus_typing::cells::{CutPart, FieldAt, FieldCell, MendPart, Piece, SizedPart};
+pub use luminus_typing::decided::{Decided, Goal};
+pub use luminus_typing::declarations::{Declared, DeclaringType, DefiningBody, Formed, Forming};
+pub use luminus_typing::divided::DividedPieces;
+pub use luminus_typing::entries::Showing;
+pub use luminus_typing::equality::Ap;
+pub use luminus_typing::equality::ApPart;
+pub use luminus_typing::equality::Cast;
+pub use luminus_typing::equality::CastPart;
+pub use luminus_typing::forms::Statements;
+pub use luminus_typing::forms::{
+    BinderPart, Binding, DeclaringBinding, DefaultPart, Fields, ReadingType, Sequence,
+    SequenceEnds, Valued,
+};
+pub use luminus_typing::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
+pub use luminus_typing::join::{
+    DeclaringJoin, DeclaringLabel, JoinBinding, JoinFunction, LabelBinding, LabelEntry, LabelTyped,
+};
+pub use luminus_typing::layer::{Checkpoint, Typing};
+pub use luminus_typing::matching::{
+    AskingBranch, AskingBranchAt, AskingHypothesis, AskingMotive, AskingRespects, AskingRest,
+    AskingStated, BranchPart, BranchWaits, Exclusion, Hypothesis, MatchEnds, Motive, OfMatch,
+    OfTake, Offer, Rest, RestStep, SplitKind, SplitStep, Stated, StatedWaits, Taking,
+};
+pub use luminus_typing::owed::{Owed, OwedMade, Unmet};
+pub use luminus_typing::parts::{PartAsking, PartAt, PartRests, PartStep, PartWaits, Parts};
+pub use luminus_typing::quote::{
+    Abstracted, ClosedBinder, Escape, Renaming, Restricts, Target as QuoteTarget, quote,
+    quote_abstracting, quote_naming, quote_settled,
+};
+pub use luminus_typing::search::Probe;
+pub use luminus_typing::shape::{
+    Application, Arms, BinderShape, Body, BodyShape, DefaultShape, EliminationShape, HeadShape,
+    LiteralShape, Mentioned, NeutralShape, SequenceReader, Shape, Shaped, StatementShape, Step,
+};
+pub use luminus_typing::tags::{Tag, TagPart};
+pub use luminus_typing::termination::{
+    AwaitedBody, AwaitedSignature, CycleMention, Handed, Passed, goes_down,
+};
+pub use luminus_typing::typed::{Checked, CheckedWaits, Expected, HoldsWhat, Mismatched, Typed};
+pub use luminus_typing::waiting::Fitted;
+pub use luminus_typing::waiting::GoesOn;
+pub use luminus_typing::waiting::Next;
+pub use luminus_typing::waiting::Waiting;
 pub use luminus_values::levels::{Found, Level};
 pub use luminus_values::numbers::integer_spelling;
 pub use luminus_work::builder::Fresh;
@@ -69,62 +123,7 @@ pub use statements::admitted::{Admissions, Admitted, AdmittedBlocks, Refused, Sh
 pub use statements::check::Check;
 pub use statements::copies::{Copied, Copies, CopiesWalked, CopyFails, Crossed, Cycles, Stopped};
 pub use statements::crossing::{Crossing, CrossingRefused, Place, Prototype};
-pub use statements::declarations::{Declared, DeclaringType, DefiningBody, Formed, Forming};
 pub use statements::ends::{BlockEnd, Frozen, Judged, Reads, StatementEnded};
-pub use typing::binders::{
-    AskingBinder, AskingBody, AskingDefault, AskingFunctionBinder, AskingFunctionDefault,
-    AskingResult, Binders, BindersStep, BindersWaits, Closing, Entered, Function, FunctionStep,
-    FunctionTypeStep, FunctionTyped, FunctionWaits, OfFunctionType, OfTupleType, TupleTypeStep,
-};
-pub use typing::brackets::Driver;
-pub use typing::brackets::Later;
-pub use typing::call::{
-    Asking, AskingAgain, CallStep, CallWaits, GivenLast, OthersWalked, Parameter,
-};
-pub use typing::cell_views::{ViewPart, ViewedPart};
-pub use typing::cells::{CutPart, FieldAt, FieldCell, MendPart, Piece, SizedPart};
-pub use typing::decided::{Decided, Goal};
-pub use typing::divided::DividedPieces;
-pub use typing::entries::Showing;
-pub use typing::equality::Ap;
-pub use typing::equality::ApPart;
-pub use typing::equality::Cast;
-pub use typing::equality::CastPart;
-pub use typing::forms::Statements;
-pub use typing::forms::{
-    BinderPart, Binding, DeclaringBinding, DefaultPart, Fields, ReadingType, Sequence,
-    SequenceEnds, Valued,
-};
-pub use typing::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
-pub use typing::join::{
-    DeclaringJoin, DeclaringLabel, JoinBinding, JoinFunction, LabelBinding, LabelEntry, LabelTyped,
-};
-pub use typing::layer::{Checkpoint, Typing};
-pub use typing::matching::{
-    AskingBranch, AskingBranchAt, AskingHypothesis, AskingMotive, AskingRespects, AskingRest,
-    AskingStated, BranchPart, BranchWaits, Exclusion, Hypothesis, MatchEnds, Motive, OfMatch,
-    OfTake, Offer, Rest, RestStep, SplitKind, SplitStep, Stated, StatedWaits, Taking,
-};
-pub use typing::owed::{Owed, OwedMade, Unmet};
-pub use typing::parts::{PartAsking, PartAt, PartRests, PartStep, PartWaits, Parts};
-pub use typing::quote::{
-    Abstracted, ClosedBinder, Escape, Renaming, Restricts, Target as QuoteTarget, quote,
-    quote_abstracting, quote_naming, quote_settled,
-};
-pub use typing::search::Probe;
-pub use typing::shape::{
-    Application, Arms, BinderShape, Body, BodyShape, DefaultShape, EliminationShape, HeadShape,
-    LiteralShape, Mentioned, NeutralShape, SequenceReader, Shape, Shaped, StatementShape, Step,
-};
-pub use typing::tags::{Tag, TagPart};
-pub use typing::termination::{
-    AwaitedBody, AwaitedSignature, CycleMention, Handed, Passed, goes_down,
-};
-pub use typing::typed::{Checked, CheckedWaits, Expected, HoldsWhat, Mismatched, Typed};
-pub use typing::waiting::Fitted;
-pub use typing::waiting::GoesOn;
-pub use typing::waiting::Next;
-pub use typing::waiting::Waiting;
 pub use value::{
     Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadUnder, ReadingStart,
     Refinement, Region, Rigid, Suspended, Tuple, Value,

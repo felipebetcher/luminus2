@@ -5,11 +5,11 @@
 //! Time: O(the mentions logged). Space: what is taken of the log.
 
 use crate::statements::check::Check;
-use crate::typing::termination::CycleMention;
-use crate::typing::termination::goes_down;
 use luminus_terms::Declaration;
 use luminus_terms::Member;
 use luminus_terms::Read;
+use luminus_typing::termination::CycleMention;
+use luminus_typing::termination::goes_down;
 use luminus_work::run::Wrong;
 
 impl<'s> Check<'s> {

@@ -43,10 +43,10 @@ another, so no rule on mentions could stand here.
 ## How it is laid out
 
 The rules are layers, lowest first (`compiler/architecture.md`, Who
-runs the rules). The three lowest are crates: the block in work,
-`luminus_work`, conversion, `luminus_conversion`, and the count of
-uses, `luminus_count`, whose modules are named below by their file as
-before; the others are trees of this crate, and a module names
+runs the rules). The four lowest are crates: the block in work,
+`luminus_work`, conversion, `luminus_conversion`, the count of uses,
+`luminus_count`, and typing, `luminus_typing`, whose modules are named
+below by their file as before; the others are trees of this crate, and a module names
 nothing of a tree after its own (`luminus_cli`, `tests/structure.rs`,
 `LAYERS`). Each tree holds the check at its layer (`layer.rs`: the
 struct that holds the layer beneath, its own fields, private to the
@@ -66,7 +66,7 @@ tree, and its mark), and its rules are that struct's methods.
   the analyses it calls (`replay.rs`, `replay/`), the reasons of a
   verdict (`action.rs`), what is constant (`constant.rs`), looks, and
   the log as a reader outside the rules reads it (`logged.rs`).
-- `typing/`: what crosses between a rule and its driver (`typed.rs`,
+- `luminus_typing`: what crosses between a rule and its driver (`typed.rs`,
   `waiting.rs`, `brackets.rs`), every rule of a form, the driver of a
   finished term (`forms.rs`), the open entries a rule makes and gives
   (`entries.rs`), what may not end, the mentions termination logs,

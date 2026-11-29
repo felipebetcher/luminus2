@@ -4,7 +4,7 @@
 //!
 //! Cost: none; each method of the writer states its own.
 
-use crate::typing::layer::Typing;
+use luminus_typing::layer::Typing;
 use luminus_work::layer::{Layer, Work};
 
 /// The check at the layer of the writer.

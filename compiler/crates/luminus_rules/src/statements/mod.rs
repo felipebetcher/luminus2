@@ -6,7 +6,6 @@ pub(crate) mod admitted;
 pub(crate) mod check;
 pub(crate) mod copies;
 pub(crate) mod crossing;
-pub(crate) mod declarations;
 pub(crate) mod declaring;
 pub(crate) mod ends;
 pub(crate) mod known;

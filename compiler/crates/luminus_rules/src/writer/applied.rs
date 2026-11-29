@@ -33,13 +33,11 @@
 
 use luminus_terms::Target as Import;
 
-use crate::typing::typed::Expected;
-use crate::typing::waiting::Compared;
-use crate::typing::waiting::Fitted;
 use crate::value::Value;
 use crate::writer::layer::Writing;
 use luminus_conversion::telescope::Telescope;
-use luminus_conversion::undecided::{Blocked, Comparison};
+use luminus_typing::waiting::Fitted;
+use luminus_typing::writes::Waits;
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Differ, Refusal, Wrong};
 
@@ -58,10 +56,6 @@ pub enum Callee {
 
 /// A value the proposer built, and its type.
 pub type ValueTyped = (Value, Value);
-
-/// What a comparison of the proposer's application left blocked: the
-/// pairs and the two types, which its asker goes on from (`Fitted`).
-pub(crate) type Waits = Vec<(Blocked, Comparison)>;
 
 impl<'s> Writing<'s> {
     /// The rule of a call over values: the callee applied to `values`,
@@ -179,25 +173,6 @@ impl<'s> Writing<'s> {
         Ok(self.give(telescope, value)?)
     }
 
-    /// A value that is a type, as the type a rule asks a part at: a goal.
-    ///
-    /// # Errors
-    ///
-    /// `NotAType` where the type of the value is no sort.
-    pub fn as_type(&mut self, value: Value) -> Result<Expected, Refusal> {
-        let forced = self.force(value)?;
-        // A function type, a tuple type or a row is a type by its form,
-        // and is not written back to be read so.
-        if !matches!(
-            forced,
-            Value::FunctionType(_) | Value::TupleType(_) | Value::Over(_)
-        ) {
-            let type_ = self.type_of_value(forced)?.ok_or(Wrong::NotAType)?;
-            self.is_sort(type_)?;
-        }
-        Ok(self.expected(value))
-    }
-
     fn fitted_waiting(
         &mut self,
         value: Value,
@@ -222,42 +197,6 @@ impl<'s> Writing<'s> {
         match self.type_of_value(forced)? {
             Some(found) => self.type_fitted(value, found, binder, waits),
             None => self.written_fitted(forced, binder),
-        }
-    }
-
-    /// That a value is of the type `binder` where its type is read off it;
-    /// a value whose type is not on its head is left to whoever walks the
-    /// term it is written as (`written_back`).
-    pub(crate) fn fitted_by_its_type(
-        &mut self,
-        value: Value,
-        binder: Value,
-        waits: &mut Waits,
-    ) -> Result<(), Refusal> {
-        match self.type_of_value(value)? {
-            Some(found) => self.type_fitted(value, found, binder, waits),
-            None => Ok(()),
-        }
-    }
-
-    /// A value of a type found where a type is asked, as a part a rule
-    /// takes (`Check::checked`): a type belongs to a marked sort by its
-    /// class, and a comparison that meets an unknown is added to `waits`.
-    fn type_fitted(
-        &mut self,
-        value: Value,
-        found: Value,
-        binder: Value,
-        waits: &mut Waits,
-    ) -> Result<(), Refusal> {
-        match self.has_type_or_waits(found, binder, |_| Ok::<_, Refusal>(value)) {
-            Ok(Compared::Holds) => Ok(()),
-            Ok(Compared::Waits(blocked, comparison)) => {
-                waits.push((blocked, comparison));
-                Ok(())
-            }
-            Err(refusal) if refusal.is_mismatch() => Err(refusal.unfitted()),
-            Err(refusal) => Err(refusal),
         }
     }
 

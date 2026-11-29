@@ -6,7 +6,6 @@
 //! Time: O(1) for each statement but the freeze, which costs the block.
 //! Space: what is stated, once.
 
-use crate::typing::typed::Typed;
 use crate::value::Environment;
 use luminus_terms::Block;
 use luminus_terms::Depth;
@@ -16,6 +15,7 @@ use luminus_terms::Name;
 use luminus_terms::Read;
 use luminus_terms::Target;
 use luminus_terms::Unknown;
+use luminus_typing::typed::Typed;
 use luminus_work::builder::Fresh;
 use luminus_work::builder::NotFrozen;
 use luminus_work::builder::Writer;
@@ -108,9 +108,9 @@ impl<'s> crate::statements::check::Check<'s> {
         if self.work.declaration(member).is_some() {
             return Err(Wrong::Malformed);
         }
-        self.alive(type_.made.attempt)?;
+        self.alive(type_.attempt())?;
         // A type made under a refinement is a type there alone.
-        if !self.in_force(type_.made.refined) {
+        if !self.in_force(type_.refined()) {
             return Err(Wrong::Misplaced);
         }
         match self.weak_head(type_.type_())? {

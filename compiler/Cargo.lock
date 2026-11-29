@@ -214,6 +214,7 @@ dependencies = [
  "luminus_levels",
  "luminus_structures",
  "luminus_terms",
+ "luminus_typing",
  "luminus_values",
  "luminus_work",
 ]
@@ -235,6 +236,19 @@ name = "luminus_terms"
 version = "0.0.0"
 dependencies = [
  "luminus_structures",
+]
+
+[[package]]
+name = "luminus_typing"
+version = "0.0.0"
+dependencies = [
+ "luminus_conversion",
+ "luminus_count",
+ "luminus_levels",
+ "luminus_structures",
+ "luminus_terms",
+ "luminus_values",
+ "luminus_work",
 ]
 
 [[package]]

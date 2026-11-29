@@ -1,0 +1,1381 @@
+//! The rule of a call, and of a tuple, as a value its driver advances.
+//!
+//! **A rule as a value.** A rule of typing whose premises depend on the
+//! premises before them is a value, as in Andromeda's nucleus, where
+//! `rule_application` holds the boundary of the next premise and the
+//! rest of the rule (`lib/nucleus/form_rule.ml`). `Check::call` gives the
+//! rule of a call, and `Check::tuple` that of a tuple, as its first step:
+//! a `CallStep`, which says what the rule asks next. The driver walks
+//! that part its own way and gives it; the rule checks it and answers
+//! its next step. The rule keeps the order of its steps and its checks,
+//! and calls nothing of its driver: no closure crosses into it, and it
+//! hands nothing to its run in the middle of its steps.
+//!
+//! **What a step answers** (`CallStep`):
+//!
+//! - `Asks`: the argument of a binder (`Asking::parameter`: its type
+//!   under the arguments before it, its mark, its default). The rule
+//!   entered the position of the binder for the count of uses before it
+//!   answers, so the driver walks the part there, then gives it
+//!   (`Asking::answer`) or gives it last (`Asking::answer_last`).
+//! - `OthersWalked`: each argument given in its turn is walked, and
+//!   those given last are asked next. What must stand before them the
+//!   driver does now, in no position of a binder (the checker's search
+//!   for tokens writes its moves in front there), then goes on
+//!   (`OthersWalked::go_on`).
+//! - `AsksAgain`: a binder given last, at its type under what is given
+//!   then (`AskingAgain::answer`), which cannot be given last again.
+//! - `Waits`: a comparison of the step is blocked (`Waiting`,
+//!   `undecided.rs`), with the pairs conversion could not decide and the
+//!   two types. The step has done nothing it must undo: the part is
+//!   held, not taken. The driver solves what it can from the pairs, the
+//!   rules ask them again (`Waiting::answered`), owing the comparison
+//!   where some are still blocked (`owed.rs`), and the rule goes on from
+//!   that step; nothing walked is walked again.
+//! - `Typed`: the call, typed, and its node written.
+//!
+//! A refusal is the error of the method that advances (`Refusal`); a
+//! read that waits on an unknown, as the class of the type of a binder,
+//! is `Refusal::Stuck`, and the driver gives up the call there, as it
+//! gives up any part.
+//!
+//! **The order is in the types.** Each value is taken by the method that
+//! advances it, which gives the next: a part is given only where a step
+//! asks it, and once, a binder is given last only in its turn, and the
+//! typed call comes only from the last step. A value holds no borrow, so
+//! the driver holds it on its own stack between two steps, or keeps it
+//! where it keeps a step that waits and takes it up later. It adds no
+//! depth: a call inside an argument nests as the term nests, through
+//! `Check::nested` where the driver walks the argument, and each step
+//! returns to the driver's loop. The driver of a finished term is
+//! `infer_application` and `check_tuple` (`forms.rs`), the
+//! checker's `call::driven` (`luminus_checker`).
+//!
+//! **The pattern, for every rule that is a value.** What the call shows
+//! holds of each such rule, and so does this:
+//!
+//! - A rule whose every premise is a part has one step, `PartStep`
+//!   (`parts.rs`): its state is an enum of where it stands, each variant
+//!   holding the parts given before it, which says which part it asks
+//!   and takes it.
+//! - A question that always comes at one place, first or after one
+//!   answer, is a struct the method before it answers, not a variant:
+//!   `AskingMotive` first, and the default of a binder after its type
+//!   (`AskingDefault`, `binders.rs`). Two rules whose steps are the same
+//!   share them through a type parameter that names the rule, which says
+//!   what differs and what the rule ends with (`SplitKind`: a `match`
+//!   and a statement that takes a value apart, `matching.rs`; `Closing`:
+//!   a function type, which asks its result, and a tuple type).
+//! - A step that takes its part in more than one form has a method for
+//!   each (`Asking::answer` and `answer_last`; a binder of a function
+//!   `answer_written` or `answer_stated`). A rule whose parts are given where it begins
+//!   asks none of them (`function_of` takes its binders from the term of
+//!   its type).
+//! - What a rule puts in force for a part, as the refinement of a
+//!   branch, the step that asks the part holds while the driver walks
+//!   it, and the answer ends: a part is given only under what its own
+//!   step put in force, and nothing outlives its step. So does a binder
+//!   the writer opens: it stays open in the rule across the driver's
+//!   walk of what stands under it, and closes in the rule's last step.
+//! - A step that asks a part carries what the rule bound since the step
+//!   before (`AskingBinder::bound`, `AskingFunctionBinder::entered`),
+//!   which the driver brings into its scope before it walks the part;
+//!   what is bound after the last part asked is told to no one.
+//! - A structure of the driver that a rule writes into, as a sequence,
+//!   is an argument of each step that writes it; the rule holds none. The
+//!   comparison of a part comes in the step before the one that writes
+//!   it (`Binding::answer`, then `Valued::bound`), so a step that waits
+//!   holds none of it, and a sequence stays a loop over one frame.
+//! - A refusal carries what the driver says of it, as the constructor
+//!   that has no branch (`Wrong::MissingBranch`).
+//! - A step waits where it compares the type of a part with what it
+//!   asks of it (`has_type_or_waits`, or a type that is to fit the
+//!   part's, `fit_or_waits`). A step that compares one part answers
+//!   `Next`, the step after it or that it waits; a rule of several steps
+//!   has a variant that waits among them. What a comparison refused once
+//!   the driver answered comes to is the rule's (`GoesOn::refused`): the
+//!   refusal, as where conversion refuses at once, but the part given
+//!   back for whoever casts where it was found where a type is asked
+//!   (`Check::checked`), and what the rule holds open ended first
+//!   (`sequence_ends`). What a rule checks of a type it read off a part
+//!   against what it derives of its own values (a hypothesis a branch
+//!   states, the equality a proof is of, the cell of a field) is
+//!   conversion alone (`Check::fits_alone`): such a type is written from
+//!   what the rule gives, so the check solves nothing, and where it is
+//!   blocked the rule cannot go on (`Refusal::Stuck`).
+//! - A part that stands where nothing is counted and is asked more than
+//!   once, as the family of a cast, the driver holds and gives again
+//!   (`Check::again`).
+//! - A question asked before a rule that needs what only the driver
+//!   knows walks once and asks it as a step (`GivenLast`: which binders
+//!   left out the driver searches for).
+//! - A step dropped after a refusal leaves what it entered: whoever goes
+//!   on after a refusal gives the attempt up to its checkpoint, which
+//!   takes back where the writer stood too (`luminus_checker`,
+//!   `give_up`), and a statement that failed leaves nothing past itself.
+//!
+//! **The rule of a call.** The type of the function is a function type
+//! of `count` binders, each argument has the type of its binder under the
+//! arguments before it, and the call has the result type under them all.
+//! The rule asks every argument and searches for none: each binder comes
+//! with its default, as a value under the arguments before it, so that a
+//! driver which reads a source that leaves the binder out has what to
+//! answer. Each argument stands where its binder holds it: erased for a
+//! binder held `ghost` and for every binder of an erased function, and
+//! copied for one held `free`. A call of a function, not of a constructor
+//! or of a former, has a verdict (`action.rs`): one that is no term
+//! stands in no erased position, and gives a new value, which a statement
+//! names (rule 6 of Rules). So the function and each argument hold no
+//! such call themselves. A tuple is the same rule at a tuple type, each
+//! field a binder.
+//!
+//! **Given last.** A driver may give a binder last: the rule gives the
+//! binders after it a variable that stands for it, which `answer_last`
+//! answers, walks the others, then asks each binder given last again, in
+//! a position of its binder, at its type under what is given then, in a
+//! telescope of its own, and asks each binder given in its turn at its
+//! type again. So what a later argument bound in front of the statement
+//! stands before a token left out and the binders its type reads, as the
+//! walk of a finished term of the finished term has it. Which binders a driver may
+//! give last is `Check::given_last`; none the call computes (a key of a
+//! call that is compiled), which has no variable to stand for it, and no
+//! proposition for being read by one given last: a type reads a proof for
+//! nothing but that it is one, so the driver answers it in its turn
+//! (`language/syntax.md`, A proposition left out).
+//!
+//! Time: O(1) for each binder beside the class of its type and the
+//! comparison of the part's type with it; where a binder is given last,
+//! a telescope again, each type asked again. Space: the parts and the
+//! values given, one slot for each binder.
+
+use luminus_terms::{Binder, Class, Declaration, Kind, Known, Term};
+
+use crate::holds::Holding;
+use crate::layer::Typing;
+use crate::shape::DefaultShape;
+use crate::typed::{Expected, Typed};
+use crate::value::Value;
+use crate::waiting::Compared;
+use crate::waiting::GoesOn;
+use crate::waiting::Waiting;
+use luminus_conversion::class::Held;
+use luminus_conversion::telescope::Record;
+use luminus_conversion::telescope::Telescope;
+use luminus_count::log::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
+use luminus_work::builder::Fresh;
+use luminus_work::entries::Leaned;
+use luminus_work::entries::Verdict;
+use luminus_work::run::FaultKind;
+use luminus_work::run::Rule;
+use luminus_work::run::Spot;
+use luminus_work::run::{Refusal, Wrong};
+
+/// A binder of a call, of a constructor or of a tuple, as its rule asks
+/// the driver for its argument.
+#[derive(Clone, Copy, Debug)]
+pub struct Parameter {
+    /// Its number among the binders the rule asks for.
+    pub position: usize,
+    /// Its type, under the arguments before it: the type the rule asks
+    /// the argument at.
+    pub expected: Expected,
+    pub mark: Option<Class>,
+    /// Whether the callee is erased, so that every binder is held
+    /// `ghost`.
+    pub erased: bool,
+    /// What a call that leaves it out gets, a given default as its value
+    /// under the arguments before it. A driver that is shown every
+    /// argument does not read it.
+    pub default: DefaultShape,
+    /// Whether the rule asks it again, once every other argument is
+    /// walked, where the driver gave it last in its turn.
+    pub last: bool,
+}
+
+/// What the rule of a call or of a tuple answers to a step: what it asks
+/// next, or the call typed. Each value is advanced by its own method,
+/// which takes it (the top of this module).
+#[must_use]
+pub enum CallStep {
+    /// The argument of a binder, in its turn.
+    Asks(Asking),
+    /// Each argument given in its turn is walked; those given last are
+    /// asked next.
+    OthersWalked(OthersWalked),
+    /// A binder given last, asked again.
+    AsksAgain(AskingAgain),
+    /// A comparison of the step is blocked: boxed, since it is rare and
+    /// the other steps are moved at each step.
+    Waits(Box<Waiting<CallWaits>>),
+    /// The call, typed.
+    Typed(Typed),
+}
+
+/// The rule of a call or of a tuple in work, between two steps. Only the
+/// rule makes one and advances it. It is one box for the call: a step
+/// moves it for the price of an address, where moved whole it would be
+/// some five hundred bytes copied at each step. With the one vector of
+/// its parts and their values, a call allocates two blocks beside what
+/// its callee asks.
+pub struct Call {
+    node: Fresh,
+    ends: Ends,
+    telescope: Telescope,
+    /// Whether every argument stands erased: the callee is.
+    erased: bool,
+    builds: Option<Builds>,
+    to: Given,
+    /// How many binders it asks for, how many were given before, and
+    /// how many of them are parameters of the former of a constructor.
+    count: usize,
+    first: usize,
+    parameters: usize,
+    /// The binder of a `Frame` of a call of `end_cell`.
+    frame_binder: Option<usize>,
+    /// What each binder was given: its part, none for one given last
+    /// until it is asked again, and its value, a variable for one given
+    /// last.
+    arguments: Vec<GivenTo>,
+    /// What each field of a value built holds that may not end.
+    held: Vec<Option<Box<Holding>>>,
+    /// Each binder given last, as it was asked, and whether it stands
+    /// erased.
+    last: Vec<(usize, Parameter, bool)>,
+    at: At,
+}
+
+/// What a binder was given: its part, and its value.
+type GivenTo = (Option<Typed>, Value);
+
+/// Where the rule of a call stands.
+enum At {
+    /// The binder of that position is asked next, in its turn.
+    InTurn(usize),
+    /// The binders are asked again under what is given last: the
+    /// telescope of its own, the position, and how many of those given
+    /// last were asked again.
+    Again {
+        real: Telescope,
+        position: usize,
+        asked: usize,
+    },
+}
+
+/// A binder of a call asked of its driver, where its argument stands,
+/// and, for a key, where its constant standing was entered.
+type Begun = (Parameter, Raised, Option<Entry>);
+
+/// What a call or a tuple ends with.
+enum Ends {
+    /// A call: the function, what it holds that may not end, and, for a
+    /// call of what builds no value, what its verdict reads.
+    Call {
+        function: Typed,
+        holding: Option<Box<Holding>>,
+        callee: Option<Function>,
+    },
+    /// A tuple at the type expected.
+    Tuple { expected: Value },
+}
+
+/// What the rule of a call of what is no constructor and no former keeps
+/// for its verdict and for the count, from its callee on.
+struct Function {
+    /// Where the call begins, not where its arguments end.
+    place: Spot,
+    called: Value,
+    function_type: Value,
+    in_cycle: Option<usize>,
+    kind: Kind,
+    verdict: Verdict,
+    runs_action: bool,
+    /// The members the verdict leans on, of the callee and of the
+    /// arguments.
+    members: Vec<Leaned>,
+    /// The binders the type calls through, and the keys.
+    called_through: Vec<u32>,
+    /// Whether the call is of a tracked function where nothing runs: a
+    /// look (`looks.rs`), or no term.
+    looks: bool,
+}
+
+/// What a call that builds a value builds it with: a constructor, whose
+/// arguments after the parameters of its type are its fields, or a
+/// former; a tuple is built as a constructor of no parameter.
+#[derive(Clone, Copy)]
+pub enum Builds {
+    Constructor { parameters: u32 },
+    Former,
+}
+
+/// The rule asks the argument of a binder in its turn: the position of
+/// the binder is entered.
+#[must_use]
+pub struct Asking {
+    call: Box<Call>,
+    parameter: Parameter,
+    raised: Raised,
+    /// Where the constant standing of a key was entered.
+    computed: Option<Entry>,
+    /// Whether the argument stands erased.
+    erased: bool,
+}
+
+/// The rule asks a binder given last again: its position is entered.
+#[must_use]
+pub struct AskingAgain {
+    call: Box<Call>,
+    parameter: Parameter,
+    raised: Raised,
+}
+
+/// Each argument given in its turn is walked; the rule asks those given
+/// last next.
+#[must_use]
+pub struct OthersWalked {
+    call: Box<Call>,
+}
+
+/// Where the rule of a call stopped at a comparison that is blocked.
+pub enum CallWaits {
+    /// The part given in its turn, at the type of its binder.
+    Given(Asking, Typed),
+    /// The part of a binder given last.
+    GivenAgain(AskingAgain, Typed),
+    /// A part given in its turn at its binder's type under what is given
+    /// last.
+    Again(Box<Call>),
+}
+
+impl<'s> Asking {
+    /// The binder it asks for.
+    pub fn parameter(&self) -> Parameter {
+        self.parameter
+    }
+
+    /// The argument, walked in the position the rule entered for it. Its
+    /// type is asked to be the binder's.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, `Mismatch`, `NewValueInsideExpression`, and what the
+    /// class of the binder waits on.
+    pub fn answer(self, check: &mut Typing<'s>, part: Typed) -> Rule<CallStep> {
+        let expected = self.parameter.expected;
+        check.asked_at(expected)?;
+        if part.type_() != expected.type_() {
+            let compared = check.has_type_or_waits(part.type_(), expected.type_(), |check| {
+                check.value(&part).map_err(Refusal::from)
+            })?;
+            if let Compared::Waits(blocked, comparison) = compared {
+                let waits = CallWaits::Given(self, part);
+                return Ok(CallStep::Waits(Box::new(Waiting::new(
+                    waits, blocked, comparison,
+                ))));
+            }
+        }
+        self.taken(check, part)
+    }
+
+    /// The binder is given last: the binders after it read the variable
+    /// that stands for it, which is answered beside the next step, until
+    /// the rule asks it again once the others are walked.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` for a binder the call computes, and what the class of
+    /// the binder waits on.
+    pub fn answer_last(self, check: &mut Typing<'s>) -> Rule<(CallStep, Value)> {
+        let Self {
+            mut call,
+            parameter,
+            raised,
+            computed,
+            erased,
+        } = self;
+        if computed.is_some() {
+            return Err(Wrong::Malformed.into());
+        }
+        let expected = parameter.expected.type_();
+        let value = check.new_variable(expected);
+        check.argument_ends(raised)?;
+        call.given_to(check, parameter.position, parameter.mark, expected, value)?;
+        if let Some(Builds::Constructor { .. }) = call.builds {
+            call.held.push(None);
+        }
+        check.give(&mut call.telescope, value)?;
+        call.last.push((parameter.position, parameter, erased));
+        call.arguments.push((None, value));
+        call.at = At::InTurn(parameter.position + 1);
+        Ok((call.next_in_turn(check)?, value))
+    }
+
+    /// The part, once its type is the binder's: taken where it stands,
+    /// and its value given to the binder.
+    fn taken(self, check: &mut Typing<'s>, mut part: Typed) -> Rule<CallStep> {
+        let Self {
+            mut call,
+            parameter,
+            raised,
+            computed,
+            ..
+        } = self;
+        let (position, expected) = (parameter.position, parameter.expected.type_());
+        // What a field holds that may not end is the value's, under the
+        // field; an argument of a former stands (`holds.rs`).
+        let holding = match call.builds {
+            Some(_) => part.holding_taken(),
+            None => None,
+        };
+        check.take_frame(&part, call.frame_binder == Some(call.first + position))?;
+        let value = check.value(&part)?;
+        if let Some(Builds::Constructor { .. }) = call.builds {
+            call.held.push(holding);
+        }
+        if let Some(entry) = computed {
+            check.constant_ends(entry, value, expected);
+        }
+        check.argument_ends(raised)?;
+        call.given_to(check, position, parameter.mark, expected, value)?;
+        if parameter.mark == Some(Class::Linear) {
+            check.oblige(Obligation::InProgram { type_: expected })?;
+        }
+        check.give(&mut call.telescope, value)?;
+        call.arguments.push((Some(part), value));
+        call.at = At::InTurn(position + 1);
+        call.next_in_turn(check)
+    }
+}
+
+impl<'s> OthersWalked {
+    /// Goes on to the binders given last, once what must stand before
+    /// them is done.
+    ///
+    /// # Errors
+    ///
+    /// What the class of a binder waits on, and a comparison refused.
+    pub fn go_on(self, check: &mut Typing<'s>) -> Rule<CallStep> {
+        let mut call = self.call;
+        // The types are asked again under what is given last, over a
+        // telescope given what the call's was given when it began.
+        let real = check.telescope_from(&call.telescope, call.first as u32)?;
+        call.at = At::Again {
+            real,
+            position: 0,
+            asked: 0,
+        };
+        call.next_again(check)
+    }
+}
+
+impl<'s> AskingAgain {
+    /// The binder it asks for.
+    pub fn parameter(&self) -> Parameter {
+        self.parameter
+    }
+
+    /// The argument of a binder given last, walked in the position the
+    /// rule entered for it, at the type of the binder.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, `Mismatch`, `NewValueInsideExpression`.
+    pub fn answer(self, check: &mut Typing<'s>, part: Typed) -> Rule<CallStep> {
+        let expected = self.parameter.expected;
+        check.asked_at(expected)?;
+        if part.type_() != expected.type_() {
+            let compared = check.has_type_or_waits(part.type_(), expected.type_(), |check| {
+                check.value(&part).map_err(Refusal::from)
+            })?;
+            if let Compared::Waits(blocked, comparison) = compared {
+                let waits = CallWaits::GivenAgain(self, part);
+                return Ok(CallStep::Waits(Box::new(Waiting::new(
+                    waits, blocked, comparison,
+                ))));
+            }
+        }
+        self.taken(check, part)
+    }
+
+    fn taken(self, check: &mut Typing<'s>, part: Typed) -> Rule<CallStep> {
+        let Self {
+            mut call, raised, ..
+        } = self;
+        check.take(&part)?;
+        let value = check.value(&part)?;
+        check.argument_ends(raised)?;
+        let At::Again {
+            mut real,
+            position,
+            asked,
+        } = call.at
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        check.give(&mut real, value)?;
+        call.arguments[position].0 = Some(part);
+        call.at = At::Again {
+            real,
+            position: position + 1,
+            asked,
+        };
+        call.next_again(check)
+    }
+}
+
+impl GoesOn for CallWaits {
+    type Step = CallStep;
+
+    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<CallStep> {
+        match self {
+            Self::Given(asking, part) => asking.taken(check, part),
+            Self::GivenAgain(asking, part) => asking.taken(check, part),
+            Self::Again(mut call) => {
+                let At::Again {
+                    mut real,
+                    position,
+                    asked,
+                } = call.at
+                else {
+                    return Err(Wrong::Malformed.into());
+                };
+                check.give(&mut real, call.arguments[position].1)?;
+                call.at = At::Again {
+                    real,
+                    position: position + 1,
+                    asked,
+                };
+                call.next_again(check)
+            }
+        }
+    }
+}
+
+impl crate::waiting::sealed::Sealed for CallWaits {}
+
+impl<'s> Call {
+    /// The rule over the binders of a telescope that have no value, from
+    /// the first; `erased` says every argument stands erased, `to`
+    /// whether the binders are those of a call or the fields of a tuple.
+    fn new(
+        node: Fresh,
+        ends: Ends,
+        telescope: Telescope,
+        (erased, builds): (bool, Option<Builds>),
+        to: Given,
+        frame_binder: Option<usize>,
+    ) -> Box<Self> {
+        let count = (telescope.count() - telescope.given()) as usize;
+        // A value of a constructor holds its fields and no parameter of
+        // its former: a parameter is given where nothing runs.
+        let parameters = match builds {
+            Some(Builds::Constructor { parameters }) => parameters as usize,
+            _ => 0,
+        };
+        Box::new(Self {
+            node,
+            ends,
+            erased,
+            builds,
+            to,
+            count,
+            first: telescope.given() as usize,
+            telescope,
+            parameters,
+            frame_binder,
+            arguments: Vec::with_capacity(count),
+            held: Vec::new(),
+            last: Vec::new(),
+            at: At::InTurn(0),
+        })
+    }
+
+    /// The next binder in its turn, or the step after them.
+    fn next_in_turn(self: Box<Self>, check: &mut Typing<'s>) -> Rule<CallStep> {
+        let At::InTurn(position) = self.at else {
+            return Err(Wrong::Malformed.into());
+        };
+        if position < self.count {
+            let erased = self.erased || self.first + position < self.parameters;
+            let (parameter, raised, computed) =
+                check.argument_begins(&self.telescope, position, erased, self.to)?;
+            return Ok(CallStep::Asks(Asking {
+                call: self,
+                parameter,
+                raised,
+                computed,
+                erased,
+            }));
+        }
+        if self.last.is_empty() {
+            return (*self).ends(check);
+        }
+        Ok(CallStep::OthersWalked(OthersWalked { call: self }))
+    }
+
+    /// Asks the binders again under what is given last, each given in
+    /// its turn at its type there, up to the next given last.
+    fn next_again(mut self: Box<Self>, check: &mut Typing<'s>) -> Rule<CallStep> {
+        let At::Again {
+            mut real,
+            mut position,
+            asked,
+        } = std::mem::replace(&mut self.at, At::InTurn(0))
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        while position < self.arguments.len() {
+            let binder = check.parameter(&real)?;
+            let stood = self.arguments[position].1;
+            let Some(&(_, again, erased)) =
+                self.last.get(asked).filter(|(at, _, _)| *at == position)
+            else {
+                // A binder given in its turn has the type it was given at.
+                if let Some(part) = &self.arguments[position].0
+                    && part.type_() != binder
+                {
+                    let found = part.type_();
+                    let compared =
+                        check.has_type_or_waits(found, binder, |_| Ok::<_, Refusal>(stood))?;
+                    if let Compared::Waits(blocked, comparison) = compared {
+                        self.at = At::Again {
+                            real,
+                            position,
+                            asked,
+                        };
+                        let waits = CallWaits::Again(self);
+                        return Ok(CallStep::Waits(Box::new(Waiting::new(
+                            waits, blocked, comparison,
+                        ))));
+                    }
+                }
+                check.give(&mut real, stood)?;
+                position += 1;
+                continue;
+            };
+            let expected = check.expected(binder);
+            let raised = check.raised();
+            if erased {
+                check.enter_erased();
+            } else {
+                check.enter_held(binder, again.mark, self.to)?;
+            }
+            check.given_starts(self.to.builds());
+            let parameter = Parameter {
+                expected,
+                last: true,
+                ..again
+            };
+            self.at = At::Again {
+                real,
+                position,
+                asked: asked + 1,
+            };
+            return Ok(CallStep::AsksAgain(AskingAgain {
+                call: self,
+                parameter,
+                raised,
+            }));
+        }
+        self.telescope = real;
+        (*self).ends(check)
+    }
+
+    /// What an argument in its turn, or the variable that stands for one
+    /// given last, gives the verdict of a call of a function: an argument
+    /// for a binder in the program that may hold a code address is
+    /// closed, and holds no action.
+    fn given_to(
+        &mut self,
+        check: &mut Typing<'s>,
+        position: usize,
+        mark: Option<Class>,
+        type_: Value,
+        value: Value,
+    ) -> Rule<()> {
+        let Ends::Call {
+            callee: Some(function),
+            ..
+        } = &mut self.ends
+        else {
+            return Ok(());
+        };
+        if function.kind == Kind::Erased {
+            return Ok(());
+        }
+        match check.held(mark, type_, Held::Linear) {
+            Ok(Held::Ghost | Held::Tracked) => return Ok(()),
+            Ok(_) | Err(Refusal::Stuck(_)) => {}
+            Err(wrong) => return Err(wrong),
+        }
+        if !check.holds_code(type_)? {
+            return Ok(());
+        }
+        let through = function.called_through.contains(&(position as u32));
+        // An argument not known yet, as an instance the end of its
+        // statement fills, is asked where it is known.
+        if through {
+            let forced = check.evaluating(|machine, work| machine.force(work, value))?;
+            if check.state.flexible(forced).is_some() {
+                check.oblige(Obligation::CalledThrough { value })?;
+                return Ok(());
+            }
+        }
+        let before = function.members.len();
+        let known = check.known(value, &mut function.members)?;
+        if through {
+            // A binder the type calls through is given a function that
+            // may stand in a type.
+            match known {
+                Verdict::Term => {}
+                Verdict::Undecided => {
+                    for member in function.members.split_off(before) {
+                        check.lean_here(member);
+                    }
+                }
+                Verdict::NoTerm => check.called_through_not_known(),
+            }
+            return Ok(());
+        }
+        function.verdict = function.verdict.max(known);
+        Ok(())
+    }
+
+    /// The end of the rule: the call or the tuple typed, its node
+    /// written.
+    fn ends(self, check: &mut Typing<'s>) -> Rule<CallStep> {
+        let Self {
+            node,
+            ends,
+            telescope,
+            builds,
+            arguments,
+            held,
+            ..
+        } = self;
+        let parts: Vec<Typed> = arguments
+            .into_iter()
+            .map(|(part, _)| part.ok_or(Wrong::Malformed))
+            .collect::<Result<_, _>>()?;
+        let typed = match ends {
+            Ends::Tuple { expected } => {
+                let holding = Typing::<'s>::built_holds(
+                    held.into_iter()
+                        .zip(0u32..)
+                        .map(|(holding, field)| (field, holding)),
+                );
+                let fields: Vec<Term> = parts.iter().map(|part| check.here(part)).collect();
+                check.typed(node, expected, holding, |builder| builder.tuple(&fields))
+            }
+            Ends::Call {
+                function,
+                holding,
+                callee,
+            } => {
+                let result = match callee {
+                    Some(callee) => callee.ends(check, &telescope, &parts)?,
+                    None => check.result(&telescope)?,
+                };
+                let function = check.here(&function);
+                let holding = match builds {
+                    Some(Builds::Constructor { parameters }) => Typing::<'s>::built_holds(
+                        held.into_iter()
+                            .zip(0u32..)
+                            .filter(|(_, position)| *position >= parameters)
+                            .map(|(holding, position)| (position - parameters, holding)),
+                    ),
+                    _ => check.call_holds(holding)?,
+                };
+                let arguments: Vec<Term> = parts.iter().map(|part| check.here(part)).collect();
+                check.typed(node, result, holding, |builder| {
+                    builder.application(function, &arguments)
+                })
+            }
+        };
+        Ok(CallStep::Typed(typed))
+    }
+}
+
+impl<'s> Function {
+    /// The end of the rule of a call of a function, once its arguments
+    /// are given: what the count logs of the call, and its type.
+    fn ends(self, check: &mut Typing<'s>, telescope: &Telescope, parts: &[Typed]) -> Rule<Value> {
+        let Self {
+            place,
+            called: function,
+            function_type,
+            in_cycle,
+            kind,
+            verdict,
+            runs_action,
+            ..
+        } = self;
+        // What a binder the type calls through is given ends: the type
+        // runs it (`language/theory.md`, rule 6 of Rules).
+        for position in &self.called_through {
+            if let Some(part) = parts.get(*position as usize) {
+                check.given_called_through(part)?;
+            }
+        }
+        let instruction = check.instruction(function, telescope)?;
+        let callee = check.evaluating(|machine, work| machine.force(work, function))?;
+        let runs = kind == Kind::Runs && !check.jumps_to(callee);
+        check.called(
+            place,
+            kind,
+            verdict,
+            &self.members,
+            (runs_action, runs),
+            instruction,
+        );
+        check.held_in_hand(function, telescope)?;
+        if self.looks {
+            let given = check.given(telescope);
+            let arguments: Vec<Value> = (0..given.count())
+                .map(|position| check.state.region().value(given.start() + position))
+                .collect::<Option<_>>()
+                .ok_or(Wrong::Malformed)?;
+            match check.looks(function_type, &arguments)? {
+                Some(positions) => {
+                    let tokens = positions
+                        .iter()
+                        .map(|&position| arguments[position])
+                        .collect();
+                    check.look(tokens, false);
+                }
+                None => check.fault(FaultKind::NoTermWhereNothingRuns, None, None),
+            }
+        }
+        let result = check.call_result(function, telescope)?;
+        // A call compiled here of a function with instance binders may
+        // demand a copy, which the replay reads once its arguments are
+        // known.
+        if kind == Kind::Runs
+            && check.compiled_here()
+            && check.chooses_at_compile_time(telescope.closure())?
+        {
+            let arguments = check.given(telescope);
+            let member = check.member_in_work().map(|(member, _)| member);
+            check.copy_called(function, arguments, member);
+        }
+        if let Some(mention) = in_cycle {
+            let arguments = check.given(telescope);
+            let instances = match kind == Kind::Runs && check.compiled_here() {
+                true => check.instance_arguments(function_type, arguments)?,
+                false => Box::default(),
+            };
+            check.called_in_cycle(mention, arguments, instances)?;
+        }
+        let callee = check.evaluating(|machine, work| machine.force(work, function))?;
+        let arguments = check.given(telescope);
+        check.join_called(callee, arguments)?;
+        if let Value::Local(local) = callee
+            && let crate::value::Origin::Join { .. } = check.state.region()[local].origin()
+        {
+            check.join_point_called(local);
+        }
+        Ok(result)
+    }
+}
+
+/// The binders of a call a driver gives last, between the walk of the
+/// telescope and the driver's answer of which binders left out it
+/// searches for (`Check::given_last`).
+#[must_use]
+pub struct GivenLast {
+    left_out: Vec<bool>,
+    locals: Vec<crate::value::Local>,
+    types: Vec<Value>,
+    /// Each binder given last by its class, so far.
+    last: Vec<bool>,
+    /// The binders left out whose type the driver says it searches for.
+    asked: Vec<usize>,
+    computed: Vec<bool>,
+}
+
+impl GivenLast {
+    /// The binders left out that are no token by their class, each with
+    /// its type under the binders before it: the driver says which it
+    /// searches for.
+    #[must_use]
+    pub fn asked(&self) -> Vec<(usize, Value)> {
+        self.asked
+            .iter()
+            .map(|&position| (position, self.types[position]))
+            .collect()
+    }
+
+    /// Which binders are given last, the driver searching for the type of
+    /// each of `searched`, among those asked; none where no binder is.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` for a binder searched that was not asked, and the
+    /// bound of the check.
+    pub fn answer<'s>(
+        self,
+        check: &mut Typing<'s>,
+        searched: &[usize],
+    ) -> Result<Option<Vec<bool>>, Wrong> {
+        let mut last = self.last;
+        for &position in searched {
+            if !self.asked.contains(&position) {
+                return Err(Wrong::Malformed);
+            }
+            last[position] = true;
+        }
+        let (locals, types, computed) = (self.locals, self.types, self.computed);
+        if !last.contains(&true) {
+            return Ok(None);
+        }
+        let mut reads = Vec::with_capacity(types.len());
+        for (position, &type_) in types.iter().enumerate() {
+            let mut read = Vec::new();
+            for (before, &local) in locals[..position].iter().enumerate() {
+                if check.names_local(type_, local)? {
+                    read.push(before);
+                }
+            }
+            reads.push(read);
+        }
+        // What a binder given last reads and is left out goes last too,
+        // the last first, so the reads of each are known; but a
+        // proposition, which a type reads for nothing but that its proof
+        // is one: any proof converts, so no request needs it open, and it
+        // is given in its turn (`language/syntax.md`, A proposition left
+        // out).
+        for position in (0..types.len()).rev() {
+            if last[position] {
+                for &read in &reads[position] {
+                    if self.left_out.get(read) == Some(&true)
+                        && !last[read]
+                        && !check.is_proposition(types[read])?
+                    {
+                        last[read] = true;
+                    }
+                }
+            }
+        }
+        // A binder left out whose type reads one given last is asked
+        // after it.
+        for position in 0..types.len() {
+            if !last[position]
+                && self.left_out.get(position) == Some(&true)
+                && reads[position].iter().any(|&read| last[read])
+            {
+                last[position] = true;
+            }
+        }
+        // None that the call computes: `fill` gives a computed binder no
+        // variable to stand for it, so it is given in its turn, and the
+        // binder given last that reads it fixes it.
+        for (position, &computed) in computed.iter().enumerate() {
+            if computed {
+                last[position] = false;
+            }
+        }
+        // None that a binder given in its turn reads.
+        for position in 0..types.len() {
+            if !last[position] {
+                for &read in &reads[position] {
+                    last[read] = false;
+                }
+            }
+        }
+        Ok(Some(last))
+    }
+}
+
+impl<'s> Typing<'s> {
+    /// The rule of a call (the top of this module): its first step.
+    /// `function` is the function, which the driver walked as `subject`,
+    /// and `count` the arguments the driver has for it.
+    ///
+    /// # Errors
+    ///
+    /// `NotAFunction`, `ArgumentCount`, and the unknown the function type
+    /// waits on.
+    pub fn call(
+        &mut self,
+        node: Fresh,
+        function: Typed,
+        subject: &Subject,
+        count: usize,
+    ) -> Rule<CallStep> {
+        // The call stands where it begins, not where its arguments end.
+        let place = self.count_place();
+        let holding = self.take_passing(&function)?;
+        let function_type = function.type_();
+        let called = self.value(&function)?;
+        let (telescope, in_cycle, builds) = self.callee(called, function_type, subject, count)?;
+        let kind = self.telescope_kind(&telescope)?;
+        let erased = kind == Kind::Erased;
+        let call = match builds {
+            Some(builds) => {
+                let ends = Ends::Call {
+                    function,
+                    holding,
+                    callee: None,
+                };
+                Call::new(
+                    node,
+                    ends,
+                    telescope,
+                    (erased, Some(builds)),
+                    Given::built(),
+                    None,
+                )
+            }
+            None => {
+                let mut members = Vec::new();
+                // A tracked call where nothing runs is a look, or no term:
+                // which, its arguments say (`Function::ends`).
+                let looks = kind == Kind::Tracked && self.in_erased();
+                let (verdict, runs_action) =
+                    self.callee_verdict(called, function_type, kind, looks, &mut members)?;
+                // A key is called through as a binder its type calls
+                // through is: each copy is given a known function
+                // (`language/values.md`, Keys).
+                let called_through = if erased {
+                    Vec::new()
+                } else {
+                    let mut through = self.called_through(telescope.closure())?;
+                    through.extend(self.keys(&telescope)?);
+                    through
+                };
+                // `end_cell` takes the mark of its cell at its binder of
+                // a `Frame`.
+                let frame_binder = self.mark_binder(called, &telescope)?;
+                let to = if kind == Kind::Tracked {
+                    Given::tracked_binder()
+                } else {
+                    Given::binder()
+                };
+                let callee = Function {
+                    place,
+                    called,
+                    function_type,
+                    in_cycle,
+                    kind,
+                    verdict,
+                    runs_action,
+                    members,
+                    called_through,
+                    looks,
+                };
+                let ends = Ends::Call {
+                    function,
+                    holding,
+                    callee: Some(callee),
+                };
+                Call::new(node, ends, telescope, (erased, None), to, frame_binder)
+            }
+        };
+        call.next_in_turn(self)
+    }
+
+    /// The rule of a tuple: the type expected is a tuple type of `count`
+    /// fields, and each field has the type of its binder under the fields
+    /// before it, each asked as the argument of a call is. Its first
+    /// step.
+    ///
+    /// # Errors
+    ///
+    /// `TupleUnexpected`, `FieldCount`, and the unknown the type waits
+    /// on.
+    pub fn tuple(&mut self, node: Fresh, expected: Expected, count: usize) -> Rule<CallStep> {
+        let asked = self.asked_at(expected)?;
+        let telescope = match self.weak_head(asked)? {
+            Value::TupleType(closure) => self.telescope_of(closure)?,
+            // A proof of an equality that stands for a tuple of them.
+            other => match self.equality(other)? {
+                Some(_) => match self.record(other)? {
+                    Some(Record {
+                        telescope: Some(telescope),
+                        ..
+                    }) => telescope,
+                    _ => return Err(self.refuse(other, Wrong::TupleUnexpected)),
+                },
+                None => return Err(self.refuse(other, Wrong::TupleUnexpected)),
+            },
+        };
+        if (telescope.count() - telescope.given()) as usize != count {
+            return Err(Wrong::FieldCount.into());
+        }
+        let ends = Ends::Tuple {
+            expected: expected.type_(),
+        };
+        let builds = Some(Builds::Constructor { parameters: 0 });
+        let call = Call::new(node, ends, telescope, (false, builds), Given::field(), None);
+        call.next_in_turn(self)
+    }
+
+    /// What is called, before its arguments: the binders of its type,
+    /// the mention of a member of an open cycle it is, and whether it
+    /// builds a value.
+    fn callee(
+        &mut self,
+        function: Value,
+        function_type: Value,
+        subject: &Subject,
+        count: usize,
+    ) -> Rule<(Telescope, Option<usize>, Option<Builds>)> {
+        let in_cycle = self.callee_in_cycle(function)?;
+        let telescope = self.telescope(function_type)?;
+        self.names_its_value(subject)?;
+        self.take_subject(
+            subject,
+            SubjectKind::Callee {
+                type_: function_type,
+            },
+        );
+        if (telescope.count() - telescope.given()) as usize != count {
+            return Err(Wrong::ArgumentCount.into());
+        }
+        Ok((telescope, in_cycle, self.builds_a_value(function)?))
+    }
+
+    /// The argument of each instance binder of a function type, by its
+    /// position: a key, or a binder whose type is a sort or a family of
+    /// types (`language/values.md`, Keys). O(the binders).
+    fn instance_arguments(
+        &mut self,
+        function_type: Value,
+        arguments: crate::value::Arguments,
+    ) -> Result<crate::termination::Instances, Wrong> {
+        let mut telescope = match self.telescope(function_type) {
+            Ok(telescope) => telescope,
+            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
+            Err(Refusal::Stuck(_)) => return Ok(Box::default()),
+        };
+        let mut instances = Vec::new();
+        for position in 0..arguments.count() {
+            if telescope.given() >= telescope.count() {
+                break;
+            }
+            let value = self
+                .state
+                .region()
+                .value(arguments.start() + position)
+                .ok_or(Wrong::Malformed)?;
+            let constant = self.next_binder(&telescope)?.constant;
+            let type_ = self.parameter(&telescope)?;
+            if constant || self.chosen_at_compile_time(type_)? {
+                instances.push((position, value));
+            }
+            self.give(&mut telescope, value)?;
+        }
+        Ok(instances.into())
+    }
+
+    /// Whether what is applied is a constructor or a former: its
+    /// application is no call.
+    /// What a callee builds a value with, where it does.
+    fn builds_a_value(&mut self, function: Value) -> Result<Option<Builds>, Wrong> {
+        let Value::Rigid(rigid) = self.evaluating(|machine, work| machine.force(work, function))?
+        else {
+            return Ok(None);
+        };
+        let global = self.state.region()[rigid].global();
+        Ok(match self.state.declaration(&self.work, global) {
+            Some(Declaration::Constructor { .. }) => {
+                let former = self
+                    .evaluating(|machine, work| machine.former_of(work, global))
+                    .ok_or(Wrong::Malformed)?;
+                let parameters = self.state.parameters(&self.work, former)?;
+                Some(Builds::Constructor { parameters })
+            }
+            Some(Declaration::Former { .. }) => Some(Builds::Former),
+            _ => None,
+        })
+    }
+
+    /// Refuses a call of a member stated `Held` (`held`, `held_bounded`)
+    /// whose value is not one the program has in hand
+    /// (`Check::in_hand_value`): only of such a value does it hold.
+    /// O(the nodes of the value).
+    fn held_in_hand(&mut self, function: Value, telescope: &Telescope) -> Result<(), Wrong> {
+        let Value::Rigid(rigid) = self.evaluating(|machine, work| machine.force(work, function))?
+        else {
+            return Ok(());
+        };
+        let global = self.state.region()[rigid].global();
+        if self.known_name(global) != Some(Known::Held) {
+            return Ok(());
+        }
+        let given = self.given(telescope);
+        let value = self
+            .state
+            .region()
+            .value(given.start() + given.count() - 1)
+            .ok_or(Wrong::Malformed)?;
+        let held = self
+            .state
+            .region()
+            .value(given.start())
+            .ok_or(Wrong::Malformed)?;
+        let in_hand = matches!(self.in_hand_value(value, held), Ok(true));
+        if in_hand {
+            Ok(())
+        } else {
+            Err(Wrong::Fault(luminus_work::run::FaultKind::NotInHand))
+        }
+    }
+
+    /// The position of the binder of a `Frame` where the callee is stated
+    /// `end_cell`, which alone takes the mark of a cell in the frame. The
+    /// binders are walked over a frame of their own: the call gives its
+    /// arguments to the frame of its telescope.
+    fn mark_binder(
+        &mut self,
+        function: Value,
+        telescope: &Telescope,
+    ) -> Result<Option<usize>, Wrong> {
+        let Value::Rigid(rigid) = self.evaluating(|machine, work| machine.force(work, function))?
+        else {
+            return Ok(None);
+        };
+        let global = self.state.region()[rigid].global();
+        if self.known_name(global) != Some(Known::EndCell) {
+            return Ok(None);
+        }
+        let mut telescope = self.telescope_anew(telescope)?;
+        while telescope.given() < telescope.count() {
+            let position = telescope.given() as usize;
+            let binder = self.parameter(&telescope)?;
+            if self.known_head(binder)? == Some(Known::Frame) {
+                return Ok(Some(position));
+            }
+            self.bind(&mut telescope)?;
+        }
+        Ok(None)
+    }
+
+    /// Which binders of a telescope, from where it is, a driver gives
+    /// last, given which it leaves out: each binder of class `tracked`,
+    /// or of a type that may be of that class once the call fixes it,
+    /// or whose type the driver searches for (a fact of a checker)
+    /// left out, each binder left out that the type of one given last
+    /// reads but a proposition, and each binder left out whose type reads
+    /// one given last,
+    /// but none the call computes (`computed_binder`) and none that a
+    /// binder given in its turn reads. Its first step walks the
+    /// telescope once and asks the driver which of the binders left out
+    /// it searches for (`GivenLast::asked`, `GivenLast::answer`). A walk
+    /// of the types; the answer is O(the binders squared), each a walk of
+    /// a type, where a binder is given last.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn given_last(
+        &mut self,
+        telescope: &Telescope,
+        left_out: &[bool],
+    ) -> Result<GivenLast, Wrong> {
+        let mut walk = self.telescope_anew(telescope)?;
+        let mut locals = Vec::new();
+        let mut types = Vec::new();
+        let mut last = Vec::new();
+        let mut asked = Vec::new();
+        // Where the call may be compiled, as `argument_begins` reads it: a
+        // kind not known yet may be one that runs.
+        let compiled =
+            !matches!(walk.kind(), Some(Kind::Erased | Kind::Tracked)) && self.compiled_here();
+        let mut computed = Vec::new();
+        while walk.given() < walk.count() {
+            let position = locals.len();
+            let binder = self.next_binder(&walk)?;
+            let type_ = self.parameter(&walk)?;
+            computed.push(compiled && self.computed_binder(&walk, &binder, type_)?);
+            // A token, or a binder whose type may be one where the call
+            // fixes it, as a variable of `tracked Type`: its driver reads
+            // what it is once the other arguments are walked.
+            let open = left_out.get(position) == Some(&true) && !binder.constant;
+            let token = open
+                && matches!(self.class_of(type_), Ok(class)
+                    if class.in_program != luminus_conversion::class::Answer::Yes
+                        && class.used_once != luminus_conversion::class::Answer::No);
+            if open && !token {
+                asked.push(position);
+            }
+            last.push(token);
+            types.push(type_);
+            let Value::Local(local) = self.bind(&mut walk)? else {
+                return Err(Wrong::Malformed);
+            };
+            locals.push(local);
+        }
+        Ok(GivenLast {
+            left_out: left_out.to_vec(),
+            locals,
+            types,
+            last,
+            asked,
+            computed,
+        })
+    }
+
+    /// The next binder of a telescope as a parameter, and where its
+    /// argument stands.
+    fn argument_begins(
+        &mut self,
+        telescope: &Telescope,
+        position: usize,
+        erased: bool,
+        to: Given,
+    ) -> Result<Begun, Wrong> {
+        let binder = self.next_binder(telescope)?;
+        let mark = binder.mark;
+        let expected = self.parameter(telescope)?;
+        let default = self.default_of(telescope)?;
+        // A key of a call that is compiled, and a binder chosen at
+        // compile time, is given a value the checker computes
+        // (`constant.rs`).
+        let compiled = !erased && to.is_argument() && self.compiled_here();
+        let mut computed = None;
+        if erased {
+            self.enter_erased();
+        } else if compiled && self.computed_binder(telescope, &binder, expected)? {
+            computed = Some(self.enter_constant(expected, Computes::Always));
+        } else {
+            self.enter_held(expected, mark, to)?;
+        }
+        self.given_starts(to.builds());
+        let parameter = Parameter {
+            position,
+            expected: self.expected(expected),
+            mark,
+            erased,
+            default,
+            last: false,
+        };
+        Ok((parameter, self.raised(), computed))
+    }
+
+    /// Whether the argument of a binder is a value the checker computes
+    /// where its call is compiled: a key, written `constant` or chosen at
+    /// compile time, and each argument in the program of a function the
+    /// checker runs (`language/values.md`, Functions the checker runs).
+    fn computed_binder(
+        &mut self,
+        telescope: &Telescope,
+        binder: &Binder,
+        expected: Value,
+    ) -> Result<bool, Wrong> {
+        let checked = telescope.kind() == Some(Kind::Checked)
+            && !matches!(binder.mark, Some(Class::Ghost | Class::Tracked));
+        Ok(binder.constant || checked || self.chosen_at_compile_time(expected)?)
+    }
+
+    /// The end of an argument. What a call that is no term gives has a
+    /// name: it is no part of a value given to a binder.
+    pub fn argument_ends(&mut self, raised: Raised) -> Result<(), Wrong> {
+        self.given_starts(false);
+        self.leave();
+        if self.verdict_since(raised) == Verdict::NoTerm {
+            return Err(Wrong::NewValueInsideExpression);
+        }
+        Ok(())
+    }
+}

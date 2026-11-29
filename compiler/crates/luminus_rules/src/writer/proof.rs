@@ -12,10 +12,10 @@
 
 use luminus_terms::{Binder, BinderLevel, Bound, Class, Default, Kind, Term, Unknown, Variable};
 
-use crate::typing::quote::{Escape, Target, quote, quote_abstracting, quote_within};
-use crate::typing::search::Probe;
 use crate::value::{Environment, Local, Value};
 use crate::writer::layer::Writing;
+use luminus_typing::quote::{Escape, Target, quote, quote_abstracting, quote_within};
+use luminus_typing::search::Probe;
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -238,7 +238,7 @@ impl<'s> Writing<'s> {
             .read_at(
                 abstracted,
                 over_environment,
-                crate::typing::entries::ReadAs::Inferred,
+                luminus_typing::entries::ReadAs::Inferred,
                 false,
             )
             .and_then(|typed| self.is_sort(typed.type_()));
@@ -335,8 +335,8 @@ impl<'s> Writing<'s> {
                 self.commit(trial);
                 self.give_entry(
                     unknown,
-                    read.term,
-                    crate::typing::entries::Showing::part(&read),
+                    read.term(),
+                    luminus_typing::entries::Showing::part(&read),
                 )?;
                 Ok(Ok(()))
             }
