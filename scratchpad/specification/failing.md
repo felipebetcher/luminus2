@@ -241,7 +241,9 @@ from the error and its line alone.
 6202, 6261, 6321; `system.lus` 360 (and so `stream.lus`, which reaches
 it); `floating.lus` 180; `lanes.lus` 124, 278. Each runs out the default
 budget, about a minute of checking, so `rounding.lus` alone takes five:
-the count is the finding, its cause not read.
+the count is the finding, its cause not read. These files, and
+`error.lus`, which reaches `rounding.lus`, are kept out of a run but the
+closing run (`tests/CLAUDE.md`, Kept out).
 
 **A proof not found.** `arc.lus` 1253 and `memory.lus` 2330 (LUS3001),
 `bytes.lus` 2344 (LUS3002), `logical.lus` 2158 (LUS2001): the search or

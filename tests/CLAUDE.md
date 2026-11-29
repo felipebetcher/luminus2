@@ -95,6 +95,15 @@ run that closes a phase: a definition of the library that passes a
 budget runs it out at each tuning, and a rewrite would check the whole
 module again at each of its places.
 
+**Kept out.** The programs that run a budget of the default limits out
+today, each about a minute of checking at each place it passes one,
+are one list, `KEPT_OUT` (`luminus_cli/tests/runner`), each with the
+cause that keeps it there; a program that reaches one of them is on it
+too. A run leaves them out, and so `check.sh` does, but the run that
+closes a phase and a run whose filter names one. Each stays on
+`scratchpad/specification/failing.md`. A name comes off the list in
+the commit that closes its cause, and the list goes when it is empty.
+
 **Entries.** A program writes the entries of each call, constructor,
 tuple and pattern in the order of the declaration, named where the callee
 runs (`language/syntax.md`, Application). A program written before that

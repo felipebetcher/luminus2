@@ -54,6 +54,39 @@ pub fn beside(program: &str) -> bool {
     BESIDE.iter().any(|folder| program.starts_with(folder))
 }
 
+/// The programs that run a budget of the default limits out, each with
+/// the cause that keeps it here (`tests/CLAUDE.md`, Kept out): a run
+/// leaves them out but the run that closes a phase and a run whose
+/// filter names them. Each passes about a minute of checking at each
+/// place, so they made a run of the suite eight minutes in place of
+/// three. A name goes in the commit that closes its cause, and the list
+/// when it is empty; each is on `scratchpad/specification/failing.md`.
+pub const KEPT_OUT: [(&str, &str); 6] = [
+    (
+        "library/rounding.lus",
+        "eight places pass `steps` or `unfoldings`: proofs of arithmetic over `power_of_two` and `field_of`",
+    ),
+    ("examples/error.lus", "reaches `library/rounding.lus`"),
+    ("library/system.lus", "line 360 passes `steps`"),
+    ("library/stream.lus", "reaches `library/system.lus`"),
+    ("examples/floating.lus", "line 180 passes `steps`"),
+    (
+        "examples/lanes.lus",
+        "line 124 passes `splits` (a rule of a goal not matched at what its goal computes to) and line 278 `steps`",
+    ),
+];
+
+/// Whether a run leaves a program out: it is on `KEPT_OUT`, the run is
+/// not the one that closes a phase, and no filter of the run is a part
+/// of its path.
+pub fn kept_out(program: &str, run: Tunings, filters: &[String]) -> bool {
+    run != Tunings::All
+        && KEPT_OUT.iter().any(|(name, _)| *name == program)
+        && !filters
+            .iter()
+            .any(|filter| program.contains(filter.as_str()))
+}
+
 /// The programs under `tests/`, and the files of the library and the
 /// examples, whose path holds one of the filters, or all of them with no
 /// filter, in the order of their paths.

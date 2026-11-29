@@ -12,8 +12,10 @@
 //!   one more feature is answered as it was (`meetings/`).
 //!
 //! A filter is a part of a path under `tests/`, so it names one program or
-//! one folder; with none, every program runs. `tunings=all` takes every
-//! tuning in the net of programs, as the run that closes a phase does.
+//! one folder; with none, every program runs but those `runner::KEPT_OUT`
+//! lists, which a run takes where a filter names them. `tunings=all` takes
+//! every tuning in the net of programs, and every program, as the run that
+//! closes a phase does.
 //! `rewrite=`, `pairs`, `pairs=all`, `brief` and `write-table` are of
 //! meetings. The nets of a run are those it names with `net=`, or else
 //! those its options are of, or else both. Meetings makes one check of
@@ -155,7 +157,8 @@ fn main() -> ExitCode {
         eprintln!("{how}");
         return ExitCode::FAILURE;
     }
-    let programs = programs(&filters);
+    let mut programs = programs(&filters);
+    programs.retain(|(name, _)| !runner::kept_out(name, taken, &filters));
     if programs.is_empty() {
         eprintln!("no program under tests/ matches");
         return ExitCode::FAILURE;
