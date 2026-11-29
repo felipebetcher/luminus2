@@ -37,6 +37,10 @@
 //! asks the type it states, the cut its pieces and the access, the mend
 //! its type, the shell and each piece, a list and an array each item.
 //!
+//! **Forgetting.** A content may be forgotten in its cell, the cell
+//! left `.Uninitialized`, where its class is `free` (`forgettable`):
+//! the search for tokens asks it before it writes the forget.
+//!
 //! Time: O(the binders of the frame up to the field, each walked for the
 //! binders before it its type names), per address; O(the values) for a
 //! list or an array, in a loop.
@@ -2306,6 +2310,30 @@ impl Parts for Sized {
                     builder.primitive(Primitive::Sized, type_, &[cells, proof, statement])
                 })))
             }
+        }
+    }
+}
+
+impl Typing<'_> {
+    /// Whether a content may be forgotten in its cell, its cell left
+    /// `.Uninitialized` (`language/memory.md`, Forgetting): its class is
+    /// `free`, of the program and not used once. A value used once is
+    /// moved out first. The checker asks it before it writes the call of
+    /// the instance of `Forgettable` that forgets it. O(the class of the
+    /// type).
+    ///
+    /// # Errors
+    ///
+    /// `NotForgettable`, the unknown the class waits on, and the bound
+    /// of the check.
+    pub fn forgettable(&mut self, content: Value) -> Rule<()> {
+        let class = self.class_of(content)?;
+        if class.in_program == luminus_conversion::class::Answer::Yes
+            && class.used_once == luminus_conversion::class::Answer::No
+        {
+            Ok(())
+        } else {
+            Err(Wrong::NotForgettable.into())
         }
     }
 }

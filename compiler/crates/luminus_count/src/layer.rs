@@ -8,7 +8,6 @@
 
 use crate::log::{Count, CountMark};
 use crate::memos::{CountMemos, CountMemosMark};
-use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::layer::{Converting, ConvertingMark};
 use luminus_work::entries::Leaned;
 use luminus_work::layer::{Layer, Work};
@@ -48,45 +47,6 @@ impl<'s> Counting<'s> {
             leans_at: Vec::new(),
             replaced: false,
         }
-    }
-
-    /// Marks this layer and the ones beneath. Every field is named here.
-    pub(crate) fn mark(&mut self) -> CountingMark<'s> {
-        let below = self.below.mark();
-        let Self {
-            below: _,
-            count,
-            count_memos,
-            leans_at,
-            // What no attempt takes back.
-            replaced: _,
-        } = self;
-        CountingMark {
-            below,
-            count: count.mark(),
-            memos: count_memos.mark(),
-            leans_at: leans_at.len(),
-        }
-    }
-
-    /// Gives up what this layer and the ones beneath did since a mark.
-    pub(crate) fn back(&mut self, mark: CountingMark<'s>, keep_levels: bool) {
-        let CountingMark {
-            below,
-            count,
-            memos,
-            leans_at,
-        } = mark;
-        self.count.back(count);
-        self.count_memos.back(memos);
-        self.leans_at.truncate(leans_at);
-        self.below.back(below, keep_levels);
-    }
-
-    /// Keeps what this layer and the ones beneath did since a mark.
-    pub(crate) fn commit(&mut self, mark: &CountingMark<'s>) {
-        self.below.commit(&mark.below);
-        self.count_memos.commit();
     }
 
     /// Notes that what stands at a spot is refused where what it leaned
@@ -262,11 +222,6 @@ impl<'s> Counting<'s> {
     pub(crate) fn leans_on(&mut self, leaned: Leaned) {
         self.count.leans.push(leaned);
     }
-
-    /// Ends the check and gives back the layer of conversion.
-    pub(crate) fn finish(self) -> Converting<'s> {
-        self.below
-    }
 }
 
 impl<'s> std::ops::Deref for Counting<'s> {
@@ -296,5 +251,57 @@ impl<'s> Layer<'s> for Counting<'s> {
 impl<'s> luminus_conversion::layer::ConvertingLayer<'s> for Counting<'s> {
     fn converting(&mut self) -> &mut luminus_conversion::layer::Converting<'s> {
         self
+    }
+}
+
+impl<'s> luminus_work::layer::CheckpointPart<'s> for Counting<'s> {
+    type Mark = CountingMark<'s>;
+
+    /// Marks this layer and the ones beneath. Every field is named here.
+    fn checkpoint_mark(&mut self) -> CountingMark<'s> {
+        let below = self.below.checkpoint_mark();
+        let Self {
+            below: _,
+            count,
+            count_memos,
+            leans_at,
+            // What no attempt takes back.
+            replaced: _,
+        } = self;
+        CountingMark {
+            below,
+            count: count.mark(),
+            memos: count_memos.mark(),
+            leans_at: leans_at.len(),
+        }
+    }
+
+    /// Gives up what this layer and the ones beneath did since a mark.
+    fn checkpoint_back(&mut self, mark: CountingMark<'s>, keep_levels: bool) {
+        let CountingMark {
+            below,
+            count,
+            memos,
+            leans_at,
+        } = mark;
+        self.count.back(count);
+        self.count_memos.back(memos);
+        self.leans_at.truncate(leans_at);
+        self.below.checkpoint_back(below, keep_levels);
+    }
+
+    /// Keeps what this layer and the ones beneath did since a mark.
+    fn checkpoint_kept(&mut self, mark: &CountingMark<'s>) {
+        self.below.checkpoint_kept(&mark.below);
+        self.count_memos.commit();
+    }
+}
+
+impl<'s> luminus_work::layer::Ends<'s> for Counting<'s> {
+    type Beneath = Converting<'s>;
+
+    /// Ends the check and gives back the layer of conversion.
+    fn into_beneath(self) -> Converting<'s> {
+        self.below
     }
 }

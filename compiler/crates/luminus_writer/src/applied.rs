@@ -237,7 +237,7 @@ impl<'s> Writing<'s> {
         let term = self.stated_value(value, binder, &[])?;
         let environment = self.work().environment_now();
         self.enter_erased();
-        let checked = TypingForRules::check(&mut **self, term, environment, binder);
+        let checked = TypingForRules::check_term(&mut **self, term, environment, binder);
         self.leave();
         match checked {
             Ok(_) => Ok(()),

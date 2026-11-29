@@ -284,7 +284,7 @@ impl<'s> TermBuilder<'s> {
 
     /// Gives a definition a new body, at the same type: the body its
     /// checker rewrote before its cycle closed (`luminus_checker`,
-    /// `walk/measure.rs`). It is defined now, on the clock of the block, since
+    /// `measure.rs`). It is defined now, on the clock of the block, since
     /// the new body may mention members declared since. What was stated
     /// of it stays.
     ///

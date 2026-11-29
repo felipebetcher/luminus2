@@ -19,7 +19,6 @@ use crate::memos::{ConversionMemos, ConversionMemosMark};
 use crate::value::RegionMark;
 use crate::walk::Walking;
 use luminus_work::layer::{Layer, Work, WorkMark};
-use luminus_work::rules_in_force::InForce;
 
 /// The check at the layer of conversion.
 pub struct Converting<'s> {
@@ -73,66 +72,6 @@ impl<'s> Converting<'s> {
             keeping,
             levels_refused: 0,
         }
-    }
-
-    /// Marks this layer and the ones beneath. Every field is named here.
-    /// O(the depth of the comparisons and walks in work).
-    pub(crate) fn mark(&mut self) -> ConvertingMark<'s> {
-        let below = self.below.mark();
-        let Self {
-            below: work,
-            conversion_memos,
-            comparisons,
-            comparing,
-            walking,
-            keeping,
-            levels_refused,
-        } = self;
-        ConvertingMark {
-            below,
-            region: work.state_mut().values().checkpoint(),
-            memos: conversion_memos.mark(),
-            comparisons: comparisons.clone(),
-            comparing: *comparing,
-            walking: walking.clone(),
-            levels_refused: *levels_refused,
-            facts: keeping.as_deref().map(Keeping::mark),
-        }
-    }
-
-    /// Gives up what this layer and the ones beneath did since a mark;
-    /// the facts about levels kept since stay where `keep_levels` says.
-    pub(crate) fn back(&mut self, mark: ConvertingMark<'s>, keep_levels: bool) {
-        let ConvertingMark {
-            below,
-            region,
-            memos,
-            comparisons,
-            comparing,
-            walking,
-            levels_refused,
-            facts,
-        } = mark;
-        self.below
-            .state_mut()
-            .values()
-            .rollback(region, &mut self.conversion_memos);
-        self.conversion_memos.back(memos);
-        self.comparisons = comparisons;
-        self.comparing = comparing;
-        self.walking = walking;
-        self.levels_refused = levels_refused;
-        if let (Some(keeping), Some(facts), false) =
-            (self.keeping.as_deref_mut(), facts, keep_levels)
-        {
-            keeping.back(facts);
-        }
-        self.below.back(below);
-    }
-
-    /// Keeps what this layer and the ones beneath did since a mark.
-    pub(crate) fn commit(&mut self, mark: &ConvertingMark<'s>) {
-        self.below.commit(&mark.below);
     }
 
     /// What was kept of the levels, once the walk ended; none where the
@@ -266,17 +205,6 @@ impl<'s> Converting<'s> {
     ) {
         self.conversion_memos.types.keep(key, type_, reads);
     }
-
-    /// The rules of computation in force for the block in work, which
-    /// the check was made with.
-    pub(crate) fn rules_of_computation(&self) -> InForce<'s> {
-        WorkForRules::rules_of_computation(&self.below)
-    }
-
-    /// Ends the check and gives back the layer of work.
-    pub(crate) fn finish(self) -> Work<'s> {
-        self.below
-    }
 }
 
 impl<'s> std::ops::Deref for Converting<'s> {
@@ -391,3 +319,76 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
 }
 
 impl<'s, L: ConvertingLayer<'s>> Aside<'s> for L {}
+
+impl<'s> luminus_work::layer::CheckpointPart<'s> for Converting<'s> {
+    type Mark = ConvertingMark<'s>;
+
+    /// Marks this layer and the ones beneath. Every field is named here.
+    /// O(the depth of the comparisons and walks in work).
+    fn checkpoint_mark(&mut self) -> ConvertingMark<'s> {
+        let below = self.below.checkpoint_mark();
+        let Self {
+            below: work,
+            conversion_memos,
+            comparisons,
+            comparing,
+            walking,
+            keeping,
+            levels_refused,
+        } = self;
+        ConvertingMark {
+            below,
+            region: work.state_mut().values().checkpoint(),
+            memos: conversion_memos.mark(),
+            comparisons: comparisons.clone(),
+            comparing: *comparing,
+            walking: walking.clone(),
+            levels_refused: *levels_refused,
+            facts: keeping.as_deref().map(Keeping::mark),
+        }
+    }
+
+    /// Gives up what this layer and the ones beneath did since a mark;
+    /// the facts about levels kept since stay where `keep_levels` says.
+    fn checkpoint_back(&mut self, mark: ConvertingMark<'s>, keep_levels: bool) {
+        let ConvertingMark {
+            below,
+            region,
+            memos,
+            comparisons,
+            comparing,
+            walking,
+            levels_refused,
+            facts,
+        } = mark;
+        self.below
+            .state_mut()
+            .values()
+            .rollback(region, &mut self.conversion_memos);
+        self.conversion_memos.back(memos);
+        self.comparisons = comparisons;
+        self.comparing = comparing;
+        self.walking = walking;
+        self.levels_refused = levels_refused;
+        if let (Some(keeping), Some(facts), false) =
+            (self.keeping.as_deref_mut(), facts, keep_levels)
+        {
+            keeping.back(facts);
+        }
+        self.below.checkpoint_back(below, keep_levels);
+    }
+
+    /// Keeps what this layer and the ones beneath did since a mark.
+    fn checkpoint_kept(&mut self, mark: &ConvertingMark<'s>) {
+        self.below.checkpoint_kept(&mark.below);
+    }
+}
+
+impl<'s> luminus_work::layer::Ends<'s> for Converting<'s> {
+    type Beneath = Work<'s>;
+
+    /// Ends the check and gives back the layer of work.
+    fn into_beneath(self) -> Work<'s> {
+        self.below
+    }
+}

@@ -474,7 +474,7 @@ impl<'s> Typing<'s> {
         self.enter_erased();
         self.reading_back(true);
         let typed = match read {
-            ReadAs::Checked(expected) => self.check(term, environment, expected),
+            ReadAs::Checked(expected) => self.check_term(term, environment, expected),
             ReadAs::Inferred => self.infer(term, environment),
             ReadAs::Signature(signature) => self.infer_signature(term, environment, signature),
         };
@@ -498,7 +498,9 @@ impl<'s> Typing<'s> {
     ) -> Result<crate::typed::Typed, Refusal> {
         let around = std::mem::replace(&mut self.reading_back, true);
         let typed = match expected {
-            Some(expected) if !self.inferable_term(term) => self.check(term, environment, expected),
+            Some(expected) if !self.inferable_term(term) => {
+                self.check_term(term, environment, expected)
+            }
             _ => self.infer(term, environment),
         };
         self.reading_back = around;

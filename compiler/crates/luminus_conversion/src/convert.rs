@@ -3869,7 +3869,7 @@ impl<'s> Converting<'s> {
     /// (`State::waits_on_its_head`): finding it out walks its spine to
     /// the head, and a comparison of two spines asks at each level, the
     /// square of the depth where each level walked.
-    fn opened(&mut self, neutral: Neutral) -> Result<Option<Value>, Wrong> {
+    fn opened_neutral(&mut self, neutral: Neutral) -> Result<Option<Value>, Wrong> {
         if self.state().waits_on_its_head(self.work(), neutral)
             || self.evaluating(|machine, work| machine.waits(work, neutral, true))
         {
@@ -3894,7 +3894,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn opened_value(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
         match value {
             Value::Local(local) => Ok(self.state_mut().opened_local(local)),
-            Value::Neutral(neutral) => self.opened(neutral),
+            Value::Neutral(neutral) => self.opened_neutral(neutral),
             _ => Ok(None),
         }
     }
@@ -4121,8 +4121,8 @@ impl<'s> Converting<'s> {
     /// variable of each of its binders, to the weak head of its body,
     /// again while that is a function; any other value at its weak head.
     /// So a trait at `function (part: Part) { Access(at, content, part =
-    /// part) }` is at the former `Access` (`luminus_checker`,
-    /// `asking/instances.rs`, `slot_of`). O(the binders) beside the evaluation.
+    /// part) }` is at the former `Access` (`luminus_checker_asking`,
+    /// `instances.rs`, `slot_of`). O(the binders) beside the evaluation.
     ///
     /// # Errors
     ///

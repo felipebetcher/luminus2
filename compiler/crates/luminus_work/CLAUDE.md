@@ -18,7 +18,10 @@ conversion, no count of uses, no `Typed`, no statement.
   rollback; and the traits every
   layer above implements, `Layer` (the layer of work beneath) and
   `Nesting` (a walk nested on the stack the check grows, a budget of
-  steps aside), whose code is the upper layer's own.
+  steps aside), whose code is the upper layer's own, and those of the
+  layers of the rules alone: the part of a checkpoint each holds
+  (`CheckpointPart`) and what each gives back as its check ends
+  (`Ends`), one name for each along the chain of layers.
 - `for_rules.rs` is what this layer offers the layers above it and no
   one else (`WorkForRules`): a trait that `luminus_rules` does not re-export,
   so whoever drives the rules cannot name it. A public method of

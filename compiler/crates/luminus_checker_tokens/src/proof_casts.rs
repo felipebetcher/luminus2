@@ -1,0 +1,638 @@
+//! Casts and equal types (`language/proofs.md`, Equal types).
+//!
+//! A value of a type that stands where another is expected, the two equal
+//! by pairs of parts that differ, is cast along the proof of each pair,
+//! left to right (`cast_where_equal`). A pair is found where the two are
+//! one application, of any function: a former, a constructor, a variable,
+//! a call of a definition, a value applied again (`Check::application`),
+//! read by its function and its arguments as written, then opened to
+//! its weak head (`differing`). Each pair is proved by conversion, by an
+//! equation in scope at the type of the binder there, or by the deciders,
+//! quietly (`decided_equation`): a goal that does not hold is no cast and
+//! no error. The family of a cast is the type with a variable at the
+//! place of its pair, `function (x) { F(b1, .., x, .., an) }` (Lean's
+//! `congrArg` and Rocq's `f_equal` take one argument at a time so; `▸`
+//! and `rewrite` abstract every occurrence of a side, which can make the
+//! motive no type, and take places that should stay).
+//!
+//! Where the two types hold unknowns, the cast first asks where they
+//! differ (`Check::blocked_beside`): the pairs their comparison leaves
+//! blocked beside the pairs apart, past every one of those, which it
+//! solves by the one function that solves from pairs (`luminus_checker_asking`, `unify.rs`,
+//! `undecided`), all or none (`solved_beside`). So what an unknown is
+//! solved with, and whether the cast stands, does not follow which pair
+//! of the two types comes first.
+//!
+//! A search that found its own proofs, as the laws of a log, casts along
+//! them at the places it names (`cast_along`), each planned as a pair is.
+//!
+//! Time: nothing where the two types convert. Otherwise O(the parts of
+//! the two types on the paths that differ) comparisons, for each pair
+//! O(the equations in scope kept under the head of either side) for an
+//! equation (`luminus_checker_asking`, `unify.rs`, `equations_of_sides`), and decided equality only
+//! where the arguments of a pair do not come out.
+
+use crate::checked::{checked, sort, with_its_type};
+use crate::layer::Tokens;
+use luminus_checker_asking::heads::Along;
+use luminus_checker_asking::library::equation_goal;
+use luminus_checker_asking::parts::asked;
+use luminus_checker_asking::woken::fits;
+use luminus_checker_state::checker::{Stop, Stopping, Tried, attempt, escaped, node as at_node};
+use luminus_rules::Nesting;
+use luminus_rules::terms::Kind;
+use luminus_rules::{
+    ApPart, BinderPart, CastPart, Conversion, DefaultPart, Expected, Fresh, Step, Typed, Value,
+    Wrong,
+};
+use luminus_syntax::Node;
+
+/// Writes `cast(F(from), F(to), ap(F, from, to, proof), value)`, where
+/// the family `F` is the type `whole` over each value in it that converts
+/// with `leaf`, a variable: the one a `match` refines, or one made for the
+/// place of a pair (`language/theory.md`, Cast, Ap). `of` is the type of the two
+/// sides, and the proof is of their `Equal`, in either order. `value` is
+/// given the type `F(from)` and answers the value cast. The answer is the
+/// cast and the type `F(to)` it is of.
+pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
+    check: &mut L,
+    of: Value,
+    (from_side, to_side): (Value, Value),
+    (whole, leaf): (Value, Value),
+    proof: Value,
+    value: impl FnOnce(&mut L, Expected) -> Stopping<Typed>,
+) -> Stopping<Typed> {
+    // The family stands where nothing is counted, three times: made once,
+    // in the type the cast is from, and given again in the two others.
+    let mut family: Option<Typed> = None;
+    let again = |check: &mut Tokens<'s>, family: &Option<Typed>| -> Stopping<Typed> {
+        let family = family.as_ref().ok_or(luminus_rules::Wrong::Malformed)?;
+        Ok(check.again(family)?)
+    };
+    let applied = |check: &mut Tokens<'s>, function: Typed, side: Value| {
+        let subject = check.subject();
+        crate::checked::called(check, function, &subject, 1, |check, parameter| {
+            Ok::<_, Stop>(luminus_checker_asking::unify::written_back(
+                check,
+                side,
+                parameter.expected,
+            )?)
+        })
+    };
+    let mut value = Some(value);
+    let step = check.tokens().cast(Fresh::NEW);
+    luminus_checker_asking::parts::driven(check, step, |check, part, expected| match part {
+        CastPart::From => {
+            let made = family_of(check.tokens(), of, whole, leaf)?;
+            let function = check.tokens().again(&made)?;
+            family = Some(made);
+            applied(check.tokens(), function, from_side)
+        }
+        CastPart::To => {
+            let function = again(check.tokens(), &family)?;
+            applied(check.tokens(), function, to_side)
+        }
+        CastPart::Proof => {
+            let step = check.tokens().ap(Fresh::NEW);
+            luminus_checker_asking::parts::driven(check, step, |check, part, expected| match part {
+                ApPart::Family => again(check.tokens(), &family),
+                ApPart::Left => Ok(luminus_checker_asking::unify::written_back(
+                    check.tokens(),
+                    from_side,
+                    asked(expected)?,
+                )?),
+                ApPart::Right => Ok(luminus_checker_asking::unify::written_back(
+                    check.tokens(),
+                    to_side,
+                    asked(expected)?,
+                )?),
+                ApPart::Proof => proved(check.tokens(), proof),
+            })
+        }
+        CastPart::Value => {
+            let value = value.take().ok_or(luminus_rules::Wrong::Malformed)?;
+            value(check, asked(expected)?)
+        }
+    })
+}
+
+/// The family a cast is along: a function of a value of `of` to the
+/// type `whole` with `leaf` written as that value, typed by the rules of
+/// a function type and of a function, and bound with its type.
+pub(crate) fn family_of(
+    check: &mut Tokens<'_>,
+    of: Value,
+    whole: Value,
+    leaf: Value,
+) -> Stopping<Typed> {
+    let began = check.began();
+    let family_type = luminus_checker_asking::function_drivers::function_type_driven(
+        check,
+        1,
+        Some(Kind::Erased),
+        (None, None),
+        |check, _, _| {
+            Ok::<_, Stop>(BinderPart {
+                name: None,
+                mark: None,
+                constant: false,
+                type_: check.written_typed(of)?,
+            })
+        },
+        |_, _, _, _| Ok(DefaultPart::Written),
+        |check, _, local| check.state.enter(None, local),
+        |check, _| sort(check, None, false),
+    );
+    let (family_type, _) = family_type?;
+    let asked = check.as_expected(&family_type)?;
+    let family = luminus_checker_asking::function_drivers::function_driven(
+        check,
+        (asked, None),
+        Some(Kind::Erased),
+        1,
+        |_, _| None,
+        |check, _, local, mark| check.state.enter_marked(None, local, mark),
+        |check, inside, result| {
+            let level = check.writer().depth().innermost().ok_or(Wrong::Malformed)?;
+            let over = luminus_rules::quote_abstracting(check, whole, leaf, level)
+                .map_err(escaped)?
+                .family;
+            let typed = check.infer(over, inside)?;
+            Ok(crate::checked::by_rule(check, typed, result)??)
+        },
+    );
+    with_its_type(check, family?, began)
+}
+
+/// A proof in scope, by the rule of a variable where it is one, and
+/// written back and typed by the rules otherwise.
+pub(crate) fn proved(check: &mut Tokens<'_>, proof: Value) -> Stopping<Typed> {
+    match check.force(proof)? {
+        Value::Local(local) if check.state.locals().contains_key(&local) => {
+            Ok(check.variable(Fresh::NEW, local)?)
+        }
+        _ => Ok(check.written_typed(proof)?),
+    }
+}
+
+/// A proof in scope that two values are equal, in either order, at the
+/// type `of` where it is given: the innermost variable whose type is the
+/// `Equal` of the two at a type that converts with it, so that an
+/// equation at `List(Content(T))` proves nothing at `Array(T, n)`.
+/// O(the scope) comparisons.
+pub(crate) fn equation_in_scope(
+    check: &mut Tokens<'_>,
+    (one, other): (Value, Value),
+    of: Option<Value>,
+) -> Stopping<Option<Equation>> {
+    for (proof, type_) in luminus_checker_asking::unify::equations_of_sides(check, (one, other))? {
+        let Some([stated, left, right]) = check.equal_sides(type_)? else {
+            continue;
+        };
+        if let Some(of) = of
+            && !check.converts_where_it_stands(stated, of)?
+        {
+            continue;
+        }
+        for (first, second) in [(left, right), (right, left)] {
+            if check.converts_where_it_stands(first, one)?
+                && check.converts_where_it_stands(second, other)?
+            {
+                return Ok(Some([proof, stated]));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// A decided proof that two values are equal (`language/proofs.md`,
+/// Decided arithmetic and Decided equality), at the type `of`, or where
+/// none is given at the type of the second: the proof and that type, the
+/// proof none where the deciders read an unknown not solved yet, and the
+/// cast then waits for them (`Proof::Waits`). None where the hypotheses
+/// in scope do not decide it, which is no error here. The goal is
+/// written and decided apart: what that logs stands nowhere, and the
+/// proof is written again where the cast reads it, where nothing is
+/// counted.
+pub(crate) fn decided_equation(
+    check: &mut Tokens<'_>,
+    node: Node,
+    (one, other): (Value, Value),
+    of: Option<Value>,
+) -> Stopping<Option<(Proof, Value)>> {
+    let of = match of {
+        Some(of) => Some(of),
+        None => check.type_of_value(other)?,
+    };
+    let Some(of) = of else {
+        return Ok(None);
+    };
+    let decided = luminus_rules::Typing::aside(check, |check| {
+        let Some(goal) = equation_goal(check, at_node(node), [of, one, other])? else {
+            return Ok(luminus_checker_search::deciders::Quietly::NoAnswer);
+        };
+        luminus_checker_search::deciders::quietly(check, goal, Some(at_node(node)), None, |_, _| ())
+    })?;
+    Ok(match decided {
+        luminus_checker_search::deciders::Quietly::Proved(proof) => Some((Proof::Found(proof), of)),
+        luminus_checker_search::deciders::Quietly::Blocked(_) => Some((Proof::Waits, of)),
+        // A budget passed is no answer: the limit refuses.
+        luminus_checker_search::deciders::Quietly::Stopped(budget) => {
+            return Err(check.state.error_found_by(
+                luminus_diagnostics::Code::BudgetPassed,
+                "errors.md#limits",
+                at_node(node),
+                luminus_checker_state::checker::passed(
+                    "the decision of an equation a cast reads",
+                    budget,
+                ),
+            ));
+        }
+        luminus_checker_search::deciders::Quietly::Refuted(())
+        | luminus_checker_search::deciders::Quietly::NoAnswer => None,
+    })
+}
+
+/// Where two values differ, the pairs that differ at their paths, each
+/// with a proof that the two are equal, in reading order; false where a
+/// pair has none (`language/proofs.md`, Equal types). At each pair, the
+/// cheaper first: conversion, then an equation in scope at the type
+/// `of`, then, where the two are types or families of types, the
+/// function and the arguments of two applications
+/// (`Check::application`), as written and then opened to their weak
+/// heads, then decided equality at the pair. Two values that are no
+/// types are proved whole and never opened: what they compute to is
+/// none of what is written, and decided equality takes them apart by
+/// congruence itself. An application is read by its arguments only where
+/// no argument that differs is read by the type of a later one or of the
+/// result: the family over it would be no type.
+pub(crate) fn differing(
+    check: &mut Tokens<'_>,
+    node: Node,
+    (found, expected): (Value, Value),
+    of: Option<Value>,
+    path: &mut Vec<Step>,
+    pairs: &mut Vec<Pair>,
+) -> Stopping<bool> {
+    if check.converts_where_it_stands(found, expected)? {
+        return Ok(true);
+    }
+    if let Some([proof, of]) = equation_in_scope(check, (found, expected), of)? {
+        pairs.push((path.clone(), Proof::Found(proof), of));
+        return Ok(true);
+    }
+    let types = match of {
+        Some(of) => gives_a_sort(check, of)?,
+        None => true,
+    };
+    let (mark, depth) = (pairs.len(), path.len());
+    let (mut one, mut other) = (found, expected);
+    // Opened once at most: the weak head of a weak head is itself. Where
+    // the two heads differ and a side opens, it is opened before its
+    // function is compared, as Lean's lazy delta does: `Boxed(a)` against
+    // `Grid(b)` is `Grid(a)` against `Grid(b)`, and no equation of two
+    // functions is asked.
+    for _ in 0..u8::from(types) * 2 {
+        let opened = (check.weak_head(one)?, check.weak_head(other)?);
+        let opens = opened != (one, other);
+        if !(opens && heads_differ(check, (one, other))?)
+            && check.nested(|check| arguments(check, node, (one, other), path, pairs))?
+        {
+            return Ok(true);
+        }
+        pairs.truncate(mark);
+        if !opens {
+            break;
+        }
+        path.push(Step::Unfold);
+        (one, other) = opened;
+    }
+    path.truncate(depth);
+    if let Some((proof, of)) = decided_equation(check, node, (found, expected), of)? {
+        pairs.push((path.clone(), proof, of));
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// Whether two values are applications of functions that do not
+/// convert, or not both applications.
+pub(crate) fn heads_differ(check: &mut Tokens<'_>, (one, other): (Value, Value)) -> Stopping<bool> {
+    let (Some((function, _)), Some((asked, _))) =
+        (check.application(one)?, check.application(other)?)
+    else {
+        return Ok(true);
+    };
+    Ok(!check.converts_where_it_stands(function, asked)?)
+}
+
+/// Whether a type is a sort, or a function type to one at any depth:
+/// whether its values are types or families of types. O(the binders).
+pub(crate) fn gives_a_sort(check: &mut Tokens<'_>, type_: Value) -> Stopping<bool> {
+    let mut at = type_;
+    loop {
+        match check.weak_head(at)? {
+            Value::Sort(..) => return Ok(true),
+            Value::FunctionType(_) => {
+                let mut telescope = check.telescope(at)?;
+                for _ in 0..telescope.count() {
+                    check.bind(&mut telescope)?;
+                }
+                at = check.result(&telescope)?;
+            }
+            _ => return Ok(false),
+        }
+    }
+}
+
+/// Two applications of one number of arguments read by their function
+/// and their arguments (`differing`). False where either is no
+/// application, or where an argument that differs is read by the type of
+/// a later one or of the result.
+pub(crate) fn arguments(
+    check: &mut Tokens<'_>,
+    node: Node,
+    (found, expected): (Value, Value),
+    path: &mut Vec<Step>,
+    pairs: &mut Vec<Pair>,
+) -> Stopping<bool> {
+    let (Some((function, given)), Some((asked_function, asked))) =
+        (check.application(found)?, check.application(expected)?)
+    else {
+        return Ok(false);
+    };
+    if given.len() != asked.len() {
+        return Ok(false);
+    }
+    let Some(type_) = check.type_of_value(asked_function)? else {
+        return Ok(false);
+    };
+    // Two functions of two types are no pair: no equation of them can be
+    // stated, and the family over one of their arguments would be typed
+    // by the other's binder.
+    if let Some(found_type) = check.type_of_value(function)?
+        && !check.converts_levels_aside_where_it_stands(found_type, type_)?
+    {
+        return Ok(false);
+    }
+    path.push(Step::Function);
+    let proved = differing(
+        check,
+        node,
+        (function, asked_function),
+        Some(type_),
+        path,
+        pairs,
+    )?;
+    path.pop();
+    if !proved {
+        return Ok(false);
+    }
+    // The type of each binder under the arguments expected, and whether
+    // the type of a later binder or the result reads it.
+    let mut types = Vec::with_capacity(asked.len());
+    let mut telescope = check.telescope(type_)?;
+    for argument in &asked {
+        types.push(check.parameter(&telescope)?);
+        luminus_checker_asking::unify::give_fitted(check, &mut telescope, *argument)?;
+    }
+    let mut open = check.telescope(type_)?;
+    let mut binders = Vec::with_capacity(asked.len());
+    let mut opened_types = Vec::with_capacity(asked.len());
+    for _ in &asked {
+        opened_types.push(check.parameter(&open)?);
+        let Value::Local(local) = check.bind(&mut open)? else {
+            return Ok(false);
+        };
+        binders.push(local);
+    }
+    let result = check.result(&open)?;
+    for (position, (&one, &other)) in given.iter().zip(&asked).enumerate() {
+        if check.converts_where_it_stands(one, other)? {
+            continue;
+        }
+        let binder = [binders[position]];
+        let mut read = check.names_any_through(result, &binder, &[])?;
+        for later in &opened_types[position + 1..] {
+            read = read || check.names_any_through(*later, &binder, &[])?;
+        }
+        if read {
+            return Ok(false);
+        }
+        path.push(Step::Argument(position as u32));
+        let proved = differing(
+            check,
+            node,
+            (one, other),
+            Some(types[position]),
+            path,
+            pairs,
+        )?;
+        path.pop();
+        if !proved {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// A value of a type that stands where another type is expected, the two
+/// equal by the pairs `differing` finds: the value cast along the proof
+/// of each pair in turn, left to right (`language/proofs.md`, Equal
+/// types). The family of a cast is the type so far with a variable at
+/// the path of its pair, `function (x) { F(b1, .., x, .., an) }`, so it
+/// takes that place alone. None where the two types hold an unknown, or
+/// a pair has no proof.
+///
+/// O(the parts of the two types on the paths that differ) comparisons,
+/// and for each pair that differs O(the scope) for its proof, and decided
+/// equality where the arguments of the pair do not prove it.
+pub(crate) fn cast_where_equal(
+    check: &mut Tokens<'_>,
+    node: Node,
+    typed: Typed,
+    expected: Value,
+) -> Stopping<Result<Typed, Typed>> {
+    let found = typed.type_();
+    // The cast is written here, so the two types are read where it stands.
+    if !luminus_checker_asking::heads::where_it_stands(check, |check| {
+        solved_beside(check, found, expected)
+    })? {
+        return Ok(Err(typed));
+    }
+    let mut pairs = Vec::new();
+    if !differing(
+        check,
+        node,
+        (found, expected),
+        None,
+        &mut Vec::new(),
+        &mut pairs,
+    )? {
+        return Ok(Err(typed));
+    }
+    // Each cast is planned before any is written: a pair that cannot be
+    // cast leaves the term as it was.
+    let mut planned = Vec::with_capacity(pairs.len());
+    let mut current = found;
+    for (path, proof, of) in pairs {
+        let from_side = check.at_path(current, &path)?;
+        let to_side = check.at_path(expected, &path)?;
+        if check.converts_where_it_stands(from_side, to_side)? {
+            continue;
+        }
+        // Where the two differ holds no unknown conversion reads: what is
+        // cast there is fixed. An unknown elsewhere stands alike on both
+        // sides, and the family of the cast keeps it; one of a type of one
+        // value, as the hole of a premise of the cut that made a piece,
+        // changes no comparison (`Check::holds_compared_unknown`).
+        if check.holds_compared_unknown(from_side)? || check.holds_compared_unknown(to_side)? {
+            return Ok(Err(typed));
+        }
+        let next = check.replaced(current, &path, to_side)?;
+        let place = Value::Local(check.proof_binder(of));
+        let family = (check.replaced(current, &path, place)?, place);
+        planned.push((of, (from_side, to_side), family, proof, current));
+        current = next;
+    }
+    if !check.converts_where_it_stands(current, expected)? {
+        return Ok(Err(typed));
+    }
+    let mut casts = Vec::with_capacity(planned.len());
+    for (of, sides, family, proof, has) in planned {
+        let proof = match proof {
+            Proof::Found(proof) => proof,
+            Proof::Waits => waiting_proof(check, node, of, sides, (found, expected))?,
+        };
+        casts.push((of, sides, family, proof, has));
+    }
+    // The value stands in the innermost cast, which stands in the next:
+    // a cast stands where its value does.
+    Ok(Ok(casts_over(check, node, &casts, typed)?))
+}
+
+/// A value cast along steps whose proofs a search found, in turn, each
+/// planned as `cast_where_equal` plans a pair: the family the type as the
+/// steps before leave it, with a variable at the step's place. O(the
+/// steps), each the parts on its path.
+pub fn cast_along(
+    check: &mut Tokens<'_>,
+    node: Node,
+    typed: Typed,
+    steps: &[Along],
+) -> Stopping<Typed> {
+    let mut current = typed.type_();
+    let mut planned = Vec::with_capacity(steps.len());
+    for step in steps {
+        let from_side = check.at_path(current, &step.path)?;
+        let next = check.replaced(current, &step.path, step.to)?;
+        let place = Value::Local(check.proof_binder(step.of));
+        let family = (check.replaced(current, &step.path, place)?, place);
+        planned.push((step.of, (from_side, step.to), family, step.proof, current));
+        current = next;
+    }
+    casts_over(check, node, &planned, typed)
+}
+
+/// Whether two types that differ are one beside where they differ, once
+/// the unknowns the comparison of the two fixes are solved: the pairs it
+/// leaves blocked beside where they differ, past every pair apart
+/// (`Check::blocked_beside`), solved by the one function that solves
+/// from pairs (`luminus_checker_asking`, `unify.rs`, `undecided`). All of them or none: where a
+/// pair asked again comes out apart or stays blocked, what was solved is
+/// given up, so what an unknown is solved with does not follow which
+/// pair came first. An unknown that stands alike on both sides blocks
+/// nothing, and where the two differ is read by the caller. O(the
+/// comparison, and the pairs each solved or asked once for each unknown
+/// it waited on).
+pub(crate) fn solved_beside(
+    check: &mut Tokens<'_>,
+    found: Value,
+    expected: Value,
+) -> Stopping<bool> {
+    if !check.holds_unknown(found)? && !check.holds_unknown(expected)? {
+        return Ok(true);
+    }
+    let tried = attempt(check, |check| {
+        let answer = match check.blocked_beside(found, expected)? {
+            Some(blocked) => luminus_checker_asking::unify::undecided(check, blocked)?,
+            None => Conversion::Equal,
+        };
+        let left = !matches!(answer, Conversion::Equal);
+        Ok(if left {
+            Tried::GivenUp(())
+        } else {
+            Tried::Kept(())
+        })
+    })?;
+    Ok(matches!(tried, Tried::Kept(())))
+}
+
+/// The proof of a pair the deciders could not decide yet: a hole where
+/// the cast stands, which the stages decide once what it read is solved
+/// (`stages.rs`, `stages`). Where it fails, the error is the mismatch the
+/// cast stood for, of the two types whole (`deciders::Failing`).
+pub(crate) fn waiting_proof(
+    check: &mut Tokens<'_>,
+    node: Node,
+    of: Value,
+    (one, other): (Value, Value),
+    types: (Value, Value),
+) -> Stopping<Value> {
+    let Some(goal) = equation_goal(check, at_node(node), [of, one, other])? else {
+        return Err(Wrong::Malformed.into());
+    };
+    let goal = check.as_type(goal)?;
+    let (hole, typed) = luminus_checker_asking::unify::unknown_at(
+        check,
+        goal,
+        at_node(node),
+        luminus_checker_state::unknowns::Purpose::Hole { owed: None },
+    )?;
+    check.fails_saying(
+        hole,
+        luminus_checker_search::deciders::Failing::Cast(types.0, types.1),
+    );
+    Ok(check.value(&typed)?)
+}
+
+/// The casts in turn over a value: the last is outermost, and each
+/// takes the one before as its value. Nests once for each cast, which
+/// is one for each pair that differs.
+pub(crate) fn casts_over(
+    check: &mut Tokens<'_>,
+    node: Node,
+    casts: &[Cast],
+    value: Typed,
+) -> Stopping<Typed> {
+    let Some((&(of, sides, family, proof, has), before)) = casts.split_last() else {
+        return Ok(value);
+    };
+    cast_over(check, of, sides, family, proof, |check, from| {
+        let inner = check.nested(|check| casts_over(check, node, before, value))?;
+        fits(check, has, from.type_(), at_node(node))?;
+        checked(check, node, inner, from)
+    })
+}
+
+/// A proof that two values are equal and the type it says they are
+/// equal at.
+pub(crate) type Equation = [Value; 2];
+
+/// The proof of a pair: found, or to be decided by the stages, as a hole
+/// where the cast stands, since the deciders read an unknown not solved
+/// yet when they were asked (`Quietly::Blocked`).
+#[derive(Clone, Copy)]
+pub(crate) enum Proof {
+    Found(Value),
+    Waits,
+}
+
+/// A pair of two values that differ, at its path, with the proof that
+/// they are equal and the type they are equal at.
+pub(crate) type Pair = (Vec<Step>, Proof, Value);
+
+/// A cast planned by `cast_where_equal`: the type of its sides, the
+/// sides, its family as a type with a variable at the place cast and
+/// that variable, its proof and the type its value has.
+pub(crate) type Cast = (Value, (Value, Value), (Value, Value), Value, Value);

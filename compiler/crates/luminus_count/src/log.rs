@@ -2146,6 +2146,21 @@ impl<'s> Counting<'s> {
         Ok(())
     }
 
+    /// Whether a local may be written where the walk stands
+    /// (`language/syntax.md`, Blocks): where nothing is counted, nothing
+    /// runs, so a write to a local bound where it is counted would change
+    /// nothing after it. O(1).
+    ///
+    /// # Errors
+    ///
+    /// `ErasedWriteToOuter`.
+    pub fn may_write(&self, local: Local) -> Result<(), Wrong> {
+        if matches!(self.standing(), Standing::Erased) && self.bound_where_counted(local) {
+            return Err(Wrong::ErasedWriteToOuter);
+        }
+        Ok(())
+    }
+
     #[must_use]
     pub fn bound_where_counted(&self, local: Local) -> bool {
         matches!(

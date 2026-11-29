@@ -1,6 +1,7 @@
 //! The rule of a number: what a type is to a number written at it
-//! (`Numeric`), and that a literal fits the range of an integer type
-//! (`number_fits`). What a number is as a value is `luminus_values`'
+//! (`Numeric`), that a literal fits the range of an integer type
+//! (`number_fits`), and that one written at a `Part` is above zero
+//! (`literal_fits`). What a number is as a value is `luminus_values`'
 //! (`numbers.rs`).
 //!
 //! Time: O(the words of the number). Space: none.
@@ -124,6 +125,26 @@ impl<'s> Typing<'s> {
             | Numeric::Rational
             | Numeric::Float { .. }
             | Numeric::Other => Err(Wrong::NoNumber.into()),
+        }
+    }
+
+    /// Whether a number written fits the type it is written at
+    /// (`language/values.md`, Literals): a part is above zero, and at any
+    /// other type as `number_fits`. The checker asks it where it writes
+    /// the number as a call of the library, a part as its fraction over
+    /// one, which no rule of a number reads.
+    ///
+    /// # Errors
+    ///
+    /// `PartNotAboveZero`, what `number_fits` refuses, and the bound of
+    /// the check.
+    pub fn literal_fits(&mut self, type_: Value, negative: bool, magnitude: &[u32]) -> Rule<()> {
+        match self.numeric(type_)? {
+            Numeric::Part if negative || magnitude.iter().all(|word| *word == 0) => {
+                Err(Wrong::PartNotAboveZero.into())
+            }
+            Numeric::Part => Ok(()),
+            _ => self.number_fits(type_, negative, magnitude),
         }
     }
 }

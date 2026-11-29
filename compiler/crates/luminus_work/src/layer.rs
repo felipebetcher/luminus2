@@ -179,72 +179,6 @@ impl<'s> Work<'s> {
         }
     }
 
-    /// Marks this layer, to come back to with `back`. Every field is
-    /// named here, so one added does not compile until it says how it
-    /// comes back. O(the depth of the machine's walk).
-    pub(crate) fn mark(&mut self) -> WorkMark<'s> {
-        let Self {
-            // What a checkpoint gives up of the block in work is the
-            // entries' (`Entries::back`) and the binders the writer
-            // opened since (`Work::stand_back`).
-            work,
-            state: machine,
-            limits,
-            entries,
-            serials,
-            // The driver says where it stands, and a site made stays in
-            // the builder, given up or not.
-            standing: _,
-            sites_made: _,
-            // Made with the check.
-            in_force: _,
-            // Told whatever came of the attempt, as what was read.
-            rows_asked: _,
-            // A check is the one it is.
-            identity: _,
-        } = self;
-        WorkMark {
-            serial: serials.opens(),
-            stood: (work.depth(), work.environment_now()),
-            limits: *limits,
-            state: machine.mark(),
-            entries: entries.mark(),
-            members: work.builder.members_made(),
-        }
-    }
-
-    /// Gives up what this layer did since a mark: the attempt, the
-    /// limits, the machine, the entries made or given since, the members
-    /// reserved since that no rule declared, and where the writer stood.
-    pub(crate) fn back(&mut self, mark: WorkMark<'s>) {
-        let WorkMark {
-            serial,
-            stood,
-            limits,
-            state,
-            entries,
-            members,
-        } = mark;
-        self.serials.given_up(serial);
-        self.work.builder.forget_reserved_since(members);
-        self.limits = limits;
-        self.state.back(state);
-        self.entries.back(entries, &mut self.work);
-        self.work.stand_back(stood.0, stood.1);
-        if self.serials.open.is_empty() {
-            self.entries.settled();
-        }
-    }
-
-    /// Keeps what this layer did since a mark.
-    pub(crate) fn commit(&mut self, mark: &WorkMark<'s>) {
-        self.serials.kept(mark.serial);
-        if self.serials.open.is_empty() {
-            self.entries.settled();
-        }
-        self.state.values().commit();
-    }
-
     /// How many checkpoints are open, the attempts open: the engine of
     /// the replay runs only where none is (`count_finished`), so none has
     /// to take it back. O(1).
@@ -260,12 +194,6 @@ impl<'s> Work<'s> {
     /// The identity of the check. O(1).
     pub(crate) fn identity(&self) -> Identity {
         self.identity
-    }
-
-    /// Ends the check and gives back the block in work and the region,
-    /// for the next check.
-    pub(crate) fn finish(self) -> (Writer<'s>, Region) {
-        (self.work, self.state.into_region())
     }
 
     /// The value of a term of the block in work.
@@ -404,6 +332,39 @@ impl<'s> Layer<'s> for Work<'s> {
     }
 }
 
+/// The part of a checkpoint a layer of the check holds: its own state
+/// with the part of the layer beneath, marked as a checkpoint is made
+/// and taken back or kept as it ends (`Typing::checkpoint`, which makes
+/// the checkpoint of `Work`, `Converting` and `Counting`). Each layer
+/// says its part through this one trait, so no method of a layer is
+/// taken for another's of the same name. `luminus_rules` does not
+/// re-export it: whoever drives the rules ends a checkpoint through the
+/// rules alone. O(the fields of the layers) to mark, and O(what changed)
+/// to take back or keep.
+pub trait CheckpointPart<'s> {
+    /// Where the layer and those beneath stood as the checkpoint was made.
+    type Mark;
+
+    fn checkpoint_mark(&mut self) -> Self::Mark;
+
+    /// Takes back what changed since the mark; the facts about levels
+    /// kept since stay where `keep_levels` (`Typing::rollback_keeping_levels`).
+    fn checkpoint_back(&mut self, mark: Self::Mark, keep_levels: bool);
+
+    /// Keeps what changed since the mark.
+    fn checkpoint_kept(&mut self, mark: &Self::Mark);
+}
+
+/// A layer of the check once its check ended: it gives back what is
+/// beneath it, the layer below, and at the bottom the writer of the
+/// block and its region (`Check::finish`). Not re-exported by the
+/// rules, as `CheckpointPart`. O(1).
+pub trait Ends<'s> {
+    type Beneath;
+
+    fn into_beneath(self) -> Self::Beneath;
+}
+
 /// What any layer runs on the layer of work beneath it, with code of its
 /// own layer.
 pub trait Nesting<'s>: Layer<'s> {
@@ -438,3 +399,83 @@ pub trait Nesting<'s>: Layer<'s> {
 }
 
 impl<'s, L: Layer<'s>> Nesting<'s> for L {}
+
+impl<'s> crate::layer::CheckpointPart<'s> for Work<'s> {
+    type Mark = WorkMark<'s>;
+
+    /// Marks this layer, to come back to with `back`. Every field is
+    /// named here, so one added does not compile until it says how it
+    /// comes back. O(the depth of the machine's walk).
+    fn checkpoint_mark(&mut self) -> WorkMark<'s> {
+        let Self {
+            // What a checkpoint gives up of the block in work is the
+            // entries' (`Entries::back`) and the binders the writer
+            // opened since (`Work::stand_back`).
+            work,
+            state: machine,
+            limits,
+            entries,
+            serials,
+            // The driver says where it stands, and a site made stays in
+            // the builder, given up or not.
+            standing: _,
+            sites_made: _,
+            // Made with the check.
+            in_force: _,
+            // Told whatever came of the attempt, as what was read.
+            rows_asked: _,
+            // A check is the one it is.
+            identity: _,
+        } = self;
+        WorkMark {
+            serial: serials.opens(),
+            stood: (work.depth(), work.environment_now()),
+            limits: *limits,
+            state: machine.mark(),
+            entries: entries.mark(),
+            members: work.builder.members_made(),
+        }
+    }
+
+    /// Gives up what this layer did since a mark: the attempt, the
+    /// limits, the machine, the entries made or given since, the members
+    /// reserved since that no rule declared, and where the writer stood.
+    fn checkpoint_back(&mut self, mark: WorkMark<'s>, _keep_levels: bool) {
+        let WorkMark {
+            serial,
+            stood,
+            limits,
+            state,
+            entries,
+            members,
+        } = mark;
+        self.serials.given_up(serial);
+        self.work.builder.forget_reserved_since(members);
+        self.limits = limits;
+        self.state.back(state);
+        self.entries.back(entries, &mut self.work);
+        self.work.stand_back(stood.0, stood.1);
+        if self.serials.open.is_empty() {
+            self.entries.settled();
+        }
+    }
+
+    /// Keeps what this layer did since a mark.
+    fn checkpoint_kept(&mut self, mark: &WorkMark<'s>) {
+        self.serials.kept(mark.serial);
+        if self.serials.open.is_empty() {
+            self.entries.settled();
+        }
+        self.state.values().commit();
+    }
+}
+
+impl<'s> crate::layer::Ends<'s> for Work<'s> {
+    type Beneath = (Writer<'s>, Region);
+
+    /// Ends the check and gives back the block in work and the region,
+    /// for the next check.
+    fn into_beneath(self) -> (Writer<'s>, Region) {
+        (self.work, self.state.into_region())
+    }
+}

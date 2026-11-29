@@ -17,9 +17,9 @@ use luminus_work::layer::Work;
 /// What the layer of the writer offers the layers above it.
 pub trait WritingForRules<'s> {
     /// The layer itself, read.
-    fn layer_for_rules(&self) -> &Writing<'s>;
+    fn writing_for_rules(&self) -> &Writing<'s>;
     /// The layer itself.
-    fn layer_for_rules_mut(&mut self) -> &mut Writing<'s>;
+    fn writing_for_rules_mut(&mut self) -> &mut Writing<'s>;
 
     // layer.rs
     fn new(below: Typing<'s>) -> Self
@@ -28,16 +28,13 @@ pub trait WritingForRules<'s> {
     fn with(work: Work<'s>, keeping: Option<Box<luminus_levels::Keeping<'s>>>) -> Self
     where
         Self: Sized;
-    fn finish(self) -> Typing<'s>
-    where
-        Self: Sized;
 }
 
 impl<'s> WritingForRules<'s> for Writing<'s> {
-    fn layer_for_rules(&self) -> &Writing<'s> {
+    fn writing_for_rules(&self) -> &Writing<'s> {
         self
     }
-    fn layer_for_rules_mut(&mut self) -> &mut Writing<'s> {
+    fn writing_for_rules_mut(&mut self) -> &mut Writing<'s> {
         self
     }
     fn new(below: Typing<'s>) -> Self {
@@ -45,8 +42,5 @@ impl<'s> WritingForRules<'s> for Writing<'s> {
     }
     fn with(work: Work<'s>, keeping: Option<Box<luminus_levels::Keeping<'s>>>) -> Self {
         Writing::with(work, keeping)
-    }
-    fn finish(self) -> Typing<'s> {
-        Writing::finish(self)
     }
 }

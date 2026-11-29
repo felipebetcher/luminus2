@@ -159,7 +159,7 @@ codes! {
     ArrayCrossesByValue = 6010, Error, "an array crosses to C by value", ["compilation.md"];
     PromotedArgument = 6013, Error, "a C function with `...` is given what C promotes there", ["compilation.md"];
     VectorCrosses = 6015, Error, "a vector of other than 8 or 16 bytes crosses to C", ["compilation.md"];
-    AdmissionRefuses = 7001, Error, "a block the rules accepted is refused where it is admitted: what its writer stated of it does not stand, a defect of the compiler", ["README.md#what-is-trusted", "errors.md#limits"];
+    AdmissionRefused = 7001, Error, "a block the rules accepted is refused where it is admitted: what its writer stated of it does not stand, a defect of the compiler", ["README.md#what-is-trusted", "errors.md#limits"];
     BudgetPassed = 9002, Error, "a budget of the run is passed", ["errors.md#limits", "errors.md"];
     CompilerFault = 9003, Error, "a fault of the compiler", ["errors.md#errors"];
     NotBuiltYet = 9004, Error, "a form the compiler does not build yet", ["errors.md#errors"];

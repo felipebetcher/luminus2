@@ -223,6 +223,14 @@ pub enum Wrong {
     NoNumber,
     /// A number is not a value of its integer type.
     DoesNotFit,
+    /// A number written where a `Part` is expected is not above zero.
+    PartNotAboveZero,
+    /// A content asked forgotten in its cell is not of class `free`: a
+    /// value used once, or none of the program, cannot die in its cell.
+    NotForgettable,
+    /// A local bound where it is counted is written where nothing is
+    /// counted: nothing runs there, so the write changes nothing after it.
+    ErasedWriteToOuter,
     /// A list stands where no `List` is expected.
     ListUnexpected,
     /// A lemma a block states it reads a rule of computation from
@@ -377,11 +385,11 @@ pub struct Limits {
     pub operations: u64,
     /// The merges the closure of decided equality makes for one goal
     /// (`luminus_decide`, `closure.rs`), and the instances of the rules
-    /// with a condition one search of it tries (`luminus_checker`,
-    /// `search/conditional.rs`).
+    /// with a condition one search of it tries (`luminus_checker_search`,
+    /// `conditional.rs`).
     pub merges: u64,
     /// The branches a proof by cases of decided equality makes for one
-    /// goal, at every depth (`luminus_checker`, `search/equality.rs`).
+    /// goal, at every depth (`luminus_checker_search`, `equality.rs`).
     pub splits: u32,
     /// How the check runs. It is no bound: no answer depends on it.
     pub tuning: Tuning,

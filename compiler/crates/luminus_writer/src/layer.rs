@@ -34,11 +34,6 @@ impl<'s> Writing<'s> {
         let counting = luminus_count::layer::Counting::new(converting);
         Self::new(Typing::new(counting))
     }
-
-    /// Ends the check and gives back the layer of typing.
-    pub(crate) fn finish(self) -> Typing<'s> {
-        self.below
-    }
 }
 
 impl<'s> std::ops::Deref for Writing<'s> {
@@ -68,5 +63,14 @@ impl<'s> Layer<'s> for Writing<'s> {
 impl<'s> luminus_conversion::layer::ConvertingLayer<'s> for Writing<'s> {
     fn converting(&mut self) -> &mut luminus_conversion::layer::Converting<'s> {
         self
+    }
+}
+
+impl<'s> luminus_work::layer::Ends<'s> for Writing<'s> {
+    type Beneath = Typing<'s>;
+
+    /// Ends the check and gives back the layer of typing.
+    fn into_beneath(self) -> Typing<'s> {
+        self.below
     }
 }

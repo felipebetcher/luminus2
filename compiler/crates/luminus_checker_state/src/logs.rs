@@ -1,0 +1,194 @@
+//! What the checker appends over a block as it goes, held in one value
+//! so that an attempt given up drops all it appended.
+//!
+//! **Logs.** Each field of `Logs` is a `Log`: it says what a mark of it
+//! is and how it comes back to one. `logs!` makes `Logs`, its mark and
+//! the two functions over every field from one list, so a field added
+//! does not compile until its type says how it is dropped.
+//!
+//! **Cost.** A mark is O(the fields). Coming back to one is O(what was
+//! appended since, or what a map changed since): a list is truncated,
+//! and a map undoes its changes, newest first, from the record it keeps
+//! while a mark is open.
+//!
+//! **What only appends while a mark is open.** A log is shrunk (taken,
+//! split, kept in part, cleared) only at the end of a statement, of a
+//! sequence or of a block, which no attempt spans. Each shrink asserts
+//! that no mark is open: shrinking inside one would lose what coming
+//! back to the mark must restore.
+
+use std::hash::Hash;
+
+use luminus_diagnostics::Diagnostic;
+use luminus_rules::Local;
+use luminus_rules::terms::Member;
+
+use luminus_names::names::Place;
+use luminus_structures::{TrailMark, TrailedMap};
+
+/// What an attempt appends to, and drops when it is given up.
+pub trait Log {
+    type Mark;
+
+    /// Marks where the log stands. Marks nest: the last one made is the
+    /// first one closed, by `keep` or `truncate`.
+    fn mark(&mut self) -> Self::Mark;
+
+    /// Keeps what was appended since the mark.
+    fn keep(&mut self, mark: Self::Mark);
+
+    /// Drops what was appended since the mark.
+    fn truncate(&mut self, mark: Self::Mark);
+}
+
+/// A list that only grows while a mark is open.
+pub struct Appended<T> {
+    items: Vec<T>,
+    marks: u32,
+}
+
+impl<T> Default for Appended<T> {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            marks: 0,
+        }
+    }
+}
+
+impl<T> std::ops::Deref for Appended<T> {
+    type Target = [T];
+
+    fn deref(&self) -> &[T] {
+        &self.items
+    }
+}
+
+impl<T> Appended<T> {
+    pub fn push(&mut self, item: T) {
+        self.items.push(item);
+    }
+
+    pub(crate) fn extend(&mut self, items: impl IntoIterator<Item = T>) {
+        self.items.extend(items);
+    }
+
+    fn shrinks(&self) {
+        assert_eq!(self.marks, 0, "a log shrinks only where no attempt is open");
+    }
+
+    /// The items, where the log ends.
+    pub fn into_vec(self) -> Vec<T> {
+        self.shrinks();
+        self.items
+    }
+
+    /// Takes every item.
+    pub fn take(&mut self) -> Vec<T> {
+        self.shrinks();
+        std::mem::take(&mut self.items)
+    }
+
+    /// Takes the items after the first `since`.
+    pub fn split_off(&mut self, since: usize) -> Vec<T> {
+        self.shrinks();
+        self.items.split_off(since)
+    }
+
+    pub fn retain(&mut self, keep: impl FnMut(&T) -> bool) {
+        self.shrinks();
+        self.items.retain(keep);
+    }
+
+    pub fn clear(&mut self) {
+        self.shrinks();
+        self.items.clear();
+    }
+}
+
+impl<T> Log for Appended<T> {
+    type Mark = usize;
+
+    fn mark(&mut self) -> usize {
+        self.marks += 1;
+        self.items.len()
+    }
+
+    fn keep(&mut self, _: usize) {
+        self.marks -= 1;
+    }
+
+    fn truncate(&mut self, mark: usize) {
+        self.marks -= 1;
+        self.items.truncate(mark);
+    }
+}
+
+/// A map an attempt changes, which comes back to a mark by its trail.
+impl<K: Copy + Eq + Hash, V> Log for TrailedMap<K, V> {
+    type Mark = TrailMark;
+
+    fn mark(&mut self) -> TrailMark {
+        TrailedMap::mark(self)
+    }
+
+    fn keep(&mut self, _: TrailMark) {
+        self.commit();
+    }
+
+    fn truncate(&mut self, mark: TrailMark) {
+        self.back(mark);
+    }
+}
+
+/// Makes `Logs`, its `Mark`, and `mark`, `keep` and `truncate` over each
+/// field, from one list.
+/// The logs of a layer, each a field of `Logs` that its `Mark` marks:
+/// `logs! { Logs, Mark; name: Type, ... }`.
+#[macro_export]
+macro_rules! logs {
+    ($logs:ident, $mark:ident; $($(#[$doc:meta])* $name:ident: $type:ty,)*) => {
+        #[derive(Default)]
+        pub struct $logs {
+            $($(#[$doc])* pub(crate) $name: $type,)*
+        }
+
+        pub struct $mark {
+            $($name: <$type as $crate::logs::Log>::Mark,)*
+        }
+
+        impl $logs {
+            pub fn mark(&mut self) -> $mark {
+                $mark {
+                    $($name: $crate::logs::Log::mark(&mut self.$name),)*
+                }
+            }
+
+            pub fn keep(&mut self, mark: $mark) {
+                $($crate::logs::Log::keep(&mut self.$name, mark.$name);)*
+            }
+
+            pub fn truncate(&mut self, mark: $mark) {
+                $($crate::logs::Log::truncate(&mut self.$name, mark.$name);)*
+            }
+        }
+    };
+}
+
+logs! {
+    Logs, Mark;
+    diagnostics: Appended<Diagnostic<Place>>,
+    /// The externals of the block that cross to C (`luminus_checker_asking`, `crossing.rs`).
+    symbols: Appended<luminus_names::names::ExternalSymbol>,
+    /// The reasons found for the members that have their bodies.
+    reasons: Appended<(Member, luminus_rules::Reason)>,
+    /// The part as written that each local bound in front with no name
+    /// was bound for, which a message names it by (`luminus_checker_tokens`, `in_front.rs`,
+    /// `bound_local`).
+    as_written: TrailedMap<Local, String>,
+    /// The erased and `tracked` fields a start gave a value, by the shell
+    /// of the start:
+    /// each field's number and the local with no name that holds its
+    /// value, which the mend takes where it is in scope (`luminus_checker`, `starts.rs`).
+    started: TrailedMap<Local, Vec<(u32, Local)>>,
+}

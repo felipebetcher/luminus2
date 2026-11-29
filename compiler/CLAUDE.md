@@ -77,7 +77,10 @@ why nothing can.
   drives the rules may call is what is public on the layers of `Check`
   and what `luminus_rules` re-exports: what a layer offers only the
   layers above is a trait no driver can name (`<Layer>ForRules`).
-- **A defect that recurs is a defect of the structure.** A process: a
+- **A defect that recurs is a defect of the structure.** A method of
+  one layer named as another's on the chain of dereference, which a
+  call passes over to where it cannot see the first, is refused by the
+  structure test (`CHAIN`). Otherwise a process: a
   unit's report names what refuses each defect it fixed
   (`scratchpad/foundation/units.md`).
 - **A limit only refuses.** Every integer constant is said a bound or

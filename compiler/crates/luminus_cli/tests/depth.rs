@@ -435,7 +435,7 @@ fn accesses_and(count: usize, whole: bool, fact: &str) -> String {
 #[test]
 fn a_fact_of_tokens_costs_the_tokens_its_hole_reads() {
     // The facts are found by the terms a hole reads, one lookup each in
-    // the index of the scope (`luminus_checker`, `search/token_facts.rs`):
+    // the index of the scope (`luminus_checker_search`, `token_facts.rs`):
     // `apart` of the two whole accesses whose addresses the closure holds
     // equal, `bounded` of the one whose part the arithmetic reads. Each
     // fact tried counts as a merge of the closure, so a budget of merges

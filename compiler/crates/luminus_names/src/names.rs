@@ -24,7 +24,7 @@
 //! a file reads nothing of a module of its run it does not reach, so its
 //! module is a fact of its text, its name and the modules below it. The
 //! `Header` also says whether the file is under the root `std`, whose
-//! declarations may play roles (`luminus_checker`, `state/roles.rs`). A module is ordered among the modules by its
+//! declarations may play roles (`luminus_checker_state`, `roles.rs`). A module is ordered among the modules by its
 //! height and its name (`Module::order`), the same in every run, for the
 //! rank of a definition (LUS2051).
 //!
@@ -33,10 +33,10 @@
 //! on a head of another module are that module's, which the program keeps
 //! by the address of each of its blocks (`Program::rules`). A
 //! lemma whose type states `Computes` is asked `rule_stands` once its
-//! block is frozen (`luminus_checker`, `walk/definition.rs`), LUS2051 where it is none or where
+//! block is frozen (`luminus_checker`, `definition.rs`), LUS2051 where it is none or where
 //! the head of its left side is of another module, and a rule a comparison
 //! reads is stated in the block as a mention of its lemma
-//! (`luminus_checker`, `state/checker.rs`, `stated`).
+//! (`luminus_checker_state`, `checker.rs`, `stated`).
 //!
 //! Visibility is checked here and nowhere else: a name of another module
 //! is found through `Module::field`, which answers LUS1005 for one that
@@ -205,6 +205,16 @@ pub(crate) type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [(String, 
 /// What checker a block gives. Its block is read through whether
 /// it stood (`Standing`), which no caller writes: a block that stood is
 /// one the rules admitted, and only `check_block` makes one.
+/// What the instance at a number of the language holds as an operation
+/// (`operations.rs`): the former of the numbers by its role, the
+/// operation, and the member, none where it gives a tuple, an operation
+/// of the machine, which is no operator.
+pub type NumberOperation = (
+    Role,
+    crate::operations::Operation,
+    Option<(Arc<Block>, Member)>,
+);
+
 pub struct CheckedBlock {
     pub standing: Standing,
     pub exports: Vec<Export>,
@@ -223,12 +233,12 @@ pub struct CheckedBlock {
     /// The rules of computation its lemmas state, each asked what
     /// LUS2051 asks: they are in force in the blocks after this one.
     pub rules: Vec<luminus_rules::Stood>,
-    /// The roles its members play (`luminus_checker`, `state/roles.rs`).
+    /// The roles its members play (`luminus_checker_state`, `roles.rs`).
     pub roles: Vec<(Role, Member)>,
     /// The roles it read of other modules, each once: a block that did
     /// not stand rests on their declarations.
     pub roles_read: Vec<Role>,
-    /// The instances its members are, each by its slot (`luminus_checker`, `asking/instances.rs`,
+    /// The instances its members are, each by its slot (`luminus_checker_asking`, `instances.rs`,
     /// The table of instances), a former of the block itself at the
     /// address zero.
     pub instances: Vec<(Slot, Member)>,
@@ -237,6 +247,9 @@ pub struct CheckedBlock {
     pub instances_failed: Vec<(String, u32)>,
     /// The externals that cross to C, in the order they are written.
     pub symbols: Vec<ExternalSymbol>,
+    /// The operations of numbers the block read first in its file and the
+    /// modules below it (`NumberOperation`).
+    pub operations: Vec<NumberOperation>,
 }
 
 /// Whether a block stood, with its block.
@@ -301,7 +314,7 @@ pub struct Header {
     /// runs that hold two modules order them alike (`Module::order`).
     pub height: u32,
     /// Whether it is a module of the root `std`: its declarations may
-    /// play roles (`luminus_checker`, `state/roles.rs`), and its declared functions are
+    /// play roles (`luminus_checker_state`, `roles.rs`), and its declared functions are
     /// instructions of the backend, no symbols of C.
     pub library: bool,
     /// Its number among the modules of roles of the run, where it is one
@@ -438,6 +451,11 @@ pub struct Names {
     /// The role each member that plays one plays, by the address of its
     /// block: the other way of `roles`, for what prints a member.
     played: Map<(usize, Member), Role>,
+    /// The operations of numbers the blocks added read
+    /// (`NumberOperation`), and the operation each member is, by the
+    /// address of its block.
+    pub(crate) numbers: Map<(Role, crate::operations::Operation), Option<(usize, Member)>>,
+    pub(crate) operations: Map<(usize, Member), crate::operations::Operation>,
     /// The members of the blocks added by the row a rule asks them by
     /// (`luminus_rules`, `stated.rs`): each that plays a role a rule
     /// asks by the member it names (`Known::stating`), or that is stated
@@ -445,10 +463,10 @@ pub struct Names {
     pub(crate) rows: Arc<StatedRows>,
     /// The symbol of each declared function of the blocks added, by the
     /// address of its block and its member, for a copy that calls it
-    /// (`luminus_checker`, `report/copies.rs`).
+    /// (`luminus_checker_report`, `copies.rs`).
     pub(crate) external_symbols: Map<(usize, Member), Vec<u8>>,
     /// The instances the blocks added declare, by their slot: the table of
-    /// instances of the file (`luminus_checker`, `walk/operators.rs`).
+    /// instances of the file (`luminus_checker`, `operators.rs`).
     pub(crate) instances: Map<Slot, (Arc<Block>, Member)>,
     /// The instances whose type failed, which have no slot.
     pub(crate) instances_failed: Vec<(String, Failure)>,
@@ -568,6 +586,8 @@ impl Names {
             rules: Rules::new(),
             roles: Map::default(),
             played: Map::default(),
+            numbers: Map::default(),
+            operations: Map::default(),
             rows: Arc::default(),
             external_symbols: Map::default(),
             instances: Map::default(),
@@ -662,6 +682,15 @@ impl Names {
             self.rules = self.rules.with(Arc::clone(&stood.rule));
             if let Some(order) = &stood.order {
                 self.rules = self.rules.ordered(Arc::clone(order));
+            }
+        }
+        for (role, operation, held) in &checked_block.operations {
+            let held = held
+                .as_ref()
+                .map(|(block, member)| (Arc::as_ptr(block) as usize, *member));
+            self.numbers.insert((*role, *operation), held);
+            if let Some(held) = held {
+                self.operations.insert(held, *operation);
             }
         }
         if let Some(block) = checked_block.block() {
@@ -766,6 +795,26 @@ impl Names {
     /// Whether a block is of this file.
     pub fn holds(&self, block: usize) -> bool {
         self.order.contains_key(&block)
+    }
+
+    /// Whether a block of the file read the operation of numbers at the
+    /// former that plays `role`. O(1) expected.
+    #[must_use]
+    pub fn number_read(&self, role: Role, operation: crate::operations::Operation) -> bool {
+        self.numbers.contains_key(&(role, operation))
+    }
+
+    /// The operation of numbers a member is, where a block of the file
+    /// read it as one. O(1) expected.
+    #[must_use]
+    pub fn operation_of(
+        &self,
+        block: &Arc<Block>,
+        member: Member,
+    ) -> Option<crate::operations::Operation> {
+        self.operations
+            .get(&(Arc::as_ptr(block) as usize, member))
+            .copied()
     }
 
     /// The role a member of a block of the file plays, where it plays one.
@@ -921,8 +970,13 @@ pub struct Program {
     /// a rule asks by row, by the address of the block (`luminus_rules`,
     /// `RowsInForce`).
     rows: RowsByBlock,
-    /// The one declaration of each role (`luminus_checker`, `state/roles.rs`).
+    /// The one declaration of each role (`luminus_checker_state`, `roles.rs`).
     pub roles: Arc<Roles>,
+    /// The operations of numbers the modules of the run read
+    /// (`NumberOperation`), and the operation each member is, by the
+    /// address of its block.
+    numbers: PersistentMap<(Role, crate::operations::Operation), Option<(usize, Member)>>,
+    operations: PersistentMap<(usize, Member), crate::operations::Operation>,
 }
 
 impl Program {
@@ -969,6 +1023,12 @@ impl Program {
                 self.rows = self.rows.with(address, Arc::clone(&module.names.rows));
             }
         }
+        for (&number, &held) in module.names.numbers.iter() {
+            self.numbers = self.numbers.with(number, held);
+        }
+        for (&held, &operation) in module.names.operations.iter() {
+            self.operations = self.operations.with(held, operation);
+        }
         self.named = self
             .named
             .with(module.name().to_owned(), Arc::clone(&module));
@@ -986,6 +1046,26 @@ impl Program {
     #[must_use]
     pub fn module(&self, file: u32) -> Option<&Stands> {
         self.modules.get(&file)
+    }
+
+    /// Whether a module of the run read the operation of numbers at the
+    /// former that plays `role`. O(log32 of those read).
+    #[must_use]
+    pub fn number_read(&self, role: Role, operation: crate::operations::Operation) -> bool {
+        self.numbers.get(&(role, operation)).is_some()
+    }
+
+    /// The operation of numbers a member of a module of the run is, where
+    /// a module read it as one. O(log32 of the members read).
+    #[must_use]
+    pub fn operation_of(
+        &self,
+        block: &Arc<Block>,
+        member: Member,
+    ) -> Option<crate::operations::Operation> {
+        self.operations
+            .get(&(Arc::as_ptr(block) as usize, member))
+            .copied()
     }
 
     /// The module of a block of another file.
