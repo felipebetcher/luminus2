@@ -1038,6 +1038,19 @@ pub(crate) fn find_among(
         // None answers: a value the module may build is built.
         Found::Missing(_) if moves && buildable(check, type_)? => Found::Built,
         Found::Missing(_) if contradicts(check, node)? => Found::Refuted(None),
+        // A value in scope would answer it where its constructor is
+        // visible: it is its module's to open (`language/tokens.md`,
+        // Opening).
+        Found::Missing(_) if moves && held_where_hidden(check, &asked.head)? => {
+            return Err(check.state.error_found_by(
+                Code::TokensOpenedOutsideModule,
+                "tokens.md#the-search-for-tokens",
+                at_node(node),
+                Message::new(
+                    "a value in scope holds a token this asks, and its constructor is not visible here: its module opens it, by a function it exports",
+                ),
+            ));
+        }
         Found::Missing(went) => {
             let (live, _) = candidates(check, asked.key())?;
             let request = luminus_checker_report::printer::printed(check, type_);
@@ -1244,6 +1257,44 @@ pub(crate) fn opened_alone(check: &mut Tokens<'_>, node: Node, head: &Head) -> S
         }
         if holds && crate::in_front::taken_apart(check, node, local, constructor)? {
             return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether a local in scope is a value whose type leaves one
+/// constructor, not visible here, a field of which reaches a token of the
+/// former `head`: a value that holds tokens, which only its module opens.
+/// Asked only where a request failed. O(the scope and the fields of the
+/// formers met).
+fn held_where_hidden(check: &mut Tokens<'_>, head: &Head) -> Stopping<bool> {
+    let locals: Vec<Local> = check
+        .state
+        .scope()
+        .iter()
+        .filter_map(|entry| match entry.local {
+            Value::Local(local) => Some(local),
+            _ => None,
+        })
+        .collect();
+    for local in locals {
+        let weak = check.local_type(local);
+        let weak = check.weak_head(weak)?;
+        if !luminus_checker_asking::unify::private_constructor(check, weak)? {
+            continue;
+        }
+        let Some(constructor) = crate::in_front::alone(check, weak)? else {
+            continue;
+        };
+        let Some(mut telescope) = check.fields_at(weak, constructor)? else {
+            continue;
+        };
+        while telescope.given() < telescope.count() {
+            let field = check.parameter(&telescope)?;
+            if reaches(check, field, head, &mut Vec::new())? {
+                return Ok(true);
+            }
+            check.bind(&mut telescope)?;
         }
     }
     Ok(false)

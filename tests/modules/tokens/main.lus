@@ -2,7 +2,7 @@
 // not export; a field used once is taken out only by a function of the
 // module, or where the constructor is exported.
 
-(Token, Word, Vault, Tray, Box, Plain) = lib.vault;
+(Token, Word, Vault, Tray, Box, Plain, Purse) = lib.vault;
 (Pointer, Access) = std.memory;
 
 word_of = function (vault: Vault) -> (word: Word, vault: Vault) {
@@ -31,3 +31,6 @@ peeked = function (at: Pointer(Vault), vault: ghost Vault, held: Access(at, vaul
 external spend: function (token: Token = _) -> Word;
 tray_spent = function (tray: Tray) -> Word { spend() };
 vault_spent = function (vault: Vault) -> Word { spend() }; //~ ERROR LUS4022
+// A `tracked` value whose type leaves one constructor is opened only where
+// that constructor is visible: here it is not.
+purse_spent = function (purse: Purse) -> Word { spend() }; //~ ERROR LUS4022

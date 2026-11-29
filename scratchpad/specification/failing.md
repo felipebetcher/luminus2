@@ -36,10 +36,6 @@ what the compiler says, and where the defect is judged to be. Run one with
   at compile time does. Defect: the rules, which must read a constant
   binding through its value (the sequence's `name_value` binds it as a
   variable) and excuse a call only where it names what varies.
-- `modules/tokens`, `vault_spent`. tokens.md, Opening: a value that holds
-  tokens is opened for a request only where its constructor is visible;
-  elsewhere the request is LUS4022. The compiler says LUS4018
-  (`tokens/errors.rs`).
 - `tokens/opened_not_full.lus`. tokens.md, Cutting and mending: a step
   inside a cell whose content is a variable is opened where `Full` of it
   holds (`known`, accepted) and is LUS4005 where nothing says so
@@ -285,10 +281,7 @@ arrow; the text states the rule in the section before it.
 entry above): library.md#main LUS4006 and library.md#the-stack LUS4006
 (`static` and `alloca` are not built), memory.md#floats LUS2029 (`literals/nan_in_a_constant.lus`: the
 compiler computes `0.0 / 0.0` in a `constant`; `luminus_values`),
-tokens.md#the-search-for-tokens LUS4022 (`modules/tokens`, `vault_spent`:
-the compiler says LUS4018 where a request would open a value whose
-constructor it cannot see; `tokens/errors.rs`) and LUS4005
-(`tokens/opened_not_full.lus`: the compiler faults, LUS9003 "Cut", on the
+tokens.md#the-search-for-tokens LUS4005 (`tokens/opened_not_full.lus`: the compiler faults, LUS9003 "Cut", on the
 cut of an access whose content is a variable).
 
 **No program.** library.md#the-stack LUS4019, which needs `alloca` built.

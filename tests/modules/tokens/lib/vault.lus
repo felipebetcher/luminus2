@@ -5,6 +5,7 @@ public Word = free type { Of(bits: u64) };
 
 public Vault = type { (word: Word, token: Token) };
 public Tray = type { public (word: Word, token: Token) };
+public Purse = tracked type { (token: Token) };
 
 public lock = function (word: Word, token: Token) -> Vault {
     .(word = word, token = token)
