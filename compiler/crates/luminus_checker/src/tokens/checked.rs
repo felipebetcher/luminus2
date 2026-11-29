@@ -140,7 +140,7 @@ pub(crate) fn bound_with_type(
     typed: Typed,
     began: luminus_rules::Began,
 ) -> Stopping<Typed> {
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     let mut writing = Writing::new(check, 1, None);
     let binding = check.bind_in_front(&mut writing.sequence, (typed, began), None, false)?;
     writing.entered(check, None, binding);
@@ -177,13 +177,13 @@ pub(crate) fn driven<'s, L: crate::tokens::layer::ReachesTokens<'s>, A: Into<Ans
     check
         .checker()
         .state
-        .context
+        .context_mut()
         .push(crate::tokens::CallInWork::new(last));
     let typed = steps(check, step, &mut argument);
     check
         .checker()
         .state
-        .context
+        .context_mut()
         .pop::<crate::tokens::CallInWork>()?;
     typed
 }

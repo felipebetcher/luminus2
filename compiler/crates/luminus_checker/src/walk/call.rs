@@ -125,7 +125,7 @@ pub(crate) fn read_entries(
     kind: Entries,
     one: One,
 ) -> Stopping<Vec<Option<Node>>> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let entries: Vec<Node> = entries.collect();
     let by_name: Option<Map<&str, usize>> = (signs.len() > SCANNED).then(|| {
         let mut map = Map::with_capacity(signs.len());
@@ -246,7 +246,7 @@ fn unnamed(
     by_place: &[(Node, usize)],
     find: impl Fn(&str) -> Option<usize>,
 ) -> Stopping<()> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let mut reported = false;
     for &(entry, position) in by_place {
         // A binder with no name is given by its place alone.
@@ -274,7 +274,7 @@ fn unnamed(
             diagnostic =
                 diagnostic.with_edit(run.place(at_token(first)), format!("{name} = {text}"));
         }
-        run.logs.diagnostics.push(diagnostic);
+        run.logs_mut().diagnostics.push(diagnostic);
         reported = true;
     }
     if reported {
@@ -295,7 +295,7 @@ fn out_of_order(
     at: Node,
     find: impl Fn(&str) -> Option<usize>,
 ) -> crate::state::checker::Stop {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let named: Vec<Option<usize>> = entries
         .iter()
         .map(|&entry| {
@@ -325,7 +325,7 @@ fn out_of_order(
     if let Some(mut meant) = meant {
         meant.sort_unstable();
         if meant.windows(2).any(|pair| pair[0].0 == pair[1].0) {
-            run.logs.diagnostics.push(diagnostic);
+            run.logs_mut().diagnostics.push(diagnostic);
             return crate::state::checker::Stop::Reported;
         }
         for (index, &(_, from)) in meant.iter().enumerate() {
@@ -335,7 +335,7 @@ fn out_of_order(
             }
         }
     }
-    run.logs.diagnostics.push(diagnostic);
+    run.logs_mut().diagnostics.push(diagnostic);
     crate::state::checker::Stop::Reported
 }
 

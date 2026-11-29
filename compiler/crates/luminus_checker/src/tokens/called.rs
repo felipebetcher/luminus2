@@ -248,7 +248,7 @@ pub(crate) fn operand_answer<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
 /// entries and over operands alike (`fill_and_call`): a token given `_`
 /// is then searched for where a token left out is.
 pub(crate) fn entry_left_out(check: &Tokens<'_>, entry: Option<Node>) -> bool {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     entry.is_none_or(|entry| matches!(statement.expression(entry), Expression::Hole))
 }
 
@@ -372,7 +372,7 @@ pub(crate) fn answered_last(
     name: Option<String>,
 ) -> Stopping<Option<Typed>> {
     // A value the search found for it, as the entries of a log.
-    let entry = check.state.context.last::<CallInWork>().and_then(|call| {
+    let entry = check.state.context().last::<CallInWork>().and_then(|call| {
         let (_, variable) = call
             .standing
             .iter()
@@ -386,7 +386,7 @@ pub(crate) fn answered_last(
     if let Some(value) = entry {
         return Ok(Some(check.written_typed(value)?));
     }
-    let answer = check.state.context.last::<CallInWork>().and_then(|call| {
+    let answer = check.state.context().last::<CallInWork>().and_then(|call| {
         call.found
             .as_ref()?
             .iter()
@@ -462,7 +462,7 @@ pub(crate) fn constructing(
     expected: Value,
     which: Which,
 ) -> Stopping<Constructing> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let written = match which {
         Which::Name(name) => name.map(|name| statement.token_text(name)),
         Which::Only | Which::Numbered(_) => None,
@@ -714,7 +714,7 @@ pub(crate) fn built(
     let weak = check.weak_head(expected.type_())?;
     match check.shape(weak)? {
         (Shape::TupleType, weak) => {
-            let dead = check.state.unreached > 0;
+            let dead = check.unreached > 0;
             if dead && let Some(typed) = refuted_body(check, node, expected, true)? {
                 return Ok(Some(typed));
             }

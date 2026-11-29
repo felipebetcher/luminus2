@@ -41,7 +41,11 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   frames, each kind found in O(1).
 - `checker`: the bottom layer, the rules' check and the checker's own
   state side by side (`Checker`: `rules` and `state`), the attempt, the
-  scope as a tree, and the walk from one scope to another.
+  scope as a tree, and the walk from one scope to another. The fields
+  of the state are private to this folder: the layers above read them
+  by a method each and change them by one method each, or through the
+  sub-structure that keeps its own invariant (`Context`, `Logs`,
+  `Cycles`).
 - `dependents`: the locals of the scope by the locals their types
   name, entered when first asked for (`Dependents`).
 - `layer`: the layers: each folder a struct that holds the one below

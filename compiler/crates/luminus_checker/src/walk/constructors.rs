@@ -234,5 +234,5 @@ pub(crate) fn record_of(
 /// The mark, whether it is `constant`, and the type of a type written
 /// at the head of a binder or of a statement (`luminus_names`, `marks.rs`).
 pub(crate) fn marked_type(check: &Walking<'_>, declared_type: Node) -> (Option<Class>, bool, Node) {
-    marking(check.state.statement, declared_type).of_binder(declared_type)
+    marking(check.state.statement(), declared_type).of_binder(declared_type)
 }

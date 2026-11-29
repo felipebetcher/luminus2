@@ -890,6 +890,6 @@ pub(crate) fn part_short(
             Message::new("part {part} went here").with("part", Named::Text(part)),
         );
     }
-    check.state.logs.diagnostics.push(diagnostic);
+    check.state.logs_mut().diagnostics.push(diagnostic);
     Stop::Reported
 }

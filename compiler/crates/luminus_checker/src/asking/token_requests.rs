@@ -431,7 +431,7 @@ impl Rooted {
 pub(crate) fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
     check
         .state
-        .context
+        .context()
         .iter::<CallInWork>()
         .any(|(_, call)| call.standing.iter().any(|(_, standing)| *standing == value))
 }

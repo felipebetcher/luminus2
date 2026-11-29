@@ -29,7 +29,7 @@ use crate::walk::signatures::{SourceBinders, as_written};
 pub(crate) fn tuple_type(check: &mut Walking<'_>, binders: &[Node]) -> Stopping<Typed> {
     let run = &mut check.below.state;
     let holes = check.of_statement.signature_holes.len();
-    let binders = &if run.of_statement.result_parameters.is_some() {
+    let binders = &if run.of_statement().result_parameters().is_some() {
         of_signature(check, binders)
     } else {
         as_written(binders)
@@ -117,7 +117,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
     node: Node,
     entries: impl Iterator<Item = Node>,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let mut fields: Vec<TupleField<'s>> = Vec::new();
     for entry in entries {
         let form = statement.entry(entry);
@@ -188,7 +188,7 @@ pub(crate) fn tuple_of<'s>(
     // fields after, by the first that holds it: a program that wants the
     // others equal to it declares the type (`language/syntax.md`, Tuple
     // types).
-    let depth = luminus_rules::terms::Depth::OUTERMOST.deeper(check.state.scope.len() as u32);
+    let depth = luminus_rules::terms::Depth::OUTERMOST.deeper(check.state.scope().len() as u32);
     let mut named = Vec::new();
     // The type of each field of the type written so far; its variable is
     // the entry of the scope its binder made.
@@ -220,8 +220,8 @@ pub(crate) fn tuple_of<'s>(
             let run = &check.below.state;
             let held_ghost = fields[position]
                 .held
-                .and_then(|local| run.locals.get(&local))
-                .is_some_and(|binder| run.binders[*binder as usize].mark == Some(Class::Ghost));
+                .and_then(|local| run.locals().get(&local))
+                .is_some_and(|binder| run.binders()[*binder as usize].mark == Some(Class::Ghost));
             let mark = (held_ghost
                 && !matches!(
                     check.held(None, type_value, luminus_rules::Held::Linear),

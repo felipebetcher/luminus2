@@ -141,7 +141,7 @@ pub(crate) fn current_standing<'s>(
 /// root. O(1), beside the parents of the statement, read once.
 pub(crate) fn parent_of(check: &mut Walking<'_>, node: Node) -> Option<Node> {
     let run = &mut check.below.state;
-    let statement = run.statement;
+    let statement = run.statement();
     let (_, parents) = check
         .of_statement
         .name_places
@@ -171,7 +171,7 @@ pub(crate) fn is_jump(check: &Walking<'_>, node: Node) -> bool {
 /// whose body holds the expression outside every function written in
 /// it, which a call of the loop would leave (`FunctionBody`).
 pub(crate) fn jump<'s>(check: &Walking<'s>, node: Node) -> Option<Jump<'s>> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let Expression::Operand { primary, postfixes } = statement.expression(node) else {
         return None;
     };
@@ -206,7 +206,7 @@ fn reached(check: &Walking<'_>, name: &str) -> Option<usize> {
     let of = loop_named(check, name)?;
     let crossed = check
         .state
-        .context
+        .context()
         .innermost::<FunctionBody>()
         .is_some_and(|(body, _)| body > of);
     (!crossed).then_some(of)
@@ -233,13 +233,13 @@ pub(crate) fn comes_back<'s>(
     };
     let subject = check.subject();
     let (written, meeting) = {
-        let context = &check.state.context;
+        let context = &check.state.context();
         let ends = context.get::<Ends>(context.get::<InWork>(of).ends);
         (ends.written.clone(), ends.meeting)
     };
     // The call gives the loop's result where it stands: the head and the
     // meeting of the exits are decided here, each over what was walked.
-    let head = check.state.context.get::<InWork>(of).head;
+    let head = check.state.context().get::<InWork>(of).head;
     if let Some(head) = head {
         crate::walk::loop_heads::decided_where_read(check, head)?;
     }
@@ -267,11 +267,11 @@ pub(crate) fn comes_back<'s>(
 pub(crate) fn loop_named(check: &Walking<'_>, name: &str) -> Option<usize> {
     let run = &check.below.state;
     let (of, _) = run
-        .context
+        .context()
         .iter::<InWork>()
         .find(|(_, in_work)| in_work.name == name)?;
     match run.find_depth(name) {
-        Some(depth) if depth >= run.context.get::<InWork>(of).depth => None,
+        Some(depth) if depth >= run.context().get::<InWork>(of).depth => None,
         _ => Some(of),
     }
 }
@@ -323,7 +323,7 @@ pub(crate) fn break_value(
     node: Node,
     jump: Jump<'_>,
 ) -> Stopping<Option<Node>> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let entries: Vec<Node> = jump.entries.collect();
     match entries[..] {
         [] => Ok(None),
@@ -347,18 +347,18 @@ pub(crate) fn jumped<'s>(
     value: Option<luminus_rules::Local>,
     expected: Expected,
 ) -> Stopping<Typed> {
-    let gives = check.state.context.get::<InWork>(jump.of).ends;
+    let gives = check.state.context().get::<InWork>(jump.of).ends;
     // An end of a label's entry is an end of the part at whose end the
     // label's sequence stands.
     let mut at = ends;
     while at != gives {
-        let Some((_, outer)) = check.state.context.get::<Ends>(at).label else {
+        let Some((_, outer)) = check.state.context().get::<Ends>(at).label else {
             return Err(not_a_jump(check, node));
         };
         at = outer;
     }
     if jump.breaks {
-        return match check.state.context.get::<Ends>(gives).meeting {
+        return match check.state.context().get::<Ends>(gives).meeting {
             Some(meeting) => {
                 crate::walk::meetings::broken(check, node, (gives, meeting), value, expected)
             }
@@ -369,7 +369,7 @@ pub(crate) fn jumped<'s>(
     let node = jump.call;
     // A call of a loop whose head is not decided is a path of the head,
     // and waits for it (`asking/heads.rs`).
-    if let Some(head) = check.state.context.get::<InWork>(jump.of).head
+    if let Some(head) = check.state.context().get::<InWork>(jump.of).head
         && crate::asking::heads::waits(check, head)
         && let Some(on) = crate::asking::heads::waited_on(check, head)
     {
@@ -391,7 +391,7 @@ pub(crate) fn jumped<'s>(
     }
     // A head a call that comes back decided already gives this call its
     // path at once.
-    if let Some(head) = check.state.context.get::<InWork>(jump.of).head {
+    if let Some(head) = check.state.context().get::<InWork>(jump.of).head {
         let path = crate::walk::loop_heads::path(check, node, head)?;
         return turned(check, node, (head, path, Some(jump.entries)), expected);
     }
@@ -409,7 +409,7 @@ fn call_loop<'s>(
     entries: Option<Children<'s>>,
 ) -> Stopping<Typed> {
     let (join, written, carried) = {
-        let in_work = &check.state.context.get::<InWork>(of);
+        let in_work = &check.state.context().get::<InWork>(of);
         (
             in_work.join,
             in_work.written.clone(),
@@ -439,7 +439,7 @@ fn call_join<'s>(
     (opened, answered): (Option<Operand>, Vec<crate::asking::heads::Answered>),
     entries: Option<Children<'s>>,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let mut operands = handed_operands(check, node, written, carried, &answered)?;
     if let Some(opened) = opened {
         operands.insert(written.len(), opened);
@@ -519,7 +519,7 @@ pub(crate) fn loop_<'s>(
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
     let subject = check.subject();
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let text = statement.token_text(name);
     // The written variables are the locals around it the body writes.
     let written = written_locals(check, node)?;
@@ -530,7 +530,7 @@ pub(crate) fn loop_<'s>(
     let entry = entry_invariants(check, node, &written, &invariants)?;
     // An invariant's name hides the local of that name around the loop.
     let mut bound = written.clone();
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     for item in &invariants {
         if let luminus_syntax::BinderForm::Binder { name, .. } = statement.binder(item.node()) {
             bound.push(statement.token_text(name));
@@ -585,8 +585,8 @@ pub(crate) fn loop_<'s>(
                 (handed.0.clone(), named.clone()),
                 value,
             )?;
-            let depth = check.state.scope.len();
-            let ends = check.state.context.push(Ends {
+            let depth = check.state.scope().len();
+            let ends = check.state.context_mut().push(Ends {
                 result,
                 written: handed.0.clone(),
                 carried: named.clone(),
@@ -689,12 +689,12 @@ fn join_in<'s>(
     // A loop that may end has a fuel, last, whose measure is found once
     // its body is walked (`walk/measure.rs`).
     let fueled = !unbounded && crate::walk::measure::available(check);
-    let result = check.state.context.get::<Ends>(ends).result;
+    let result = check.state.context().get::<Ends>(ends).result;
     // Where its exits meet and what crosses is not decided yet, its result
     // is decided with the meeting, and read under its binders.
     let meeting = check
         .state
-        .context
+        .context()
         .get::<Ends>(ends)
         .meeting
         .filter(|&meeting| !crate::walk::meetings::is_decided(check, meeting));
@@ -725,7 +725,7 @@ fn join_in<'s>(
     let (binding, awaited) = declaring.answer(check, &mut writing.sequence, signature)?;
     // A loop none of whose binders takes a value used once carries no
     // token: nothing crosses its exits.
-    if let Some(meeting) = check.state.context.get::<Ends>(ends).meeting {
+    if let Some(meeting) = check.state.context().get::<Ends>(ends).meeting {
         let join = binding.expected().type_();
         crate::walk::meetings::decided_unless_carried(check, node, meeting, join)?;
     }
@@ -747,7 +747,7 @@ fn join_in<'s>(
         name,
         node,
         join: binding.name(),
-        depth: check.state.scope.len(),
+        depth: check.state.scope().len(),
         ends,
         written: written.to_vec(),
         carried: carried.to_vec(),
@@ -758,8 +758,8 @@ fn join_in<'s>(
     if let (Some(made), Value::Local(join)) = (made, binding.name()) {
         crate::walk::measure::begins(check, join, layout.fuel_at(), made);
     }
-    check.state.context.push(in_work);
-    let inside = check.state.scope.len();
+    check.state.context_mut().push(in_work);
+    let inside = check.state.scope().len();
     let level = WriterLevel::now(check);
     let source = SourceBinders::new(check, invariants);
     let expected = binding.expected();
@@ -802,7 +802,7 @@ fn join_in<'s>(
         |check, _, asked| {
             hand_on(check, body, ends);
             if let Some(head) = head {
-                let binders: Vec<Value> = check.state.scope[inside..=inside + layout.written]
+                let binders: Vec<Value> = check.state.scope()[inside..=inside + layout.written]
                     .iter()
                     .map(|entry| entry.local)
                     .collect();
@@ -820,12 +820,15 @@ fn join_in<'s>(
             })
         },
     );
-    let in_work = check.state.context.pop::<InWork>()?;
+    let in_work = check.state.context_mut().pop::<InWork>()?;
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
             if fueled {
-                check.state.context.pop::<crate::tokens::fuel::Fuel>()?;
+                check
+                    .state
+                    .context_mut()
+                    .pop::<crate::tokens::fuel::Fuel>()?;
             }
             return Err(stop);
         }
@@ -1124,7 +1127,7 @@ fn part_unknowns(
             made.push(None);
             continue;
         }
-        let depth = check.state.scope.len();
+        let depth = check.state.scope().len();
         let level = WriterLevel::now(check);
         let typed = crate::asking::function_drivers::function_type_driven(
             check,
@@ -1152,7 +1155,7 @@ fn part_unknowns(
             // read over these binders: a part applied to them, any other
             // as the entry wrote it.
             |check, _| {
-                let binders: Vec<Value> = check.state.scope[depth..]
+                let binders: Vec<Value> = check.state.scope()[depth..]
                     .iter()
                     .map(|entry| entry.local)
                     .collect();
@@ -1222,7 +1225,7 @@ fn signature<'s>(
         types.push((type_of(check, name)?, mark_of(check, name)));
     }
     let rebinding = Rebinding::of(check, written, layout.opened, carried)?;
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     let level = WriterLevel::now(check);
     let mut marks = Vec::with_capacity(carried.len());
     for index in 0..carried.len() {
@@ -1322,7 +1325,7 @@ fn signature<'s>(
                 // A value with parts is its former on each part applied to
                 // the written variables and the opened binder.
                 if let Some(at) = parted.iter().position(|one| one.index == index) {
-                    let binders: Vec<Value> = check.state.scope[depth..=depth + written.len()]
+                    let binders: Vec<Value> = check.state.scope()[depth..=depth + written.len()]
                         .iter()
                         .map(|entry| entry.local)
                         .collect();
@@ -1367,7 +1370,7 @@ fn signature<'s>(
                 })
             }
             Place::Fuel => {
-                let binders: Vec<(Option<&str>, Value)> = check.state.scope[depth..]
+                let binders: Vec<(Option<&str>, Value)> = check.state.scope()[depth..]
                     .iter()
                     .map(|entry| (entry.name, entry.local))
                     .collect();
@@ -1570,7 +1573,7 @@ fn invariant_type(
     let given = (0..written).map(|position| depth + position);
     let before = (0..at).map(|position| invariants + position);
     for place in given.chain(before) {
-        let local = check.state.scope[place].local;
+        let local = check.state.scope()[place].local;
         crate::asking::unify::give_fitted(check, &mut telescope, local)?;
     }
     Ok(check.parameter(&telescope)?)
@@ -1745,7 +1748,7 @@ pub(crate) fn handed_type<'s>(
         && let Some(cell_of) = crate::walk::cells::cell_of(check, cell.origin)
         && let Some(entry) = position
             .checked_sub(1)
-            .and_then(|at| check.state.scope.get(depth + at))
+            .and_then(|at| check.state.scope().get(depth + at))
             .map(|entry| entry.local)
         && let Some(holding) = crate::tokens::access_holding(check, type_, cell_of.held, entry)?
     {
@@ -1762,7 +1765,7 @@ pub(crate) fn carried<'s>(
     body: Node,
     written: &[&'s str],
 ) -> Stopping<Vec<Handed<'s>>> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let mut named = Vec::new();
     luminus_names::blocks::walk_from(
         statement,
@@ -1838,7 +1841,7 @@ pub(crate) fn handed_locals<'s>(
             continue;
         }
         let run = &check.below.state;
-        let name = run.scope[position]
+        let name = run.scope()[position]
             .name
             .filter(|name| run.find_depth(name) == Some(position) && !bound.contains(name));
         let origin = run.origin_of(local);
@@ -1889,7 +1892,7 @@ pub(crate) fn handed_locals<'s>(
                 continue;
             }
             let run = &check.below.state;
-            let name = run.scope[position]
+            let name = run.scope()[position]
                 .name
                 .filter(|name| run.find_depth(name) == Some(position));
             if name.is_some_and(|name| bound.contains(&name)) {
@@ -1922,7 +1925,7 @@ pub(crate) fn used_once_in_rest<'s>(
     bound: &[&'s str],
 ) -> Stopping<Vec<Handed<'s>>> {
     let run = &mut check.below.state;
-    let statement = run.statement;
+    let statement = run.statement();
     let (places, parents) = check
         .of_statement
         .name_places
@@ -1955,7 +1958,7 @@ pub(crate) fn used_once_in_rest<'s>(
 
 /// Whether the syntax of a part calls a loop in work around it.
 pub(crate) fn calls_a_loop(check: &Walking<'_>, node: Node) -> bool {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     luminus_names::blocks::walk_from(
         statement,
         node,
@@ -1976,9 +1979,9 @@ pub(crate) fn function_body<'s, T>(
     check: &mut Walking<'s>,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
-    check.state.context.push(FunctionBody);
+    check.state.context_mut().push(FunctionBody);
     let walked = walk(check);
-    check.state.context.pop::<FunctionBody>()?;
+    check.state.context_mut().pop::<FunctionBody>()?;
     walked
 }
 
@@ -2007,7 +2010,7 @@ pub(crate) fn calls_itself(check: &Walking<'_>, label: Option<Token>, body: Opti
     let Some(body) = body else {
         return false;
     };
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let label = label.map(|label| statement.token_text(label));
     luminus_names::blocks::walk_from(
         statement,
@@ -2021,7 +2024,7 @@ pub(crate) fn calls_itself(check: &Walking<'_>, label: Option<Token>, body: Opti
 pub(crate) fn self_join(check: &Walking<'_>) -> Option<luminus_rules::Local> {
     check
         .state
-        .context
+        .context()
         .last::<Recursive>()
         .map(|recursive| recursive.join)
 }
@@ -2091,14 +2094,17 @@ fn recursive_join<'s>(
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     check.state.enter(None, binding.name());
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     // The fuel outlives the frame: `measure::ends` reads it after the
     // body.
     let fuel_at = names.len();
     if let Some(made) = made {
         crate::walk::measure::begins(check, join, fuel_at, made);
     }
-    check.state.context.push(Recursive { label, join, depth });
+    check
+        .state
+        .context_mut()
+        .push(Recursive { label, join, depth });
     let expected = binding.expected();
     let function = crate::asking::function_drivers::function_driven(
         check,
@@ -2125,12 +2131,15 @@ fn recursive_join<'s>(
             })
         },
     );
-    check.state.context.pop::<Recursive>()?;
+    check.state.context_mut().pop::<Recursive>()?;
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
             if fueled {
-                check.state.context.pop::<crate::tokens::fuel::Fuel>()?;
+                check
+                    .state
+                    .context_mut()
+                    .pop::<crate::tokens::fuel::Fuel>()?;
             }
             return Err(stop);
         }

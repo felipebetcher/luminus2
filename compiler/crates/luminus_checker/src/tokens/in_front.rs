@@ -34,12 +34,13 @@ pub(crate) fn body<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
     walk: impl FnOnce(&mut L) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     let run = &mut check.tokens().state;
-    let depth = run.scope.len();
+    let depth = run.scope().len();
     let begun = check.tokens().statement_depth();
     let run = &mut check.tokens().state;
-    run.context.push(Front::Body(expected, begun, ends, false));
+    run.context_mut()
+        .push(Front::Body(expected, begun, ends, false));
     let walked = walk(check);
-    let front = check.tokens().state.context.pop::<Front>()?;
+    let front = check.tokens().state.context_mut().pop::<Front>()?;
     let typed = walked?;
     match front {
         Front::Writing(writing) => writing.finish(check.tokens(), depth, typed),
@@ -65,7 +66,7 @@ pub(crate) fn write_in_front<'s, L: crate::tokens::layer::ReachesTokens<'s>, P, 
 /// statement in work of the innermost front: one where nothing runs, the
 /// part in no type of it (`Check::erased_in_front_of`).
 pub(crate) fn erased_statement_here(check: &Tokens<'_>) -> bool {
-    let depth = match check.state.context.last::<Front>() {
+    let depth = match check.state.context().last::<Front>() {
         Some(Front::Writing(writing)) => writing.statement,
         Some(Front::Body(_, begun, _, _)) => *begun,
         Some(Front::Closed) | None => return false,
@@ -79,25 +80,28 @@ pub(crate) fn erased_statement_here(check: &Tokens<'_>) -> bool {
 /// where it was taken, by the sequence's mark, and a body that had bound
 /// no name to a body again. O(1).
 pub(crate) fn take<'s>(check: &mut Tokens<'s>) -> Option<Writing<'s>> {
-    let front = check.state.context.change_last::<Front, Front>(|front| {
-        let taken = std::mem::replace(front, Front::Closed);
-        let back: Box<dyn FnOnce(&mut Front<'s>) + 's> = match &taken {
-            Front::Writing(writing) => {
-                let (mark, names) = (writing.sequence.mark(), writing.in_statement.len());
-                Box::new(move |front| {
-                    if let Front::Writing(writing) = front {
-                        writing.sequence.back(mark);
-                        writing.in_statement.truncate(names);
-                    }
-                })
-            }
-            &Front::Body(expected, begun, ends, lent) => {
-                Box::new(move |front| *front = Front::Body(expected, begun, ends, lent))
-            }
-            Front::Closed => Box::new(|_| {}),
-        };
-        (taken, back)
-    })?;
+    let front = check
+        .state
+        .context_mut()
+        .change_last::<Front, Front>(|front| {
+            let taken = std::mem::replace(front, Front::Closed);
+            let back: Box<dyn FnOnce(&mut Front<'s>) + 's> = match &taken {
+                Front::Writing(writing) => {
+                    let (mark, names) = (writing.sequence.mark(), writing.in_statement.len());
+                    Box::new(move |front| {
+                        if let Front::Writing(writing) = front {
+                            writing.sequence.back(mark);
+                            writing.in_statement.truncate(names);
+                        }
+                    })
+                }
+                &Front::Body(expected, begun, ends, lent) => {
+                    Box::new(move |front| *front = Front::Body(expected, begun, ends, lent))
+                }
+                Front::Closed => Box::new(|_| {}),
+            };
+            (taken, back)
+        })?;
     match front {
         Front::Writing(writing) => Some(writing),
         Front::Body(expected, begun, ends, lent) => {
@@ -112,7 +116,7 @@ pub(crate) fn take<'s>(check: &mut Tokens<'s>) -> Option<Writing<'s>> {
 }
 
 pub(crate) fn put<'s>(check: &mut Tokens<'s>, writing: Writing<'s>) {
-    check.state.context.change_last::<Front, ()>(|front| {
+    check.state.context_mut().change_last::<Front, ()>(|front| {
         *front = Front::Writing(writing);
         ((), Box::new(|_| {}))
     });
@@ -142,7 +146,7 @@ pub(crate) fn bound_local(
 /// Where the statement in work began, in the innermost front that takes
 /// a statement; none where none does.
 pub(crate) fn statement_began(check: &Tokens<'_>) -> Option<StatementDepth> {
-    match check.state.context.last::<Front>()? {
+    match check.state.context().last::<Front>()? {
         Front::Writing(writing) => Some(writing.statement),
         Front::Body(_, begun, _, _) => Some(*begun),
         Front::Closed => None,
@@ -345,7 +349,7 @@ pub(crate) fn bind<'s>(
     constant: bool,
 ) -> Stopping<luminus_rules::Local> {
     writing.reserve(check, 1);
-    let text = as_written(check.state.statement, node);
+    let text = as_written(check.state.statement(), node);
     let sequence = &mut writing.sequence;
     let binding = write_in_front(check, writing.statement, typed, |check, typed| {
         check.bind_in_front(sequence, (typed, began), Some(&text), constant)
@@ -357,7 +361,7 @@ pub(crate) fn bind<'s>(
     };
     // A message names a part bound with no name as it is written.
     if name.is_none() {
-        check.state.logs.as_written.insert(local, text);
+        check.state.logs_mut().as_written.insert(local, text);
     }
     decided_late(check, binding)?;
     Ok(local)
@@ -473,7 +477,7 @@ pub(crate) fn as_written(statement: Statement<'_>, node: Node) -> String {
 /// innermost, where the innermost lambda open is its own and it is not
 /// closed.
 pub(crate) fn in_force(check: &Tokens<'_>) -> Option<usize> {
-    let (at, in_work) = check.state.context.innermost::<EnvironmentInWork>()?;
+    let (at, in_work) = check.state.context().innermost::<EnvironmentInWork>()?;
     (in_work.lambdas == check.lambdas_open() && !in_work.closed).then_some(at)
 }
 
@@ -488,8 +492,8 @@ pub(crate) fn offers(check: &Tokens<'_>, local: Local, path: &[u32]) -> bool {
 /// the walk is.
 pub(crate) fn reserved_here(check: &Tokens<'_>, local: Local, path: &[u32]) -> Option<Local> {
     let at = in_force(check)?;
-    let first = check.state.context.get::<EnvironmentInWork>(at).first;
-    let scope = &check.state.scope;
+    let first = check.state.context().get::<EnvironmentInWork>(at).first;
+    let scope = &check.state.scope();
     check.logs.environments[first..]
         .iter()
         .rev()
@@ -523,7 +527,7 @@ pub(crate) fn through(
         return Ok(Some(check.variable(luminus_rules::Fresh::NEW, name)?));
     }
     let (node, binder, kept, first) = {
-        let in_work = check.state.context.get::<EnvironmentInWork>(at);
+        let in_work = check.state.context().get::<EnvironmentInWork>(at);
         (in_work.node, in_work.binder, in_work.kept, in_work.first)
     };
     // The field of the token: its place among the tokens reached so far,
@@ -542,7 +546,7 @@ pub(crate) fn through(
         .position(|&(other, other_path)| other == local && other_path == path)
         .unwrap_or(fields.len()) as u32;
     let text = written_name(check, local, path);
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     let step = Step::Kept {
         binder,
         field,
@@ -558,8 +562,8 @@ pub(crate) fn through(
     )?;
     // The name reserved stands at the end of the scope, where the walk
     // stands in a sequence.
-    let reserved = (check.state.scope.len() == depth + 1)
-        .then(|| match check.state.scope[depth].local {
+    let reserved = (check.state.scope().len() == depth + 1)
+        .then(|| match check.state.scope()[depth].local {
             Value::Local(name) => Some((name, depth)),
             _ => None,
         })
@@ -634,7 +638,7 @@ impl<'s> Writing<'s> {
             in_statement: Vec::new(),
             statement: check.statement_depth(),
             serial,
-            depth: check.state.scope.len(),
+            depth: check.state.scope().len(),
             lent: false,
             ends: None,
         }
@@ -719,7 +723,7 @@ impl<'s> Writing<'s> {
         name: Option<Token>,
     ) -> Stopping<Option<&'s str>> {
         let run = &mut check.state;
-        let written = name.map(|name| run.statement.token_text(name));
+        let written = name.map(|name| run.statement().token_text(name));
         if let (Some(name), Some(written)) = (name, written) {
             if self.in_statement.contains(&written) {
                 return Err(run.error_found_by(
@@ -745,7 +749,7 @@ impl<'s> Writing<'s> {
         binding: Value,
     ) -> u32 {
         let run = &mut check.state;
-        let level = run.scope.len() as u32;
+        let level = run.scope().len() as u32;
         run.enter(written, binding);
         level
     }

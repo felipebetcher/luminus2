@@ -603,7 +603,7 @@ fn element_address(
         return in_front(check, node, began, call, 2);
     }
     let runs = !matches!(check.standing(), Standing::Constant { .. })
-        && check.state.context.any::<crate::walk::front::Front>();
+        && check.state.context().any::<crate::walk::front::Front>();
     let array = operand(check, node, &array)?;
     if !runs {
         return at_cell(check, node, array, index);
@@ -680,7 +680,7 @@ fn element_written(
     pointer(check, item, &array)?;
     // A start is written in the cell of the element, as any cell is
     // started (`walk/starts.rs`).
-    if crate::walk::starts::is_start(check.state.statement, value) {
+    if crate::walk::starts::is_start(check.state.statement(), value) {
         let at = element_address(check, item, array, index, Data::Written)?;
         return write_cell(check, item, at, value, false);
     }
@@ -905,7 +905,7 @@ fn through_address(check: &mut Walking<'_>, node: Node) -> Stop {
 /// may bind a value in no place to a cell of the statement around it.
 /// O(the nodes of the part outside its blocks).
 pub(crate) fn indexes(check: &Walking<'_>, part: Node) -> bool {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let mut work = vec![part];
     while let Some(at) = work.pop() {
         match statement.kind(at) {
@@ -923,7 +923,7 @@ pub(crate) fn indexes(check: &Walking<'_>, part: Node) -> bool {
 pub(crate) fn has_cell(check: &mut Walking<'_>, name: Token, local: Local) -> Stopping<bool> {
     let paths = {
         let run = &mut check.below.state;
-        let statement = run.statement;
+        let statement = run.statement();
         let uses = check
             .of_statement
             .uses
@@ -964,7 +964,7 @@ fn own_address(
         if check.pointed(type_)?.is_some() {
             return Ok(false);
         }
-        let written = check.state.statement.token_text(field);
+        let written = check.state.statement().token_text(field);
         let Some((fields, signs)) = crate::report::printer::field_signs(check, type_)? else {
             return Ok(false);
         };
@@ -998,7 +998,7 @@ pub(crate) fn pattern_cells(check: &mut Walking<'_>, item: Node, pattern: Node) 
 /// is the block `block`, at its head. None where the block is no such
 /// body.
 pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Token> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let Some(parent) = crate::walk::loops::parent_of(check, block) else {
         return Vec::new();
     };
@@ -1042,7 +1042,7 @@ pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Token> {
 /// in scope, each a statement of the block in work.
 pub(crate) fn binder_cells(check: &mut Walking<'_>, item: Node, names: &[Token]) -> Stopping<()> {
     for &name in names {
-        let written = check.state.statement.token_text(name);
+        let written = check.state.statement().token_text(name);
         let Some((Value::Local(local), _)) = crate::walk::writes::local_of(check, written) else {
             continue;
         };
@@ -1056,7 +1056,7 @@ pub(crate) fn binder_cells(check: &mut Walking<'_>, item: Node, names: &[Token])
 
 /// The names a pattern binds, in order.
 fn pattern_names(check: &Walking<'_>, pattern: Node) -> Vec<Token> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let mut names = Vec::new();
     let mut patterns = vec![pattern];
     while let Some(pattern) = patterns.pop() {

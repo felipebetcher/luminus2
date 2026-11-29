@@ -367,9 +367,9 @@ pub(crate) fn begin<'s>(
     value: Expected,
 ) -> Stopping<(usize, Expected)> {
     let result = crate::walk::expression::unknown_expected(check, node)?;
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     let begun_unreached =
-        check.state.unreached != 0 || crate::asking::unify::never_built_here(check)?.is_some();
+        check.unreached != 0 || crate::asking::unify::never_built_here(check)?.is_some();
     let mut starts = Vec::new();
     for (_, held) in crate::asking::unify::live_held(check)? {
         if crate::asking::log_entries::declares_log(check, held.type_)? {
@@ -409,7 +409,7 @@ pub(crate) fn end<'s>(
 ) -> Stopping<Typed> {
     let meeting = check
         .state
-        .context
+        .context()
         .get::<crate::walk::writes::Ends>(ends)
         .meeting()
         .ok_or(luminus_rules::Wrong::Malformed)?;
@@ -491,7 +491,7 @@ fn value_asked(check: &mut Walking<'_>, ends: usize, meeting: usize) -> Stopping
     let outside = check.meetings[meeting].value;
     let here = check
         .state
-        .context
+        .context()
         .get::<crate::walk::writes::Ends>(ends)
         .value();
     if here == outside.type_() {
@@ -603,7 +603,7 @@ pub(crate) fn broken<'s>(
 /// scope do not contradict (`language/tokens.md`, Where the hypotheses
 /// contradict).
 fn reached(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stopping<Reach> {
-    if check.state.unreached != 0 || crate::asking::unify::never_built_here(check)?.is_some() {
+    if check.unreached != 0 || crate::asking::unify::never_built_here(check)?.is_some() {
         return Ok(Reach::Ended);
     }
     let at_stake = check.meetings[meeting]
@@ -628,7 +628,7 @@ fn reached(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stopping<Reac
 /// its end names the value.
 fn ended_since(check: &mut Walking<'_>, reach: Reach) -> Stopping<Reach> {
     if reach != Reach::Ended
-        && (check.state.unreached != 0 || crate::asking::unify::never_built_here(check)?.is_some())
+        && (check.unreached != 0 || crate::asking::unify::never_built_here(check)?.is_some())
     {
         return Ok(Reach::Ended);
     }
@@ -781,9 +781,9 @@ fn fixed(
                 let origin = check.state.origin_of(held.local);
                 let level = check
                     .state
-                    .locals
+                    .locals()
                     .get(&origin)
-                    .map(|&binder| check.state.binders[binder as usize].level as usize);
+                    .map(|&binder| check.state.binders()[binder as usize].level as usize);
                 level.is_some_and(|level| level < depth).then_some(origin)
             }
             false => None,
@@ -1165,9 +1165,9 @@ fn names_inside(check: &mut Walking<'_>, value: Value, depth: usize) -> Stopping
     for local in check.locals_named(value)? {
         let run = &check.below.state;
         let level = run
-            .locals
+            .locals()
             .get(&local)
-            .map(|&binder| run.binders[binder as usize].level as usize);
+            .map(|&binder| run.binders()[binder as usize].level as usize);
         if level.is_some_and(|level| level >= depth) {
             return Ok(true);
         }
@@ -1552,7 +1552,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
         fields.push((None, empty, Some(luminus_rules::terms::Class::Ghost)));
     }
     let first = fields.len();
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     // The fields are named by their levels in the writer
     // (`writes::WriterLevel`).
     let level = crate::walk::writes::WriterLevel::now(check);
@@ -1573,7 +1573,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
                     for (group, members) in shared.iter().enumerate() {
                         for (of, part) in members {
                             if *of == at {
-                                let value = check.state.scope[opened_from + group].local;
+                                let value = check.state.scope()[opened_from + group].local;
                                 replacing.push((part, value));
                             }
                         }
@@ -1792,11 +1792,11 @@ pub(crate) fn opened_fields<'s>(
                 let local = &local;
                 let origin = run.origin_of(*local);
                 let name = run
-                    .locals
+                    .locals()
                     .get(local)
-                    .map(|&binder| run.binders[binder as usize].level as usize)
+                    .map(|&binder| run.binders()[binder as usize].level as usize)
                     .and_then(|level| {
-                        let name = run.scope.get(level)?.name?;
+                        let name = run.scope().get(level)?.name?;
                         (run.find_depth(name) == Some(level)).then_some(name)
                     });
                 Some(crate::walk::loops::Handed {
@@ -1827,7 +1827,7 @@ pub(crate) fn decided_before(
     };
     let Some(meeting) = check
         .state
-        .context
+        .context()
         .get::<crate::walk::writes::Ends>(ends)
         .meeting()
     else {
@@ -1912,7 +1912,7 @@ pub(crate) fn decided_if_read(
     };
     let Some(meeting) = check
         .state
-        .context
+        .context()
         .get::<crate::walk::writes::Ends>(ends)
         .meeting()
     else {
@@ -1942,7 +1942,7 @@ pub(crate) fn over(check: &mut Walking<'_>, node: Node, variable: luminus_rules:
     };
     let Some(meeting) = check
         .state
-        .context
+        .context()
         .get::<crate::walk::writes::Ends>(ends)
         .meeting()
     else {

@@ -117,19 +117,19 @@ pub(crate) fn statement_ends(
                 Ok(()) => stop,
                 Err(wrong) => Stop::from(wrong),
             };
-            let root = check.state.statement.root();
+            let root = check.state.statement().root();
             blame(check, stop, at_node(root));
             debug_assert!(
-                check.state.logs.diagnostics.len() > diagnostics
-                    || check.state.of_statement.mentions_untyped.is_some(),
+                check.state.logs().diagnostics.len() > diagnostics
+                    || check.state.of_statement().mentions_untyped().is_some(),
                 "a statement that fails says why"
             );
             return;
         }
     };
-    let root = check.state.statement.root();
+    let root = check.state.statement().root();
     crate::report::usage::said(check, ended.faults, at_node(root));
-    let cycles = &mut check.state.cycles;
+    let cycles = check.state.cycles_mut();
     for (member, place) in ended.not_ending {
         cycles.not_ending.entry(member).or_default().push(place);
     }
@@ -143,7 +143,7 @@ pub(crate) fn statement_ends(
             Vec::new()
         }
     };
-    check.state.logs.reasons.extend(ended.reasons);
+    check.state.logs_mut().reasons.extend(ended.reasons);
     let written: Vec<Member> = bodies.iter().map(|(member, _)| *member).collect();
     // Each cycle of calls that is whole now is closed.
     crate::state::termination::bodies_written(check, &written, mentions);
@@ -199,10 +199,10 @@ pub fn check_block<'s>(
         check.forget_met();
         // Each statement spends within the budgets of the run, and its
         // `budget(n)` raises them from the attribute on.
-        let run = check.state.admissions.limits();
+        let run = check.state.admissions().limits();
         check.within(run);
-        let diagnostics = check.state.logs.diagnostics.len();
-        let declared = check.state.places.len();
+        let diagnostics = check.state.logs().diagnostics.len();
+        let declared = check.state.places().len();
         let outcome = statement(&mut check, &mut exports);
         statement_ends(&mut check, outcome, diagnostics, declared);
         // A definition alone in its cycle with no list is walked again,
@@ -236,7 +236,7 @@ pub fn check_block<'s>(
     // on that.
     let said = ended
         .state
-        .logs
+        .logs()
         .diagnostics
         .iter()
         .any(|diagnostic| diagnostic.code.severity() == luminus_diagnostics::Severity::Error);
@@ -253,7 +253,7 @@ pub fn check_block<'s>(
     let mut run = state;
     let (frozen, region) = match given_up {
         true => judged.give_up(&shapes),
-        false => judged.admit(run.admissions, &shapes),
+        false => judged.admit(run.admissions(), &shapes),
     };
     let set_apart: Vec<(Arc<Block>, Vec<Member>)> = frozen
         .as_ref()
@@ -262,18 +262,19 @@ pub fn check_block<'s>(
         .into_iter()
         .map(|at| (Arc::clone(&shapes[at].1), shapes[at].0.clone()))
         .collect();
+    let mut run = run.into_ended();
     // A block of no member is none.
     let frozen = (!run.places.is_empty()).then_some(frozen);
     let roles_read = std::mem::take(&mut run.roles_read);
-    let roles = std::mem::take(&mut run.roles_in_work);
-    let instances = std::mem::take(&mut run.instances_in_work);
+    let roles = std::mem::take(&mut run.roles);
+    let instances = std::mem::take(&mut run.instances);
     let instances_failed = std::mem::take(&mut run.instances_failed)
         .into_iter()
         .map(|(name, statement)| (name.to_owned(), statement))
         .collect();
     // A row of a `match` reached on several paths is walked on each, and
     // says there what it says once.
-    let mut diagnostics = run.logs.diagnostics.into_vec();
+    let mut diagnostics = std::mem::take(&mut run.logs.diagnostics).into_vec();
     let mut said = Set::default();
     diagnostics.retain(|diagnostic| said.insert((diagnostic.code, diagnostic.place)));
     let mut rules = Vec::new();
@@ -680,7 +681,7 @@ pub(crate) fn decide_by_type(check: &mut Walking<'_>, member: Member, type_: Val
 fn undefined(check: &mut Walking<'_>) {
     let (run, writer) = check.below.state_and_rules();
     let mut left: Vec<(Member, u32)> = run
-        .own
+        .own()
         .values()
         .filter(|own| !own.defined)
         .filter_map(|own| Some((own.member?, own.statement)))
@@ -688,9 +689,10 @@ fn undefined(check: &mut Walking<'_>) {
     left.sort_unstable();
     for &(member, _) in &left {
         writer.failed(member);
-        run.logs.diagnostics.push(Diagnostic::new(
+        let place = run.places()[member.index()];
+        run.logs_mut().diagnostics.push(Diagnostic::new(
             Code::DeclarationWithoutDefinition,
-            run.places[member.index()],
+            place,
             Message::new(""),
         ));
     }
@@ -700,18 +702,18 @@ fn undefined(check: &mut Walking<'_>) {
 pub(crate) fn reserve(check: &mut Walking<'_>, at: At) -> Member {
     let (run, writer) = check.below.state_and_rules();
     let place = run.place(at);
-    run.places.push(place);
+    run.reserved_at(place);
     writer.reserve_member()
 }
 
 /// Refuses a name that the file or the block already defines.
 fn new_name<'s>(check: &mut Walking<'s>, name: Token) -> Stopping<&'s str> {
     let run = &mut check.below.state;
-    let written = run.statement.token_text(name);
-    let now = run.statement_index;
-    let earlier = run.own.contains_key(written)
+    let written = run.statement().token_text(name);
+    let now = run.statement_index();
+    let earlier = run.own().contains_key(written)
         || run
-            .names
+            .names()
             .entries()
             .get(written)
             .is_some_and(|named| named.statement < now);
@@ -730,7 +732,7 @@ fn new_name<'s>(check: &mut Walking<'s>, name: Token) -> Stopping<&'s str> {
 fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping<()> {
     let first = crate::state::checker::unknowns(check).len();
     let run = &check.below.state;
-    let (statement, index) = (run.statement, run.statement_index);
+    let (statement, index) = (run.statement(), run.statement_index());
     let export = |name: &str, public: bool, member: Option<Member>| Export {
         name: name.to_owned(),
         statement: index,
@@ -747,7 +749,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             declared_type: None,
             value,
             ..
-        } if !check.state.own.contains_key(statement.token_text(name))
+        } if !check.state.own().contains_key(statement.token_text(name))
             && let Some(stands) = stands_for(check, value)? =>
         {
             // The name is the module, or the field of a module, that the
@@ -783,7 +785,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     None
                 }
             };
-            check.state.own.insert(
+            check.state.name_own(
                 written,
                 Own {
                     statement: index,
@@ -874,7 +876,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             let written = statement.token_text(name);
             let ahead = check
                 .state
-                .own
+                .own()
                 .get(written)
                 .copied()
                 .filter(|own| !own.defined);
@@ -891,7 +893,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     // It failed and left no type: its name is bound to
                     // nothing.
                     let written = new_name(check, name)?;
-                    check.state.own.insert(
+                    check.state.name_own(
                         written,
                         Own {
                             statement: index,
@@ -915,10 +917,10 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 }
                 let own = *check
                     .state
-                    .own
+                    .own()
                     .get(written)
                     .expect("the declaration is there");
-                check.state.own.insert(
+                check.state.name_own(
                     written,
                     Own {
                         defined: true,
@@ -983,7 +985,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     &mut constructors,
                     None,
                 );
-                let member = check.state.of_statement.self_type;
+                let member = check.state.of_statement().self_type();
                 let outcome = outcome.and_then(|()| match (&attributes.log, member) {
                     (Some((node, logs)), Some(member)) => {
                         let type_ = crate::asking::log_entries::former_type(check, member)?;
@@ -997,7 +999,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     _ => Ok(()),
                 });
                 let outcome = outcome.and_then(|()| state_role(check, attributes.role, member));
-                check.state.own.insert(
+                check.state.name_own(
                     written,
                     Own {
                         statement: index,
@@ -1022,7 +1024,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 check.rules.failed(member);
             }
             let outcome = state_instance(check, attributes.instance, name, member, outcome);
-            check.state.own.insert(
+            check.state.name_own(
                 written,
                 Own {
                     statement: index,
@@ -1055,7 +1057,7 @@ fn module_pattern<'s>(
     value: Node,
 ) -> Stopping<()> {
     let run = &check.below.state;
-    let (statement, index) = (run.statement, run.statement_index);
+    let (statement, index) = (run.statement(), run.statement_index());
     let no_module = |check: &mut Walking<'s>| {
         check.state.error_found_by(
             Code::StatementNotAllowedHere,
@@ -1109,7 +1111,7 @@ fn module_pattern<'s>(
             (found, _) => {
                 outcome = Err(no_field(run, module, field, found));
                 Stands::Failed(Failure {
-                    module: Arc::from(run.names.header().name.as_str()),
+                    module: Arc::from(run.names().header().name.as_str()),
                     statement: index,
                 })
             }
@@ -1128,14 +1130,14 @@ fn module_pattern<'s>(
 /// `declared` on and on the member it defined, which the rules read.
 fn state_budget(check: &mut Walking<'_>, declared: usize) {
     let (run, writer) = check.below.state_and_rules();
-    let Some(budget) = run.of_statement.budget else {
+    let Some(budget) = run.of_statement().budget() else {
         return;
     };
     let members: Vec<Member> = writer
         .writer()
         .members()
         .skip(declared)
-        .take(run.places.len() - declared)
+        .take(run.places().len() - declared)
         .collect();
     for member in members.into_iter().chain(check.of_statement.defining) {
         writer.state_budget(member, budget);
@@ -1210,9 +1212,9 @@ fn state_instance(
     };
     let Some(member) = member else {
         let run = &mut check.below.state;
-        let written = run.statement.token_text(name);
-        let statement = run.statement_index;
-        run.instances_failed.push((written, statement));
+        let written = run.statement().token_text(name);
+        let statement = run.statement_index();
+        run.instance_failed(written, statement);
         return outcome;
     };
     let does_not_fit = |check: &mut Walking<'_>, text: &'static str| {
@@ -1254,7 +1256,7 @@ fn state_instance(
             return Err(wrong.into());
         }
     };
-    let names = check.state.names;
+    let names = check.state.names();
     let own = |address: usize| address == 0 || names.holds(address);
     if !own(slot.0.0) && !own(slot.1.0) {
         return Err(does_not_fit(
@@ -1263,9 +1265,7 @@ fn state_instance(
         ));
     }
     let run = &check.below.state;
-    if run.instances_in_work.iter().any(|(at, _)| *at == slot)
-        || names.instances().contains_key(&slot)
-    {
+    if run.declares_instance(slot) || names.instances().contains_key(&slot) {
         return Err(check.state.error_found_by(
             Code::NameDefinedTwice,
             "tokens.md#traits-and-instances",
@@ -1310,7 +1310,7 @@ fn state_instance(
             ));
         }
     }
-    check.state.instances_in_work.push((slot, member));
+    check.state.instance_declared(slot, member);
     outcome
 }
 
@@ -1774,7 +1774,7 @@ fn state_role(
         let _ = check.rules.state_known(member, None);
         return Err(stop);
     }
-    check.state.roles_in_work.push((name, member));
+    check.state.role_declared(name, member);
     Ok(())
 }
 
@@ -1782,11 +1782,12 @@ fn state_role(
 fn untyped(check: &mut Walking<'_>, name: &str, outcome: Stopping<()>) -> Stopping<()> {
     crate::state::roles::rows_told(check);
     let run = &mut check.below.state;
-    if let (Err(_), Some((mentions, failure))) = (&outcome, &run.of_statement.mentions_untyped) {
+    if let (Err(_), Some((mentions, failure))) = (&outcome, &run.of_statement().mentions_untyped())
+    {
         check.logs.not_checked.push(NotChecked {
             name: name.to_owned(),
             mentions: (*mentions).to_owned(),
-            statement: run.statement_index,
+            statement: run.statement_index(),
             failure: failure.clone(),
         });
     }
@@ -1849,7 +1850,7 @@ fn signature(
     node: Node,
     first: usize,
 ) -> Stopping<(Typed, Value)> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let form = match marking(statement, node) {
         Marking::Kind(_, operand) => operand,
         _ => node,
@@ -1902,26 +1903,26 @@ fn define_ahead(
 
 fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> Stopping<()> {
     let (run, writer) = check.below.state_and_rules();
-    run.of_statement.self_value = Some(member);
-    check.of_statement.self_function = own_function(run.statement, value);
+    run.replace_self_value(Some(member));
+    check.of_statement.self_function = own_function(run.statement(), value);
     check.of_statement.self_label = check
         .of_statement
         .self_function
-        .and_then(|function| match run.statement.expression(function) {
+        .and_then(|function| match run.statement().expression(function) {
             Expression::Function {
                 name: Some(label), ..
-            } => Some((run.statement.token_text(label), member)),
+            } => Some((run.statement().token_text(label), member)),
             _ => None,
         });
     check.of_statement.defining = Some(member);
-    if run.of_statement.only_when_closed {
+    if run.of_statement().only_when_closed() {
         writer.state_only_when_closed(member);
     }
     // The calls of a part walked when the statement ends are of this
     // body too. A function that writes its signature is walked as one
     // with its type declared: the signature first, then the body, whose
     // rule is given the body the member awaits.
-    let function = own_function(check.state.statement, value);
+    let function = own_function(check.state.statement(), value);
     let body = luminus_rules::Typing::definition_body(check, member, |check, body, signature| {
         body_driven(check, member, |check, expected| match function {
             Some(function) => {
@@ -1939,9 +1940,9 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
     // The rules write the body where the statement ends.
     check.logs.bodies.push((member, body));
     if let Some(source) =
-        crate::walk::measure::Source::of(run.statement, run.statement_index, value)
+        crate::walk::measure::Source::of(run.statement(), run.statement_index(), value)
     {
-        run.cycles.sources.insert(member, source);
+        run.cycles_mut().sources.insert(member, source);
     }
     Ok(())
 }
@@ -1991,7 +1992,7 @@ fn definition_of<'s>(
     first: usize,
     member: &mut Option<Member>,
 ) -> Stopping<luminus_rules::Declared> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     if let Some(declared_type) = declared_type {
         let (typed, type_) = signature(check, reserved, declared_type, first)?;
         check.rules.declare(reserved, &typed)?;
@@ -2015,10 +2016,10 @@ fn definition_of<'s>(
             finish(check, first)?;
             let (run, writer) = check.below.state_and_rules();
             writer.declare(reserved, signature)?;
-            run.of_statement.self_value = Some(reserved);
+            run.replace_self_value(Some(reserved));
             check.of_statement.self_label = label.map(|label| (label, reserved));
             check.of_statement.defining = Some(reserved);
-            if run.of_statement.only_when_closed {
+            if run.of_statement().only_when_closed() {
                 writer.state_only_when_closed(reserved);
             }
             let type_ = check.value(signature)?;
@@ -2057,9 +2058,9 @@ fn definition_of<'s>(
         // The rules write the body where the statement ends.
         check.logs.bodies.push((reserved, written.typed));
         if let Some(source) =
-            crate::walk::measure::Source::of(run.statement, run.statement_index, value)
+            crate::walk::measure::Source::of(run.statement(), run.statement_index(), value)
         {
-            run.cycles.sources.insert(reserved, source);
+            run.cycles_mut().sources.insert(reserved, source);
         }
         return top_level_class(check, type_, false, None, value);
     }
@@ -2082,7 +2083,7 @@ fn definition_of<'s>(
     // The rules write the body where the statement ends.
     check.logs.bodies.push((reserved, typed));
     check.of_statement.defining = Some(reserved);
-    if run.of_statement.only_when_closed {
+    if run.of_statement().only_when_closed() {
         writer.state_only_when_closed(reserved);
     }
     *member = Some(reserved);
@@ -2132,7 +2133,7 @@ fn type_definition(
     // `tracked`, whose last constructor `W` holds.
     if let Some((width, at)) = tag {
         let bytes = width.bytes();
-        let Some(former) = check.state.of_statement.self_type else {
+        let Some(former) = check.state.of_statement().self_type() else {
             return Ok(());
         };
         let last = constructors.len().saturating_sub(1) as u64;
@@ -2170,8 +2171,8 @@ pub(crate) fn type_in_block(
     )?;
     check
         .state
-        .of_statement
-        .self_type
+        .of_statement()
+        .self_type()
         .ok_or(Wrong::Malformed.into())
 }
 
@@ -2191,7 +2192,7 @@ fn type_over(
     let labelled = |check: &Walking<'_>| {
         check
             .state
-            .context
+            .context()
             .innermost::<crate::walk::local::TypeLabel<'_>>()
             .map(|(at, _)| at)
     };
@@ -2200,7 +2201,7 @@ fn type_over(
     if labelled(check) != around {
         check
             .state
-            .context
+            .context_mut()
             .pop::<crate::walk::local::TypeLabel<'_>>()?;
     }
     outcome
@@ -2215,7 +2216,7 @@ fn type_labelled(
     (closed, unbound): (&[crate::walk::signatures::Item], bool),
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let Expression::Type {
         name: label,
         parameters,
@@ -2257,14 +2258,14 @@ fn type_labelled(
     };
     let forming = check.declare_former(former, &former_type, stated as u32, tag)?;
     let run = &mut check.below.state;
-    run.of_statement.self_type = Some(former);
+    run.replace_self_type(Some(former));
     if let Some(label) = label {
         let label = crate::walk::local::TypeLabel {
             name: statement.token_text(label),
             former,
             closed: (!closed.is_empty()).then(|| closed.to_vec()),
         };
-        run.context.push(label);
+        run.context_mut().push(label);
     }
     run.declare_former(former);
 
@@ -2311,7 +2312,7 @@ fn type_labelled(
         let binders: Vec<Node> = parameters.iter().chain(&fields).copied().collect();
         let mut items = closed.to_vec();
         items.extend(as_written(&binders));
-        let depth = check.state.scope.len();
+        let depth = check.state.scope().len();
         let result = |check: &mut Walking<'_>| match form.result {
             Some(result) => infer(check, result),
             None if written_stated == all.len() => at_parameters(check, former, depth, stated),
@@ -2368,7 +2369,7 @@ fn type_labelled(
         check.fields.insert(
             member,
             Written {
-                statement: run.statement_index,
+                statement: run.statement_index(),
                 parameters: stated as u32,
                 fields,
                 result: form.result,
@@ -2388,7 +2389,7 @@ fn type_labelled(
     check
         .logs
         .formers_owed
-        .push((former, run.statement_index, name));
+        .push((former, run.statement_index(), name));
     formed
         .judged(&mut check.rules)
         .map_err(|refusal| blame(check, refusal.into(), name))
@@ -2410,7 +2411,7 @@ fn writes_a_sort(statement: Statement<'_>, declared_type: Node) -> bool {
 /// constructor that writes no result repeats them all. O(the constructors times the
 /// parameters).
 fn stated_parameters(check: &Walking<'_>, parameters: &[Node], constructors: &[Node]) -> usize {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let name = |binder: Node| match statement.binder(binder) {
         BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
             Some(statement.token_text(name))
@@ -2498,7 +2499,7 @@ fn block_end_said<'s>(
     statements: &'s [Statement<'s>],
 ) {
     let end = check.end().clone();
-    let root = check.state.statement.root();
+    let root = check.state.statement().root();
     crate::report::usage::said(check, end.owed.clone(), at_node(root));
     for (former, refusal) in &end.formers {
         let written = walked
@@ -2508,9 +2509,9 @@ fn block_end_said<'s>(
             .find(|(owed, _, _)| owed == former)
             .map(|&(_, index, name)| (index, name));
         if let Some((index, name)) = written {
-            let run = &mut check.state;
-            run.statement = statements[index as usize];
-            run.statement_index = index;
+            check
+                .state
+                .stand_in_statement(statements[index as usize], index);
             blame(check, (*refusal).into(), name);
         }
     }
@@ -2519,7 +2520,7 @@ fn block_end_said<'s>(
         // What a field waits on was said where it was written.
         luminus_rules::Refusal::Stuck(_) => {}
         luminus_rules::Refusal::Wrong(wrong) | luminus_rules::Refusal::Differs(wrong, _) => {
-            let at = check.state.statement.root();
+            let at = check.state.statement().root();
             blame(check, (*wrong).into(), at_node(at));
         }
     };
@@ -2531,7 +2532,7 @@ fn block_end_said<'s>(
                 None => "the type being defined stands in an index",
             };
             let place = field_place(check, &walked.fields, *constructor, *field);
-            check.state.logs.diagnostics.push(Diagnostic::new(
+            check.state.logs_mut().diagnostics.push(Diagnostic::new(
                 Code::NotStrictlyPositive,
                 place,
                 Message::new(message),
@@ -2543,7 +2544,7 @@ fn block_end_said<'s>(
         Err(refusal) => stuck(check, refusal),
         Ok(Some((constructor, field))) => {
             let place = field_place(check, &walked.fields, *constructor, Some(*field));
-            check.state.logs.diagnostics.push(Diagnostic::new(
+            check.state.logs_mut().diagnostics.push(Diagnostic::new(
                 Code::OfItsThreadStored,
                 place,
                 Message::new(
@@ -2559,7 +2560,7 @@ fn block_end_said<'s>(
     // said an error already, which a statement that failed leaves.
     let said = check
         .state
-        .logs
+        .logs()
         .diagnostics
         .iter()
         .any(|diagnostic| diagnostic.code.severity() == luminus_diagnostics::Severity::Error);
@@ -2567,8 +2568,7 @@ fn block_end_said<'s>(
         let place = Place::of_spot(unmet.spot)
             .unwrap_or_else(|| crate::state::checker::standing_place(check));
         let run = &mut check.state;
-        run.statement = statements[place.statement as usize];
-        run.statement_index = place.statement;
+        run.stand_in_statement(statements[place.statement as usize], place.statement);
         match unmet.reason {
             Wrong::Mismatch => {
                 crate::report::printer::mismatch(
@@ -2606,11 +2606,11 @@ fn field_place<C>(
             };
             match node {
                 Some(node) => (written.statement, at_node(node)),
-                None => (written.statement, run.places[constructor.index()].at),
+                None => (written.statement, run.places()[constructor.index()].at),
             }
         }
         None => {
-            let place = run.places[constructor.index()];
+            let place = run.places()[constructor.index()];
             (place.statement, place.at)
         }
     };
@@ -2632,7 +2632,7 @@ fn at_parameters(
     let subject = check.subject();
     let applied =
         crate::tokens::checked::called(check, head, &subject, count, |check, parameter| {
-            let Value::Local(local) = check.state.scope[depth + parameter.position].local else {
+            let Value::Local(local) = check.state.scope()[depth + parameter.position].local else {
                 return Err(Stop::from(luminus_rules::Wrong::Malformed));
             };
             Ok::<_, Stop>(check.variable(Fresh::NEW, local)?)

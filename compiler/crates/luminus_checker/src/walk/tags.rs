@@ -166,19 +166,19 @@ fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
     // it has.
     let here = match &block {
         None => run
-            .own
+            .own()
             .values()
             .find(|own| own.member == Some(member))
             .map(|own| {
                 (
                     own.statement,
-                    run.own_types.get(&member).map_or(0, Vec::len),
+                    run.own_types().get(&member).map_or(0, Vec::len),
                 )
             }),
-        Some(block) if run.names.holds(std::sync::Arc::as_ptr(block) as usize) => {
-            run.names.statement_of(block, member).map(|statement| {
+        Some(block) if run.names().holds(std::sync::Arc::as_ptr(block) as usize) => {
+            run.names().statement_of(block, member).map(|statement| {
                 let count = run
-                    .names
+                    .names()
                     .constructors_of(block, member)
                     .map_or(0, <[_]>::len);
                 (statement, count)
@@ -212,6 +212,6 @@ fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
             format!("#[tag({width})]\n{}", written_in.token_text(first)),
         );
     }
-    check.state.logs.diagnostics.push(diagnostic);
+    check.state.logs_mut().diagnostics.push(diagnostic);
     Ok(Stop::Reported)
 }

@@ -58,7 +58,7 @@ pub(crate) fn formed<'s>(
     check: &mut Walking<'s>,
     node: Node,
 ) -> Stopping<Option<luminus_rules::Typed>> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let (primary, entries): (Node, Option<Children<'s>>) = match statement.expression(node) {
         Expression::Name(_) => (node, None),
         Expression::Operand {
@@ -80,9 +80,12 @@ pub(crate) fn formed<'s>(
     if let Expression::Name(name) = statement.expression(primary) {
         let written = statement.token_text(name);
         let run = &check.below.state;
-        let now = run.statement_index;
-        let of_file = run.own.get(written).is_some_and(|own| own.statement < now)
-            || run.names.entries().contains_key(written);
+        let now = run.statement_index();
+        let of_file = run
+            .own()
+            .get(written)
+            .is_some_and(|own| own.statement < now)
+            || run.names().entries().contains_key(written);
         if run.find(written).is_some() || !of_file {
             return Ok(None);
         }
@@ -156,7 +159,7 @@ pub(crate) fn formed<'s>(
         return Ok(given_up(check, head));
     }
 
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     let mut forming = Forming {
         head: Some((
             head.standing_anywhere()
@@ -176,7 +179,7 @@ pub(crate) fn formed<'s>(
             // Each field bound since stands for the parameter it was
             // made for: its binder is the entry of the scope it made.
             while forming.fields < position.min(left.len()) {
-                let local = check.state.scope[depth + forming.fields].local;
+                let local = check.state.scope()[depth + forming.fields].local;
                 forming.fields += 1;
                 if let Value::Local(field) = local
                     && crate::asking::unify::give_fitted(check, &mut forming.telescope, local)

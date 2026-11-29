@@ -137,7 +137,7 @@ pub(super) fn mended_at(
     // where that value still stands (`walk/starts.rs`, `Logs::started`).
     let given: Vec<(u32, Local)> = check
         .state
-        .logs
+        .logs()
         .started
         .get(&shell.local)
         .cloned()

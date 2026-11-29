@@ -64,7 +64,7 @@ pub(crate) fn bind<'s>(
     name: Token,
     initial: Local,
 ) -> Stopping<()> {
-    let written = check.state.statement.token_text(name);
+    let written = check.state.statement().token_text(name);
     let held = check.local_type(initial);
     made(
         check,
@@ -85,7 +85,7 @@ pub(crate) fn bind_empty<'s>(
     name: Token,
     held: Value,
 ) -> Stopping<Local> {
-    let written = check.state.statement.token_text(name);
+    let written = check.state.statement().token_text(name);
     made(check, item, Some(written), (None, held), false)
 }
 
@@ -226,7 +226,7 @@ fn in_front(
 
 /// Whether a cell was bound since the scope stood at `depth`.
 pub(crate) fn bound_since(check: &Walking<'_>, depth: usize) -> bool {
-    check.state.scope[depth.min(check.state.scope.len())..]
+    check.state.scope()[depth.min(check.state.scope().len())..]
         .iter()
         .any(|entry| matches!(entry.local, Value::Local(local) if cell_of(check, local).is_some()))
 }
@@ -344,12 +344,12 @@ pub(crate) fn ended_at<'s>(
     depth: usize,
     of_statement: bool,
 ) -> Stopping<Vec<Local>> {
-    let lent = match check.state.context.last::<crate::walk::front::Front>() {
+    let lent = match check.state.context().last::<crate::walk::front::Front>() {
         Some(crate::walk::front::Front::Writing(writing)) => writing.lent,
         Some(crate::walk::front::Front::Body(_, _, _, lent)) => *lent,
         _ => false,
     };
-    let ending: Vec<(Local, Cell)> = check.state.scope[depth..]
+    let ending: Vec<(Local, Cell)> = check.state.scope()[depth..]
         .iter()
         .rev()
         .filter_map(|entry| match entry.local {
@@ -490,7 +490,7 @@ pub(crate) fn field_of(
     name: Token,
     known: Option<u32>,
 ) -> Stopping<Field> {
-    let written = check.state.statement.token_text(name);
+    let written = check.state.statement().token_text(name);
     let Some(of) = check.pointed(at.type_())? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };

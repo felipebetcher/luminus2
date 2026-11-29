@@ -323,7 +323,7 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
         if walk.statement.is_some()
             && check
                 .state
-                .context
+                .context()
                 .last::<crate::state::context::OpenStatement>()
                 .map(|open| open.0)
                 == walk.statement
@@ -395,7 +395,7 @@ impl<'s> Step<'s> {
     /// Walks what the step chose at an end (`Chosen`): the rule of its
     /// form, which does not wait on the type it waited on.
     fn chosen(self, check: &mut Walking<'s>, choice: Choice) -> Stopping<Typed> {
-        let statement = check.state.statement;
+        let statement = check.state.statement();
         match (self, choice) {
             (Self::Check { node, expected }, Choice::OwnTuple) => {
                 let Expression::Tuple { entries } = statement.expression(node) else {
@@ -533,7 +533,7 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
         return Ok(None);
     };
     let waits = check.waits_on(expected.type_())?.is_some();
-    let choice = match check.state.statement.expression(node) {
+    let choice = match check.state.statement().expression(node) {
         Expression::Tuple { .. } if waits => Choice::OwnTuple,
         Expression::Lambda { .. } if !waits => Choice::Lambda,
         _ => return Ok(None),
@@ -550,7 +550,7 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
         return None;
     };
     let choice = match walk.step() {
-        Step::Check { node, .. } => match check.state.statement.expression(*node) {
+        Step::Check { node, .. } => match check.state.statement().expression(*node) {
             Expression::Number(_) => Choice::Number,
             _ => return None,
         },

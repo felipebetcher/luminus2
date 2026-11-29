@@ -45,7 +45,7 @@ fn written_of(check: &Walking<'_>, local: Local) -> Vec<(u32, Local)> {
         .filter(|written| {
             written.of == local
                 && run
-                    .scope
+                    .scope()
                     .get(written.at)
                     .is_some_and(|entry| entry.local == Value::Local(written.held))
         })
@@ -74,7 +74,7 @@ pub(crate) fn field_number(
     let Some((_, signs)) = crate::report::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
-    let written = check.state.statement.token_text(name);
+    let written = check.state.statement().token_text(name);
     Ok(signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -93,7 +93,7 @@ fn field_of(check: &mut Walking<'_>, local: Local, name: Token) -> Stopping<Opti
     let Some((fields, signs)) = crate::report::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
-    let written = check.state.statement.token_text(name);
+    let written = check.state.statement().token_text(name);
     let Some(number) = signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -142,7 +142,7 @@ pub(crate) fn field_written(
     let Value::Local(held) = held else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let at = check.state.scope.len() - 1;
+    let at = check.state.scope().len() - 1;
     check.logs.written_fields.push(Written {
         of: local,
         field: number,
@@ -190,7 +190,7 @@ pub(crate) fn path_written(
     let Value::Local(held) = held else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let at = check.state.scope.len() - 1;
+    let at = check.state.scope().len() - 1;
     check.logs.written_fields.push(Written {
         of: local,
         field: number,
@@ -220,7 +220,7 @@ fn rebuilt(
     let Some((record, signs)) = crate::report::printer::field_signs(check, type_)? else {
         return Err(no_field(check, first));
     };
-    let written = check.state.statement.token_text(first);
+    let written = check.state.statement().token_text(first);
     let Some(position) = signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))

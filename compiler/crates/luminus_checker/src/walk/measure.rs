@@ -166,7 +166,7 @@ pub(crate) fn fueled_type<'s>(
     let telescope = check.telescope(type_)?;
     let count = telescope.count() as usize;
     let kind = check.telescope_kind(&telescope).ok();
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     let telescope = std::cell::RefCell::new(telescope);
     let mut made = None;
     let typed = crate::asking::function_drivers::function_type_driven(
@@ -176,7 +176,7 @@ pub(crate) fn fueled_type<'s>(
         (None, None),
         |check, position, _| {
             if position == count {
-                let binders: Vec<(Option<&str>, Value)> = check.state.scope[depth..]
+                let binders: Vec<(Option<&str>, Value)> = check.state.scope()[depth..]
                     .iter()
                     .map(|entry| (entry.name, entry.local))
                     .collect();
@@ -245,7 +245,7 @@ fn tests_of(
     node: luminus_syntax::Node,
 ) -> Vec<(luminus_syntax::Node, luminus_syntax::Node)> {
     use luminus_syntax::{Expression, NodeKind, Postfix, StatementForm};
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let (body, calls) = match statement.expression(node) {
         Expression::Loop { name, body, .. } => (body, vec![statement.token_text(name)]),
         Expression::Function {
@@ -350,7 +350,7 @@ fn gap(
     below: luminus_syntax::Node,
     above: luminus_syntax::Node,
 ) -> Stopping<Option<Candidate>> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let text = |node: luminus_syntax::Node| {
         let tokens: Vec<&str> = statement
             .tokens(node)
@@ -525,7 +525,7 @@ fn role_member<'s>(
 pub(crate) fn begins(check: &mut Walking<'_>, join: Local, position: usize, made: Made) {
     check.below.logs.fueled.push((join, position));
     let run = &mut check.below.state;
-    run.context.push(Fuel {
+    run.context_mut().push(Fuel {
         members: vec![Measured::of(Callee::Join(join), position, made)],
         current: 0,
     });
@@ -534,7 +534,7 @@ pub(crate) fn begins(check: &mut Walking<'_>, join: Local, position: usize, made
 /// The fuel binder of the function whose body is walked next.
 pub(crate) fn binder_entered(check: &mut Walking<'_>, local: Value) {
     if let Value::Local(local) = local {
-        check.state.context.change_last::<Fuel, ()>(|fuel| {
+        check.state.context_mut().change_last::<Fuel, ()>(|fuel| {
             let current = fuel.current;
             let before = fuel.members[current].binder.replace(local);
             (
@@ -583,7 +583,7 @@ pub(crate) fn ends(
     place: Place,
     what: Recursion,
 ) -> Stopping<Vec<u32>> {
-    let fuel = check.state.context.pop::<Fuel>()?;
+    let fuel = check.state.context_mut().pop::<Fuel>()?;
     let measured = &fuel.members[0];
     let Callee::Join(join) = measured.callee else {
         return Err(luminus_rules::Wrong::Malformed.into());
@@ -1263,8 +1263,8 @@ pub(crate) fn again_owed<'s>(
     check: &mut Walking<'s>,
     statements: &[luminus_syntax::Statement<'s>],
 ) {
-    while !check.state.cycles.again.is_empty() {
-        let part = check.state.cycles.again.remove(0);
+    while !check.state.cycles().again.is_empty() {
+        let part = check.state.cycles_mut().again.remove(0);
         again_part(check, statements, &part);
     }
 }
@@ -1274,18 +1274,18 @@ pub(crate) fn again_owed<'s>(
 /// error the first walk did not give is a fault of the compiler.
 fn verdicts_only(check: &mut Walking<'_>, diagnostics: usize) {
     let run = &mut check.below.state;
-    let said = run.logs.diagnostics.split_off(diagnostics);
+    let said = run.logs_mut().diagnostics.split_off(diagnostics);
     for diagnostic in said {
         let measure = matches!(
             diagnostic.code,
             Code::CannotProveItEnds | Code::BudgetPassed
         );
         if measure {
-            run.logs.diagnostics.push(diagnostic);
+            run.logs_mut().diagnostics.push(diagnostic);
         } else if diagnostic.code.severity() == luminus_diagnostics::Severity::Error {
             let place = diagnostic.place;
-            run.logs.diagnostics.push(diagnostic);
-            run.logs.diagnostics.push(luminus_diagnostics::Diagnostic::new(
+            run.logs_mut().diagnostics.push(diagnostic);
+            run.logs_mut().diagnostics.push(luminus_diagnostics::Diagnostic::new(
                 Code::CompilerFault,
                 place,
                 Message::new("a definition walked again with a fuel is refused where its first walk was not"),
@@ -1331,7 +1331,7 @@ fn again_part<'s>(
 ) {
     let mut sources = Vec::with_capacity(members.len());
     for member in members {
-        let Some(source) = check.state.cycles.sources.get_mut(member) else {
+        let Some(source) = check.state.cycles_mut().sources.get_mut(member) else {
             return;
         };
         source.walked = true;
@@ -1339,19 +1339,21 @@ fn again_part<'s>(
     }
     let first = sources[0].statement;
     check.start(statements[first as usize], first);
-    let limits = check.state.admissions.limits();
+    let limits = check.state.admissions().limits();
     check.within(limits);
     let run = &mut check.below.state;
-    let diagnostics = run.logs.diagnostics.len();
-    let declared = run.places.len();
+    let diagnostics = run.logs().diagnostics.len();
+    let declared = run.places().len();
     // The reasons of the first walk stand for the first bodies alone.
-    run.logs.reasons.retain(|(of, _)| !members.contains(of));
+    run.logs_mut()
+        .reasons
+        .retain(|(of, _)| !members.contains(of));
     let walked = walk_part(check, statements, members, &sources);
     let (outcome, part) = match walked {
         Ok((part, maker)) => (Ok(()), Some((part, maker))),
         Err(stop) => (Err(stop), None),
     };
-    check.state.cycles.renamed.clear();
+    check.state.cycles_mut().renamed.clear();
     crate::walk::definition::statement_ends(check, outcome, diagnostics, declared);
     verdicts_only(check, diagnostics);
     let Some((part, maker)) = part else {
@@ -1387,7 +1389,7 @@ fn walk_part<'s>(
         check.rules.declare(fueled, &typed)?;
         let value = check.value(&typed)?;
         crate::walk::definition::decide_by_type(check, fueled, value);
-        check.state.cycles.renamed.push((member, fueled));
+        check.state.cycles_mut().renamed.push((member, fueled));
         measured.push(Measured::of(Callee::Member(fueled), position, made));
         part.push(Again {
             member,
@@ -1399,7 +1401,7 @@ fn walk_part<'s>(
             position,
         });
     }
-    check.state.context.push(Fuel {
+    check.state.context_mut().push(Fuel {
         members: measured,
         current: 0,
     });
@@ -1407,7 +1409,7 @@ fn walk_part<'s>(
         for (at, again) in part.iter().enumerate() {
             check
                 .state
-                .context
+                .context_mut()
                 .change_last::<Fuel, ()>(|fuel| {
                     let before = std::mem::replace(&mut fuel.current, at);
                     ((), Box::new(move |fuel| fuel.current = before))
@@ -1418,7 +1420,7 @@ fn walk_part<'s>(
         }
         Ok::<_, crate::state::checker::Stop>(())
     })();
-    let fuel = check.state.context.pop::<Fuel>()?;
+    let fuel = check.state.context_mut().pop::<Fuel>()?;
     walked?;
     let place = check.state.place(At::Node(part[0].function));
     let what = if part.len() == 1 {
@@ -1441,13 +1443,12 @@ fn in_statement<'s>(
 ) -> luminus_syntax::Statement<'s> {
     let statement = statements[index as usize];
     let run = &mut check.below.state;
-    if run.statement_index != index {
+    if run.statement_index() != index {
         check.of_statement.uses = None;
         check.of_statement.name_places = None;
         check.of_statement.ends_at.clear();
     }
-    run.statement = statement;
-    run.statement_index = index;
+    run.stand_in_statement(statement, index);
     statement
 }
 
@@ -1501,7 +1502,7 @@ fn walk_fueled<'s>(
         _ => None,
     };
     let run = &mut check.below.state;
-    run.of_statement.self_value = Some(again.member);
+    run.replace_self_value(Some(again.member));
     check.of_statement.self_label = label.map(|label| (statement.token_text(label), again.member));
     let names = &again.names;
     let count = again.position + 1;
@@ -1540,7 +1541,7 @@ fn walk_fueled<'s>(
         })
     });
     let run = &mut check.below.state;
-    run.of_statement.self_value = None;
+    run.replace_self_value(None);
     check.of_statement.self_label = None;
     walked
 }
@@ -1556,11 +1557,11 @@ fn rewritten<'s>(
 ) {
     let index = again.source.statement;
     check.start(statements[index as usize], index);
-    let limits = check.state.admissions.limits();
+    let limits = check.state.admissions().limits();
     check.within(limits);
     let run = &mut check.below.state;
-    let diagnostics = run.logs.diagnostics.len();
-    let declared = run.places.len();
+    let diagnostics = run.logs().diagnostics.len();
+    let declared = run.places().len();
     check.of_statement.defining = Some(again.member);
     let first_unknown = crate::state::checker::unknowns(check).len();
     let names = &again.names;
@@ -1569,7 +1570,7 @@ fn rewritten<'s>(
     let fueled = again.fueled;
     let body = luminus_rules::Typing::definition_body(check, again.member, |check, awaited, _| {
         crate::walk::definition::body_driven(check, again.member, |check, expected| {
-            let depth = check.state.scope.len();
+            let depth = check.state.scope().len();
             crate::asking::function_drivers::function_driven(
                 check,
                 (expected, Some(awaited)),
@@ -1589,7 +1590,7 @@ fn rewritten<'s>(
                 |check, _, asked| {
                     crate::walk::loops::function_body(check, |check| {
                         crate::tokens::in_front::body(check, (asked, None), |check| {
-                            let locals: Vec<Value> = check.state.scope[depth..]
+                            let locals: Vec<Value> = check.state.scope()[depth..]
                                 .iter()
                                 .map(|entry| entry.local)
                                 .collect();

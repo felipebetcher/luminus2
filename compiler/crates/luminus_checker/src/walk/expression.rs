@@ -180,7 +180,7 @@ pub(crate) fn check_against<'s>(
 /// type of that term, which its rule asks to be a sort. A `_` there is a
 /// type left to be found.
 pub(crate) fn written_type(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
-    if let Expression::Hole = check.state.statement.expression(node) {
+    if let Expression::Hole = check.state.statement().expression(node) {
         stand_at(check, at_node(node));
         return unknown_type(check, at_node(node));
     }
@@ -195,7 +195,7 @@ pub(crate) fn written_type(check: &mut Walking<'_>, node: Node) -> Stopping<Type
 /// An expression where a type is written, with the type of its term.
 pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> {
     // A tuple of values is no type (`language/syntax.md`, Tuple types).
-    if let Expression::Tuple { .. } = check.state.statement.expression(node) {
+    if let Expression::Tuple { .. } = check.state.statement().expression(node) {
         return Err(check.state.error_found_by(
             Code::TupleValueWhereTypeIsExpected,
             "syntax.md#tuple-types",
@@ -207,7 +207,7 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
     if let Expression::Operation {
         level: luminus_syntax::Level::Comparison,
         operands,
-    } = check.state.statement.expression(node)
+    } = check.state.statement().expression(node)
     {
         stand_at(check, at_node(node));
         let written = check
@@ -227,7 +227,7 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
 }
 
 fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     match statement.expression(node) {
         Expression::Operand { primary, postfixes } => operand(
             check,
@@ -252,11 +252,11 @@ fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             let subject = check.subject();
             crate::walk::local::self_called(check, node, None, subject)
         }
-        Expression::SelfType if check.state.of_statement.self_type.is_some() => {
+        Expression::SelfType if check.state.of_statement().self_type().is_some() => {
             let former = check
                 .state
-                .of_statement
-                .self_type
+                .of_statement()
+                .self_type()
                 .ok_or(luminus_rules::Wrong::Malformed)?;
             own(check, former)
         }
@@ -270,11 +270,11 @@ fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             let subject = check.subject();
             crate::walk::local::member_at(check, node, (member, &closed), None, subject)
         }
-        Expression::SelfValue if check.state.of_statement.self_value.is_some() => {
+        Expression::SelfValue if check.state.of_statement().self_value().is_some() => {
             let member = check
                 .state
-                .of_statement
-                .self_value
+                .of_statement()
+                .self_value()
                 .ok_or(luminus_rules::Wrong::Malformed)?;
             crate::walk::root_module::named_inside(check, member, at_node(node));
             own(check, member)
@@ -288,8 +288,8 @@ fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
 fn self_with_closed(check: &Walking<'_>) -> Stopping<(Member, Vec<crate::walk::signatures::Item>)> {
     check
         .state
-        .of_statement
-        .self_value
+        .of_statement()
+        .self_value()
         .zip(check.of_statement.self_value_closed.clone())
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
@@ -311,7 +311,7 @@ fn holding_out_of_place(check: &mut Walking<'_>, node: Node) -> crate::state::ch
 /// holds none of them.
 #[inline(never)]
 fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     match statement.expression(node) {
         Expression::Marked { .. } => match marking(statement, node) {
             Marking::Kind(kind, function_node) => function(
@@ -461,7 +461,7 @@ pub(crate) fn own_signature(
     stand_at(check, at_node(value));
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
-            let kind = match marking(check.state.statement, value) {
+            let kind = match marking(check.state.statement(), value) {
                 Marking::Kind(kind, _) => Some(kind),
                 _ => None,
             };
@@ -485,7 +485,7 @@ pub(crate) fn own_body<'s>(
     stand_at(check, at_node(value));
     luminus_rules::Typing::part(check, |check| {
         check.nested(|check| {
-            let statement = check.state.statement;
+            let statement = check.state.statement();
             match (marking(statement, value), statement.expression(function)) {
                 // As `infer_other` walks a function under its kind.
                 (Marking::Kind(kind, _), _) => {
@@ -511,7 +511,7 @@ pub(crate) fn own_body<'s>(
 }
 
 fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> Stopping<Typed> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     // A lambda, a constructor and a tuple read the type expected of them:
     // where it waits on an unknown, so does their walk.
     let takes_its_type = match statement.expression(node) {
@@ -705,7 +705,7 @@ fn named_member<'s>(
     check: &mut Walking<'s>,
     node: Node,
 ) -> Stopping<Option<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)>> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let (head, postfixes) = match statement.expression(node) {
         Expression::Name(head) => (head, None),
         Expression::Operand { primary, postfixes } => match statement.expression(primary) {
@@ -716,7 +716,7 @@ fn named_member<'s>(
     };
     let Some(postfixes) = postfixes else {
         let run = &mut check.below.state;
-        let written = run.statement.token_text(head);
+        let written = run.statement().token_text(head);
         return Ok(crate::state::resolve::member_named(run, written));
     };
     let mut fields = Vec::new();
@@ -811,7 +811,7 @@ pub(crate) fn unapplied<'s>(
     }
     // The lambda over the binders of the type expected, which calls the
     // function: it states no kind, and takes that of the type expected.
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     let lambda = crate::asking::function_drivers::function_driven(
         check,
         (expected, None),
@@ -824,7 +824,7 @@ pub(crate) fn unapplied<'s>(
         },
         |check, _, result| {
             // Its binders are the entries of the scope from `depth` on.
-            let locals: Vec<Value> = check.state.scope[depth..]
+            let locals: Vec<Value> = check.state.scope()[depth..]
                 .iter()
                 .map(|entry| entry.local)
                 .collect();
@@ -875,7 +875,7 @@ pub(crate) fn computed(
     let runs = !matches!(
         check.standing(),
         Standing::Erased | Standing::Constant { .. }
-    ) && check.state.context.any::<crate::walk::front::Front>();
+    ) && check.state.context().any::<crate::walk::front::Front>();
     let typed = if runs {
         luminus_rules::Typing::computed(check, walk)?
     } else {
@@ -1019,7 +1019,7 @@ fn initialized(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopp
     if !is_content(asked) {
         return Ok(None);
     }
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let constructor = match statement.expression(node) {
         Expression::Constructor { name } => Some(Some(name)),
         Expression::UnnamedConstructor { .. } => Some(None),
@@ -1085,7 +1085,7 @@ fn initialized(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopp
 /// A constructor called on its entries, against the type expected.
 #[inline(never)]
 fn construct_called(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopping<Typed> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let Expression::Operand {
         primary,
         mut postfixes,
@@ -1123,7 +1123,7 @@ fn construct_called(check: &mut Walking<'_>, node: Node, expected: Expected) -> 
 /// (`language/theory.md`, rule 6 of Rules): the field holds the name of
 /// the member, which is an action or none by its own body.
 fn lifts(check: &Walking<'_>) -> bool {
-    check.state.scope.is_empty() && check.given_whole()
+    check.state.scope().is_empty() && check.given_whole()
 }
 
 /// Writes a function as a member of the block: `walk` answers the type of
@@ -1161,9 +1161,9 @@ pub(crate) fn lifted_member<'s>(
     ) -> Stopping<(Typed, Value, Typed)>,
 ) -> Stopping<Member> {
     let member = crate::walk::definition::reserve(check, at_node(node));
-    let self_value = check.state.of_statement.self_value.take();
+    let self_value = check.state.replace_self_value(None);
     let walked = luminus_rules::Typing::member_inside(check, member, walk);
-    check.state.of_statement.self_value = self_value;
+    check.state.replace_self_value(self_value);
     let writer = &mut check.below.rules;
     match walked {
         Ok((signature, type_, function)) => {
@@ -1256,7 +1256,7 @@ fn expected_kind(check: &mut Walking<'_>, expected: Expected) -> Stopping<Option
 /// work, a name of the file that an earlier statement brought, or a
 /// `public` name of the prelude (`state/resolve.rs`).
 fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Token) -> Stopping<Typed> {
-    let written = check.state.statement.token_text(name);
+    let written = check.state.statement().token_text(name);
     // A name of the expected type of a role is a role (`state/roles.rs`).
     if check.reading_role.is_some() && check.state.find(written).is_none() {
         return crate::walk::expected_types::mention_in_text(check, written);
@@ -1327,7 +1327,7 @@ fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Token) -> Stopping<Typ
             at_token(name),
             Message::new("a module has no type: bind it, or reach a field"),
         )),
-        None if run.program.is_root(written) => Err(run.error(
+        None if run.program().is_root(written) => Err(run.error(
             Code::ModuleWhereValueIsAsked,
             at_token(name),
             Message::new("a root is only the head of a path"),
@@ -1338,7 +1338,7 @@ fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Token) -> Stopping<Typ
 
 /// A name no scope binds (LUS1004), with the names in scope close to it.
 pub(crate) fn unknown_name(run: &mut crate::state::checker::CheckerState<'_>, name: Token) -> Stop {
-    let written = run.statement.token_text(name);
+    let written = run.statement().token_text(name);
     let close = close_in_scope(run, written);
     let message = if close.is_empty() {
         Message::new("no `{name}` is in scope here")
@@ -1365,7 +1365,7 @@ pub(crate) fn operand<'s>(
     postfixes: Children<'s>,
     read: crate::walk::operators::Read,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     if let Expression::Constructor { .. } = statement.expression(primary) {
         return Err(check.state.error(
             Code::ConstructorWithoutType,
@@ -1403,7 +1403,7 @@ pub(crate) fn operand<'s>(
                 Stands::Module(_) => return Err(crate::state::resolve::no_value(check, node)),
                 Stands::Failed(failure) => {
                     let run = &mut check.below.state;
-                    let written = run.statement.token_text(head);
+                    let written = run.statement().token_text(head);
                     return Err(untyped(run, written, Some(failure)));
                 }
             });
@@ -1419,7 +1419,7 @@ pub(crate) fn operand<'s>(
         (Some(reached), _) => Some(reached),
         (None, Expression::Name(name)) => {
             let run = &mut check.below.state;
-            let written = run.statement.token_text(name);
+            let written = run.statement().token_text(name);
             crate::state::resolve::member_named(run, written)
         }
         _ => None,
@@ -1464,12 +1464,12 @@ pub(crate) fn operand<'s>(
             .of_statement
             .self_closed
             .clone()
-            .zip(check.state.of_statement.self_type),
+            .zip(check.state.of_statement().self_type()),
         Expression::SelfValue => check
             .of_statement
             .self_value_closed
             .clone()
-            .zip(check.state.of_statement.self_value),
+            .zip(check.state.of_statement().self_value()),
         Expression::Name(name)
             if check.of_statement.self_value_closed.is_some()
                 && check
@@ -1739,7 +1739,7 @@ pub(crate) fn project<'s>(
     mut subject: Subject,
     name: Token,
 ) -> Stopping<Typed> {
-    let written = check.state.statement.token_text(name);
+    let written = check.state.statement().token_text(name);
     loop {
         if let Some(on) = check.waits_on(value.type_())? {
             let type_ = None;
@@ -2291,7 +2291,7 @@ fn refined_path<'s>(
     check: &mut Walking<'s>,
     scrutinee: Node,
 ) -> Stopping<Option<luminus_rules::Local>> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let Expression::Operand { primary, postfixes } = statement.expression(scrutinee) else {
         return Ok(None);
     };
@@ -2305,7 +2305,7 @@ fn refined_path<'s>(
             _ => return Ok(None),
         }
     }
-    if steps.is_empty() || !check.state.context.any::<crate::walk::front::Front>() {
+    if steps.is_empty() || !check.state.context().any::<crate::walk::front::Front>() {
         return Ok(None);
     }
     let Some((Value::Local(mut at), _)) =
@@ -2382,7 +2382,7 @@ pub(crate) fn match_on<'s>(
             None => (typed, scrutinee_value, None),
         };
     let scrutinee_type = typed.type_();
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let rows: Vec<(Node, Node)> = branches
         .filter_map(|branch| statement.branch(branch))
         .map(|branch| (branch.pattern, branch.body))

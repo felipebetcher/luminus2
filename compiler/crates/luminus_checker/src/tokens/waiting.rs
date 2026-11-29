@@ -228,7 +228,7 @@ pub(crate) fn moves_written(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Ty
         None => type_,
     };
     crate::tokens::in_front::body(check, (expected, None), |check| {
-        let depth = check.state.scope.len();
+        let depth = check.state.scope().len();
         let answer = match from {
             Some(held) => from_token(check, node, type_, held)?,
             None => answered(check, node, type_, &[])?,
@@ -309,7 +309,7 @@ fn from_token(check: &mut Tokens<'_>, node: Node, type_: Value, held: Held) -> S
 
 /// The tuple type of these types, its binders unnamed.
 fn tuple_type_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Expected> {
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     let tuple = crate::asking::function_drivers::tuple_type_driven(
         check,
         types.len(),
@@ -540,7 +540,7 @@ pub(crate) fn postpone<'s>(
     // is its name.
     let (typed, reservation) = match &step {
         Step::Call { node, .. } | Step::Match { node, .. } => {
-            let text = crate::tokens::in_front::as_written(check.state.statement, *node);
+            let text = crate::tokens::in_front::as_written(check.state.statement(), *node);
             match crate::tokens::in_front::reserved(check, (text, Some(*node)), began, &typed)? {
                 Some((name, reservation)) => (name, Some(reservation)),
                 None => (typed, None),
@@ -571,7 +571,7 @@ pub(crate) fn postpone<'s>(
         placeholder,
         later,
         statement: run
-            .context
+            .context()
             .last::<crate::state::context::OpenStatement>()
             .map(|open| open.0),
         reservation,
@@ -620,7 +620,7 @@ pub(crate) fn keep_moves<'s>(
     let (placeholder, typed) = crate::tokens::checked::placeholder_at(check, expected, at)?;
     let text = format!(
         "the moves of {}",
-        crate::tokens::in_front::as_written(check.state.statement, moves.node())
+        crate::tokens::in_front::as_written(check.state.statement(), moves.node())
     );
     let Some((local, reservation)) =
         crate::tokens::in_front::reserved_local(check, (text, None), began, &typed)?
@@ -639,7 +639,7 @@ pub(crate) fn keep_moves<'s>(
         placeholder,
         later,
         statement: run
-            .context
+            .context()
             .last::<crate::state::context::OpenStatement>()
             .map(|open| open.0),
         reservation: Some(reservation),

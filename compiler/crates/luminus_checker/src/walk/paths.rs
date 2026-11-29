@@ -57,18 +57,21 @@ impl Way<'_> {
         let run = &check.below.state;
         match self {
             Way::Jump(jump) if jump.breaks => run
-                .context
+                .context()
                 .get::<crate::walk::writes::Ends>(
-                    run.context
+                    run.context()
                         .get::<crate::walk::loops::InWork>(jump.of)
                         .ends(),
                 )
                 .depth(),
             Way::Jump(jump) => run
-                .context
+                .context()
                 .get::<crate::walk::loops::InWork>(jump.of)
                 .depth(),
-            Way::End(ends) => run.context.get::<crate::walk::writes::Ends>(*ends).depth(),
+            Way::End(ends) => run
+                .context()
+                .get::<crate::walk::writes::Ends>(*ends)
+                .depth(),
             Way::Value(Leaves::Block(depth) | Leaves::Around((depth, _))) => *depth,
         }
     }
@@ -107,9 +110,9 @@ pub(crate) fn leave<'s>(
                     let value = crate::walk::loops::break_value(check, node, jump)?;
                     let run = &check.below.state;
                     let asked = run
-                        .context
+                        .context()
                         .get::<crate::walk::writes::Ends>(
-                            run.context
+                            run.context()
                                 .get::<crate::walk::loops::InWork>(jump.of)
                                 .ends(),
                         )
@@ -139,7 +142,7 @@ pub(crate) fn leave<'s>(
             }
             if check
                 .state
-                .context
+                .context()
                 .get::<crate::walk::writes::Ends>(ends)
                 .meeting()
                 .is_some()
@@ -148,7 +151,7 @@ pub(crate) fn leave<'s>(
             }
             let asked = check
                 .state
-                .context
+                .context()
                 .get::<crate::walk::writes::Ends>(ends)
                 .value();
             let named = name(check, value, Some(asked))?;
@@ -190,7 +193,7 @@ fn valued(
         }
     };
     if check.of_statement.body == Some(node)
-        && check.state.unreached == 0
+        && check.unreached == 0
         && crate::asking::unify::never_built_here(check)?.is_none()
         && !crate::asking::unify::live_held(check)?.is_empty()
         && crate::tokens::contradicts(check, node)?
@@ -206,7 +209,7 @@ fn valued(
 /// is a value there, so that what it leaves of the block around it ends
 /// after it.
 fn hands_on(check: &Walking<'_>, value: Node) -> bool {
-    match check.state.statement.expression(value) {
+    match check.state.statement().expression(value) {
         Expression::Block { .. } | Expression::Match { .. } => true,
         Expression::Loop { body, .. } => crate::walk::loops::calls_a_loop(check, body),
         _ => false,

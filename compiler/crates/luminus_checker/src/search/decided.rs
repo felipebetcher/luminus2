@@ -508,7 +508,7 @@ pub(crate) fn read_locals(
     // those of the branches of a proof by cases it stands in.
     let mut scope: Vec<luminus_rules::Local> = check
         .state
-        .scope
+        .scope()
         .iter()
         .filter_map(|entry| match entry.local {
             Value::Local(local) => Some(local),
@@ -811,7 +811,7 @@ fn asked_by(check: &mut Searching<'_>, unknown: Unknown) -> String {
     let run = &check.state;
     let operator = match entry.place.at {
         luminus_names::names::At::Node(node) => matches!(
-            run.statement.expression(node),
+            run.statement().expression(node),
             luminus_syntax::Expression::Operation { .. }
         ),
         luminus_names::names::At::Token(_) => false,

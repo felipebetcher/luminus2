@@ -362,7 +362,7 @@ pub(crate) fn beyond_numbers(
     if let Some(field) = field
         && let Some(written) = instance_written(check, trait_, type_)
     {
-        let statement = check.state.statement;
+        let statement = check.state.statement();
         let texts: Option<Vec<&str>> = operands
             .iter()
             .map(|operand| match operand {
@@ -390,7 +390,7 @@ pub(crate) fn beyond_numbers(
     if let Some(fix) = fix {
         diagnostic = diagnostic.with_edit(place, fix);
     }
-    run.logs.diagnostics.push(diagnostic);
+    run.logs_mut().diagnostics.push(diagnostic);
     Stop::Reported
 }
 
@@ -407,11 +407,11 @@ pub(crate) fn instance_written(
     let run = &check.state;
     match run.instance((trait_, key_of(&former))) {
         InTable::Declared(Some(block), member) => run
-            .names
+            .names()
             .written(block, member)
             .map(|(_, text)| text.to_owned()),
         InTable::Declared(None, member) => run
-            .own
+            .own()
             .iter()
             .find(|(_, own)| own.member == Some(member))
             .map(|(name, _)| (*name).to_owned()),

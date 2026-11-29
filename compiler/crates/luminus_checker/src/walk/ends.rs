@@ -169,7 +169,7 @@ pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     let (at, unknown) = (entry.place.at, entry.unknown);
     if let (Purpose::Part, At::Node(node)) = (&entry.role, at) {
         // The walk of a part waited to the end on the type it reads.
-        let statement = run.statement;
+        let statement = run.statement();
         let constructs = |node| {
             matches!(
                 statement.expression(node),
@@ -205,8 +205,8 @@ pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                     ),
                 ));
             };
-            let written = match run.statement.expression(constructed) {
-                Expression::Constructor { name, .. } => Some(run.statement.token_text(name)),
+            let written = match run.statement().expression(constructed) {
+                Expression::Constructor { name, .. } => Some(run.statement().token_text(name)),
                 _ => None,
             };
             let type_text = crate::report::printer::printed_in(check, expected, unknown);

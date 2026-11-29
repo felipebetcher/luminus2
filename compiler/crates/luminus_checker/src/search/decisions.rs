@@ -350,7 +350,7 @@ pub(crate) fn held<'s>(
     )>,
 > {
     if crate::state::kept::reads_kept(check)
-        && let Some(found) = check.state.held.get(&(former, held))
+        && let Some(found) = check.state.held().get(&(former, held))
     {
         return Ok(found.map(|(block, member, _)| (block, member)));
     }
@@ -381,7 +381,7 @@ pub(crate) fn held<'s>(
         }
         InTable::Declared(None, _) | InTable::RestsOn(..) | InTable::Absent => None,
     };
-    check.state.held.insert((former, held), found);
+    check.state.hold((former, held), found);
     Ok(found.map(|(block, member, _)| (block, member)))
 }
 

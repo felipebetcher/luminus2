@@ -37,7 +37,7 @@ pub(crate) fn transport<'s>(
     asked: Expected,
 ) -> Stopping<Option<Typed>> {
     let expected = asked.type_();
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let [(pattern, body)] = rows else {
         return Ok(None);
     };
@@ -61,8 +61,8 @@ pub(crate) fn transport<'s>(
     let Some((variable, other)) = sides else {
         return Ok(None);
     };
-    for entry in 0..check.state.scope.len() {
-        let Value::Local(local) = check.state.scope[entry].local else {
+    for entry in 0..check.state.scope().len() {
+        let Value::Local(local) = check.state.scope()[entry].local else {
             continue;
         };
         if local == variable || Value::Local(local) == scrutinee_value {
@@ -99,22 +99,22 @@ pub(crate) fn transport<'s>(
             // walked with the name of the variable bound to the other
             // side: where it names the variable, it names that value.
             let run = &check.below.state;
-            let depth = run.scope.len();
+            let depth = run.scope().len();
             let named = run
-                .scope
+                .scope()
                 .iter()
                 .rev()
                 .find(|entry| entry.local == variable)
-                .and_then(|entry| Some((entry.name?, run.binders[entry.binder as usize].mark)));
+                .and_then(|entry| Some((entry.name?, run.binders()[entry.binder as usize].mark)));
             let Some((name, mark)) = named else {
                 return check_against(check, *body, expected);
             };
             // The binding is held as the variable is.
             let mut writing = Writing::new(check, 1, Some(expected));
             writing.bind_in_place_of(check, other, of, name, mark)?;
-            check.state.context.push(Front::Writing(writing));
+            check.state.context_mut().push(Front::Writing(writing));
             let walked = check_against(check, *body, expected);
-            let Front::Writing(writing) = check.state.context.pop::<Front>()? else {
+            let Front::Writing(writing) = check.state.context_mut().pop::<Front>()? else {
                 return Err(luminus_rules::Wrong::Malformed.into());
             };
             writing.finish(check, depth, walked?)

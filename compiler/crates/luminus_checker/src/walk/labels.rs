@@ -72,7 +72,7 @@ pub(crate) fn label_ended(
 /// loop in work around it: a jump out of the part. O(the nodes of the
 /// part).
 pub(crate) fn jumps_out(check: &Walking<'_>, node: Node) -> bool {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     matches!(
         statement.expression(node),
         Expression::Block { .. } | Expression::Match { .. } | Expression::Loop { .. }
@@ -93,10 +93,10 @@ fn handed_to_label<'s>(
     let written = written_locals(check, node)?;
     let written = read_after(check, node, &written);
     let run = &mut check.below.state;
-    let statement = run.statement;
+    let statement = run.statement();
     // A call of the loop in work after the part passes all it writes
     // and carries.
-    let Some((until, handed, also)) = run.context.last::<InWork>().map(|in_work| {
+    let Some((until, handed, also)) = run.context().last::<InWork>().map(|in_work| {
         (
             in_work.node,
             in_work.written.clone(),
@@ -193,7 +193,7 @@ pub(crate) fn label<'s>(
         // The label is a name of the sequence with no name of the source.
         check.state.enter(None, binding.name());
         crate::asking::woken::fits(check, own.type_(), result.type_(), at_node(node))?;
-        let depth = check.state.scope.len();
+        let depth = check.state.scope().len();
         let ends = begin_ends(
             check,
             node,
@@ -292,7 +292,7 @@ fn label_signature<'s>(
 pub(crate) fn label_join(check: &Walking<'_>, name: &str) -> Option<luminus_rules::Local> {
     let run = &check.below.state;
     let (_, recursive) = run
-        .context
+        .context()
         .iter::<Recursive>()
         .find(|(_, recursive)| recursive.label == Some(name))?;
     match run.find_depth(name) {

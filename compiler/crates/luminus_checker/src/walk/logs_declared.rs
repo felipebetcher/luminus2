@@ -28,7 +28,7 @@ pub(crate) fn declared(
     let signs = check.signature(&telescope)?;
     let mut named: Vec<usize> = Vec::with_capacity(logs.len());
     for &(name, value) in logs {
-        let text = check.state.statement.token_text(name);
+        let text = check.state.statement().token_text(name);
         let Some(binder) = signs
             .iter()
             .position(|sign| sign.name.as_deref() == Some(text))
@@ -55,14 +55,14 @@ pub(crate) fn monoid_member(
     type_: Value,
     binder: usize,
 ) -> Stopping<Member> {
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     let signature = monoid_type(check, value, type_, binder);
     check.state.leave(depth);
     let signature = signature?;
     let asked = check.as_expected(&signature)?;
     crate::walk::expression::lifted_member(check, value, |check, awaited, written| {
         let written = check.written_signature(asked.type_(), written)?;
-        let depth = check.state.scope.len();
+        let depth = check.state.scope().len();
         let function = crate::asking::function_drivers::function_driven(
             check,
             (asked, Some(awaited)),

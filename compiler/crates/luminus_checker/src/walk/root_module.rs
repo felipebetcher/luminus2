@@ -28,15 +28,15 @@ pub const MAIN: &str = "main";
 /// asks its type.
 pub(crate) fn defined(check: &mut Walking<'_>) {
     let run = &check.below.state;
-    let statement = run.statement;
+    let statement = run.statement();
     let name = match statement.statement(statement.root()) {
         StatementForm::Definition { name, .. } | StatementForm::External { name, .. } => name,
         _ => return,
     };
-    if !run.names.header().root_module || statement.token_text(name) != MAIN {
+    if !run.names().header().root_module || statement.token_text(name) != MAIN {
         return;
     }
-    let Some(member) = run.own.get(MAIN).and_then(|own| own.member) else {
+    let Some(member) = run.own().get(MAIN).and_then(|own| own.member) else {
         return;
     };
     let at = crate::state::checker::token(name);
@@ -209,8 +209,8 @@ fn head_arguments<'s>(
 /// definition of the file, mentioned in code that runs.
 pub(crate) fn mentioned(check: &mut Walking<'_>, name: Token) {
     let run = &check.below.state;
-    let written = run.statement.token_text(name);
-    if !run.names.header().root_module
+    let written = run.statement().token_text(name);
+    if !run.names().header().root_module
         || written != MAIN
         || matches!(check.standing(), luminus_rules::Standing::Erased)
     {
@@ -218,7 +218,7 @@ pub(crate) fn mentioned(check: &mut Walking<'_>, name: Token) {
     }
     let of_file = match crate::state::resolve::resolve(run, written, false) {
         crate::state::resolve::Resolved::Own(_) => true,
-        crate::state::resolve::Resolved::Stands(_) => run.names.defines(written),
+        crate::state::resolve::Resolved::Stands(_) => run.names().defines(written),
         _ => false,
     };
     if !of_file {
@@ -237,12 +237,12 @@ pub(crate) fn mentioned(check: &mut Walking<'_>, name: Token) {
 /// `main` of a root module in code that runs.
 pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
     let run = &check.below.state;
-    let statement = run.statement;
+    let statement = run.statement();
     let defines_main = match statement.statement(statement.root()) {
         StatementForm::Definition { name, .. } => statement.token_text(name) == MAIN,
         _ => false,
     };
-    if !run.names.header().root_module
+    if !run.names().header().root_module
         || !defines_main
         || check.of_statement.defining != Some(member)
         || matches!(check.standing(), luminus_rules::Standing::Erased)

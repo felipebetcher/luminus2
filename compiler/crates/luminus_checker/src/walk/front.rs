@@ -76,9 +76,9 @@ pub(crate) fn closed<'s, T>(
     check: &mut Walking<'s>,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
-    check.state.context.push(Front::Closed);
+    check.state.context_mut().push(Front::Closed);
     let answer = walk(check);
-    check.state.context.pop::<Front>()?;
+    check.state.context_mut().pop::<Front>()?;
     answer
 }
 
@@ -141,7 +141,7 @@ fn named_or_kept(
     if verdict == Verdict::Term || matches!(check.standing(), Standing::Erased) {
         return Ok((typed, Some(began)));
     }
-    let top_level = !check.state.context.any::<Front>();
+    let top_level = !check.state.context().any::<Front>();
     let Some(mut writing) = take(check) else {
         if verdict == Verdict::Undecided {
             // It stands where it is: refused where a member it leans on

@@ -103,7 +103,7 @@ pub(crate) fn begins(
 ) {
     let first = check.below.logs.environments.len();
     let lambdas = check.lambdas_open();
-    check.state.context.push(EnvironmentInWork {
+    check.state.context_mut().push(EnvironmentInWork {
         node,
         binder,
         kept,
@@ -117,7 +117,7 @@ pub(crate) fn begins(
 /// is not solved yet.
 pub(crate) fn ends(check: &mut Walking<'_>) -> Stopping<()> {
     let closed = closes(check);
-    check.state.context.pop::<EnvironmentInWork>()?;
+    check.state.context_mut().pop::<EnvironmentInWork>()?;
     closed
 }
 
@@ -145,7 +145,7 @@ pub(crate) fn closes(check: &mut Walking<'_>) -> Stopping<()> {
     let (kept, first) = {
         check
             .state
-            .context
+            .context_mut()
             .change::<EnvironmentInWork, _>(at, |in_work| {
                 let before = std::mem::replace(&mut in_work.closed, true);
                 (

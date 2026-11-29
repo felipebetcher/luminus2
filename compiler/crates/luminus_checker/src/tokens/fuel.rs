@@ -117,7 +117,7 @@ pub(crate) fn at_call(
     if let Value::Local(join) = function
         && check.logs.fueled.contains(&(join, position))
     {
-        let inside = check.state.context.iter::<Fuel>().find_map(|(at, fuel)| {
+        let inside = check.state.context().iter::<Fuel>().find_map(|(at, fuel)| {
             fuel.members
                 .iter()
                 .position(|measured| {
@@ -130,7 +130,7 @@ pub(crate) fn at_call(
             None => entry(check, join, parameter, at),
         });
     }
-    let members_in_work = check.state.context.iter::<Fuel>().any(|(_, fuel)| {
+    let members_in_work = check.state.context().iter::<Fuel>().any(|(_, fuel)| {
         fuel.members
             .iter()
             .any(|measured| matches!(measured.callee, Callee::Member(_)))
@@ -188,7 +188,7 @@ pub(crate) fn inner_call(
         at,
         callee,
     };
-    run.context.change::<Fuel, ()>(inside, |part| {
+    run.context_mut().change::<Fuel, ()>(inside, |part| {
         let current = part.current;
         part.members[current].calls.push(call);
         (
@@ -246,7 +246,7 @@ pub(crate) fn member_callee(
     let Some(of) = check.unknown_held(of)? else {
         return Ok(None);
     };
-    Ok(check.state.context.iter::<Fuel>().find_map(|(at, fuel)| {
+    Ok(check.state.context().iter::<Fuel>().find_map(|(at, fuel)| {
         fuel.members
             .iter()
             .position(|measured| {

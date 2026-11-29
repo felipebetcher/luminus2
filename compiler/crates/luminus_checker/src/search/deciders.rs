@@ -1916,7 +1916,7 @@ fn reported(
         Some(Failing::Literal(type_)) => {
             if let At::Node(node) = at
                 && let luminus_syntax::Expression::Number(token) =
-                    check.state.statement.expression(node)
+                    check.state.statement().expression(node)
             {
                 return crate::search::deciders::does_not_fit(check, node, token, type_, message);
             }
@@ -1930,7 +1930,7 @@ fn reported(
         let run = &mut check.state;
         let place = run.place(at);
         let call = match at {
-            At::Node(node) if of_call => Some(run.statement.node_text(node)),
+            At::Node(node) if of_call => Some(run.statement().node_text(node)),
             _ => None,
         };
         let diagnostic = crate::report::usage::stuck(
@@ -1939,7 +1939,7 @@ fn reported(
             "the checker computes this, and it is stuck at {name}: what the operation owes does not hold",
             crate::report::usage::Stopped::Operation(call),
         );
-        check.state.logs.diagnostics.push(diagnostic);
+        check.state.logs_mut().diagnostics.push(diagnostic);
         return crate::state::checker::Stop::Reported;
     }
     check.state.error_found_by(code, section, at, message)
@@ -1989,7 +1989,7 @@ fn danger(check: &mut Searching<'_>, proof: Value, hole: Unknown) -> Stopping<Da
 
 /// The sign and the words of a number as written.
 pub(crate) fn read(check: &Searching<'_>, token: Token) -> (bool, Vec<u32>) {
-    luminus_syntax::number_value(check.state.statement.token_text(token))
+    luminus_syntax::number_value(check.state.statement().token_text(token))
 }
 
 /// LUS2015: a literal whose fit failed (`language/values.md`, Literals).
@@ -2002,7 +2002,7 @@ pub(crate) fn does_not_fit(
     type_: Value,
     failed: Message,
 ) -> Stop {
-    let literal = check.state.statement.token_text(token).to_owned();
+    let literal = check.state.statement().token_text(token).to_owned();
     let closed = match check.numeric(type_) {
         Ok(Numeric::Fixed {
             signed: Some(signed),

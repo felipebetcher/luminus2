@@ -321,7 +321,7 @@ fn float_at(
     expected: Expected,
     double: Option<bool>,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let text: String = statement
         .token_text(statement.first_token(node))
         .chars()
@@ -607,7 +607,7 @@ pub(crate) fn string<'s>(
     node: Node,
     token: luminus_syntax::Token,
 ) -> Stopping<Typed> {
-    let bytes = luminus_syntax::string_bytes(check.state.statement.token_text(token));
+    let bytes = luminus_syntax::string_bytes(check.state.statement().token_text(token));
     let name = if matches!(check.standing(), luminus_rules::Standing::Erased) {
         Role::TextOf
     } else {

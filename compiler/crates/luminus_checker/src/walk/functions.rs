@@ -171,7 +171,7 @@ pub(crate) fn function<'s>(
     awaited: Awaited,
 ) -> Stopping<Written> {
     // With no body it is the function type its signature writes.
-    if let Some(Form { body: None, .. }) = form(check.state.statement, node) {
+    if let Some(Form { body: None, .. }) = form(check.state.statement(), node) {
         let (typed, binders) = signature_walked(check, node, kind, awaited.signature)?;
         let type_ = check.value(&typed)?;
         warn_defaults(check, &binders, type_);
@@ -252,7 +252,7 @@ fn signature_walked(
     kind: Option<Kind>,
     awaited: Option<AwaitedSignature>,
 ) -> Stopping<(Typed, Vec<Item>)> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let Some(Form {
         binders, result, ..
     }) = form(statement, node)
@@ -323,7 +323,7 @@ pub(crate) fn function_read<'s>(
     (before, awaited): (Before<'_, 's>, Option<AwaitedBody>),
     signature: Signature,
 ) -> Stopping<Written> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let Some(Form {
         label,
         body: Some(body),
@@ -338,10 +338,10 @@ pub(crate) fn function_read<'s>(
         binders,
         since,
     } = signature;
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     // `self` inside a function written in a body is no name of the
     // definition around it, and names it again once the function ends.
-    let outer_self = check.state.of_statement.self_value;
+    let outer_self = check.state.of_statement().self_value();
     let declare_none = !matches!(before, Before::Declare(_) | Before::Settled(_));
     match before {
         Before::Declare(declare) => declare(check, &signature)?,
@@ -356,7 +356,7 @@ pub(crate) fn function_read<'s>(
         Before::Nothing => settle_statement(check, since)?,
     }
     if declare_none && check.of_statement.self_function != Some(node) {
-        check.state.of_statement.self_value = None;
+        check.state.replace_self_value(None);
     }
     // A function written in a body that calls itself, by `self` or by
     // its label, is a function whose body is a join point called with
@@ -388,7 +388,7 @@ pub(crate) fn function_read<'s>(
                 // A binder that stands for a local closed over is named
                 // by its level inside the member (`walk/local.rs`).
                 if let Item::Closed(index, _) = binders[position] {
-                    let level = crate::state::checker::next_level(&check.state.scope);
+                    let level = crate::state::checker::next_level(check.state.scope());
                     check.closed_at(index as usize, level);
                 }
                 let run = &mut check.below.state;
@@ -397,7 +397,7 @@ pub(crate) fn function_read<'s>(
             },
             |check, _, result| {
                 // Its binders are the entries of the scope from `depth` on.
-                let locals: Vec<Value> = check.state.scope[depth..]
+                let locals: Vec<Value> = check.state.scope()[depth..]
                     .iter()
                     .map(|entry| entry.local)
                     .collect();
@@ -419,7 +419,7 @@ pub(crate) fn function_read<'s>(
     });
     check.state.leave(depth);
     if declare_none {
-        check.state.of_statement.self_value = outer_self;
+        check.state.replace_self_value(outer_self);
     }
     Ok(Written {
         typed: function?,
@@ -461,7 +461,7 @@ pub(crate) fn lambda<'s>(
     expected: Expected,
     awaited: Option<AwaitedBody>,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let telescope = check
         .telescope(expected.type_())
         .map_err(|refusal| match refusal {
@@ -503,7 +503,7 @@ pub(crate) fn lambda<'s>(
             Some(_) => None,
         });
     }
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     // A binder a pattern takes apart: its pattern, where it is more than
     // a name.
     let opened = |position: usize| {
@@ -530,11 +530,11 @@ pub(crate) fn lambda<'s>(
             let opened: Vec<OpenedBinder> = (0..names.len())
                 .filter_map(|position| {
                     opened(position)
-                        .map(|pattern| (pattern, check.state.scope[depth + position].local))
+                        .map(|pattern| (pattern, check.state.scope()[depth + position].local))
                 })
                 .collect();
             if let Some((position, kept)) = environment {
-                let Value::Local(binder) = check.state.scope[depth + position].local else {
+                let Value::Local(binder) = check.state.scope()[depth + position].local else {
                     return Err(luminus_rules::Wrong::Malformed.into());
                 };
                 crate::walk::environment::begins(check, node, binder, kept);
@@ -613,7 +613,7 @@ pub(crate) fn warn_defaults(check: &mut Walking<'_>, binders: &[Item], type_: Va
             positions.push(position);
         }
     }
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     for position in positions {
         let Some(Item::Binder(binder)) = binders.get(position) else {
             continue;
@@ -645,7 +645,7 @@ pub(crate) fn warn_defaults(check: &mut Walking<'_>, binders: &[Item], type_: Va
         )
         .with_edit(equals, "")
         .with_edit(place, "");
-        run.logs.diagnostics.push(diagnostic);
+        run.logs_mut().diagnostics.push(diagnostic);
     }
 }
 

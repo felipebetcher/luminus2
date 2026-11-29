@@ -1274,8 +1274,8 @@ fn entered_scope(check: &mut Asking<'_>, aside: &crate::state::kept::Aside) -> S
     let hypotheses = &mut check.logs.hypotheses;
     hypotheses.stuck.retain(|&place| (place as usize) < kept);
     check.logs.hypotheses.left(kept);
-    for position in kept..check.state.scope.len() {
-        let entry = &check.state.scope[position];
+    for position in kept..check.state.scope().len() {
+        let entry = &check.state.scope()[position];
         let (value, binder) = (entry.local, entry.binder);
         let entered = check.logs.hypotheses.enter(aside, binder, refined);
         let place = check.logs.hypotheses.indexed.len() - 1;
@@ -2315,7 +2315,7 @@ pub(crate) fn unknown_at(
 /// kept by the head of its result (`asking/unify.rs`, `Hypotheses`). O(the steps
 /// of the head).
 pub(crate) fn answers(check: &mut Asking<'_>, type_: Value, opens: bool) -> Stopping<bool> {
-    let decided = check.state.decided;
+    let decided = check.state.decided();
     let read = check.goal_head(
         type_,
         &mut |check, function| {

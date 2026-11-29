@@ -53,7 +53,7 @@ pub(crate) fn missing(
     if let Some(went) = went {
         diagnostic = diagnostic.with_note(went, Message::new("the token went here"));
     }
-    check.state.logs.diagnostics.push(diagnostic);
+    check.state.logs_mut().diagnostics.push(diagnostic);
     Stop::Reported
 }
 
@@ -156,8 +156,8 @@ pub(crate) fn several_facts(
 /// (`language/tokens.md`, Candidates): its name. O(the scope), on the
 /// way to an error.
 fn ghost_held(check: &mut Tokens<'_>, head: Head) -> Option<String> {
-    for position in (0..check.state.scope.len()).rev() {
-        let Value::Local(local) = check.state.scope[position].local else {
+    for position in (0..check.state.scope().len()).rev() {
+        let Value::Local(local) = check.state.scope()[position].local else {
             continue;
         };
         if !matches!(check.held_local(local), Ok(luminus_rules::Held::Ghost)) {

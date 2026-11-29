@@ -147,7 +147,7 @@ pub(crate) fn read(check: &mut Walking<'_>, node: Node) -> Stopping<Function> {
 /// Whether a function is one the checker runs: its result is written
 /// `constant U`.
 fn runs_in_checker(check: &Walking<'_>, node: Node) -> bool {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let Expression::Function {
         result: Some(result),
         ..
@@ -166,7 +166,7 @@ fn runs_in_checker(check: &Walking<'_>, node: Node) -> bool {
 /// checker decides it at its end, and it is the same function wherever it
 /// is called. The answer is the first such name.
 fn names_a_local(check: &Walking<'_>, node: Node) -> Option<Token> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let mut first = None;
     luminus_names::blocks::walk_from(
         statement,
@@ -188,7 +188,7 @@ fn names_a_local(check: &Walking<'_>, node: Node) -> Option<Token> {
 /// locals that `type` closes over, since the label stands for the former
 /// at them.
 fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>>> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let mut named: Vec<&'s str> = Vec::new();
     luminus_names::blocks::walk_from(
         statement,
@@ -225,7 +225,7 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
     // The locals the types of those name, until none is added.
     let scope: Vec<(usize, Option<&'s str>, Value)> = check
         .state
-        .scope
+        .scope()
         .iter()
         .enumerate()
         .map(|(depth, entry)| (depth, entry.name, entry.local))
@@ -265,9 +265,9 @@ fn standing_for<'s>(
         };
         let closed = &check.closed[index as usize];
         let level = closed.level.ok_or(luminus_rules::Wrong::Malformed)?;
-        let level = crate::state::checker::position_of(&run.scope, level)
+        let level = crate::state::checker::position_of(run.scope(), level)
             .ok_or(luminus_rules::Wrong::Malformed)?;
-        let Some(Value::Local(local)) = run.scope.get(level).map(|entry| entry.local) else {
+        let Some(Value::Local(local)) = run.scope().get(level).map(|entry| entry.local) else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
         locals.push((level, closed.name, local));
@@ -313,15 +313,15 @@ pub(crate) fn function(
         // `self` and its label name the member at the binders that stand
         // for what it closes over: a function that calls itself is a
         // cycle of one, and its keys are those of each call.
-        let label = match check.state.statement.expression(node) {
+        let label = match check.state.statement().expression(node) {
             luminus_syntax::Expression::Function {
                 name: Some(label), ..
-            } => Some(check.state.statement.token_text(label)),
+            } => Some(check.state.statement().token_text(label)),
             _ => None,
         };
         let run = &mut check.below.state;
         let around = (
-            run.of_statement.self_value.replace(member),
+            run.replace_self_value(Some(member)),
             check.of_statement.self_function.replace(node),
             std::mem::replace(
                 &mut check.of_statement.self_label,
@@ -330,13 +330,14 @@ pub(crate) fn function(
             check.of_statement.self_value_closed.replace(prefix.clone()),
         );
         let written = function_member(check, member, node, prefix, signature);
-        let run = &mut check.below.state;
+        let self_value;
         (
-            run.of_statement.self_value,
+            self_value,
             check.of_statement.self_function,
             check.of_statement.self_label,
             check.of_statement.self_value_closed,
         ) = around;
+        check.state.replace_self_value(self_value);
         written
     });
     written.map(|_| ())
@@ -431,7 +432,11 @@ pub(crate) fn unbound_type(
 /// shape new to the run, the facts about levels the check kept so far.
 fn shaped<'s>(check: &mut Walking<'s>, former: Member) -> Stopping<Typed> {
     let (run, writer) = check.below.state_and_rules();
-    let constructors = run.own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]);
+    let constructors = run
+        .own_types()
+        .get(&former)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
     let group: Vec<Member> = std::iter::once(former)
         .chain(constructors.iter().map(|constructor| constructor.member))
         .collect();
@@ -440,11 +445,11 @@ fn shaped<'s>(check: &mut Walking<'s>, former: Member) -> Stopping<Typed> {
         .iter()
         .map(|(members, block)| (members.as_slice(), block))
         .collect();
-    let key = crate::walk::definition::shape_key(&run.own_types, former);
+    let key = crate::walk::definition::shape_key(run.own_types(), former);
     // A shape new to the run states the levels the check kept of its
     // members, and from here on the check reads the sort of the `type`
     // as the block of the shape states it.
-    let Some((shown, sites)) = writer.shape_apart(&group, &before, key, run.admissions) else {
+    let Some((shown, sites)) = writer.shape_apart(&group, &before, key, run.admissions()) else {
         return own(check, former);
     };
     if let Err(refused) = shown.admitted {
@@ -457,11 +462,11 @@ fn shaped<'s>(check: &mut Walking<'s>, former: Member) -> Stopping<Typed> {
         let said = crate::walk::definition::admission_refused(
             refused,
             shown.blamed,
-            &check.state.places,
+            check.state.places(),
             check.rules.sites_made(),
             &sites,
         );
-        check.state.logs.diagnostics.extend(said);
+        check.state.logs_mut().diagnostics.extend(said);
         return Err(Stop::Reported);
     }
     let block = shown.block;
@@ -484,7 +489,7 @@ fn held<'s>(
     check: &Walking<'s>,
     block: &std::sync::Arc<luminus_rules::terms::Block>,
 ) -> Option<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)> {
-    let names: &'s luminus_names::names::Names = check.state.names;
+    let names: &'s luminus_names::names::Names = check.state.names();
     let held = luminus_names::outside::shape(names, block)?
         .shape(std::sync::Arc::as_ptr(block) as usize)?;
     Some((held, held.members().next()?))
@@ -494,7 +499,7 @@ fn former_over_locals(
     check: &mut Walking<'_>,
     (name, at, class, node): (Option<Token>, At, Option<luminus_rules::terms::Class>, Node),
 ) -> Stopping<(Member, Vec<Local>)> {
-    let self_type = check.state.of_statement.self_type;
+    let self_type = check.state.of_statement().self_type();
     let written = over_locals(check, (name, node, true), |check, prefix| {
         let around = check.of_statement.self_closed.replace(prefix.clone());
         let written = crate::walk::definition::type_in_block(
@@ -505,7 +510,7 @@ fn former_over_locals(
         check.of_statement.self_closed = around;
         written
     });
-    check.state.of_statement.self_type = self_type;
+    check.state.replace_self_type(self_type);
     written
 }
 
@@ -536,8 +541,8 @@ fn over_locals<'s>(
             scope: None,
             environment: luminus_rules::Environment::EMPTY,
             self_value: None,
-            self_type: run.of_statement.self_type,
-            aliases: run.aliases,
+            self_type: run.of_statement().self_type(),
+            aliases: run.aliases(),
         },
         parts: Parts::Apart,
     };
@@ -548,7 +553,7 @@ fn over_locals<'s>(
     // and is left out.
     let around: Vec<TypeLabel<'s>> = check
         .state
-        .context
+        .context()
         .iter::<TypeLabel<'s>>()
         .map(|(_, label)| label.clone())
         .collect();
@@ -578,7 +583,7 @@ fn over_locals<'s>(
     let written = luminus_rules::Typing::at_top(check, |check| {
         elsewhere(check, top, |check| {
             for label in labels.into_iter().rev() {
-                check.state.context.push(label);
+                check.state.context_mut().push(label);
             }
             write(check, prefix)
         })
@@ -587,8 +592,8 @@ fn over_locals<'s>(
     check.closed.truncate(first);
     let member = written?;
     if let Some(name) = name {
-        let depth = run.scope.len();
-        let text = run.statement.token_text(name);
+        let depth = run.scope().len();
+        let text = run.statement().token_text(name);
         check.local_members.push(LocalMember {
             name: text,
             depth,
@@ -608,7 +613,7 @@ pub(crate) fn find<'r, 's>(check: &'r Walking<'s>, name: &str) -> Option<&'r Loc
         .local_members
         .iter()
         .rev()
-        .find(|local| local.name == name && local.depth <= run.scope.len())?;
+        .find(|local| local.name == name && local.depth <= run.scope().len())?;
     match run.find_depth(name) {
         Some(depth) if depth >= found.depth => None,
         _ => Some(found),
@@ -690,7 +695,7 @@ pub(crate) fn label<'s>(check: &Walking<'s>, name: &str) -> Option<TypeLabel<'s>
     if run.find(name).is_some() {
         return None;
     }
-    run.context
+    run.context()
         .iter::<TypeLabel<'s>>()
         .map(|(_, label)| label)
         .find(|label| label.name == name)
@@ -707,8 +712,8 @@ pub(crate) fn self_called<'s>(
 ) -> Stopping<Typed> {
     let run = &check.below.state;
     let former = run
-        .of_statement
-        .self_type
+        .of_statement()
+        .self_type()
         .ok_or(luminus_rules::Wrong::Malformed)?;
     let closed = check.of_statement.self_closed.clone().unwrap_or_default();
     member_at(check, node, (former, &closed), entries, subject)
@@ -733,13 +738,13 @@ pub(crate) fn member_at<'s>(
         };
         let level = check.closed[index as usize]
             .level
-            .and_then(|level| crate::state::checker::position_of(&run.scope, level))
+            .and_then(|level| crate::state::checker::position_of(run.scope(), level))
             .ok_or(luminus_rules::Wrong::Malformed)?;
         levels.push(level);
     }
     let mut operands: Vec<Operand> = Vec::new();
     for level in levels {
-        let Value::Local(local) = check.state.scope[level].local else {
+        let Value::Local(local) = check.state.scope()[level].local else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
         let part =

@@ -337,7 +337,7 @@ pub(crate) struct Link {
 /// local and the other starts from a local; none otherwise.
 pub(crate) fn link(check: &mut Asking<'_>, left: Value, right: Value) -> Stopping<Option<Link>> {
     let (left, right) = (root(check, left)?, root(check, right)?);
-    let order = |check: &Asking<'_>, local: Local| check.state.locals.get(&local).copied();
+    let order = |check: &Asking<'_>, local: Local| check.state.locals().get(&local).copied();
     Ok(match (left, right) {
         (Value::Local(one), Value::Local(other)) if one != other => {
             // Of two locals, the one bound later is defined.

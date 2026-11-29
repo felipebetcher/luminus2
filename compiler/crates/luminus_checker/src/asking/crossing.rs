@@ -34,7 +34,7 @@ pub(crate) fn declared(
         return Ok(());
     };
     let crossing = check.crossing(layout, type_, variadic, None)?;
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let refusals = crossing
         .as_ref()
         .map(|crossing| crossing.prototype.refusals())
@@ -74,7 +74,7 @@ pub(crate) fn declared(
     };
     let run = &mut check.state;
     let place = run.place(at_token(symbol.unwrap_or(name)));
-    run.logs.symbols.push(ExternalSymbol {
+    run.logs_mut().symbols.push(ExternalSymbol {
         symbol: written,
         prototype: crossing.map(|crossing| crossing.prototype),
         member: Some(member),

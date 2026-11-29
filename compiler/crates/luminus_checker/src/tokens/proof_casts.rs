@@ -168,7 +168,7 @@ pub(crate) fn family_of(
 /// written back and typed by the rules otherwise.
 pub(crate) fn proved(check: &mut Tokens<'_>, proof: Value) -> Stopping<Typed> {
     match check.force(proof)? {
-        Value::Local(local) if check.state.locals.contains_key(&local) => {
+        Value::Local(local) if check.state.locals().contains_key(&local) => {
             Ok(check.variable(Fresh::NEW, local)?)
         }
         _ => Ok(check.written_typed(proof)?),

@@ -45,7 +45,7 @@ use luminus_names::names::Place;
 /// and asks again each comparison that waited on one.
 pub(crate) fn settle(check: &mut Asking<'_>) {
     let (run, writer) = check.below.state_and_rules();
-    let count = run.places.len();
+    let count = run.places().len();
     let mut rank: Vec<u32> = vec![0; count];
     let mut users: Vec<Vec<u32>> = vec![Vec::new(); count];
     let mut reached: Vec<u32> = Vec::new();
@@ -62,7 +62,7 @@ pub(crate) fn settle(check: &mut Asking<'_>) {
             own(member, &mut rank, &mut reached);
         }
     }
-    for (member, reason) in run.logs.reasons.iter() {
+    for (member, reason) in run.logs().reasons.iter() {
         match reason {
             Reason::Own => own(*member, &mut rank, &mut reached),
             Reason::Member(mentioned) => {
@@ -122,7 +122,7 @@ pub(crate) fn settle(check: &mut Asking<'_>) {
             Place::of_spot(spot).unwrap_or_else(|| crate::state::checker::standing_place(check));
         let run = &mut check.state;
         if gives {
-            run.logs.diagnostics.push(Diagnostic::new(
+            run.logs_mut().diagnostics.push(Diagnostic::new(
                 Code::CallIsNoTerm,
                 place,
                 Message::new(

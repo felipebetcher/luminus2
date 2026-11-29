@@ -21,7 +21,7 @@ use luminus_syntax::{BinderForm, Expression, Node, Postfix};
 /// the type of a binder is a binder of its own before it. O(the nodes of
 /// the types down to their arguments).
 pub(crate) fn of_signature(check: &Asking<'_>, binders: &[Node]) -> Vec<Item> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let mut items = Vec::with_capacity(binders.len());
     let mut holes = Vec::new();
     for &binder in binders {
@@ -43,7 +43,7 @@ pub(crate) fn of_signature(check: &Asking<'_>, binders: &[Node]) -> Vec<Item> {
 /// The node of a binder of the function type written at `node`, by its
 /// number among the binders of the type: a binder or a `_`.
 pub(crate) fn signature_binder(check: &Asking<'_>, node: Node, position: u32) -> Option<Node> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let Expression::Function { binders, .. } = statement.expression(node) else {
         return None;
     };
@@ -111,7 +111,7 @@ pub(crate) fn function_type_driven<'s, L: crate::asking::layer::ReachesAsking<'s
     mut bound: impl FnMut(&mut L, usize, Value),
     result: impl FnOnce(&mut L, Environment) -> Stopping<Typed>,
 ) -> Stopping<(Typed, Kinded<Unknown>)> {
-    let depth = check.asking().state.scope.len();
+    let depth = check.asking().state.scope().len();
     let typed = (|| -> Stopping<(Typed, Kinded<Unknown>)> {
         let step = check
             .checker()
@@ -137,7 +137,7 @@ pub(crate) fn tuple_type_driven<'s, L: crate::asking::layer::ReachesAsking<'s>>(
     mut default: impl FnMut(&mut L, usize, Environment, Expected) -> Stopping<DefaultPart>,
     mut bound: impl FnMut(&mut L, usize, Value),
 ) -> Stopping<Typed> {
-    let depth = check.asking().state.scope.len();
+    let depth = check.asking().state.scope().len();
     let typed = check
         .checker()
         .tuple_type(Fresh::NEW, count)
@@ -227,7 +227,7 @@ pub(crate) fn function_driven<'s, L: crate::asking::layer::ReachesAsking<'s>>(
     entered: impl FnMut(&mut L, usize, Value, Option<luminus_rules::terms::Class>),
     body: impl FnOnce(&mut L, Environment, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
-    let depth = check.asking().state.scope.len();
+    let depth = check.asking().state.scope().len();
     let typed = check
         .checker()
         .function(Fresh::NEW, expected, (stated, count), awaited)

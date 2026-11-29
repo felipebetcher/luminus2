@@ -48,10 +48,10 @@ pub(crate) fn started(
     at: &Typed,
     value: Node,
 ) -> Stopping<bool> {
-    let Some((name, entries)) = constructor_entries(check.state.statement, value) else {
+    let Some((name, entries)) = constructor_entries(check.state.statement(), value) else {
         return Ok(false);
     };
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let mut given = Vec::with_capacity(entries.len());
     let mut empty = false;
     for entry in entries {
@@ -59,10 +59,10 @@ pub(crate) fn started(
         let Some(field) = entry.name else {
             return Ok(false);
         };
-        let uninitialized = is_uninitialized(check.state.statement, entry.value);
+        let uninitialized = is_uninitialized(check.state.statement(), entry.value);
         // A field written a start is started in its own cell
         // (`places::write_cell`).
-        empty |= uninitialized || is_start(check.state.statement, entry.value);
+        empty |= uninitialized || is_start(check.state.statement(), entry.value);
         given.push((field, entry.value, uninitialized));
     }
     if !empty {
@@ -103,7 +103,7 @@ pub(crate) fn started(
         }
     }
     if !given_in_scope.is_empty() {
-        check.state.logs.started.insert(shell, given_in_scope);
+        check.state.logs_mut().started.insert(shell, given_in_scope);
     }
     Ok(true)
 }
@@ -225,7 +225,7 @@ fn constructor_number(
     else {
         return Ok(None);
     };
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     Ok(match name {
         None => (constructors.len() == 1).then_some(0),
         Some(name) => {

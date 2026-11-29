@@ -3524,12 +3524,17 @@ fn tables_of(name: &str, owner: &str, body: &str) -> Vec<String> {
     let mut field = String::new();
     let mut flush = |field: &mut String| {
         let declared = field.trim();
+        // Past its visibility, `pub`, `pub(crate)` or `pub(in path)`, whose
+        // path holds colons of its own.
+        let declared = match declared.strip_prefix("pub") {
+            Some(rest) if rest.starts_with('(') => {
+                rest.split_once(')').map_or(rest, |(_, declared)| declared)
+            }
+            Some(rest) => rest,
+            None => declared,
+        };
         if let Some((field_name, type_)) = declared.split_once(':') {
-            let field_name = field_name
-                .trim()
-                .trim_start_matches("pub(crate)")
-                .trim_start_matches("pub")
-                .trim();
+            let field_name = field_name.trim();
             if ["Map<", "Set<", "Keyed<"]
                 .iter()
                 .any(|table| type_.contains(table))

@@ -123,7 +123,7 @@ pub(crate) fn read_after<'s>(
     names: &[&'s str],
 ) -> Vec<&'s str> {
     let run = &mut check.below.state;
-    let statement = run.statement;
+    let statement = run.statement();
     let body = check.of_statement.body.unwrap_or_else(|| statement.root());
     let (places, parents) = check
         .of_statement
@@ -160,10 +160,10 @@ pub(crate) fn read_after<'s>(
     // An end of a part in work hands out what it writes, and a call of a
     // loop in work that follows passes all it writes and carries.
     let handed_on = |name: &str| {
-        run.context
+        run.context()
             .iter::<Ends>()
             .any(|(_, ends)| ends.written.contains(&name) || carries(&ends.carried, name))
-            || run.context.iter::<InWork>().any(|(_, in_work)| {
+            || run.context().iter::<InWork>().any(|(_, in_work)| {
                 (in_work.written.contains(&name) || carries(&in_work.carried, name))
                     && follows(in_work.name)
             })
@@ -285,7 +285,7 @@ pub(crate) fn written_by<'s>(
     node: Node,
 ) -> Vec<luminus_names::blocks::Written<'s>> {
     let run = &mut check.below.state;
-    let statement = run.statement;
+    let statement = run.statement();
     check
         .of_statement
         .uses
@@ -328,7 +328,7 @@ pub(crate) fn local_of(check: &Walking<'_>, name: &str) -> Option<(Value, usize)
     let run = &check.below.state;
     let depth = run.find_depth(name)?;
     let entry = run.find(name)?;
-    Some((run.binders[entry.binder as usize].local, depth))
+    Some((run.binders()[entry.binder as usize].local, depth))
 }
 
 /// The locals that the binders of a join point, or the fields of a
@@ -454,7 +454,7 @@ pub(crate) fn current_local<'s>(
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     // A record whose fields were written is the record of them now.
-    let node = check.state.statement.root();
+    let node = check.state.statement().root();
     Ok(crate::walk::records::whole(check, node, name, local)?.unwrap_or(local))
 }
 
@@ -470,9 +470,9 @@ pub(crate) fn hiding(check: &mut Walking<'_>, name: &str, binding: Value) {
     };
     let run = &check.below.state;
     let hides = run
-        .context
+        .context()
         .iter::<InWork>()
-        .any(|(_, in_work)| in_work.written.contains(&name) && in_work.depth < run.scope.len());
+        .any(|(_, in_work)| in_work.written.contains(&name) && in_work.depth < run.scope().len());
     if hides {
         check.state.mark_hiding(local);
     }
@@ -484,7 +484,7 @@ pub(crate) fn hiding(check: &mut Walking<'_>, name: &str, binding: Value) {
 pub(crate) fn mark_of(check: &Walking<'_>, name: &str) -> Option<luminus_rules::terms::Class> {
     let run = &check.below.state;
     run.find(name)
-        .and_then(|entry| run.binders[entry.binder as usize].mark)
+        .and_then(|entry| run.binders()[entry.binder as usize].mark)
 }
 
 /// The type of a local a name is bound to where the walk stands.
@@ -509,7 +509,7 @@ fn result_type<'s>(
     }
     fields.push((Some("value"), value, None));
     let rebinding = Rebinding::of(check, written, true, carried)?;
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     let level = WriterLevel::now(check);
     let first = fields.len();
     let count = first + carried.len();
@@ -552,7 +552,7 @@ pub(crate) fn ends_at(check: &Walking<'_>, node: Node) -> Option<usize> {
 pub(crate) fn hand_on(check: &mut Walking<'_>, node: Node, ends: usize) {
     let run = &mut check.below.state;
     let before = check.of_statement.ends_at.replace(node, ends);
-    run.context.change::<Ends, ()>(ends, |frame| {
+    run.context_mut().change::<Ends, ()>(ends, |frame| {
         frame.tails.push((node, before));
         (
             (),
@@ -565,7 +565,7 @@ pub(crate) fn hand_on(check: &mut Walking<'_>, node: Node, ends: usize) {
 
 /// A part in work begins at `node`: its frame, handed on to the node.
 pub(crate) fn begin_ends<'s>(check: &mut Walking<'s>, node: Node, ends: Ends<'s>) -> usize {
-    let at = check.state.context.push(ends);
+    let at = check.state.context_mut().push(ends);
     hand_on(check, node, at);
     at
 }
@@ -580,7 +580,7 @@ pub(crate) fn under_binders<'s, T>(
 ) -> Stopping<T> {
     let saved: Vec<(usize, Value)> = check
         .state
-        .context
+        .context()
         .iter::<Ends>()
         .map(|(at, end)| (at, end.value))
         .collect();
@@ -588,7 +588,7 @@ pub(crate) fn under_binders<'s, T>(
     for &(at, value) in &saved {
         seen.push((at, rebinding.read(check, value, inside)?));
     }
-    let context = &mut check.state.context;
+    let context = check.state.context_mut();
     for (at, value) in seen {
         context.change::<Ends, ()>(at, |frame| {
             let before = std::mem::replace(&mut frame.value, value);
@@ -596,7 +596,7 @@ pub(crate) fn under_binders<'s, T>(
         });
     }
     let walked = walk(check);
-    let context = &mut check.state.context;
+    let context = check.state.context_mut();
     for (at, value) in saved {
         context.change::<Ends, ()>(at, |frame| {
             let before = std::mem::replace(&mut frame.value, value);
@@ -610,7 +610,7 @@ pub(crate) fn under_binders<'s, T>(
 /// what they ended before.
 pub(crate) fn end_ends(check: &mut Walking<'_>) -> Stopping<()> {
     let run = &mut check.below.state;
-    let ends = run.context.pop::<Ends>()?;
+    let ends = run.context_mut().pop::<Ends>()?;
     for (node, before) in ends.tails.into_iter().rev() {
         match before {
             Some(before) => check.of_statement.ends_at.replace(node, before),
@@ -631,14 +631,14 @@ pub(crate) fn exit<'s>(
     expected: Expected,
 ) -> Stopping<Typed> {
     let (written, carried) = {
-        let ends = &check.state.context.get::<Ends>(ends);
+        let ends = &check.state.context().get::<Ends>(ends);
         (ends.written.clone(), ends.carried.clone())
     };
     // The value ran as a statement of the block, whatever its type
     // (`walk/paths.rs`), and the tuple holds its name.
     stand_at(check, at_node(node));
     // A meeting decided to give the value alone gives it so.
-    if let Some(meeting) = check.state.context.get::<Ends>(ends).meeting
+    if let Some(meeting) = check.state.context().get::<Ends>(ends).meeting
         && !crate::walk::meetings::gives_tuple(check, meeting)
     {
         return match value {
@@ -650,7 +650,7 @@ pub(crate) fn exit<'s>(
         };
     }
     let value = value.map(Value::Local);
-    if let Some((label, _)) = check.state.context.get::<Ends>(ends).label {
+    if let Some((label, _)) = check.state.context().get::<Ends>(ends).label {
         // The end of a label's entry goes on with the rest of its
         // sequence: a call of the label with what the tuple would hold.
         let mut operands: Vec<Operand> = Vec::new();
@@ -665,7 +665,7 @@ pub(crate) fn exit<'s>(
                 luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?
             }
             _ => {
-                let asked = check.state.context.get::<Ends>(ends).value;
+                let asked = check.state.context().get::<Ends>(ends).value;
                 let asked = check.written_typed(asked)?;
                 let asked = check.as_expected(&asked)?;
                 luminus_rules::Typing::part_apart(check, |check| {
@@ -865,7 +865,7 @@ pub(crate) fn writing_part<'s>(
             (check.as_expected(&result)?, None)
         }
     };
-    let depth = check.state.scope.len();
+    let depth = check.state.scope().len();
     begin_ends(
         check,
         node,
@@ -930,7 +930,7 @@ pub(crate) fn write<'s>(
     steps: Children<'s>,
     value: Node,
 ) -> Stopping<()> {
-    let statement = check.state.statement;
+    let statement = check.state.statement();
     let text = statement.token_text(name);
     let steps: Vec<Postfix<'s>> = steps.map(|step| statement.postfix(step)).collect();
     // A write through a path writes the place it names (`walk/places.rs`).
@@ -996,11 +996,11 @@ pub(crate) fn telescoped(check: &mut Walking<'_>, type_: Value) -> Stopping<Valu
             continue;
         };
         let written = run
-            .context
+            .context()
             .iter::<InWork>()
             .any(|(_, in_work)| in_work.written.contains(&name))
             || run
-                .context
+                .context()
                 .iter::<Ends>()
                 .any(|(_, ends)| ends.written.contains(&name));
         if !written {
@@ -1025,7 +1025,7 @@ pub(crate) fn telescoped(check: &mut Walking<'_>, type_: Value) -> Stopping<Valu
 /// it.
 fn no_local(check: &mut Walking<'_>, name: Token) -> Stop {
     let run = &mut check.below.state;
-    let text = run.statement.token_text(name);
+    let text = run.statement().token_text(name);
     let named = match crate::state::resolve::resolve(run, text, false) {
         crate::state::resolve::Resolved::Outside | crate::state::resolve::Resolved::Root => {
             crate::state::resolve::bare(run, text).is_some()

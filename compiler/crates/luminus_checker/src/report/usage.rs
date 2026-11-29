@@ -325,9 +325,9 @@ fn stuck_at<'s, C: Says<'s>>(
         Some(luminus_rules::StuckAt::Local(local)) => {
             let run = &check.state;
             let name = run
-                .locals
+                .locals()
                 .get(&local)
-                .and_then(|binder| run.binders[*binder as usize].name);
+                .and_then(|binder| run.binders()[*binder as usize].name);
             format!("`{}`, a variable that is no key", name.unwrap_or("_"))
         }
         Some(luminus_rules::StuckAt::Call(call)) => format!(
@@ -366,7 +366,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
         let place = Place::of_spot(fault.place).unwrap_or(whole);
         if fault.kind == FaultKind::Stuck {
             let diagnostic = stuck(check, place, text(fault.kind), Stopped::At(fault.stuck));
-            check.state.logs.diagnostics.push(diagnostic);
+            check.state.logs_mut().diagnostics.push(diagnostic);
             continue;
         }
         let name = named(check, &fault);
@@ -429,7 +429,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
         {
             // The fix writes `ghost`: in place of `tracked`, or before a
             // type that writes no mark.
-            let statement = check.state.statement;
+            let statement = check.state.statement();
             let first = statement.first_token(written);
             let at = Place {
                 statement: place.statement,
@@ -441,7 +441,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
             };
             diagnostic = diagnostic.with_edit(at, replacement);
         }
-        check.state.logs.diagnostics.push(diagnostic);
+        check.state.logs_mut().diagnostics.push(diagnostic);
     }
 }
 

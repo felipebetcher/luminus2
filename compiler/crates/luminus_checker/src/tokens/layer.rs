@@ -33,6 +33,11 @@ pub(crate) struct Tokens<'s> {
     /// each with the serial of its sequence and the unknown that names
     /// it: a sequence that ends before one is settled leans on it.
     pub(crate) reservations_open: TrailedMap<Unknown, u32>,
+    /// How many branches around the walk are for a constructor that does
+    /// not fit: an end there is reached by no value (`walk/rows.rs`), and
+    /// a value built there is the refutation of its branch
+    /// (`tokens/called.rs`, `built`).
+    pub(crate) unreached: u32,
     /// What this layer appends over the block.
     pub(crate) logs: Logs,
 }
@@ -79,6 +84,7 @@ crate::state::logs::logs! {
 /// (`Tokens::mark_own`).
 pub(crate) struct Mark {
     reservations_open: TrailMark,
+    unreached: u32,
     logs: LogsMark,
 }
 
@@ -88,6 +94,7 @@ impl<'s> Tokens<'s> {
             below,
             sequences_ended: Vec::new(),
             reservations_open: TrailedMap::default(),
+            unreached: 0,
             logs: Logs::default(),
         }
     }
@@ -115,10 +122,12 @@ impl<'s> Tokens<'s> {
             // by the attempt.
             sequences_ended: _,
             reservations_open,
+            unreached,
             logs,
         } = self;
         Mark {
             reservations_open: reservations_open.mark(),
+            unreached: *unreached,
             logs: logs.mark(),
         }
     }
@@ -130,6 +139,7 @@ impl<'s> Tokens<'s> {
 
     fn back_own(&mut self, mark: Mark) {
         self.reservations_open.back(mark.reservations_open);
+        self.unreached = mark.unreached;
         self.logs.truncate(mark.logs);
     }
 }

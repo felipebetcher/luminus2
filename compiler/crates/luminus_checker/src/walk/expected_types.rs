@@ -88,9 +88,9 @@ pub(crate) fn part_fits(
     let tried = crate::state::checker::attempt(check, |check| {
         let walk_of_statement = std::mem::take(&mut check.of_statement);
         let run = &mut check.below.state;
-        let statement = std::mem::replace(&mut run.statement, statement);
-        let of_statement = std::mem::take(&mut run.of_statement);
-        let context = std::mem::take(&mut run.context);
+        let statement = run.replace_statement(statement);
+        let of_statement = run.replace_of_statement(Default::default());
+        let context = std::mem::take(run.context_mut());
         check.reading_role = Some(Reading {
             role,
             member,
@@ -111,9 +111,9 @@ pub(crate) fn part_fits(
             Ok(Fit::TextUnread) if missing.is_none() => None,
             fits => Some(matches!(fits, Ok(Fit::Fits))),
         };
-        run.statement = statement;
-        run.of_statement = of_statement;
-        run.context = context;
+        run.replace_statement(statement);
+        run.replace_of_statement(of_statement);
+        *run.context_mut() = context;
         Ok(crate::state::checker::Tried::<(), _>::GivenUp((
             fits, missing,
         )))

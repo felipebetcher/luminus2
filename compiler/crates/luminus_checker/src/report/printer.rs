@@ -969,8 +969,8 @@ impl<'r, 's> Spelling<'r, 's> {
     /// The names where the walk stands now. O(the scope).
     fn new<C: Reads<'s>>(check: &'r Checker<'s, C>) -> Self {
         let run = &check.state;
-        let names = run.scope.iter().map(|entry| {
-            let name = run.binders[entry.binder as usize].name;
+        let names = run.scope().iter().map(|entry| {
+            let name = run.binders()[entry.binder as usize].name;
             name.map(str::to_owned)
         });
         Self::named(check, names.collect())
@@ -983,8 +983,8 @@ impl<'r, 's> Spelling<'r, 's> {
         let run = &check.state;
         let depth = check.scope_depth(unknown).unwrap_or(Depth::OUTERMOST);
         let names = depth.binders().map(|level| {
-            let binder = *run.locals.get(&check.scope_local(unknown, level)?)?;
-            run.binders[binder as usize].name.map(str::to_owned)
+            let binder = *run.locals().get(&check.scope_local(unknown, level)?)?;
+            run.binders()[binder as usize].name.map(str::to_owned)
         });
         Self::named(check, names.collect())
     }
@@ -1026,7 +1026,7 @@ impl<'r, 's> Spelling<'r, 's> {
         let Some(block) = block else {
             return self
                 .run
-                .own
+                .own()
                 .iter()
                 .filter(|(_, own)| own.member == Some(member))
                 .map(|(name, _)| *name)
@@ -1034,7 +1034,7 @@ impl<'r, 's> Spelling<'r, 's> {
                 .unwrap_or("_")
                 .to_owned();
         };
-        if let Some((_, written)) = self.run.names.written(block, member) {
+        if let Some((_, written)) = self.run.names().written(block, member) {
             return written.to_owned();
         }
         if let Some(module) = self.run.home(Some(block))
@@ -1205,7 +1205,7 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
     }
     let mut found = Vec::new();
     for level in levels {
-        let scope = &check.state.scope;
+        let scope = &check.state.scope();
         let local = crate::state::checker::position_of(scope, level).map(|at| scope[at].local);
         let Some(Value::Local(local)) = local else {
             continue;
@@ -1664,7 +1664,7 @@ pub(crate) fn operator_of_member(
     block: &std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
 ) -> Option<&'static str> {
-    run.held.iter().find_map(|((_, what), found)| {
+    run.held().iter().find_map(|((_, what), found)| {
         let (its, at, tuple) = (*found)?;
         if !std::sync::Arc::ptr_eq(its, block) || at != member || tuple {
             return None;
