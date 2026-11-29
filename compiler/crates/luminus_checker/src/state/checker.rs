@@ -468,6 +468,13 @@ pub(crate) struct Attempt<'s> {
     check: Checkpoint<'s>,
     unknowns: crate::state::unknowns::Mark,
     logs: crate::state::logs::Mark,
+    /// How many local members were bound: an attempt given up drops
+    /// those it bound, which only grow.
+    local_members: usize,
+    /// How many `match`es whose ends meet were opened: an attempt given
+    /// up drops those it opened. What it changed of one opened before
+    /// is not taken back.
+    meetings: usize,
 }
 
 /// A name of the block in work.
@@ -1289,6 +1296,8 @@ pub(crate) fn begin_attempt<'s>(check: &mut Checker<'s>) -> Attempt<'s> {
         check: checkpoint,
         unknowns,
         logs,
+        local_members: run.local_members.len(),
+        meetings: run.meetings.len(),
     }
 }
 
@@ -1314,6 +1323,8 @@ pub(crate) fn give_up<'s>(check: &mut Checker<'s>, attempt: Attempt<'s>) {
     let run = &mut check.state;
     run.unknowns.give_up(attempt.unknowns);
     run.logs.truncate(attempt.logs);
+    run.local_members.truncate(attempt.local_members);
+    run.meetings.truncate(attempt.meetings);
     check.rollback(attempt.check);
     // What the attempt read stays read, for the answer that leaves it;
     // an unknown it made is gone with it.
