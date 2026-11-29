@@ -133,10 +133,11 @@ what the compiler says, and where the defect is judged to be. Run one with
   `spins`, is refused where the text accepts it, and so are the
   `unbounded` loops of `library/system.lus` (`wait_ever`),
   `library/mutex.lus` and `library/arc.lus`, which no program reaches.
-  Defect: the checker, `walk/loops.rs`, `loop_`: for an `unbounded` loop
-  the carried tokens must hold a request of `Obligations(_, .Nil)` (the
-  known name of the role `Obligations`, at the first constructor of its
-  `List`), answered by the search at the entry as a binder taken is, so
+  Defect: the checker, `luminus_checker`, `loops.rs`, `loop_`: for an
+  `unbounded` loop the carried tokens must hold a request of
+  `Obligations(_, .Nil)` (the known name of the role `Obligations`, at
+  the empty list the rules recognize, `is_empty_list`), answered by the
+  search at the entry as a binder taken is, so
   the join point's type has that binder and each call of its name passes
   it again; where the search finds none it writes the type without it
   and the rule's LUS4018 stands.

@@ -16,7 +16,7 @@
 //! Time: O(the binders and the constructors of the member) to check a
 //! shape, once for each block; O(1) to ask what a member is.
 
-use crate::enumerations::IntegerForm;
+use crate::enumerations::{IntegerForm, ListForm};
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_typing::for_rules::TypingForRules;
 use luminus_work::for_rules::WorkForRules;
@@ -1044,9 +1044,14 @@ impl<'s> Check<'s> {
         {
             return Ok(false);
         }
-        let [empty, prepend] = self.constructor_types(global)?[..] else {
+        // The shape of each constructor is checked at its number in the
+        // table every rule reads a list through.
+        let types = self.constructor_types(global)?;
+        if types.len() != ListForm::NAMES.len() {
             return Ok(false);
-        };
+        }
+        let empty = types[ListForm::Nil.number() as usize];
+        let prepend = types[ListForm::Prepend.number() as usize];
         let Some((_, own, result)) = self.opened_binders(empty, 1)? else {
             return Ok(false);
         };
@@ -1180,10 +1185,15 @@ impl<'s> Check<'s> {
         let zero = built(self, natural, 0, &[])?;
         let after = built(self, natural, 1, &[count])?;
         let none = at(self, &[element, zero, item])?;
-        let empty = built(self, list, 0, &[element])?;
+        let empty = built(self, list, ListForm::Nil.number() as usize, &[element])?;
         let more = at(self, &[element, after, item])?;
         let fewer = at(self, &[element, count, item])?;
-        let prepended = built(self, list, 1, &[element, item, fewer])?;
+        let prepended = built(
+            self,
+            list,
+            ListForm::Prepend.number() as usize,
+            &[element, item, fewer],
+        )?;
         Ok(self.same(none, empty)? && self.same(more, prepended)?)
     }
 

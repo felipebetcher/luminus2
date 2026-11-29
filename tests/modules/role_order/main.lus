@@ -3,7 +3,8 @@
 // another order. This file rests on each, so each error is said
 // (errors.md, What a run reports).
 
-(Sign, Width, Bool) = std.prelude;
+(Sign, Width, Bool, List) = std.prelude;
 signs: Sign = .Signed;
 widths: Width = .Bits8;
 truths: Bool = .True;
+lists: List(Bool) = .Empty;

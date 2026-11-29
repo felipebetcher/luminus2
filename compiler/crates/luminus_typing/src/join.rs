@@ -381,8 +381,8 @@ impl InAttempt<JoinFunction> {
 
 impl Typing<'_> {
     /// Whether a function type has a binder of the known `Obligations` at
-    /// `.Nil`, the first constructor of its `List`: what an `unbounded`
-    /// loop carries. O(the binders).
+    /// the empty list of the known `List`: what an `unbounded` loop
+    /// carries. O(the binders).
     fn carries_obligations(&mut self, type_: Value) -> Result<bool, Refusal> {
         let mut telescope = self.telescope(type_)?;
         while telescope.given() < telescope.count() {
@@ -390,8 +390,7 @@ impl Typing<'_> {
             if let Some((luminus_terms::Known::Obligations { .. }, given)) =
                 self.known_applied(binder)?
                 && let [_, owed] = given[..]
-                && let Some((_, 0)) =
-                    self.evaluating(|machine, work| machine.constructor_of(work, owed))?
+                && self.is_empty_list(owed)?
             {
                 return Ok(true);
             }

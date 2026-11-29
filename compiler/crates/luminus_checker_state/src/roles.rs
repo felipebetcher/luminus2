@@ -135,6 +135,7 @@ fn constructor_names(role: Role) -> Option<&'static [&'static str]> {
         Role::Bool => enumerations::Bool::NAMES,
         Role::Integer => enumerations::IntegerForm::NAMES,
         Role::Result => enumerations::ResultSide::NAMES,
+        Role::List => enumerations::ListForm::NAMES,
         Role::Layout => luminus_rules::LayoutNode::<Value>::NAMES,
         Role::Scalar => luminus_rules::ScalarKind::<Value>::NAMES,
         _ => return None,
