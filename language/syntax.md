@@ -679,7 +679,14 @@ contradiction.
 
 `Self` inside an argument of another former follows that former: a `type` by
 whether its body uses the parameter only positively, so `List(Self)` is
-accepted; a declared former by its `#[polarity(...)]`
+accepted. A `type` uses a parameter positively where it stands in its fields
+as `Self` may and in no index of the result of a constructor: the rule above
+holds of a parameter as of `Self`. So `Equal` uses no argument but `T`
+positively, since `Reflexivity` gives `left` as `right`. Its row at two
+propositions is a pair of functions between them
+([Conversion and equality](theory.md#conversion-and-equality)), and with
+`Self` there, `Make(same: Equal(T = proposition Type, Self, Empty))` would
+make a type that is its own negation. A declared former by its `#[polarity(...)]`
 ([What a type is made of](theory.md#what-a-type-is-made-of)): `Self` stands
 in a `contained` argument as in a field, and anywhere in an `unused` one, which
 no value holds. In a `positive` argument it is refused (LUS5004), as in a

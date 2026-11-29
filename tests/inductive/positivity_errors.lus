@@ -89,3 +89,14 @@ Split = type {
 Captured = type {
     Captured(capturable: Capturable(Self)), //~ ERROR LUS5004
 };
+
+// A `type` that gives its parameter as an index of a constructor's result
+// does not use it positively: `Equal` gives `left` as `right`, and its row
+// at two propositions is a pair of functions between them, so `Self` there
+// is to the left of an arrow and `Negated` would be `Not(Negated)`.
+Negated = proposition type {
+    Make(same: Equal(T = proposition Type, Self, Empty)), //~ ERROR LUS5004
+};
+not_negated = function (b: Negated) -> Empty {
+    match b { .Make(same) { same.to(b) } }
+};
