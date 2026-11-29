@@ -3319,7 +3319,11 @@ impl<'s> Check<'s> {
 
     /// Forgets the unknowns met and the refinements read so far: no
     /// reading is open, as at the head of a statement or a stage of
-    /// whoever drives the rules.
+    /// whoever drives the rules. A reading of a rule begins and ends
+    /// inside the rule, and none is open across a bracket, so a call at
+    /// the wrong time changes only what a reading the driver opened rests
+    /// on (`reading_starts`): its own memos and searches, whose answers
+    /// the rules check, never an answer of a rule.
     pub fn forget_met(&mut self) {
         self.state.region_mut().forget_met();
     }
@@ -3340,7 +3344,8 @@ impl<'s> Check<'s> {
 
     /// Keeps of the unknowns met those made before the first `made`: an
     /// attempt given up drops those it made, and keeps what its answer
-    /// rests on.
+    /// rests on. As `forget_met`, a wrong `made` changes only what the
+    /// driver's own readings rest on.
     pub fn keep_met_made_before(&mut self, made: usize) {
         use crate::rules::entries::Numbered as _;
         self.state

@@ -149,10 +149,14 @@ pub struct BlockEnd {
 /// the judgments the block owes where it ends answered. No rule writes
 /// to the check any more: whoever writes the block reads it to say what
 /// was refused (`Reads`), and admits it or gives it up, each of which
-/// takes it whole. So what was judged is what is admitted.
+/// takes it whole. A read may write, as a value written for a message or
+/// an answer kept: what stood where the judgments ended is kept
+/// (`stood`), and taken back to before the block is frozen. So what was
+/// judged is what is admitted.
 pub struct Judged<'s> {
     check: Check<'s>,
     end: BlockEnd,
+    stood: crate::rules::check::Checkpoint<'s>,
 }
 
 impl BlockEnd {
@@ -431,7 +435,9 @@ impl<'s> Check<'s> {
         };
         let stated = self.block_stated(&ended, grows);
         self.ended.rows_asked = ended.rows_asked;
+        let stood = self.checkpoint();
         Judged {
+            stood,
             check: self,
             end: BlockEnd {
                 owed,
@@ -465,8 +471,21 @@ impl<'s> Judged<'s> {
         admissions: &mut Admissions,
         apart: &[(Vec<Member>, Arc<Block>)],
     ) -> (Result<Frozen, NotFrozen>, Region) {
-        let Self { mut check, end } = self;
-        let refused = end.refused();
+        let Self {
+            mut check,
+            end,
+            stood,
+        } = self;
+        check.rollback(stood);
+        // A check left inside a bracket, or put in the place of another
+        // inside one, did not end its statements.
+        let refused = match check.bracket_open() {
+            true => Some(Refused {
+                member: None,
+                reason: Wrong::LeftOpen,
+            }),
+            false => end.refused(),
+        };
         let levels = check.take_levels();
         check.take_rows_asked();
         let asked: Vec<StatedRow> = check.ended.rows_asked.iter().copied().collect();
@@ -510,7 +529,10 @@ impl<'s> Judged<'s> {
         self,
         apart: &[(Vec<Member>, Arc<Block>)],
     ) -> (Result<Frozen, NotFrozen>, Region) {
-        let mut check = self.check;
+        let Self {
+            mut check, stood, ..
+        } = self;
+        check.rollback(stood);
         check.give_up_open();
         let (frozen, region) = check.freeze(apart);
         let frozen = frozen.map(|(frozen, set_apart)| Frozen {
@@ -685,7 +707,8 @@ fn instances_grow(mentions: &[CycleMention]) -> bool {
 /// and gives no unknown a value: an evaluation keeps what it computed,
 /// and a value written for a message is nodes no member holds. Both a
 /// check in work and one that ended (`Judged`) are read so, so one text
-/// says what each refused.
+/// says what each refused; what a read of a `Judged` wrote is taken back
+/// before its block is frozen.
 pub trait Reads<'s> {
     /// The writer of the block, to read.
     fn writer(&self) -> &Writer<'s>;

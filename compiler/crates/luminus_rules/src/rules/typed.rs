@@ -129,6 +129,8 @@ pub(crate) struct Made {
     /// The events of its walk, where a driver walked it as a part
     /// (`Check::part`): the rule that takes it places them.
     pub(crate) logged: Option<Logged>,
+    /// The check it was made in, which alone takes it.
+    pub(crate) check: crate::rules::check::Identity,
     /// Whether it is a local that holds the mark of a cell in the frame,
     /// which only `end_cell` and the statement that opens what `cell`
     /// gave take (`Check::take`, LUS4031).
@@ -408,6 +410,7 @@ impl<'s> Check<'s> {
                 depth,
                 position: self.position(),
                 logged: None,
+                check: self.identity,
                 frame: false,
             },
             value: std::cell::Cell::new(None),
@@ -436,6 +439,9 @@ impl<'s> Check<'s> {
     }
 
     pub(crate) fn take_place(&mut self, part: &Typed) -> Result<(), Wrong> {
+        if part.made.check != self.identity {
+            return Err(Wrong::Misplaced);
+        }
         // The mark of a cell in the frame is taken where its cell ends, or
         // where what `cell` gave is opened: nothing else holds one.
         if part.made.frame && !self.frame_taken {
@@ -624,6 +630,7 @@ impl<'s> Check<'s> {
                 depth,
                 position: self.position(),
                 logged: None,
+                check: self.identity,
                 frame: false,
             },
             value: std::cell::Cell::new(None),

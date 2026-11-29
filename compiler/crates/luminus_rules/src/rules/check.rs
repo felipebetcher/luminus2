@@ -101,6 +101,30 @@ pub struct Check<'s> {
     /// block keeps (`new`, `luminus_levels`); none for a check that asks
     /// (`asking`).
     keeping: Option<Box<Keeping<'s>>>,
+    /// The identity of the check, one for each made in the run
+    /// (`Identity`): what a bracket lends and a part was made in is this
+    /// check, and no other put in its place.
+    pub(crate) identity: Identity,
+    /// Whether a bracket closed on this check that opened on another
+    /// (`bracket_closes`): it ends no statement and is admitted nowhere.
+    pub(crate) replaced: bool,
+}
+
+/// The identity of a check. A bracket lends the check to code that is
+/// given it whole (`count.rs`, `Driver`), which could put another check
+/// in its place; a bracket that closes on a check other than the one it
+/// opened on leaves that one unable to end a statement or to be
+/// admitted, and the one it opened on keeps its bracket open, so neither
+/// stands (`bracket_closes`). A part is taken only by the check it was
+/// made in (`Check::take`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Identity(u64);
+
+impl Identity {
+    fn next() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
 }
 
 /// The state of a check to come back to (`Check::checkpoint`), with
@@ -173,6 +197,8 @@ impl<'s> Check<'s> {
             rows_asked: luminus_structures::Set::new(),
             field_levels: luminus_structures::Map::default(),
             ended: crate::rules::ends::Ended::default(),
+            identity: Identity::next(),
+            replaced: false,
             reading_back: false,
             handed_back: Vec::new(),
             keeping: None,
@@ -286,6 +312,10 @@ impl<'s> Check<'s> {
             reading_back: _,
             handed_back,
             keeping,
+            // A check is the one it is.
+            identity: _,
+            // What no attempt takes back.
+            replaced: _,
         } = self;
         *attempts += 1;
         Checkpoint {

@@ -327,7 +327,7 @@ impl<'s> Driver<'s> for Check<'s> {
 /// opening an attempt given up inside it took back is closed by nothing
 /// more: the state it would restore is restored.
 #[derive(Debug)]
-pub(crate) struct Opened(u32);
+pub(crate) struct Opened(u32, crate::rules::check::Identity);
 
 /// A walk taken up where `later` marked it (`Check::resumed`): what the
 /// count stood at around it.
@@ -1903,12 +1903,19 @@ impl<'s> Check<'s> {
     /// Opens a bracket of a driver (`Driver`). O(1).
     pub(crate) fn bracket_opens(&mut self) -> Opened {
         self.count.brackets += 1;
-        Opened(self.count.brackets - 1)
+        Opened(self.count.brackets - 1, self.identity)
     }
 
     /// Closes a bracket: whether it was open still, which it is unless an
-    /// attempt given up inside it took back its opening. O(1).
+    /// attempt given up inside it took back its opening. A bracket that
+    /// closes on another check than it opened on, which its code put in
+    /// the place of the one lent, closes nothing, and that check stands
+    /// in a bracket from then on (`bracket_open`). O(1).
     pub(crate) fn bracket_closes(&mut self, opened: Opened) -> bool {
+        if opened.1 != self.identity {
+            self.replaced = true;
+            return false;
+        }
         let open = self.count.brackets == opened.0 + 1;
         if open {
             self.count.brackets -= 1;
@@ -1916,9 +1923,10 @@ impl<'s> Check<'s> {
         open
     }
 
-    /// Whether a bracket of a driver is open (`Driver`). O(1).
+    /// Whether a bracket of a driver is open (`Driver`), or the check was
+    /// put in the place of another inside one. O(1).
     pub(crate) fn bracket_open(&self) -> bool {
-        self.count.brackets > 0
+        self.count.brackets > 0 || self.replaced
     }
 
     /// Whether the part walked now is the whole value of the definition
