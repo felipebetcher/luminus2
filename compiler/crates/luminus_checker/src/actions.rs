@@ -99,7 +99,8 @@ pub(crate) fn settle(check: &mut Elaborator<'_>) {
         let comparison = kept.comparison;
         let compared = luminus_rules::Check::where_asked(check, &comparison, |check| {
             crate::unify::converted_at_last(check, comparison.found(), comparison.expected())
-        });
+        })
+        .and_then(|compared| compared);
         let wrong = match compared {
             Ok(Conversion::Equal) => continue,
             Ok(Conversion::Apart(_)) => Wrong::Mismatch.into(),

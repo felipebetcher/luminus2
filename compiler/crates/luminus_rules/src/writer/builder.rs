@@ -589,6 +589,7 @@ impl<'s> crate::rules::check::Check<'s> {
         if self.work.declaration(member).is_some() {
             return Err(Wrong::Malformed);
         }
+        self.alive(type_.made.attempt)?;
         // A type made under a refinement is a type there alone.
         if !self.in_force(type_.made.refined) {
             return Err(Wrong::Misplaced);

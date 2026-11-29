@@ -413,7 +413,7 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
                 == walk.statement
         {
             if let Some(gave) = gave {
-                check.walk_gives(gave);
+                check.walk_gives(gave)?;
             }
         } else if walk.statement.is_some() {
             return Err(check.elaboration.error_found_by(

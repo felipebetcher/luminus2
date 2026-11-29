@@ -143,6 +143,9 @@ pub(crate) struct Made {
     /// around had learned is true of it, so it is taken only where that
     /// refinement is in force (`Check::take`).
     pub(crate) refined: Option<crate::rules::value::Refinement>,
+    /// The attempt it was made in (`Attempts`): what it names was taken
+    /// back where that attempt was given up, so no rule takes it then.
+    pub(crate) attempt: u32,
 }
 
 /// Whether a part was walked where nothing is counted, so that it has
@@ -255,6 +258,7 @@ impl CheckedWaits {
             type_: expected.0,
             made: Made {
                 refined: check.refinement(),
+                attempt: check.serials.now(),
                 ..found.made
             },
             value: found.value,
@@ -425,6 +429,7 @@ impl<'s> Check<'s> {
                 check: self.identity,
                 frame: false,
                 refined: self.refinement(),
+                attempt: self.serials.now(),
             },
             value: std::cell::Cell::new(None),
             holding,
@@ -455,6 +460,7 @@ impl<'s> Check<'s> {
         if part.made.check != self.identity {
             return Err(Wrong::Misplaced);
         }
+        self.alive(part.made.attempt)?;
         // What a branch learned holds of a part made under it, and only
         // where the branch's refinement is in force.
         if !self.in_force(part.made.refined) {
@@ -578,6 +584,7 @@ impl<'s> Check<'s> {
     ///
     /// What the comparison refuses other than a mismatch.
     pub fn checked(&mut self, found: Typed, expected: Expected) -> Result<Checking<'s>, Refusal> {
+        self.alive(found.made.attempt)?;
         let waits = CheckedWaits { found, expected };
         if waits.found.type_ == expected.0 {
             return Ok(Next::Step(Ok(waits.at_type(self))));
@@ -651,6 +658,7 @@ impl<'s> Check<'s> {
                 check: self.identity,
                 frame: false,
                 refined: self.refinement(),
+                attempt: self.serials.now(),
             },
             value: std::cell::Cell::new(None),
             holding: None,

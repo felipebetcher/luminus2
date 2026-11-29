@@ -62,6 +62,10 @@ pub struct Check<'s> {
     /// How many checkpoints are open: the engine of the replay runs only
     /// where none is (`count_finished`), so none has to take it back.
     pub(crate) attempts: u32,
+    /// The attempts made and given up, by their serials (`Attempts`):
+    /// what a rule handed out inside one given up is refused where it is
+    /// taken.
+    pub(crate) serials: Attempts,
     /// The rules of computation in force for the block in work.
     pub(crate) in_force: crate::rules::rules_in_force::InForce<'s>,
     /// Where what stands is refused where a member not decided yet, or a
@@ -127,9 +131,69 @@ impl Identity {
     }
 }
 
+/// The attempts of a check, each a checkpoint, by a serial that is never
+/// made again: those open, innermost last, and the serials given up, as
+/// ranges. Checkpoints nest, so one given up takes every serial made
+/// since with it, and the serials given up are disjoint ranges in order.
+/// What a rule hands its driver (`Typed`, `Expected`, `Later`, `Began`,
+/// `Subject`, `WalkGave`, `Comparison`) holds the serial of the innermost
+/// attempt open where it was made, and a rule refuses it where that
+/// attempt was given up (`Check::outlived`): what it names, terms,
+/// values, refinements and records of the log, were taken back, and
+/// their numbers may name others since. No type can carry this: an
+/// attempt is a run of the driver's code, and what it answers is the
+/// driver's. O(1) to open or keep an attempt, O(the ranges it covers)
+/// to give one up, and O(log of the ranges) to ask of a serial. Space:
+/// one range for each attempt given up that no later one covers.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Attempts {
+    made: u32,
+    open: Vec<u32>,
+    given_up: Vec<(u32, u32)>,
+}
+
+impl Attempts {
+    /// The innermost attempt open; none is 0.
+    pub(crate) fn now(&self) -> u32 {
+        self.open.last().copied().unwrap_or(0)
+    }
+
+    fn opens(&mut self) -> u32 {
+        self.made += 1;
+        self.open.push(self.made);
+        self.made
+    }
+
+    fn kept(&mut self, serial: u32) {
+        if let Some(at) = self.open.iter().rposition(|open| *open == serial) {
+            self.open.truncate(at);
+        }
+    }
+
+    fn given_up(&mut self, serial: u32) {
+        self.kept(serial);
+        while self
+            .given_up
+            .last()
+            .is_some_and(|(start, _)| *start >= serial)
+        {
+            self.given_up.pop();
+        }
+        self.given_up.push((serial, self.made));
+    }
+
+    /// Whether the attempt of this serial, or one around it where it was
+    /// made, was given up.
+    fn outlived(&self, serial: u32) -> bool {
+        let after = self.given_up.partition_point(|(start, _)| *start <= serial);
+        after > 0 && self.given_up[after - 1].1 >= serial
+    }
+}
+
 /// The state of a check to come back to (`Check::checkpoint`), with
 /// where the writer stood there.
 pub struct Checkpoint<'s> {
+    serial: u32,
     stood: (luminus_terms::Depth, Environment),
     region: RegionMark,
     limits: Limits,
@@ -184,6 +248,7 @@ impl<'s> Check<'s> {
             frame_taken: false,
             layout_stuck: None,
             attempts: 0,
+            serials: Attempts::default(),
             class_least: false,
             walking: crate::rules::walk::Walking::new(),
             level_refused: false,
@@ -292,6 +357,7 @@ impl<'s> Check<'s> {
             frame_taken,
             layout_stuck,
             attempts,
+            serials,
             // The driver gives it, between its attempts.
             in_force: _,
             leans_at,
@@ -319,6 +385,7 @@ impl<'s> Check<'s> {
         } = self;
         *attempts += 1;
         Checkpoint {
+            serial: serials.opens(),
             stood: (work.depth(), work.environment_now()),
             region: state.region_mut().checkpoint(),
             limits: *limits,
@@ -351,6 +418,7 @@ impl<'s> Check<'s> {
     /// the rest of the check is as it was. The steps spent stay spent.
     pub fn rollback(&mut self, checkpoint: Checkpoint<'s>) {
         let Checkpoint {
+            serial,
             stood,
             region,
             limits,
@@ -371,6 +439,7 @@ impl<'s> Check<'s> {
             handed_back,
             facts,
         } = checkpoint;
+        self.serials.given_up(serial);
         self.state.region_mut().rollback(region, &mut self.memos);
         self.memos.back(memos);
         self.limits = limits;
@@ -408,13 +477,33 @@ impl<'s> Check<'s> {
     }
 
     /// Keeps what was done since a checkpoint.
-    pub fn commit(&mut self, _checkpoint: Checkpoint<'s>) {
+    pub fn commit(&mut self, checkpoint: Checkpoint<'s>) {
+        self.serials.kept(checkpoint.serial);
         self.attempts -= 1;
         if self.attempts == 0 {
             self.entries.settled();
         }
         self.state.region_mut().commit();
         self.memos.commit();
+    }
+
+    /// Whether what was made in the attempt of this serial outlived it:
+    /// that attempt, or one around it, was given up (`Attempts`). O(log
+    /// of the attempts given up).
+    pub(crate) fn outlived(&self, serial: u32) -> bool {
+        serial != 0 && self.serials.outlived(serial)
+    }
+
+    /// Refuses what was made in an attempt given up.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where it was.
+    pub(crate) fn alive(&self, serial: u32) -> Result<(), Wrong> {
+        match self.outlived(serial) {
+            true => Err(Wrong::Misplaced),
+            false => Ok(()),
+        }
     }
 
     /// Notes that what stands at a spot is refused where what it leaned

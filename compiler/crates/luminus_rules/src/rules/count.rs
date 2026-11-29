@@ -289,10 +289,11 @@ pub enum StuckAt {
 }
 
 /// A part a rule is given after its driver walked it. The driver asks for
-/// one before it walks the part. It is not `Copy`: a rule takes it once.
+/// one before it walks the part. It is not `Copy`: a rule takes it once,
+/// and not where the attempt it was asked in was given up (`Attempts`).
 #[derive(Debug)]
 #[must_use]
-pub struct Subject(Option<u32>, Raised);
+pub struct Subject(Option<u32>, Raised, u32);
 
 /// Whoever drives the rules, which lends them its check around code of
 /// its own. What the check does around a driver's code is a bracket: a
@@ -366,7 +367,7 @@ impl StatementDepth {}
 impl Subject {
     /// Where the walk of the part began: the subject was asked before it.
     pub fn began(&self) -> Began {
-        Began(Entry(self.0), self.1)
+        Began(Entry(self.0), self.1, self.2)
     }
 }
 
@@ -377,7 +378,7 @@ impl Subject {
 /// (`Check::bind_in_front`), as the rules read that statement.
 #[derive(Clone, Copy, Debug)]
 #[must_use]
-pub struct Began(Entry, Raised);
+pub struct Began(Entry, Raised, u32);
 
 impl Began {
     /// The calls that are no term typed before the part was walked.
@@ -387,6 +388,11 @@ impl Began {
 
     pub(crate) fn entry(&self) -> Entry {
         self.0
+    }
+
+    /// The attempt it was made in (`Attempts`).
+    pub(crate) fn attempt(&self) -> u32 {
+        self.2
     }
 }
 
@@ -399,6 +405,8 @@ impl Began {
 pub struct WalkGave {
     verdict: Verdict,
     members: Vec<Leaned>,
+    /// The attempt it was made in (`Attempts`).
+    attempt: u32,
 }
 
 impl WalkGave {
@@ -412,6 +420,11 @@ impl WalkGave {
     #[must_use]
     pub fn members(&self) -> &[Leaned] {
         &self.members
+    }
+
+    /// The attempt it was made in (`Attempts`).
+    pub(crate) fn attempt(&self) -> u32 {
+        self.attempt
     }
 }
 
@@ -493,6 +506,9 @@ pub struct Later {
     /// lambdas it stood in, and of no other.
     lambda: Option<u32>,
     types: Option<u32>,
+    /// The attempt it was made in (`Attempts`): taken up nowhere where
+    /// that attempt was given up.
+    attempt: u32,
 }
 
 impl Later {
@@ -1741,11 +1757,12 @@ impl<'s> Check<'s> {
     /// opens or a field is read of. A subject no rule takes is nothing.
     pub fn subject(&mut self) -> Subject {
         let raised = self.raised();
+        let attempt = self.serials.now();
         if self.count.erased > 0 {
-            return Subject(None, raised);
+            return Subject(None, raised, attempt);
         }
         self.count.push(Event::Nothing);
-        Subject(Some(self.count.events.len() as u32 - 1), raised)
+        Subject(Some(self.count.events.len() as u32 - 1), raised, attempt)
     }
 
     /// How many calls that are no term are typed and not bound: a mark
@@ -1824,6 +1841,7 @@ impl<'s> Check<'s> {
     /// Refuses a subject that gives a new value: a value a rule looks at
     /// has a name (`language/syntax.md`, Blocks).
     pub(crate) fn names_its_value(&self, subject: &Subject) -> Result<(), Wrong> {
+        self.alive(subject.2)?;
         match self.verdict_since(subject.1) {
             Verdict::NoTerm => Err(Wrong::NewValueInsideExpression),
             Verdict::Term | Verdict::Undecided => Ok(()),
@@ -2038,6 +2056,7 @@ impl<'s> Check<'s> {
     /// The same rule where the type was found from the value: the driver
     /// walked the value as `subject`, inside `Check::definition_walk`.
     pub fn defined(&mut self, subject: &Subject, typed: &Typed) -> Result<(), Wrong> {
+        self.alive(subject.2)?;
         self.take_place(typed)?;
         let type_ = typed.type_();
         let value = self.value(typed).ok();
@@ -2467,6 +2486,7 @@ impl<'s> Check<'s> {
             refined: self.refinement(),
             lambda: self.count.lambda,
             types: self.count.types,
+            attempt: self.serials.now(),
         }
     }
 
@@ -2496,6 +2516,7 @@ impl<'s> Check<'s> {
     }
 
     fn resume_begins(&mut self, later: &Later) -> Result<Resuming, Wrong> {
+        self.alive(later.attempt)?;
         let aside = self.stand_where(later.stood)?;
         let refined = self.refinement();
         self.refine_to(later.refined);
@@ -2545,6 +2566,7 @@ impl<'s> Check<'s> {
             let gave = WalkGave {
                 verdict: Verdict::Term,
                 members: Vec::new(),
+                attempt: self.serials.now(),
             };
             return (answer, gave);
         }
@@ -2564,6 +2586,7 @@ impl<'s> Check<'s> {
         let gave = WalkGave {
             verdict: self.verdict_since(around),
             members: self.undecided_since(around).to_vec(),
+            attempt: self.serials.now(),
         };
         self.bound_since(around);
         (answer, gave)
@@ -2723,12 +2746,18 @@ impl<'s> Check<'s> {
     /// call that is no term, or one that leans on a member not decided
     /// yet. Whoever drives says it where the walk stood in the statement
     /// in work and no statement was reserved for it.
-    pub fn walk_gives(&mut self, gave: WalkGave) {
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the walk was taken up in an attempt given up.
+    pub fn walk_gives(&mut self, gave: WalkGave) -> Result<(), Wrong> {
+        self.alive(gave.attempt)?;
         let holds = Holds {
             verdict: gave.verdict,
             members: gave.members,
         };
         self.gives(&holds);
+        Ok(())
     }
 
     /// Says that what was just written holds what a sequence holds: a
@@ -2811,7 +2840,7 @@ impl<'s> Check<'s> {
     /// statement that binds it in front of the one in work reads its
     /// walk from there. O(1), and nothing is logged.
     pub fn began(&self) -> Began {
-        Began(self.entry(), self.raised())
+        Began(self.entry(), self.raised(), self.serials.now())
     }
 
     /// Enters the position of a part the checker computes, of a type.

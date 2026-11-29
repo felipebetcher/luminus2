@@ -595,3 +595,24 @@ fn a_frozen_block_reads_as_it_was_written() {
         [naturals.zero, naturals.successor]
     );
 }
+
+/// What a rule hands out inside an attempt names what the attempt made:
+/// where the attempt is given up, a rule refuses it, and where it is
+/// kept, a rule takes it.
+#[test]
+fn a_part_made_in_an_attempt_given_up_is_refused() {
+    let naturals = naturals();
+    let mut builder = TermBuilder::new();
+    let natural = naturals.type_(&mut builder);
+    let mut check = with_a_type(builder);
+    let natural = value_of(&mut check, natural);
+    let given_up = check.checkpoint();
+    let inside = check.written_typed(natural).unwrap();
+    check.rollback(given_up);
+    let member = check.reserve_member();
+    assert_eq!(check.declare(member, &inside), Err(Wrong::Misplaced));
+    let kept = check.checkpoint();
+    let outside = check.written_typed(natural).unwrap();
+    check.commit(kept);
+    assert_eq!(check.declare(member, &outside), Ok(()));
+}

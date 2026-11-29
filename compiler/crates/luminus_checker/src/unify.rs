@@ -982,7 +982,7 @@ fn drain_since(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
                 Check::where_asked(check, &comparison, |check| {
                     let (found, expected) = (comparison.found(), comparison.expected());
                     compare(check, found, expected, place, Some(kept))
-                })?;
+                })??;
             }
             Waits::Kind(ref question) => {
                 let (question, place) = (question.clone(), waiting.place);
@@ -3143,7 +3143,7 @@ fn ask_at_last(check: &mut Elaborator<'_>, kept: Vec<usize>, blames: bool) -> El
                     },
                 )
             })
-        });
+        })?;
         let compared = match tried? {
             crate::elaboration::Tried::Kept(()) => Ok(None),
             crate::elaboration::Tried::GivenUp(other) => other.map(Some),
@@ -3189,7 +3189,7 @@ fn ask_at_last(check: &mut Elaborator<'_>, kept: Vec<usize>, blames: bool) -> El
                         "theory.md#conversion-and-equality",
                         place.at,
                     )
-                });
+                })?;
                 return Err(error);
             }
             Err(wrong) => {

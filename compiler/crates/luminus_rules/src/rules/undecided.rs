@@ -225,6 +225,8 @@ pub struct Comparison {
     found: Value,
     expected: Value,
     refined: Option<crate::rules::value::Refinement>,
+    /// The attempt it was asked in (`Attempts`).
+    attempt: u32,
 }
 
 impl Comparison {
@@ -233,6 +235,7 @@ impl Comparison {
             found,
             expected,
             refined: check.refinement(),
+            attempt: check.serials.now(),
         }
     }
 
@@ -443,12 +446,18 @@ impl<'s> Check<'s> {
     /// before: a comparison kept is asked again where alone its answer
     /// holds, whatever is in force where it is taken up. O(the
     /// refinements between the two, both ways) beside `inside`.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where it was asked in an attempt given up, and nothing
+    /// is run.
     pub fn where_asked<D: Driver<'s>, T>(
         driver: &mut D,
         comparison: &Comparison,
         inside: impl FnOnce(&mut D) -> T,
-    ) -> T {
+    ) -> Result<T, Wrong> {
         let check = driver.check();
+        check.alive(comparison.attempt)?;
         let around = check.refinement();
         check.refine_to(comparison.refined);
         let opened = check.bracket_opens();
@@ -457,7 +466,7 @@ impl<'s> Check<'s> {
         if check.bracket_closes(opened) {
             check.refine_to(around);
         }
-        answer
+        Ok(answer)
     }
 
     /// Refuses to answer a comparison where the refinement it was asked
@@ -468,6 +477,7 @@ impl<'s> Check<'s> {
     ///
     /// `Misplaced` where it is not.
     fn answered_where_asked(&self, comparison: &Comparison) -> Result<(), Wrong> {
+        self.alive(comparison.attempt)?;
         match self.in_force(comparison.refined) {
             true => Ok(()),
             false => Err(Wrong::Misplaced),

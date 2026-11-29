@@ -581,6 +581,7 @@ impl<'s> Check<'s> {
         // refinement or one around it, and is fitted under that
         // refinement alone (`Check::in_scope_of`): what a branch entered
         // since learned shows nothing of the unknown.
+        self.alive(part.made.attempt)?;
         let refined = self.entries.refinement(unknown).flatten();
         if self.entry_environment(unknown) != Some(part.made.environment)
             || self.refinement() != refined
@@ -848,6 +849,7 @@ impl<'s> Check<'s> {
         name: Option<&str>,
         constant: bool,
     ) -> Result<Value, Refusal> {
+        self.alive(began.attempt())?;
         let mark = began.raised();
         let verdict = self.verdict_since(mark);
         let members = self.undecided_since(mark).to_vec();
@@ -908,6 +910,8 @@ impl<'s> Check<'s> {
         began: &crate::rules::count::Began,
         name: Option<&str>,
     ) -> Result<(Value, Reserved), Refusal> {
+        self.alive(began.attempt())?;
+        self.alive(part.made.attempt)?;
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None), &[])?;
         self.room(sequence, 1);
@@ -961,6 +965,7 @@ impl<'s> Check<'s> {
         reserved: Reserved,
         gave: &crate::rules::count::WalkGave,
     ) -> Result<(), Refusal> {
+        self.alive(gave.attempt())?;
         let (verdict, members) = (gave.verdict(), gave.members());
         let local = reserved.local;
         let depth = self.work.builder.unknown_depth(reserved.value);

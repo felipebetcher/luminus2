@@ -200,7 +200,9 @@ each step that asks a part carries what was bound since the step
 before. A driver that stops between two steps drops the rule: an
 attempt given up takes back the check, the unknowns, the logs and where
 the writer stood, and a statement that failed leaves nothing past
-itself. A rule writes its own node, through the writer of its check,
+itself; what a rule handed out inside it, a part, a walk kept, a
+subject, a comparison, is refused where it is taken
+(`luminus_rules`, `check.rs`, `Attempts`). A rule writes its own node, through the writer of its check,
 which holds the builder of the block and gives no one else a term of
 it: a node to write, or the term read where it exists (`Fresh`). So
 the checker writes no term and types none, and a rule has one
