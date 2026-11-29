@@ -117,7 +117,7 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::goals::GoalHead;
 use crate::judgment::Bound;
-use crate::layer::Converting;
+use crate::layer::{Aside, Converting};
 use crate::undecided::Conversion;
 use crate::value::{Elimination, Global, Head, Value};
 use luminus_structures::Map;
@@ -2002,9 +2002,9 @@ impl<'s> Converting<'s> {
         };
         let mut telescope = self.telescope_of(closure)?;
         let (mut types, mut values) = (Vec::new(), Vec::new());
-        while telescope.given() < telescope.count() {
-            types.push(self.parameter(&telescope)?);
-            values.push(self.bind(&mut telescope)?);
+        for (type_, variable) in self.open_binders(&mut telescope)? {
+            types.push(type_);
+            values.push(variable);
         }
         let result = self.result(&telescope)?;
         let mut reader = Reader::new(Some(global));
@@ -2174,9 +2174,11 @@ impl<'s> Converting<'s> {
         // The binders after them, as the proof a quotient is given, are
         // new variables that nothing reads.
         let mut given = values.clone();
-        while telescope.given() < telescope.count() {
-            given.push(self.bind(&mut telescope)?);
-        }
+        given.extend(
+            self.open_binders(&mut telescope)?
+                .into_iter()
+                .map(|(_, variable)| variable),
+        );
         let call = self.member_called(global, &given)?;
         // The body at the variables, one step opened.
         let Some(opened) = self.opened_value(call)? else {
@@ -2343,9 +2345,11 @@ impl<'s> Converting<'s> {
             let (telescope, _) = self.fields_of(former, constructor)?;
             let mut fields = Vec::new();
             if let Some(mut telescope) = telescope {
-                while telescope.given() < telescope.count() {
-                    fields.push(self.bind(&mut telescope)?);
-                }
+                fields.extend(
+                    self.open_binders(&mut telescope)?
+                        .into_iter()
+                        .map(|(_, variable)| variable),
+                );
             }
             let arguments = (!fields.is_empty()).then(|| self.state_mut().run_of(&fields));
             let value = self
@@ -2494,9 +2498,9 @@ impl<'s> Converting<'s> {
             let mut types = Vec::new();
             let mut fields = Vec::new();
             if let Some(mut telescope) = telescope {
-                while telescope.given() < telescope.count() {
-                    types.push(self.parameter(&telescope)?);
-                    fields.push(self.bind(&mut telescope)?);
+                for (type_, variable) in self.open_binders(&mut telescope)? {
+                    types.push(type_);
+                    fields.push(variable);
                 }
             }
             let arguments = (!fields.is_empty()).then(|| self.state_mut().run_of(&fields));

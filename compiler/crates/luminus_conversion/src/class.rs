@@ -91,7 +91,7 @@
 use luminus_terms::{Class, Declaration, Kind, Known};
 use luminus_work::for_rules::WorkForRules;
 
-use crate::layer::Converting;
+use crate::layer::{Aside, Converting, Gives};
 use crate::value::{Arguments, Global, Head, Holding, Local, Origin, RigidNode, Value};
 use crate::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 use luminus_work::layer::Nesting;
@@ -637,9 +637,7 @@ impl<'s> Converting<'s> {
                 self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
             if let Value::FunctionType(closure) = self.weak_head(declared)? {
                 let mut telescope = self.telescope_of(closure)?;
-                while telescope.given() < telescope.count() {
-                    self.bind(&mut telescope)?;
-                }
+                self.open_binders(&mut telescope)?;
                 let arguments = Some(self.given(&telescope));
                 type_ = self.state_mut().values().rigid(former.at(arguments));
             }
@@ -799,15 +797,19 @@ impl<'s> Converting<'s> {
         if self.telescope_kind(&telescope)? == Kind::Erased {
             return Ok(false);
         }
-        while telescope.given() < telescope.count() {
-            let mark = self.next_binder(&telescope)?.mark;
-            let type_ = self.parameter(&telescope)?;
-            if mark == Some(Class::Tracked) || self.class_of(type_)?.marked(mark).known_used_once()
-            {
-                return Ok(true);
-            }
-            let variable = self.state_mut().values().local(type_);
-            self.give(&mut telescope, variable)?;
+        let used_once = self.over_binders(&mut telescope, |check, telescope, type_| {
+            let mark = check.next_binder(telescope)?.mark;
+            Ok::<_, Refusal>(
+                match mark == Some(Class::Tracked)
+                    || check.class_of(type_)?.marked(mark).known_used_once()
+                {
+                    true => Gives::Stops(()),
+                    false => Gives::Variable,
+                },
+            )
+        })?;
+        if used_once.is_some() {
+            return Ok(true);
         }
         let result = self.result(&telescope)?;
         Ok(self.class_of(result)?.known_used_once())
@@ -875,9 +877,7 @@ impl<'s> Property<'s> for ClassOf {
                 }
                 // A function type to a proposition is then a proposition.
                 let mut telescope = check.telescope_of(closure)?;
-                while telescope.given() < telescope.count() {
-                    check.bind(&mut telescope)?;
-                }
+                check.open_binders(&mut telescope)?;
                 let result = check.result(&telescope)?;
                 let proposition = match check.known_proposition(result) {
                     Ok(proposition) => proposition,

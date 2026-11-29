@@ -24,6 +24,7 @@
 //! Time: O(the fields of the constructors) for each check.
 
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::Aside;
 use luminus_terms::{Declaration, Known, Member, Read, Target};
 use luminus_work::for_rules::WorkForRules;
 
@@ -69,9 +70,7 @@ impl<'s> Typing<'s> {
         let mut sort = self.weak_head(declared)?;
         if let Value::FunctionType(_) = sort {
             let mut telescope = self.telescope(declared)?;
-            while telescope.given() < telescope.count() {
-                self.bind(&mut telescope)?;
-            }
+            self.open_binders(&mut telescope)?;
             let result = self.result(&telescope)?;
             sort = self.weak_head(result)?;
         }
@@ -106,10 +105,11 @@ impl<'s> Typing<'s> {
         }
         let mut telescope = self.telescope(declared)?;
         let mut binders = Vec::new();
-        while telescope.given() < telescope.count() {
-            let type_ = self.parameter(&telescope)?;
-            binders.push((self.bind(&mut telescope)?, type_));
-        }
+        binders.extend(
+            self.open_binders(&mut telescope)?
+                .into_iter()
+                .map(|(type_, variable)| (variable, type_)),
+        );
         let result = self.result(&telescope)?;
         let indices = match self.weak_head(result)? {
             Value::Rigid(rigid) => self.state().region()[rigid]

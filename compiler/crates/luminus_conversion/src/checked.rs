@@ -126,9 +126,7 @@ impl<'s> Converting<'s> {
                     Err(Refusal::Stuck(_)) => return Ok(false),
                     Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
                 };
-                while telescope.given() < telescope.count() {
-                    self.bind(&mut telescope)?;
-                }
+                self.open_binders(&mut telescope)?;
                 let result = self.result(&telescope)?;
                 Ok(matches!(self.weak_head(result)?, Value::Sort(..)))
             }

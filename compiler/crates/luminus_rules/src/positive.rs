@@ -73,6 +73,7 @@
 //! met.
 
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_conversion::layer::{Aside, Gives};
 use luminus_terms::{Declaration, Member, Polarity, Target};
 use luminus_work::for_rules::WorkForRules;
 
@@ -236,26 +237,27 @@ impl<'s> Check<'s> {
             },
             Value::FunctionType(closure) => {
                 let mut telescope = check.telescope_of(closure)?;
-                while telescope.given() < telescope.count() {
-                    let binder = check.parameter(&telescope)?;
-                    if check.occurs(reading, binder, false)? {
-                        return Ok(false);
-                    }
-                    check.bind(&mut telescope)?;
+                let stopped = check.over_binders(&mut telescope, |check, _, binder| {
+                    Ok::<_, Refusal>(match check.occurs(reading, binder, false)? {
+                        true => Gives::Stops(()),
+                        false => Gives::Variable,
+                    })
+                })?;
+                if stopped.is_some() {
+                    return Ok(false);
                 }
                 let result = check.result(&telescope)?;
                 check.strictly(reading, result)
             }
             Value::TupleType(closure) => {
                 let mut telescope = check.telescope_of(closure)?;
-                while telescope.given() < telescope.count() {
-                    let field = check.parameter(&telescope)?;
-                    if !check.strictly(reading, field)? {
-                        return Ok(false);
-                    }
-                    check.bind(&mut telescope)?;
-                }
-                Ok(true)
+                let not_strict = check.over_binders(&mut telescope, |check, _, field| {
+                    Ok::<_, Refusal>(match check.strictly(reading, field)? {
+                        true => Gives::Variable,
+                        false => Gives::Stops(()),
+                    })
+                })?;
+                Ok(not_strict.is_none())
             }
             Value::Rigid(rigid) => {
                 let node = check.state().region()[rigid];
@@ -619,12 +621,14 @@ impl<'s> Check<'s> {
             let (Some(mut telescope), _) = self.fields_of(node, constructor)? else {
                 continue;
             };
-            while telescope.given() < telescope.count() {
-                let field = self.parameter(&telescope)?;
-                if !self.strictly(reading, field)? {
-                    return Ok(false);
-                }
-                self.bind(&mut telescope)?;
+            let not_strict = self.over_binders(&mut telescope, |check, _, field| {
+                Ok::<_, Refusal>(match check.strictly(reading, field)? {
+                    true => Gives::Variable,
+                    false => Gives::Stops(()),
+                })
+            })?;
+            if not_strict.is_some() {
+                return Ok(false);
             }
         }
         Ok(true)

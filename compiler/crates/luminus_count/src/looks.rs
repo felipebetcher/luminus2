@@ -47,6 +47,7 @@ use luminus_work::for_rules::WorkForRules;
 use crate::layer::Counting;
 use crate::value::{Elimination, Head, Holding, Local, Origin, Value};
 use luminus_conversion::class::Held;
+use luminus_conversion::layer::{Aside, Gives};
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 
@@ -88,15 +89,13 @@ impl Counting<'_> {
         match self.weak_head(result)? {
             Value::TupleType(closure) => {
                 let mut fields = self.telescope_of(closure)?;
-                while fields.given() < fields.count() {
-                    let mark = self.next_binder(&fields)?.mark;
-                    let type_ = self.parameter(&fields)?;
-                    if self.counted_in_tracked(mark, type_)? {
+                self.over_binders(&mut fields, |check, fields, type_| {
+                    let mark = check.next_binder(fields)?.mark;
+                    if check.counted_in_tracked(mark, type_)? {
                         given.push(type_);
                     }
-                    let variable = self.state_mut().values().local(type_);
-                    self.give(&mut fields, variable)?;
-                }
+                    Ok::<_, Refusal>(Gives::<()>::Variable)
+                })?;
             }
             _ => {
                 if self.counted_in_tracked(None, result)? {

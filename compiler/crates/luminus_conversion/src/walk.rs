@@ -71,6 +71,7 @@
 //! and a mention at other arguments the answers of those arguments, each
 //! kept. Space: the answers kept, and the stack of what is being read.
 
+use crate::layer::Aside as _;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 use luminus_terms::{Class, Declaration, Polarities, Polarity};
@@ -1109,10 +1110,11 @@ impl<'s> Converting<'s> {
                 }
                 Value::TupleType(closure) => {
                     let mut telescope = self.telescope_of(closure)?;
-                    while telescope.given() < telescope.count() {
-                        work.push(self.parameter(&telescope)?);
-                        self.bind(&mut telescope)?;
-                    }
+                    work.extend(
+                        self.open_binders(&mut telescope)?
+                            .into_iter()
+                            .map(|(type_, _)| type_),
+                    );
                 }
                 _ => {}
             }

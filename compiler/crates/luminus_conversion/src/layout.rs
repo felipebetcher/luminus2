@@ -69,7 +69,7 @@ use luminus_work::for_rules::WorkForRules;
 
 use crate::built::Built;
 use crate::class::Answer;
-use crate::layer::Converting;
+use crate::layer::{Aside, Converting};
 use crate::layout_node::{LayoutField, LayoutNode, ScalarField, ScalarKind, flag};
 use crate::numbers::Numeric;
 use crate::reading::{Relation, StandsFor};
@@ -1230,10 +1230,11 @@ impl<'s> Converting<'s> {
                 }
                 Value::TupleType(closure) => {
                     let mut telescope = self.telescope_of(closure)?;
-                    while telescope.given() < telescope.count() {
-                        work.push(self.parameter(&telescope)?);
-                        self.bind(&mut telescope)?;
-                    }
+                    work.extend(
+                        self.open_binders(&mut telescope)?
+                            .into_iter()
+                            .map(|(type_, _)| type_),
+                    );
                 }
                 _ => {}
             }
@@ -1357,9 +1358,7 @@ impl<'s> Converting<'s> {
         let arguments = match self.weak_head(declared)? {
             Value::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
-                while telescope.given() < telescope.count() {
-                    self.bind(&mut telescope)?;
-                }
+                self.open_binders(&mut telescope)?;
                 Some(self.given(&telescope))
             }
             _ => None,

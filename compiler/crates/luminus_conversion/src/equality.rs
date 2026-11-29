@@ -77,6 +77,7 @@
 //! equalities at the types of the parts of `T`, or of the fields of a
 //! side that is written.
 
+use crate::layer::Gives;
 use luminus_work::for_rules::WorkForRules;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -952,14 +953,13 @@ impl<'s> Converting<'s> {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
-        while telescope.given() < telescope.count() {
-            let binder = self.parameter(&telescope)?;
-            if !matches!(self.weak_head(binder)?, Value::Sort(..)) {
-                return Ok(true);
-            }
-            self.bind(&mut telescope)?;
-        }
-        Ok(false)
+        let stopped = self.over_binders(&mut telescope, |check, _, binder| {
+            Ok::<_, Wrong>(match matches!(check.weak_head(binder)?, Value::Sort(..)) {
+                true => Gives::Variable,
+                false => Gives::Stops(()),
+            })
+        })?;
+        Ok(stopped.is_some())
     }
 
     /// Whether a value of a type left out of a call is looked for among
@@ -1013,14 +1013,13 @@ impl<'s> Converting<'s> {
             return Ok(false);
         };
         let mut telescope = self.telescope_of(closure)?;
-        while telescope.given() < telescope.count() {
-            let binder = self.parameter(&telescope)?;
-            if !matches!(self.weak_head(binder)?, Value::Sort(..)) {
-                return Ok(true);
-            }
-            self.bind(&mut telescope)?;
-        }
-        Ok(false)
+        let stopped = self.over_binders(&mut telescope, |check, _, binder| {
+            Ok::<_, Wrong>(match matches!(check.weak_head(binder)?, Value::Sort(..)) {
+                true => Gives::Variable,
+                false => Gives::Stops(()),
+            })
+        })?;
+        Ok(stopped.is_some())
     }
 
     /// The type of the two sides of an equality and the two sides, where
