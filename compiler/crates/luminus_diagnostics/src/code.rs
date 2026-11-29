@@ -2,7 +2,7 @@
 //!
 //! A code never changes and is never used again. Its first digit is the
 //! phase: 0 syntax, 1 names and modules, 2 types, 3 holes, 4 usage,
-//! 5 recursion, 6 layout, 7 the kernel, 9 a limit or a fault of the
+//! 5 recursion, 6 layout, 7 admission, 9 a limit or a fault of the
 //! compiler. A row of the table below is a code: its name here, its number,
 //! whether it is an error or a warning, what it names, and the sections of
 //! `language/` that state its rule. Nothing else writes a code down.
@@ -159,7 +159,7 @@ codes! {
     ArrayCrossesByValue = 6010, Error, "an array crosses to C by value", ["compilation.md"];
     PromotedArgument = 6013, Error, "a C function with `...` is given what C promotes there", ["compilation.md"];
     VectorCrosses = 6015, Error, "a vector of other than 8 or 16 bytes crosses to C", ["compilation.md"];
-    KernelRefuses = 7001, Error, "a block the rules accepted is refused where it is admitted, a defect of the compiler", ["README.md#what-is-trusted", "errors.md#limits"];
+    AdmissionRefuses = 7001, Error, "a block the rules accepted is refused where it is admitted: what its writer stated of it does not stand, a defect of the compiler", ["README.md#what-is-trusted", "errors.md#limits"];
     BudgetPassed = 9002, Error, "a budget of the run is passed", ["errors.md#limits", "errors.md"];
     CompilerFault = 9003, Error, "a fault of the compiler", ["errors.md#errors"];
     NotBuiltYet = 9004, Error, "a form the compiler does not build yet", ["errors.md#errors"];

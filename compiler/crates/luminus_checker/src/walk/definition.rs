@@ -640,7 +640,7 @@ pub(crate) fn admission_refused(
             ),
         ),
         reason => Diagnostic::new(
-            Code::KernelRefuses,
+            Code::AdmissionRefuses,
             place,
             Message::new("the kernel says: {reason}")
                 .with("reason", Named::Text(format!("{reason:?}"))),
