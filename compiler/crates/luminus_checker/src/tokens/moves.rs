@@ -751,7 +751,7 @@ pub(super) fn moved_through<'s>(
                 let began = check.began();
                 let at = instance_mentioned(check, instance)?;
                 let applied = crate::expression::call_written(check, node, at, given)?;
-                crate::front::opened(check, node, &began, applied, 1)
+                crate::front::opened(check, node, began, applied, 1)
             })?;
             match bound.as_deref() {
                 Some(&[bound]) => Some(bound),
@@ -774,7 +774,7 @@ pub(super) fn moved_through<'s>(
         };
         let function = crate::expression::field_written(check, applied, index as u32)?;
         let call = crate::expression::call_written(check, node, function, operands)?;
-        crate::front::opened(check, node, &began, call, count)
+        crate::front::opened(check, node, began, call, count)
     })?;
     match made {
         Some(made) => Ok(made),

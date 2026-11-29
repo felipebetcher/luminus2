@@ -285,7 +285,7 @@ fn taken(
                 name,
                 mut fields,
             } => {
-                let value = crate::front::named(check, node, &subject.began(), value)?;
+                let value = crate::front::named(check, node, subject.began(), value)?;
                 if check.pointed(value.type_())?.is_some() {
                     // A constant that holds an address is the address.
                     at = At::Value(value);
@@ -320,7 +320,7 @@ fn taken(
                 // use of that field alone, and its other fields stay in
                 // scope (`language/syntax.md`, Blocks).
                 let (value, in_front) =
-                    crate::front::named_in_front(check, node, &subject.began(), value)?;
+                    crate::front::named_in_front(check, node, subject.began(), value)?;
                 if in_front {
                     subject = check.subject();
                 }
@@ -499,7 +499,7 @@ pub(crate) fn read_cell(check: &mut Elaborator<'_>, node: Node, at: Typed) -> El
     let began = check.began();
     let value = check.value(&at)?;
     let at = crate::tokens::value_operand(check, node, value)?;
-    let mut typed = crate::expression::read_at(check, node, &began, at)?;
+    let mut typed = crate::expression::read_at(check, node, began, at)?;
     if let Some(count) = some {
         let through = check.subject();
         typed = check.projection(Fresh::NEW, typed, &through, count as u32 - 1)?;
@@ -520,7 +520,7 @@ fn element_read(check: &mut Elaborator<'_>, node: Node, array: Typed, index: Nod
     let began = check.began();
     let thawed = check.elaboration.logs.thawed.len();
     let call = element_call(check, node, name, array, Operand::Node(index))?;
-    known_read(check, node, (&began, thawed), call)
+    known_read(check, node, (began, thawed), call)
 }
 
 /// What a read gives, `(got, same, access)`, bound in front from `began`
@@ -532,7 +532,7 @@ fn element_read(check: &mut Elaborator<'_>, node: Node, array: Typed, index: Nod
 pub(crate) fn known_read(
     check: &mut Elaborator<'_>,
     node: Node,
-    (began, thawed): (&luminus_rules::Began, usize),
+    (began, thawed): (luminus_rules::Began, usize),
     read: Typed,
 ) -> Elab<Typed> {
     let names = opened(check, node, began, read, 3)?;
@@ -561,7 +561,7 @@ fn element_address(
     if !erased && data == Data::Written {
         let began = check.began();
         let call = element_call(check, node, Role::IndexOf, array, Operand::Node(index))?;
-        return in_front(check, node, &began, call, 2);
+        return in_front(check, node, began, call, 2);
     }
     pointer(check, node, &array)?;
     let type_ = index_type(check, node, &array)?;
@@ -581,7 +581,7 @@ fn element_address(
     if !closed(check, &index)? {
         let began = check.began();
         let call = element_call(check, node, Role::IndexOf, array, index)?;
-        return in_front(check, node, &began, call, 2);
+        return in_front(check, node, began, call, 2);
     }
     let runs = !matches!(check.standing(), Standing::Constant { .. })
         && check.elaboration.context.any::<crate::front::Front>();
@@ -591,7 +591,7 @@ fn element_address(
     }
     let began = check.began();
     let typed = Check::computed(check, |check| at_cell(check, node, array, index))?;
-    Ok(match crate::front::constant(check, node, &began, typed)? {
+    Ok(match crate::front::constant(check, node, began, typed)? {
         Ok(name) | Err(name) => name,
     })
 }
@@ -782,7 +782,7 @@ fn pointer(check: &mut Elaborator<'_>, node: Node, at: &Typed) -> Elab<()> {
 fn in_front(
     check: &mut Elaborator<'_>,
     node: Node,
-    began: &luminus_rules::Began,
+    began: luminus_rules::Began,
     call: Typed,
     count: usize,
 ) -> Elab<Typed> {
@@ -798,7 +798,7 @@ fn in_front(
 fn opened(
     check: &mut Elaborator<'_>,
     node: Node,
-    began: &luminus_rules::Began,
+    began: luminus_rules::Began,
     call: Typed,
     count: usize,
 ) -> Elab<Vec<luminus_rules::Local>> {

@@ -738,7 +738,7 @@ pub(crate) fn opened<'s>(
     let began = subject.began();
     // The tuple is a name in front, and the statement opens the name:
     // its fields are those of the name's slot, held as the tuple is.
-    let Some(local) = front::bound_local(check, node, &began, result)? else {
+    let Some(local) = front::bound_local(check, node, began, result)? else {
         return Err(check.elaboration.error_found_by(
             Code::CallIsNoTerm,
             "theory.md#rules",
@@ -895,7 +895,7 @@ pub(crate) fn writing_part<'s>(
         };
         let began = check.began();
         let part = Check::computed(check, |check| check.variable(Fresh::NEW, local))?;
-        front::bound_constant(check, (node, name), &began, part)?;
+        front::bound_constant(check, (node, name), began, part)?;
     }
     crate::expression::checked(check, node, opened, value).map(Some)
 }

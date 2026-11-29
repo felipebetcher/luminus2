@@ -161,7 +161,7 @@ fn moved(
             ViewedPart::Type => Ok(check.written_typed(stated)?),
             ViewedPart::Token => Ok(token.take().ok_or(luminus_rules::Wrong::Malformed)?),
         })?;
-        crate::front::opened(check, node, &began, moved, 1)
+        crate::front::opened(check, node, began, moved, 1)
     })?;
     match made.as_deref() {
         Some(&[local]) => held_local(check, local),

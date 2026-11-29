@@ -466,7 +466,7 @@ pub(crate) fn argument(
             // An argument that gives a new value is bound in front of the
             // statement, and its name is given.
             Ok(Answer::Given(crate::front::named(
-                check, entry, &began, typed,
+                check, entry, began, typed,
             )?))
         }
         None => left_out(check, call, parameter, sign),

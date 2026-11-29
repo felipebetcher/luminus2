@@ -162,7 +162,7 @@ fn made<'s>(
         true => {
             let began = check.began();
             let call = cell_call(check)?;
-            in_front(check, node, &began, call, 3)?
+            in_front(check, node, began, call, 3)?
         }
         false => {
             let mut walk = cell_call;
@@ -189,7 +189,7 @@ fn made<'s>(
         (Some(initial), true) => {
             let began = check.began();
             let call = write_call(check, at, initial)?;
-            in_front(check, node, &began, call, 1)?;
+            in_front(check, node, began, call, 1)?;
         }
         (Some(initial), false) => {
             written_statement(check, node, move |check| write_call(check, at, initial))?;
@@ -203,7 +203,7 @@ fn made<'s>(
 fn in_front(
     check: &mut Elaborator<'_>,
     node: Node,
-    began: &luminus_rules::Began,
+    began: luminus_rules::Began,
     call: luminus_rules::Typed,
     count: usize,
 ) -> Elab<Vec<Local>> {

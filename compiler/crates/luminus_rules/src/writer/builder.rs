@@ -543,6 +543,8 @@ impl<'s> crate::rules::check::Check<'s> {
     /// failed left open are given up, and the writer stands at the top,
     /// with no refinement in force. O(the refinements in force).
     pub fn statement_starts(&mut self) {
+        // What a statement that failed left open is given up with it.
+        self.count.begun.clear();
         drop(self.work.detach(Depth::OUTERMOST));
         self.work.stand_in(Fresh::NEW, Environment::EMPTY);
         self.refine_to(None);

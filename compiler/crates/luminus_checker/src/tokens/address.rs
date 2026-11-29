@@ -671,7 +671,7 @@ pub(super) fn cast_in_front(
             .map_err(Stop::from)
             .and_then(|cast| cast)
         })?;
-        crate::front::opened(check, node, &began, cast, 1)
+        crate::front::opened(check, node, began, cast, 1)
     })?;
     match made.as_deref() {
         Some(&[local]) => Ok(local),

@@ -134,7 +134,7 @@ pub(crate) fn refrozen_in_front(check: &mut Elaborator<'_>, since: usize) -> Ela
     for (address, node, former) in thawed {
         let began = check.began();
         let call = frozen_again(check, node, address, former)?;
-        if crate::front::bound_local(check, node, &began, call)?.is_none() {
+        if crate::front::bound_local(check, node, began, call)?.is_none() {
             return Err(luminus_rules::Wrong::Malformed.into());
         }
     }

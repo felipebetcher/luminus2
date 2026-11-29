@@ -533,7 +533,7 @@ pub(crate) fn list<'s>(
         let asked = crate::parts::asked(expected)?;
         let began = check.began();
         let typed = check_against(check, items[position], asked)?;
-        crate::front::named(check, items[position], &began, typed)
+        crate::front::named(check, items[position], began, typed)
     })
 }
 

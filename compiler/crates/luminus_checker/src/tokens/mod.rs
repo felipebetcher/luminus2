@@ -1296,7 +1296,7 @@ fn refuted_in_front(check: &mut Elaborator<'_>, node: Node) -> Elab<()> {
                 Purpose::Hole { owed: None },
             )?;
             decided = crate::deciders::contradicted(check, hole, asked.type_(), at_node(node))?;
-            crate::front::bound_local(check, node, &began, proof)
+            crate::front::bound_local(check, node, began, proof)
         })?;
         Ok(match decided && bound.is_some() {
             true => Tried::Kept(()),

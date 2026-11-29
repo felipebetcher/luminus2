@@ -162,7 +162,7 @@ pub(crate) fn put<'s>(check: &mut Elaborator<'s>, writing: Writing<'s>) {
 pub(crate) fn named(
     check: &mut Elaborator<'_>,
     node: Node,
-    began: &Began,
+    began: Began,
     typed: Typed,
 ) -> Elab<Typed> {
     named_in_front(check, node, began, typed).map(|(typed, _)| typed)
@@ -173,13 +173,46 @@ pub(crate) fn named(
 pub(crate) fn named_in_front(
     check: &mut Elaborator<'_>,
     node: Node,
-    began: &Began,
+    began: Began,
     typed: Typed,
 ) -> Elab<(Typed, bool)> {
+    match named_or_kept(check, node, began, typed)? {
+        (typed, Some(began)) => {
+            check.began_unused(began)?;
+            Ok((typed, false))
+        }
+        (name, None) => Ok((name, true)),
+    }
+}
+
+/// As `named`, the part then bound with its type where the rules only
+/// check its form (`expression::with_its_type`): from where it began
+/// where it was not bound in front, and its name where it was.
+pub(crate) fn named_with_its_type(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    began: Began,
+    typed: Typed,
+) -> Elab<Typed> {
+    let (typed, began) = match named_or_kept(check, node, began, typed)? {
+        (typed, Some(began)) => (typed, began),
+        (name, None) => (name, check.began()),
+    };
+    crate::expression::with_its_type(check, typed, began)
+}
+
+/// As `named`: the name of the statement that binds the part in front,
+/// or the part itself with what it began at, which nothing took.
+fn named_or_kept(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    began: Began,
+    typed: Typed,
+) -> Elab<(Typed, Option<Began>)> {
     let mark = began.raised();
     let verdict = check.verdict_since(mark);
     if verdict == Verdict::Term || matches!(check.standing(), Standing::Erased) {
-        return Ok((typed, false));
+        return Ok((typed, Some(began)));
     }
     let top_level = !check.elaboration.context.any::<Front>();
     let Some(mut writing) = take(check) else {
@@ -188,7 +221,7 @@ pub(crate) fn named_in_front(
             // is an action.
             let spot = check.elaboration.place(at_node(node)).spot();
             check.stands_leaning(mark, spot)?;
-            return Ok((typed, false));
+            return Ok((typed, Some(began)));
         }
         return Err(if top_level {
             check.elaboration.error_found_by(
@@ -216,7 +249,7 @@ pub(crate) fn named_in_front(
     stand_at(check, at_node(node));
     // The name stands as the part did: apart, where a rule takes it.
     let name = Check::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
-    Ok((name, true))
+    Ok((name, None))
 }
 
 /// Binds a part in front of the statement in work whatever its verdict,
@@ -226,10 +259,11 @@ pub(crate) fn named_in_front(
 pub(crate) fn bound_local(
     check: &mut Elaborator<'_>,
     node: Node,
-    began: &Began,
+    began: Began,
     typed: Typed,
 ) -> Elab<Option<luminus_rules::Local>> {
     let Some(mut writing) = take(check) else {
+        check.began_unused(began)?;
         return Ok(None);
     };
     let bound = bind(check, &mut writing, (node, began, None), typed, false);
@@ -257,7 +291,7 @@ pub(crate) fn statement_began(check: &Elaborator<'_>) -> Option<StatementDepth> 
 pub(crate) fn opened(
     check: &mut Elaborator<'_>,
     node: Node,
-    began: &Began,
+    began: Began,
     typed: Typed,
     count: usize,
 ) -> Elab<Option<Vec<luminus_rules::Local>>> {
@@ -419,11 +453,12 @@ pub(crate) fn taken_apart(
 pub(crate) fn bound_named<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
-    began: &Began,
+    began: Began,
     typed: Typed,
     name: &'s str,
 ) -> Elab<Option<luminus_rules::Local>> {
     let Some(mut writing) = take(check) else {
+        check.began_unused(began)?;
         return Ok(None);
     };
     let bound = bind(check, &mut writing, (node, began, Some(name)), typed, false);
@@ -441,10 +476,11 @@ pub(crate) fn bound_named<'s>(
 pub(crate) fn bound(
     check: &mut Elaborator<'_>,
     node: Node,
-    began: &Began,
+    began: Began,
     typed: Typed,
 ) -> Elab<Result<Typed, Typed>> {
     let Some(mut writing) = take(check) else {
+        check.began_unused(began)?;
         return Ok(Err(typed));
     };
     let bound = bind(check, &mut writing, (node, began, None), typed, false);
@@ -461,10 +497,11 @@ pub(crate) fn bound(
 pub(crate) fn constant(
     check: &mut Elaborator<'_>,
     node: Node,
-    began: &Began,
+    began: Began,
     typed: Typed,
 ) -> Elab<Result<Typed, Typed>> {
     let Some(mut writing) = take(check) else {
+        check.began_unused(began)?;
         return Ok(Err(typed));
     };
     let bound = bind(check, &mut writing, (node, began, None), typed, true);
@@ -480,10 +517,11 @@ pub(crate) fn constant(
 pub(crate) fn bound_constant<'s>(
     check: &mut Elaborator<'s>,
     (node, name): (Node, &'s str),
-    began: &Began,
+    began: Began,
     typed: Typed,
 ) -> Elab<Option<luminus_rules::Local>> {
     let Some(mut writing) = take(check) else {
+        check.began_unused(began)?;
         return Ok(None);
     };
     let bound = bind(check, &mut writing, (node, began, Some(name)), typed, true);
@@ -496,7 +534,7 @@ pub(crate) fn bound_constant<'s>(
 fn bind<'s>(
     check: &mut Elaborator<'s>,
     writing: &mut Writing<'s>,
-    (node, began, name): (Node, &Began, Option<&'s str>),
+    (node, began, name): (Node, Began, Option<&'s str>),
     typed: Typed,
     constant: bool,
 ) -> Elab<luminus_rules::Local> {
@@ -542,7 +580,7 @@ pub(crate) fn decided_late(check: &mut Elaborator<'_>, binding: Value) -> Elab<(
 pub(crate) fn reserved(
     check: &mut Elaborator<'_>,
     (text, node): (String, Option<Node>),
-    began: &Began,
+    began: Began,
     placeholder: &Typed,
 ) -> Elab<Option<(Typed, Reservation)>> {
     let Some((local, reservation)) = reserved_local(check, (text, node), began, placeholder)?
@@ -558,13 +596,15 @@ pub(crate) fn reserved(
 pub(crate) fn reserved_local(
     check: &mut Elaborator<'_>,
     (text, node): (String, Option<Node>),
-    began: &Began,
+    began: Began,
     placeholder: &Typed,
 ) -> Elab<Option<(luminus_rules::Local, Reservation)>> {
     if matches!(check.standing(), Standing::Erased) {
+        check.began_unused(began)?;
         return Ok(None);
     }
     let Some(mut writing) = take(check) else {
+        check.began_unused(began)?;
         return Ok(None);
     };
     writing.reserve(check, 1);

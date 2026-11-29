@@ -888,11 +888,11 @@ impl<'s> Check<'s> {
     pub fn bind_in_front(
         &mut self,
         sequence: &mut Sequence,
-        (mut part, began): (Typed, &crate::rules::count::Began),
+        (mut part, began): (Typed, crate::rules::count::Began),
         name: Option<&str>,
         constant: bool,
     ) -> Result<Value, Refusal> {
-        self.alive(began.attempt())?;
+        self.began_taken(&began)?;
         let mark = began.raised();
         let verdict = self.verdict_since(mark);
         let members = self.undecided_since(mark).to_vec();
@@ -950,10 +950,10 @@ impl<'s> Check<'s> {
         &mut self,
         sequence: &mut Sequence,
         part: &Typed,
-        began: &crate::rules::count::Began,
+        began: crate::rules::count::Began,
         name: Option<&str>,
     ) -> Result<(Value, Reserved), Refusal> {
-        self.alive(began.attempt())?;
+        self.began_taken(&began)?;
         self.alive(part.made.attempt)?;
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None), &[])?;

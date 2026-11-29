@@ -527,7 +527,7 @@ fn written_in_front(
             .map_err(Stop::from)
             .and_then(|typed| typed)
         })?;
-        crate::front::opened(check, node, &began, typed, count)
+        crate::front::opened(check, node, began, typed, count)
     })?;
     match made.as_deref() {
         Some([first, ..]) => held_local(check, *first),

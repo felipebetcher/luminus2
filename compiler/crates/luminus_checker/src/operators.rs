@@ -1828,7 +1828,7 @@ fn arithmetic<'s>(
     if !domain.gives_tuple() || tuple_expected {
         return Ok(typed);
     }
-    machine_result(check, node, &began, typed)
+    machine_result(check, node, began, typed)
 }
 
 /// The result of an operator of the machine: the first field of its
@@ -1836,7 +1836,7 @@ fn arithmetic<'s>(
 fn machine_result(
     check: &mut Elaborator<'_>,
     node: Node,
-    began: &luminus_rules::Began,
+    began: luminus_rules::Began,
     typed: Typed,
 ) -> Elab<Typed> {
     // In what the checker computes, the top level among it, the call
@@ -1850,6 +1850,7 @@ fn machine_result(
         _ => false,
     } || !check.elaboration.context.any::<crate::front::Front>();
     let typed = if in_place {
+        check.began_unused(began)?;
         typed
     } else {
         match crate::front::bound(check, node, began, typed)? {

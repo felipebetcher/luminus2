@@ -366,8 +366,10 @@ impl StatementDepth {}
 
 impl Subject {
     /// Where the walk of the part began: the subject was asked before it.
+    /// It stands for the part of this subject alone, so a rule refuses it
+    /// once a rule took the subject (`Check::began_taken`).
     pub fn began(&self) -> Began {
-        Began(Entry(self.0), self.1, self.2)
+        Began(Entry(self.0), self.1, self.2, BeganBy::Subject(self.0))
     }
 }
 
@@ -375,10 +377,21 @@ impl Subject {
 /// term typed before it, asked before the part is walked
 /// (`Check::began`, `Subject::began`): a statement that binds the part
 /// in front of the one in work is closed where what was walked since is
-/// (`Check::bind_in_front`), as the rules read that statement.
-#[derive(Clone, Copy, Debug)]
+/// (`Check::bind_in_front`), as the rules read that statement. It is
+/// taken once, by the binding or as unused (`Check::began_unused`), and
+/// only while it is the innermost open: the part walked since it is the
+/// part it was made for, each part walked inside having taken its own.
+#[derive(Debug)]
 #[must_use]
-pub struct Began(Entry, Raised, u32);
+pub struct Began(Entry, Raised, u32, BeganBy);
+
+/// What a `Began` was made by: `Check::began`, by its number among those
+/// open (`Count::begun`), or a subject, by its event.
+#[derive(Clone, Copy, Debug)]
+enum BeganBy {
+    Began(u32),
+    Subject(Option<u32>),
+}
 
 impl Began {
     /// The calls that are no term typed before the part was walked.
@@ -388,11 +401,6 @@ impl Began {
 
     pub(crate) fn entry(&self) -> Entry {
         self.0
-    }
-
-    /// The attempt it was made in (`Attempts`).
-    pub(crate) fn attempt(&self) -> u32 {
-        self.2
     }
 }
 
@@ -1177,6 +1185,14 @@ pub(crate) struct Count {
     lambdas: Vec<Lambda>,
     /// The innermost lambda open around what is typed now, erased or not.
     lambda: Option<u32>,
+    /// How many `Began`s were made: the number of the next.
+    begans: u32,
+    /// The `Began`s open, innermost last, by their numbers, each with the
+    /// records being written where it was made: one is taken only while
+    /// it is the last, and the record of a part that closes ends those
+    /// made inside it, whose parts were bound or stand where they were
+    /// walked (`Check::began_taken`, `parts_closed`).
+    pub(crate) begun: Vec<(u32, u32)>,
     /// How many erased positions stood where the outermost type position
     /// around what is typed now was entered (`Check::enter_type`); none
     /// outside one. A lambda opens with none, but one that stands in a
@@ -1256,6 +1272,7 @@ pub(crate) struct CountMark {
     demanded: usize,
     lambdas: usize,
     lambda: Option<u32>,
+    begun: Vec<(u32, u32)>,
     /// The result of each lambda open, which the rule of one gives
     /// inside an attempt (`lambda_result`).
     results: Vec<(u32, Option<Value>)>,
@@ -1324,6 +1341,8 @@ impl Count {
             demanded: Vec::new(),
             lambdas: Vec::new(),
             lambda: None,
+            begans: 0,
+            begun: Vec::new(),
             types: None,
             read_back: 0,
             captures: Vec::new(),
@@ -1468,6 +1487,7 @@ impl Count {
         self.tracked = 0;
         self.lambdas.clear();
         self.lambda = None;
+        self.begun.clear();
         self.types = None;
     }
 
@@ -1520,6 +1540,9 @@ impl Count {
             demanded,
             lambdas,
             lambda,
+            // A number is never made again.
+            begans: _,
+            begun,
             types,
             captures,
             read_back,
@@ -1564,6 +1587,7 @@ impl Count {
             demanded: demanded.len(),
             lambdas: lambdas.len(),
             lambda: *lambda,
+            begun: begun.clone(),
             results,
             types: *types,
             captures: captures.len(),
@@ -1670,6 +1694,7 @@ impl Count {
             demanded,
             lambdas,
             lambda,
+            begun,
             results,
             types,
             // Taken back first, above.
@@ -1708,6 +1733,7 @@ impl Count {
             }
         }
         self.lambda = lambda;
+        self.begun = begun;
         self.types = types;
         self.read_back = read_back;
     }
@@ -2572,6 +2598,7 @@ impl<'s> Check<'s> {
         }
         if let Some((_, record)) = splice {
             self.count.writing.pop();
+            self.parts_closed();
             self.count.close(record);
         }
         self.stand_back(aside);
@@ -2613,6 +2640,7 @@ impl<'s> Check<'s> {
             return None;
         }
         self.count.writing.pop();
+        self.parts_closed();
         self.count.close(apart.record);
         Some(Logged {
             record: apart.record,
@@ -2839,8 +2867,67 @@ impl<'s> Check<'s> {
     /// Where the walk of a part begins, asked before it is walked: a
     /// statement that binds it in front of the one in work reads its
     /// walk from there. O(1), and nothing is logged.
-    pub fn began(&self) -> Began {
-        Began(self.entry(), self.raised(), self.serials.now())
+    pub fn began(&mut self) -> Began {
+        self.count.begans += 1;
+        let number = self.count.begans;
+        self.count
+            .begun
+            .push((number, self.count.writing.len() as u32));
+        Began(
+            self.entry(),
+            self.raised(),
+            self.serials.now(),
+            BeganBy::Began(number),
+        )
+    }
+
+    /// Takes a `Began` where a part is bound, or as unused: refused where
+    /// it was made in an attempt given up, where one made after it is
+    /// open still, or where the subject it was made of was taken. O(1).
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where it is refused.
+    pub(crate) fn began_taken(&mut self, began: &Began) -> Result<(), Wrong> {
+        self.alive(began.2)?;
+        match began.3 {
+            BeganBy::Began(number)
+                if self.count.begun.last().map(|(open, _)| *open) == Some(number) =>
+            {
+                self.count.begun.pop();
+                Ok(())
+            }
+            BeganBy::Began(_) => Err(Wrong::Misplaced),
+            BeganBy::Subject(None) => Ok(()),
+            BeganBy::Subject(Some(event)) => match self.count.events.get(event as usize) {
+                Some(Event::Nothing) => Ok(()),
+                _ => Err(Wrong::Misplaced),
+            },
+        }
+    }
+
+    /// Ends the `Began`s made inside the records of parts that closed.
+    /// O(those).
+    fn parts_closed(&mut self) {
+        let writing = self.count.writing.len() as u32;
+        while self
+            .count
+            .begun
+            .last()
+            .is_some_and(|(_, inside)| *inside > writing)
+        {
+            self.count.begun.pop();
+        }
+    }
+
+    /// Takes a `Began` whose part is bound nowhere: it stands where it was
+    /// walked. O(1).
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` as `began_taken` refuses.
+    pub fn began_unused(&mut self, began: Began) -> Result<(), Wrong> {
+        self.began_taken(&began)
     }
 
     /// Enters the position of a part the checker computes, of a type.

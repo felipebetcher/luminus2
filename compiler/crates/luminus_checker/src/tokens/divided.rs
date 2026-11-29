@@ -58,7 +58,7 @@ pub(super) fn cut_through(
             CutPart::Instance => instance_mentioned(check, &instance),
             CutPart::Access => Ok(token.take().ok_or(luminus_rules::Wrong::Malformed)?),
         })?;
-        crate::front::opened(check, node, &began, cut, count)
+        crate::front::opened(check, node, began, cut, count)
     })?;
     let Some(locals) = made.filter(|locals| locals.len() == count) else {
         return Err(no_room(check, node));
@@ -164,7 +164,7 @@ pub(super) fn mended_through(
                 .and_then(Option::take)
                 .ok_or(luminus_rules::Wrong::Malformed)?),
         })?;
-        crate::front::opened(check, node, &began, mend, 1)
+        crate::front::opened(check, node, began, mend, 1)
     })?;
     match made.as_deref() {
         Some(&[local]) => Ok(Some(held_local(check, local)?)),

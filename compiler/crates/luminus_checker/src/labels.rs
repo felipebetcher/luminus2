@@ -177,7 +177,7 @@ pub(crate) fn label<'s>(
         .chain(carried.iter().map(|handed| handed.name))
         .collect();
     let mut bound = Vec::with_capacity(names.len());
-    let mark = check.began().raised();
+    let mark = check.raised();
     let outcome = crate::front::write_in_front(check, statement, (), |check, ()| {
         let binding = label_bound(check, &mut writing.sequence, |check| {
             label_signature(

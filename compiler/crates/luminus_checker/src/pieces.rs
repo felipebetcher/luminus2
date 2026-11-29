@@ -426,7 +426,7 @@ fn cut_of<'s>(
                 None => Err(Wrong::Malformed.into()),
             },
         })?;
-        crate::front::opened(check, node, &began, cut, count)
+        crate::front::opened(check, node, began, cut, count)
     })?;
     let Some(locals) = made.filter(|locals| locals.len() == count) else {
         return Err(no_room(check, node));
@@ -495,7 +495,7 @@ pub(crate) fn mend(
                 };
                 Ok(walked.ok_or(Wrong::Malformed)?)
             })?;
-            crate::front::opened(check, node, &began, mend, 1)
+            crate::front::opened(check, node, began, mend, 1)
         },
     )?;
     match made.as_deref() {

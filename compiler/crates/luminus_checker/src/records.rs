@@ -355,7 +355,7 @@ pub(crate) fn whole<'s>(
     }
     let began = check.began();
     let built = crate::constructors::record_of(check, node, type_, parts)?;
-    let Some(bound) = crate::front::bound_named(check, node, &began, built, name)? else {
+    let Some(bound) = crate::front::bound_named(check, node, began, built, name)? else {
         return Err(check.elaboration.error_found_by(
             Code::OperatorCannotBeUsed,
             "values.md#operators",

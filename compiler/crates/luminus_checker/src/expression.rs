@@ -873,7 +873,7 @@ pub(crate) fn unapplied<'s>(
                     operands.push((None, Operand::Walked { node, part }));
                 }
                 let called = call_written(check, node, function, operands)?;
-                given_back(check, node, (&began, called), result)
+                given_back(check, node, (began, called), result)
             })
         },
     );
@@ -917,9 +917,10 @@ fn computed(
         ));
     }
     if !runs {
+        check.began_unused(began)?;
         return Ok(typed);
     }
-    match front::constant(check, node, &began, typed)? {
+    match front::constant(check, node, began, typed)? {
         Ok(name) => Ok(name),
         Err(_) => Err(not_built(
             check,
@@ -1052,7 +1053,7 @@ fn met(check: &mut Elaborator<'_>, node: Node, typed: Typed, expected: Expected)
 pub(crate) fn read_at(
     check: &mut Elaborator<'_>,
     node: Node,
-    began: &luminus_rules::Began,
+    began: luminus_rules::Began,
     at: Operand,
 ) -> Elab<Typed> {
     let Operand::Walked { part, .. } = &at else {
@@ -1789,7 +1790,7 @@ pub(crate) fn operand<'s>(
                 && let Root::Value(typed) | Root::Constant { value: typed, .. } = root
             {
                 let (typed, in_front) =
-                    crate::front::named_in_front(check, node, &subject.began(), typed)?;
+                    crate::front::named_in_front(check, node, subject.began(), typed)?;
                 // A part bound in front is read by its name, in a subject
                 // of its own (`places.rs`, `taken`).
                 if in_front {
@@ -1830,12 +1831,12 @@ pub(crate) fn operand<'s>(
             Postfix::Pointer => crate::places::address(check, node, place)?,
             Postfix::Call(entries) => {
                 let typed = crate::places::read(check, node, place)?;
-                let typed = named(check, node, &subject.began(), typed)?;
+                let typed = named(check, node, subject.began(), typed)?;
                 call(check, node, typed, subject, entries)?
             }
             Postfix::UnnamedConstructor(entries) => {
                 let typed = crate::places::read(check, node, place)?;
-                let typed = named(check, node, &subject.began(), typed)?;
+                let typed = named(check, node, subject.began(), typed)?;
                 let type_ = former_applied(check, primary, typed)?;
                 construct(check, node, type_, Which::Name(None), Some(entries))?
             }
@@ -1873,18 +1874,18 @@ pub(crate) fn operand<'s>(
 pub(crate) fn with_its_type(
     check: &mut Elaborator<'_>,
     typed: Typed,
-    began: &luminus_rules::Began,
+    began: luminus_rules::Began,
 ) -> Elab<Typed> {
     if check.inferable(&typed) {
+        check.began_unused(began)?;
         return Ok(typed);
     }
     // A part walked apart stays apart: the block of its name stands
     // where a rule takes it, as the part would have.
     match typed.standing_anywhere() {
         Ok(walked) => {
-            let began = *began;
             let block =
-                Check::part_apart(check, move |check| bound_with_type(check, walked, &began))?;
+                Check::part_apart(check, move |check| bound_with_type(check, walked, began))?;
             Ok(block)
         }
         Err(typed) => bound_with_type(check, typed, began),
@@ -1896,7 +1897,7 @@ pub(crate) fn with_its_type(
 fn bound_with_type(
     check: &mut Elaborator<'_>,
     typed: Typed,
-    began: &luminus_rules::Began,
+    began: luminus_rules::Began,
 ) -> Elab<Typed> {
     let depth = check.elaboration.scope.len();
     let mut writing = Writing::new(check, 1, None);
@@ -2031,7 +2032,7 @@ pub(crate) fn project<'s>(
         let Some(position) = position else {
             // A path goes through some value of a type to the value.
             if let Some(count) = crate::some::fields(check, value.type_())? {
-                let whole = with_its_type(check, value, &subject.began())?;
+                let whole = with_its_type(check, value, subject.began())?;
                 value = check.projection(Fresh::NEW, whole, &subject, count as u32 - 1)?;
                 subject = check.subject();
                 continue;
@@ -2043,7 +2044,7 @@ pub(crate) fn project<'s>(
                 Message::new("this value has no field `{name}`").with("name", text(written)),
             ));
         };
-        let whole = with_its_type(check, value, &subject.began())?;
+        let whole = with_its_type(check, value, subject.began())?;
         let whole_type = whole.type_();
         let projected = check.projection(Fresh::NEW, whole, &subject, position as u32)?;
         taken_out(check, whole_type, projected.type_(), name)?;
@@ -2589,7 +2590,7 @@ pub(crate) fn tuple_written(
 fn given_back(
     check: &mut Elaborator<'_>,
     node: Node,
-    (began, called): (&luminus_rules::Began, Typed),
+    (began, called): (luminus_rules::Began, Typed),
     result: Expected,
 ) -> Elab<Typed> {
     let asked = check.weak_head(result.type_())?;
@@ -2599,6 +2600,7 @@ fn given_back(
         || crate::shapes::kind(check, crate::shapes::Stands::AsItStands, has)?
             != crate::shapes::Kind::TupleType
     {
+        check.began_unused(began)?;
         return checked(check, node, called, result);
     }
     let asked_names: Vec<Option<String>> = {
@@ -2709,8 +2711,7 @@ fn match_<'s>(
         None => infer(check, scrutinee),
     })?;
     // A scrutinee that gives a new value is bound first.
-    let typed = named(check, scrutinee, &began, walked)?;
-    let typed = with_its_type(check, typed, &began)?;
+    let typed = front::named_with_its_type(check, scrutinee, began, walked)?;
     let value = check.value(&typed)?;
     match_on(check, node, scrutinee, branches, (typed, value), expected)
 }

@@ -207,7 +207,7 @@ pub(crate) fn list(
     let walk = move |check: &mut Elaborator<'_>, position: usize, asked: Expected| {
         let began = check.began();
         let typed = check_against(check, items[position], asked)?;
-        crate::front::named(check, items[position], &began, typed)
+        crate::front::named(check, items[position], began, typed)
     };
     literal(check, node, array, expected, &count, false, walk).map(Some)
 }
@@ -253,7 +253,7 @@ pub(crate) fn repeated(
             let walk = move |check: &mut Elaborator<'_>, _: usize, asked: Expected| {
                 let began = check.began();
                 let typed = check_against(check, item, asked)?;
-                crate::front::named(check, item, &began, typed)
+                crate::front::named(check, item, began, typed)
             };
             let step = check.array(Fresh::NEW, asked, cells, 1, true)?;
             let typed = crate::parts::driven(check, step, |check, position, expected| {
@@ -273,7 +273,7 @@ pub(crate) fn repeated(
     let walk = move |check: &mut Elaborator<'_>, _: usize, asked: Expected| {
         let began = check.began();
         let typed = check_against(check, item, asked)?;
-        crate::front::named(check, item, &began, typed)
+        crate::front::named(check, item, began, typed)
     };
     literal(check, node, array, expected, &words, true, walk).map(Some)
 }

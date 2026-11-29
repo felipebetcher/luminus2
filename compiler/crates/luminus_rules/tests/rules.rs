@@ -616,3 +616,15 @@ fn a_part_made_in_an_attempt_given_up_is_refused() {
     check.commit(kept);
     assert_eq!(check.declare(member, &outside), Ok(()));
 }
+
+/// A `Began` is taken once, and only while it is the innermost open: one
+/// made before another that is open still is refused, so what was walked
+/// since it is the part it was made for.
+#[test]
+fn an_older_began_is_refused_while_a_newer_one_is_open() {
+    let mut check = with_a_type(TermBuilder::new());
+    let older = check.began();
+    let newer = check.began();
+    assert_eq!(check.began_unused(older), Err(Wrong::Misplaced));
+    assert_eq!(check.began_unused(newer), Ok(()));
+}

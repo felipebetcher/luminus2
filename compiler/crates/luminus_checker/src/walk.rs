@@ -196,13 +196,13 @@ pub(crate) fn postpone<'s>(
     let (typed, reservation) = match &step {
         Step::Call { node, .. } | Step::Match { node, .. } => {
             let text = crate::front::as_written(check.elaboration.statement, *node);
-            match crate::front::reserved(check, (text, Some(*node)), &began, &typed)? {
+            match crate::front::reserved(check, (text, Some(*node)), began, &typed)? {
                 Some((name, reservation)) => (name, Some(reservation)),
                 None => (typed, None),
             }
         }
         Step::Kept { text, .. } => {
-            match crate::front::reserved(check, (text.clone(), None), &began, &typed)? {
+            match crate::front::reserved(check, (text.clone(), None), began, &typed)? {
                 Some((name, reservation)) => (name, Some(reservation)),
                 None => (typed, None),
             }
@@ -215,7 +215,10 @@ pub(crate) fn postpone<'s>(
         | Step::Meet { .. }
         | Step::Turn { .. }
         | Step::Compare { .. }
-        | Step::Moves(_) => (typed, None),
+        | Step::Moves(_) => {
+            check.began_unused(began)?;
+            (typed, None)
+        }
     };
     let run = &mut check.elaboration;
     let walk = Walk {
@@ -283,7 +286,7 @@ pub(crate) fn keep_moves<'s>(
         crate::front::as_written(check.elaboration.statement, moves.node())
     );
     let Some((local, reservation)) =
-        crate::front::reserved_local(check, (text, None), &began, &typed)?
+        crate::front::reserved_local(check, (text, None), began, &typed)?
     else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };

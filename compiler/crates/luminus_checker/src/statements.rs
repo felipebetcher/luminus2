@@ -34,9 +34,9 @@ use crate::constructors::{Which, construct, marked_type};
 use crate::elaboration::{Elab, Elaborator, Stop, blame, node as at_node, token as at_token};
 use crate::expression::{
     check_against, checked, infer, not_built, operand, role_mention, stand_at, text, unknown_at,
-    with_its_type, written_type,
+    written_type,
 };
-use crate::front::{self, Front, named};
+use crate::front::{self, Front};
 use crate::marks::{Marking, marking};
 use crate::names::Stands;
 use crate::paths::{Leaves, leave};
@@ -865,8 +865,7 @@ pub(crate) fn statement<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<()> 
                         settle_statement(check, since)?;
                     }
                     // A value a pattern opens has a name.
-                    let typed = named(check, value, &began, walked)?;
-                    let typed = with_its_type(check, typed, &began)?;
+                    let typed = crate::front::named_with_its_type(check, value, began, walked)?;
                     let type_ = typed.type_();
                     let mut writing = writing(check)?;
                     writing.new_statement();

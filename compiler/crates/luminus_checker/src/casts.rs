@@ -261,7 +261,7 @@ fn family_of(check: &mut Elaborator<'_>, of: Value, whole: Value, leaf: Value) -
             Ok(crate::expression::by_rule(check, typed, result)??)
         },
     );
-    with_its_type(check, family?, &began)
+    with_its_type(check, family?, began)
 }
 
 /// A proof in scope, by the rule of a variable where it is one, and
