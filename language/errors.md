@@ -7,8 +7,10 @@ whose rule the program broke at its place: the code of a type mismatch is
 written by ten sections, and an error names the one it was found by. The
 first digit is the phase: 0 syntax, 1
 names and modules, 2 types, 3 holes, 4 usage, 5 recursion, 6 layout, 7 the
-kernel. A code that starts with 9 says nothing about the program: LUS9002 is
-a budget passed (Limits, below), LUS9003 a fault of the compiler, and LUS9004
+admission of a block. A code that starts with 7 or 9 says nothing about the
+program: LUS7001 is a block the rules accepted and then refused where it is
+admitted, a defect of the compiler
+([What is trusted](README.md#what-is-trusted)), LUS9002 is a budget passed (Limits, below), LUS9003 a fault of the compiler, and LUS9004
 a form the compiler does not build yet, which names the section of its rule.
 An error names what the
 section of its rule says it shows, and a failed hole also says what asked
@@ -40,7 +42,18 @@ dot.
 
 Every syntax error of every file. A file with a
 syntax error is not checked further, and neither is a module that reaches it.
-Each top-level definition gives at most one error. A definition that failed
+
+Every error that rests on no other error is reported, each once, at its own
+place; an error that rests on another is not, so no error is a consequence
+of one already said. A part that fails, a statement, a binder, an entry, a
+pattern or a call, stands for what follows as what it declares: a
+definition or a binding written with a type keeps that type, and a call
+keeps its result type. What reads the value of a part that failed, or the
+type of one that declares none, rests on it and is not checked. So two
+calls that are no term in one type are two errors, and so are an error in a
+forward declaration and one in its definition, which are two places; the
+binders of a call are checked in the order of the declaration, and one
+whose type reads a binder that failed is not. A definition that failed
 keeps its declared type, so what mentions it is still checked, and a `type`
 that failed after its parameters keeps the type they give, with no
 constructor; one that failed with no type binds its name to nothing.
@@ -73,7 +86,9 @@ source gives the same bytes. A module stands after the ones it reaches: the
 order is by height, the longest chain of modules below a module, then by
 path, so two modules stand the same way whatever else the run holds. An
 error of the roots (LUS1013) stands at the root as the run was given it,
-before every file. The exit status is 1 when there is an error, 2 on a wrong
+before every file, but a name under a root that is both a file and a
+folder, which only a path that names it finds: that error stands at the
+path ([Modules and visibility](syntax.md#modules-and-visibility)). The exit status is 1 when there is an error, 2 on a wrong
 use of the command line, and 0 otherwise; a run with an error compiles
 nothing.
 
@@ -118,13 +133,14 @@ the round before did not have is taken back, and the fixes stop.
 ## Limits
 
 Checking a valid program ends by the rules. Each run of the
-checker and of the kernel also works within budgets, every one finite. No
+checker also works within budgets, every one finite. No
 number of a budget is of the language: each is a setting of the run. Passing
-any budget, of the checker or of the kernel, is LUS9002, where it was passed:
-no rule was broken, so it is no error of the program and no LUS7001. The
-checker never overflows its stack. A definition raises its budgets in its
-source by the attribute `budget` ([Definitions](syntax.md#definitions)),
-which the checker and the kernel both read. No answer depends on a budget: a
+any budget, the evaluation of a `constant` among them
+([Constants and keys](values.md#constants-and-keys)), is LUS9002, where it
+was passed: no rule was broken, so it is no error of the program and no
+LUS7001. The checker never overflows its stack. A definition raises its
+budgets in its source by the attribute `budget`
+([Definitions](syntax.md#definitions)). No answer depends on a budget: a
 larger one may turn LUS9002 into acceptance or into an error of the program,
 and never changes what an accepted program means or refuses what a smaller
 one accepted.

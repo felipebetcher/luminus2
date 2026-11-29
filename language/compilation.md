@@ -63,7 +63,9 @@ taking apart a value of no byte ([No size](proofs.md#no-size)). What a
   [Decided arithmetic](proofs.md#decided-arithmetic) as a comparison of the
   number of `f` with a closed number (`f != 0`, `natural(f) < 200`, `f == c`,
   or a definition the arithmetic reads to one), read at the arguments of
-  its type; a fact that relates two fields bounds neither. Where they leave
+  its type: a fact counts where the arithmetic, given it as its one
+  hypothesis, bounds the number of `f` by closed numbers, whatever the fact
+  is written as; a fact that relates two fields bounds neither. Where they leave
   values in more than one run, it is the least range that may wrap and
   holds them all, which leaves out the longest run of values left out, the
   lowest of equals; where they leave none, every value. Of any other
@@ -172,7 +174,7 @@ branch, is LUS6008. How many instances a cycle may make is in
 
 ## Symbols
 
-The root module is the file named on the command line of `lus
+The root module is the file named on the command line of `luminus
 build` or `luminus run`, the one that holds `main`. Each `public` definition of
 it that runs is a symbol whose C prototype is read as that of a declared
 function is (below), but one with a `Type` binder or a key, or that takes or
@@ -234,7 +236,9 @@ array (LUS6010) and a vector of any other size (LUS6015) do not cross by
 value, and the vector does not in a struct either: how a target passes one
 of another size hangs on its features, as AVX on x86-64. The symbol is the name written after `=` in the declaration, or else
 the name of the `external`; several declarations may name one symbol where
-they agree, and a symbol has one C type (LUS6006): what a pointer points
+they agree, and a symbol has one C type (LUS6006, at the declaration that
+comes later in the order of the errors of the run,
+[What a run reports](errors.md#what-a-run-reports)): what a pointer points
 at is no part of it, since it changes no call and no link, as C's own
 `void *` shows. A declared function used
 as a function value is the lambda that calls it

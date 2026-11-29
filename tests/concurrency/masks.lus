@@ -1,6 +1,6 @@
 // concurrency.md, Masks: a type that mentions a former of its thread is no
-// field of a `type` (LUS4025); `NoMask` is decided by the walk. Needs
-// `#[property(of_thread)]` on `Mask`. Run with the library root.
+// field of a `type` (LUS4025); `NoMask` is decided by the walk: `Mask` has
+// no instance of it.
 (Mask, ThreadId) = std.invariant;
 Stored = type (t: ThreadId) { (mask: Mask(t, .Top), n: u64) }; //~ ERROR LUS4025
 no_mask = function (n: u64) -> u64 {

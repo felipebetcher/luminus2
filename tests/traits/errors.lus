@@ -14,7 +14,9 @@ compared = function (a: Sign, b: Sign) -> proposition Type {
     Less(a, b) //~ ERROR LUS2002
 };
 
-// `minimum` at the `Natural`: the table gives it no `DecidableOrder`.
+// `minimum` at the `Natural`: `T` is a `free Type`, and `Natural` is
+// `ghost` (LUS2019). The `DecidableOrder` its next binder asks reads `T`,
+// which failed, so it is not asked (errors.md, What a run reports).
 smallest = function (a: Natural, b: Natural) -> Natural {
-    minimum(a, b) //~ ERROR LUS2002
+    minimum(a, b) //~ ERROR LUS2019
 };

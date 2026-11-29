@@ -9,7 +9,7 @@ The tokens of invariants, ghost state, waits and atomics are declared in
 The content `P` of `Invariant(name, P, kind, level)` is of the sort
 `lowest tracked Type` ([Universes](theory.md#universes)): a content that holds
 a type, at any depth, is LUS2006. What `create` owes of the level,
-`NaturalLess(depth(P(name)), level)`, is decided by [Depth](proofs.md#depth).
+`depth(P(name)) < level`, is decided by [Depth](proofs.md#depth).
 
 **An atomic invariant.** While the `Opened` of an `.Atomic` or a `.Sequential`
 invariant, or of a kind not known, is held, nothing runs but one atomic
@@ -34,7 +34,9 @@ gives one, and the declaration of such a function, are LUS4024.
 invariant is held, its one instruction is a sequential load, store, compare
 and exchange, or read, modify and write ([Atomics](#atomics)) at an `at` that
 is one of `cells` by reduction, and of each such `Opened` held. Any other
-instruction on memory there is LUS4029. A kind that is not written
+instruction on memory there is LUS4029. The kind and the place are asked of
+the one instruction the count admits: a second instruction, of any kind and
+at any cell, is LUS4024 by the count. A kind that is not written
 `.Sequential(cells)` follows the rule of `.Atomic`. The `Opened` of a `.Local`
 invariant asks nothing of what runs.
 

@@ -495,7 +495,7 @@ the tokens of the library in their declarations and
 
 The class of an applied type is computed after substitution:
 `Option(u64)` is `free`, `Option(Thread(R))` `linear`,
-`Option(NaturalLess(a, b))` `ghost`, and `Option(Access(at, value))`
+`Option(Equal(a, b))` `ghost`, and `Option(Access(at, value))`
 `linear`, since it is used once and its constructors need a tag. A field of
 a trait at an instance has the class of its type there: the `sum` of
 `Addition(Natural)` is erased and that of `Addition(u64)` runs. There are no
@@ -664,7 +664,10 @@ injective ([Equal types](proofs.md#equal-types)).
 | `Type`: two different formers, or a former and a function type, neither a proposition | `Empty` |
 | `Type`: two applications of one former | a proposition whose projections give, for each constructor, the equality of the types of its fields |
 
-A field whose type mentions earlier fields is compared as CIC^obs compares a
+Each field of these tuples is named by the field it is the equality of, so
+`same.predecessor` of `same: Equal(.Successor(a), .Successor(b))` is
+`Equal(a, b)`; the tuple of two propositions names its fields `to` and
+`back`, as the row writes. A field whose type mentions earlier fields is compared as CIC^obs compares a
 dependent pair: the field of `a` is cast along `ap` of its type over the
 earlier fields, and is equal there to the field of `b`. Where a side is stuck
 the equality is stuck, but at a type of one constructor; there, where neither
@@ -761,7 +764,7 @@ its difference, its negation and its product
 those: the sum, the difference and the negation as such, and a product only
 where a factor is closed, so the forms stay linear. Two values that one linear
 form gives are equal by the laws of the system, which the role names as
-lemmas of the library and the kernel checks as it checks any lemma: so a
+lemmas of the library and the rules check as they check any lemma: so a
 conversion that reads them states nothing the library has not proved, at
 `Part` and `Rational` as at `Natural`. A literal is a constant,
 and so is a constructor of the system on constants: `.Zero` is 0,
@@ -781,7 +784,9 @@ types or calls on patterns, and literals, a `Natural` literal matching
 `.Zero` and `.Successor` and a list matching `.Prepend` of each item and
 then `.Nil`. A parameter that appears twice matches where its two values
 convert. A parameter `lhs` does not name is a condition, and its type is a
-proposition. A rule does not fire in evaluation.
+proposition. A lemma to `Computes` whose `lhs` is no such call, or with a
+parameter `lhs` does not name whose type is no proposition, states no rule
+(LUS2051). A rule does not fire in evaluation.
 
 A rule with no condition is read by conversion, by whoever reads the head of
 a value, as the rule of a call does of the type of what is called, and by the

@@ -19,7 +19,7 @@ by_field = function (A: constant R, o: A.Owned(1)) -> u64 {
 
 // A type variable the call fixes to a tuple type: built from its fields.
 external Tok: function (n: Natural) -> tracked Type;
-external publish: tracked function (P: tracked Type, published: P = _) -> ();
+external publish: tracked function (P: tracked Type, published: P = _) -> Unit;
 built = tracked function (x: Tok(0), y: Tok(1)) {
     publish(P = (a: Tok(0), b: Tok(1)));
 };

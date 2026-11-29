@@ -7,7 +7,7 @@ repeating their code.
 
 | File | What it states |
 |---|---|
-| [theory.md](theory.md) | Classes, marks, the rules, universes, conversion and equality: what the kernel checks. |
+| [theory.md](theory.md) | Classes, marks, the rules, universes, conversion and equality: what the checker checks. |
 | [syntax.md](syntax.md) | The grammar, definitions, application, inductive types, functions, `match`, blocks, termination, modules, tuple types. |
 | [memory.md](memory.md) | Cells and paths: addresses, accesses, reads and writes. |
 | [values.md](values.md) | Literals, operators, `loop`, constants and keys. |
@@ -64,7 +64,7 @@ trusted parts are:
 
 - the operations of the number systems computed in binary on closed values,
   and a repeat of a closed count read by its count
-  ([Literals](values.md#literals)); the kernel checks each operation against
+  ([Literals](values.md#literals)); the rules check each operation against
   the definition that plays its role ([Roles](library.md#roles));
 - a declared function that reduces where its type names its value, as the
   externals of `fixed_integers.lus` and `floats.lus` on literals

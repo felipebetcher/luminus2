@@ -192,8 +192,10 @@ with no part is taken whole.
   is no rest without that proof. A write asks 1.
 - A request whose part is open, `part = _` or a binder only the token fixes,
   takes all that is held. Several open requests that one token answers in one
-  call take a half of what is left each, in the order of the callee's binders,
-  and the last takes the rest.
+  call take, in the order of the callee's binders, each a half of what the
+  ones before it left, and the last all that is left: two take 1/2 and 1/2
+  of what is held, three 1/2, 1/4 and 1/4, and `k` take `1/2`, ..., `1/2^(k-1)`
+  and `1/2^(k-1)`.
 - One access answers requests at its address and at steps below it. An open
   request at a field and one at the whole record take a half each: the
   record takes one half whole, and the field is cut from the other. A request
@@ -416,7 +418,7 @@ fact is not stated, and a program that holds it calls the function itself.
 | an access | 5. Its address is aligned for its type, is not null, and the cell ends below `2^64` ([Addresses](memory.md#addresses)). |
 
 The first four hold of a cell of nonzero size: each asks
-`sized: NaturalLess(0, size(T))`. Two accesses inside two fields of one record
+`sized: 0 < size(T)`. Two accesses inside two fields of one record
 are apart by their paths ([Decided equality](proofs.md#decided-equality)).
 
 **`Frozen`.** `Frozen(at, content)` of `memory.lus` is a fact

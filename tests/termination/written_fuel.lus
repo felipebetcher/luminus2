@@ -1,5 +1,4 @@
 // A written fuel: a parameter with a default, `every_natural_is_accessible()`.
-// `syntax.md` writes `NaturalLess`, which is not `public` in the prelude: `Less` here.
 log2 = function (n: Natural, fuel: Accessible(Less, n) = every_natural_is_accessible()) -> Natural {
     match n {
         .Zero { 0 }

@@ -85,7 +85,7 @@ each value of the key. The value is the float nearest the decimal number,
 with a tie to the even last digit, and an infinity past the largest finite
 float (IEEE 754). `0.1` is the `f64` of bits `4591870180066957722`, and `-0.0`
 has the sign bit set. It stands as the float of those bits, a value form, so
-the kernel reads nothing of the decimal. A number right after a `.` is never a
+the checker reads nothing of the decimal. A number right after a `.` is never a
 fraction.
 
 **Parts and rationals.** A number takes the type expected of it, as
@@ -120,9 +120,11 @@ expected type. `[]` is the empty one. `[e; n]` is the list of `n` copies of
 **`Natural`.** `Natural` has two constructors, `.Zero` and `.Successor`. `3`
 is `.Successor(.Successor(.Successor(.Zero)))`. Where both sides of an order
 carry a closed offset, a tower of `.Successor` or a closed first argument of
-a sum, the steps that peel it are taken in one: `k + x <= j + y` is
-`x <= (j - k) + y` where `j >= k`, and `(k - j) + x <= y` otherwise. These are
-rules of reduction. A call of an order stays the call until it is computed,
+a sum, the steps that peel it are taken in one, at every order and
+equation of naturals: `k + x <= j + y` is `x <= (j - k) + y` where `j >= k`,
+and `(k - j) + x <= y` otherwise; `<` is `<=` with one more on its left, and
+`k + x == j + y` is `x == (j - k) + y` or `(k - j) + x == y`, so `!=`, its
+negation, peels too. These are rules of reduction. A call of an order stays the call until it is computed,
 so [Decided arithmetic](proofs.md#decided-arithmetic) and the bounds of a
 `depth` read it by its head. Its functions are definitions of the prelude, and
 conversion and decided arithmetic read the operations it declares
@@ -165,9 +167,7 @@ erased or is one instruction ([Declared functions](compilation.md#declared-funct
 is erased at `Natural`, `Integer`, `Part` and `Rational`, and wherever nothing
 runs. It is one instruction at the eight integer types and the two float
 types, and for `==` and `!=` on two addresses. Elsewhere it is LUS2016, whose
-fix writes the call: `addition.sum(a = a, b = b)`. An operator in a
-position that runs where no statement stands to bind it in front
-(**Hoisting**, below) is LUS2016 too: it can run nowhere as written. So `==` and `!=` where code
+fix writes the call: `addition.sum(a = a, b = b)`. So `==` and `!=` where code
 runs, at a type outside these, are LUS2016, whose fix writes
 `instance.decide(a, b)` of an instance of `DecidableEquality`. Where code
 runs this comes first: the operator is LUS2016 whether or not the table
@@ -250,7 +250,7 @@ value is the call, of type `Decision(P)` with `P` as written. A proposition
 that reaches no decision is LUS2001. A definition named `decide` in scope is
 called as it is.
 
-For every `Q` that `decide` reaches, the checker and the kernel read
+For every `Q` that `decide` reaches, the checker reads
 `Not(Not(Q))` in scope as `Q`. So the `.No` of `a != b` and of
 `decide(Not(Q))` keeps its fact. Conversion does not take `Not(Not(Q))` for
 `Q`.
@@ -645,7 +645,7 @@ written variables are `x1: T1, ..., xn: Tn`, whose opened parts are
 
 ```
 function (x1: T1, ..., xn: Tn, o1: ghost O1, ..., ol: ghost Ol, c1: C1, ..., cm: Cm,
-          p1: P1, ..., pk: Pk, fuel: Accessible(NaturalLess, m)) -> (x1: T1, ..., xn: Tn, value: R, ...) {
+          p1: P1, ..., pk: Pk, fuel: Accessible(Less, m)) -> (x1: T1, ..., xn: Tn, value: R, ...) {
     body
 }
 ```
@@ -792,7 +792,7 @@ no cell in the frame. It comes with the fact
 equal values may share an address. The address of a field, or of an element at
 a closed index, is made with the same `Frozen`, and so is each mention of a
 top-level definition whose value is such an address. An element `table[i]` is
-read in place, through that `Frozen`, owing `NaturalLess(natural(i), n)`.
+read in place, through that `Frozen`, owing `natural(i) < n`.
 
 `constant Pointer(T)` is an address the checker knows, a symbol and a constant
 offset: only static memory has one. As a value form it may stand in a constant
@@ -975,7 +975,7 @@ scope ([Definitions](syntax.md#definitions)).
   integer literal, reduce the same way. A float they give is the float literal
   of its bits, and `bits_of` of a float literal is its bits. A test of floats
   on literals gives `.Yes` or `.No`, with the proof decided from the bits by
-  `class_of`, `sign_bit` and `order_key`, which the kernel decides again.
+  `class_of`, `sign_bit` and `order_key`, which the rules check as any decided term.
 - The allocators, read, write, `move_array`, `index`, `slice`, the cell of a
   local and a constructor started in a cell run in the checker's memory.
 - Any other declared function has no equation and never reduces, nor does a
