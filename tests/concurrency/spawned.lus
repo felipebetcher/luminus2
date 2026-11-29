@@ -1,3 +1,4 @@
+//~ RULE concurrency.md#concurrency
 // concurrency.md, Masks: a state that holds no value of its thread goes to
 // a thread, and its result comes back where it is joined.
 (Event, Effects, Blocking) = std.effects;

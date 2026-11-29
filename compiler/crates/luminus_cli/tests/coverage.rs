@@ -495,12 +495,9 @@ fn blocks_check() {
         let name = format!("{}:{}", block.file, block.line);
         programs.push((name, path, expected_errors(&block.text)));
     }
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
     let outcomes = in_parallel(&programs, available_threads(), |(name, path, _)| {
         Program::new(name, path).and_then(|program| reported(&program))
     });
-    std::panic::set_hook(previous);
     let mut how = String::new();
     for ((name, _, expected), outcome) in programs.iter().zip(outcomes) {
         match outcome {
@@ -537,12 +534,9 @@ fn blocks_check() {
 fn sections_have_refusals() {
     let language = Language::read();
     let all = programs(&[]);
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
     let outcomes = in_parallel(&all, available_threads(), |(name, path)| {
         Program::new(name, path).and_then(|program| reported(&program))
     });
-    std::panic::set_hook(previous);
     let mut found: BTreeMap<Code, BTreeSet<&'static str>> = BTreeMap::new();
     for outcome in outcomes.into_iter().flatten() {
         for (_, _, code, rules) in outcome {

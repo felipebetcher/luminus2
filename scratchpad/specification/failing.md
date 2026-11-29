@@ -1,31 +1,122 @@
 # Failing programs
 
 Each entry: the program, the passage of `language/`, the verdict it gives,
-what the compiler says, and where the defect is judged to be.
+what the compiler says, and where the defect is judged to be. Run one with
+`cargo test -p luminus_cli --test programs -- net=programs PATH`.
 
-## The checker
+## The checker, `luminus_checker`
 
-- `propositions/under_parameters.lus`, `not_flips`. theory.md, Rules 4 (a
-  function type to a proposition is a proposition) and syntax.md, The top
-  level (only a definition of class `free` is computed): the definition is
-  erased, the hole is decided under its parameters (proofs.md, Under
-  parameters) and fails at `a = 1, b = 0`: LUS3001. The compiler computes
-  it as a `constant` and says LUS2029. Defect: `luminus_checker`, the top
-  level computes a definition whose class is `ghost`.
+- `elaboration/errors_apart.lus`, `two` and `kept`. errors.md, What a run
+  reports: every error that rests on no other is reported; a binding
+  written with a type that failed keeps its type. Two wrong bindings of one
+  body are two LUS2001, and `b: u64 = a` after a failed `a: Word = n` is a
+  second LUS2001. The compiler stops at the first error of a definition
+  (`definition.rs`: "a definition that fails gives one error"); usage and
+  action errors are already gathered, type errors are not.
 - `traits/errors.lus`, `smallest`. errors.md, What a run reports (the
-  binders of a call are checked in the order of the declaration; one whose
-  type reads a binder that failed is not): `T = Natural` fails its sort
-  `free Type` (LUS2019), and `decidable_order`, which reads `T`, is not
-  asked. The compiler says LUS2002 for `decidable_order` and nothing of
-  `T`. Defect: `luminus_checker`, the class of a binder found is asked
-  after the instances of later binders, and a failed binder does not stop
-  what reads it.
+  binders of a call are checked in the order of the declaration, and one
+  whose type reads a binder that failed is not): `T = Natural` fails its
+  sort `free Type`, LUS2019; `decidable_order` reads `T` and is not asked.
+  The compiler says LUS2002 for `decidable_order` and nothing of `T`: the
+  class of a binder found is asked after the instances of later binders.
+- `propositions/under_parameters.lus`, `not_flips`. theory.md, Rules 4, and
+  syntax.md, The top level: a function type to a proposition is a
+  proposition, so the definition is erased and not computed; the hole is
+  decided under its parameters and fails, LUS3001. The compiler computes it
+  as a `constant` and says LUS2029: the top level computes a definition
+  whose class is `ghost`.
+- `actions/local_with_an_address.lus`, `in_a_type`. theory.md, Rules 6: a
+  definition whose body binds a local with an address is an action, and a
+  call of it in a type is LUS4021. The compiler takes `f(1)` as a term in
+  the type and says LUS3001 for the hole (`actions.rs`; `twice`, two calls
+  are two values, passes).
+- `termination/record_given_to_a_binder.lus`, `use` and `called`. theory.md,
+  Rules 6, third kind (a call through a field of a binder whose type calls
+  through it): `v = ops.forge(n = x)` gives that call, so `same` holds, and
+  `waits` in the field given there is LUS5003. The compiler reads the call
+  in the type as an atom apart from `v` (LUS3001 in `use`) and says nothing
+  at `called`.
+- `matching/address_of_no_name.lus`, `called`. syntax.md, A `match` on an
+  address: the access states `made(x)`, a call, so no branch can say which
+  constructor the cell holds: LUS2013. The compiler accepts.
+- `propositions/classical_module.lus`, `branches`. proofs.md, The classical
+  module, and theory.md, Rules 5: a `match` in code that runs on what
+  `choice` gives, erased, of two constructors, is LUS4003. The compiler
+  accepts: data out of `choice` reaches the program.
+- `elaboration/nothing_fixes.lus`, `inner`. syntax.md, Tuple types, A
+  loop's type: every exit names `k`, bound inside the loop, so LUS2002. The
+  compiler accepts.
+- `judgments/capture_by_path.lus`, `by_path`. syntax.md, What no lambda
+  captures: a capture is a path, so `pair.n` captures `n` alone and the
+  lambda is accepted. The compiler takes `pair` whole: LUS4028.
+- `inductive/self_under_a_stuck_match.lus`. syntax.md, Inductive types,
+  Positivity and Under a `match` that does not reduce: `Fine`, whose
+  scrutinee `pick(n)` holds no type of the cycle and whose branch is
+  `Pointer(Self)` (`unused`), is accepted; the compiler says LUS5004.
+  `Bad`, whose scrutinee holds `Self`, is LUS5004; the compiler says
+  LUS2019 at the branch `Self`.
+- `operators/unapplied_with_a_proposition.lus`, `summed`. values.md, A name
+  standing unapplied: a proposition among the binders that nothing fills is
+  LUS2001. The compiler asks `fits` as a hole at the lambda's binders and
+  says LUS3001.
+- `memory/uninitialized_as_a_value.lus`, `empty`. values.md, Lists and
+  arrays, and memory.md, A cell and its content: `[.Uninitialized; n]` is
+  allowed, and is nothing at run time (compilation.md, Values). The
+  compiler says LUS2024 at `.Uninitialized`.
+- `meetings/quotients.lus`, `ordered`. A `match` on a class in a function
+  with a binder `Less(...)`: accepted by syntax.md, A `match` on a
+  quotient. The compiler gives LUS9003, "the checker wrote a term its own
+  rules refuse: HypothesisType".
+- `traits/operator_before_its_instance.lus`. tokens.md, From where an
+  instance counts: `addition_of_fixed = Addition(Fixed).(sum = ...)` is an
+  instance, and `a + b` at `Fixed` after it is its `sum`. The compiler
+  gives LUS9003 ("Malformed") at the instance, and LUS2001 at `after`,
+  which an instance that failed should not change (it keeps its slot).
+- An `unbounded` loop entered where no `Obligations(_, .Nil)` answers.
+  syntax.md, May not end: LUS4018 at the entry. The compiler asks nothing:
+  `loops/may_not_end.lus` (`wait`), `loops/carried.lus` (`forever`),
+  `usage/ghost_match_runs.lus` (`never`), `loops/tracked_may_not_end.lus`
+  (`waits`), `termination/record_given_to_a_binder.lus` (`waits`). Defect:
+  the checker; the library cannot answer either (below).
+- `memory/device_in_main`. library.md, `main`: the whole `Device` of each
+  declared `Pointer` is in scope in `main`, so `read(at = UART0)` finds it.
+  The compiler says LUS4018: `main` is given no `Device`.
+- `memory/static_cells` and `memory/static_linear`. values.md,
+  `memory.static`, and library.md, `main`: `static` as the whole value of a
+  top-level definition makes a cell, written through its address in `main`;
+  anywhere else it is LUS2029; a linear content left at `main`'s `}` is
+  LUS4006. The compiler is stuck at `static` at the top level (LUS2029),
+  refuses the write as one to a top-level definition (LUS2040), and does
+  not refuse `static` inside a body. `static` is not built.
+- `memory/alloca.lus`. library.md, The stack: a call of `alloca` is the
+  cell of a local with an address of type `Array(T, natural(count))`, so
+  `buffer[0]` indexes it, and the cell ends full of `Coin`s at the end of a
+  turn, LUS4006. The compiler binds the result tuple of the `external`
+  (`at`, `access`), and the index is LUS2011. Defect: the checker, which
+  does not write the call as a cell, or `memory.lus`, whose declaration
+  says otherwise.
 
-## The parser
+## The parser, `luminus_syntax`
 
 - `syntax/messages/found_and_expected.lus`, line 3, `b2: function () ->
-  ();`. syntax.md, Grammar, A result (one entry at least; `()` does not
-  exist): LUS0001. The parser accepts `-> ()`. Defect: `luminus_syntax`.
+  ();`. syntax.md, Grammar, A result: one entry at least, LUS0001. The
+  parser accepts `-> ()`.
+- `traits/declared_ahead.lus`. syntax.md, Grammar and Attributes: an
+  attribute stands before a forward declaration, and `#[instance]` there
+  counts from the declaration. The parser refuses `#[instance] name: T;`
+  with LUS0001.
+
+## The library
+
+- `threads.lus` has no `Obligations`, `make_signal`, `set_signal`,
+  `Signal` or `Below`, which concurrency.md, Waits names, and still threads
+  a `Blocking` through `spawn` and `join`; `effects.lus` has no role
+  `Observable` (library.md, The trace). So `concurrency/waits.lus` and
+  `loops/server.lus` fail at their imports (LUS2011), and no `unbounded`
+  loop can be written as syntax.md, May not end has it.
+- `mutex.lus` (`take`), `system.lus` (`wait_ever` and the one after it) and
+  `examples/flag.lus` enter `unbounded` loops holding no `Obligations`:
+  LUS4018 by syntax.md, May not end, once the checker asks it.
 
 ## Codes the text gives no condition for
 
@@ -44,9 +135,27 @@ The coverage test fails on each (a code of the table no program expects).
   program can break the rule; a breach is a fault of the compiler
   (LUS9003). Given by `luminus_typing` (`typed.rs`, `take_place_frame`)
   through `luminus_checker` (`usage.rs`). Defect: those two and
-  `luminus_diagnostics`, the code to delete and the guard to be a fault.
+  `luminus_diagnostics`.
 - LUS2016 for "no statement stands here to bind it in front"
   (`luminus_checker`: `operators.rs`, `places.rs`, `records.rs`,
   `cells.rs`): values.md no longer names such a position, since every
   expression that runs is in a statement (Hoisting). No program reaching
-  it was found. Defect, if one is: `luminus_checker`.
+  it was found.
+
+## Sections whose codes no program is refused by for that section
+
+`sections_have_refusals` of the coverage test lists 37 pairs of a section
+and a code it names that no program's diagnostic reports with that
+section. Each is either a refusal no program writes yet, or a diagnostic
+that names another section than the one the text states the rule in (its
+maker's `found_by`). They were not read one by one in this round; the
+test prints the list.
+
+## Rules with no accepting program
+
+`rules_have_programs` lists ten: `compilation.md` (its intro, Values,
+Symbols, Atomics), which need a program that runs; `concurrency.md#waits`
+and its three lead-ins, and `syntax.md#termination/may-not-end`, which
+need the `Obligations` of the library; and
+`theory.md#conversion-and-equality/rules-of-a-goal`, a dispute
+(`disputes.md`).

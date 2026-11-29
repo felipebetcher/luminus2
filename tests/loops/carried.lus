@@ -1,5 +1,3 @@
-//~ RULE values.md#loop/invariants
-//~ RULE values.md#loop/tokens
 // A loop carries a value used once from around it: it passes it on at
 // each call and gives it back at each exit.
 
@@ -10,7 +8,7 @@ Same = type (a: u64, b: u64) { Shown };
 pass = function (token: Token) -> Token { token };
 
 // The token goes through every turn and comes back after the loop.
-keep = function (start: u64, token: Token) -> Token {
+keep = function (start: u64, token: Token) -> Token { //~ RULE values.md#loop/tokens
     n = start;
     loop walk {
         .Yes = 0 < n else { .No { } };
@@ -34,7 +32,7 @@ untouched = function (start: u64, token: Token) -> Token {
 
 // An invariant is a fact over the written variables, found at the entry
 // and at each call.
-held = function (start: u64) -> u64 {
+held = function (start: u64) -> u64 { //~ RULE values.md#loop/invariants
     n = start;
     loop walk (same: ghost Same(n, n) = .Shown) {
         .Yes = 0 < n else { .No { n } };
