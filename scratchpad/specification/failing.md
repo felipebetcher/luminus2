@@ -45,12 +45,6 @@ what the compiler says, and where the defect is judged to be. Run one with
   holds (`known`, accepted) and is LUS4005 where nothing says so
   (`unknown`). The compiler faults at both, LUS9003, "the checker wrote a
   term its own rules refuse: Cut".
-- `propositions/under_parameters.lus`, `not_flips`. theory.md, Rules 4, and
-  syntax.md, The top level: a function type to a proposition is a
-  proposition, so the definition is erased and not computed; the hole is
-  decided under its parameters and fails, LUS3001. The compiler computes it
-  as a `constant` and says LUS2029: the top level computes a definition
-  whose class is `ghost`.
 - `actions/local_with_an_address.lus`, `in_a_type`. theory.md, Rules 6: a
   definition whose body binds a local with an address is an action, and a
   call of it in a type is LUS4021. The compiler takes `f(1)` as a term in

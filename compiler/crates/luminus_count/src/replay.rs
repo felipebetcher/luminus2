@@ -753,6 +753,7 @@ impl<'s> Counting<'s> {
                 self.count.place = place;
                 let at = match computes {
                     _ if replay.paths.erased() => At::Erased,
+                    Computes::Never => At::Unheld,
                     Computes::WhereFree if self.held(None, type_, Held::Linear)? == Held::Ghost => {
                         At::Unheld
                     }

@@ -1,0 +1,7 @@
+// theory.md, Rules 4 and The class: a function type to a proposition is a
+// proposition, `ghost` whatever its kind, so a definition of it at the top
+// level is erased and not computed: its hole is decided under its
+// parameters, and where it fails it is LUS3001, at an equality as at an
+// order.
+grows: function (a: Natural) -> a <= a + 1 = _; //~ RULE theory.md#the-class
+same: function (a: Natural) -> a == a + 1 = _; //~ ERROR LUS3001
