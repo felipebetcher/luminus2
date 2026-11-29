@@ -26,7 +26,7 @@ pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
     // is answered first (`walk/meetings.rs`, `pressed`).
     crate::walk::meetings::pressed(check)?;
     let carried: Vec<(usize, Handed<'_>)> = {
-        let head = &check.state.heads[head];
+        let head = &check.heads[head];
         let mut seen: Vec<usize> = head.parts.iter().map(|part| part.carried).collect();
         seen.dedup();
         seen.into_iter().map(|at| (at, head.carried[at])).collect()
@@ -40,7 +40,7 @@ pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
         }
         answers.push((index, held));
     }
-    let parts: Vec<(usize, u32, Option<LogStart>)> = check.state.heads[head]
+    let parts: Vec<(usize, u32, Option<LogStart>)> = check.heads[head]
         .parts
         .iter()
         .map(|part| (part.carried, part.argument, part.log))
@@ -92,7 +92,7 @@ pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping
         values,
         types,
     };
-    Ok(check.state.heads.change(head, |at| {
+    Ok(check.heads.change(head, |at| {
         at.paths.push(path);
         (at.paths.len() - 1, crate::asking::heads::Change::PathPushed)
     }))
@@ -104,10 +104,10 @@ pub(crate) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
     if !waits(check, head) {
         return Ok(());
     }
-    let count = check.state.heads[head].parts.len();
+    let count = check.heads[head].parts.len();
     let mut choices: Vec<Choice> = (0..count)
         .map(|part| {
-            let unknown = check.state.heads[head].parts[part].unknown;
+            let unknown = check.heads[head].parts[part].unknown;
             match check.writer().solution(unknown).is_some() {
                 true => Choice::Fixed,
                 false => Choice::Kept,
@@ -133,7 +133,7 @@ pub(crate) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
         return Err(luminus_rules::Wrong::Malformed.into());
     }
     opens(check, head)?;
-    check.state.heads.change(head, |at| {
+    check.heads.change(head, |at| {
         (
             (),
             crate::asking::heads::Change::Decided(at.decided.replace(choices)),
@@ -153,7 +153,7 @@ pub(crate) fn decided_where_read(check: &mut Walking<'_>, head: usize) -> Stoppi
     if !waits(check, head) {
         return Ok(());
     }
-    let parts: Vec<Unknown> = check.state.heads[head]
+    let parts: Vec<Unknown> = check.heads[head]
         .parts
         .iter()
         .map(|part| part.unknown)
@@ -174,9 +174,9 @@ pub(crate) fn failing(
     use crate::state::checker::Tried;
     let tried = crate::state::checker::attempt(check, |check| {
         let mut failing = applied(check, head, choices)?;
-        let paths = check.state.heads[head].paths.len();
+        let paths = check.heads[head].paths.len();
         for path in 0..paths {
-            let Some(at) = check.state.heads[head].paths[path].at else {
+            let Some(at) = check.heads[head].paths[path].at else {
                 continue;
             };
             let failed =
@@ -212,13 +212,13 @@ pub(crate) fn holds(
     choice: Choice,
 ) -> Stopping<bool> {
     let (Some(value), Some(there)) = (
-        check.state.heads[head].paths[path].values[part],
-        check.state.heads[head].paths[path].types[part],
+        check.heads[head].paths[path].values[part],
+        check.heads[head].paths[path].types[part],
     ) else {
         return Ok(false);
     };
     let (node, entry, type_) = {
-        let at = &check.state.heads[head];
+        let at = &check.heads[head];
         (at.node, at.parts[part].entry, at.parts[part].type_)
     };
     // Where the type of its place at the call is not the candidate's, an
@@ -232,7 +232,7 @@ pub(crate) fn holds(
     let asked = match choice {
         Choice::Kept => crate::walk::writes::telescoped(check, entry)?,
         Choice::Follows(at) => {
-            let (name, _, view) = check.state.heads[head].parts[part].follows[at];
+            let (name, _, view) = check.heads[head].parts[part].follows[at];
             let current = crate::walk::writes::current(check, name)?;
             let current = check.value(&current)?;
             match view {

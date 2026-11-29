@@ -79,7 +79,8 @@
 
 use luminus_rules::{AddressStep, Local, Value};
 
-use crate::state::checker::{Checker, Stopping};
+use crate::asking::layer::Asking;
+use crate::state::checker::Stopping;
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
 
@@ -131,7 +132,7 @@ pub(crate) struct Address {
 /// off, until what is left is no step; a root an equation of the scope
 /// defines as an address below another root is read as that address.
 /// O(the steps, and the equations of each root with a side that is it).
-pub(crate) fn read(check: &mut Checker<'_>, address: Value) -> Stopping<Address> {
+pub(crate) fn read(check: &mut Asking<'_>, address: Value) -> Stopping<Address> {
     let mut seen: Set<Value> = Set::default();
     let mut read = steps_off(check, address)?;
     let mut steps = Vec::new();
@@ -164,7 +165,7 @@ pub(crate) fn read(check: &mut Checker<'_>, address: Value) -> Stopping<Address>
 /// and the cell of an offset range is the shifted cell. So a piece has
 /// one window below the array it was cut from, however many cuts made
 /// it. O(the steps).
-fn merged(check: &mut Checker<'_>, steps: Vec<Step>) -> Stopping<Vec<Step>> {
+fn merged(check: &mut Asking<'_>, steps: Vec<Step>) -> Stopping<Vec<Step>> {
     let mut out: Vec<Step> = Vec::with_capacity(steps.len());
     for step in steps {
         let below = match (out.last(), step) {
@@ -191,7 +192,7 @@ fn merged(check: &mut Checker<'_>, steps: Vec<Step>) -> Stopping<Vec<Step>> {
 }
 
 /// The sum of two numbers, either alone where the other computes to 0.
-pub(crate) fn sum(check: &mut Checker<'_>, one: Value, other: Value) -> Stopping<Value> {
+pub(crate) fn sum(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<Value> {
     if is_zero(check, other)? {
         return Ok(one);
     }
@@ -203,7 +204,7 @@ pub(crate) fn sum(check: &mut Checker<'_>, one: Value, other: Value) -> Stopping
 }
 
 /// Whether a number computes to 0.
-pub(crate) fn is_zero(check: &mut Checker<'_>, number: Value) -> Stopping<bool> {
+pub(crate) fn is_zero(check: &mut Asking<'_>, number: Value) -> Stopping<bool> {
     Ok(check
         .closed_natural(number)?
         .is_some_and(|words| words.iter().all(|&word| word == 0)))
@@ -221,7 +222,7 @@ pub(crate) struct SteppedOff {
 /// The steps of an address taken off, through what it is bound to: the
 /// equations of the scope are kept by their sides as written, a local
 /// bound to the root. O(the steps).
-pub(crate) fn steps_off(check: &mut Checker<'_>, address: Value) -> Stopping<SteppedOff> {
+pub(crate) fn steps_off(check: &mut Asking<'_>, address: Value) -> Stopping<SteppedOff> {
     let mut steps = Vec::new();
     let mut written = address;
     let mut at = check.read_through(address)?;
@@ -255,7 +256,7 @@ pub(crate) fn steps_off(check: &mut Checker<'_>, address: Value) -> Stopping<Ste
 /// its other side is an address with steps below another root; none
 /// where none does. O(the equations with a side `root`).
 fn defined_below(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     (written, root): (Value, Value),
 ) -> Stopping<Option<Value>> {
     for (_, type_) in crate::asking::unify::equations_of_sides(check, (written, root))? {
@@ -297,14 +298,14 @@ fn defined_below(
 
 /// The root as the address is written, no link read: the key the tokens
 /// of the scope are kept under, and what a link is made from.
-pub(crate) fn root(check: &mut Checker<'_>, address: Value) -> Stopping<Value> {
+pub(crate) fn root(check: &mut Asking<'_>, address: Value) -> Stopping<Value> {
     Ok(steps_off(check, address)?.root)
 }
 
 /// The key of a token of the head `head` whose address is `address`, or
 /// that has none.
 pub(crate) fn key(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     head: &crate::asking::token_requests::Head,
     address: Option<Value>,
 ) -> Stopping<Root> {
@@ -334,9 +335,9 @@ pub(crate) struct Link {
 
 /// The link an equation of two addresses makes, where one side is a
 /// local and the other starts from a local; none otherwise.
-pub(crate) fn link(check: &mut Checker<'_>, left: Value, right: Value) -> Stopping<Option<Link>> {
+pub(crate) fn link(check: &mut Asking<'_>, left: Value, right: Value) -> Stopping<Option<Link>> {
     let (left, right) = (root(check, left)?, root(check, right)?);
-    let order = |check: &Checker<'_>, local: Local| check.state.locals.get(&local).copied();
+    let order = |check: &Asking<'_>, local: Local| check.state.locals.get(&local).copied();
     Ok(match (left, right) {
         (Value::Local(one), Value::Local(other)) if one != other => {
             // Of two locals, the one bound later is defined.
@@ -354,7 +355,7 @@ pub(crate) fn link(check: &mut Checker<'_>, left: Value, right: Value) -> Stoppi
 /// The roots whose tokens a request at an address starting from `root`
 /// reads: the root its links lead up to, then every local the links
 /// define under that one, each once.
-pub(crate) fn class(check: &mut Checker<'_>, root: Local) -> Stopping<Vec<Local>> {
+pub(crate) fn class(check: &mut Asking<'_>, root: Local) -> Stopping<Vec<Local>> {
     let mut seen: Set<Local> = Set::default();
     seen.insert(root);
     let mut top = root;
@@ -383,7 +384,7 @@ pub(crate) fn class(check: &mut Checker<'_>, root: Local) -> Stopping<Vec<Local>
 
 /// Whether a type is `Pointer(T)` of the module of memory, at its weak
 /// head: the one reader of whether a type is an address.
-pub(crate) fn is_address_type(check: &mut Checker<'_>, type_: Value) -> Stopping<bool> {
+pub(crate) fn is_address_type(check: &mut Asking<'_>, type_: Value) -> Stopping<bool> {
     let Some((of, _)) = crate::asking::shapes::called(
         check,
         crate::asking::shapes::Stands::WhereTheStepStands,

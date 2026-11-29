@@ -8,6 +8,7 @@
 //!
 //! Time: O(1) for each statement written, beside its type written back.
 
+use crate::asking::layer::ReachesAsking;
 use crate::report::blame::text;
 use crate::state::checker::{Stop, Stopping, node as at_node, token as at_token};
 use crate::tokens::checked::stand_at;
@@ -370,7 +371,7 @@ pub(crate) fn decided_late(check: &mut Tokens<'_>, binding: Value) -> Stopping<(
         crate::state::checker::unknowns(check)
             .entry_mut(late.unknown())
             .role = crate::state::unknowns::Purpose::Late;
-        check.state.logs.late.push(late);
+        check.asking().logs.late.push(late);
     }
     Ok(())
 }

@@ -119,6 +119,9 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   `cut_pieces`, `divided_pieces`).
 - `instances`: the table of instances: the slot of a declaration, its
   lookup and the stage that solves an unknown at a slot (`from_table`).
+- `layer`: this layer (`Asking`): the heads of the loops, the chain of
+  goals the table of instances gave, the hypotheses of the scope, and
+  the bindings and comparisons that wait for the end of the block.
 - `library`: a member of the library read and applied by its role,
   the types the search writes of them (an array, an equation), and the
   one finder of a call of the member that plays a role

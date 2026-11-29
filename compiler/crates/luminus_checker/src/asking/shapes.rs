@@ -49,9 +49,10 @@
 
 use luminus_rules::{Arguments, Check, Mentioned, Neutral, Shape, Value, Wrong};
 
+use crate::asking::layer::Asking;
 use crate::report::printer::called_as_it_stands;
 use crate::search::cases::{ConstructorHead, Former};
-use crate::state::checker::{Checker, Stopping};
+use crate::state::checker::Stopping;
 use luminus_rules::terms::Read as _;
 
 /// A member called: its block, none for the block in work, the member
@@ -85,7 +86,7 @@ pub(crate) enum Kind {
 
 /// `value` read by `reading`, where `stands` says.
 fn read<'s, T>(
-    check: &mut Checker<'s>,
+    check: &mut Asking<'s>,
     stands: Stands,
     value: Value,
     reading: impl Fn(&mut Check<'s>, Value) -> Result<T, Wrong>,
@@ -101,7 +102,7 @@ fn read<'s, T>(
 /// The former, constructor or declared member `value` is at its weak
 /// head, with its arguments once it is called; none for any other value.
 pub(crate) fn called<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Asking<'s>,
     stands: Stands,
     value: Value,
 ) -> Stopping<Option<(Mentioned<'s>, Option<Arguments>)>> {
@@ -113,7 +114,7 @@ pub(crate) fn called<'s>(
 /// its block, none for the block in work, the member and its arguments,
 /// none where it is not called. None for any other value.
 pub(crate) fn member_called<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Asking<'s>,
     stands: Stands,
     value: Value,
 ) -> Stopping<Option<Called<'s>>> {
@@ -131,7 +132,7 @@ pub(crate) fn member_called<'s>(
 }
 
 /// Whether `value` is a literal at its weak head, a number or a list.
-pub(crate) fn literal(check: &mut Checker<'_>, stands: Stands, value: Value) -> Stopping<bool> {
+pub(crate) fn literal(check: &mut Asking<'_>, stands: Stands, value: Value) -> Stopping<bool> {
     read(check, stands, value, |check, value| {
         let weak = check.weak_head(value)?;
         Ok(matches!(check.shape(weak)?.0, Shape::Literal(_)))
@@ -139,7 +140,7 @@ pub(crate) fn literal(check: &mut Checker<'_>, stands: Stands, value: Value) -> 
 }
 
 /// The kind of the type `type_` at its weak head.
-pub(crate) fn kind(check: &mut Checker<'_>, stands: Stands, type_: Value) -> Stopping<Kind> {
+pub(crate) fn kind(check: &mut Asking<'_>, stands: Stands, type_: Value) -> Stopping<Kind> {
     read(check, stands, type_, |check, type_| {
         let weak = check.weak_head(type_)?;
         Ok(match check.shape(weak)?.0 {
@@ -158,7 +159,7 @@ pub(crate) fn kind(check: &mut Checker<'_>, stands: Stands, type_: Value) -> Sto
 /// call and not as what its definition says: a reader that wants the weak
 /// head gives it.
 pub(crate) fn stuck(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     stands: Stands,
     value: Value,
 ) -> Stopping<Option<Neutral>> {
@@ -182,7 +183,7 @@ pub(crate) fn same_member(one: &Mentioned<'_>, other: &Mentioned<'_>) -> bool {
 
 /// The former at the weak head of a type, by the address of its block
 /// and its place there.
-pub(crate) fn former_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Former>> {
+pub(crate) fn former_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Former>> {
     Ok(
         match crate::asking::shapes::called(
             check,
@@ -201,7 +202,7 @@ pub(crate) fn former_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Optio
 /// The constructor a value is written with at its weak head, a list
 /// literal read as its constructors; none for any other value.
 pub(crate) fn constructor_head(
-    check: &mut Checker<'_>,
+    check: &mut Asking<'_>,
     value: Value,
 ) -> Stopping<Option<ConstructorHead>> {
     let mut weak = check.weak_head(value)?;

@@ -104,14 +104,14 @@ impl Scrutinee {
 
 /// The request for a token at an address answered under each constructor
 /// of the variable the address or a token's waits on, among the
-/// candidates of the request (`Asking::candidate`).
+/// candidates of the request (`HowAsked::candidate`).
 pub(super) fn under_each_case(
     check: &mut Tokens<'_>,
     node: Node,
     type_: Value,
     asked: &Asked,
     at: usize,
-    asking: &Asking<'_>,
+    asking: &HowAsked<'_>,
 ) -> Stopping<Cased> {
     let address = asked.arguments[at];
     let (live, _) = candidates(check, asked.key())?;

@@ -3405,8 +3405,8 @@ fn integer_constants(text: &str) -> Vec<String> {
 }
 
 /// Every table the checker keeps across steps of the walk, the
-/// fields of each layer (`CheckerState`, `Searching`, `Tokens`,
-/// `Walking`), of each `OfStatement`
+/// fields of each layer (`CheckerState`, `Asking`, `Searching`,
+/// `Tokens`, `Walking`), of each `OfStatement`
 /// and `Logs`, and of the two indices that are a `Map`, a `Set` or a
 /// `Keyed`, each with what it is: an answer read
 /// again, with what keeps it where it holds (a `Stamp` of what its reading
@@ -3450,7 +3450,7 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the statements reserved in front whose part is not walked yet, by their unknown, each with the serial of its sequence",
     ),
     (
-        "luminus_checker/src/state/checker.rs CheckerState premises",
+        "luminus_checker/src/asking/layer.rs Asking premises",
         "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`instances.rs`, `from_table`); an attempt given up takes back what it entered",
     ),
     (
@@ -3576,6 +3576,7 @@ fn every_table_of_the_checker_is_listed() {
         for (owner, opening) in [
             ("CheckerState", "pub(crate) struct CheckerState<'s>"),
             ("OfStatement", "pub(crate) struct OfStatement<'s>"),
+            ("Asking", "pub(crate) struct Asking<'s>"),
             ("Searching", "pub(crate) struct Searching<'s>"),
             ("Tokens", "pub(crate) struct Tokens<'s>"),
             ("Walking", "pub(crate) struct Walking<'s>"),

@@ -15,6 +15,7 @@
 //! Time: the stages of each unknown, each once, beside what each
 //! solution wakes.
 
+use crate::asking::layer::ReachesAsking;
 use crate::asking::unify::{
     AtLast, Own, Since, answered_by_search, at_an_end, candidates, compare, hole_runs,
     in_own_scope, owed_at_last,
@@ -555,7 +556,7 @@ pub(crate) fn ask_at_last(check: &mut Tokens<'_>, kept: Vec<usize>, blames: bool
                 // meets them, which is why a comparison is kept.
                 if blames
                     && check
-                        .state
+                        .asking()
                         .logs
                         .late
                         .iter()
@@ -563,8 +564,9 @@ pub(crate) fn ask_at_last(check: &mut Tokens<'_>, kept: Vec<usize>, blames: bool
                 {
                     let unknowns = crate::state::checker::unknowns(check);
                     unknowns.settle(kept as u32);
-                    let run = &mut check.state;
-                    run.logs
+                    check
+                        .asking()
+                        .logs
                         .late_comparisons
                         .push(crate::state::checker::LateComparison { owed, place });
                 }

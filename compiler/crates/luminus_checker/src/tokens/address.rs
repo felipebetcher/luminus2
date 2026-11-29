@@ -17,9 +17,9 @@ pub(super) fn by_address(
     node: Node,
     (type_, asked): (Value, &Asked),
     at: usize,
-    asking: Asking<'_>,
+    asking: HowAsked<'_>,
 ) -> Stopping<Found> {
-    let Asking { moves, meeting, .. } = asking;
+    let HowAsked { moves, meeting, .. } = asking;
     let address = asked.arguments[at];
     if is_open(check, address)? {
         return at_open_address(check, node, asked, at, asking);
@@ -195,7 +195,7 @@ fn at_open_address(
     node: Node,
     asked: &Asked,
     at: usize,
-    asking: Asking<'_>,
+    asking: HowAsked<'_>,
 ) -> Stopping<Found> {
     if asking.moves && !asking.meeting && holds_unknown(check, asked.arguments[at])? {
         return Ok(Found::Waits);
@@ -224,14 +224,14 @@ struct Compared {
 /// The tokens of the class of the address asked compared with it; where
 /// none of them is at or above it, every other token of the former,
 /// which only decided equality can prove the same. A token that is no
-/// candidate of the request is not compared (`Asking::candidate`).
+/// candidate of the request is not compared (`HowAsked::candidate`).
 /// O(the tokens of the former).
 fn compared(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
     at: usize,
-    asking: &Asking<'_>,
+    asking: &HowAsked<'_>,
 ) -> Stopping<Compared> {
     let address = asked.arguments[at];
     let (mut live, mut spent) = at_class(check, asked.key(), address)?;
@@ -302,7 +302,7 @@ pub(super) fn mended_below(
         node,
         asked,
         at,
-        &Asking {
+        &HowAsked {
             moves: true,
             given: None,
             taken: &[],

@@ -54,7 +54,7 @@
 //! (`CheckerState::mark`, which names each field and how it comes back,
 //! so a field added does not compile until it says): the unknowns
 //! (`state/unknowns.rs`), the logs (`state/logs.rs`), the frames
-//! (`state/context.rs`), the heads of loops, each table
+//! (`state/context.rs`), each table
 //! changed in place by its trail (`luminus_structures`, `Trail`), each
 //! list that only grows by its length and each value a part sets by what
 //! it was. Giving it up takes all of it back, at the cost of what the
@@ -483,7 +483,6 @@ pub(crate) struct Mark<'s> {
     roles_in_work: usize,
     instances_in_work: usize,
     instances_failed: usize,
-    premises: TrailMark,
     reading_role: Option<crate::state::roles::Reading>,
     own: TrailMark,
     here: Option<u32>,
@@ -494,7 +493,6 @@ pub(crate) struct Mark<'s> {
     result_parameters: Option<usize>,
     mentions_untyped: Option<(&'s str, Option<Failure>)>,
     finishing: bool,
-    heads: TrailMark,
     unreached: u32,
     changes: TrailMark,
 }
@@ -556,17 +554,6 @@ pub(crate) struct CheckerState<'s> {
     /// changes no answer.
     pub(crate) held:
         Map<(luminus_names::names::Key, crate::search::decisions::Held), Option<Held<'s>>>,
-    /// Each premise of an instance the table gave, an unknown, with the
-    /// unknown the instance was given to and the slot and the type of
-    /// that one's goal: the chain of goals (`asking/instances.rs`, `from_table`).
-    pub(crate) premises: TrailedMap<
-        luminus_rules::terms::Unknown,
-        (
-            luminus_rules::terms::Unknown,
-            luminus_names::names::Slot,
-            Value,
-        ),
-    >,
     /// The role whose expected type the walk reads, where it reads one
     /// (`walk/expected_types.rs`, `fits_expected`): its names are roles.
     pub(crate) reading_role: Option<crate::state::roles::Reading>,
@@ -607,8 +594,6 @@ pub(crate) struct CheckerState<'s> {
     pub(crate) places: Vec<Place>,
     /// The search's index of the log of the count (`state/path_index.rs`).
     pub(crate) index: crate::state::path_index::Index,
-    /// The heads of the loops, in work or decided (`asking/heads.rs`).
-    pub(crate) heads: crate::asking::heads::Heads<'s>,
     /// How many branches around the walk are for a constructor that does
     /// not fit: an end there is reached by no value (`walk/rows.rs`).
     pub(crate) unreached: u32,
@@ -657,7 +642,6 @@ impl<'s> CheckerState<'s> {
             instances_in_work: Vec::new(),
             instances_failed: Vec::new(),
             held: Map::default(),
-            premises: TrailedMap::default(),
             reading_role: None,
             statement,
             statement_index: 0,
@@ -678,7 +662,6 @@ impl<'s> CheckerState<'s> {
             cycles: crate::state::termination::Cycles::default(),
             places: Vec::new(),
             index: crate::state::path_index::Index::default(),
-            heads: Default::default(),
             unreached: 0,
             dependents: crate::state::dependents::Dependents::default(),
         }
@@ -1115,7 +1098,6 @@ impl<'s> CheckerState<'s> {
             roles_in_work,
             instances_in_work,
             instances_failed,
-            premises,
             reading_role,
             own,
             own_types: _,
@@ -1126,7 +1108,6 @@ impl<'s> CheckerState<'s> {
             context,
             of_statement,
             finishing,
-            heads,
             unreached,
         } = self;
         let OfStatement {
@@ -1144,7 +1125,6 @@ impl<'s> CheckerState<'s> {
             roles_in_work: roles_in_work.len(),
             instances_in_work: instances_in_work.len(),
             instances_failed: instances_failed.len(),
-            premises: premises.mark(),
             reading_role: *reading_role,
             own: own.mark(),
             here: scope.last().map(|entry| entry.binder),
@@ -1155,7 +1135,6 @@ impl<'s> CheckerState<'s> {
             result_parameters: *result_parameters,
             mentions_untyped: mentions_untyped.clone(),
             finishing: *finishing,
-            heads: heads.mark(),
             unreached: *unreached,
             changes: changes.mark(),
         }
@@ -1163,13 +1142,11 @@ impl<'s> CheckerState<'s> {
 
     /// Keeps what was changed since the mark.
     fn keep(&mut self, mark: Mark<'s>) {
-        self.premises.commit();
         self.own.commit();
         self.locals.commit();
         self.unknowns.keep(mark.unknowns);
         self.logs.keep(mark.logs);
         self.context.keep(mark.context);
-        self.heads.commit();
         self.changes.commit();
     }
 
@@ -1179,8 +1156,6 @@ impl<'s> CheckerState<'s> {
         self.unknowns.give_up(mark.unknowns);
         self.logs.truncate(mark.logs);
         self.context.back(mark.context);
-        self.heads.back(mark.heads);
-        self.premises.back(mark.premises);
         self.own.back(mark.own);
         // The scope as it stood, before the binders' records come back:
         // what is left is left by the origins it was entered under.

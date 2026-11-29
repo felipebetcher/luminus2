@@ -14,9 +14,10 @@ use luminus_rules::{Local, Value};
 use luminus_structures::{TrailMark, TrailedMap};
 use luminus_syntax::Statement;
 
+use crate::asking::layer::Asking;
 use crate::search::layer::Searching;
 use crate::state::checker::Checker;
-use crate::state::layer::{Layer, Reaches, layer};
+use crate::state::layer::{Reaches, layer};
 use crate::state::logs::Appended;
 
 /// The search for tokens and the stages at work over one block.
@@ -36,15 +37,17 @@ pub(crate) struct Tokens<'s> {
     pub(crate) logs: Logs,
 }
 
-layer!(Tokens, below: Searching, Mark, [Checker]);
+layer!(Tokens, below: Searching, Mark, [Asking, Checker]);
 
 /// A layer at or above the search for tokens, which code of this layer
 /// is handed where it runs code of a layer above.
-pub(crate) trait ReachesTokens<'s>: Layer<'s> {
+pub(crate) trait ReachesTokens<'s>: crate::search::layer::ReachesSearching<'s> {
     fn tokens(&mut self) -> &mut Tokens<'s>;
 }
 
-impl<'s, L: Layer<'s> + Reaches<Tokens<'s>>> ReachesTokens<'s> for L {
+impl<'s, L: crate::search::layer::ReachesSearching<'s> + Reaches<Tokens<'s>>> ReachesTokens<'s>
+    for L
+{
     fn tokens(&mut self) -> &mut Tokens<'s> {
         self.reach()
     }

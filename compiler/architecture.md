@@ -295,7 +295,8 @@ proofs), `tokens/` (the search for tokens and the stages that fill what
 a statement left open) and `walk/` (the walk over the source, the top).
 Each folder is a layer, a struct that holds the layer below and reaches
 it by dereference, as the rules' layers do (`state/layer.rs`): the
-`Checker` at the bottom, `Searching` of the search for proofs, `Tokens`
+`Checker` at the bottom, `Asking` of the askers, `Searching` of the
+search for proofs, `Tokens`
 of the search for tokens, and the
 walk's `Walking` at the top; the fields of each are read by its folder
 and the folders above. A function is given its own layer and calls

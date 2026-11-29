@@ -496,7 +496,7 @@ fn call_on_path<'s>(
     (head, path, entries): (usize, usize, Option<Children<'s>>),
 ) -> Stopping<Typed> {
     let (join, written, carried) = {
-        let at = &check.state.heads[head];
+        let at = &check.heads[head];
         (at.join, at.written.clone(), at.carried.clone())
     };
     let opened = opened_operand(check, node, head, Some(path));
@@ -735,8 +735,8 @@ fn join_in<'s>(
         (Some(opened), Value::Local(join)) => {
             let made = (join, written.to_vec(), carried.to_vec());
             let head = crate::asking::heads::Head::new(node, made, Some(opened), head_parts);
-            check.state.heads.push(head);
-            Some(check.state.heads.len() - 1)
+            check.heads.push(head);
+            Some(check.heads.len() - 1)
         }
         _ => None,
     };

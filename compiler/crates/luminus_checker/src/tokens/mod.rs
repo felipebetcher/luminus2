@@ -234,14 +234,14 @@ pub(crate) struct Roles {
 /// leaves is compared by `walk/meetings.rs` and the content asked chooses
 /// nothing.
 #[derive(Clone, Copy)]
-pub(super) struct Asking<'t> {
+pub(super) struct HowAsked<'t> {
     pub(super) moves: bool,
     pub(super) given: Option<Local>,
     pub(super) taken: &'t [Held],
     pub(super) meeting: bool,
 }
 
-impl Asking<'_> {
+impl HowAsked<'_> {
     /// Whether a token in hand is a candidate of the request.
     pub(super) fn candidate(&self, held: &Held) -> bool {
         Some(held.local) != self.given && !self.taken.iter().any(|other| same_token(other, held))
@@ -971,7 +971,7 @@ pub(crate) fn answer(
             node,
             (type_, &asked),
             at,
-            Asking {
+            HowAsked {
                 moves: true,
                 given,
                 taken: &[],
@@ -1075,7 +1075,7 @@ pub(super) fn find_among(
             node,
             (type_, &asked),
             at,
-            Asking {
+            HowAsked {
                 moves,
                 given: None,
                 taken,

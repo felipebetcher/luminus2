@@ -13,14 +13,15 @@ use luminus_rules::terms::Unknown;
 use luminus_structures::TrailedMap;
 use luminus_syntax::Statement;
 
+use crate::asking::layer::Asking;
 use crate::state::checker::Checker;
-use crate::state::layer::{Layer, Reaches, layer};
+use crate::state::layer::{Reaches, layer};
 
 /// The search for proofs at work over one block.
 pub(crate) struct Searching<'s> {
     /// The layer below, which this layer reaches by dereference, and by
     /// this field where a borrow of it stands beside one of its own.
-    pub(in crate::search) below: Checker<'s>,
+    pub(in crate::search) below: Asking<'s>,
     /// Whether the closure of decided equality is asking the arithmetic
     /// of two numbers (`search/equality.rs`): that hole does not ask the
     /// closure again.
@@ -37,15 +38,17 @@ pub(crate) struct Searching<'s> {
     pub(crate) logs: Logs,
 }
 
-layer!(Searching, below: Checker, Mark, []);
+layer!(Searching, below: Asking, Mark, [Checker]);
 
 /// A layer at or above the search, which code of the search is handed
 /// where it runs code of a layer above.
-pub(crate) trait ReachesSearching<'s>: Layer<'s> {
+pub(crate) trait ReachesSearching<'s>: crate::asking::layer::ReachesAsking<'s> {
     fn searching(&mut self) -> &mut Searching<'s>;
 }
 
-impl<'s, L: Layer<'s> + Reaches<Searching<'s>>> ReachesSearching<'s> for L {
+impl<'s, L: crate::asking::layer::ReachesAsking<'s> + Reaches<Searching<'s>>> ReachesSearching<'s>
+    for L
+{
     fn searching(&mut self) -> &mut Searching<'s> {
         self.reach()
     }
@@ -90,7 +93,7 @@ pub(crate) struct Mark {
 }
 
 impl<'s> Searching<'s> {
-    pub(crate) fn new(below: Checker<'s>) -> Self {
+    pub(crate) fn new(below: Asking<'s>) -> Self {
         Self {
             below,
             closing: false,
@@ -102,13 +105,13 @@ impl<'s> Searching<'s> {
 
     /// The layer below, where the walk is done.
     pub(crate) fn into_below(self) -> Checker<'s> {
-        self.below
+        self.below.into_below()
     }
 
     /// Starts a statement with nothing in scope and nothing waiting
     /// (`state/checker.rs`, `start`): no hole of the one before waits.
     pub(crate) fn start(&mut self, statement: Statement<'s>, index: u32) {
-        crate::state::checker::start(&mut self.below, statement, index);
+        self.below.start(statement, index);
         self.logs.kept_decisions.clear();
     }
 

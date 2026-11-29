@@ -183,12 +183,6 @@ logs! {
     symbols: Appended<luminus_names::names::ExternalSymbol>,
     /// The reasons found for the members that have their bodies.
     reasons: Appended<(Member, luminus_rules::Reason)>,
-    /// The bindings whose values wait for the end of the block, which
-    /// decides the members their calls lean on (`in_front::decided_late`).
-    late: Appended<luminus_rules::Late>,
-    /// The comparisons that wait on one of those values at the end of
-    /// their statement, asked again when the block ends.
-    late_comparisons: Appended<crate::state::checker::LateComparison>,
     /// The part as written that each local bound in front with no name
     /// was bound for, which a message names it by (`tokens/in_front.rs`,
     /// `bound_local`).
@@ -198,7 +192,4 @@ logs! {
     /// each field's number and the local with no name that holds its
     /// value, which the mend takes where it is in scope (`walk/starts.rs`).
     started: TrailedMap<Local, Vec<(u32, Local)>>,
-    /// The hypotheses of the scope, by the head of their type
-    /// (`asking/unify.rs`, `Hypotheses`).
-    hypotheses: crate::asking::unify::Hypotheses,
 }

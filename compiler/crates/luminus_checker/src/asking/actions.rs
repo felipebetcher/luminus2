@@ -35,15 +35,16 @@ use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_rules::terms::{Acts, Declaration, Member, Read};
 use luminus_rules::{Reason, Wrong};
 
+use crate::asking::layer::Asking;
 use crate::report::blame::blame;
-use crate::state::checker::{Checker, Stop};
+use crate::state::checker::Stop;
 use luminus_names::names::Place;
 
 /// States on each definition of the block whether it is an action, from
 /// the reasons its walk found, decides each binding that waited for it,
 /// and asks again each comparison that waited on one.
-pub(crate) fn settle(check: &mut Checker<'_>) {
-    let (run, writer) = (&mut check.state, &mut check.rules);
+pub(crate) fn settle(check: &mut Asking<'_>) {
+    let (run, writer) = check.below.state_and_rules();
     let count = run.places.len();
     let mut rank: Vec<u32> = vec![0; count];
     let mut users: Vec<Vec<u32>> = vec![Vec::new(); count];
@@ -83,7 +84,7 @@ pub(crate) fn settle(check: &mut Checker<'_>) {
     let rank = rank;
     // A statement reserved in front whose part was never walked stands in
     // a statement that failed, which says why.
-    for late in run.logs.late.take() {
+    for late in check.logs.late.take() {
         // What waited on the value in its statement was kept apart
         // (`late_comparisons`): its statement's list of waits is gone.
         let unknown = late.unknown();
@@ -97,7 +98,7 @@ pub(crate) fn settle(check: &mut Checker<'_>) {
         }
     }
     crate::state::unknowns::clear_ready(check);
-    for kept in check.state.logs.late_comparisons.take() {
+    for kept in check.logs.late_comparisons.take() {
         let owed = kept.owed;
         let compared = luminus_rules::Typing::where_asked(check, &owed.comparison(), |check| {
             crate::asking::unify::owed_at_last(check, owed)

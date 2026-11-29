@@ -7,9 +7,10 @@
 //!
 //! Time: O(the steps taken up) beside what each costs.
 
+use crate::asking::layer::Asking;
 use crate::asking::unify::{at_an_end, compare, owed_compared};
 use crate::report::blame::blame;
-use crate::state::checker::{Checker, Stop, Stopping};
+use crate::state::checker::{Stop, Stopping};
 use crate::state::unknowns::{TakenUpBy, Waits};
 use luminus_names::names::At;
 use luminus_rules::Value;
@@ -17,7 +18,7 @@ use luminus_rules::Value;
 /// Asks that a type found fit the type expected at a place: refused where
 /// they differ, kept where the rules owe it (`luminus_rules`, `owed.rs`).
 /// What it woke is taken up by whoever drains next.
-pub(crate) fn fits(check: &mut Checker<'_>, found: Value, expected: Value, at: At) -> Stopping<()> {
+pub(crate) fn fits(check: &mut Asking<'_>, found: Value, expected: Value, at: At) -> Stopping<()> {
     let place = check.state.place(at);
     compare(check, found, expected, place)
 }
@@ -25,7 +26,7 @@ pub(crate) fn fits(check: &mut Checker<'_>, found: Value, expected: Value, at: A
 /// Takes up a step of this layer that woke: a comparison owed asked
 /// again, a kind asked again. A step of a layer above is malformed here:
 /// no queue of this layer holds one (`Unknowns::next_ready`).
-pub(crate) fn taken_up(check: &mut Checker<'_>, kept: u32) -> Stopping<()> {
+pub(crate) fn taken_up(check: &mut Asking<'_>, kept: u32) -> Stopping<()> {
     let waiting = crate::state::checker::step(check, kept);
     match waiting.what {
         Waits::Done => Ok(()),
@@ -52,7 +53,7 @@ pub(crate) fn taken_up(check: &mut Checker<'_>, kept: u32) -> Stopping<()> {
 /// that only stood beside it. Where the run holds what is woken to the
 /// end of the statement, nothing is taken up here.
 /// O(the steps taken up) beside what each costs.
-pub(crate) fn drain_since(check: &mut Checker<'_>, mark: usize) -> Stopping<()> {
+pub(crate) fn drain_since(check: &mut Asking<'_>, mark: usize) -> Stopping<()> {
     let woken = check.limits().tuning.woken;
     if crate::state::checker::unknowns(check).holds_woken(woken) {
         return Ok(());
@@ -68,6 +69,6 @@ pub(crate) fn drain_since(check: &mut Checker<'_>, mark: usize) -> Stopping<()> 
 /// woke of this layer since `mark` is taken up, held or not, as at the
 /// end of a statement, so the reading that goes on reads what the
 /// comparisons woken solved.
-pub(crate) fn part_ends(check: &mut Checker<'_>, mark: usize) -> Stopping<()> {
+pub(crate) fn part_ends(check: &mut Asking<'_>, mark: usize) -> Stopping<()> {
     at_an_end(check, |check| drain_since(check, mark))
 }

@@ -173,15 +173,17 @@ pub fn check_block<'s>(
     // The levels of the block are what its rules ask of them.
     let ranks = luminus_levels::LeastRanks::new(limits.steps);
     let mut check = Walking::new(
-        crate::tokens::layer::Tokens::new(crate::search::layer::Searching::new(Checker {
-            rules: Check::new(region, limits, ranks),
-            state: CheckerState::new(
-                first,
-                (names, program),
-                admissions,
-                &crate::search::deciders::DECIDED,
-            ),
-        })),
+        crate::tokens::layer::Tokens::new(crate::search::layer::Searching::new(
+            crate::asking::layer::Asking::new(Checker {
+                rules: Check::new(region, limits, ranks),
+                state: CheckerState::new(
+                    first,
+                    (names, program),
+                    admissions,
+                    &crate::search::deciders::DECIDED,
+                ),
+            }),
+        )),
         statements,
     );
     // The rules of the lemmas of the blocks of the file before this one,

@@ -71,6 +71,7 @@
 //! Time: O(the unknowns and walks the statement made) for each stage,
 //! beside what each solution wakes.
 
+use crate::asking::layer::ReachesAsking;
 use crate::asking::unify::{Since, at_an_end};
 use crate::report::blame::{open_message, open_section};
 use crate::state::checker::Stopping;
@@ -146,13 +147,14 @@ pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     let count = crate::state::checker::unknowns(check).len();
     let unsolved = (first..count).find(|&index| {
         let entry = crate::state::checker::unknowns(check).at(index).clone();
-        let (run, writer) = (&check.state, check.writer());
+        let writer = check.writer();
         let found = match entry.role {
             Purpose::Kind => writer.kind_found(entry.unknown).is_some(),
             _ => writer.solution(entry.unknown).is_some(),
         };
         // A value the end of the block decides is not found yet.
-        let late = run
+        let late = check
+            .asking()
             .logs
             .late
             .iter()
