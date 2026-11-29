@@ -55,7 +55,7 @@ use luminus_rules::Declared;
 use luminus_rules::terms::{Kind, Polarities, Polarity, TagWidth};
 use luminus_syntax::{Children, Expression, Node, Statement, Token};
 
-use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
+use crate::state::checker::{Checker, Stop, Stopping, node as at_node, token as at_token};
 use luminus_names::marks::{Marking, marking};
 use luminus_names::role_table::Role;
 
@@ -270,11 +270,11 @@ pub(crate) struct Attributes {
 /// The attributes of a statement, checked against the table and against
 /// what the form of the statement shows.
 pub(crate) fn read(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     attributes: Option<Children<'_>>,
     target: Target,
-) -> Elab<Attributes> {
-    let statement = check.elaboration.statement;
+) -> Stopping<Attributes> {
+    let statement = check.state.statement;
     let mut read = Attributes::default();
     let mut seen: Vec<&'static str> = Vec::new();
     for node in attributes.into_iter().flatten() {
@@ -284,7 +284,7 @@ pub(crate) fn read(
             return Err(unknown(check, attribute.name));
         };
         if seen.contains(&entry.name) {
-            return Err(check.elaboration.error_found_by(
+            return Err(check.state.error_found_by(
                 Code::AttributeDoesNotFit,
                 "syntax.md#definitions",
                 at_node(node),
@@ -296,7 +296,7 @@ pub(crate) fn read(
         let Some(argument) = shaped(statement, entry.arguments, &arguments) else {
             return Err(misplaced(check, entry, node));
         };
-        let library = check.elaboration.names.header.library;
+        let library = check.state.names.header.library;
         let stands = match (entry.place, target) {
             (Place::RunningFunction | Place::Function, Target::Definition { function, .. }) => {
                 function
@@ -337,7 +337,7 @@ pub(crate) fn read(
                 };
                 read.depth = Some((node, binder));
             }
-            Reading::OnlyWhenClosed => check.elaboration.of_statement.only_when_closed = true,
+            Reading::OnlyWhenClosed => check.state.of_statement.only_when_closed = true,
             Reading::Tag => {
                 let width = match argument {
                     Argument::Name("u8") => TagWidth::U8,
@@ -352,7 +352,7 @@ pub(crate) fn read(
                     unreachable!("the argument of `role` is a name")
                 };
                 let Some(role) = Role::of_name(text) else {
-                    return Err(check.elaboration.error_found_by(
+                    return Err(check.state.error_found_by(
                         Code::AttributeDoesNotFit,
                         "library.md#roles",
                         at_node(node),
@@ -360,7 +360,7 @@ pub(crate) fn read(
                             .with("name", Named::Text(text.to_owned())),
                     ));
                 };
-                let run = &check.elaboration;
+                let run = &check.state;
                 let here = run
                     .names
                     .header
@@ -369,7 +369,7 @@ pub(crate) fn read(
                 let first = run.program.roles.declaration(role);
                 if first != here {
                     let module = first.map_or("", |(module, _)| run.program.roles.name(module));
-                    return Err(check.elaboration.error_found_by(
+                    return Err(check.state.error_found_by(
                         Code::NameDefinedTwice,
                         "library.md#roles",
                         at_node(node),
@@ -403,13 +403,13 @@ pub(crate) fn read(
             }
             // `budget(n)`: the rest of the statement is checked within `n`
             // times each budget of the run, and the block states `n` on
-            // what the statement defines (`walk/definition.rs`, `elaborate`).
+            // what the statement defines (`walk/definition.rs`, `check_block`).
             Reading::Budget => {
                 let Argument::Number(factor) = argument else {
                     unreachable!("the argument of `budget` is a number")
                 };
-                check.elaboration.of_statement.budget = Some(factor);
-                let limits = check.elaboration.admissions.limits().times(factor.get());
+                check.state.of_statement.budget = Some(factor);
+                let limits = check.state.admissions.limits().times(factor.get());
                 check.within(limits);
             }
         }
@@ -424,16 +424,16 @@ pub(crate) fn read(
 /// declared with `polarity` states, and the binder `depth` names, whose
 /// type admission checks (`luminus_rules`, `admit.rs`).
 pub(crate) fn placed(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     attributes: &Attributes,
     (declared, type_): (&Declared, Option<luminus_rules::Value>),
-) -> Elab<(Polarities, Option<u8>)> {
+) -> Stopping<(Polarities, Option<u8>)> {
     if let Some(node) = attributes.runs
         && *declared != Declared::Function(Kind::Runs)
     {
         return Err(misplaced(check, entry_of(check, node), node));
     }
-    let statement = check.elaboration.statement;
+    let statement = check.state.statement;
     // A log stands before a former: a declaration that gives a sort.
     if let Some((node, _)) = attributes.log
         && !matches!(declared, Declared::Sort { .. })
@@ -546,8 +546,8 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
 }
 
 /// The row of the attribute at `node`.
-fn entry_of(check: &Elaborator<'_>, node: Node) -> &'static Entry {
-    let statement = check.elaboration.statement;
+fn entry_of(check: &Checker<'_>, node: Node) -> &'static Entry {
+    let statement = check.state.statement;
     let name = statement.token_text(statement.attribute(node).name);
     TABLE
         .iter()
@@ -556,12 +556,12 @@ fn entry_of(check: &Elaborator<'_>, node: Node) -> &'static Entry {
 }
 
 /// LUS1014 at the name of an attribute that is no row of the table.
-fn unknown(check: &mut Elaborator<'_>, name: Token) -> Stop {
+fn unknown(check: &mut Checker<'_>, name: Token) -> Stop {
     let names: Vec<String> = TABLE
         .iter()
         .map(|entry| format!("`{}`", entry.name))
         .collect();
-    check.elaboration.error(
+    check.state.error(
         Code::UnknownAttribute,
         at_token(name),
         Message::new("this is no attribute: the attributes are {names}")
@@ -570,8 +570,8 @@ fn unknown(check: &mut Elaborator<'_>, name: Token) -> Stop {
 }
 
 /// LUS1015 at an attribute: where it stands and what it takes.
-fn misplaced(check: &mut Elaborator<'_>, entry: &Entry, node: Node) -> Stop {
-    check.elaboration.error_found_by(
+fn misplaced(check: &mut Checker<'_>, entry: &Entry, node: Node) -> Stop {
+    check.state.error_found_by(
         Code::AttributeDoesNotFit,
         "syntax.md#definitions",
         at_node(node),
@@ -583,6 +583,6 @@ fn misplaced(check: &mut Elaborator<'_>, entry: &Entry, node: Node) -> Stop {
 /// before does not fit, once that is read: a `tag(W)` whose `type` needs
 /// no tag, is `ghost` or `tracked`, or has a last constructor `W` does not
 /// hold, and a `log` that names no binder of the former, or one twice.
-pub(crate) fn does_not_fit(check: &mut Elaborator<'_>, node: Node) -> Stop {
+pub(crate) fn does_not_fit(check: &mut Checker<'_>, node: Node) -> Stop {
     misplaced(check, entry_of(check, node), node)
 }

@@ -44,7 +44,7 @@ const JUDGED: [Judgment; 7] = [
 ];
 
 use crate::search::deciders::{Answer, Failure, Goal, Proof, Said};
-use crate::state::elaboration::{Elab, Elaborator, Stop};
+use crate::state::checker::{Checker, Stop, Stopping};
 
 use crate::asking::unify::Fact;
 
@@ -54,7 +54,7 @@ type Held = (Value, Value);
 /// The decider of a judgment read off a type (`search/deciders.rs`), from the
 /// facts of the goal: the `decided` term of the instances used, with no
 /// certificate.
-pub(crate) fn judged<'s>(check: &mut Elaborator<'s>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn judged<'s>(check: &mut Checker<'s>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     let Some((judgment, part)) = check.judgment_goal(type_)? else {
         return Ok(Answer::NotMine);
@@ -131,7 +131,7 @@ pub(crate) fn judged<'s>(check: &mut Elaborator<'s>, goal: &Goal<'_>) -> Elab<An
 /// What a refusal of the walk or of a premise answers: a wait on an
 /// unknown other than the goal's own, which is no goal of this decider
 /// yet, and otherwise what is blamed where the goal stands.
-fn refused(check: &mut Elaborator<'_>, goal: &Goal<'_>, refusal: Refusal) -> Elab<Answer> {
+fn refused(check: &mut Checker<'_>, goal: &Goal<'_>, refusal: Refusal) -> Stopping<Answer> {
     match refusal {
         Refusal::Stuck(on) if on != goal.hole() => Ok(Answer::Waits(on)),
         Refusal::Stuck(_) => Ok(Answer::NotMine),
@@ -142,15 +142,15 @@ fn refused(check: &mut Elaborator<'_>, goal: &Goal<'_>, refusal: Refusal) -> Ela
 /// The head a fact of a judgment is kept under: its former, read at
 /// `part`, where the file reaches it.
 fn judgment_head(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     judgment: Judgment,
     part: Value,
-) -> Elab<Option<(usize, u32)>> {
+) -> Stopping<Option<(usize, u32)>> {
     // `Depth` is no goal: what decided arithmetic reads of `depth`.
     let Some(name) = luminus_names::role_table::Role::of_judgment(judgment) else {
         return Ok(None);
     };
-    let (run, writer) = (&mut check.elaboration, &mut check.check);
+    let (run, writer) = (&mut check.state, &mut check.rules);
     let Some((block, member)) = run.role(name) else {
         return Ok(None);
     };
@@ -189,7 +189,7 @@ pub(crate) struct Judged {
 
 impl Judged {
     /// The message, the type and the part printed where the walk stands.
-    pub(crate) fn message(&self, check: &mut Elaborator<'_>) -> Message {
+    pub(crate) fn message(&self, check: &mut Checker<'_>) -> Message {
         let type_ = crate::report::printer::printed(check, self.judged);
         let part = crate::report::printer::printed(check, self.failing);
         Message::new(self.template)
@@ -252,10 +252,10 @@ fn said(judgment: Judgment) -> (Code, &'static str, &'static str) {
 /// Each is a hypothesis the term holds, read by the arithmetic as it
 /// stands. O(the atoms of `depth` times the facts of function type).
 pub(crate) fn depth_bounds(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &crate::search::deciders::Goal<'_>,
     reading: &luminus_rules::Reading,
-) -> Elab<Vec<Held>> {
+) -> Stopping<Vec<Held>> {
     let mut parts = Vec::new();
     for stands in &reading.unknowns {
         let luminus_rules::StandsFor::Natural(atom) = stands else {
@@ -281,7 +281,7 @@ pub(crate) fn depth_bounds(
 }
 
 /// The type `P` of a value `depth(P)`; none for any other value.
-fn depth_of(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<Value>> {
+fn depth_of(check: &mut Checker<'_>, value: Value) -> Stopping<Option<Value>> {
     let weak = check.weak_head(value)?;
     let Some((_, Some(arguments))) =
         crate::asking::shapes::called(check, crate::asking::shapes::Stands::AsItStands, weak)?
@@ -302,13 +302,13 @@ fn depth_of(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<Value>> {
 /// result bounds `depth(P)` on the left and `P` compared with `part`
 /// fixes every binder: the instance and its type.
 fn bound_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     value: Value,
     type_: Value,
     part: Value,
 ) -> Result<Option<Held>, Refusal> {
-    use crate::state::elaboration::Tried;
-    let tried = crate::state::elaboration::attempt(check, |check| {
+    use crate::state::checker::Tried;
+    let tried = crate::state::checker::attempt(check, |check| {
         let found = (|| {
             let mut telescope = check.telescope(type_)?;
             let mut holes = Vec::new();

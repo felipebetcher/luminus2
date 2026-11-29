@@ -9,7 +9,7 @@
 //! Time: O(1) for each statement written, beside its type written back.
 
 use crate::report::blame::text;
-use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
+use crate::state::checker::{Checker, Stop, Stopping, node as at_node, token as at_token};
 use crate::tokens::checked::stand_at;
 use crate::walk::environment::{EnvironmentInWork, Reached};
 use crate::walk::front::{Front, Reservation};
@@ -27,17 +27,17 @@ use luminus_syntax::{Node, Statement, Token};
 /// its value. `ends` is the part in work the body ends, where it ends
 /// one.
 pub(crate) fn body<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     (expected, ends): (Expected, Option<usize>),
-    walk: impl FnOnce(&mut Elaborator<'s>) -> Elab<Typed>,
-) -> Elab<Typed> {
-    let run = &mut check.elaboration;
+    walk: impl FnOnce(&mut Checker<'s>) -> Stopping<Typed>,
+) -> Stopping<Typed> {
+    let run = &mut check.state;
     let depth = run.scope.len();
     let begun = check.statement_depth();
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     run.context.push(Front::Body(expected, begun, ends, false));
     let walked = walk(check);
-    let front = check.elaboration.context.pop::<Front>();
+    let front = check.state.context.pop::<Front>();
     let typed = walked?;
     match front {
         Front::Writing(writing) => writing.finish(check, depth, typed),
@@ -49,10 +49,10 @@ pub(crate) fn body<'s>(
 /// `depth` (`Check::in_front`), by `write`, given `part`. O(1) beside
 /// `write`.
 pub(crate) fn write_in_front<'s, P, T>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     depth: StatementDepth,
     part: P,
-    write: impl FnOnce(&mut Elaborator<'s>, P) -> T,
+    write: impl FnOnce(&mut Checker<'s>, P) -> T,
 ) -> T {
     luminus_rules::Typing::in_front(check, depth, |check| write(check, part))
 }
@@ -62,8 +62,8 @@ pub(crate) fn write_in_front<'s, P, T>(
 /// Whether a part walked where nothing runs may be bound in front of the
 /// statement in work of the innermost front: one where nothing runs, the
 /// part in no type of it (`Check::erased_in_front_of`).
-pub(crate) fn erased_statement_here(check: &Elaborator<'_>) -> bool {
-    let depth = match check.elaboration.context.last::<Front>() {
+pub(crate) fn erased_statement_here(check: &Checker<'_>) -> bool {
+    let depth = match check.state.context.last::<Front>() {
         Some(Front::Writing(writing)) => writing.statement,
         Some(Front::Body(_, begun, _, _)) => *begun,
         Some(Front::Closed) | None => return false,
@@ -71,8 +71,8 @@ pub(crate) fn erased_statement_here(check: &Elaborator<'_>) -> bool {
     check.erased_in_front_of(depth)
 }
 
-pub(crate) fn take<'s>(check: &mut Elaborator<'s>) -> Option<Writing<'s>> {
-    let front = check.elaboration.context.last_mut::<Front>()?;
+pub(crate) fn take<'s>(check: &mut Checker<'s>) -> Option<Writing<'s>> {
+    let front = check.state.context.last_mut::<Front>()?;
     match std::mem::replace(front, Front::Closed) {
         Front::Writing(writing) => Some(writing),
         Front::Body(expected, begun, ends, lent) => {
@@ -86,8 +86,8 @@ pub(crate) fn take<'s>(check: &mut Elaborator<'s>) -> Option<Writing<'s>> {
     }
 }
 
-pub(crate) fn put<'s>(check: &mut Elaborator<'s>, writing: Writing<'s>) {
-    if let Some(front) = check.elaboration.context.last_mut::<Front>() {
+pub(crate) fn put<'s>(check: &mut Checker<'s>, writing: Writing<'s>) {
+    if let Some(front) = check.state.context.last_mut::<Front>() {
         *front = Front::Writing(writing);
     }
 }
@@ -97,11 +97,11 @@ pub(crate) fn put<'s>(check: &mut Elaborator<'s>, writing: Writing<'s>) {
 /// statement then opens by its name. None where no sequence stands to
 /// take the statement.
 pub(crate) fn bound_local(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     began: Began,
     typed: Typed,
-) -> Elab<Option<luminus_rules::Local>> {
+) -> Stopping<Option<luminus_rules::Local>> {
     let Some(mut writing) = take(check) else {
         check.began_unused(began)?;
         return Ok(None);
@@ -115,8 +115,8 @@ pub(crate) fn bound_local(
 
 /// Where the statement in work began, in the innermost front that takes
 /// a statement; none where none does.
-pub(crate) fn statement_began(check: &Elaborator<'_>) -> Option<StatementDepth> {
-    match check.elaboration.context.last::<Front>()? {
+pub(crate) fn statement_began(check: &Checker<'_>) -> Option<StatementDepth> {
+    match check.state.context.last::<Front>()? {
         Front::Writing(writing) => Some(writing.statement),
         Front::Body(_, begun, _, _) => Some(*begun),
         Front::Closed => None,
@@ -129,12 +129,12 @@ pub(crate) fn statement_began(check: &Elaborator<'_>) -> Option<StatementDepth> 
 /// where the search for tokens finds it. None where no sequence stands to
 /// take the statement.
 pub(crate) fn opened(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     began: Began,
     typed: Typed,
     count: usize,
-) -> Elab<Option<Vec<luminus_rules::Local>>> {
+) -> Stopping<Option<Vec<luminus_rules::Local>>> {
     let tuple = matches!(check.weak_head(typed.type_())?, Value::TupleType(_));
     let Some(local) = bound_local(check, node, began, typed)? else {
         return Ok(None);
@@ -150,11 +150,11 @@ pub(crate) fn opened(
 /// the walk standing at `node` again after: the names, none where no
 /// sequence stands to take the statement.
 pub(crate) fn opened_names(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     local: luminus_rules::Local,
     count: usize,
-) -> Elab<Option<Vec<luminus_rules::Local>>> {
+) -> Stopping<Option<Vec<luminus_rules::Local>>> {
     let Some(bindings) = opened_local(check, local, count)? else {
         return Ok(None);
     };
@@ -179,10 +179,10 @@ pub(crate) fn opened_names(
 /// statement in front (`erased_statement_here`): there the local may be a
 /// binder of that type, which stands nowhere in front. O(the fields).
 pub(crate) fn opened_local(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     local: luminus_rules::Local,
     count: usize,
-) -> Elab<Option<Vec<Value>>> {
+) -> Stopping<Option<Vec<Value>>> {
     if matches!(check.standing(), Standing::Erased) && !erased_statement_here(check) {
         return Ok(None);
     }
@@ -216,11 +216,11 @@ pub(crate) fn opened_local(
 /// where no sequence with a type stands to take the statement, since only
 /// a sequence of a known type holds one. The answer says whether it was.
 pub(crate) fn taken_apart(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     proof: luminus_rules::Local,
     constructor: u32,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     // The statement unifies the indices of the proof's type with the
     // constructor's where it stands, and cannot wait: what that reads of
     // a part of a loop's head is kept first, by the same unification run
@@ -293,11 +293,11 @@ pub(crate) fn taken_apart(
 /// (`language/values.md`, Hoisting). None where no sequence stands to
 /// take the statement.
 pub(crate) fn bound(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     began: Began,
     typed: Typed,
-) -> Elab<Result<Typed, Typed>> {
+) -> Stopping<Result<Typed, Typed>> {
     let Some(mut writing) = take(check) else {
         check.began_unused(began)?;
         return Ok(Err(typed));
@@ -312,26 +312,26 @@ pub(crate) fn bound(
 /// Adds the statement that binds a part to a sequence, by its rule, as a
 /// constant where it is one. The answer is the local of the name.
 pub(crate) fn bind<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     writing: &mut Writing<'s>,
     (node, began, name): (Node, Began, Option<&'s str>),
     typed: Typed,
     constant: bool,
-) -> Elab<luminus_rules::Local> {
+) -> Stopping<luminus_rules::Local> {
     writing.reserve(check, 1);
-    let text = as_written(check.elaboration.statement, node);
+    let text = as_written(check.state.statement, node);
     let sequence = &mut writing.sequence;
     let binding = write_in_front(check, writing.statement, typed, |check, typed| {
         check.bind_in_front(sequence, (typed, began), Some(&text), constant)
     })?;
     // Entered once, under the name it has from here on.
-    check.elaboration.enter(name, binding);
+    check.state.enter(name, binding);
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_rules::Wrong::Malformed));
     };
     // A message names a part bound with no name as it is written.
     if name.is_none() {
-        check.elaboration.logs.as_written.insert(local, text);
+        check.state.logs.as_written.insert(local, text);
     }
     decided_late(check, binding)?;
     Ok(local)
@@ -340,12 +340,12 @@ pub(crate) fn bind<'s>(
 /// Sets aside the value of a binding whose call leans on members not
 /// decided yet, until the end of the block decides them
 /// (`Check::decide_late`): a rule that needs the value waits for it.
-pub(crate) fn decided_late(check: &mut Elaborator<'_>, binding: Value) -> Elab<()> {
+pub(crate) fn decided_late(check: &mut Checker<'_>, binding: Value) -> Stopping<()> {
     if let Some(late) = check.decide_late(binding)? {
-        crate::state::elaboration::unknowns(check)
+        crate::state::checker::unknowns(check)
             .entry_mut(late.unknown())
             .role = crate::state::unknowns::Purpose::Late;
-        check.elaboration.logs.late.push(late);
+        check.state.logs.late.push(late);
     }
     Ok(())
 }
@@ -358,11 +358,11 @@ pub(crate) fn decided_late(check: &mut Elaborator<'_>, binding: Value) -> Elab<(
 /// statement. None where nothing runs or no sequence stands to take the
 /// statement: the part then stays where it is.
 pub(crate) fn reserved(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     (text, node): (String, Option<Node>),
     began: Began,
     placeholder: &Typed,
-) -> Elab<Option<(Typed, Reservation)>> {
+) -> Stopping<Option<(Typed, Reservation)>> {
     let Some((local, reservation)) = reserved_local(check, (text, node), began, placeholder)?
     else {
         return Ok(None);
@@ -374,11 +374,11 @@ pub(crate) fn reserved(
 /// A statement reserved in front, as `reserved`, with its name: the
 /// local it binds, used nowhere yet.
 pub(crate) fn reserved_local(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     (text, node): (String, Option<Node>),
     began: Began,
     placeholder: &Typed,
-) -> Elab<Option<(luminus_rules::Local, Reservation)>> {
+) -> Stopping<Option<(luminus_rules::Local, Reservation)>> {
     if matches!(check.standing(), Standing::Erased) {
         check.began_unused(began)?;
         return Ok(None);
@@ -399,10 +399,10 @@ pub(crate) fn reserved_local(
     put(check, writing);
     let (binding, reserved) = made?;
     check
-        .elaboration
+        .state
         .reservations_open
         .push((serial, reserved.unknown()));
-    check.elaboration.enter(None, binding);
+    check.state.enter(None, binding);
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_rules::Wrong::Malformed));
     };
@@ -449,25 +449,25 @@ pub(crate) fn as_written(statement: Statement<'_>, node: Node) -> String {
 /// The environment the walk reads the scope around through: the
 /// innermost, where the innermost lambda open is its own and it is not
 /// closed.
-pub(crate) fn in_force(check: &Elaborator<'_>) -> Option<usize> {
-    let (at, in_work) = check.elaboration.context.innermost::<EnvironmentInWork>()?;
+pub(crate) fn in_force(check: &Checker<'_>) -> Option<usize> {
+    let (at, in_work) = check.state.context.innermost::<EnvironmentInWork>()?;
     (in_work.lambdas == check.lambdas_open() && !in_work.closed).then_some(at)
 }
 
 /// Whether the search offers a token of the scope around the innermost
 /// lambda: only through an environment, and not where a name reserved
 /// for it stands in the scope, which the search finds as it is.
-pub(crate) fn offers(check: &Elaborator<'_>, local: Local, path: &[u32]) -> bool {
+pub(crate) fn offers(check: &Checker<'_>, local: Local, path: &[u32]) -> bool {
     in_force(check).is_some() && reserved_here(check, local, path).is_none()
 }
 
 /// The name reserved for a token of the scope around that stands where
 /// the walk is.
-pub(crate) fn reserved_here(check: &Elaborator<'_>, local: Local, path: &[u32]) -> Option<Local> {
+pub(crate) fn reserved_here(check: &Checker<'_>, local: Local, path: &[u32]) -> Option<Local> {
     let at = in_force(check)?;
-    let first = check.elaboration.context.get::<EnvironmentInWork>(at).first;
-    let scope = &check.elaboration.scope;
-    check.elaboration.logs.environments[first..]
+    let first = check.state.context.get::<EnvironmentInWork>(at).first;
+    let scope = &check.state.scope;
+    check.state.logs.environments[first..]
         .iter()
         .rev()
         .filter(|reached| reached.local == local && reached.path == path)
@@ -485,11 +485,11 @@ pub(crate) fn reserved_here(check: &Elaborator<'_>, local: Local, path: &[u32]) 
 /// new one. None where no environment is in force, or the local is no
 /// token of the scope around.
 pub(crate) fn through(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     local: Local,
     path: &[u32],
     type_: Value,
-) -> Elab<Option<Typed>> {
+) -> Stopping<Option<Typed>> {
     if !check.made_outside_lambda(local) {
         return Ok(None);
     }
@@ -500,13 +500,13 @@ pub(crate) fn through(
         return Ok(Some(check.variable(luminus_rules::Fresh::NEW, name)?));
     }
     let (node, binder, kept, first) = {
-        let in_work = check.elaboration.context.get::<EnvironmentInWork>(at);
+        let in_work = check.state.context.get::<EnvironmentInWork>(at);
         (in_work.node, in_work.binder, in_work.kept, in_work.first)
     };
     // The field of the token: its place among the tokens reached so far,
     // in the order of their first use.
     let mut fields: Vec<(Local, &[u32])> = Vec::new();
-    for reached in &check.elaboration.logs.environments[first..] {
+    for reached in &check.state.logs.environments[first..] {
         if !fields
             .iter()
             .any(|&(other, other_path)| other == reached.local && other_path == reached.path)
@@ -519,7 +519,7 @@ pub(crate) fn through(
         .position(|&(other, other_path)| other == local && other_path == path)
         .unwrap_or(fields.len()) as u32;
     let text = written_name(check, local, path);
-    let depth = check.elaboration.scope.len();
+    let depth = check.state.scope.len();
     let step = Step::Kept {
         binder,
         field,
@@ -531,17 +531,17 @@ pub(crate) fn through(
         step,
         Some(expected),
         kept,
-        crate::state::elaboration::node(node),
+        crate::state::checker::node(node),
     )?;
     // The name reserved stands at the end of the scope, where the walk
     // stands in a sequence.
-    let reserved = (check.elaboration.scope.len() == depth + 1)
-        .then(|| match check.elaboration.scope[depth].local {
+    let reserved = (check.state.scope.len() == depth + 1)
+        .then(|| match check.state.scope[depth].local {
             Value::Local(name) => Some((name, depth)),
             _ => None,
         })
         .flatten();
-    check.elaboration.logs.environments.push(Reached {
+    check.state.logs.environments.push(Reached {
         kept,
         local,
         path: path.to_vec(),
@@ -553,8 +553,8 @@ pub(crate) fn through(
 
 /// How a message names a token read through the environment: its name and
 /// the fields read of it.
-pub(crate) fn written_name(check: &Elaborator<'_>, local: Local, path: &[u32]) -> String {
-    let mut text = check.elaboration.named_local(local).to_owned();
+pub(crate) fn written_name(check: &Checker<'_>, local: Local, path: &[u32]) -> String {
+    let mut text = check.state.named_local(local).to_owned();
     for field in path {
         text.push('.');
         text.push_str(&field.to_string());
@@ -566,7 +566,7 @@ pub(crate) fn written_name(check: &Elaborator<'_>, local: Local, path: &[u32]) -
 /// one it has, or the one its indices leave that can be built
 /// (`Check::alone`). None where it waits. It reads the indices where it
 /// stands (`heads::where_it_stands`).
-pub(crate) fn alone(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<u32>> {
+pub(crate) fn alone(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<u32>> {
     match crate::asking::heads::refusing_where_it_stands(check, |check| check.alone(type_))? {
         Ok(alone) => Ok(alone),
         Err(Refusal::Stuck(_)) => Ok(None),
@@ -603,12 +603,8 @@ pub(crate) struct Writing<'s> {
 impl<'s> Writing<'s> {
     /// A sequence of `names` names or more, of the type expected of it
     /// where one is.
-    pub(crate) fn new(
-        check: &mut Elaborator<'s>,
-        names: usize,
-        expected: Option<Expected>,
-    ) -> Self {
-        let run = &mut check.elaboration;
+    pub(crate) fn new(check: &mut Checker<'s>, names: usize, expected: Option<Expected>) -> Self {
+        let run = &mut check.state;
         let serial = run.sequences_ended.len() as u32;
         run.sequences_ended.push(false);
         Self {
@@ -616,7 +612,7 @@ impl<'s> Writing<'s> {
             in_statement: Vec::new(),
             statement: check.statement_depth(),
             serial,
-            depth: check.elaboration.scope.len(),
+            depth: check.state.scope.len(),
             lent: false,
             ends: None,
         }
@@ -624,7 +620,7 @@ impl<'s> Writing<'s> {
 
     /// Makes room for `names` more names: where the frame has none left,
     /// a frame twice as large goes on inside it.
-    pub(crate) fn reserve(&mut self, check: &mut Elaborator<'s>, names: usize) {
+    pub(crate) fn reserve(&mut self, check: &mut Checker<'s>, names: usize) {
         check.room(&mut self.sequence, names);
     }
 
@@ -633,12 +629,12 @@ impl<'s> Writing<'s> {
     /// The answer is the level of its binder.
     pub(crate) fn bind_place(
         &mut self,
-        check: &mut Elaborator<'s>,
-        value: impl FnOnce(&mut Elaborator<'s>) -> Elab<Typed>,
+        check: &mut Checker<'s>,
+        value: impl FnOnce(&mut Checker<'s>) -> Stopping<Typed>,
         type_: Value,
         mark: Option<Class>,
         name: Option<Token>,
-    ) -> Elab<u32> {
+    ) -> Stopping<u32> {
         let written = self.written(check, name)?;
         let binding = self.bound(check, value, type_, mark, written)?;
         Ok(self.entered(check, written, binding))
@@ -650,12 +646,12 @@ impl<'s> Writing<'s> {
     /// variable is bound to the value.
     pub(crate) fn bind_in_place_of(
         &mut self,
-        check: &mut Elaborator<'s>,
+        check: &mut Checker<'s>,
         value: Value,
         type_: Value,
         written: &'s str,
         mark: Option<Class>,
-    ) -> Elab<()> {
+    ) -> Stopping<()> {
         let binding = self.bound(
             check,
             |check| {
@@ -667,7 +663,7 @@ impl<'s> Writing<'s> {
             mark,
             Some(written),
         )?;
-        check.elaboration.enter(Some(written), binding);
+        check.state.enter(Some(written), binding);
         Ok(())
     }
 
@@ -676,12 +672,12 @@ impl<'s> Writing<'s> {
     /// gives it.
     fn bound(
         &mut self,
-        check: &mut Elaborator<'s>,
-        value: impl FnOnce(&mut Elaborator<'s>) -> Elab<Typed>,
+        check: &mut Checker<'s>,
+        value: impl FnOnce(&mut Checker<'s>) -> Stopping<Typed>,
         type_: Value,
         mark: Option<Class>,
         written: Option<&'s str>,
-    ) -> Elab<Value> {
+    ) -> Stopping<Value> {
         self.reserve(check, 1);
         let declaring = check.bind_type(Fresh::NEW, mark, false);
         let written_type = check.written_typed(type_)?;
@@ -689,7 +685,7 @@ impl<'s> Writing<'s> {
         let value = value(check)?;
         let valued = binding.answer(check, value)?;
         let valued = crate::asking::unify::next(check, valued)?;
-        let name = written.map(|written| check.check.name(written));
+        let name = written.map(|written| check.rules.name(written));
         Ok(valued.bound(check, &mut self.sequence, name)?)
     }
 
@@ -697,10 +693,10 @@ impl<'s> Writing<'s> {
     /// it twice.
     pub(crate) fn written(
         &mut self,
-        check: &mut Elaborator<'s>,
+        check: &mut Checker<'s>,
         name: Option<Token>,
-    ) -> Elab<Option<&'s str>> {
-        let run = &mut check.elaboration;
+    ) -> Stopping<Option<&'s str>> {
+        let run = &mut check.state;
         let written = name.map(|name| run.statement.token_text(name));
         if let (Some(name), Some(written)) = (name, written) {
             if self.in_statement.contains(&written) {
@@ -722,11 +718,11 @@ impl<'s> Writing<'s> {
     /// which it is mentioned.
     pub(crate) fn entered(
         &mut self,
-        check: &mut Elaborator<'s>,
+        check: &mut Checker<'s>,
         written: Option<&'s str>,
         binding: Value,
     ) -> u32 {
-        let run = &mut check.elaboration;
+        let run = &mut check.state;
         let level = run.scope.len() as u32;
         run.enter(written, binding);
         level
@@ -736,13 +732,13 @@ impl<'s> Writing<'s> {
     /// on (`walk/loops.rs`, `Handed`).
     pub(crate) fn entered_standing_for(
         &mut self,
-        check: &mut Elaborator<'s>,
+        check: &mut Checker<'s>,
         written: Option<&'s str>,
         binding: Value,
         origin: luminus_rules::Local,
     ) {
         check
-            .elaboration
+            .state
             .enter_standing_for(written, binding, None, origin);
     }
 
@@ -750,17 +746,17 @@ impl<'s> Writing<'s> {
     /// was at `depth`.
     pub(crate) fn finish(
         self,
-        check: &mut Elaborator<'s>,
+        check: &mut Checker<'s>,
         depth: usize,
         result: Typed,
-    ) -> Elab<Typed> {
+    ) -> Stopping<Typed> {
         // A part bound in front was counted as bound for the statement
         // it stood in. The statement that names it is of this sequence,
         // which the rules read as they read any statement whose value
         // is a new one: what holds a new value gives one, and what
         // leans on a member not decided yet leans on it too.
         let mut sequence = self.sequence;
-        let run = &mut check.elaboration;
+        let run = &mut check.state;
         run.sequences_ended[self.serial as usize] = true;
         let serial = self.serial;
         let mut gave = Vec::new();
@@ -788,7 +784,7 @@ impl<'s> Writing<'s> {
             .sequence_ends(Fresh::NEW, sequence, result)
             .map_err(Stop::from)
             .and_then(|ended| crate::asking::unify::next(check, ended));
-        check.elaboration.leave(depth);
+        check.state.leave(depth);
         ended
     }
 

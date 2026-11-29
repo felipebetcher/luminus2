@@ -15,7 +15,7 @@
 //! kept with it and put in force where it is taken up
 //! (`Check::where_asked`, `Check::in_scope_of`, `Check::resumed`). Making one, reading
 //! one and checking a variable against its scope do not cost in the size
-//! of the scope (`state/elaboration.rs`).
+//! of the scope (`state/checker.rs`).
 //!
 //! **Roles.** An unknown has a `Purpose`, which says what fills it when its
 //! statement ends and what is said where nothing does: the value of a
@@ -55,7 +55,7 @@
 use luminus_rules::terms::{Class, Unknown};
 use luminus_rules::{Comparison, KindQuestion, Owed, Refinement, Value, Woken};
 
-use crate::state::elaboration::Elaborator;
+use crate::state::checker::Checker;
 use crate::walk::steps::Walk;
 use luminus_names::names::Place;
 
@@ -110,8 +110,8 @@ pub(crate) struct UnknownEntry {
     pub(crate) unknown: Unknown,
     pub(crate) role: Purpose,
     /// Where it was made in its statement; its scope is the rules'
-    /// (`elaboration::standing_of`).
-    pub(crate) in_statement: crate::state::elaboration::InStatement,
+    /// (`checker::standing_of`).
+    pub(crate) in_statement: crate::state::checker::InStatement,
     pub(crate) place: Place,
     /// It stands in what the checker computes: where it fails, the part
     /// is stuck there, which is the one error (`search/decided.rs`, `fails`).
@@ -574,27 +574,23 @@ impl<'s> Unknowns<'s> {
 /// Every reader of the steps and of what is woken below goes through it
 /// first, so none reads them short of what the rules told. O(what was
 /// told and what waited on it).
-pub(crate) fn told(check: &mut Elaborator<'_>) {
+pub(crate) fn told(check: &mut Checker<'_>) {
     for waits in check.take_kinds_waiting() {
-        let unknowns = &mut crate::state::elaboration::unknowns(check);
+        let unknowns = &mut crate::state::checker::unknowns(check);
         let place = unknowns.entry(waits.question.unknown()).place;
         let step = Waiting::new(Waits::Kind(waits.question), place);
         unknowns.wait_new(waits.on, step);
     }
     for made in check.take_owed() {
         let place = match made.entry {
-            Some(entry) => {
-                crate::state::elaboration::unknowns(check)
-                    .entry(entry)
-                    .place
-            }
+            Some(entry) => crate::state::checker::unknowns(check).entry(entry).place,
             None => {
-                let run = &check.elaboration;
+                let run = &check.state;
                 run.place(run.standing_at)
             }
         };
         let step = Waiting::new(Waits::Owed(made.owed), place);
-        let unknowns = &mut crate::state::elaboration::unknowns(check);
+        let unknowns = &mut crate::state::checker::unknowns(check);
         match made.on {
             Some(on) => {
                 unknowns.wait_new(on, step);
@@ -603,33 +599,33 @@ pub(crate) fn told(check: &mut Elaborator<'_>) {
         }
     }
     for unknown in check.take_given() {
-        crate::state::elaboration::unknowns(check).wake(unknown);
+        crate::state::checker::unknowns(check).wake(unknown);
     }
 }
 
 /// How many steps wait or waited, what the rules told taken first.
-pub(crate) fn steps(check: &mut Elaborator<'_>) -> usize {
+pub(crate) fn steps(check: &mut Checker<'_>) -> usize {
     told(check);
-    crate::state::elaboration::unknowns(check).steps()
+    crate::state::checker::unknowns(check).steps()
 }
 
 /// How many steps are woken and not taken up, what the rules gave since
 /// woken first: a mark for `next_ready`, of what is woken from here on.
-pub(crate) fn woken_so_far(check: &mut Elaborator<'_>) -> usize {
+pub(crate) fn woken_so_far(check: &mut Checker<'_>) -> usize {
     told(check);
-    crate::state::elaboration::unknowns(check).woken_so_far()
+    crate::state::checker::unknowns(check).woken_so_far()
 }
 
 /// The next step woken since `mark` to take up (`Unknowns::next_ready`),
 /// what the rules gave since woken first.
-pub(crate) fn next_ready(check: &mut Elaborator<'_>, mark: usize, woken: Woken) -> Option<u32> {
+pub(crate) fn next_ready(check: &mut Checker<'_>, mark: usize, woken: Woken) -> Option<u32> {
     told(check);
-    crate::state::elaboration::unknowns(check).next_ready(mark, woken)
+    crate::state::checker::unknowns(check).next_ready(mark, woken)
 }
 
 /// Drops what is woken above the floor of the innermost attempt, what
 /// the rules gave since woken first.
-pub(crate) fn clear_ready(check: &mut Elaborator<'_>) {
+pub(crate) fn clear_ready(check: &mut Checker<'_>) {
     told(check);
-    crate::state::elaboration::unknowns(check).clear_ready();
+    crate::state::checker::unknowns(check).clear_ready();
 }

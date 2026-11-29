@@ -15,7 +15,7 @@ use luminus_rules::{
 use luminus_syntax::{Expression, Node};
 
 use crate::asking::function_drivers::of_signature;
-use crate::state::elaboration::{Elab, Elaborator, Stop, escaped, node as at_node};
+use crate::state::checker::{Checker, Stop, Stopping, escaped, node as at_node};
 use crate::tokens::checked::checked;
 use crate::walk::call::{Entries, One, argument, read_entries};
 use crate::walk::expression::{builds, infer, left_out_of};
@@ -25,8 +25,8 @@ use crate::walk::signatures::{SourceBinders, as_written};
 /// The rule of a tuple type over the binders of the source: the type
 /// typed. Where it is the result of a function, a `_` in the place of an
 /// argument is a field with no name. The scope is left as it was found.
-pub(crate) fn tuple_type(check: &mut Elaborator<'_>, binders: &[Node]) -> Elab<Typed> {
-    let run = &mut check.elaboration;
+pub(crate) fn tuple_type(check: &mut Checker<'_>, binders: &[Node]) -> Stopping<Typed> {
+    let run = &mut check.state;
     let holes = run.of_statement.signature_holes.len();
     let binders = &if run.of_statement.result_parameters.is_some() {
         of_signature(check, binders)
@@ -41,22 +41,18 @@ pub(crate) fn tuple_type(check: &mut Elaborator<'_>, binders: &[Node]) -> Elab<T
         |check, position, _, asked| source.default(check, position, asked),
         |check, position, local| source.bound(check, position, local),
     );
-    check
-        .elaboration
-        .of_statement
-        .signature_holes
-        .truncate(holes);
+    check.state.of_statement.signature_holes.truncate(holes);
     typed
 }
 
 /// The rule of a tuple over the entries of the source, against the tuple
 /// type expected.
 pub(crate) fn tuple<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     entries: impl Iterator<Item = Node>,
     expected: Expected,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let weak = check.weak_head(expected.type_())?;
     let mut opened = None;
     let signs = match check.shape(weak)? {
@@ -119,11 +115,11 @@ pub(crate) fn tuple<'s>(
 /// first (`language/syntax.md`, Tuple types). O(the fields and the types
 /// written).
 pub(crate) fn tuple_of_its_fields<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     entries: impl Iterator<Item = Node>,
-) -> Elab<Typed> {
-    let statement = check.elaboration.statement;
+) -> Stopping<Typed> {
+    let statement = check.state.statement;
     let mut fields: Vec<TupleField<'s>> = Vec::new();
     for entry in entries {
         let form = statement.entry(entry);
@@ -132,7 +128,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
             _ => None,
         };
         let Some(name) = form.name.or(bare) else {
-            return Err(check.elaboration.error_found_by(
+            return Err(check.state.error_found_by(
                 Code::CannotInfer,
                 "syntax.md#tuple-types",
                 at_node(form.value),
@@ -185,16 +181,16 @@ pub(crate) enum FieldPart {
 /// says that no walk said yet that a field holds its local: the tuple
 /// says it where the field stands.
 pub(crate) fn tuple_of<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     mut fields: Vec<TupleField<'s>>,
     uses: bool,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     // A local that several fields hold is named, in the types of the
     // fields after, by the first that holds it: a program that wants the
     // others equal to it declares the type (`language/syntax.md`, Tuple
     // types).
-    let depth = luminus_rules::terms::Depth::OUTERMOST.deeper(check.elaboration.scope.len() as u32);
+    let depth = luminus_rules::terms::Depth::OUTERMOST.deeper(check.state.scope.len() as u32);
     let mut named = Vec::new();
     // The type of each field of the type written so far; its variable is
     // the entry of the scope its binder made.
@@ -223,7 +219,7 @@ pub(crate) fn tuple_of<'s>(
             types.push(type_value);
             // A field whose value is a local held `ghost` is marked so,
             // where its type does not already say it.
-            let run = &check.elaboration;
+            let run = &check.state;
             let held_ghost = fields[position]
                 .held
                 .and_then(|local| run.locals.get(&local))
@@ -234,7 +230,7 @@ pub(crate) fn tuple_of<'s>(
                     Ok(luminus_rules::Held::Ghost)
                 ))
             .then_some(Class::Ghost);
-            let name = Some(check.check.name(name));
+            let name = Some(check.rules.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark,
@@ -243,7 +239,7 @@ pub(crate) fn tuple_of<'s>(
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.elaboration.enter(None, local),
+        |check, _, local| check.state.enter(None, local),
     );
     let expected = check.as_expected(&tuple_type?)?;
     let count = fields.len();

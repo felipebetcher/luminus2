@@ -36,14 +36,14 @@ use luminus_rules::terms::{Acts, Declaration, Member, Read};
 use luminus_rules::{Reason, Wrong};
 
 use crate::report::blame::blame;
-use crate::state::elaboration::{Elaborator, Stop};
+use crate::state::checker::{Checker, Stop};
 use luminus_names::names::Place;
 
 /// States on each definition of the block whether it is an action, from
 /// the reasons its walk found, decides each binding that waited for it,
 /// and asks again each comparison that waited on one.
-pub(crate) fn settle(check: &mut Elaborator<'_>) {
-    let (run, writer) = (&mut check.elaboration, &mut check.check);
+pub(crate) fn settle(check: &mut Checker<'_>) {
+    let (run, writer) = (&mut check.state, &mut check.rules);
     let count = run.places.len();
     let mut rank: Vec<u32> = vec![0; count];
     let mut users: Vec<Vec<u32>> = vec![Vec::new(); count];
@@ -87,9 +87,9 @@ pub(crate) fn settle(check: &mut Elaborator<'_>) {
         // What waited on the value in its statement was kept apart
         // (`late_comparisons`): its statement's list of waits is gone.
         let unknown = late.unknown();
-        crate::state::elaboration::unknowns(check).forget_waiting(unknown);
+        crate::state::checker::unknowns(check).forget_waiting(unknown);
         if let Err(refusal) = check.settle_late(late, &acts) {
-            let at = crate::state::elaboration::unknowns(check)
+            let at = crate::state::checker::unknowns(check)
                 .entry(unknown)
                 .place
                 .at;
@@ -97,7 +97,7 @@ pub(crate) fn settle(check: &mut Elaborator<'_>) {
         }
     }
     crate::state::unknowns::clear_ready(check);
-    for kept in check.elaboration.logs.late_comparisons.take() {
+    for kept in check.state.logs.late_comparisons.take() {
         let owed = kept.owed;
         let compared = luminus_rules::Typing::where_asked(check, &owed.comparison(), |check| {
             crate::asking::unify::owed_at_last(check, owed)
@@ -116,7 +116,7 @@ pub(crate) fn settle(check: &mut Elaborator<'_>) {
     let leans = check.take_leans();
     for (leaned, spot) in leans {
         let gives = check.leaned_decided_as(leaned, &acts);
-        let run = &mut check.elaboration;
+        let run = &mut check.state;
         // A lean is told where the driver said a part stands.
         let place = Place::of_spot(spot).unwrap_or_else(|| run.place(run.standing_at));
         if gives {
@@ -136,7 +136,7 @@ pub(crate) fn settle(check: &mut Elaborator<'_>) {
         if let Some(Declaration::Definition { .. }) = check.writer().declaration(member) {
             let acts =
                 NonZeroU32::new(rank[member.index()]).map_or(Acts::No, |rank| Acts::Yes { rank });
-            check.check.state_acts(member, acts);
+            check.rules.state_acts(member, acts);
         }
     }
 }

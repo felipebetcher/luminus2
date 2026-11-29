@@ -7,7 +7,7 @@
 //!
 //! Time: O(the binders) beside the walk of their types.
 
-use crate::state::elaboration::{Elab, Elaborator, Stop};
+use crate::state::checker::{Checker, Stop, Stopping};
 use crate::walk::signatures::Item;
 use luminus_rules::terms::{Kind, Kinded, Unknown};
 use luminus_rules::{
@@ -19,8 +19,8 @@ use luminus_syntax::{BinderForm, Expression, Node, Postfix};
 /// The binders of a signature: each `_` in the place of an argument in
 /// the type of a binder is a binder of its own before it. O(the nodes of
 /// the types down to their arguments).
-pub(crate) fn of_signature(check: &Elaborator<'_>, binders: &[Node]) -> Vec<Item> {
-    let statement = check.elaboration.statement;
+pub(crate) fn of_signature(check: &Checker<'_>, binders: &[Node]) -> Vec<Item> {
+    let statement = check.state.statement;
     let mut items = Vec::with_capacity(binders.len());
     let mut holes = Vec::new();
     for &binder in binders {
@@ -41,8 +41,8 @@ pub(crate) fn of_signature(check: &Elaborator<'_>, binders: &[Node]) -> Vec<Item
 
 /// The node of a binder of the function type written at `node`, by its
 /// number among the binders of the type: a binder or a `_`.
-pub(crate) fn signature_binder(check: &Elaborator<'_>, node: Node, position: u32) -> Option<Node> {
-    let statement = check.elaboration.statement;
+pub(crate) fn signature_binder(check: &Checker<'_>, node: Node, position: u32) -> Option<Node> {
+    let statement = check.state.statement;
     let Expression::Function { binders, .. } = statement.expression(node) else {
         return None;
     };
@@ -101,17 +101,17 @@ pub(crate) fn argument_holes(
 /// on every path: the scope is a bracket the caller cannot leave open.
 #[expect(clippy::too_many_arguments, reason = "the parts of a function type")]
 pub(crate) fn function_type_driven<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     count: usize,
     stated: Option<Kind>,
     (builds, signature): (Option<usize>, Option<AwaitedSignature>),
-    mut binder: impl FnMut(&mut Elaborator<'s>, usize, Environment) -> Elab<BinderPart>,
-    mut default: impl FnMut(&mut Elaborator<'s>, usize, Environment, Expected) -> Elab<DefaultPart>,
-    mut bound: impl FnMut(&mut Elaborator<'s>, usize, Value),
-    result: impl FnOnce(&mut Elaborator<'s>, Environment) -> Elab<Typed>,
-) -> Elab<(Typed, Kinded<Unknown>)> {
-    let depth = check.elaboration.scope.len();
-    let typed = (|| -> Elab<(Typed, Kinded<Unknown>)> {
+    mut binder: impl FnMut(&mut Checker<'s>, usize, Environment) -> Stopping<BinderPart>,
+    mut default: impl FnMut(&mut Checker<'s>, usize, Environment, Expected) -> Stopping<DefaultPart>,
+    mut bound: impl FnMut(&mut Checker<'s>, usize, Value),
+    result: impl FnOnce(&mut Checker<'s>, Environment) -> Stopping<Typed>,
+) -> Stopping<(Typed, Kinded<Unknown>)> {
+    let depth = check.state.scope.len();
+    let typed = (|| -> Stopping<(Typed, Kinded<Unknown>)> {
         let step = check.function_type(Fresh::NEW, count, stated, builds, signature)?;
         let asking = binders_driven(check, step, &mut binder, &mut default, &mut bound)?;
         if let Some((position, local)) = asking.bound() {
@@ -121,37 +121,37 @@ pub(crate) fn function_type_driven<'s>(
         let (typed, kind, _) = asking.answer(check, walked)?;
         Ok((typed, kind))
     })();
-    check.elaboration.leave(depth);
+    check.state.leave(depth);
     typed
 }
 
 /// The rule of a tuple type, driven as `function_type_driven` drives the
 /// binders of a function type, and the scope left as it was found.
 pub(crate) fn tuple_type_driven<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     count: usize,
-    mut binder: impl FnMut(&mut Elaborator<'s>, usize, Environment) -> Elab<BinderPart>,
-    mut default: impl FnMut(&mut Elaborator<'s>, usize, Environment, Expected) -> Elab<DefaultPart>,
-    mut bound: impl FnMut(&mut Elaborator<'s>, usize, Value),
-) -> Elab<Typed> {
-    let depth = check.elaboration.scope.len();
+    mut binder: impl FnMut(&mut Checker<'s>, usize, Environment) -> Stopping<BinderPart>,
+    mut default: impl FnMut(&mut Checker<'s>, usize, Environment, Expected) -> Stopping<DefaultPart>,
+    mut bound: impl FnMut(&mut Checker<'s>, usize, Value),
+) -> Stopping<Typed> {
+    let depth = check.state.scope.len();
     let typed = check
         .tuple_type(Fresh::NEW, count)
         .map_err(Stop::from)
         .and_then(|step| binders_driven(check, step, &mut binder, &mut default, &mut bound));
-    check.elaboration.leave(depth);
+    check.state.leave(depth);
     typed
 }
 
 /// The steps of a telescope of binders, each answered until every binder
 /// is bound: the step after the last.
 pub(crate) fn binders_driven<'s, E: Closing>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     mut step: BindersStep<E>,
-    binder: &mut impl FnMut(&mut Elaborator<'s>, usize, Environment) -> Elab<BinderPart>,
-    default: &mut impl FnMut(&mut Elaborator<'s>, usize, Environment, Expected) -> Elab<DefaultPart>,
-    bound: &mut impl FnMut(&mut Elaborator<'s>, usize, Value),
-) -> Elab<E::Closed> {
+    binder: &mut impl FnMut(&mut Checker<'s>, usize, Environment) -> Stopping<BinderPart>,
+    default: &mut impl FnMut(&mut Checker<'s>, usize, Environment, Expected) -> Stopping<DefaultPart>,
+    bound: &mut impl FnMut(&mut Checker<'s>, usize, Value),
+) -> Stopping<E::Closed> {
     loop {
         step = match step {
             BindersStep::Binder(asking) => {
@@ -176,12 +176,12 @@ pub(crate) fn binders_driven<'s, E: Closing>(
 /// is walked, and `body` walks the body under every binder at the result
 /// type.
 pub(crate) fn driven<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     mut step: FunctionStep,
-    mut name: impl FnMut(&mut Elaborator<'s>, usize) -> Option<luminus_rules::terms::Name>,
-    mut entered: impl FnMut(&mut Elaborator<'s>, usize, Value, Option<luminus_rules::terms::Class>),
-    body: impl FnOnce(&mut Elaborator<'s>, Environment, Expected) -> Elab<Typed>,
-) -> Elab<Typed> {
+    mut name: impl FnMut(&mut Checker<'s>, usize) -> Option<luminus_rules::terms::Name>,
+    mut entered: impl FnMut(&mut Checker<'s>, usize, Value, Option<luminus_rules::terms::Class>),
+    body: impl FnOnce(&mut Checker<'s>, Environment, Expected) -> Stopping<Typed>,
+) -> Stopping<Typed> {
     let mut body = Some(body);
     loop {
         step = match step {
@@ -213,19 +213,19 @@ pub(crate) fn driven<'s>(
 /// `entered` enters are left when the rule ends, on every path: the scope
 /// is a bracket the caller cannot leave open.
 pub(crate) fn function_driven<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     (expected, awaited): (Expected, Option<AwaitedBody>),
     stated: Option<Kind>,
     count: usize,
-    name: impl FnMut(&mut Elaborator<'s>, usize) -> Option<luminus_rules::terms::Name>,
-    entered: impl FnMut(&mut Elaborator<'s>, usize, Value, Option<luminus_rules::terms::Class>),
-    body: impl FnOnce(&mut Elaborator<'s>, Environment, Expected) -> Elab<Typed>,
-) -> Elab<Typed> {
-    let depth = check.elaboration.scope.len();
+    name: impl FnMut(&mut Checker<'s>, usize) -> Option<luminus_rules::terms::Name>,
+    entered: impl FnMut(&mut Checker<'s>, usize, Value, Option<luminus_rules::terms::Class>),
+    body: impl FnOnce(&mut Checker<'s>, Environment, Expected) -> Stopping<Typed>,
+) -> Stopping<Typed> {
+    let depth = check.state.scope.len();
     let typed = check
         .function(Fresh::NEW, expected, (stated, count), awaited)
         .map_err(Stop::from)
         .and_then(|step| driven(check, step, name, entered, body));
-    check.elaboration.leave(depth);
+    check.state.leave(depth);
     typed
 }

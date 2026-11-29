@@ -58,9 +58,9 @@ pub(crate) type Bound = Vec<(Variable, Value)>;
 /// path to here spent, and those spent with where. `function`, the value
 /// of a head that is no former, is what each candidate's converts with.
 pub(super) fn candidates(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     (head, function): (&Head, Option<Value>),
-) -> Elab<(Vec<Held>, Vec<Spent>)> {
+) -> Stopping<(Vec<Held>, Vec<Spent>)> {
     let tokens = crate::asking::unify::tokens_here(check, head)?;
     let tokens = same_head(check, function, tokens)?;
     sorted(check, tokens)
@@ -70,10 +70,10 @@ pub(super) fn candidates(
 /// address (`asking/addresses.rs`), innermost first by root: those no use on the
 /// path to here spent, and those spent with where.
 pub(super) fn at_class(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     (head, function): (&Head, Option<Value>),
     address: Value,
-) -> Elab<(Vec<Held>, Vec<Spent>)> {
+) -> Stopping<(Vec<Held>, Vec<Spent>)> {
     let key = crate::asking::addresses::key(check, head, Some(address))?;
     let tokens = of_class(check, key)?
         .into_iter()
@@ -90,9 +90,9 @@ pub(super) fn at_class(
 /// equation by whoever asks. O(the links of the class and the tokens of
 /// its roots).
 pub(super) fn of_class(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     key: crate::asking::addresses::Root,
-) -> Elab<Vec<crate::asking::unify::Token>> {
+) -> Stopping<Vec<crate::asking::unify::Token>> {
     let roots: Vec<crate::asking::addresses::Root> = match key {
         crate::asking::addresses::Root::Local(root) => {
             crate::asking::addresses::class(check, root)?
@@ -111,10 +111,10 @@ pub(super) fn of_class(
 /// no former, those whose value converts with `function` (`Head`). One
 /// conversion of two spines for each.
 fn same_head(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     function: Option<Value>,
     tokens: Vec<crate::asking::unify::Token>,
-) -> Elab<Vec<crate::asking::unify::Token>> {
+) -> Stopping<Vec<crate::asking::unify::Token>> {
     let Some(function) = function else {
         return Ok(tokens);
     };
@@ -133,9 +133,9 @@ fn same_head(
 /// Tokens of the scope sorted into those no use on the path to here
 /// spent, and those spent with where.
 pub(super) fn sorted(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     tokens: Vec<crate::asking::unify::Token>,
-) -> Elab<(Vec<Held>, Vec<Spent>)> {
+) -> Stopping<(Vec<Held>, Vec<Spent>)> {
     let (mut live, mut spent) = (Vec::new(), Vec::new());
     let mut by_path = Vec::new();
     for token in tokens {
@@ -154,9 +154,9 @@ pub(super) fn sorted(
         }
         // A local a join point, a label or a loop is handed stands for the
         // one outside, which its body reads no more.
-        let origin = check.elaboration.origin_of(token.local);
+        let origin = check.state.origin_of(token.local);
         let innermost = check
-            .elaboration
+            .state
             .standing_for(origin)
             .is_none_or(|(_, standing)| standing == token.local);
         if !innermost {
@@ -209,13 +209,13 @@ pub(super) fn sorted(
 /// comparisons, each a decided goal only where conversion does not
 /// answer.
 pub(super) fn by_arguments(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     asked: &Asked,
     live: Vec<Held>,
     spent: &[Spent],
     moves: bool,
-) -> Elab<Found> {
+) -> Stopping<Found> {
     let (fitting, not_held) = answering(check, node, asked, live)?;
     // A candidate that answers but at a log whose index does not grow from
     // the start the request asks: a log only grows.
@@ -296,11 +296,11 @@ pub(super) type NotHeld = (Value, Value);
 /// but at a log whose index does not grow from the start the request
 /// asks, with that index and that start.
 pub(super) fn answering(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     asked: &Asked,
     live: Vec<Held>,
-) -> Elab<(Vec<Fit>, Option<NotHeld>)> {
+) -> Stopping<(Vec<Fit>, Option<NotHeld>)> {
     let mut not_held = None;
     let mut fixed = Vec::with_capacity(asked.arguments.len());
     for &argument in &asked.arguments {
@@ -378,10 +378,10 @@ pub(super) fn answering(
 
 /// An argument of a token type, by its position.
 pub(super) fn argument_of(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     type_: Value,
     position: usize,
-) -> Elab<Value> {
+) -> Stopping<Value> {
     let Some(Headed {
         arguments: Some(arguments),
         ..
@@ -416,13 +416,13 @@ pub(super) enum Same {
 /// nowhere: only its answer is read. The search chooses where it stands,
 /// so the two are read there (`heads::where_it_stands`).
 pub(super) fn same_argument(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     of: Value,
     theirs: Value,
     asked: Value,
     apart: bool,
-) -> Elab<Same> {
+) -> Stopping<Same> {
     crate::asking::heads::where_it_stands(check, |check| {
         compared_same(check, node, of, theirs, asked, (apart, true))
     })
@@ -432,13 +432,13 @@ pub(super) fn same_argument(
 /// a part that differs opens, and where the search stands the door
 /// around it keeps what it rested on (`same_argument`).
 fn compared_same(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     of: Value,
     theirs: Value,
     asked: Value,
     (apart, in_front): (bool, bool),
-) -> Elab<Same> {
+) -> Stopping<Same> {
     if check.converts_with_parts_open(theirs, asked)? {
         return Ok(Same::Converts);
     }
@@ -468,12 +468,12 @@ fn compared_same(
 /// stands. A decision a budget stopped is that budget's error, so no
 /// part opens because a limit ran out.
 pub(crate) fn same_part(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     of: Value,
     one: Value,
     other: Value,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     match compared_same(check, node, of, one, other, (false, false))? {
         Same::Converts | Same::Proved(_) => Ok(true),
         // A comparison that waits fails: the part opens (`asking/heads.rs`).
@@ -484,16 +484,16 @@ pub(crate) fn same_part(
 
 /// Two arguments that do not convert, compared by decided equality.
 fn decided(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     of: Value,
     theirs: Value,
     asked: Value,
     apart: bool,
-) -> Elab<Same> {
+) -> Stopping<Same> {
     let Some(goal) = crate::asking::library::equation_goal(
         check,
-        crate::state::elaboration::node(node),
+        crate::state::checker::node(node),
         [of, theirs, asked],
     )?
     else {
@@ -535,9 +535,9 @@ pub(crate) enum Proved {
 
 /// Decides a goal quietly, from the hypotheses where the search stands:
 /// its proof, or what was found against it.
-pub(crate) fn prove(check: &mut Elaborator<'_>, node: Node, goal: Value) -> Elab<Proved> {
+pub(crate) fn prove(check: &mut Checker<'_>, node: Node, goal: Value) -> Stopping<Proved> {
     use crate::search::deciders::Quietly;
-    let values = |check: &mut Elaborator<'_>, refutation: crate::search::deciders::Refutation| {
+    let values = |check: &mut Checker<'_>, refutation: crate::search::deciders::Refutation| {
         refutation.values(check)
     };
     Ok(

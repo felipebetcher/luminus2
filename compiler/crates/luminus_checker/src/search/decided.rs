@@ -78,7 +78,7 @@ use luminus_rules::{Reading, StandsFor, Value};
 use luminus_structures::{Integer, Rational};
 
 use crate::asking::views::view_of;
-use crate::state::elaboration::{Elab, Elaborator, Stop};
+use crate::state::checker::{Checker, Stop, Stopping};
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
 
@@ -86,7 +86,7 @@ use luminus_names::role_table::Role;
 /// it (`search/deciders.rs`): the goal and its hypotheses read, the problem
 /// searched, and the `decided` term of the hypotheses its certificate
 /// names.
-pub(crate) fn arithmetic(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn arithmetic(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let hypotheses = goal.hypotheses(check)?;
     let answer = from_hypotheses(check, goal, hypotheses)?;
     // An equation of a type with a view the reading does not read is
@@ -101,10 +101,10 @@ pub(crate) fn arithmetic(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<An
 
 /// The arithmetic of a goal, from hypotheses, each a value and its type.
 fn from_hypotheses(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     hypotheses: Vec<(Value, Value)>,
-) -> Elab<Answer> {
+) -> Stopping<Answer> {
     let hole = goal.hole();
     let type_ = goal.type_();
     // What the checker makes of the equalities of fixed integers in
@@ -334,7 +334,7 @@ fn atoms_read(reading: &Reading) -> Vec<Value> {
 
 /// The atoms of a reading, each with its type: the type it waits at,
 /// else the `Natural` or the `Integer` it stands for.
-fn typed_atoms(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value, Value)>> {
+fn typed_atoms(check: &mut Checker<'_>, reading: &Reading) -> Stopping<Vec<(Value, Value)>> {
     let mut typed = Vec::new();
     for stands in &reading.unknowns {
         let (atom, role) = match stands {
@@ -360,10 +360,10 @@ fn typed_atoms(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value
 /// A problem searched within the operations the question in work has left,
 /// which it spends (`deciders::budget`).
 fn searched(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     problem: &luminus_rules::terms::arithmetic::Problem,
-) -> Elab<Searched> {
+) -> Stopping<Searched> {
     Ok(decide(
         problem,
         &mut crate::search::deciders::budget(check, goal)?.operations,
@@ -373,10 +373,10 @@ fn searched(
 /// Decides a goal of arithmetic from hypotheses, quietly: what the
 /// closure of decided equality asks of two numbers (`search/equality.rs`).
 pub(crate) fn from_given(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: Value,
     hypotheses: &[(Value, Value)],
-) -> Elab<crate::search::deciders::Quietly> {
+) -> Stopping<crate::search::deciders::Quietly> {
     // The closure keeps only a proof: no message is made of a failure.
     crate::search::deciders::quietly(check, goal, None, Some(hypotheses), |_, _| ())
 }
@@ -385,7 +385,7 @@ pub(crate) fn from_given(
 /// (`language/proofs.md`, Decided arithmetic, Terms; `asking/views.rs`,
 /// `range_of`): `in_range` of the view at the value the atom is called on,
 /// a hypothesis whose proof is that call. O(the atoms).
-fn ranges(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value, Value)>> {
+fn ranges(check: &mut Checker<'_>, reading: &Reading) -> Stopping<Vec<(Value, Value)>> {
     let mut made = Vec::new();
     for stands in &reading.unknowns {
         let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
@@ -402,7 +402,7 @@ fn ranges(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value, Val
 /// hand (`language/memory.md`, Addresses): `held_bounded` at it, a
 /// hypothesis whose type, `Bounded(at)`, the reading reads as numbers.
 /// The rules check that the value is in hand. O(the atoms).
-fn in_hand_bounds(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value, Value)>> {
+fn in_hand_bounds(check: &mut Checker<'_>, reading: &Reading) -> Stopping<Vec<(Value, Value)>> {
     use luminus_names::role_table::Role;
     let mut made = Vec::new();
     let mut bounded = Vec::new();
@@ -453,9 +453,9 @@ fn in_hand_bounds(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Va
 /// not differ, which the reading takes as the equation. Each is a call of
 /// a lemma of the prelude over the view (`asking/views.rs`). O(the hypotheses).
 fn through_views(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     hypotheses: &[(Value, Value)],
-) -> Elab<Vec<(Value, Value)>> {
+) -> Stopping<Vec<(Value, Value)>> {
     use luminus_names::role_table::Role;
     use luminus_rules::Relation;
     let mut made = Vec::new();
@@ -497,16 +497,16 @@ fn through_views(
 /// O(what is read times the scope), and for the order O(the binders
 /// times what their types read through values).
 pub(crate) fn read_locals(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     of: &Goal<'_>,
     types: &[Value],
     before: &[luminus_rules::Local],
-) -> Elab<Vec<luminus_rules::Local>> {
+) -> Stopping<Vec<luminus_rules::Local>> {
     let goal = of.type_();
     // The locals of the scope, then the binders the goal opened, then
     // those of the branches of a proof by cases it stands in.
     let mut scope: Vec<luminus_rules::Local> = check
-        .elaboration
+        .state
         .scope
         .iter()
         .filter_map(|entry| match entry.local {
@@ -692,7 +692,7 @@ impl Counterexample {
     /// first product the values break, in its template; and the values
     /// as a clause shows them (`values`). O(the atoms and the hypotheses
     /// read, each as a term).
-    pub(crate) fn made(&self, check: &mut Elaborator<'_>) -> (Message, String) {
+    pub(crate) fn made(&self, check: &mut Checker<'_>) -> (Message, String) {
         let goal = crate::report::printer::printed(check, self.goal);
         let asked = asked_by(check, self.hole);
         let atoms = self.atoms(check);
@@ -732,7 +732,7 @@ impl Counterexample {
     /// The values of the atoms, as a message that says it in a clause
     /// shows them: `, where a = 3 and b = 0`, or nothing. O(the atoms,
     /// each as a term).
-    pub(crate) fn values(&self, check: &mut Elaborator<'_>) -> String {
+    pub(crate) fn values(&self, check: &mut Checker<'_>) -> String {
         let atoms = self.atoms(check);
         shown(&atoms)
     }
@@ -741,7 +741,7 @@ impl Counterexample {
     /// stands, with its value in the solution: a number, `m/n` at the
     /// rational sort. A product is not an atom. O(the atoms, and each as
     /// a term).
-    fn atoms(&self, check: &mut Elaborator<'_>) -> Vec<(String, String)> {
+    fn atoms(&self, check: &mut Checker<'_>) -> Vec<(String, String)> {
         let values = &self.values;
         let mut atoms = Vec::new();
         for (unknown, stands) in self.unknowns.iter().enumerate() {
@@ -803,14 +803,11 @@ fn shown(atoms: &[(String, String)]) -> String {
 
 /// What asked for a hole, in words (`language/errors.md`): the `_` the
 /// program wrote, a binder a call leaves out, or what an operator owes.
-fn asked_by(check: &mut Elaborator<'_>, unknown: Unknown) -> String {
-    let Some(entry) = crate::state::elaboration::unknowns(check)
-        .get(unknown)
-        .cloned()
-    else {
+fn asked_by(check: &mut Checker<'_>, unknown: Unknown) -> String {
+    let Some(entry) = crate::state::checker::unknowns(check).get(unknown).cloned() else {
         return "the checker".to_owned();
     };
-    let run = &check.elaboration;
+    let run = &check.state;
     let operator = match entry.place.at {
         luminus_names::names::At::Node(node) => matches!(
             run.statement.expression(node),
@@ -836,8 +833,8 @@ fn asked_by(check: &mut Elaborator<'_>, unknown: Unknown) -> String {
 
 /// The search refuted the problem of every hypothesis but not that of
 /// those its certificate named: a fault of the compiler.
-fn fault(check: &mut Elaborator<'_>, at: At) -> Stop {
-    check.elaboration.error(
+fn fault(check: &mut Checker<'_>, at: At) -> Stop {
+    check.state.error(
         Code::CompilerFault,
         at,
         Message::new("the hypotheses a decided goal used do not decide it alone"),
@@ -849,9 +846,9 @@ fn fault(check: &mut Elaborator<'_>, at: At) -> Stop {
 /// hypotheses, and its proof given to `injective` (`Role::ViewInjective`).
 /// None where the goal is no such `Equal`, or the part is not proved.
 pub(crate) fn through_goal(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &crate::search::deciders::Goal<'_>,
-) -> Elab<Option<crate::search::deciders::Answer>> {
+) -> Stopping<Option<crate::search::deciders::Answer>> {
     let Some(found) = check.relation(goal.type_())? else {
         return Ok(None);
     };
@@ -865,10 +862,10 @@ pub(crate) fn through_goal(
     let number = luminus_rules::Callee::Field(view.view, 0);
     let left = crate::asking::unify::applied(check, number, &[found.left])?.0;
     let right = crate::asking::unify::applied(check, number, &[found.right])?.0;
-    let Some((block, member)) = check.elaboration.role(Role::Equal) else {
+    let Some((block, member)) = check.state.role(Role::Equal) else {
         return Ok(None);
     };
-    let equal = check.check.import(block, member);
+    let equal = check.rules.import(block, member);
     let Ok((numbers, _)) = crate::asking::unify::applied(
         check,
         luminus_rules::Callee::Member(equal),
@@ -881,10 +878,10 @@ pub(crate) fn through_goal(
         Ok(proof) => proof,
         Err(answer) => return Ok(Some(answer)),
     };
-    let Some((block, member)) = check.elaboration.role(Role::ViewInjective) else {
+    let Some((block, member)) = check.state.role(Role::ViewInjective) else {
         return Ok(None);
     };
-    let target = check.check.import(block, member);
+    let target = check.rules.import(block, member);
     let given = [
         view.of,
         view.system,

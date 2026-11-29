@@ -23,9 +23,9 @@
 //!
 //! The label of the function of a definition names the definition anywhere
 //! in its body, a lambda included, as `self` does where no function is
-//! written inside it (`Elaboration::self_label`). A name a block binds to
+//! written inside it (`CheckerState::self_label`). A name a block binds to
 //! a module or to a member is no local: it is kept beside the scope
-//! (`Elaboration::bind_alias`).
+//! (`CheckerState::bind_alias`).
 
 use std::sync::Arc;
 
@@ -34,8 +34,8 @@ use luminus_rules::terms::{Block, Member};
 use luminus_rules::{Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node, Postfix, Token};
 
-use crate::state::elaboration::{
-    Elab, Elaboration, Elaborator, Stop, node as at_node, token as at_token,
+use crate::state::checker::{
+    Checker, CheckerState, Stop, Stopping, node as at_node, token as at_token,
 };
 use luminus_names::names::{Failure, Found, Module, Names, Program, Reached, Slot, Stands};
 
@@ -55,7 +55,7 @@ pub(crate) enum Resolved<'s> {
 
 /// Looks a name up in the scopes of the file. `head` says the name is
 /// followed by a field, so that a root is read.
-pub(crate) fn resolve<'s>(run: &Elaboration<'s>, written: &'s str, head: bool) -> Resolved<'s> {
+pub(crate) fn resolve<'s>(run: &CheckerState<'s>, written: &'s str, head: bool) -> Resolved<'s> {
     if let Some(stands) = run.alias(written) {
         return Resolved::Stands(stands);
     }
@@ -78,7 +78,7 @@ pub(crate) fn resolve<'s>(run: &Elaboration<'s>, written: &'s str, head: bool) -
 
 /// A name no scope of the file binds, in the modules whose `public`
 /// names are bare in it.
-pub(crate) fn bare<'s>(run: &mut Elaboration<'s>, written: &'s str) -> Option<&'s Stands> {
+pub(crate) fn bare<'s>(run: &mut CheckerState<'s>, written: &'s str) -> Option<&'s Stands> {
     let names: &'s Names = run.names;
     for module in &names.header.bare {
         if let (Found::Public, Some(stands)) = module.field(written) {
@@ -92,7 +92,7 @@ pub(crate) fn bare<'s>(run: &mut Elaboration<'s>, written: &'s str) -> Option<&'
 /// written: none for a binder, a member of the block in work, a module
 /// and a name nothing binds.
 pub(crate) fn member_named<'s>(
-    run: &mut Elaboration<'s>,
+    run: &mut CheckerState<'s>,
     written: &'s str,
 ) -> Option<(&'s Arc<Block>, Member)> {
     let stands = match resolve(run, written, false) {
@@ -108,18 +108,18 @@ pub(crate) fn member_named<'s>(
 
 /// A mention of a member of another block, with its type.
 pub(crate) fn member<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     block: &'s Arc<Block>,
     member: Member,
-) -> Elab<Typed> {
-    let target = check.check.import(block, member);
+) -> Stopping<Typed> {
+    let target = check.rules.import(block, member);
     Ok(check.mention(Fresh::NEW, target)?)
 }
 
 /// What is said of a module or a root that stands where a value is
 /// asked (LUS1010).
-pub(crate) fn no_value(check: &mut Elaborator<'_>, at: Node) -> Stop {
-    check.elaboration.error(
+pub(crate) fn no_value(check: &mut Checker<'_>, at: Node) -> Stop {
+    check.state.error(
         Code::ModuleWhereValueIsAsked,
         at_node(at),
         Message::new("a module has no type: bind it, or reach a field"),
@@ -129,7 +129,7 @@ pub(crate) fn no_value(check: &mut Elaborator<'_>, at: Node) -> Stop {
 /// The name of the file a definition failed in is mentioned: what
 /// mentions it is listed as not checked.
 pub(crate) fn untyped<'s>(
-    run: &mut Elaboration<'s>,
+    run: &mut CheckerState<'s>,
     written: &'s str,
     failure: Option<&Failure>,
 ) -> Stop {
@@ -151,12 +151,12 @@ enum Standing<'s> {
 /// came to and how many steps it took: a module where the steps ran
 /// out, or what a field of a module stands for. O(the steps taken).
 fn through<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     head: Token,
     start: Option<&'s Arc<Module>>,
     steps: &[Token],
-) -> Elab<(&'s Stands, usize)> {
-    let run = &mut check.elaboration;
+) -> Stopping<(&'s Stands, usize)> {
+    let run = &mut check.state;
     let statement = run.statement;
     let mut standing = match start {
         Some(module) => Standing::Module(module),
@@ -197,7 +197,7 @@ fn through<'s>(
                 let Some(step) = step else {
                     return match reached {
                         Some(stands) => Ok((stands, taken)),
-                        None => Err(crate::state::elaboration::Stop::Refusal(
+                        None => Err(crate::state::checker::Stop::Refusal(
                             luminus_rules::Wrong::Malformed.into(),
                         )),
                     };
@@ -221,7 +221,7 @@ fn through<'s>(
 
 /// A path the order of the run did not read: the scan of the file and
 /// the walk disagree on what hides a root.
-fn not_loaded(run: &mut Elaboration<'_>, step: Token) -> Stop {
+fn not_loaded(run: &mut CheckerState<'_>, step: Token) -> Stop {
     run.error(
         Code::CompilerFault,
         at_token(step),
@@ -233,7 +233,7 @@ fn not_loaded(run: &mut Elaboration<'_>, step: Token) -> Stop {
 /// it: LUS1005 where the module has it, LUS2011 with the closest field
 /// where it has not.
 pub(crate) fn no_field(
-    run: &mut Elaboration<'_>,
+    run: &mut CheckerState<'_>,
     module: &Arc<Module>,
     name: Token,
     found: Found,
@@ -267,7 +267,7 @@ pub(crate) fn no_field(
 
 /// The name at the head of a node that is nothing but a path, and the
 /// names of its steps: `name`, or `name.step.step`.
-fn path_of(run: &Elaboration<'_>, node: Node) -> Option<(Token, Vec<Token>)> {
+fn path_of(run: &CheckerState<'_>, node: Node) -> Option<(Token, Vec<Token>)> {
     let statement = run.statement;
     match statement.expression(node) {
         Expression::Name(name) => Some((name, Vec::new())),
@@ -293,16 +293,16 @@ fn path_of(run: &Elaboration<'_>, node: Node) -> Option<(Token, Vec<Token>)> {
 /// stands for, and how many of the fields it took. None where the name
 /// is a value, whose fields are projections.
 pub(crate) fn path<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     head: Token,
     fields: &[Token],
-) -> Elab<Option<(&'s Stands, usize)>> {
-    let run = &check.elaboration;
+) -> Stopping<Option<(&'s Stands, usize)>> {
+    let run = &check.state;
     let written = run.statement.token_text(head);
     let start = match resolve(run, written, !fields.is_empty()) {
         Resolved::Stands(stands @ Stands::Module(_)) => Some(stands),
         Resolved::Root => None,
-        Resolved::Outside if !fields.is_empty() => match bare(&mut check.elaboration, written) {
+        Resolved::Outside if !fields.is_empty() => match bare(&mut check.state, written) {
             Some(stands @ Stands::Module(_)) => Some(stands),
             _ => return Ok(None),
         },
@@ -318,14 +318,14 @@ pub(crate) fn path<'s>(
 /// What the value of a definition or of a binding stands for, where it
 /// is nothing but a path that ends in a module or in a member of
 /// another module: the name it is bound to is then that module or that
-/// member. None for any other value, which is elaborated as a value.
-pub(crate) fn stands_for<'s>(check: &mut Elaborator<'s>, value: Node) -> Elab<Option<&'s Stands>> {
-    let run = &check.elaboration;
+/// member. None for any other value, which is checked_block as a value.
+pub(crate) fn stands_for<'s>(check: &mut Checker<'s>, value: Node) -> Stopping<Option<&'s Stands>> {
+    let run = &check.state;
     let Some((head, steps)) = path_of(run, value) else {
         return Ok(None);
     };
     let written = run.statement.token_text(head);
-    let of_another = |run: &Elaboration<'s>, stands: &Stands| match stands {
+    let of_another = |run: &CheckerState<'s>, stands: &Stands| match stands {
         Stands::Member(block, _) => run.home(Some(block)).is_some(),
         Stands::Module(_) => true,
         Stands::Failed(_) => false,
@@ -333,10 +333,10 @@ pub(crate) fn stands_for<'s>(check: &mut Elaborator<'s>, value: Node) -> Elab<Op
     if steps.is_empty() {
         let stands = match resolve(run, written, false) {
             Resolved::Stands(stands) => Some(stands),
-            Resolved::Outside => bare(&mut check.elaboration, written),
+            Resolved::Outside => bare(&mut check.state, written),
             _ => None,
         };
-        return Ok(stands.filter(|stands| of_another(&check.elaboration, stands)));
+        return Ok(stands.filter(|stands| of_another(&check.state, stands)));
     }
     match path(check, head, &steps)? {
         Some((stands, taken)) if taken == steps.len() => Ok(Some(stands)),
@@ -389,7 +389,7 @@ fn edits(left: &[u8], right: &[u8]) -> usize {
 /// The names in scope where an unknown name stands that are close to
 /// it: the locals, the names of the block and of the file, the roots
 /// aside, and the bare names of the prelude.
-pub(crate) fn close_in_scope(run: &Elaboration<'_>, written: &str) -> Vec<String> {
+pub(crate) fn close_in_scope(run: &CheckerState<'_>, written: &str) -> Vec<String> {
     let now = run.statement_index;
     let locals = run.scope.iter().filter_map(|entry| entry.name);
     let own = run
@@ -437,7 +437,7 @@ pub(crate) enum InTable<'s> {
     Absent,
 }
 
-impl<'s> crate::state::elaboration::Elaboration<'s> {
+impl<'s> crate::state::checker::CheckerState<'s> {
     /// The block a key names by its address, of the file or of another
     /// module; none for zero, the block in work. O(1) expected.
     pub(crate) fn block_at(

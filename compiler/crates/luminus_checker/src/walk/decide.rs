@@ -23,19 +23,19 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::{Expected, Typed, Value};
 use luminus_syntax::Node;
 
+use crate::asking::operands::Operand;
 use crate::search::decisions::{decision_value, head};
-use crate::state::elaboration::{Elab, Elaborator, node as at_node};
-use crate::walk::expression::Operand;
+use crate::state::checker::{Checker, Stopping, node as at_node};
 use luminus_names::role_table::Role;
 
 /// `decide(P)` at `node`, `P` written at `proposition`.
-pub(crate) fn decided(check: &mut Elaborator<'_>, node: Node, proposition: Node) -> Elab<Typed> {
+pub(crate) fn decided(check: &mut Checker<'_>, node: Node, proposition: Node) -> Stopping<Typed> {
     let reading = check.read_type();
     let proposition = crate::walk::expression::type_form(check, proposition)?;
     let proposition = reading.answer(check, proposition)?;
     let Some(decision) = decision(check, node, proposition)? else {
         let printed = crate::report::printer::printed(check, proposition);
-        return Err(check.elaboration.error_found_by(
+        return Err(check.state.error_found_by(
             Code::TypeMismatch,
             "values.md#operators",
             at_node(node),
@@ -50,7 +50,7 @@ pub(crate) fn decided(check: &mut Elaborator<'_>, node: Node, proposition: Node)
 }
 
 /// `Decision(P)`, as the type a part is asked at.
-fn decision_of(check: &mut Elaborator<'_>, node: Node, proposition: Value) -> Elab<Expected> {
+fn decision_of(check: &mut Checker<'_>, node: Node, proposition: Value) -> Stopping<Expected> {
     let Some(type_) = crate::asking::library::library_value(check, Role::Decision, &[proposition])?
     else {
         return Err(crate::asking::library::missing(
@@ -82,10 +82,10 @@ pub(crate) enum Head<'s> {
 /// written, its decision a part of the call of `decide_not`, as `!=`
 /// writes it (`walk/operators.rs`).
 pub(crate) fn decision(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     proposition: Value,
-) -> Elab<Option<Typed>> {
+) -> Stopping<Option<Typed>> {
     if let Some((value, type_)) = decision_value(check, at_node(node), proposition)? {
         let type_ = check.written_typed(type_)?;
         let expected = check.as_expected(&type_)?;
@@ -102,7 +102,7 @@ pub(crate) fn decision(
             Some(typed) => Ok(typed),
             None => {
                 found = false;
-                Err(crate::state::elaboration::Stop::Reported)
+                Err(crate::state::checker::Stop::Reported)
             }
         }
     });

@@ -46,7 +46,7 @@
 use luminus_rules::terms::{Class, Read as _, Unknown};
 use luminus_rules::{BinderPart, DefaultPart, Held as Holding, Local, Typed, Value};
 
-use crate::state::elaboration::{Elab, Elaborator, Stop};
+use crate::state::checker::{Checker, Stop, Stopping};
 use crate::tokens::in_front::{in_force, through};
 
 /// A lambda whose environment is in work: its node, the binder its body
@@ -77,9 +77,9 @@ pub(crate) struct Reached {
 /// The binder of a lambda that is its environment, where the type expected
 /// has one: the first binder whose type is an unknown of a `tracked` sort.
 pub(crate) fn binder(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     telescope: &luminus_rules::Telescope,
-) -> Elab<Option<(usize, Unknown)>> {
+) -> Stopping<Option<(usize, Unknown)>> {
     let Some((position, unknown)) = check.open_binder(telescope)? else {
         return Ok(None);
     };
@@ -95,14 +95,14 @@ pub(crate) fn binder(
 
 /// Opens the environment of a lambda whose body is walked next.
 pub(crate) fn begins(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: luminus_syntax::Node,
     binder: Local,
     kept: Unknown,
 ) {
-    let first = check.elaboration.logs.environments.len();
+    let first = check.state.logs.environments.len();
     let lambdas = check.lambdas_open();
-    check.elaboration.context.push(EnvironmentInWork {
+    check.state.context.push(EnvironmentInWork {
         node,
         binder,
         kept,
@@ -114,15 +114,15 @@ pub(crate) fn begins(
 
 /// Closes the environment of the lambda whose body ended, where its type
 /// is not solved yet.
-pub(crate) fn ends(check: &mut Elaborator<'_>) -> Elab<()> {
+pub(crate) fn ends(check: &mut Checker<'_>) -> Stopping<()> {
     let closed = closes(check);
-    check.elaboration.context.pop::<EnvironmentInWork>();
+    check.state.context.pop::<EnvironmentInWork>();
     closed
 }
 
 /// A name of the scope around the innermost lambda, read where it is
 /// written: through the environment where it is a token.
-pub(crate) fn named(check: &mut Elaborator<'_>, local: Local) -> Elab<Option<Typed>> {
+pub(crate) fn named(check: &mut Checker<'_>, local: Local) -> Stopping<Option<Typed>> {
     if in_force(check).is_none() || !check.made_outside_lambda(local) {
         return Ok(None);
     }
@@ -137,19 +137,19 @@ pub(crate) fn named(check: &mut Elaborator<'_>, local: Local) -> Elab<Option<Typ
 /// before the end meets the result: its type is solved to the tuple of
 /// the tokens reached, in the order of their first use, each field found
 /// where it is left out. Nothing where it is closed already.
-pub(crate) fn closes(check: &mut Elaborator<'_>) -> Elab<()> {
+pub(crate) fn closes(check: &mut Checker<'_>) -> Stopping<()> {
     let Some(at) = in_force(check) else {
         return Ok(());
     };
     let (kept, first) = {
-        let in_work = check.elaboration.context.get_mut::<EnvironmentInWork>(at);
+        let in_work = check.state.context.get_mut::<EnvironmentInWork>(at);
         in_work.closed = true;
         (in_work.kept, in_work.first)
     };
     let mut fields: Vec<(Option<String>, Value)> = Vec::new();
     let mut seen: Vec<(Local, Vec<u32>)> = Vec::new();
-    for at in first..check.elaboration.logs.environments.len() {
-        let reached = check.elaboration.logs.environments[at].clone();
+    for at in first..check.state.logs.environments.len() {
+        let reached = check.state.logs.environments[at].clone();
         if reached.kept != kept
             || seen
                 .iter()
@@ -159,7 +159,7 @@ pub(crate) fn closes(check: &mut Elaborator<'_>) -> Elab<()> {
         }
         // A field is named as its token is, where that name is free.
         let name = match reached.path.is_empty() {
-            true => Some(check.elaboration.named_local(reached.local).to_owned()).filter(|name| {
+            true => Some(check.state.named_local(reached.local).to_owned()).filter(|name| {
                 name != "_" && !fields.iter().any(|(other, _)| other.as_ref() == Some(name))
             }),
             false => None,
@@ -173,7 +173,7 @@ pub(crate) fn closes(check: &mut Elaborator<'_>) -> Elab<()> {
         |check, position, _| {
             let (name, type_) = fields[position].clone();
             let type_ = check.written_typed(type_)?;
-            let name = name.map(|name| check.check.name(&name));
+            let name = name.map(|name| check.rules.name(&name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark: None,
@@ -182,7 +182,7 @@ pub(crate) fn closes(check: &mut Elaborator<'_>) -> Elab<()> {
             })
         },
         |_, _, _, _| Ok(DefaultPart::Found),
-        |check, _, local| check.elaboration.enter(None, local),
+        |check, _, local| check.state.enter(None, local),
     );
     let tuple = tuple?;
     let value = check.value(&tuple)?;

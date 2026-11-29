@@ -27,10 +27,10 @@ use luminus_rules::{CutPart, MendPart};
 /// in front of the statement in work: each field in the program with
 /// the token at it. None where the former has no instance.
 pub(super) fn cut_through(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     held: &Held,
-) -> Elab<Option<Vec<(luminus_rules::FieldAt, Held)>>> {
+) -> Stopping<Option<Vec<(luminus_rules::FieldAt, Held)>>> {
     let Some(asked) = read(check, held.type_)? else {
         return Ok(None);
     };
@@ -74,10 +74,10 @@ pub(super) fn cut_through(
 /// shell of the instance's family (`tokens/pieces.rs`). None where the former
 /// has no instance.
 pub(super) fn cut_shelled<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     held: &Held,
-) -> Elab<Option<Vec<(luminus_rules::Piece, Held)>>> {
+) -> Stopping<Option<Vec<(luminus_rules::Piece, Held)>>> {
     let Some(asked) = read(check, held.type_)? else {
         return Ok(None);
     };
@@ -90,7 +90,7 @@ pub(super) fn cut_shelled<'s>(
     let Some(family) = check.shelled_family(trait_at)? else {
         return Ok(None);
     };
-    let written = |check: &mut Elaborator<'s>| instance_mentioned(check, &instance);
+    let written = |check: &mut Checker<'s>| instance_mentioned(check, &instance);
     crate::tokens::pieces::cut_shelled(check, node, held, family, &written).map(Some)
 }
 
@@ -100,11 +100,11 @@ pub(super) fn cut_shelled<'s>(
 /// is in scope: at its field, or itself mended from its own. None
 /// otherwise.
 pub(super) fn mended_through(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     type_: Value,
     asked: &Asked,
-) -> Elab<Option<Held>> {
+) -> Stopping<Option<Held>> {
     let Some(at) = asked.roles.address else {
         return Ok(None);
     };
@@ -174,7 +174,12 @@ pub(super) fn mended_through(
 
 /// The token of the type `type_` in scope at its address, or mended from
 /// its own pieces where its former is cut so. O(the tokens of its class).
-fn piece_of(check: &mut Elaborator<'_>, node: Node, at: usize, type_: Value) -> Elab<Option<Held>> {
+fn piece_of(
+    check: &mut Checker<'_>,
+    node: Node,
+    at: usize,
+    type_: Value,
+) -> Stopping<Option<Held>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };
@@ -183,7 +188,7 @@ fn piece_of(check: &mut Elaborator<'_>, node: Node, at: usize, type_: Value) -> 
     let (live, _) = at_class(check, asked.key(), address)?;
     for held in live {
         let theirs = argument_of(check, held.type_, at)?;
-        if crate::asking::addresses::is_at(check, node, theirs, &target)?
+        if crate::tokens::relation::is_at(check, node, theirs, &target)?
             && check.converts_as_it_stands(held.type_, type_)?
         {
             return Ok(Some(held));
@@ -196,10 +201,10 @@ fn piece_of(check: &mut Elaborator<'_>, node: Node, at: usize, type_: Value) -> 
 /// field and the address of the field at their places, as the
 /// instance's family is at them.
 fn piece_types(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     whole: Value,
     pieces: &luminus_rules::DividedPieces,
-) -> Elab<Vec<Value>> {
+) -> Stopping<Vec<Value>> {
     use luminus_rules::Step;
     let [of, at, _] = pieces.whole;
     let [type_place, address_place, _] = pieces.places;
@@ -224,7 +229,7 @@ fn piece_types(
 
 /// The tuple type of the pieces, written through the rule of a tuple
 /// type.
-fn tuple_of(check: &mut Elaborator<'_>, types: &[Value]) -> Elab<Typed> {
+fn tuple_of(check: &mut Checker<'_>, types: &[Value]) -> Stopping<Typed> {
     crate::asking::function_drivers::tuple_type_driven(
         check,
         types.len(),
@@ -237,6 +242,6 @@ fn tuple_of(check: &mut Elaborator<'_>, types: &[Value]) -> Elab<Typed> {
             })
         },
         |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
-        |check, _, variable| check.elaboration.enter_marked(None, variable, None),
+        |check, _, variable| check.state.enter_marked(None, variable, None),
     )
 }

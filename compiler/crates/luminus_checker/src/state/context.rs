@@ -11,7 +11,7 @@
 //!
 //! **Cost.** Each frame keeps the place of the frame of its kind that it
 //! hides, and the context the innermost of each kind, as the scope keeps
-//! names (`state/elaboration.rs`): pushing, popping and the innermost of a kind
+//! names (`state/checker.rs`): pushing, popping and the innermost of a kind
 //! are O(1), and the frames of a kind, innermost first, cost one step
 //! each, whatever the frames of other kinds between them.
 

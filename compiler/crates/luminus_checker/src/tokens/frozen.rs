@@ -15,12 +15,12 @@ use super::*;
 /// the statement (`refrozen`). None where no `Frozen` is at the address
 /// or above it.
 pub(crate) fn thawed(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     asked: &Asked,
     at: usize,
     address: Value,
-) -> Elab<Option<Held>> {
+) -> Stopping<Option<Held>> {
     let Head::Former(former) = asked.head else {
         return Ok(None);
     };
@@ -74,9 +74,9 @@ pub(crate) fn thawed(
         };
         let theirs = frozen.arguments[position];
         let held_address = crate::asking::addresses::read(check, theirs)?;
-        use crate::asking::addresses::Relation;
+        use crate::tokens::relation::Relation;
         let steps =
-            match crate::asking::addresses::relation(check, node, &asked_address, &held_address)? {
+            match crate::tokens::relation::relation(check, node, &asked_address, &held_address)? {
                 Relation::Same => Vec::new(),
                 Relation::Inside(steps) => steps,
                 Relation::Stopped(spent) => return Err(budget(check, node, spent)),
@@ -109,7 +109,7 @@ pub(crate) fn thawed(
             ("fact", value_operand(check, node, fact)?),
         ];
         let made = moved_through(check, node, &instance, "thaw", operands, 2)?;
-        check.elaboration.logs.thawed.push((theirs, node, former));
+        check.state.logs.thawed.push((theirs, node, former));
         let held = held_local(check, made[1])?;
         return Ok(Some(cut_down(check, node, held, &steps)?));
     }

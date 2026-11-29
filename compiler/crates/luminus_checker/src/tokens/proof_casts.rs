@@ -35,7 +35,7 @@
 use crate::asking::library::equation_goal;
 use crate::asking::parts::asked;
 use crate::asking::woken::fits;
-use crate::state::elaboration::{Elab, Elaborator, Stop, Tried, attempt, escaped, node as at_node};
+use crate::state::checker::{Checker, Stop, Stopping, Tried, attempt, escaped, node as at_node};
 use crate::tokens::checked::{checked, sort, with_its_type};
 use crate::walk::casts::{Along, Cast, Equation, Pair, Proof};
 use luminus_rules::terms::Kind;
@@ -53,21 +53,21 @@ use luminus_syntax::Node;
 /// given the type `F(from)` and answers the value cast. The answer is the
 /// cast and the type `F(to)` it is of.
 pub(crate) fn cast_over<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     of: Value,
     (from_side, to_side): (Value, Value),
     (whole, leaf): (Value, Value),
     proof: Value,
-    value: impl FnOnce(&mut Elaborator<'s>, Expected) -> Elab<Typed>,
-) -> Elab<Typed> {
+    value: impl FnOnce(&mut Checker<'s>, Expected) -> Stopping<Typed>,
+) -> Stopping<Typed> {
     // The family stands where nothing is counted, three times: made once,
     // in the type the cast is from, and given again in the two others.
     let mut family: Option<Typed> = None;
-    let again = |check: &mut Elaborator<'s>, family: &Option<Typed>| -> Elab<Typed> {
+    let again = |check: &mut Checker<'s>, family: &Option<Typed>| -> Stopping<Typed> {
         let family = family.as_ref().ok_or(luminus_rules::Wrong::Malformed)?;
         Ok(check.again(family)?)
     };
-    let applied = |check: &mut Elaborator<'s>, function: Typed, side: Value| {
+    let applied = |check: &mut Checker<'s>, function: Typed, side: Value| {
         let subject = check.subject();
         crate::tokens::checked::called(check, function, &subject, 1, |check, parameter| {
             Ok::<_, Stop>(crate::asking::unify::written_back(
@@ -118,11 +118,11 @@ pub(crate) fn cast_over<'s>(
 /// type `whole` with `leaf` written as that value, typed by the rules of
 /// a function type and of a function, and bound with its type.
 pub(crate) fn family_of(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     of: Value,
     whole: Value,
     leaf: Value,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let began = check.began();
     let family_type = crate::asking::function_drivers::function_type_driven(
         check,
@@ -138,7 +138,7 @@ pub(crate) fn family_of(
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, _, local| check.elaboration.enter(None, local),
+        |check, _, local| check.state.enter(None, local),
         |check, _| sort(check, None, false),
     );
     let (family_type, _) = family_type?;
@@ -149,7 +149,7 @@ pub(crate) fn family_of(
         Some(Kind::Erased),
         1,
         |_, _| None,
-        |check, _, local, mark| check.elaboration.enter_marked(None, local, mark),
+        |check, _, local, mark| check.state.enter_marked(None, local, mark),
         |check, inside, result| {
             let level = check.writer().depth().innermost().ok_or(Wrong::Malformed)?;
             let over = luminus_rules::quote_abstracting(check, whole, leaf, level)
@@ -164,9 +164,9 @@ pub(crate) fn family_of(
 
 /// A proof in scope, by the rule of a variable where it is one, and
 /// written back and typed by the rules otherwise.
-pub(crate) fn proved(check: &mut Elaborator<'_>, proof: Value) -> Elab<Typed> {
+pub(crate) fn proved(check: &mut Checker<'_>, proof: Value) -> Stopping<Typed> {
     match check.force(proof)? {
-        Value::Local(local) if check.elaboration.locals.contains_key(&local) => {
+        Value::Local(local) if check.state.locals.contains_key(&local) => {
             Ok(check.variable(Fresh::NEW, local)?)
         }
         _ => Ok(check.written_typed(proof)?),
@@ -179,10 +179,10 @@ pub(crate) fn proved(check: &mut Elaborator<'_>, proof: Value) -> Elab<Typed> {
 /// equation at `List(Content(T))` proves nothing at `Array(T, n)`.
 /// O(the scope) comparisons.
 pub(crate) fn equation_in_scope(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     (one, other): (Value, Value),
     of: Option<Value>,
-) -> Elab<Option<Equation>> {
+) -> Stopping<Option<Equation>> {
     for (proof, type_) in crate::asking::unify::equations_of_sides(check, (one, other))? {
         let Some([stated, left, right]) = check.equal_sides(type_)? else {
             continue;
@@ -213,11 +213,11 @@ pub(crate) fn equation_in_scope(
 /// proof is written again where the cast reads it, where nothing is
 /// counted.
 pub(crate) fn decided_equation(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     (one, other): (Value, Value),
     of: Option<Value>,
-) -> Elab<Option<(Proof, Value)>> {
+) -> Stopping<Option<(Proof, Value)>> {
     let of = match of {
         Some(of) => Some(of),
         None => check.type_of_value(other)?,
@@ -236,14 +236,11 @@ pub(crate) fn decided_equation(
         crate::search::deciders::Quietly::Blocked(_) => Some((Proof::Waits, of)),
         // A budget passed is no answer: the limit refuses.
         crate::search::deciders::Quietly::Stopped(budget) => {
-            return Err(check.elaboration.error_found_by(
+            return Err(check.state.error_found_by(
                 luminus_diagnostics::Code::BudgetPassed,
                 "errors.md#limits",
                 at_node(node),
-                crate::state::elaboration::passed(
-                    "the decision of an equation a cast reads",
-                    budget,
-                ),
+                crate::state::checker::passed("the decision of an equation a cast reads", budget),
             ));
         }
         crate::search::deciders::Quietly::Refuted(())
@@ -265,13 +262,13 @@ pub(crate) fn decided_equation(
 /// no argument that differs is read by the type of a later one or of the
 /// result: the family over it would be no type.
 pub(crate) fn differing(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     (found, expected): (Value, Value),
     of: Option<Value>,
     path: &mut Vec<Step>,
     pairs: &mut Vec<Pair>,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     if check.converts_as_it_stands(found, expected)? {
         return Ok(true);
     }
@@ -315,7 +312,10 @@ pub(crate) fn differing(
 
 /// Whether two values are applications of functions that do not
 /// convert, or not both applications.
-pub(crate) fn heads_differ(check: &mut Elaborator<'_>, (one, other): (Value, Value)) -> Elab<bool> {
+pub(crate) fn heads_differ(
+    check: &mut Checker<'_>,
+    (one, other): (Value, Value),
+) -> Stopping<bool> {
     let (Some((function, _)), Some((asked, _))) =
         (check.application(one)?, check.application(other)?)
     else {
@@ -326,7 +326,7 @@ pub(crate) fn heads_differ(check: &mut Elaborator<'_>, (one, other): (Value, Val
 
 /// Whether a type is a sort, or a function type to one at any depth:
 /// whether its values are types or families of types. O(the binders).
-pub(crate) fn gives_a_sort(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
+pub(crate) fn gives_a_sort(check: &mut Checker<'_>, type_: Value) -> Stopping<bool> {
     let mut at = type_;
     loop {
         match check.weak_head(at)? {
@@ -348,12 +348,12 @@ pub(crate) fn gives_a_sort(check: &mut Elaborator<'_>, type_: Value) -> Elab<boo
 /// application, or where an argument that differs is read by the type of
 /// a later one or of the result.
 pub(crate) fn arguments(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     (found, expected): (Value, Value),
     path: &mut Vec<Step>,
     pairs: &mut Vec<Pair>,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     let (Some((function, given)), Some((asked_function, asked))) =
         (check.application(found)?, check.application(expected)?)
     else {
@@ -446,11 +446,11 @@ pub(crate) fn arguments(
 /// and for each pair that differs O(the scope) for its proof, and decided
 /// equality where the arguments of the pair do not prove it.
 pub(crate) fn cast_where_equal(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     typed: Typed,
     expected: Value,
-) -> Elab<Result<Typed, Typed>> {
+) -> Stopping<Result<Typed, Typed>> {
     let found = typed.type_();
     // The cast is written here, so the two types are read where it stands.
     if !crate::asking::heads::where_it_stands(check, |check| solved_beside(check, found, expected))?
@@ -513,11 +513,11 @@ pub(crate) fn cast_where_equal(
 /// steps before leave it, with a variable at the step's place. O(the
 /// steps), each the parts on its path.
 pub(crate) fn cast_along(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     typed: Typed,
     steps: &[Along],
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let mut current = typed.type_();
     let mut planned = Vec::with_capacity(steps.len());
     for step in steps {
@@ -543,10 +543,10 @@ pub(crate) fn cast_along(
 /// comparison, and the pairs each solved or asked once for each unknown
 /// it waited on).
 pub(crate) fn solved_beside(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     found: Value,
     expected: Value,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     if !check.holds_unknown(found)? && !check.holds_unknown(expected)? {
         return Ok(true);
     }
@@ -570,12 +570,12 @@ pub(crate) fn solved_beside(
 /// (`tokens/stages.rs`, `stages`). Where it fails, the error is the mismatch the
 /// cast stood for, of the two types whole (`deciders::Failing`).
 pub(crate) fn waiting_proof(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     of: Value,
     (one, other): (Value, Value),
     types: (Value, Value),
-) -> Elab<Value> {
+) -> Stopping<Value> {
     let Some(goal) = equation_goal(check, at_node(node), [of, one, other])? else {
         return Err(Wrong::Malformed.into());
     };
@@ -586,7 +586,7 @@ pub(crate) fn waiting_proof(
         at_node(node),
         crate::state::unknowns::Purpose::Hole { owed: None },
     )?;
-    check.elaboration.logs.hole_fails.insert(
+    check.state.logs.hole_fails.insert(
         hole,
         crate::search::deciders::Failing::Cast(types.0, types.1),
     );
@@ -597,11 +597,11 @@ pub(crate) fn waiting_proof(
 /// takes the one before as its value. Nests once for each cast, which
 /// is one for each pair that differs.
 pub(crate) fn casts_over(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     casts: &[Cast],
     value: Typed,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let Some((&(of, sides, family, proof, has), before)) = casts.split_last() else {
         return Ok(value);
     };

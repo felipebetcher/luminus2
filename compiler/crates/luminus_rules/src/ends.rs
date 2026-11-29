@@ -637,6 +637,15 @@ impl<'s> Check<'s> {
     /// grows around a cycle (`grows`); and that no statement that failed
     /// left a member.
     fn block_stated(&mut self, ended: &Ended, grows: bool) -> Result<(), Refused> {
+        // A cycle that grows an instance binder is refused before what
+        // its members state: how it would end is not asked of it.
+        if grows {
+            let growing = instances_growing(&ended.mentions).first().copied();
+            return Err(Refused {
+                member: growing.map(|(member, _)| member),
+                reason: Wrong::InstanceGrows(growing.map_or(Spot::default(), |(_, at)| at)),
+            });
+        }
         let members: Vec<Member> = self.work().members().collect();
         let refused = |member| {
             move |reason| Refused {
@@ -679,20 +688,13 @@ impl<'s> Check<'s> {
             self.stated_action(member, &reasons)
                 .map_err(refused(member))?;
         }
-        if grows {
-            let member = instances_growing(&ended.mentions).first().copied();
-            return Err(Refused {
-                member,
-                reason: Wrong::InstanceGrows,
-            });
-        }
         Ok(())
     }
 }
 
-/// The members around whose cycle an instance binder grows, by the
-/// mentions logged.
-fn instances_growing(mentions: &[CycleMention]) -> Vec<Member> {
+/// The members around whose cycle an instance binder grows, each with
+/// where the argument that grows is given, by the mentions logged.
+fn instances_growing(mentions: &[CycleMention]) -> Vec<(Member, Spot)> {
     let mut instances = Cycles::default();
     for mention in mentions {
         for handed in &mention.handed {
@@ -700,7 +702,7 @@ fn instances_growing(mentions: &[CycleMention]) -> Vec<Member> {
                 (mention.caller, handed.from),
                 (mention.callee, handed.to),
                 handed.grows,
-                mention.caller,
+                (mention.caller, mention.place),
             );
         }
     }

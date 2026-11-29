@@ -5,7 +5,7 @@
 //!
 //! Time: O(the message), which prints the values it names.
 
-use crate::state::elaboration::{Elaborator, Stop, passed, unknowns};
+use crate::state::checker::{Checker, Stop, passed, unknowns};
 use crate::state::unknowns::Purpose;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_names::names::At;
@@ -14,7 +14,7 @@ use luminus_rules::{Refusal, Wrong};
 /// The error of a rule that refused, at the place blamed: its code by the
 /// rule, and what it waits on as a thing that cannot be inferred.
 pub(crate) fn blame<'s, C: crate::report::printer::Says<'s>>(
-    check: &mut Elaborator<'s, C>,
+    check: &mut Checker<'s, C>,
     stop: Stop,
     at: At,
 ) -> Stop {
@@ -26,8 +26,8 @@ pub(crate) fn blame<'s, C: crate::report::printer::Says<'s>>(
         // step (`walk/steps.rs`): before the definition ends, one that refused
         // instead is a fault of the compiler, whatever rule it was, and
         // only what is still open at the end cannot be inferred.
-        Refusal::Stuck(_) if !check.elaboration.finishing => {
-            return check.elaboration.error(
+        Refusal::Stuck(_) if !check.state.finishing => {
+            return check.state.error(
                 Code::CompilerFault,
                 at,
                 Message::new(
@@ -46,7 +46,7 @@ pub(crate) fn blame<'s, C: crate::report::printer::Says<'s>>(
                     crate::report::blame::open_section(&entry.role)
                 });
             return check
-                .elaboration
+                .state
                 .error_found_by(Code::CannotInfer, section, at, message);
         }
         Refusal::Differs(Wrong::Mismatch, differ) => {
@@ -66,11 +66,11 @@ pub(crate) fn blame<'s, C: crate::report::printer::Says<'s>>(
             )
             .with("expected", luminus_diagnostics::Value::Text(expected))
             .with("found", luminus_diagnostics::Value::Text(found));
-            return check.elaboration.error(Code::CompilerFault, at, message);
+            return check.state.error(Code::CompilerFault, at, message);
         }
         Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => match wrong {
             Wrong::Bound(budget) => {
-                return check.elaboration.error_found_by(
+                return check.state.error_found_by(
                     Code::BudgetPassed,
                     "errors.md#limits",
                     at,
@@ -79,7 +79,7 @@ pub(crate) fn blame<'s, C: crate::report::printer::Says<'s>>(
             }
             Wrong::Mismatch => (Code::TypeMismatch, "theory.md#conversion-and-equality", ""),
             Wrong::Unfitted => {
-                return check.elaboration.error(
+                return check.state.error(
                     Code::CompilerFault,
                     at,
                     Message::new(
@@ -149,7 +149,7 @@ pub(crate) fn blame<'s, C: crate::report::printer::Says<'s>>(
                 "a key stands among the binders of a definition at the top level or of a declared function, and its type names no binder before it that runs",
             ),
             Wrong::CopyFails(stopped) => crate::report::copies::error_of(stopped),
-            Wrong::InstanceGrows => (
+            Wrong::InstanceGrows(_) => (
                 Code::InstanceGrows,
                 "values.md#constants-and-keys",
                 "an argument of a key or a `Type` binder grows around its cycle of calls",
@@ -235,7 +235,7 @@ pub(crate) fn blame<'s, C: crate::report::printer::Says<'s>>(
             | Wrong::ConstructorResult => {
                 // What refused is the data of the message: no test reads
                 // it, and whoever meets the fault starts from it.
-                return check.elaboration.error_found_by(
+                return check.state.error_found_by(
                     Code::CompilerFault,
                     "errors.md#errors",
                     at,
@@ -258,14 +258,14 @@ pub(crate) fn blame<'s, C: crate::report::printer::Says<'s>>(
             .and_then(|(_, spot)| luminus_names::names::Place::of_spot(*spot))
     {
         check
-            .elaboration
+            .state
             .logs
             .diagnostics
             .push(Diagnostic::new(code, place, Message::new(message)).found_by(section));
         return Stop::Reported;
     }
     check
-        .elaboration
+        .state
         .error_found_by(code, section, at, Message::new(message))
 }
 

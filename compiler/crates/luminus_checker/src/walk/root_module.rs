@@ -16,17 +16,17 @@ use luminus_rules::Value;
 use luminus_rules::terms::{Kind, Member, Read};
 use luminus_syntax::{StatementForm, Token};
 
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
 
 /// The name of the function a build runs.
 pub const MAIN: &str = "main";
 
-/// Where the statement just elaborated in a root module defines `main`,
+/// Where the statement just checked_block in a root module defines `main`,
 /// asks its type.
-pub(crate) fn defined(check: &mut Elaborator<'_>) {
-    let run = &check.elaboration;
+pub(crate) fn defined(check: &mut Checker<'_>) {
+    let run = &check.state;
     let statement = run.statement;
     let name = match statement.statement(statement.root()) {
         StatementForm::Definition { name, .. } | StatementForm::External { name, .. } => name,
@@ -38,7 +38,7 @@ pub(crate) fn defined(check: &mut Elaborator<'_>) {
     let Some(member) = run.own.get(MAIN).and_then(|own| own.member) else {
         return;
     };
-    let at = crate::state::elaboration::token(name);
+    let at = crate::state::checker::token(name);
     if let Err(stop) = typed(check, member, at) {
         crate::report::blame::blame(check, stop, at);
     }
@@ -46,7 +46,7 @@ pub(crate) fn defined(check: &mut Elaborator<'_>) {
 
 /// Says LUS6005 at `main` where its type is none of the three. The
 /// definition stands: what mentions it is checked as written.
-fn typed(check: &mut Elaborator<'_>, member: Member, at: At) -> Elab<()> {
+fn typed(check: &mut Checker<'_>, member: Member, at: At) -> Stopping<()> {
     let type_ = match check.writer().declaration(member) {
         Some(
             luminus_rules::terms::Declaration::Definition { type_, .. }
@@ -60,7 +60,7 @@ fn typed(check: &mut Elaborator<'_>, member: Member, at: At) -> Elab<()> {
     if fits(check, type_)? {
         return Ok(());
     }
-    let _ = check.elaboration.error(
+    let _ = check.state.error(
         Code::WrongMain,
         at,
         Message::new(
@@ -71,8 +71,8 @@ fn typed(check: &mut Elaborator<'_>, member: Member, at: At) -> Elab<()> {
 }
 
 /// Whether a type is one of the three of `main`.
-fn fits(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
-    let run = &mut check.elaboration;
+fn fits(check: &mut Checker<'_>, type_: Value) -> Stopping<bool> {
+    let run = &mut check.state;
     let (Some(effects), Some(event), Some(exited), Some(list)) = (
         run.role(Role::Effects),
         run.role(Role::Event),
@@ -91,7 +91,7 @@ fn fits(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
     }
     // `Effects(.Nil)`, the `.Nil` of a `List(Event)`.
     let Some(nil) = check
-        .elaboration
+        .state
         .constructors(Some(list.0), list.1)
         .and_then(|constructors| constructors.first())
         .map(|nil| nil.member)
@@ -113,7 +113,7 @@ fn fits(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
         return Ok(true);
     }
     // `Result` of the two.
-    let Some(result_former) = check.elaboration.role(Role::Result) else {
+    let Some(result_former) = check.state.role(Role::Result) else {
         return Ok(false);
     };
     let Some(arguments) = head_arguments(check, result, result_former)? else {
@@ -130,15 +130,15 @@ fn fits(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
 
 /// A member of the library at values.
 fn applied<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     (block, member): (&'s std::sync::Arc<luminus_rules::terms::Block>, Member),
     values: &[Value],
-) -> Elab<Value> {
-    let target = check.check.import(block, member);
+) -> Stopping<Value> {
+    let target = check.rules.import(block, member);
     Ok(crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), values)?.0)
 }
 
-fn converts(check: &mut Elaborator<'_>, left: Value, right: Value) -> Elab<bool> {
+fn converts(check: &mut Checker<'_>, left: Value, right: Value) -> Stopping<bool> {
     Ok(matches!(
         crate::asking::unify::converted(check, left, right)?,
         luminus_rules::Conversion::Equal
@@ -149,13 +149,13 @@ fn converts(check: &mut Elaborator<'_>, left: Value, right: Value) -> Elab<bool>
 /// is `Effects` at a log, each field before it a log, `List(Event)`, as
 /// the `_` of a result is an erased field before the one that reads it.
 fn effects_back<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     type_: Value,
     (effects, log): (
         (&'s std::sync::Arc<luminus_rules::terms::Block>, Member),
         Value,
     ),
-) -> Elab<bool> {
+) -> Stopping<bool> {
     let weak = check.weak_head(type_)?;
     if !matches!(weak, Value::TupleType(_)) {
         return Ok(false);
@@ -178,10 +178,10 @@ fn effects_back<'s>(
 /// The arguments of a type whose head is a member of the library, where
 /// it is that member.
 fn head_arguments<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     type_: Value,
     (block, member): (&'s std::sync::Arc<luminus_rules::terms::Block>, Member),
-) -> Elab<Option<Vec<Value>>> {
+) -> Stopping<Option<Vec<Value>>> {
     // A former at its arguments, or a call of a declared member.
     let Some((of, called, arguments)) = crate::asking::shapes::member_called(
         check,
@@ -206,8 +206,8 @@ fn head_arguments<'s>(
 
 /// Says LUS2041 where a name is the `main` of a root module, a
 /// definition of the file, mentioned in code that runs.
-pub(crate) fn mentioned(check: &mut Elaborator<'_>, name: Token) {
-    let run = &check.elaboration;
+pub(crate) fn mentioned(check: &mut Checker<'_>, name: Token) {
+    let run = &check.state;
     let written = run.statement.token_text(name);
     if !run.names.header.root_module
         || written != MAIN
@@ -223,9 +223,9 @@ pub(crate) fn mentioned(check: &mut Elaborator<'_>, name: Token) {
     if !of_file {
         return;
     }
-    let _ = check.elaboration.error(
+    let _ = check.state.error(
         Code::MainUsedAsValue,
-        crate::state::elaboration::token(name),
+        crate::state::checker::token(name),
         Message::new(
             "`main` runs once: a call of it, or its name as a value in code that runs, would run it again",
         ),
@@ -234,8 +234,8 @@ pub(crate) fn mentioned(check: &mut Elaborator<'_>, name: Token) {
 
 /// Says LUS2041 where `self`, or the label of its function, names the
 /// `main` of a root module in code that runs.
-pub(crate) fn named_inside(check: &mut Elaborator<'_>, member: Member, at: At) {
-    let run = &check.elaboration;
+pub(crate) fn named_inside(check: &mut Checker<'_>, member: Member, at: At) {
+    let run = &check.state;
     let statement = run.statement;
     let defines_main = match statement.statement(statement.root()) {
         StatementForm::Definition { name, .. } => statement.token_text(name) == MAIN,
@@ -248,7 +248,7 @@ pub(crate) fn named_inside(check: &mut Elaborator<'_>, member: Member, at: At) {
     {
         return;
     }
-    let _ = check.elaboration.error(
+    let _ = check.state.error(
         Code::MainUsedAsValue,
         at,
         Message::new("`main` runs once: `self` inside it would run it again"),

@@ -24,7 +24,7 @@ no crate depends on one below it.
 | `luminus_backend` | erasure and code | nothing |
 | `luminus_cli` | the program `luminus` | checker, names, decide, rules, syntax, diagnostics, terms, structures |
 
-The checker elaborates: it turns the source into terms, searches and
+The checker checks: it turns the source into terms, searches and
 proposes. The rules decide: each is written once, in `luminus_rules`,
 and the checker runs them over the block it writes. That run is the
 one check of a block: what the rules typed (`Typed`) and the blocks that
@@ -63,7 +63,7 @@ kept, which the block states from then on, stand with the ranks found
 (`luminus_levels`, `LevelsKept::state`). It is admitted before it is
 shared, and given back shared. What must read only blocks that stood, as
 the backend, takes an `Admitted`. What a block gives the file
-(`luminus_names`, `Elaborated`) holds the `Admitted` of a block that
+(`luminus_names`, `CheckedBlock`) holds the `Admitted` of a block that
 stood and reads its block from it; one that did not stand holds its
 block bare.
 
@@ -163,12 +163,12 @@ states a rule, which the rules never run, are listed with their reason
 (`luminus_cli/tests/structure.rs`, `HANDED_CODE`).
 
 The checker holds the check and its own state side by side
-(`Elaborator`, `luminus_checker`, `state/elaboration.rs`), which
-`elaborate` makes, walks the block with, and takes apart once the walk
+(`Checker`, `luminus_checker`, `state/checker.rs`), which
+`check_block` makes, walks the block with, and takes apart once the walk
 is done to freeze the check. A function of the checker is given both; a function
 of the rules is given the check alone, and reaches nothing of the
 checker by its type. Each bracket the checker runs its code inside
-is a method of `Elaborator`, which opens it, runs the code and closes it on
+is a method of `Checker`, which opens it, runs the code and closes it on
 every path; so does a level of its walk that nests, run on the stack
 the check grows (`Work::stack`), so one bound holds over the walks of
 the rules and the checker's.
@@ -288,34 +288,33 @@ the rules check it against the unknown's type as they give it (Unknowns).
 The checker reads what a block is read from in `luminus_names` (the
 blocks and names of a file, what a block asks of what is outside it,
 the marks, the roles and their table). It is one crate whose modules
-are filed in folders by layer, lowest first: `state/` (the `Elaborator`, its scope, the
+are filed in folders by layer, lowest first: `state/` (the `Checker`, its scope, the
 unknowns, the logs and the lookups), `report/` (what it says), `asking/`
 (the readers and askers of the rules), `search/` (the search for
 proofs), `tokens/` (the search for tokens and the stages that fill what
 a statement left open) and `walk/` (the walk over the source, the top).
-A function calls functions of its folder and of the folders below it.
-What woke is taken up below the walk (`asking/woken.rs`): a step that
-wakes what waits, as a reading where a step stands that keeps a part of
-a loop's head, takes it up there, and the walk hands down how a walk and
-the stages are taken up where it makes the checker (`TakeUp`). Five
-calls still go from below to what takes the walk or the search up again
-or to a table above:
+A function calls functions of its folder and of the folders below it,
+and none above (`luminus_cli/tests/structure.rs`,
+`no_folder_of_the_checker_calls_one_above`). What woke is taken up below the walk
+(`asking/woken.rs`): a step that wakes what waits, as a reading where a
+step stands that keeps a part of a loop's head, takes it up there. What
+a layer below needs of the walk or of the search the walk hands down
+where it makes the checker (`state/checker.rs`, `Lent`): how a walk
+and the stages are taken up, the value of a type with every entry left
+out, a part met at its type, the rule of a call over operands that may
+be parts of the source, and, as data, the roles the deciders of the
+search answer. So the search for tokens proposes a call and the walk
+writes it, as rustc's `Providers` and Lean's pending synthesis keep
+their parts in order. It is a table and not the rules' `Driver`: a
+driver lends the rules the check across the boundary of the rules,
+and a bracket opens and closes around its code; here the lower layers
+of one crate call the walk with the one `Checker` they hold, and
+nothing opens or closes around the call. How two addresses
+stand to each other is the search for tokens' (`tokens/relation.rs`).
 
-- a part found where a type is asked meets it by the walk's rule
-  (`tokens/checked.rs`, `checked`, calls `walk/expression.rs`, `met`),
-  which reads an array, a view and a cast;
-- the stages write a token's statement (`tokens/stages.rs`, `token`,
-  calls `walk/statements.rs`, `block_value`);
-- a move of the search writes its call (`tokens/moves.rs`,
-  `moved_through`, calls `walk/expression.rs`, `call_written`);
-- two addresses are told apart by a goal the search for tokens proves
-  where it stands (`asking/addresses.rs`, `Numbers::proved`, calls
-  `tokens::prove`);
-- a hypothesis is kept by its head where the head has a decider, read
-  from the table of deciders (`asking/unify.rs`, `answers`, reads
-  `search/deciders.rs`, `played_at`).
-
-The types of the state are read where they are written, in any folder.
+A type is still named in a folder below the one that writes it: the
+fields of the state hold types of the walk and of the search, and the
+search for tokens names steps and casts of the walk.
 
 ## A call
 
@@ -472,7 +471,7 @@ typing rules under both drivers, quote, and a question conversion asks
 of another rule that compares again (the class of a type, the type of a
 value that waits, a cast opened by its rules, the row of an equality).
 Each level of those goes through `Check::nested`,
-or the checker's `Elaborator::nested` on the same stack (`Work::stack`),
+or the checker's `Checker::nested` on the same stack (`Work::stack`),
 which goes on to a new stack where the one in use is near its end
 (`luminus_structures`, `GrowingStack`), up to the bytes `Limits::stack`
 allows. So a check starts on any thread, and reserves nothing it does
@@ -700,11 +699,11 @@ type that reached a file by computation is told to be another module's.
 
 The modules a file reaches are known from its syntax alone: a path whose
 head is a root that no local, and no statement of the top level before
-it, hides. So the graph is read before anything is elaborated
+it, hides. So the graph is read before anything is checked_block
 (`luminus_cli`, `sources.rs`), a wave of files at a time, and a module
 is loaded when first reached. The order of a run is by height, the
 longest chain of modules below a module, then by path (`order.rs`): the
-modules of one height reach none of each other and are elaborated at
+modules of one height reach none of each other and are checked_block at
 the same time, each reading the frozen modules below it with no lock.
 
 Names, paths and visibility are the checker's, and the rules check
@@ -715,7 +714,7 @@ so a rule on mentions would refuse valid blocks. What
 `language/tokens.md` promises of a private constructor, that every
 value of the type comes out of a function of its module, therefore
 rests on the checker: on one lookup that every way of writing a
-constructor goes through (`Elaboration::may_write`), on the one that
+constructor goes through (`CheckerState::may_write`), on the one that
 reads a name of another module (`Module::field`), and on the search for
 tokens asking the first before it builds or opens a value.
 
@@ -724,7 +723,7 @@ in a module and the parts of members the rules read, has one function
 for each question (`luminus_names`, `outside.rs`): a name of the
 file, a path, a root, a role, an instance at a slot the checker asks
 the table, the constructors of a `type` and the symbol of an external.
-The elaboration asks through it.
+The checker asks through it.
 
 ## Rules of computation
 
@@ -733,7 +732,7 @@ else. The rules in force somewhere are a persistent map from the head of
 a left side to a tree of the left sides on it, keyed by the address of a
 block and a member, so a version of it is a value: the names of a file
 hold the rules of the lemmas of the blocks before, in the order the
-blocks of the file stand in, and a block is elaborated under that version
+blocks of the file stand in, and a block is checked_block under that version
 whatever order a run takes. A rule is stated in the file of the head of
 its left side, so the rules on a head of another module are those of
 that module, whole: the program keeps them by the address of each block
@@ -1365,9 +1364,9 @@ the roots, with the graph of what each reaches. `check` takes the
 sources and gives a `Report`, the diagnostics in the order a run reports
 them, and is where the work of a run is ordered: the modules by height,
 those of one height at the same time. A file on a cycle, or that reaches
-a file that is not checked, is listed and not elaborated. A file is
-grouped into its blocks; each block is elaborated after those it
-mentions, frozen, and admitted on the thread that elaborated it, since
+a file that is not checked, is listed and not checked_block. A file is
+grouped into its blocks; each block is checked_block after those it
+mentions, frozen, and admitted on the thread that checked_block it, since
 the blocks after it read the levels it states. The admissions of the
 threads of a run admit into one set of blocks (`Admissions`). A frozen
 block is final in every part and a cycle of forward declarations is one

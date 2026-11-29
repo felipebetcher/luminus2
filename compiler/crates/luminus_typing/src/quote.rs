@@ -40,7 +40,7 @@
 //! A variable is written by the level of its binder, which the scope
 //! keeps. Where the term is for the solution of an unknown, the builder
 //! stands at the depth of the unknown's scope and each variable is checked
-//! against that scope in O(1) (`elaboration.rs`).
+//! against that scope in O(1) (`luminus_checker`, `state/checker.rs`).
 //!
 //! Time: O(the size of the value as a tree), and for each variable and
 //! each unknown O(1); a `match` written over its variable again adds the

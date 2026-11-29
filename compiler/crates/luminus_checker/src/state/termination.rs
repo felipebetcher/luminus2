@@ -54,7 +54,7 @@ use luminus_rules::terms::{Declaration, Holds, Measure, Member, Read as _, Targe
 use luminus_rules::{Below, Candidates, CycleMention, HeldWhere, HoldsQuestion, Passed};
 use luminus_structures::{Map, Set, strongly_connected};
 
-use crate::state::elaboration::{Elaboration, Elaborator};
+use crate::state::checker::{Checker, CheckerState};
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
 
@@ -90,12 +90,8 @@ pub(crate) struct Cycles {
 
 /// Takes in the bodies a statement gave, with the mentions the rules
 /// logged for them, and closes each cycle that is whole now.
-pub(crate) fn bodies_written(
-    check: &mut Elaborator<'_>,
-    bodies: &[Member],
-    mentions: Vec<Mention>,
-) {
-    let (run, writer) = (&mut check.elaboration, &mut check.check);
+pub(crate) fn bodies_written(check: &mut Checker<'_>, bodies: &[Member], mentions: Vec<Mention>) {
+    let (run, writer) = (&mut check.state, &mut check.rules);
     let mut waited_for = false;
     for &member in bodies {
         waited_for |= run.cycles.awaited.remove(&member);
@@ -126,18 +122,18 @@ pub(crate) fn bodies_written(
 
 /// Closes what is left when the block ends: a member that never got its
 /// body is assumed by then, and holds no one back.
-pub(crate) fn block_ends(check: &mut Elaborator<'_>) {
-    let open = check.elaboration.cycles.open.clone();
+pub(crate) fn block_ends(check: &mut Checker<'_>) {
+    let open = check.state.cycles.open.clone();
     close(check, &open);
 }
 
 /// Closes each strongly connected part of the candidates that reaches
 /// only definitions that are whole or close with it.
-fn close(check: &mut Elaborator<'_>, candidates: &[Member]) {
+fn close(check: &mut Checker<'_>, candidates: &[Member]) {
     if candidates.is_empty() {
         return;
     }
-    let (run, writer) = (&mut check.elaboration, &mut check.check);
+    let (run, writer) = (&mut check.state, &mut check.rules);
     let index: Map<Member, usize> = candidates
         .iter()
         .enumerate()
@@ -190,9 +186,9 @@ fn close(check: &mut Elaborator<'_>, candidates: &[Member]) {
 /// Finds the lists of one part that is whole, and tells the builder; or
 /// says which call is not seen to go down, and leaves the definitions
 /// assumed at their types, so that nothing unfolds what may not end.
-fn close_part(check: &mut Elaborator<'_>, members: &[Member]) {
+fn close_part(check: &mut Checker<'_>, members: &[Member]) {
     let (holds, ends) = holds_of_part(check, members);
-    let (run, writer) = (&mut check.elaboration, &mut check.check);
+    let (run, writer) = (&mut check.state, &mut check.rules);
     let index: Map<Member, usize> = members
         .iter()
         .enumerate()
@@ -237,19 +233,10 @@ fn close_part(check: &mut Elaborator<'_>, members: &[Member]) {
         }
     }
     // An instance binder that grows around the cycle makes copies
-    // without end (`language/values.md`, Keys): the part is refused so,
-    // and how it ends is not asked.
-    let mut grows = false;
-    for place in instances.growing() {
-        grows = true;
-        run.logs.diagnostics.push(Diagnostic::new(
-            Code::InstanceGrows,
-            place,
-            Message::new(
-                "this argument grows from a binder that reaches it again around the cycle: each turn would need a copy of its own",
-            ),
-        ));
-    }
+    // without end (`language/values.md`, Keys): the rules refuse the
+    // block where it ends (`luminus_rules`, `ends.rs`, `InstanceGrows`),
+    // and how the part ends is not asked.
+    let grows = !instances.growing().is_empty();
     // In the order of the source: the call blamed is the first.
     calls.sort_by_key(|call| call.place.statement);
     let lists = if failed {
@@ -496,11 +483,8 @@ fn fits_a_column(
 /// they stand (a least fixed point, each place added once). A member of
 /// another part that never closed holds nothing. O(rounds × asked ×
 /// the places read).
-fn holds_of_part(
-    check: &mut Elaborator<'_>,
-    members: &[Member],
-) -> (Vec<Box<[Holds]>>, Vec<Place>) {
-    let run = &mut check.elaboration;
+fn holds_of_part(check: &mut Checker<'_>, members: &[Member]) -> (Vec<Box<[Holds]>>, Vec<Place>) {
+    let run = &mut check.state;
     let mut candidates = Candidates::default();
     let mut asked = Vec::new();
     for member in members {
@@ -596,7 +580,7 @@ fn minimal(mut places: Vec<Holds>) -> Box<[Holds]> {
 /// fuel: each of its definitions was written by its statement as a
 /// function and was not walked again, and the library gives a fuel.
 pub(crate) fn walks_again(
-    run: &mut Elaboration<'_>,
+    run: &mut CheckerState<'_>,
     writer: &luminus_rules::Writer<'_>,
     members: &[Member],
 ) -> bool {

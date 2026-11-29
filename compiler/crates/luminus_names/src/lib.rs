@@ -14,7 +14,7 @@ pub mod role_table;
 
 pub use blocks::{BlockSource, PathWritten, blocks, exported, reaches, written};
 pub use names::{
-    At, Below, Constructor, Elaborated, Export, ExternalSymbol, Failure, Found, Gives, Header,
+    At, Below, CheckedBlock, Constructor, Export, ExternalSymbol, Failure, Found, Gives, Header,
     Module, Names, NotChecked, Place, Program, Reached, Stands,
 };
 pub use role_table::{Role, Roles, declared as roles_declared};

@@ -5,7 +5,7 @@
 //!
 //! Time: the walk of the text and one conversion for each part.
 
-use crate::state::elaboration::{Elab, Elaborator, node as at_node};
+use crate::state::checker::{Checker, Stopping, node as at_node};
 use crate::state::roles::{Reading, differs, names_fit, not_played, signatures_agree, text};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
@@ -25,7 +25,7 @@ use luminus_syntax::Node;
 /// `type` is checked so at its former and at each
 /// constructor the text lists, a constructor binder by binder. What does not fit is LUS1015 at the
 /// attribute, and a role the text reads that the run does not play is
-/// LUS1004 there. A text that does not elaborate otherwise, as one whose
+/// LUS1004 there. A text that is not checked otherwise, as one whose
 /// holes leave the kind of its function open, is a fault of this table,
 /// LUS9003, so it fails every program that loads the library, never
 /// passing for a declaration that does not fit. The constructors of a
@@ -35,11 +35,11 @@ use luminus_syntax::Node;
 /// Time: the walk of the text and one conversion, O(the nodes of the two
 /// types), for each part.
 pub(crate) fn fits_expected(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     role: Role,
     member: Member,
     attribute: Node,
-) -> Elab<()> {
+) -> Stopping<()> {
     names_fit(check, role, member, attribute)?;
     let Some(expected) = role.expected() else {
         return Ok(());
@@ -47,7 +47,7 @@ pub(crate) fn fits_expected(
     let mut parts = vec![(None, expected.type_, member)];
     for &(number, text) in expected.constructors {
         let constructor = check
-            .elaboration
+            .state
             .constructors(None, member)
             .and_then(|constructors| constructors.get(number as usize))
             .map(|constructor| constructor.member);
@@ -71,11 +71,11 @@ pub(crate) fn fits_expected(
 /// Whether the member `of` has the type of a part of the expected type
 /// of a role, and a role the text reads that the run does not play.
 pub(crate) fn part_fits(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     (role, member, attribute): (Role, Member, Node),
     part: Option<u32>,
     of: Member,
-) -> Elab<(bool, Option<Role>)> {
+) -> Stopping<(bool, Option<Role>)> {
     let declared = check
         .writer()
         .declaration(of)
@@ -84,8 +84,8 @@ pub(crate) fn part_fits(
     let (statement, node) = text(role, part);
     // What the comparison does is never kept: it only reads whether the
     // two fit.
-    let tried = crate::state::elaboration::attempt(check, |check| {
-        let run = &mut check.elaboration;
+    let tried = crate::state::checker::attempt(check, |check| {
+        let run = &mut check.state;
         let statement = std::mem::replace(&mut run.statement, statement);
         let of_statement = std::mem::take(&mut run.of_statement);
         let context = std::mem::take(&mut run.context);
@@ -94,11 +94,11 @@ pub(crate) fn part_fits(
             member,
             missing: None,
         });
-        let first = crate::state::elaboration::unknowns(check).len();
+        let first = crate::state::checker::unknowns(check).len();
         let fits = compared(check, node, declared, first, part.is_some());
-        let run = &mut check.elaboration;
+        let run = &mut check.state;
         let missing = run.reading_role.take().and_then(|reading| reading.missing);
-        // A text that does not elaborate, but for a role it reads that
+        // A text that is not checked, but for a role it reads that
         // the run does not play, is a fault of the table, whatever the
         // declaration is: none.
         let fits = match fits {
@@ -108,20 +108,20 @@ pub(crate) fn part_fits(
         run.statement = statement;
         run.of_statement = of_statement;
         run.context = context;
-        Ok(crate::state::elaboration::Tried::<(), _>::GivenUp((
+        Ok(crate::state::checker::Tried::<(), _>::GivenUp((
             fits, missing,
         )))
     })?;
     let (fits, missing) = match tried {
-        crate::state::elaboration::Tried::GivenUp(left) => left,
-        crate::state::elaboration::Tried::Kept(()) => (Some(false), None),
+        crate::state::checker::Tried::GivenUp(left) => left,
+        crate::state::checker::Tried::Kept(()) => (Some(false), None),
     };
     let Some(fits) = fits else {
         let text = role.expected().map_or("", |expected| expected.type_);
-        return Err(check.elaboration.error(
+        return Err(check.state.error(
             Code::CompilerFault,
             at_node(attribute),
-            Message::new("the expected type of the role `{role}` does not elaborate: `{text}`")
+            Message::new("the expected type of the role `{role}` is not checked: `{text}`")
                 .with("role", Named::Text(role.name().to_owned()))
                 .with("text", Named::Text(text.to_owned())),
         ));
@@ -133,21 +133,21 @@ pub(crate) fn part_fits(
 pub(crate) enum Fit {
     Fits,
     Differs,
-    /// The text itself does not elaborate.
+    /// The text itself is not checked.
     TextUnread,
 }
 
 /// Whether the type a text writes at `node` is the declared type, holes
 /// filled, with binders that a call reads alike, or whether the text
-/// does not elaborate at all. A constructor is compared binder by binder
+/// is not checked at all. A constructor is compared binder by binder
 /// and by its result (`by_binders`).
 pub(crate) fn compared(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     declared: Term,
     first: usize,
     constructor: bool,
-) -> Elab<Fit> {
+) -> Stopping<Fit> {
     let Ok(typed) = crate::walk::definition::declared_driven(check, |check| {
         crate::walk::expression::type_form(check, node)
     }) else {
@@ -155,7 +155,7 @@ pub(crate) fn compared(
     };
     let expected = check.value(&typed)?;
     let declared = check.evaluate(declared, Environment::EMPTY)?;
-    let compare = |check: &mut Elaborator<'_>| -> Elab<Conversion> {
+    let compare = |check: &mut Checker<'_>| -> Stopping<Conversion> {
         if constructor {
             by_binders(check, expected, declared)
         } else {
@@ -184,10 +184,10 @@ pub(crate) fn compared(
 /// each, and then by their results, their kinds aside: the type of a
 /// constructor has the kind its rule gives, which no `type` writes.
 pub(crate) fn by_binders(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     expected: Value,
     declared: Value,
-) -> Elab<Conversion> {
+) -> Stopping<Conversion> {
     let (Value::FunctionType(_), Value::FunctionType(_)) =
         (check.weak_head(expected)?, check.weak_head(declared)?)
     else {

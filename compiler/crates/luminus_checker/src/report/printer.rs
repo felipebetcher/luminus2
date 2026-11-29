@@ -46,7 +46,7 @@ use luminus_rules::terms::{
 use luminus_rules::{Arguments, Check, Judged, Reads, Refusal, Shape, Sign, Value, Wrong};
 
 use crate::search::decisions::{HELD, Held};
-use crate::state::elaboration::{Elab, Elaborator, Stop};
+use crate::state::checker::{Checker, Stop, Stopping};
 use crate::walk::operators::{Domain, FUNCTIONS};
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
@@ -56,31 +56,31 @@ use luminus_structures::Set;
 pub(crate) trait Says<'s>: Reads<'s> + Sized {
     /// The names of the fields and the constructors of each binder of
     /// the scope a term reads a field of or takes apart (`local_names`).
-    fn local_names(check: &mut Elaborator<'s, Self>, term: Term) -> Vec<(BinderLevel, LocalNames)>;
+    fn local_names(check: &mut Checker<'s, Self>, term: Term) -> Vec<(BinderLevel, LocalNames)>;
 
     /// Reads the operations of numbers, which a message writes as their
     /// operators (`walk/operators.rs`, `read_number_operations`).
-    fn read_number_operations(check: &mut Elaborator<'s, Self>);
+    fn read_number_operations(check: &mut Checker<'s, Self>);
 }
 
 impl<'s> Says<'s> for Check<'s> {
-    fn local_names(check: &mut Elaborator<'s, Self>, term: Term) -> Vec<(BinderLevel, LocalNames)> {
+    fn local_names(check: &mut Checker<'s, Self>, term: Term) -> Vec<(BinderLevel, LocalNames)> {
         local_names(check, term)
     }
 
-    fn read_number_operations(check: &mut Elaborator<'s, Self>) {
+    fn read_number_operations(check: &mut Checker<'s, Self>) {
         crate::report::printer::read_number_operations(check);
     }
 }
 
 /// Where a block ended no binder is open, and the operations of numbers
-/// were read as its check ended (`walk/definition.rs`, `elaborate`).
+/// were read as its check ended (`walk/definition.rs`, `check_block`).
 impl<'s> Says<'s> for Judged<'s> {
-    fn local_names(_: &mut Elaborator<'s, Self>, _: Term) -> Vec<(BinderLevel, LocalNames)> {
+    fn local_names(_: &mut Checker<'s, Self>, _: Term) -> Vec<(BinderLevel, LocalNames)> {
         Vec::new()
     }
 
-    fn read_number_operations(_: &mut Elaborator<'s, Self>) {}
+    fn read_number_operations(_: &mut Checker<'s, Self>) {}
 }
 
 /// How a mention is written where the error stands.
@@ -822,7 +822,7 @@ fn kind_word<U>(kind: Kinded<U>) -> &'static str {
 /// The names where the walk stands: the file's, the modules it reaches,
 /// the members of the block in work and the binders open.
 pub(crate) struct Spelling<'r, 's> {
-    run: &'r crate::state::elaboration::Elaboration<'s>,
+    run: &'r crate::state::checker::CheckerState<'s>,
     writer: &'r luminus_rules::Writer<'s>,
     /// The name of each binder open, by its level.
     /// The name of each binder of the scope, the outermost first.
@@ -978,8 +978,8 @@ impl<'a> Reader<'a> {
 
 impl<'r, 's> Spelling<'r, 's> {
     /// The names where the walk stands now. O(the scope).
-    fn new<C: Reads<'s>>(check: &'r Elaborator<'s, C>) -> Self {
-        let run = &check.elaboration;
+    fn new<C: Reads<'s>>(check: &'r Checker<'s, C>) -> Self {
+        let run = &check.state;
         let names = run.scope.iter().map(|entry| {
             let name = run.binders[entry.binder as usize].name;
             name.map(str::to_owned)
@@ -990,8 +990,8 @@ impl<'r, 's> Spelling<'r, 's> {
     /// The names of the scope an unknown was made in, which may have
     /// closed since: of the binder of each local of its environment.
     /// O(the scope).
-    fn of_unknown<C: Reads<'s>>(check: &'r Elaborator<'s, C>, unknown: Unknown) -> Self {
-        let run = &check.elaboration;
+    fn of_unknown<C: Reads<'s>>(check: &'r Checker<'s, C>, unknown: Unknown) -> Self {
+        let run = &check.state;
         let depth = check.scope_depth(unknown).unwrap_or(Depth::OUTERMOST);
         let names = depth.binders().map(|level| {
             let binder = *run.locals.get(&check.scope_local(unknown, level)?)?;
@@ -1001,7 +1001,7 @@ impl<'r, 's> Spelling<'r, 's> {
     }
 
     /// The names of a scope by level.
-    fn named<C: Reads<'s>>(check: &'r Elaborator<'s, C>, mut levels: Vec<Option<String>>) -> Self {
+    fn named<C: Reads<'s>>(check: &'r Checker<'s, C>, mut levels: Vec<Option<String>>) -> Self {
         // A name an inner binder hides is written with `✝`, as Lean writes
         // one that cannot be reached: two binders of one name are told
         // apart, the innermost bare.
@@ -1012,7 +1012,7 @@ impl<'r, 's> Spelling<'r, 's> {
             }
         }
         Self {
-            run: &check.elaboration,
+            run: &check.state,
             writer: check.writer(),
             levels,
             locals: Vec::new(),
@@ -1115,7 +1115,7 @@ impl Naming for Spelling<'_, '_> {
     }
 
     fn local(&self, level: BinderLevel) -> Option<String> {
-        let position = crate::state::elaboration::position_of(&self.levels, level)?;
+        let position = crate::state::checker::position_of(&self.levels, level)?;
         self.levels[position].clone()
     }
 
@@ -1185,7 +1185,7 @@ fn named_by_number(
 /// binder of the scope a term reads a field of or takes apart, by its
 /// level, from the type of its local. O(the term as a tree, and the type
 /// of each such binder).
-fn local_names(check: &mut Elaborator<'_>, term: Term) -> Vec<(BinderLevel, LocalNames)> {
+fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNames)> {
     let depth = check.writer().depth();
     let mut levels = Vec::new();
     let mut work = vec![(term, Inside::ROOT)];
@@ -1216,8 +1216,8 @@ fn local_names(check: &mut Elaborator<'_>, term: Term) -> Vec<(BinderLevel, Loca
     }
     let mut found = Vec::new();
     for level in levels {
-        let scope = &check.elaboration.scope;
-        let local = crate::state::elaboration::position_of(scope, level).map(|at| scope[at].local);
+        let scope = &check.state.scope;
+        let local = crate::state::checker::position_of(scope, level).map(|at| scope[at].local);
         let Some(Value::Local(local)) = local else {
             continue;
         };
@@ -1233,7 +1233,7 @@ fn local_names(check: &mut Elaborator<'_>, term: Term) -> Vec<(BinderLevel, Loca
                     Some(block) => Reader::Done(block),
                 };
                 check
-                    .elaboration
+                    .state
                     .constructors(mentioned.block, mentioned.member)
                     .map(|known| named_by_number(reader.constructors(mentioned.member), known))
             }
@@ -1280,9 +1280,9 @@ fn binders_of<R: Read>(terms: &R, declaration: Option<Declaration>) -> Vec<(bool
 
 /// A value written as a term where the walk stands, to name it in a
 /// message: `_` where it does not write back in the scope.
-pub(crate) fn printed<'s, C: Says<'s>>(check: &mut Elaborator<'s, C>, value: Value) -> String {
+pub(crate) fn printed<'s, C: Says<'s>>(check: &mut Checker<'s, C>, value: Value) -> String {
     let Ok(term) = check
-        .check
+        .rules
         .quote_settled(value, luminus_rules::QuoteTarget::Here)
     else {
         return "_".to_owned();
@@ -1305,12 +1305,12 @@ pub(crate) fn printed<'s, C: Says<'s>>(check: &mut Elaborator<'s, C>, value: Val
 /// A value written as a term of the scope an unknown was made in, which
 /// may have closed since: `_` where it does not write back there.
 pub(crate) fn printed_in<'s, C: Says<'s>>(
-    check: &mut Elaborator<'s, C>,
+    check: &mut Checker<'s, C>,
     value: Value,
     unknown: Unknown,
 ) -> String {
     let target = luminus_rules::QuoteTarget::ScopeOf(unknown);
-    let Ok(term) = check.check.quote_settled(value, target) else {
+    let Ok(term) = check.rules.quote_settled(value, target) else {
         return "_".to_owned();
     };
     let spelling = Spelling::of_unknown(check, unknown);
@@ -1328,7 +1328,7 @@ pub(crate) fn printed_in<'s, C: Says<'s>>(
 /// The solution of an unknown written where the walk stands, where it
 /// has one. O(the solution as a term).
 pub(crate) fn printed_solution<'s, C: Says<'s>>(
-    check: &mut Elaborator<'s, C>,
+    check: &mut Checker<'s, C>,
     unknown: Unknown,
 ) -> Option<String> {
     let term = check.writer().solution(unknown)?;
@@ -1350,15 +1350,15 @@ pub(crate) fn printed_solution<'s, C: Says<'s>>(
 /// syntax.md`, Messages), found by the rule of `section`. O(the two
 /// types as terms).
 pub(crate) fn mismatch<'s, C: Says<'s>>(
-    check: &mut Elaborator<'s, C>,
+    check: &mut Checker<'s, C>,
     found: Value,
     expected: Value,
     section: &str,
     at: luminus_names::names::At,
-) -> crate::state::elaboration::Stop {
-    let quoted = |check: &mut Elaborator<'s, C>, value| {
+) -> crate::state::checker::Stop {
+    let quoted = |check: &mut Checker<'s, C>, value| {
         check
-            .check
+            .rules
             .quote_settled(value, luminus_rules::QuoteTarget::Here)
             .ok()
     };
@@ -1451,7 +1451,7 @@ pub(crate) fn mismatch<'s, C: Says<'s>>(
             (left, right) = (left_argument, right_argument);
         }
     }
-    check.elaboration.error_found_by(
+    check.state.error_found_by(
         luminus_diagnostics::Code::TypeMismatch,
         section,
         at,
@@ -1673,7 +1673,7 @@ pub(crate) fn operator_of(name: Role) -> Option<&'static str> {
 /// run holds (`held`), but the arithmetic of the machine, which gives a
 /// tuple and is no operator. O(the fields read).
 pub(crate) fn operator_of_member(
-    run: &crate::state::elaboration::Elaboration<'_>,
+    run: &crate::state::checker::CheckerState<'_>,
     block: &std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
 ) -> Option<&'static str> {
@@ -1693,7 +1693,7 @@ pub(crate) fn operator_of_member(
 /// into the run's memo (`held`), so that the printer writes an operator
 /// for a call of one that a term of another block holds. A few lookups,
 /// once in a run.
-pub(crate) fn read_number_operations(check: &mut Elaborator<'_>) {
+pub(crate) fn read_number_operations(check: &mut Checker<'_>) {
     const DOMAINS: [Domain; 6] = [
         Domain::Natural,
         Domain::Integer,
@@ -1714,9 +1714,9 @@ pub(crate) fn read_number_operations(check: &mut Elaborator<'_>) {
 /// The fields of a record type, and what each writes beside its type;
 /// none where the type is no record.
 pub(crate) fn field_signs(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     type_: Value,
-) -> Elab<Option<(luminus_rules::Fields, Vec<Sign>)>> {
+) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
     let fields = check.fields(type_)?;
     signs_of(check, type_, fields)
 }
@@ -1726,10 +1726,10 @@ pub(crate) fn field_signs(
 /// the constructor a branch knows the value is, or of the one the
 /// indices of its type leave. With no value, the type alone tells.
 pub(crate) fn constructor_field_signs(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     type_: Value,
     value: Option<Value>,
-) -> Elab<Option<(luminus_rules::Fields, Vec<Sign>)>> {
+) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
     let fields = check.fields_by_constructor(type_, value)?;
     signs_of(check, type_, fields)
 }
@@ -1737,19 +1737,19 @@ pub(crate) fn constructor_field_signs(
 /// The fields of the constructor of that number of a type, with the
 /// signs of their binders; none where it has no such constructor.
 pub(crate) fn constructor_field_signs_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     type_: Value,
     constructor: u32,
-) -> Elab<Option<(luminus_rules::Fields, Vec<Sign>)>> {
+) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
     let fields = check.fields_at_constructor(type_, constructor)?;
     signs_of(check, type_, fields)
 }
 
 pub(crate) fn signs_of(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     type_: Value,
     fields: Option<luminus_rules::Fields>,
-) -> Elab<Option<(luminus_rules::Fields, Vec<Sign>)>> {
+) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
     let Some(fields) = fields else {
         let weak = check.weak_head(type_)?;
         if let (Shape::Unknown { unknown, .. }, _) = check.shape(weak)? {

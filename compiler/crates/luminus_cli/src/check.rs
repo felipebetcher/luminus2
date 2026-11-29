@@ -20,11 +20,11 @@
 //! runs: a file that is a module of the base, with the same text and
 //! each path reaching the same module, is taken from it.
 //!
-//! A file checked is grouped into its blocks, each elaborated in an
+//! A file checked is grouped into its blocks, each checked_block in an
 //! order in which it stands after the blocks it mentions; when its
 //! blocks are done it is a `Module`, frozen, that the files above it
 //! read with no lock. A block that is whole is frozen and shown to the
-//! admissions where it was elaborated, before it is shared: the admissions's
+//! admissions where it was checked_block, before it is shared: the admissions's
 //! walk keeps what the block states of its levels, which the blocks
 //! after it read. The kernels of the threads of a run admit into one
 //! set of blocks, over the blocks of the base.
@@ -43,18 +43,18 @@
 //! (`language/errors.md`, What a run reports).
 //!
 //! A block is given the names and the rules of every block before it in
-//! its file, so the blocks of a file are elaborated in their order.
+//! its file, so the blocks of a file are checked_block in their order.
 //!
-//! An elaboration and the admissions's check run on a thread nothing sized: a
+//! A check of a block and the admissions's check run on a thread nothing sized: a
 //! walk that nests grows its own stack (`luminus_rules`, `Limits`).
 //!
-//! Time: the order of the modules, the elaboration of the blocks over
+//! Time: the order of the modules, the check of the blocks over
 //! the threads, the admissions's check of each, O(the text and the paths) of
 //! a module taken from the base, O(the blocks that failed and what they
 //! mention) for what a root says, and the sort of what is reported.
 //! Space: the blocks of the run, and one region for each thread.
 
-use luminus_checker::elaborate;
+use luminus_checker::check_block;
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
 use luminus_names::{
     Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, written,
@@ -781,7 +781,7 @@ fn graph_errors(
     checked
 }
 
-/// What elaborating the blocks of a file finds, and the module the file
+/// What checker the blocks of a file finds, and the module the file
 /// is. Each block that is whole goes to the admissions as soon as it is
 /// frozen.
 /// A symbol has one C type (LUS6006, `language/compilation.md`, Declared
@@ -852,7 +852,7 @@ fn check_file(
     let mut region = Region::new();
     let mut admissions = admissions.beside();
     for block in blocks(&statements) {
-        let (elaborated, used) = elaborate(
+        let (checked_block, used) = check_block(
             &statements,
             &block,
             &names,
@@ -865,7 +865,7 @@ fn check_file(
         let place =
             |place: luminus_names::Place| at(place.bytes(statements[place.statement as usize]));
         let said = found.diagnostics.len();
-        for diagnostic in &elaborated.diagnostics {
+        for diagnostic in &checked_block.diagnostics {
             found.diagnostics.push(diagnostic.clone().map_places(place));
         }
         // The first name a statement writes, and where.
@@ -882,23 +882,25 @@ fn check_file(
                 }
             }
         };
-        if !elaborated.stands() {
+        if !checked_block.stands() {
             let (name, at) = named(block.statements[0]);
             found.failed.push(Failed {
-                block: elaborated.block().map(|block| Arc::as_ptr(block) as usize),
+                block: checked_block
+                    .block()
+                    .map(|block| Arc::as_ptr(block) as usize),
                 statements: block.statements.clone(),
                 said: said..found.diagnostics.len(),
-                mentions: elaborated
+                mentions: checked_block
                     .block()
                     .into_iter()
                     .flat_map(|block| block.imports())
                     .map(|block| Arc::as_ptr(block) as usize)
                     .collect(),
-                untyped: elaborated
+                untyped: checked_block
                     .not_checked
                     .iter()
                     .filter_map(|left| left.failure.clone())
-                    .chain(elaborated.roles_read.iter().filter_map(|role| {
+                    .chain(checked_block.roles_read.iter().filter_map(|role| {
                         let (module, statement) = program.role_declared_at(*role)?;
                         Some(Failure {
                             module: Arc::from(module),
@@ -906,7 +908,7 @@ fn check_file(
                         })
                     }))
                     .collect(),
-                heads: elaborated
+                heads: checked_block
                     .block()
                     .into_iter()
                     .flat_map(|block| {
@@ -921,7 +923,7 @@ fn check_file(
         }
         // A name bound to what a path ends in rests on it as a mention
         // does.
-        for export in &elaborated.exports {
+        for export in &checked_block.exports {
             let (mentions, untyped) = match &export.gives {
                 Gives::Alias(Stands::Member(block, _)) => {
                     (vec![Arc::as_ptr(block) as usize], Vec::new())
@@ -943,7 +945,7 @@ fn check_file(
         }
         // A declaration whose C type is known only at each copy has none
         // of its own: each copy that calls it gives one.
-        for symbol in &elaborated.symbols {
+        for symbol in &checked_block.symbols {
             let Some(prototype) = &symbol.prototype else {
                 continue;
             };
@@ -953,7 +955,7 @@ fn check_file(
                 place: place(symbol.place),
             });
         }
-        for left in &elaborated.not_checked {
+        for left in &checked_block.not_checked {
             found.not_checked.push(NotChecked {
                 file,
                 name: format!("{}.{}", sources.module(file), left.name),
@@ -961,7 +963,7 @@ fn check_file(
                 imports: false,
             });
         }
-        names.add(&elaborated);
+        names.add(&checked_block);
     }
     // A root module built with no `main` is said at its start.
     if root_module && !names.defines(luminus_checker::MAIN) {

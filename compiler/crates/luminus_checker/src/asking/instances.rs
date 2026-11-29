@@ -5,7 +5,7 @@
 //! slot (`Names::instances`). Only the module of the trait or of the
 //! former may declare one, and modules form no cycle, so only the one of
 //! the two that reaches the other can name both: a slot is read in the
-//! file and in the modules of the two (`Elaboration::instance`), and two
+//! file and in the modules of the two (`CheckerState::instance`), and two
 //! declarations at a slot can only meet in one module, where the second
 //! is LUS1007. This is Rust's orphan rule, with a slot keyed by the whole
 //! former, so no two instances overlap; Lean's discrimination tree is
@@ -23,10 +23,10 @@
 //! Time: O(1) for a slot and a lookup; resolution is one path of goals,
 //! each step bounded by the budget of steps.
 
+use crate::asking::operands::Operand;
 use crate::search::decisions::{HELD, Held};
-use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
 use crate::state::resolve::{InTable, Instanced};
-use crate::walk::expression::Operand;
 use crate::walk::operators::{Domain, Operation, Spelling};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::{Key, Slot};
@@ -35,7 +35,7 @@ use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
 use luminus_syntax::Node;
 
-impl<'s> crate::state::elaboration::Elaboration<'s> {
+impl<'s> crate::state::checker::CheckerState<'s> {
     /// The instance at a slot, as whoever reads the table outside this
     /// module takes it: the member, of a block admitted or of the block in
     /// work, or none where the table holds none. An instance whose
@@ -45,7 +45,7 @@ impl<'s> crate::state::elaboration::Elaboration<'s> {
     pub(crate) fn instance_told(
         &mut self,
         slot: Slot,
-    ) -> Result<Option<Instanced<'s>>, crate::state::elaboration::Stop> {
+    ) -> Result<Option<Instanced<'s>>, crate::state::checker::Stop> {
         match self.instance(slot) {
             InTable::Declared(block, member) => Ok(Some((block, member))),
             InTable::Absent => Ok(None),
@@ -69,7 +69,7 @@ pub(crate) fn key_of(mentioned: &luminus_rules::Mentioned<'_>) -> Key {
 
 /// Whether a rigid head is a declared former: a `type`, or an `external`
 /// that gives a sort. A constructor is none.
-pub(crate) fn is_former(check: &Elaborator<'_>, mentioned: &luminus_rules::Mentioned<'_>) -> bool {
+pub(crate) fn is_former(check: &Checker<'_>, mentioned: &luminus_rules::Mentioned<'_>) -> bool {
     use luminus_rules::terms::Read as _;
     matches!(
         match mentioned.block {
@@ -94,14 +94,14 @@ pub(crate) fn is_former(check: &Elaborator<'_>, mentioned: &luminus_rules::Menti
 ///
 /// What reading the type refuses.
 pub(crate) fn slot_of(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     type_: Value,
 ) -> Result<Option<Slot>, luminus_rules::Refusal> {
     // A judgment by its former, before a definition of one, as `NoSize`,
     // unfolds to what it states.
     let (trait_, argument) = if let Some((judgment, argument)) = check.judgment_goal(type_)?
         && let Some(role) = luminus_names::role_table::Role::of_judgment(judgment)
-        && let Some((block, member)) = check.elaboration.role(role)
+        && let Some((block, member)) = check.state.role(role)
     {
         ((std::sync::Arc::as_ptr(block) as usize, member), argument)
     } else {
@@ -131,7 +131,7 @@ pub(crate) fn slot_of(
 /// applied to a type, whose head a call may fix at any former. A binder
 /// of it that writes `= _` is found there, at a call whose former has an
 /// instance.
-pub(crate) fn of_the_table(check: &mut Elaborator<'_>, type_: Value) -> bool {
+pub(crate) fn of_the_table(check: &mut Checker<'_>, type_: Value) -> bool {
     matches!(
         crate::report::printer::called_as_it_stands(check, type_),
         Ok(Some((_, Some(arguments)))) if arguments.count() > 0
@@ -153,11 +153,11 @@ pub(crate) fn of_the_table(check: &mut Elaborator<'_>, type_: Value) -> bool {
 /// Time: three lookups, the binders of the instance, one comparison of
 /// its result type, and one for each ancestor of the goal.
 pub(crate) fn from_table(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     _: &crate::tokens::stages::ByStages,
     unknown: Unknown,
     type_: Value,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     let slot = match slot_of(check, type_) {
         Ok(Some(slot)) => slot,
         Ok(None) | Err(luminus_rules::Refusal::Stuck(_)) => return Ok(false),
@@ -165,36 +165,36 @@ pub(crate) fn from_table(
             return Err(wrong.into());
         }
     };
-    let (block, member) = match check.elaboration.instance(slot) {
+    let (block, member) = match check.state.instance(slot) {
         InTable::Absent => return Ok(false),
         InTable::RestsOn(name, failure) => {
             return Err(crate::state::resolve::untyped(
-                &mut check.elaboration,
+                &mut check.state,
                 name,
                 failure,
             ));
         }
         InTable::Declared(block, member) => (block, member),
     };
-    let at = crate::state::elaboration::unknowns(check)
+    let at = crate::state::checker::unknowns(check)
         .entry(unknown)
         .place
         .at;
     // The chain of goals above this one.
-    let mut above = check.elaboration.premises.get(&unknown).copied();
+    let mut above = check.state.premises.get(&unknown).copied();
     while let Some((parent, parent_slot, parent_type)) = above {
         if parent_slot == slot {
             let same = matches!(
-                crate::state::elaboration::attempt(check, |check| {
-                    Ok(crate::state::elaboration::Tried::<(), _>::GivenUp(
+                crate::state::checker::attempt(check, |check| {
+                    Ok(crate::state::checker::Tried::<(), _>::GivenUp(
                         crate::asking::unify::fit(check, type_, parent_type).is_ok()
                             && crate::asking::unify::fit(check, parent_type, type_).is_ok(),
                     ))
                 })?,
-                crate::state::elaboration::Tried::GivenUp(true)
+                crate::state::checker::Tried::GivenUp(true)
             );
             if same {
-                return Err(check.elaboration.error_found_by(
+                return Err(check.state.error_found_by(
                     Code::TypeMismatch,
                     "tokens.md#traits-and-instances",
                     at,
@@ -204,20 +204,20 @@ pub(crate) fn from_table(
                 ));
             }
         }
-        above = check.elaboration.premises.get(&parent).copied();
+        above = check.state.premises.get(&parent).copied();
     }
     let target = match block {
-        Some(block) => check.check.import(block, member),
+        Some(block) => check.rules.import(block, member),
         None => luminus_rules::terms::Target::Own(member),
     };
     // Given up where the instance is of another type (true), or does
     // not solve the unknown (false).
-    use crate::state::elaboration::Tried;
-    let tried = crate::state::elaboration::attempt(check, |check| {
+    use crate::state::checker::Tried;
+    let tried = crate::state::checker::attempt(check, |check| {
         let (arguments, instance_type, offered) = applied(check, target, at)?;
         for (premise, _, type_of) in &arguments {
             check
-                .elaboration
+                .state
                 .premises
                 .insert(*premise, (unknown, slot, *type_of));
         }
@@ -240,7 +240,7 @@ pub(crate) fn from_table(
     })?;
     if let Tried::GivenUp(true) = tried {
         let written = crate::report::printer::printed(check, type_);
-        return Err(check.elaboration.error_found_by(
+        return Err(check.state.error_found_by(
             Code::TypeMismatch,
             "tokens.md#traits-and-instances",
             at,
@@ -262,10 +262,10 @@ pub(crate) type Applied = (Vec<(Unknown, Value, Value)>, Value, Value);
 /// are read under the one mention the application writes, so what fills
 /// a binder is typed at the levels the rules read it at.
 pub(crate) fn applied(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     target: luminus_rules::terms::Target,
     at: luminus_names::names::At,
-) -> Elab<Applied> {
+) -> Stopping<Applied> {
     let (member, type_) =
         crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
     let mut arguments = Vec::new();
@@ -300,7 +300,7 @@ pub(crate) fn applied(
                 )?
                 .0;
             }
-            Ok::<_, crate::state::elaboration::Stop>(Some(check.result(&telescope)?))
+            Ok::<_, crate::state::checker::Stop>(Some(check.result(&telescope)?))
         },
         &mut |check, head| Ok(check.judgment_at(head)?),
     )?;
@@ -317,7 +317,7 @@ pub(crate) fn applied(
 /// naming the form, and LUS2001 where the number has no instance of it,
 /// as a part has no `-`.
 pub(crate) fn no_instance(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     spelling: Spelling<'_>,
     operation: Operation,
@@ -335,7 +335,7 @@ pub(crate) fn no_instance(
     if role_key(check, domain.former()).is_none() {
         return crate::asking::library::missing(check, node, domain.former(), spelling.form());
     }
-    check.elaboration.error_found_by(
+    check.state.error_found_by(
         Code::TypeMismatch,
         "values.md#operators",
         at_node(node),
@@ -352,7 +352,7 @@ pub(crate) fn no_instance(
 /// the operands as its entries; with no such field, or no instance, the
 /// error has no fix.
 pub(crate) fn beyond_numbers(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     spelling: Spelling<'_>,
     (trait_, field): (Role, Option<&'static str>),
@@ -363,7 +363,7 @@ pub(crate) fn beyond_numbers(
     if let Some(field) = field
         && let Some(written) = instance_written(check, trait_, type_)
     {
-        let statement = check.elaboration.statement;
+        let statement = check.state.statement;
         let texts: Option<Vec<&str>> = operands
             .iter()
             .map(|operand| match operand {
@@ -377,7 +377,7 @@ pub(crate) fn beyond_numbers(
             fix = Some(format!("{written}.{field}(a = {a}, b = {b})"));
         }
     }
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     let place = run.place(at_node(node));
     let mut diagnostic = luminus_diagnostics::Diagnostic::new(
         Code::OperatorCannotBeUsed,
@@ -398,14 +398,14 @@ pub(crate) fn beyond_numbers(
 /// The name the file writes the instance of a trait at the head of a
 /// type by, where the table holds one.
 pub(crate) fn instance_written(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     trait_: Role,
     type_: Value,
 ) -> Option<String> {
-    let (block, member) = check.elaboration.role(trait_)?;
+    let (block, member) = check.state.role(trait_)?;
     let trait_ = (std::sync::Arc::as_ptr(block) as usize, member);
     let (former, _) = crate::report::printer::called_as_it_stands(check, type_).ok()??;
-    let run = &check.elaboration;
+    let run = &check.state;
     match run.instance((trait_, key_of(&former))) {
         InTable::Declared(Some(block), member) => run
             .names
@@ -422,12 +422,9 @@ pub(crate) fn instance_written(
 
 /// The key of a role's member: of a block admitted, or of the block in
 /// work.
-pub(crate) fn role_key(check: &mut Elaborator<'_>, role: Role) -> Option<Key> {
-    if let Some((block, member)) = check.elaboration.role(role) {
+pub(crate) fn role_key(check: &mut Checker<'_>, role: Role) -> Option<Key> {
+    if let Some((block, member)) = check.state.role(role) {
         return Some((std::sync::Arc::as_ptr(block) as usize, member));
     }
-    check
-        .elaboration
-        .role_in_work(role)
-        .map(|member| (0, member))
+    check.state.role_in_work(role).map(|member| (0, member))
 }

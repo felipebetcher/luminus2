@@ -33,7 +33,7 @@ use luminus_syntax::{Children, Node};
 
 use crate::asking::library::{array_type, natural_expected, natural_value};
 use crate::asking::unify::unknown_at;
-use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
 use crate::state::unknowns::Purpose;
 use crate::walk::expression::check_against;
 use luminus_names::role_table::Role;
@@ -48,7 +48,7 @@ pub(crate) struct ArrayType {
 }
 
 /// Whether nothing runs where the part in work stands.
-fn erased_here(check: &Elaborator<'_>) -> bool {
+fn erased_here(check: &Checker<'_>) -> bool {
     matches!(
         check.standing(),
         Standing::Erased
@@ -60,9 +60,9 @@ fn erased_here(check: &Elaborator<'_>) -> bool {
 }
 
 /// `List(Content(held))`, the type of the cells of an array of `held`.
-fn cells_type(check: &mut Elaborator<'_>, node: Node, held: Value) -> Elab<Value> {
+fn cells_type(check: &mut Checker<'_>, node: Node, held: Value) -> Stopping<Value> {
     let mut member = |name: Role| {
-        let (run, writer) = (&mut check.elaboration, &mut check.check);
+        let (run, writer) = (&mut check.state, &mut check.rules);
         let (block, member) = run.role(name)?;
         Some(writer.import(block, member))
     };
@@ -82,17 +82,17 @@ fn cells_type(check: &mut Elaborator<'_>, node: Node, held: Value) -> Elab<Value
 /// The array type of `held` and a closed length, at the former of
 /// `like`.
 fn array_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     like: ArrayType,
     length: &[u32],
-) -> Elab<Value> {
+) -> Stopping<Value> {
     let count = natural_value(check, node, length)?;
     array_of_length(check, like, count)
 }
 
 /// The array of the element of `like` at a length that is a value.
-fn array_of_length(check: &mut Elaborator<'_>, like: ArrayType, length: Value) -> Elab<Value> {
+fn array_of_length(check: &mut Checker<'_>, like: ArrayType, length: Value) -> Stopping<Value> {
     let Some((former, _)) = crate::asking::shapes::called(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -104,7 +104,7 @@ fn array_of_length(check: &mut Elaborator<'_>, like: ArrayType, length: Value) -
     let Some(block) = former.block else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let array = check.check.import(block, former.member);
+    let array = check.rules.import(block, former.member);
     Ok(crate::asking::unify::applied(
         check,
         luminus_rules::Callee::Member(array),
@@ -114,24 +114,24 @@ fn array_of_length(check: &mut Elaborator<'_>, like: ArrayType, length: Value) -
 }
 
 /// A type a rule may ask a part at, from its value.
-fn expected_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Expected> {
+fn expected_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Expected> {
     let typed = check.written_typed(type_)?;
     Ok(check.as_expected(&typed)?)
 }
 
 /// A list written where an array is expected; none where none is.
 pub(crate) fn list(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     items: Children<'_>,
     expected: Expected,
-) -> Elab<Option<Typed>> {
+) -> Stopping<Option<Typed>> {
     let Some(array) = array_type(check, expected.type_())? else {
         return Ok(None);
     };
     let items: Vec<Node> = items.collect();
     let count = natural::from_word(items.len() as u64);
-    let walk = move |check: &mut Elaborator<'_>, position: usize, asked: Expected| {
+    let walk = move |check: &mut Checker<'_>, position: usize, asked: Expected| {
         let began = check.began();
         let typed = check_against(check, items[position], asked)?;
         crate::walk::front::named(check, items[position], began, typed)
@@ -141,12 +141,12 @@ pub(crate) fn list(
 
 /// `[e; n]` where an array is expected; none where none is.
 pub(crate) fn repeated(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     item: Node,
     count: Node,
     expected: Expected,
-) -> Elab<Option<Typed>> {
+) -> Stopping<Option<Typed>> {
     let Some(array) = array_type(check, expected.type_())? else {
         return Ok(None);
     };
@@ -177,7 +177,7 @@ pub(crate) fn repeated(
             let at_count = array_of_length(check, array, length)?;
             let asked = expected_of(check, at_count)?;
             let cells = cells_type(check, node, array.held)?;
-            let walk = move |check: &mut Elaborator<'_>, _: usize, asked: Expected| {
+            let walk = move |check: &mut Checker<'_>, _: usize, asked: Expected| {
                 let began = check.began();
                 let typed = check_against(check, item, asked)?;
                 crate::walk::front::named(check, item, began, typed)
@@ -188,7 +188,7 @@ pub(crate) fn repeated(
             })?;
             return crate::tokens::checked::checked(check, node, typed, expected).map(Some);
         }
-        return Err(check.elaboration.error_found_by(
+        return Err(check.state.error_found_by(
             Code::NoLayout,
             "memory.md#arrays",
             at_node(count),
@@ -197,7 +197,7 @@ pub(crate) fn repeated(
             ),
         ));
     };
-    let walk = move |check: &mut Elaborator<'_>, _: usize, asked: Expected| {
+    let walk = move |check: &mut Checker<'_>, _: usize, asked: Expected| {
         let began = check.began();
         let typed = check_against(check, item, asked)?;
         crate::walk::front::named(check, item, began, typed)
@@ -209,14 +209,14 @@ pub(crate) fn repeated(
 /// node, where nothing runs the list of cells seen as the array; at the
 /// length expected where it is that count, and cast to it otherwise.
 fn literal<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     array: ArrayType,
     expected: Expected,
     count: &[u32],
     repeated: bool,
-    mut walk: impl FnMut(&mut Elaborator<'s>, usize, Expected) -> Elab<Typed>,
-) -> Elab<Typed> {
+    mut walk: impl FnMut(&mut Checker<'s>, usize, Expected) -> Stopping<Typed>,
+) -> Stopping<Typed> {
     let at_count = match check.closed_natural(array.length)? {
         Some(length) if length == count => None,
         _ => Some(array_at(check, node, array, count)?),
@@ -256,12 +256,12 @@ fn literal<'s>(
 /// A list of cells, walked, seen as the array `array`: the rules'
 /// `Sized`, its length a hole decided at the end of the statement.
 pub(crate) fn sized(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     cells: Typed,
     array: ArrayType,
-) -> Elab<Typed> {
-    let Some((block, member)) = check.elaboration.role(Role::ArrayLength) else {
+) -> Stopping<Typed> {
+    let Some((block, member)) = check.state.role(Role::ArrayLength) else {
         return Err(crate::asking::library::missing(
             check,
             node,
@@ -292,18 +292,18 @@ pub(crate) fn sized(
 /// (`language/memory.md`, Arrays), which decided equality and
 /// unification invert.
 pub(crate) fn cells_where_array(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     typed: Typed,
     asked: Expected,
-) -> Elab<Result<Typed, Typed>> {
+) -> Stopping<Result<Typed, Typed>> {
     let expected = asked.type_();
     let found = typed.type_();
     let Some((Known::List, found_arguments)) = check.known_applied(found)? else {
         return Ok(Err(typed));
     };
     let array = array_type(check, expected)?;
-    let of_cells = |check: &mut Elaborator<'_>, list: Value| -> Elab<bool> {
+    let of_cells = |check: &mut Checker<'_>, list: Value| -> Stopping<bool> {
         let Some((Known::List, arguments)) = check.known_applied(list)? else {
             return Ok(false);
         };
@@ -335,8 +335,8 @@ pub(crate) fn cells_where_array(
 }
 
 /// `contents(items)`: a list of values as the list of their full cells.
-fn contents_of(check: &mut Elaborator<'_>, node: Node, items: Typed) -> Elab<Typed> {
-    let Some((block, member)) = check.elaboration.role(Role::Contents) else {
+fn contents_of(check: &mut Checker<'_>, node: Node, items: Typed) -> Stopping<Typed> {
+    let Some((block, member)) = check.state.role(Role::Contents) else {
         return Err(crate::asking::library::missing(
             check,
             node,

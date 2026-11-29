@@ -38,7 +38,7 @@ use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
 use crate::asking::function_drivers::{argument_holes, driven, of_signature};
 use crate::asking::unify::Since;
 use crate::report::blame::text;
-use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
 use crate::tokens::checked::stand_at;
 use crate::walk::call::{Callee, Entries, One, read_entries};
 use crate::walk::ends::settle_statement;
@@ -48,7 +48,7 @@ use crate::walk::statements::{unit_typed, writing};
 use luminus_names::marks::{Marking, marking};
 
 /// What is told the type of a function before its body is read.
-pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Elaborator<'s>, &Typed) -> Elab<()>;
+pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Checker<'s>, &Typed) -> Stopping<()>;
 
 /// What a function written with its signature meets before its body is
 /// read. The signature is the declared type of the function: compared
@@ -111,7 +111,7 @@ impl Signature {
     }
 
     /// Fills what the signature leaves open, as at the end of a statement.
-    pub(crate) fn settle(&mut self, check: &mut Elaborator<'_>) -> Elab<()> {
+    pub(crate) fn settle(&mut self, check: &mut Checker<'_>) -> Stopping<()> {
         settle_statement(check, self.since)?;
         self.since = Since::begin(check);
         Ok(())
@@ -126,10 +126,10 @@ impl Signature {
     /// member is written. O(the type written).
     pub(crate) fn over_locals(
         self,
-        check: &mut Elaborator<'_>,
+        check: &mut Checker<'_>,
         closed: Vec<Item>,
         awaited: AwaitedSignature,
-    ) -> Elab<Self> {
+    ) -> Stopping<Self> {
         let since = Since::begin(check);
         check.given_up(self.typed);
         let mut binders = Vec::with_capacity(closed.len());
@@ -137,7 +137,7 @@ impl Signature {
             let Item::Closed(index, _) = *item else {
                 return Err(luminus_rules::Wrong::Malformed.into());
             };
-            let local = check.elaboration.closed[index as usize];
+            let local = check.state.closed[index as usize];
             let (mark, constant) = local.binder();
             binders.push(luminus_rules::ClosedBinder {
                 local: local.local,
@@ -163,14 +163,14 @@ impl Signature {
 /// its binders and its result write, read before the body (`Before`).
 /// `awaited` says what it is of the member in work, where it is its value.
 pub(crate) fn function<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     kind: Option<Kind>,
     before: Before<'_, 's>,
     awaited: Awaited,
-) -> Elab<Written> {
+) -> Stopping<Written> {
     // With no body it is the function type its signature writes.
-    if let Some(Form { body: None, .. }) = form(check.elaboration.statement, node) {
+    if let Some(Form { body: None, .. }) = form(check.state.statement, node) {
         let (typed, binders) = signature_walked(check, node, kind, awaited.signature)?;
         let type_ = check.value(&typed)?;
         warn_defaults(check, &binders, type_);
@@ -222,11 +222,11 @@ fn form(statement: luminus_syntax::Statement<'_>, node: Node) -> Option<Form> {
 /// the function is written, as a part whose place the rule of the function
 /// decides: the one reading of a signature (`Signature`).
 pub(crate) fn signature(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     kind: Option<Kind>,
     awaited: Option<AwaitedSignature>,
-) -> Elab<Signature> {
+) -> Stopping<Signature> {
     let since = Since::begin(check);
     let mut binders = Vec::new();
     let typed = luminus_rules::Typing::part_apart(check, |check| {
@@ -246,12 +246,12 @@ pub(crate) fn signature(
 
 /// The walk of `signature`, with the binders as its rule sees them.
 fn signature_walked(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     kind: Option<Kind>,
     awaited: Option<AwaitedSignature>,
-) -> Elab<(Typed, Vec<Item>)> {
-    let statement = check.elaboration.statement;
+) -> Stopping<(Typed, Vec<Item>)> {
+    let statement = check.state.statement;
     let Some(Form {
         binders, result, ..
     }) = form(statement, node)
@@ -268,7 +268,7 @@ fn signature_walked(
         None => (None, false),
     };
     if checked && kind.is_some_and(|kind| kind != Kind::Checked) {
-        return Err(check.elaboration.error_found_by(
+        return Err(check.state.error_found_by(
             Code::MarkDoesNotFit,
             "values.md#constants-and-keys",
             at_node(node),
@@ -296,7 +296,7 @@ fn signature_walked(
                     argument_holes(statement, result, &mut holes);
                 }
                 if let Some(&hole) = holes.first() {
-                    return Err(check.elaboration.error_found_by(
+                    return Err(check.state.error_found_by(
                         Code::CannotInfer,
                         "syntax.md#application",
                         at_node(hole),
@@ -317,12 +317,12 @@ fn signature_walked(
 /// A `function` with a body whose signature was read (`signature`), as
 /// `function`.
 pub(crate) fn function_read<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     (before, awaited): (Before<'_, 's>, Option<AwaitedBody>),
     signature: Signature,
-) -> Elab<Written> {
-    let statement = check.elaboration.statement;
+) -> Stopping<Written> {
+    let statement = check.state.statement;
     let Some(Form {
         label,
         body: Some(body),
@@ -337,10 +337,10 @@ pub(crate) fn function_read<'s>(
         binders,
         since,
     } = signature;
-    let depth = check.elaboration.scope.len();
+    let depth = check.state.scope.len();
     // `self` inside a function written in a body is no name of the
     // definition around it, and names it again once the function ends.
-    let outer_self = check.elaboration.of_statement.self_value;
+    let outer_self = check.state.of_statement.self_value;
     let declare_none = !matches!(before, Before::Declare(_) | Before::Settled(_));
     match before {
         Before::Declare(declare) => declare(check, &signature)?,
@@ -354,14 +354,14 @@ pub(crate) fn function_read<'s>(
         }
         Before::Nothing => settle_statement(check, since)?,
     }
-    if declare_none && check.elaboration.of_statement.self_function != Some(node) {
-        check.elaboration.of_statement.self_value = None;
+    if declare_none && check.state.of_statement.self_function != Some(node) {
+        check.state.of_statement.self_value = None;
     }
     // A function written in a body that calls itself, by `self` or by
     // its label, is a function whose body is a join point called with
     // its binders (`walk/loops.rs`, `local_recursion`).
     let recursive = declare_none
-        && check.elaboration.of_statement.self_function != Some(node)
+        && check.state.of_statement.self_function != Some(node)
         && crate::walk::loops::calls_itself(check, label, Some(body));
     let names: Vec<Option<&'s str>> = binders
         .iter()
@@ -371,7 +371,7 @@ pub(crate) fn function_read<'s>(
                 _ => None,
             },
             Item::Hole(_) => None,
-            Item::Closed(index, _) => Some(check.elaboration.closed[*index as usize].name),
+            Item::Closed(index, _) => Some(check.state.closed[*index as usize].name),
         })
         .collect();
     // The function is of the kind of the type its signature writes.
@@ -386,17 +386,17 @@ pub(crate) fn function_read<'s>(
             |check, position, local, mark| {
                 // A binder that stands for a local closed over is named
                 // by its level inside the member (`walk/local.rs`).
-                let run = &mut check.elaboration;
+                let run = &mut check.state;
                 if let Item::Closed(index, _) = binders[position] {
                     run.closed[index as usize].level =
-                        Some(crate::state::elaboration::next_level(&run.scope));
+                        Some(crate::state::checker::next_level(&run.scope));
                 }
                 run.enter_marked(names[position], local, mark);
                 stand_at(check, at_node(binders[position].node()));
             },
             |check, _, result| {
                 // Its binders are the entries of the scope from `depth` on.
-                let locals: Vec<Value> = check.elaboration.scope[depth..]
+                let locals: Vec<Value> = check.state.scope[depth..]
                     .iter()
                     .map(|entry| entry.local)
                     .collect();
@@ -416,9 +416,9 @@ pub(crate) fn function_read<'s>(
             },
         )
     });
-    check.elaboration.leave(depth);
+    check.state.leave(depth);
     if declare_none {
-        check.elaboration.of_statement.self_value = outer_self;
+        check.state.of_statement.self_value = outer_self;
     }
     Ok(Written {
         typed: function?,
@@ -432,9 +432,9 @@ pub(crate) fn function_read<'s>(
 /// expected type fixes is filled by it and not by a later stage. Where
 /// the two differ nothing is kept: the rule of the function, once its
 /// body is read, says so.
-fn compared_ahead(check: &mut Elaborator<'_>, written: Value, expected: Value) -> Elab<()> {
-    use crate::state::elaboration::Tried;
-    let tried = crate::state::elaboration::attempt(check, |check| {
+fn compared_ahead(check: &mut Checker<'_>, written: Value, expected: Value) -> Stopping<()> {
+    use crate::state::checker::Tried;
+    let tried = crate::state::checker::attempt(check, |check| {
         Ok(
             match crate::asking::unify::fits_or_waits(check, written, expected) {
                 Ok(()) => Tried::Kept(()),
@@ -454,13 +454,13 @@ fn compared_ahead(check: &mut Elaborator<'_>, written: Value, expected: Value) -
 /// does not list is in scope with no name
 /// (`language/syntax.md`, Lambdas).
 pub(crate) fn lambda<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     (parameters, body): (Children<'s>, Node),
     expected: Expected,
     awaited: Option<AwaitedBody>,
-) -> Elab<Typed> {
-    let statement = check.elaboration.statement;
+) -> Stopping<Typed> {
+    let statement = check.state.statement;
     let telescope = check
         .telescope(expected.type_())
         .map_err(|refusal| match refusal {
@@ -490,7 +490,7 @@ pub(crate) fn lambda<'s>(
             Some(Pattern::Hole) => None,
             None if sign.asked != Asked::Written => None,
             None => {
-                return Err(check.elaboration.error(
+                return Err(check.state.error(
                     Code::WrongNumberOfArguments,
                     at_node(node),
                     Message::new("the lambda does not list the binder `{name}` of its type")
@@ -502,7 +502,7 @@ pub(crate) fn lambda<'s>(
             Some(_) => None,
         });
     }
-    let depth = check.elaboration.scope.len();
+    let depth = check.state.scope.len();
     // A binder a pattern takes apart: its pattern, where it is more than
     // a name.
     let opened = |position: usize| {
@@ -519,9 +519,9 @@ pub(crate) fn lambda<'s>(
         (expected, awaited),
         None,
         names.len(),
-        |check, position| names[position].map(|name| check.check.name(name)),
+        |check, position| names[position].map(|name| check.rules.name(name)),
         |check, position, local, mark| {
-            check.elaboration.enter_marked(names[position], local, mark);
+            check.state.enter_marked(names[position], local, mark);
             stand_at(check, at_node(patterns[position].unwrap_or(node)));
         },
         |check, _, result| {
@@ -529,11 +529,11 @@ pub(crate) fn lambda<'s>(
             let opened: Vec<OpenedBinder> = (0..names.len())
                 .filter_map(|position| {
                     opened(position)
-                        .map(|pattern| (pattern, check.elaboration.scope[depth + position].local))
+                        .map(|pattern| (pattern, check.state.scope[depth + position].local))
                 })
                 .collect();
             if let Some((position, kept)) = environment {
-                let Value::Local(binder) = check.elaboration.scope[depth + position].local else {
+                let Value::Local(binder) = check.state.scope[depth + position].local else {
                     return Err(luminus_rules::Wrong::Malformed.into());
                 };
                 crate::walk::environment::begins(check, node, binder, kept);
@@ -584,7 +584,10 @@ pub(crate) fn lambda<'s>(
 /// environment (`walk/environment.rs`). A lambda waits on it until the end of
 /// its statement; a binder of any other type not known yet is left to the
 /// lambda's body and the entries after it.
-pub(crate) fn open_binder(check: &mut Elaborator<'_>, expected: Expected) -> Elab<Option<Unknown>> {
+pub(crate) fn open_binder(
+    check: &mut Checker<'_>,
+    expected: Expected,
+) -> Stopping<Option<Unknown>> {
     if !matches!(check.weak_head(expected.type_())?, Value::FunctionType(_)) {
         return Ok(None);
     }
@@ -595,7 +598,7 @@ pub(crate) fn open_binder(check: &mut Elaborator<'_>, expected: Expected) -> Ela
 /// Warns of each binder of a function type that writes `= _` and that
 /// no call can find (LUS2053), with the fix that takes `= _` off: of a
 /// function, and of a constructor, whose fields are its binders.
-pub(crate) fn warn_defaults(check: &mut Elaborator<'_>, binders: &[Item], type_: Value) {
+pub(crate) fn warn_defaults(check: &mut Checker<'_>, binders: &[Item], type_: Value) {
     let Ok(found_by_no_rule) = check.defaults_no_call_finds(type_) else {
         return;
     };
@@ -609,7 +612,7 @@ pub(crate) fn warn_defaults(check: &mut Elaborator<'_>, binders: &[Item], type_:
             positions.push(position);
         }
     }
-    let statement = check.elaboration.statement;
+    let statement = check.state.statement;
     for position in positions {
         let Some(Item::Binder(binder)) = binders.get(position) else {
             continue;
@@ -626,7 +629,7 @@ pub(crate) fn warn_defaults(check: &mut Elaborator<'_>, binders: &[Item], type_:
         let Some(equals) = hole.index().checked_sub(1) else {
             continue;
         };
-        let run = &mut check.elaboration;
+        let run = &mut check.state;
         let place = run.place(at_node(default));
         let equals = run.place(luminus_names::At::Token(luminus_syntax::Token::from_index(
             equals,

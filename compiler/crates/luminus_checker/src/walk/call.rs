@@ -51,7 +51,7 @@ use luminus_rules::{
 use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
 
 use crate::asking::unify::is_fact;
-use crate::state::elaboration::{Elab, Elaborator, node as at_node, token as at_token};
+use crate::state::checker::{Checker, Stopping, node as at_node, token as at_token};
 use crate::state::path_index;
 use crate::state::unknowns::Purpose;
 use crate::tokens::moves::written;
@@ -122,15 +122,15 @@ const SCANNED: usize = 8;
 /// The node of the entry of each binder, in the order of the binders;
 /// none for a binder the list leaves out.
 pub(crate) fn read_entries(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     entries: impl Iterator<Item = Node>,
     signs: &[Sign],
     callee: Callee,
     kind: Entries,
     one: One,
-) -> Elab<Vec<Option<Node>>> {
-    let statement = check.elaboration.statement;
+) -> Stopping<Vec<Option<Node>>> {
+    let statement = check.state.statement;
     let entries: Vec<Node> = entries.collect();
     let by_name: Option<Map<&str, usize>> = (signs.len() > SCANNED).then(|| {
         let mut map = Map::with_capacity(signs.len());
@@ -162,7 +162,7 @@ pub(crate) fn read_entries(
                 }
                 // A field with no name is taken by its place.
                 None if one == One::FieldOnly && signs.iter().any(|sign| sign.name.is_some()) => {
-                    return Err(check.elaboration.error_found_by(
+                    return Err(check.state.error_found_by(
                         Code::NoSuchField,
                         "syntax.md#tuple-types",
                         at_token(name),
@@ -183,7 +183,7 @@ pub(crate) fn read_entries(
             let written = statement.token_text(name);
             match find(written) {
                 None => {
-                    return Err(check.elaboration.error_found_by(
+                    return Err(check.state.error_found_by(
                         Code::NoBinderOfThatName,
                         kind.section(),
                         at_token(name),
@@ -192,7 +192,7 @@ pub(crate) fn read_entries(
                     ));
                 }
                 Some(position) if filled[position].is_some() => {
-                    return Err(check.elaboration.error(
+                    return Err(check.state.error(
                         Code::EntryMissingOrGivenTwice,
                         at_token(name),
                         Message::new("`{name}` is given twice")
@@ -221,7 +221,7 @@ pub(crate) fn read_entries(
                         .iter()
                         .filter(|sign| sign.asked == Asked::Written)
                         .count();
-                    return Err(check.elaboration.error(
+                    return Err(check.state.error(
                         Code::WrongNumberOfArguments,
                         at_node(node),
                         Message::new(
@@ -245,13 +245,13 @@ pub(crate) fn read_entries(
 /// not the bare name of its binder, with the name written as its fix but
 /// where it is the bare name of another binder.
 fn unnamed(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     kind: Entries,
     signs: &[Sign],
     by_place: &[(Node, usize)],
     find: impl Fn(&str) -> Option<usize>,
-) -> Elab<()> {
-    let statement = check.elaboration.statement;
+) -> Stopping<()> {
+    let statement = check.state.statement;
     let mut reported = false;
     for &(entry, position) in by_place {
         // A binder with no name is given by its place alone.
@@ -264,7 +264,7 @@ fn unnamed(
             Some(written) => find(statement.token_text(written)).is_some(),
             None => false,
         };
-        let run = &mut check.elaboration;
+        let run = &mut check.state;
         let place = run.place(at_node(value));
         let mut diagnostic = Diagnostic::new(
             Code::EntryWithoutName,
@@ -283,7 +283,7 @@ fn unnamed(
         reported = true;
     }
     if reported {
-        return Err(crate::state::elaboration::Stop::Reported);
+        return Err(crate::state::checker::Stop::Reported);
     }
     Ok(())
 }
@@ -293,14 +293,14 @@ fn unnamed(
 /// binder, and the others at the written binders no name took, in order.
 /// Where some entry has no binder in that reading, there is no fix.
 fn out_of_order(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     kind: Entries,
     entries: &[Node],
     signs: &[Sign],
     at: Node,
     find: impl Fn(&str) -> Option<usize>,
-) -> crate::state::elaboration::Stop {
-    let statement = check.elaboration.statement;
+) -> crate::state::checker::Stop {
+    let statement = check.state.statement;
     let named: Vec<Option<usize>> = entries
         .iter()
         .map(|&entry| {
@@ -320,7 +320,7 @@ fn out_of_order(
         .enumerate()
         .map(|(index, named)| named.or_else(|| open.next()).map(|binder| (binder, index)))
         .collect();
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     let mut diagnostic = Diagnostic::new(
         Code::EntryOutOfOrder,
         run.place(at_node(at)),
@@ -331,7 +331,7 @@ fn out_of_order(
         meant.sort_unstable();
         if meant.windows(2).any(|pair| pair[0].0 == pair[1].0) {
             run.logs.diagnostics.push(diagnostic);
-            return crate::state::elaboration::Stop::Reported;
+            return crate::state::checker::Stop::Reported;
         }
         for (index, &(_, from)) in meant.iter().enumerate() {
             if from != index {
@@ -341,7 +341,7 @@ fn out_of_order(
         }
     }
     run.logs.diagnostics.push(diagnostic);
-    crate::state::elaboration::Stop::Reported
+    crate::state::checker::Stop::Reported
 }
 
 /// What the checker answers for a binder the rule of a call asks:
@@ -363,12 +363,12 @@ impl From<Typed> for Answer {
 /// out. The term is kept for the application, and the answer is its
 /// value.
 pub(crate) fn argument(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     call: Node,
     entry: Option<Node>,
     parameter: Parameter,
     sign: &Sign,
-) -> Elab<Answer> {
+) -> Stopping<Answer> {
     match entry {
         // A `_` given to a token, or to a binder given last, is left out.
         Some(entry)
@@ -394,7 +394,7 @@ pub(crate) fn argument(
 /// Whether a binder is a token of one value, which a call that leaves it
 /// out gives last, for the search to find once the call's other
 /// arguments are walked.
-fn one_token(check: &mut Elaborator<'_>, parameter: &Parameter) -> Elab<bool> {
+fn one_token(check: &mut Checker<'_>, parameter: &Parameter) -> Stopping<bool> {
     if parameter.erased {
         return Ok(false);
     }
@@ -412,11 +412,11 @@ fn one_token(check: &mut Elaborator<'_>, parameter: &Parameter) -> Elab<bool> {
 /// which carries what the end of the statement needs to fill it. A written
 /// binder that runs is refused.
 fn left_out(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     call: Node,
     parameter: Parameter,
     sign: &Sign,
-) -> Elab<Answer> {
+) -> Stopping<Answer> {
     let held = if parameter.erased {
         Ok(Held::Ghost)
     } else {
@@ -455,7 +455,7 @@ fn left_out(
             mark: parameter.mark,
         },
         Ok(Held::Free | Held::Linear) if sign.asked == Asked::Written => {
-            return Err(check.elaboration.error(
+            return Err(check.state.error(
                 Code::WrongNumberOfArguments,
                 at_node(call),
                 Message::new("`{name}` runs, and no entry gives it")
@@ -498,12 +498,12 @@ fn left_out(
 /// the program is asked (`language/syntax.md`, Holes). `expected` is its
 /// type, where one is known.
 pub(crate) fn hole(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     expected: Option<Expected>,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     // A `_` of a signature is the binder made for it.
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     let of_signature = run
         .of_statement
         .signature_holes
@@ -532,7 +532,7 @@ pub(crate) fn hole(
         // The checker computes it: what it finds is closed.
         Standing::Constant { .. } => Ok(Held::Ghost),
     };
-    let owed = |check: &Elaborator<'_>| match check.standing() {
+    let owed = |check: &Checker<'_>| match check.standing() {
         Standing::Held { type_, mark, .. } => Some((mark, type_)),
         Standing::Result { type_ } => Some((None::<Class>, type_)),
         Standing::Erased | Standing::Untyped | Standing::Constant { .. } => None,
@@ -573,41 +573,33 @@ pub(crate) fn hole(
 /// the token the search found, or an unknown where it waits. None where
 /// the binder is no token the call asked, which its driver then answers.
 pub(crate) fn answered_last(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     parameter: Parameter,
     name: Option<String>,
-) -> Elab<Option<Typed>> {
+) -> Stopping<Option<Typed>> {
     // A value the search found for it, as the entries of a log.
-    let entry = check
-        .elaboration
-        .context
-        .last::<CallInWork>()
-        .and_then(|call| {
-            let (_, variable) = call
-                .standing
-                .iter()
-                .find(|(position, _)| *position == parameter.position)?;
-            let (_, value) = call
-                .entries
-                .iter()
-                .find(|(standing, _)| standing == variable)?;
-            Some(*value)
-        });
+    let entry = check.state.context.last::<CallInWork>().and_then(|call| {
+        let (_, variable) = call
+            .standing
+            .iter()
+            .find(|(position, _)| *position == parameter.position)?;
+        let (_, value) = call
+            .entries
+            .iter()
+            .find(|(standing, _)| standing == variable)?;
+        Some(*value)
+    });
     if let Some(value) = entry {
         return Ok(Some(check.written_typed(value)?));
     }
-    let answer = check
-        .elaboration
-        .context
-        .last::<CallInWork>()
-        .and_then(|call| {
-            call.found
-                .as_ref()?
-                .iter()
-                .find(|(position, _)| *position == parameter.position)
-                .cloned()
-        });
+    let answer = check.state.context.last::<CallInWork>().and_then(|call| {
+        call.found
+            .as_ref()?
+            .iter()
+            .find(|(position, _)| *position == parameter.position)
+            .cloned()
+    });
     match answer {
         None => Ok(None),
         Some((_, crate::tokens::Answer::Held(held))) => written(check, &held).map(Some),

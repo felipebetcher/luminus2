@@ -35,8 +35,8 @@
 //! of the problem, a blocker, and an unknown for the term) and of
 //! Kovács's elaboration-zoo (`06-first-class-poly`, `retryCheck`), with
 //! the list of an attributed variable in place of a scan of what sleeps.
-//! Lean 4 keeps the syntax and elaborates it again from its start
-//! (`resumePostponed` in `Elab/SyntheticMVars.lean`), which here would
+//! Lean 4 keeps the syntax and checks it again from its start
+//! (`resumePostponed` in `Stopping/SyntheticMVars.lean`), which here would
 //! walk and count a part twice.
 //!
 //! A call or a `match` that waits where code runs may give a new value
@@ -60,7 +60,7 @@
 //!
 //! Time: O(1) to keep a walk, O(1) to wake it, and to take it up the
 //! binders between the scope it stood in and the scope it is taken up
-//! from (`Elaboration::move_to`), nothing where it stood in a scope still
+//! from (`CheckerState::move_to`), nothing where it stood in a scope still
 //! open around that one. Space: one entry for each walk kept.
 
 use luminus_diagnostics::{Code, Message};
@@ -69,7 +69,7 @@ use luminus_rules::{Expected, Later, Refusal, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 
 use crate::report::blame::blame;
-use crate::state::elaboration::{Elab, Elaborator, Stop};
+use crate::state::checker::{Checker, Stop, Stopping};
 use crate::state::unknowns::Waits;
 use crate::tokens::checked::checked;
 use crate::walk::expression::{call, check_against, match_on, project};
@@ -143,7 +143,7 @@ pub(crate) enum Step<'s> {
         node: Node,
         relation: crate::walk::operators::Relation,
         spelling: crate::walk::operators::Spelling<'s>,
-        operands: [crate::walk::expression::Operand; 2],
+        operands: [crate::asking::operands::Operand; 2],
         proposition: bool,
         expected: Expected,
     },
@@ -205,21 +205,21 @@ enum Choice {
 
 /// Takes up a walk that chose for itself at an end, and then what that
 /// wakes (`unify::drain`).
-pub(crate) fn take_up_chosen(check: &mut Elaborator<'_>, chosen: Chosen) -> Elab<()> {
+pub(crate) fn take_up_chosen(check: &mut Checker<'_>, chosen: Chosen) -> Stopping<()> {
     take_up_alone(check, chosen.kept, Some(chosen.choice))?;
     crate::asking::woken::drain(check)
 }
 
 /// Takes up a walk that was woken, and leaves what it woke to whoever
 /// drains: the loop of `unify::drain_since` goes on from it.
-pub(crate) fn take_up_woken(check: &mut Elaborator<'_>, kept: u32) -> Elab<()> {
+pub(crate) fn take_up_woken(check: &mut Checker<'_>, kept: u32) -> Stopping<()> {
     take_up_alone(check, kept, None)
 }
 
 /// Takes up a walk: its step goes on where it stood, or what it chose at
 /// an end is walked, and its term solves the unknown that stood for it.
-fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) -> Elab<()> {
-    let waiting = crate::state::elaboration::unknowns(check).step_mut(kept);
+fn take_up_alone(check: &mut Checker<'_>, kept: u32, chosen: Option<Choice>) -> Stopping<()> {
+    let waiting = crate::state::checker::unknowns(check).step_mut(kept);
     if !matches!(waiting.what, Waits::Walk(_)) {
         return Ok(());
     }
@@ -234,8 +234,8 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
     // Terms were written around where the walk stood: nothing is bound
     // in front from it. What the branches around it learned is in force
     // again, as the rules kept it with the placeholder and the walk.
-    let there = (walk.placeholder, crate::state::elaboration::Parts::Kept);
-    let resumed = crate::state::elaboration::where_entry_stands(check, there, |check| {
+    let there = (walk.placeholder, crate::state::checker::Parts::Kept);
+    let resumed = crate::state::checker::where_entry_stands(check, there, |check| {
         let later = &walk.later;
         luminus_rules::Typing::resumed(check, later, walk.step, |check, step| {
             // Moves are found where their request stood: the search
@@ -274,7 +274,7 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
         // know before its name is bound.
         if walk.statement.is_some()
             && check
-                .elaboration
+                .state
                 .context
                 .last::<crate::state::context::OpenStatement>()
                 .map(|open| open.0)
@@ -284,7 +284,7 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
                 check.walk_gives(gave)?;
             }
         } else if walk.statement.is_some() {
-            return Err(check.elaboration.error_found_by(
+            return Err(check.state.error_found_by(
                 Code::CannotInfer,
                 "syntax.md#application",
                 at,
@@ -319,11 +319,11 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
 /// part's events stand where the walk stood (`Check::taken_up`), and its
 /// term is the unknown's value. O(the two comparisons).
 fn solved_meanwhile(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     placeholder: Unknown,
     typed: Typed,
     at: At,
-) -> Elab<()> {
+) -> Stopping<()> {
     let Some(type_) = check.entry_type(placeholder) else {
         return Err(Stop::Refusal(luminus_rules::Wrong::Malformed.into()));
     };
@@ -346,8 +346,8 @@ fn solved_meanwhile(
 impl<'s> Step<'s> {
     /// Walks what the step chose at an end (`Chosen`): the rule of its
     /// form, which does not wait on the type it waited on.
-    fn chosen(self, check: &mut Elaborator<'s>, choice: Choice) -> Elab<Typed> {
-        let statement = check.elaboration.statement;
+    fn chosen(self, check: &mut Checker<'s>, choice: Choice) -> Stopping<Typed> {
+        let statement = check.state.statement;
         match (self, choice) {
             (Self::Check { node, expected }, Choice::OwnTuple) => {
                 let Expression::Tuple { entries } = statement.expression(node) else {
@@ -396,7 +396,7 @@ impl<'s> Step<'s> {
 
     /// Goes on with the step: its part, of the type it finds where it
     /// was given none.
-    fn go_on(self, check: &mut Elaborator<'s>) -> Elab<Typed> {
+    fn go_on(self, check: &mut Checker<'s>) -> Stopping<Typed> {
         match self {
             Self::Check { node, expected } => check_against(check, node, expected),
             Self::Project {
@@ -477,15 +477,15 @@ impl<'s> Walk<'s> {
 /// lambda whose type is known at its head by then, a function type,
 /// takes its binders from it with what is left open (`walk/functions.rs`).
 /// Any other waits on.
-pub(crate) fn chooses(check: &mut Elaborator<'_>, kept: u32) -> Elab<Option<Chosen>> {
-    let Waits::Walk(walk) = &crate::state::elaboration::step(check, kept).what else {
+pub(crate) fn chooses(check: &mut Checker<'_>, kept: u32) -> Stopping<Option<Chosen>> {
+    let Waits::Walk(walk) = &crate::state::checker::step(check, kept).what else {
         return Ok(None);
     };
     let Step::Check { node, expected } = *walk.step() else {
         return Ok(None);
     };
     let waits = check.waits_on(expected.type_())?.is_some();
-    let choice = match check.elaboration.statement.expression(node) {
+    let choice = match check.state.statement.expression(node) {
         Expression::Tuple { .. } if waits => Choice::OwnTuple,
         Expression::Lambda { .. } if !waits => Choice::Lambda,
         _ => return Ok(None),
@@ -497,12 +497,12 @@ pub(crate) fn chooses(check: &mut Elaborator<'_>, kept: u32) -> Elab<Option<Chos
 /// number whose type nothing gave is decided, and so is a comparison of
 /// operands whose type nothing gave, which compares numbers
 /// (`language/values.md`, Literals).
-pub(crate) fn decided(check: &Elaborator<'_>, kept: u32) -> Option<Chosen> {
-    let Waits::Walk(walk) = &crate::state::elaboration::step(check, kept).what else {
+pub(crate) fn decided(check: &Checker<'_>, kept: u32) -> Option<Chosen> {
+    let Waits::Walk(walk) = &crate::state::checker::step(check, kept).what else {
         return None;
     };
     let choice = match walk.step() {
-        Step::Check { node, .. } => match check.elaboration.statement.expression(*node) {
+        Step::Check { node, .. } => match check.state.statement.expression(*node) {
             Expression::Number(_) => Choice::Number,
             _ => return None,
         },

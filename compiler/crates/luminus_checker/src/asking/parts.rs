@@ -22,16 +22,16 @@
 
 use luminus_rules::{Expected, PartStep, Parts, Typed};
 
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 
 /// The rule driven from its first step to the part typed: `part` walks
 /// each part the rule asks, given which part and the type it asks the
 /// part at, where it asks one.
 pub(crate) fn driven<'s, P: Parts>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     mut step: PartStep<P>,
-    mut part: impl FnMut(&mut Elaborator<'s>, P::Part, Option<Expected>) -> Elab<Typed>,
-) -> Elab<Typed> {
+    mut part: impl FnMut(&mut Checker<'s>, P::Part, Option<Expected>) -> Stopping<Typed>,
+) -> Stopping<Typed> {
     loop {
         step = match step {
             PartStep::Asks(asking) => {
@@ -52,6 +52,6 @@ pub(crate) fn driven<'s, P: Parts>(
 }
 
 /// The type a part is asked at, for a part the rule asks at one.
-pub(crate) fn asked(expected: Option<Expected>) -> Elab<Expected> {
+pub(crate) fn asked(expected: Option<Expected>) -> Stopping<Expected> {
     Ok(expected.ok_or(luminus_rules::Wrong::Malformed)?)
 }

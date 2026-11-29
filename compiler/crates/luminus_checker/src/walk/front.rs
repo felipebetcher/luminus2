@@ -50,7 +50,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{Began, Expected, Fresh, Standing, StatementDepth, Typed, Value, Verdict};
 use luminus_syntax::Node;
 
-use crate::state::elaboration::{Elab, Elaborator, node as at_node};
+use crate::state::checker::{Checker, Stopping, node as at_node};
 use crate::tokens::checked::stand_at;
 use crate::tokens::in_front::{Writing, bind, decided_late, put, take};
 
@@ -72,12 +72,12 @@ pub(crate) enum Front<'s> {
 /// Walks a part with no front around it: one whose walk is taken up
 /// late.
 pub(crate) fn closed<'s, T>(
-    check: &mut Elaborator<'s>,
-    walk: impl FnOnce(&mut Elaborator<'s>) -> T,
+    check: &mut Checker<'s>,
+    walk: impl FnOnce(&mut Checker<'s>) -> T,
 ) -> T {
-    check.elaboration.context.push(Front::Closed);
+    check.state.context.push(Front::Closed);
     let answer = walk(check);
-    check.elaboration.context.pop::<Front>();
+    check.state.context.pop::<Front>();
     answer
 }
 
@@ -86,22 +86,22 @@ pub(crate) fn closed<'s, T>(
 /// the name of a statement that binds it in front of the statement in
 /// work.
 pub(crate) fn named(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     began: Began,
     typed: Typed,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     named_in_front(check, node, began, typed).map(|(typed, _)| typed)
 }
 
 /// As `named`, and whether the part was bound in front: its name is then
 /// a part of its own, which a rule takes in a subject of its own.
 pub(crate) fn named_in_front(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     began: Began,
     typed: Typed,
-) -> Elab<(Typed, bool)> {
+) -> Stopping<(Typed, bool)> {
     match named_or_kept(check, node, began, typed)? {
         (typed, Some(began)) => {
             check.began_unused(began)?;
@@ -115,11 +115,11 @@ pub(crate) fn named_in_front(
 /// check its form (`checked::with_its_type`): from where it began
 /// where it was not bound in front, and its name where it was.
 pub(crate) fn named_with_its_type(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     began: Began,
     typed: Typed,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let (typed, began) = match named_or_kept(check, node, began, typed)? {
         (typed, Some(began)) => (typed, began),
         (name, None) => (name, check.began()),
@@ -130,27 +130,27 @@ pub(crate) fn named_with_its_type(
 /// As `named`: the name of the statement that binds the part in front,
 /// or the part itself with what it began at, which nothing took.
 fn named_or_kept(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     began: Began,
     typed: Typed,
-) -> Elab<(Typed, Option<Began>)> {
+) -> Stopping<(Typed, Option<Began>)> {
     let mark = began.raised();
     let verdict = check.verdict_since(mark);
     if verdict == Verdict::Term || matches!(check.standing(), Standing::Erased) {
         return Ok((typed, Some(began)));
     }
-    let top_level = !check.elaboration.context.any::<Front>();
+    let top_level = !check.state.context.any::<Front>();
     let Some(mut writing) = take(check) else {
         if verdict == Verdict::Undecided {
             // It stands where it is: refused where a member it leans on
             // is an action.
-            let spot = check.elaboration.place(at_node(node)).spot();
+            let spot = check.state.place(at_node(node)).spot();
             check.stands_leaning(mark, spot)?;
             return Ok((typed, Some(began)));
         }
         return Err(if top_level {
-            check.elaboration.error_found_by(
+            check.state.error_found_by(
                 Code::CallIsNoTerm,
                 "theory.md#rules",
                 at_node(node),
@@ -159,7 +159,7 @@ fn named_or_kept(
                 ),
             )
         } else {
-            check.elaboration.error_found_by(
+            check.state.error_found_by(
                 Code::CannotInfer,
                 "syntax.md#application",
                 at_node(node),
@@ -182,12 +182,12 @@ fn named_or_kept(
 /// source, which stands for it from there, and answers its local: none
 /// where no sequence stands to take the statement.
 pub(crate) fn bound_named<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     began: Began,
     typed: Typed,
     name: &'s str,
-) -> Elab<Option<luminus_rules::Local>> {
+) -> Stopping<Option<luminus_rules::Local>> {
     let Some(mut writing) = take(check) else {
         check.began_unused(began)?;
         return Ok(None);
@@ -204,11 +204,11 @@ pub(crate) fn bound_named<'s>(
 /// its name; the part itself where no sequence stands to take the
 /// statement.
 pub(crate) fn constant(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     began: Began,
     typed: Typed,
-) -> Elab<Result<Typed, Typed>> {
+) -> Stopping<Result<Typed, Typed>> {
     let Some(mut writing) = take(check) else {
         check.began_unused(began)?;
         return Ok(Err(typed));
@@ -224,11 +224,11 @@ pub(crate) fn constant(
 /// as a constant entered under `name`, and answers its local: none where
 /// no sequence stands to take the statement.
 pub(crate) fn bound_constant<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     (node, name): (Node, &'s str),
     began: Began,
     typed: Typed,
-) -> Elab<Option<luminus_rules::Local>> {
+) -> Stopping<Option<luminus_rules::Local>> {
     let Some(mut writing) = take(check) else {
         check.began_unused(began)?;
         return Ok(None);
@@ -251,16 +251,16 @@ pub(crate) struct Reservation {
 /// ended first, it leaned on the statement there (`Writing::finish`),
 /// and so did each function whose body holds it.
 pub(crate) fn settle(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     reservation: Reservation,
     gave: &luminus_rules::WalkGave,
-) -> Elab<()> {
+) -> Stopping<()> {
     let verdict = gave.verdict();
     let local = reservation.reserved.local();
     let unknown = reservation.reserved.unknown();
     check.settle_reserved(reservation.reserved, gave)?;
     decided_late(check, Value::Local(local))?;
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     run.reservations_open.retain(|(_, open)| *open != unknown);
     if !run.sequences_ended[reservation.serial as usize] && verdict != Verdict::Term {
         run.logs.held_late.push((reservation.serial, gave.clone()));

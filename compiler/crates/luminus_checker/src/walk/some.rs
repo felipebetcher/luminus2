@@ -18,7 +18,7 @@ use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Shape, Type
 use luminus_syntax::{Children, Expression, Node, Postfix};
 
 use crate::asking::unify::unknown_at;
-use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
 use crate::state::unknowns::Purpose;
 use crate::tokens::checked::checked;
 use crate::tokens::pieces::fields;
@@ -53,10 +53,10 @@ enum Argument {
 /// of a `type`, bare or applied, that leaves a value parameter out. None
 /// for any other expression, which is then read as it is written.
 pub(crate) fn formed<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
-) -> Elab<Option<luminus_rules::Typed>> {
-    let statement = check.elaboration.statement;
+) -> Stopping<Option<luminus_rules::Typed>> {
+    let statement = check.state.statement;
     let (primary, entries): (Node, Option<Children<'s>>) = match statement.expression(node) {
         Expression::Name(_) => (node, None),
         Expression::Operand {
@@ -77,7 +77,7 @@ pub(crate) fn formed<'s>(
     // said by the walk that reads the expression as written.
     if let Expression::Name(name) = statement.expression(primary) {
         let written = statement.token_text(name);
-        let run = &check.elaboration;
+        let run = &check.state;
         let now = run.statement_index;
         let of_file = run.own.get(written).is_some_and(|own| own.statement < now)
             || run.names.entries.contains_key(written);
@@ -154,7 +154,7 @@ pub(crate) fn formed<'s>(
         return Ok(given_up(check, head));
     }
 
-    let depth = check.elaboration.scope.len();
+    let depth = check.state.scope.len();
     let mut forming = Forming {
         head: Some((
             head.standing_anywhere()
@@ -174,7 +174,7 @@ pub(crate) fn formed<'s>(
             // Each field bound since stands for the parameter it was
             // made for: its binder is the entry of the scope it made.
             while forming.fields < position.min(left.len()) {
-                let local = check.elaboration.scope[depth + forming.fields].local;
+                let local = check.state.scope[depth + forming.fields].local;
                 forming.fields += 1;
                 if let Value::Local(field) = local
                     && crate::asking::unify::give_fitted(check, &mut forming.telescope, local)
@@ -212,7 +212,7 @@ pub(crate) fn formed<'s>(
             if position < left.len() {
                 let type_ = check.parameter(&forming.telescope)?;
                 let name = signs[upto].name.clone();
-                let name = name.map(|name| check.check.name(&name));
+                let name = name.map(|name| check.rules.name(&name));
                 return Ok::<_, Stop>(BinderPart {
                     name,
                     mark: Some(Class::Ghost),
@@ -240,7 +240,7 @@ pub(crate) fn formed<'s>(
                     checked(check, node, typed, parameter.expected)
                 },
             )?;
-            let name = Some(check.check.name("self"));
+            let name = Some(check.rules.name("self"));
             Ok(BinderPart {
                 name,
                 mark: None,
@@ -251,7 +251,7 @@ pub(crate) fn formed<'s>(
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, position, local| {
             let mark = (position < left.len()).then_some(Class::Ghost);
-            check.elaboration.enter_marked(None, local, mark);
+            check.state.enter_marked(None, local, mark);
         },
     );
     let type_ = type_?;
@@ -260,7 +260,7 @@ pub(crate) fn formed<'s>(
 
 /// The head of what is no some-type, walked to tell, given up: it is
 /// read again as it is written. None.
-fn given_up(check: &mut Elaborator<'_>, head: Typed) -> Option<Typed> {
+fn given_up(check: &mut Checker<'_>, head: Typed) -> Option<Typed> {
     check.given_up(head);
     None
 }
@@ -268,7 +268,7 @@ fn given_up(check: &mut Elaborator<'_>, head: Typed) -> Option<Typed> {
 /// Whether a value of a type found is packed where a type is expected:
 /// the type expected is a some-type, and the type found is a former at
 /// its arguments.
-pub(crate) fn packs(check: &mut Elaborator<'_>, found: Value, expected: Value) -> Elab<bool> {
+pub(crate) fn packs(check: &mut Checker<'_>, found: Value, expected: Value) -> Stopping<bool> {
     if fields(check, expected)?.is_none() {
         return Ok(false);
     }
@@ -284,11 +284,11 @@ pub(crate) fn packs(check: &mut Elaborator<'_>, found: Value, expected: Value) -
 /// tuple of the parameters it leaves out, each found from the type of
 /// the value, and the value.
 pub(crate) fn packed(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     walked: Typed,
     expected: Expected,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let count = fields(check, expected.type_())?.ok_or(luminus_rules::Wrong::Malformed)?;
     through(check, node, expected, count, |check, asked| {
         checked(check, node, walked, asked)
@@ -298,12 +298,12 @@ pub(crate) fn packed(
 /// The tuple of a some-type whose value `value` writes, given the type
 /// the value has there: each parameter left out is found from it.
 pub(crate) fn through<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     expected: Expected,
     count: usize,
-    value: impl FnOnce(&mut Elaborator<'s>, Expected) -> Elab<Typed>,
-) -> Elab<Typed> {
+    value: impl FnOnce(&mut Checker<'s>, Expected) -> Stopping<Typed>,
+) -> Stopping<Typed> {
     let mut value = Some(value);
     crate::tokens::checked::tupled(check, expected, count, |check, parameter| {
         if parameter.position + 1 < count {
@@ -327,11 +327,11 @@ pub(crate) fn through<'s>(
 /// some-type, or one of another former than the value's, or where the
 /// two do not unify. O(the binders of `S`).
 pub(crate) fn viewed(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     walked: Typed,
     expected: Expected,
-) -> Elab<Result<Typed, Typed>> {
+) -> Stopping<Result<Typed, Typed>> {
     let (Some(some), Some(wanted)) = (
         check.pointed(walked.type_())?,
         check.pointed(expected.type_())?,
@@ -372,12 +372,12 @@ pub(crate) fn viewed(
 /// The view of the address `walked` at `values`, once each is known:
 /// where one is still an unknown, the view waits on it.
 pub(crate) fn view_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     walked: Typed,
     expected: Expected,
     values: Vec<Value>,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     for &value in &values {
         let value = check.read_through(value)?;
         if let (Shape::Unknown { unknown, .. }, _) = check.shape(value)? {
@@ -420,7 +420,7 @@ pub(crate) fn view_at(
 }
 
 /// Whether two types are of one former at their weak heads.
-fn same_former(check: &mut Elaborator<'_>, one: Value, other: Value) -> Elab<bool> {
+fn same_former(check: &mut Checker<'_>, one: Value, other: Value) -> Stopping<bool> {
     Ok(
         match (
             crate::asking::shapes::called(
@@ -447,9 +447,9 @@ fn same_former(check: &mut Elaborator<'_>, one: Value, other: Value) -> Elab<boo
 /// The some-type, and the arguments it left out, in order; none where it
 /// leaves none out. O(the parameters) layouts of the type.
 pub(crate) fn of_cell(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     held: Value,
-) -> Elab<Option<(Value, Vec<Value>)>> {
+) -> Stopping<Option<(Value, Vec<Value>)>> {
     let weak = check.weak_head(held)?;
     if !matches!(
         crate::asking::shapes::called(
@@ -516,12 +516,12 @@ pub(crate) fn of_cell(
 /// `left` left out, each an erased field in order, then the value,
 /// written through the rule of a tuple type. O(the parameters).
 fn left_out(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     former: Value,
     telescope: &luminus_rules::Telescope,
     arguments: &[Value],
     left: &[usize],
-) -> Elab<Value> {
+) -> Stopping<Value> {
     struct Walk {
         telescope: luminus_rules::Telescope,
         values: Vec<Value>,
@@ -531,7 +531,7 @@ fn left_out(
         values: Vec::with_capacity(arguments.len()),
     });
     // The arguments given before `upto`, each at its binder.
-    let given_upto = |check: &mut Elaborator<'_>, upto: usize| -> Elab<()> {
+    let given_upto = |check: &mut Checker<'_>, upto: usize| -> Stopping<()> {
         let mut walk = walk.borrow_mut();
         while walk.values.len() < upto {
             let value = arguments[walk.values.len()];
@@ -562,7 +562,7 @@ fn left_out(
                 luminus_rules::Callee::Value(former),
                 &values,
             )?;
-            let name = Some(check.check.name("self"));
+            let name = Some(check.rules.name("self"));
             Ok(BinderPart {
                 name,
                 mark: None,
@@ -576,9 +576,7 @@ fn left_out(
                 let mut walk = walk.borrow_mut();
                 let _ = crate::asking::unify::give_fitted(check, &mut walk.telescope, variable);
                 walk.values.push(variable);
-                check
-                    .elaboration
-                    .enter_marked(None, variable, Some(Class::Ghost));
+                check.state.enter_marked(None, variable, Some(Class::Ghost));
             }
         },
     );

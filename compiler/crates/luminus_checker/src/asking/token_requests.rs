@@ -8,7 +8,7 @@
 //! Time: O(the arguments of the head) for each reading, each compared as
 //! it stands.
 
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 use crate::tokens::request::{Bound, Headed, Matched, Variable};
 use crate::tokens::{Asked, CallInWork, Roles};
 use luminus_rules::{Local, Shape, Value};
@@ -20,7 +20,7 @@ use luminus_rules::{Local, Shape, Value};
 /// waits, which the program names the token of; and a type that may
 /// convert with one of another head (`asking/unify.rs`, `head_of`). O(the
 /// spine).
-pub(crate) fn headed(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Headed>> {
+pub(crate) fn headed(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Headed>> {
     use luminus_rules::{EliminationShape, HeadShape};
     if matches!(
         check.known_head(type_)?,
@@ -115,7 +115,7 @@ pub(crate) fn headed(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<He
 /// The roles are read off the type of the head: a former's declared type,
 /// or the type of the value of a spine, `A.Owned`, whose binders say the
 /// same as a former's.
-pub(crate) fn read(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Asked>> {
+pub(crate) fn read(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Asked>> {
     let Some(Headed {
         head,
         function,
@@ -185,7 +185,7 @@ pub(crate) fn read(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Aske
 /// fixes nothing: two proofs of one proposition are one. The binders
 /// given last are those `given_last_in` finds. O(the unknowns held, and
 /// the nodes of the argument down to what stands for a binder).
-pub(crate) fn is_open(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
+pub(crate) fn is_open(check: &mut Checker<'_>, value: Value) -> Stopping<bool> {
     if holds_unknown(check, value)? {
         return Ok(true);
     }
@@ -196,7 +196,7 @@ pub(crate) fn is_open(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
 
 /// Whether a value holds an unknown that is no proof: an argument open
 /// otherwise than by a binder its call gives last. O(the unknowns held).
-pub(crate) fn holds_unknown(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
+pub(crate) fn holds_unknown(check: &mut Checker<'_>, value: Value) -> Stopping<bool> {
     for unknown in check.unknowns_held(value)? {
         let proof = match check.entry_type(unknown) {
             Some(type_) => check.is_proposition(type_)?,
@@ -232,11 +232,11 @@ pub(crate) fn holds_unknown(check: &mut Elaborator<'_>, value: Value) -> Elab<bo
 /// candidate is read there (`heads::where_it_stands`). O(the nodes of the
 /// argument).
 pub(crate) fn matching(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     asked: Value,
     theirs: Value,
     bound: &mut Bound,
-) -> Elab<Matched> {
+) -> Stopping<Matched> {
     let before = bound.len();
     crate::asking::heads::where_it_stands(check, |check| {
         bound.truncate(before);
@@ -246,11 +246,11 @@ pub(crate) fn matching(
 
 /// `matching`, read as it stands.
 pub(crate) fn matched(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     asked: Value,
     theirs: Value,
     bound: &mut Bound,
-) -> Elab<Matched> {
+) -> Stopping<Matched> {
     let asked = check.force(asked)?;
     let variable = match check.shape(asked)? {
         (Shape::Unknown { unknown, .. }, _) => Some(Variable::Unknown(unknown)),
@@ -303,11 +303,11 @@ pub(crate) fn matched(
 /// The arguments of two calls of one member, or the fields of two tuples,
 /// matched in order: no where one is no, else in doubt where one is.
 pub(crate) fn matched_all(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     ones: luminus_rules::Arguments,
     others: luminus_rules::Arguments,
     bound: &mut Bound,
-) -> Elab<Matched> {
+) -> Stopping<Matched> {
     let mut answer = Matched::Yes;
     for position in 0..ones.count() {
         let one = check.argument_at(ones, position)?;
@@ -323,7 +323,7 @@ pub(crate) fn matched_all(
 
 /// Two values a pattern compares, by conversion: two closed values that
 /// compute to a form and differ cannot be one.
-pub(crate) fn compared(check: &mut Elaborator<'_>, one: Value, other: Value) -> Elab<Matched> {
+pub(crate) fn compared(check: &mut Checker<'_>, one: Value, other: Value) -> Stopping<Matched> {
     Ok(if check.converts_as_it_stands(one, other)? {
         Matched::Yes
     } else if computed(check, one)? && computed(check, other)? {
@@ -336,7 +336,7 @@ pub(crate) fn compared(check: &mut Elaborator<'_>, one: Value, other: Value) -> 
 /// Whether a member is a former or a constructor: two calls of two such
 /// are never one.
 pub(crate) fn data_member(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
     member: luminus_rules::terms::Member,
 ) -> bool {
@@ -355,7 +355,7 @@ pub(crate) fn data_member(
 }
 
 /// The address of a token type, where its former has one.
-pub(crate) fn address_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Value>> {
+pub(crate) fn address_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Value>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };
@@ -363,7 +363,7 @@ pub(crate) fn address_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Optio
 }
 
 /// Whether a value is closed and computes to a form at its head.
-pub(crate) fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
+pub(crate) fn computed(check: &mut Checker<'_>, value: Value) -> Stopping<bool> {
     Ok(check.is_closed(value)? && !matches!(check.weak_head(value)?, Value::Neutral(_)))
 }
 
@@ -400,10 +400,7 @@ pub(crate) fn member_key(
     block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
     member: luminus_rules::terms::Member,
 ) -> luminus_names::names::Key {
-    (
-        crate::state::elaboration::address(block).unwrap_or(0),
-        member,
-    )
+    (crate::state::checker::address(block).unwrap_or(0), member)
 }
 
 impl Head {
@@ -429,9 +426,9 @@ impl Rooted {
 /// Whether a value is a variable that stands for a binder given last of
 /// a call in work, while its other arguments are walked: what the search
 /// reads there is open. O(the calls in work and what they give last).
-pub(crate) fn stands_for_last(check: &Elaborator<'_>, value: Value) -> bool {
+pub(crate) fn stands_for_last(check: &Checker<'_>, value: Value) -> bool {
     check
-        .elaboration
+        .state
         .context
         .iter::<CallInWork>()
         .any(|(_, call)| call.standing.iter().any(|(_, standing)| *standing == value))
@@ -442,10 +439,10 @@ pub(crate) fn stands_for_last(check: &Elaborator<'_>, value: Value) -> bool {
 /// does not reduce, as `append(d, done)` with `d` given last, which
 /// `is_open` reads too. O(the nodes of the value down to them).
 pub(crate) fn given_last_in(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     value: Value,
     found: &mut Vec<Local>,
-) -> Elab<()> {
+) -> Stopping<()> {
     let forced = check.force(value)?;
     if stands_for_last(check, forced) {
         if let Value::Local(local) = forced {
@@ -463,6 +460,6 @@ pub(crate) fn given_last_in(
 }
 
 /// The head of a token type, as the search reads it.
-pub(crate) fn token_head(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Head>> {
+pub(crate) fn token_head(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Head>> {
     Ok(headed(check, type_)?.map(|headed| headed.head))
 }

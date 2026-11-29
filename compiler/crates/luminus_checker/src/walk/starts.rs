@@ -36,21 +36,21 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{Typed, Value};
 use luminus_syntax::{Expression, Node, Postfix, Statement, Token};
 
-use crate::state::elaboration::{Elab, Elaborator, node as at_node};
+use crate::state::checker::{Checker, Stopping, node as at_node};
 
 /// The start of a constructor where the value written to the cell at
 /// `at` is a constructor with an entry `.Uninitialized`: true where it
 /// was written so, false where the write is any other.
 pub(crate) fn started(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     item: Node,
     at: &Typed,
     value: Node,
-) -> Elab<bool> {
-    let Some((name, entries)) = constructor_entries(check.elaboration.statement, value) else {
+) -> Stopping<bool> {
+    let Some((name, entries)) = constructor_entries(check.state.statement, value) else {
         return Ok(false);
     };
-    let statement = check.elaboration.statement;
+    let statement = check.state.statement;
     let mut given = Vec::with_capacity(entries.len());
     let mut empty = false;
     for entry in entries {
@@ -58,10 +58,10 @@ pub(crate) fn started(
         let Some(field) = entry.name else {
             return Ok(false);
         };
-        let uninitialized = is_uninitialized(check.elaboration.statement, entry.value);
+        let uninitialized = is_uninitialized(check.state.statement, entry.value);
         // A field written a start is started in its own cell
         // (`places::write_cell`).
-        empty |= uninitialized || is_start(check.elaboration.statement, entry.value);
+        empty |= uninitialized || is_start(check.state.statement, entry.value);
         given.push((field, entry.value, uninitialized));
     }
     if !empty {
@@ -102,7 +102,7 @@ pub(crate) fn started(
         }
     }
     if !given_in_scope.is_empty() {
-        check.elaboration.logs.started.insert(shell, given_in_scope);
+        check.state.logs.started.insert(shell, given_in_scope);
     }
     Ok(true)
 }
@@ -134,12 +134,12 @@ pub fn is_start(statement: Statement<'_>, value: Node) -> bool {
 /// marked, or of a class nothing runs, or where nothing runs; the binding
 /// is then checked as any, which refuses the `.Uninitialized` entry.
 pub(crate) fn binding(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     item: Node,
     name: Token,
     declared_type: Node,
     value: Node,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     if matches!(check.standing(), luminus_rules::Standing::Erased) {
         return Ok(false);
     }
@@ -205,10 +205,10 @@ fn is_uninitialized(statement: Statement<'_>, value: Node) -> bool {
 /// The number of the constructor of the cell type `of` the write names:
 /// by its name, or the one of a record for `.(...)`.
 fn constructor_number(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     of: Value,
     name: Option<Token>,
-) -> Elab<Option<u32>> {
+) -> Stopping<Option<u32>> {
     let Some((mentioned, _)) = crate::asking::shapes::called(
         check,
         crate::asking::shapes::Stands::WhereTheStepStands,
@@ -218,13 +218,13 @@ fn constructor_number(
         return Ok(None);
     };
     let Some(constructors) = check
-        .elaboration
+        .state
         .constructors(mentioned.block, mentioned.member)
         .map(<[luminus_names::names::Constructor]>::to_vec)
     else {
         return Ok(None);
     };
-    let statement = check.elaboration.statement;
+    let statement = check.state.statement;
     Ok(match name {
         None => (constructors.len() == 1).then_some(0),
         Some(name) => {
@@ -240,14 +240,14 @@ fn constructor_number(
 /// The whole access to the cell at `address`, emptied: LUS4018 where no
 /// access is there, LUS4019 where it is less than the whole.
 fn whole_empty(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     item: Node,
     of: Value,
     address: Value,
-) -> Elab<crate::tokens::Held> {
+) -> Stopping<crate::tokens::Held> {
     let empty = crate::tokens::pieces::content(check, of, None)?;
     let Some(part) = crate::tokens::access_part_at(check, item, address)? else {
-        return Err(check.elaboration.error_found_by(
+        return Err(check.state.error_found_by(
             Code::NoAccessHere,
             "memory.md",
             at_node(item),
@@ -261,7 +261,7 @@ fn whole_empty(
     )?
     .ok_or(luminus_rules::Wrong::Malformed)?;
     if !crate::asking::heads::is_whole(check, type_, part)? {
-        return Err(check.elaboration.error_found_by(
+        return Err(check.state.error_found_by(
             Code::AccessNotWhole,
             "memory.md",
             at_node(item),
@@ -270,7 +270,7 @@ fn whole_empty(
     }
     match crate::tokens::found(check, item, type_)? {
         Some(held) => Ok(held),
-        None => Err(check.elaboration.error_found_by(
+        None => Err(check.state.error_found_by(
             Code::NoAccessHere,
             "memory.md",
             at_node(item),

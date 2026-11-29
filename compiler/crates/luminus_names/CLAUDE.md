@@ -17,7 +17,7 @@ from it before any block is checked. Terms are read through
 - `marks`: what the prefixes at the head of a node say, read in one
   place.
 - `names`: the names of a file, the module a file is once checked, and
-  the modules of a run; what a block gives them (`Elaborated`), which
+  the modules of a run; what a block gives them (`CheckedBlock`), which
   holds the `Admitted` of the block where it stood, and its block bare
   where it did not.
 - `outside`: what a block asks of what is outside it beside the parts

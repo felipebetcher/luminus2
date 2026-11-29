@@ -23,7 +23,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{Expected, Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node};
 
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 
 /// What a path leaves where it gives its value.
 #[derive(Clone, Copy)]
@@ -52,8 +52,8 @@ enum Way<'s> {
 impl Way<'_> {
     /// How deep the scope was where what the path leaves began: a cell
     /// bound since ends on the path.
-    fn depth(&self, check: &Elaborator<'_>) -> usize {
-        let run = &check.elaboration;
+    fn depth(&self, check: &Checker<'_>) -> usize {
+        let run = &check.state;
         match self {
             Way::Jump(jump) if jump.breaks => run
                 .context
@@ -78,12 +78,12 @@ impl Way<'_> {
 /// its own value, and `expected` the type asked of that value, by which
 /// an end of a part in work is told.
 pub(crate) fn leave<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     value: Option<Node>,
     leaves: Leaves,
     expected: Option<Expected>,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     // A branch after `else` ends what the block around it ends.
     let ends = match leaves {
         Leaves::Block(_) => crate::walk::writes::ends_at(check, node),
@@ -104,7 +104,7 @@ pub(crate) fn leave<'s>(
             let named = match jump.breaks {
                 true => {
                     let value = crate::walk::loops::break_value(check, node, jump)?;
-                    let run = &check.elaboration;
+                    let run = &check.state;
                     let asked = run
                         .context
                         .get::<crate::walk::writes::Ends>(
@@ -137,7 +137,7 @@ pub(crate) fn leave<'s>(
                 return crate::walk::expression::check_against(check, value, expected);
             }
             if check
-                .elaboration
+                .state
                 .context
                 .get::<crate::walk::writes::Ends>(ends)
                 .meeting()
@@ -146,7 +146,7 @@ pub(crate) fn leave<'s>(
                 return crate::walk::meetings::end(check, node, (ends, value), depth, expected);
             }
             let asked = check
-                .elaboration
+                .state
                 .context
                 .get::<crate::walk::writes::Ends>(ends)
                 .value();
@@ -167,12 +167,12 @@ pub(crate) fn leave<'s>(
 /// hypotheses contradict): a statement of `Empty` the contradiction
 /// decides stands before the end (`statements::contradiction_bound`).
 fn valued(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     value: Option<Node>,
     (leaves, depth): (Leaves, usize),
     expected: Option<Expected>,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let typed = if !crate::walk::cells::ending(check, depth, value) {
         crate::walk::statements::block_value(check, node, value, expected)?
     } else {
@@ -188,8 +188,8 @@ fn valued(
             None => crate::walk::statements::block_value(check, node, None, expected)?,
         }
     };
-    if check.elaboration.of_statement.body == Some(node)
-        && check.elaboration.unreached == 0
+    if check.state.of_statement.body == Some(node)
+        && check.state.unreached == 0
         && crate::asking::unify::never_built_here(check)?.is_none()
         && !crate::asking::unify::live_held(check)?.is_empty()
         && crate::tokens::contradicts(check, node)?
@@ -204,8 +204,8 @@ fn valued(
 /// loop around it, whose exits stand where its jumps do. Any other loop
 /// is a value there, so that what it leaves of the block around it ends
 /// after it.
-fn hands_on(check: &Elaborator<'_>, value: Node) -> bool {
-    match check.elaboration.statement.expression(value) {
+fn hands_on(check: &Checker<'_>, value: Node) -> bool {
+    match check.state.statement.expression(value) {
         Expression::Block { .. } | Expression::Match { .. } => true,
         Expression::Loop { body, .. } => crate::walk::loops::calls_a_loop(check, body),
         _ => false,
@@ -219,10 +219,10 @@ fn hands_on(check: &Elaborator<'_>, value: Node) -> bool {
 /// that is no `Unit` is LUS2027, as a block's is (`walk/statements.rs`,
 /// `takes_its_type`).
 fn broken(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     value: Option<Node>,
     asked: Value,
-) -> Elab<Option<luminus_rules::Local>> {
+) -> Stopping<Option<luminus_rules::Local>> {
     let Some(node) = value else {
         return Ok(None);
     };
@@ -236,10 +236,10 @@ fn broken(
         && let type_ = check.local_type(local)
         && !matches!(check.is_the_unit(type_), Ok(true) | Err(_))
     {
-        return Err(check.elaboration.error_found_by(
+        return Err(check.state.error_found_by(
             Code::BlockHasValue,
             "values.md#loop",
-            crate::state::elaboration::node(node),
+            crate::state::checker::node(node),
             Message::new("this loop gives no value: leave it with `name.break()`"),
         ));
     }
@@ -247,10 +247,10 @@ fn broken(
 }
 
 fn name(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     value: Option<Node>,
     type_: Option<Value>,
-) -> Elab<Option<luminus_rules::Local>> {
+) -> Stopping<Option<luminus_rules::Local>> {
     let Some(value) = value else {
         return Ok(None);
     };

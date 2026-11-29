@@ -14,6 +14,7 @@ pub(crate) mod heads;
 pub(crate) mod instances;
 pub(crate) mod library;
 pub(crate) mod log_entries;
+pub(crate) mod operands;
 pub(crate) mod parts;
 pub(crate) mod shapes;
 pub(crate) mod token_requests;

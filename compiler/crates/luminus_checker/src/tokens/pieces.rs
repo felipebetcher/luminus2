@@ -41,48 +41,48 @@ use luminus_rules::{
 };
 use luminus_syntax::Node;
 
-use crate::state::elaboration::{Elab, Elaborator, Stop};
+use crate::state::checker::{Checker, Stop, Stopping};
 use crate::tokens::errors::no_room;
 use crate::tokens::{Held, held_local, memory_value, token_walked};
 use luminus_names::role_table::Role;
 
 /// A member of the library by name, imported, at its arguments.
-fn library_at(check: &mut Elaborator<'_>, name: Role, arguments: &[Value]) -> Elab<Value> {
-    let found = check.elaboration.role(name);
+fn library_at(check: &mut Checker<'_>, name: Role, arguments: &[Value]) -> Stopping<Value> {
+    let found = check.state.role(name);
     let Some((block, member)) = found else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let target = check.check.import(block, member);
+    let target = check.rules.import(block, member);
     Ok(crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), arguments)?.0)
 }
 
 /// The constructor `number` of a `type` of the library, at its
 /// arguments, parameters first.
 fn constructor_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     name: Role,
     number: usize,
     arguments: &[Value],
-) -> Elab<Value> {
-    let found = check.elaboration.role(name);
+) -> Stopping<Value> {
+    let found = check.state.role(name);
     let Some((block, member)) = found else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let Some(constructor) = check
-        .elaboration
+        .state
         .constructors(Some(block), member)
         .and_then(|constructors| constructors.get(number))
         .map(|constructor| constructor.member)
     else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let target = check.check.import(block, constructor);
+    let target = check.rules.import(block, constructor);
     Ok(crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), arguments)?.0)
 }
 
 /// The content of a cell of type `of`: `.Uninitialized`, or
 /// `.Initialized(value)`.
-pub(crate) fn content(check: &mut Elaborator<'_>, of: Value, value: Option<Value>) -> Elab<Value> {
+pub(crate) fn content(check: &mut Checker<'_>, of: Value, value: Option<Value>) -> Stopping<Value> {
     match value {
         None => constructor_at(check, Role::Content, 0, &[of]),
         Some(value) => constructor_at(check, Role::Content, 1, &[of, value]),
@@ -92,11 +92,11 @@ pub(crate) fn content(check: &mut Elaborator<'_>, of: Value, value: Option<Value
 /// The address of a field of the record at `at`, as a value, written
 /// through the rule where nothing is counted.
 pub(crate) fn field_address(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     at: Value,
     field: luminus_rules::FieldAt,
     cell: Value,
-) -> Elab<Value> {
+) -> Stopping<Value> {
     let pointer =
         memory_value(check, Role::Pointer, &[cell])?.ok_or(luminus_rules::Wrong::Malformed)?;
     check.computed_value(|check| {
@@ -110,11 +110,11 @@ pub(crate) fn field_address(
 /// `values`, as a value, written through the rule where nothing
 /// is counted (`luminus_rules`, `cell_views.rs`).
 pub(crate) fn view_address(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     at: Value,
     some: Value,
     values: &[Value],
-) -> Elab<Value> {
+) -> Stopping<Value> {
     let value_type = check.view_binder(some, values)?;
     let pointer = memory_value(check, Role::Pointer, &[value_type])?
         .ok_or(luminus_rules::Wrong::Malformed)?;
@@ -134,8 +134,8 @@ pub(crate) fn view_address(
 /// The family of an access, the default `Shell` gives its last binder,
 /// read where it is given the arguments of a shell of the access
 /// `access`, none taken and none kept. O(the binders of `Shell`).
-pub(crate) fn access_family(check: &mut Elaborator<'_>, access: [Value; 4]) -> Elab<Value> {
-    let Some((block, member)) = check.elaboration.role(Role::Shell) else {
+pub(crate) fn access_family(check: &mut Checker<'_>, access: [Value; 4]) -> Stopping<Value> {
+    let Some((block, member)) = check.state.role(Role::Shell) else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let piece = library_at(check, Role::NamedPiece, &[])?;
@@ -158,13 +158,13 @@ pub(crate) fn access_family(check: &mut Elaborator<'_>, access: [Value; 4]) -> E
 /// The type of a member of the library, mentioned at a site of its own,
 /// so that the levels its type reads are those of a mention in the block.
 fn sited_type<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     (block, member): (
         &'s std::sync::Arc<luminus_rules::terms::Block>,
         luminus_rules::terms::Member,
     ),
-) -> Elab<Value> {
-    let target = check.check.import(block, member);
+) -> Stopping<Value> {
+    let target = check.rules.import(block, member);
     Ok(crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?.1)
 }
 
@@ -173,11 +173,11 @@ fn sited_type<'s>(
 /// function whose type is not on its head: it is applied at the type of
 /// the parameter of `Shelled`, which is the family's of a shell too.
 pub(crate) fn family_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     family: Value,
     arguments: [Value; 4],
-) -> Elab<Value> {
-    let Some((block, member)) = check.elaboration.role(Role::Shelled) else {
+) -> Stopping<Value> {
+    let Some((block, member)) = check.state.role(Role::Shelled) else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let declared = sited_type(check, (block, member))?;
@@ -190,11 +190,11 @@ pub(crate) fn family_at(
 /// The type of a piece of a cut of the token of `family` at `at` of the
 /// part `part`.
 fn piece_type(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     (of, at, part): (Value, Value, Value),
     family: Value,
     piece: Piece,
-) -> Elab<Value> {
+) -> Stopping<Value> {
     match piece {
         Piece::Cell { field, cell, value } => {
             let cell = crate::tokens::pieces::cell_type(check, of, field, cell)?;
@@ -209,11 +209,11 @@ fn piece_type(
 /// The type a `tracked` field comes out of a cut at: its own, or below
 /// the whole, its part scaled by the part of the access `outer`.
 pub(crate) fn token_type(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     type_: Value,
     scaled: Option<u32>,
     outer: Value,
-) -> Elab<Value> {
+) -> Stopping<Value> {
     let Some(position) = scaled else {
         return Ok(type_);
     };
@@ -242,12 +242,12 @@ pub(crate) fn token_type(
 /// content and part `access`, naming each token of `named`, its type and
 /// the token, and keeping the constructor `kept` where it starts one.
 fn shell_type(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     (access, family): ([Value; 4], Value),
     named: &[(Value, Value)],
     kept: Option<u32>,
-) -> Elab<Value> {
+) -> Stopping<Value> {
     let piece = library_at(check, Role::NamedPiece, &[])?;
     let mut taken = constructor_at(check, Role::List, 0, &[piece])?;
     for &(type_, token) in named.iter().rev() {
@@ -277,12 +277,12 @@ fn shell_type(
 /// is not single by the variable of its binder, at the type of its piece,
 /// which a cut below the whole scales.
 fn pieces_type(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     (access, family): ([Value; 4], Value),
     pieces: &[Piece],
     kept: Option<u32>,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let [of, at, _, part] = access;
     let bound = std::cell::RefCell::new(Vec::with_capacity(pieces.len()));
     let types = std::cell::RefCell::new(Vec::with_capacity(pieces.len()));
@@ -321,7 +321,7 @@ fn pieces_type(
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, variable| {
             // Each piece is in scope for the shell, which names it.
-            check.elaboration.enter_marked(None, variable, None);
+            check.state.enter_marked(None, variable, None);
             bound.borrow_mut().push(variable);
         },
     )
@@ -330,7 +330,11 @@ fn pieces_type(
 /// A cut of a token, written in front of the statement in work: the
 /// pieces the rules say it gives, each with the token it is opened
 /// into; the shell comes into scope with no name.
-pub(crate) fn cut(check: &mut Elaborator<'_>, node: Node, held: &Held) -> Elab<Vec<(Piece, Held)>> {
+pub(crate) fn cut(
+    check: &mut Checker<'_>,
+    node: Node,
+    held: &Held,
+) -> Stopping<Vec<(Piece, Held)>> {
     cut_at(check, node, held, None).map(|(pieces, _)| pieces)
 }
 
@@ -339,11 +343,11 @@ pub(crate) fn cut(check: &mut Elaborator<'_>, node: Node, held: &Held) -> Elab<V
 /// empty access to each field of that constructor (`language/memory.md`,
 /// A variant in a cell). The pieces, and the local of the shell.
 pub(crate) fn cut_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     held: &Held,
     kept: Option<u32>,
-) -> Elab<(Vec<(Piece, Held)>, luminus_rules::Local)> {
+) -> Stopping<(Vec<(Piece, Held)>, luminus_rules::Local)> {
     let Some(access) = check.access_parts(held.type_)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
@@ -352,31 +356,31 @@ pub(crate) fn cut_at(
 }
 
 /// The instance a cut is through, written where the rule asks it.
-pub(crate) type Through<'a, 's> = &'a dyn Fn(&mut Elaborator<'s>) -> Elab<Typed>;
+pub(crate) type Through<'a, 's> = &'a dyn Fn(&mut Checker<'s>) -> Stopping<Typed>;
 
 /// A cut of a token of a former that holds the content of its cell,
 /// through its instance of `Shelled`, whose family is `family` and which
 /// `instance` writes: as an access's, its pieces and its shell of the
 /// family.
 pub(crate) fn cut_shelled<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     held: &Held,
     family: Value,
     instance: Through<'_, 's>,
-) -> Elab<Vec<(Piece, Held)>> {
+) -> Stopping<Vec<(Piece, Held)>> {
     cut_of(check, node, held, (family, Some(instance)), None).map(|(pieces, _)| pieces)
 }
 
 /// A cut of a token of `family`, through the instance where one is given:
 /// the pieces, and the local of the shell.
 fn cut_of<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     held: &Held,
     (family, instance): (Value, Option<Through<'_, 's>>),
     kept: Option<u32>,
-) -> Elab<(Vec<(Piece, Held)>, luminus_rules::Local)> {
+) -> Stopping<(Vec<(Piece, Held)>, luminus_rules::Local)> {
     let Some(access) = check.family_parts(family, held.type_)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
@@ -386,10 +390,10 @@ fn cut_of<'s>(
     if let Some(record) = check.cell_record(of)?
         && crate::asking::unify::private_constructor(check, record)?
     {
-        return Err(check.elaboration.error_found_by(
+        return Err(check.state.error_found_by(
             luminus_diagnostics::Code::TokensOpenedOutsideModule,
             "memory.md#the-cut",
-            crate::state::elaboration::node(node),
+            crate::state::checker::node(node),
             luminus_diagnostics::Message::new(
                 "the cell holds a record whose constructor only its module writes: only that module reaches its fields",
             ),
@@ -402,10 +406,10 @@ fn cut_of<'s>(
         // Below the whole a content that holds a token with no part is
         // not cut (`language/memory.md`, The cut).
         Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Cut)) if !whole => {
-            return Err(check.elaboration.error_found_by(
+            return Err(check.state.error_found_by(
                 luminus_diagnostics::Code::AccessNotWhole,
                 "memory.md",
-                crate::state::elaboration::node(node),
+                crate::state::checker::node(node),
                 luminus_diagnostics::Message::new(
                     "the cell holds a token whose former has no instance of `Fractional`, so its record is cut at part 1 only",
                 ),
@@ -453,12 +457,12 @@ fn cut_of<'s>(
 /// is made here alone, and no caller holds a list that must agree with
 /// it by place.
 pub(crate) fn mend(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     shell: &Held,
     content: Value,
-    mut piece_of: impl FnMut(&mut Elaborator<'_>, luminus_rules::Piece) -> Elab<Held>,
-) -> Elab<Held> {
+    mut piece_of: impl FnMut(&mut Checker<'_>, luminus_rules::Piece) -> Stopping<Held>,
+) -> Stopping<Held> {
     let Some([of, at, held, part, _, kept, family]) = check.shell_parts(shell.type_)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
@@ -524,11 +528,11 @@ pub(crate) enum Unwritten {
 /// as they are, `was` its type at the fields as they were. O(one
 /// comparison).
 pub(crate) fn unwritten(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     mark: Option<luminus_rules::terms::Class>,
     now: Value,
     was: Option<Value>,
-) -> Elab<Unwritten> {
+) -> Stopping<Unwritten> {
     let class = check.class_of(now)?;
     let erased = mark == Some(luminus_rules::terms::Class::Ghost)
         || class.proposition
@@ -556,18 +560,18 @@ pub(crate) fn unwritten(
 /// every field in the program must be given, and each erased one is
 /// decided.
 pub(crate) fn record_of(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     of: Value,
     (before, kept): (Option<Value>, Option<u32>),
     fields: &[(u32, Value)],
-) -> Elab<Option<Value>> {
+) -> Stopping<Option<Value>> {
     // A packed record is the record read through `unpack`, its fields
     // too, and the record built is packed again.
     let Some(inner) = check.unaligned_of(of)? else {
         return record_of_cell(check, node, of, (before, kept), fields);
     };
-    let unpack = |check: &mut Elaborator<'_>, type_, item| -> Elab<Value> {
+    let unpack = |check: &mut Checker<'_>, type_, item| -> Stopping<Value> {
         check
             .packed_value(of, false, type_, item)?
             .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
@@ -603,12 +607,12 @@ pub(crate) fn record_of(
 /// The record of the fields given, in a cell of type `of` that is not
 /// packed.
 fn record_of_cell(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     of: Value,
     (before, kept): (Option<Value>, Option<u32>),
     fields: &[(u32, Value)],
-) -> Elab<Option<Value>> {
+) -> Stopping<Option<Value>> {
     // The record within the cell type: the type itself, or the value of
     // a some-type at the parameters `before` packs.
     let outer = crate::tokens::pieces::fields(check, of)?;
@@ -674,26 +678,26 @@ fn record_of_cell(
                             return Err(crate::asking::unify::waits_not_yet(
                                 check,
                                 on,
-                                crate::state::elaboration::node(node),
+                                crate::state::checker::node(node),
                             ));
                         }
                         // A budget passed is no answer: the limit refuses.
                         crate::tokens::Proved::Stopped(budget) => {
-                            return Err(check.elaboration.error_found_by(
+                            return Err(check.state.error_found_by(
                                 luminus_diagnostics::Code::BudgetPassed,
                                 "errors.md#limits",
-                                crate::state::elaboration::node(node),
-                                crate::state::elaboration::passed(
+                                crate::state::checker::node(node),
+                                crate::state::checker::passed(
                                     "the decision of a fact of a record mended",
                                     budget,
                                 ),
                             ));
                         }
                         crate::tokens::Proved::No(_) => {
-                            return Err(check.elaboration.error_found_by(
+                            return Err(check.state.error_found_by(
                                 luminus_diagnostics::Code::ArithmeticHoleFails,
                                 "proofs.md#decided-arithmetic",
-                                crate::state::elaboration::node(node),
+                                crate::state::checker::node(node),
                                 luminus_diagnostics::Message::new(
                                     "a record is mended from the fields as they are, and a fact of it does not hold of them",
                                 ),
@@ -719,7 +723,7 @@ fn record_of_cell(
                     differ.found,
                     differ.expected,
                     "theory.md#conversion-and-equality",
-                    crate::state::elaboration::node(node),
+                    crate::state::checker::node(node),
                 ));
             }
             Err(refusal) => return Err(refusal.into()),
@@ -738,7 +742,7 @@ fn record_of_cell(
                 return Ok(None);
             };
             let Some(constructor) = check
-                .elaboration
+                .state
                 .constructors(mentioned.block, mentioned.member)
                 .and_then(|constructors| constructors.get(record_fields.constructor as usize))
                 .map(|constructor| constructor.member)
@@ -748,7 +752,7 @@ fn record_of_cell(
             let Some(block) = mentioned.block else {
                 return Ok(None);
             };
-            let target = check.check.import(block, constructor);
+            let target = check.rules.import(block, constructor);
             let mut all = Vec::new();
             if let Some(arguments) = arguments {
                 for position in 0..arguments.count().min(parameters as u32) {
@@ -780,11 +784,11 @@ fn record_of_cell(
 /// of what it mentions, each erased, then the field, written through the
 /// rule of a tuple type (`luminus_rules`, `cells.rs`).
 pub(crate) fn cell_type(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     of: Value,
     field: luminus_rules::FieldAt,
     cell: luminus_rules::FieldCell,
-) -> Elab<Value> {
+) -> Stopping<Value> {
     let luminus_rules::FieldCell::Mentions = cell else {
         return match cell {
             luminus_rules::FieldCell::Type(type_) => Ok(type_),
@@ -803,7 +807,7 @@ pub(crate) fn cell_type(
             let last = position + 1 == count;
             let mark = (!last).then_some(luminus_rules::terms::Class::Ghost);
             // The value of a some-type is named `self` (`walk/some.rs`).
-            let name = last.then(|| check.check.name("self"));
+            let name = last.then(|| check.rules.name("self"));
             Ok::<_, Stop>(luminus_rules::BinderPart {
                 name,
                 mark,
@@ -815,7 +819,7 @@ pub(crate) fn cell_type(
         |check, position, variable| {
             // Each binder is in scope for the types of those after it.
             let mark = (position + 1 < count).then_some(luminus_rules::terms::Class::Ghost);
-            check.elaboration.enter_marked(None, variable, mark);
+            check.state.enter_marked(None, variable, mark);
             bound.borrow_mut().push(variable);
         },
     );
@@ -824,6 +828,6 @@ pub(crate) fn cell_type(
 
 /// How many fields a type has where it is a some-type, read by the
 /// rules' one reader of its shape (`Check::some_type`).
-pub(crate) fn fields(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<usize>> {
+pub(crate) fn fields(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<usize>> {
     Ok(check.some_type(type_)?.map(|count| count as usize))
 }

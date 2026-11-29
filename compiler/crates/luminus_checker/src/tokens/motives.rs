@@ -8,7 +8,7 @@
 //! Time: one abstraction of the type expected for each motive, and one
 //! exclusion for each constructor with a branch of its own.
 
-use crate::state::elaboration::{Elab, Elaborator, Stop, Tried, node as at_node};
+use crate::state::checker::{Checker, Stop, Stopping, Tried, node as at_node};
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::{
     BinderPart, DefaultPart, Equation, Exclusion, Expected, Hypothesis, Motive, Stated, Typed,
@@ -21,7 +21,7 @@ use luminus_syntax::Node;
 /// Refinement): a scrutinee that is no variable, which no refinement
 /// reaches. One whose type has one value, a proof or a token, is every
 /// value of its type: nothing of the type expected is read as it.
-pub(crate) fn abstracts(check: &mut Elaborator<'_>, value: Value, type_: Value) -> Elab<bool> {
+pub(crate) fn abstracts(check: &mut Checker<'_>, value: Value, type_: Value) -> Stopping<bool> {
     Ok(!matches!(check.weak_head(value)?, Value::Local(_))
         && !check.one_value_type(type_)?
         && matches!(check.one_value(type_), Ok(None)))
@@ -35,12 +35,12 @@ pub(crate) fn abstracts(check: &mut Elaborator<'_>, value: Value, type_: Value) 
 /// on an address that waits (`tokens/cases.rs`) take it so. O(the type
 /// expected), and one typing of the family.
 pub(crate) fn motive_read_off(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     expected: Expected,
     value: Value,
     inside: luminus_rules::Environment,
     abstracted: bool,
-) -> Elab<Motive> {
+) -> Stopping<Motive> {
     let constant = Motive::Constant(expected);
     if !abstracted {
         return Ok(constant);
@@ -60,11 +60,11 @@ pub(crate) fn motive_read_off(
 /// abstracted, where it types: a family under the variable of the rule.
 /// None where it does not, and what typing it did is given up.
 pub(crate) fn family_motive(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     family: luminus_rules::terms::Term,
     inside: luminus_rules::Environment,
-) -> Elab<Option<Motive>> {
-    let tried = crate::state::elaboration::attempt(check, |check| {
+) -> Stopping<Option<Motive>> {
+    let tried = crate::state::checker::attempt(check, |check| {
         Ok(match check.infer(family, inside) {
             Ok(family) => Tried::Kept(family),
             Err(_) => Tried::GivenUp(()),
@@ -77,7 +77,11 @@ pub(crate) fn family_motive(
 }
 
 /// The `Equal` in scope at the type and the two sides of an equation.
-pub(crate) fn equal_of(check: &mut Elaborator<'_>, node: Node, equation: &Equation) -> Elab<Value> {
+pub(crate) fn equal_of(
+    check: &mut Checker<'_>,
+    node: Node,
+    equation: &Equation,
+) -> Stopping<Value> {
     let sides = [equation.left_type, equation.left, equation.right];
     crate::asking::library::equal_of_role(check, at_node(node), sides)
 }
@@ -88,10 +92,10 @@ pub(crate) fn equal_of(check: &mut Elaborator<'_>, node: Node, equation: &Equati
 /// value: the names the branch binds are not open in the builder yet, and
 /// `hypothesis_type` writes it once they are.
 pub(crate) fn stated(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     hypothesis: &Hypothesis<'_>,
-) -> Elab<Option<Value>> {
+) -> Stopping<Option<Value>> {
     match &hypothesis.stated {
         Stated::Equation(equation) => equal_of(check, node, equation).map(Some),
         // A file that knows no `Equal` or no `Empty` states none.
@@ -116,10 +120,10 @@ pub(crate) fn stated(
 /// parameters of the type of the scrutinee (`language/syntax.md`, The
 /// hypotheses of a branch). O(the fields).
 pub(crate) fn excluded(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     exclusion: &Exclusion,
-) -> Elab<Value> {
+) -> Stopping<Value> {
     let fields = check.excluded_fields(exclusion)?;
     let count = fields
         .as_ref()
@@ -169,7 +173,7 @@ pub(crate) fn excluded(
                 }
                 bound.push(local);
             }
-            check.elaboration.enter(None, local);
+            check.state.enter(None, local);
         },
         |check, _| empty(check, node),
     );
@@ -183,13 +187,13 @@ pub(crate) fn excluded(
 /// indices the constructor gives and of its value at `fields`. O(the
 /// indices).
 pub(crate) fn indexed_sides(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     exclusion: &Exclusion,
     family: luminus_rules::Telescope,
     indices: Vec<Value>,
     fields: &[Value],
     value: Value,
-) -> Elab<[Value; 3]> {
+) -> Stopping<[Value; 3]> {
     let count = indices.len();
     let state = std::cell::RefCell::new((family, Vec::with_capacity(count)));
     let typed = crate::asking::function_drivers::tuple_type_driven(
@@ -219,7 +223,7 @@ pub(crate) fn indexed_sides(
                 let _ = crate::asking::unify::give_fitted(check, family, local);
                 bound.push(local);
             }
-            check.elaboration.enter(None, local);
+            check.state.enter(None, local);
         },
     );
     let of = check.value(&typed?)?;
@@ -235,10 +239,10 @@ pub(crate) fn indexed_sides(
 }
 
 /// The known `Empty`, mentioned.
-pub(crate) fn empty(check: &mut Elaborator<'_>, node: Node) -> Elab<Typed> {
+pub(crate) fn empty(check: &mut Checker<'_>, node: Node) -> Stopping<Typed> {
     let empty = crate::state::roles::role_mention(check, luminus_names::role_table::Role::Empty)?;
     empty.ok_or_else(|| {
-        check.elaboration.error_found_by(
+        check.state.error_found_by(
             Code::UnknownName,
             "library.md#roles",
             at_node(node),

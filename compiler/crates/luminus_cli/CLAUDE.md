@@ -28,8 +28,8 @@ The program `luminus`, and the library it is made of.
 - `check`: the check of the sources and its `Report`. It orders the work
   of a run: what the graph refuses (LUS1003, and each file not checked
   for the module it imports), then a queue of the modules whose imports
-  are done, each file into its blocks, each block elaborated and
-  admitted where it was elaborated, and a root module with no `main`
+  are done, each file into its blocks, each block checked_block and
+  admitted where it was checked_block, and a root module with no `main`
   (LUS6005). A file reached only through a root says an error only
   where a file of the paths rests on it (`reached_failures`). A stage of the compiler enters
   here. `check_syntax` reads the files and goes no further, and

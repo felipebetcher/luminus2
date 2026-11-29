@@ -82,8 +82,7 @@ use luminus_rules::{
 };
 
 use crate::report::blame::{blame, open_message, open_section};
-use crate::search::deciders::played_at;
-use crate::state::elaboration::{Elab, Elaborator, Stop};
+use crate::state::checker::{Checker, Stop, Stopping};
 use crate::state::unknowns::{Purpose, Waiting, Waits};
 use luminus_names::names::{At, Place};
 use luminus_structures::Map;
@@ -102,7 +101,7 @@ use luminus_structures::Map;
 /// again themselves, and owe what is still blocked (`luminus_rules`,
 /// `owed.rs`). O(the pairs, each solved or asked once for each unknown
 /// it waited on).
-pub(crate) fn undecided(check: &mut Elaborator<'_>, blocked: Blocked) -> Result<Conversion, Wrong> {
+pub(crate) fn undecided(check: &mut Checker<'_>, blocked: Blocked) -> Result<Conversion, Wrong> {
     let mut pending = check.blocked_pairs(blocked);
     let mut waiting: Vec<Undecided> = Vec::new();
     let mut invertible = Vec::new();
@@ -157,7 +156,7 @@ pub(crate) fn undecided(check: &mut Elaborator<'_>, blocked: Blocked) -> Result<
 /// The unknown a comparison waits on once its pairs were gone on from
 /// (`undecided`): that of the first pair still blocked, or that the
 /// rules found where the search left none.
-fn waits_on(check: &Elaborator<'_>, answer: Conversion, owed: Owed) -> Option<Unknown> {
+fn waits_on(check: &Checker<'_>, answer: Conversion, owed: Owed) -> Option<Unknown> {
     match answer {
         Conversion::Blocked(blocked) => check.first_waits_on(blocked),
         _ => None,
@@ -170,9 +169,9 @@ fn waits_on(check: &Elaborator<'_>, answer: Conversion, owed: Owed) -> Option<Un
 /// them again and go on, and a comparison they owe is kept to be asked
 /// again where the walk stands.
 pub(crate) fn went_on<'s, S: GoesOn>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     waiting: KernelWaiting<S>,
-) -> Elab<S::Step> {
+) -> Stopping<S::Step> {
     Ok(answered(check, waiting)??)
 }
 
@@ -180,7 +179,7 @@ pub(crate) fn went_on<'s, S: GoesOn>(
 /// (`went_on`), its refusal as it is, for a driver that says one as the
 /// source names it.
 pub(crate) fn answered<'s, S: GoesOn>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     waiting: KernelWaiting<S>,
 ) -> Result<Result<S::Step, Refusal>, Wrong> {
     let answer = undecided(check, waiting.blocked())?;
@@ -198,7 +197,7 @@ pub(crate) fn answered<'s, S: GoesOn>(
 
 /// The step after one that compared: given, or gone on to from a wait
 /// (`went_on`).
-pub(crate) fn next<'s, S: GoesOn>(check: &mut Elaborator<'s>, next: Next<S>) -> Elab<S::Step> {
+pub(crate) fn next<'s, S: GoesOn>(check: &mut Checker<'s>, next: Next<S>) -> Stopping<S::Step> {
     match next {
         Next::Step(step) => Ok(step),
         Next::Waits(waiting) => went_on(check, *waiting),
@@ -215,7 +214,7 @@ type OwedOn = (Owed, Option<Unknown>);
 /// owed comes back with the unknown to wait on. The one place an asker
 /// goes on from what a question left blocked.
 fn answered_question<T>(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     fitted: Fitted<T>,
 ) -> Result<(T, Vec<OwedOn>), Refusal> {
     let answers = solved_from(check, &fitted)?;
@@ -231,10 +230,7 @@ fn answered_question<T>(
 
 /// What the search makes of the pairs of each comparison a question
 /// left blocked (`undecided`), in their order.
-fn solved_from<T>(
-    check: &mut Elaborator<'_>,
-    fitted: &Fitted<T>,
-) -> Result<Vec<Conversion>, Wrong> {
+fn solved_from<T>(check: &mut Checker<'_>, fitted: &Fitted<T>) -> Result<Vec<Conversion>, Wrong> {
     let waiting = fitted.waiting().to_vec();
     let mut answers = Vec::with_capacity(waiting.len());
     for (blocked, _) in waiting {
@@ -245,7 +241,7 @@ fn solved_from<T>(
 
 /// `answered_question`, each comparison owed kept to be asked again
 /// where the walk stands.
-fn answered_kept<T>(check: &mut Elaborator<'_>, fitted: Fitted<T>) -> Result<T, Refusal> {
+fn answered_kept<T>(check: &mut Checker<'_>, fitted: Fitted<T>) -> Result<T, Refusal> {
     let (answer, owed) = answered_question(check, fitted)?;
     for (owed, on) in owed {
         owed_waits(check, owed, on);
@@ -256,7 +252,7 @@ fn answered_kept<T>(check: &mut Elaborator<'_>, fitted: Fitted<T>) -> Result<T, 
 /// The answer of a question once the pairs it left blocked are solved
 /// from, where every comparison is equal: one still blocked refuses on
 /// what it waits on (`Fitted::settled`).
-fn settled_question<T>(check: &mut Elaborator<'_>, fitted: Fitted<T>) -> Result<T, Refusal> {
+fn settled_question<T>(check: &mut Checker<'_>, fitted: Fitted<T>) -> Result<T, Refusal> {
     solved_from(check, &fitted)?;
     fitted.settled(check)
 }
@@ -265,7 +261,7 @@ fn settled_question<T>(check: &mut Elaborator<'_>, fitted: Fitted<T>) -> Result<
 /// gone on from (`answered_question`), a comparison that still waits
 /// kept to be asked again, and a refusal blamed at a place as a fit
 /// there is (`fits`).
-pub(crate) fn fitted_at<T>(check: &mut Elaborator<'_>, fitted: Fitted<T>, at: At) -> Elab<T> {
+pub(crate) fn fitted_at<T>(check: &mut Checker<'_>, fitted: Fitted<T>, at: At) -> Stopping<T> {
     match answered_kept(check, fitted) {
         Ok(answer) => Ok(answer),
         Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => {
@@ -288,11 +284,7 @@ pub(crate) fn fitted_at<T>(check: &mut Elaborator<'_>, fitted: Fitted<T>, at: At
 /// # Errors
 ///
 /// `Mismatch`, `Level`, and the unknown a comparison still waits on.
-pub(crate) fn fit(
-    check: &mut Elaborator<'_>,
-    found: Value,
-    expected: Value,
-) -> Result<(), Refusal> {
+pub(crate) fn fit(check: &mut Checker<'_>, found: Value, expected: Value) -> Result<(), Refusal> {
     let fitted = fitted(check, found, expected)?;
     settled_question(check, fitted)
 }
@@ -304,7 +296,7 @@ pub(crate) fn fit(
 ///
 /// At the bound of the check, and for a value no typed term has.
 pub(crate) fn converted(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     left: Value,
     right: Value,
 ) -> Result<Conversion, Wrong> {
@@ -322,7 +314,7 @@ pub(crate) fn converted(
 ///
 /// As `converted`.
 pub(crate) fn converted_at_last(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     left: Value,
     right: Value,
 ) -> Result<Conversion, Wrong> {
@@ -336,7 +328,7 @@ pub(crate) fn converted_at_last(
 ///
 /// As `Check::applied`, and what the comparisons refuse once solved.
 pub(crate) fn applied(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     callee: luminus_rules::Callee,
     values: &[Value],
 ) -> Result<(Value, Value), Refusal> {
@@ -351,7 +343,7 @@ pub(crate) fn applied(
 ///
 /// As `Check::tuple_at`.
 pub(crate) fn tuple_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     tuple_type: Value,
     fields: &[Value],
 ) -> Result<Value, Refusal> {
@@ -366,7 +358,7 @@ pub(crate) fn tuple_at(
 ///
 /// As `Check::give_fitted`.
 pub(crate) fn give_fitted(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     telescope: &mut luminus_rules::Telescope,
     value: Value,
 ) -> Result<(), Refusal> {
@@ -381,7 +373,7 @@ pub(crate) fn give_fitted(
 ///
 /// As `Check::constructor_fields`.
 pub(crate) fn constructor_fields(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     of: Value,
     number: usize,
     fields: &[Value],
@@ -397,7 +389,7 @@ pub(crate) fn constructor_fields(
 ///
 /// As `Check::written_back`.
 pub(crate) fn written_back(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     value: Value,
     expected: luminus_rules::Expected,
 ) -> Result<luminus_rules::Typed, Refusal> {
@@ -419,7 +411,7 @@ enum Solving {
 /// head only where that is not written in the unknown's scope: a call
 /// whose arguments name what its body drops.
 fn solved_pair(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     unknown: Unknown,
     flexible: Value,
     other: Value,
@@ -438,7 +430,7 @@ fn solved_pair(
 /// Inverts the first of the `match`es on unknowns met that inverts:
 /// whether one did. Those tried are dropped.
 fn inverted_any(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     invertible: &mut Vec<(Unknown, Value, Value)>,
 ) -> Result<bool, Wrong> {
     for (unknown, flexible, other) in std::mem::take(invertible) {
@@ -461,13 +453,10 @@ fn inverted_any(
 /// one solution, as Agda solves an unknown under a constructor. None
 /// for any other pair. O(the words of the number).
 fn under_number(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     pair: &Undecided,
 ) -> Result<Option<(Unknown, Value, Value)>, Wrong> {
-    let Some((block, member)) = check
-        .elaboration
-        .role(luminus_names::role_table::Role::NaturalOf)
-    else {
+    let Some((block, member)) = check.state.role(luminus_names::role_table::Role::NaturalOf) else {
         return Ok(None);
     };
     let block = block.clone();
@@ -525,7 +514,7 @@ fn under_number(
 
 /// Solves `unknown` with `other`, or says why it waits.
 fn solved_with(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     unknown: Unknown,
     flexible: Value,
     other: Value,
@@ -553,7 +542,7 @@ fn solved_with(
             Solving::Waits(unknown)
         });
     }
-    let entry = crate::state::elaboration::unknowns(check)
+    let entry = crate::state::checker::unknowns(check)
         .entry(unknown)
         .clone();
     // A token is found by the search alone, and the value of a binding
@@ -676,7 +665,7 @@ fn solved_with(
 /// any other value. O(the arguments, each looked for among those before
 /// it).
 fn spine(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     unknown: Unknown,
     flexible: Value,
     home: Environment,
@@ -728,7 +717,7 @@ fn spine(
 /// binders from the innermost to the last that differs, squared where
 /// many differ, since each is looked for among those before it).
 fn inverse(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     unknown: Unknown,
     home: Environment,
     read: Environment,
@@ -760,11 +749,11 @@ fn inverse(
 /// Compares a type found with the type expected, blamed at `place`:
 /// refused where they differ, kept where the rules owe it.
 pub(crate) fn compare(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     found: Value,
     expected: Value,
     place: Place,
-) -> Elab<()> {
+) -> Stopping<()> {
     let fitted = fitted(check, found, expected);
     match fitted.and_then(|fitted| answered_question(check, fitted)) {
         Ok(((), owed)) => {
@@ -781,7 +770,7 @@ pub(crate) fn compare(
 /// blamed: what the rules owe is kept, and a refusal goes back to the
 /// walk, which blames it.
 pub(crate) fn fits_or_waits(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     found: Value,
     expected: Value,
 ) -> Result<(), Refusal> {
@@ -793,7 +782,7 @@ pub(crate) fn fits_or_waits(
 /// the one place it is asked, whose answer every asker here goes on from
 /// (`answered_question`, `settled_question`).
 pub(crate) fn fitted(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     found: Value,
     expected: Value,
 ) -> Result<Fitted<()>, Refusal> {
@@ -803,16 +792,16 @@ pub(crate) fn fitted(
 /// Keeps a comparison the rules owe, where the walk stands, to ask it
 /// again once the unknown it waits on is solved; at once where it waits
 /// on none.
-fn owed_waits(check: &mut Elaborator<'_>, owed: Owed, on: Option<Unknown>) {
-    let run = &check.elaboration;
+fn owed_waits(check: &mut Checker<'_>, owed: Owed, on: Option<Unknown>) {
+    let run = &check.state;
     let place = run.place(run.standing_at);
     owed_waits_at(check, owed, on, place);
 }
 
 /// `owed_waits`, blamed at `place` where it is refused.
-fn owed_waits_at(check: &mut Elaborator<'_>, owed: Owed, on: Option<Unknown>, place: Place) {
+fn owed_waits_at(check: &mut Checker<'_>, owed: Owed, on: Option<Unknown>, place: Place) {
     let step = Waiting::new(Waits::Owed(owed), place);
-    let unknowns = crate::state::elaboration::unknowns(check);
+    let unknowns = crate::state::checker::unknowns(check);
     match on {
         Some(on) => {
             unknowns.wait_new(on, step);
@@ -827,16 +816,16 @@ fn owed_waits_at(check: &mut Elaborator<'_>, owed: Owed, on: Option<Unknown>, pl
 /// again. Discharged, the step is answered; still owed, it waits on the
 /// next unknown; apart, the mismatch is said at its place.
 pub(crate) fn owed_compared(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     owed: Owed,
     place: Place,
     kept: u32,
-) -> Elab<()> {
+) -> Stopping<()> {
     let comparison = owed.comparison();
     let asked = check.owed_asked(owed);
     match asked.and_then(|fitted| answered_question(check, fitted)) {
         Ok(((), still)) => {
-            let unknowns = crate::state::elaboration::unknowns(check);
+            let unknowns = crate::state::checker::unknowns(check);
             match still.first() {
                 Some(&(_, Some(on))) => unknowns.wait(on, kept),
                 // Owed on nothing the search can name: asked again where
@@ -857,7 +846,7 @@ pub(crate) fn owed_compared(
 
 /// A comparison refused at a place: a mismatch says both types.
 fn compare_refused(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     refusal: Refusal,
     (found, expected): (Value, Value),
     place: Place,
@@ -885,11 +874,11 @@ fn compare_refused(
 /// Whether the unknown was solved. O(the constructors, each a solution
 /// and a weak head).
 fn inverted(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     unknown: Unknown,
     flexible: Value,
     other: Value,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     if check.writer().solution(unknown).is_some() {
         return Ok(false);
     }
@@ -906,16 +895,16 @@ fn inverted(
     let mut chosen = None;
     for number in 0..count {
         // The head the constructor gives is read, and solving taken back.
-        let tried = crate::state::elaboration::attempt(check, |check| {
+        let tried = crate::state::checker::attempt(check, |check| {
             let head = solved_as(check, unknown, type_, number).and_then(|solved| match solved {
                 true => crate::asking::shapes::constructor_head(check, flexible),
                 false => Ok(None),
             });
-            Ok(crate::state::elaboration::Tried::<(), _>::GivenUp(head))
+            Ok(crate::state::checker::Tried::<(), _>::GivenUp(head))
         })?;
         let head = match tried {
-            crate::state::elaboration::Tried::GivenUp(head) => head,
-            crate::state::elaboration::Tried::Kept(()) => Ok(None),
+            crate::state::checker::Tried::GivenUp(head) => head,
+            crate::state::checker::Tried::Kept(()) => Ok(None),
         };
         match head? {
             Some(head) if !heads.contains(&head) => {
@@ -936,11 +925,11 @@ fn inverted(
 /// Solves an unknown to the constructor of that number of its type, at a
 /// new unknown for each field: whether it is solved.
 fn solved_as(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     unknown: Unknown,
     type_: Value,
     number: usize,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     let mut fields = Vec::new();
     let value = loop {
         let Some(at) = crate::asking::unify::constructor_fields(check, type_, number, &fields)?
@@ -965,12 +954,12 @@ fn solved_as(
 /// body, is whole before what it types is read, as Lean and Agda finish
 /// a header before its body.
 pub(crate) fn at_an_end<T>(
-    check: &mut Elaborator<'_>,
-    end: impl FnOnce(&mut Elaborator<'_>) -> Elab<T>,
-) -> Elab<T> {
-    let was = crate::state::elaboration::unknowns(check).ends();
+    check: &mut Checker<'_>,
+    end: impl FnOnce(&mut Checker<'_>) -> Stopping<T>,
+) -> Stopping<T> {
+    let was = crate::state::checker::unknowns(check).ends();
     let ended = end(check);
-    crate::state::elaboration::unknowns(check).ended(was);
+    crate::state::checker::unknowns(check).ended(was);
     ended
 }
 
@@ -984,8 +973,8 @@ pub(crate) struct Since {
 
 impl Since {
     /// What a statement that begins now is to look at when it ends.
-    pub(crate) fn begin(check: &mut Elaborator<'_>) -> Self {
-        let (unknowns, walks) = crate::state::elaboration::unknowns(check).unsettled();
+    pub(crate) fn begin(check: &mut Checker<'_>) -> Self {
+        let (unknowns, walks) = crate::state::checker::unknowns(check).unsettled();
         Self { unknowns, walks }
     }
 
@@ -1196,15 +1185,15 @@ pub(crate) struct Hypothesis {
 /// at its head, as a function type, and an `Equal`, which stands for
 /// what its rows give and so converts with `Unit`, with `Empty`, with a
 /// tuple or with a function type.
-pub(crate) fn head_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(usize, u32)>> {
+pub(crate) fn head_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<(usize, u32)>> {
     // A judgment, by its former, before a definition of one unfolds to
     // what it states.
     if let Some((judgment, _)) = check.judgment_goal(type_)?
         && let Some(role) = luminus_names::role_table::Role::of_judgment(judgment)
-        && let Some((block, member)) = check.elaboration.role(role)
+        && let Some((block, member)) = check.state.role(role)
     {
         return Ok(Some((
-            crate::state::elaboration::address(Some(block)).unwrap_or(0),
+            crate::state::checker::address(Some(block)).unwrap_or(0),
             member.index() as u32,
         )));
     }
@@ -1219,19 +1208,19 @@ pub(crate) fn head_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(
 
 /// Enters the hypotheses of the binders of the scope that are not
 /// entered yet.
-fn enter_hypotheses(check: &mut Elaborator<'_>, _: &Own) -> Elab<()> {
+fn enter_hypotheses(check: &mut Checker<'_>, _: &Own) -> Stopping<()> {
     enter_scope(check)
 }
 
 /// Enters the hypotheses and the tokens of the binders of the scope
 /// where the walk stands that are not entered yet.
-fn enter_scope(check: &mut Elaborator<'_>) -> Elab<()> {
+fn enter_scope(check: &mut Checker<'_>) -> Stopping<()> {
     crate::state::kept::aside(check, entered_scope)
 }
 
 /// `enter_scope`, set aside from the reading around it (`state/kept.rs`).
-fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) -> Elab<()> {
-    let run = &mut check.elaboration;
+fn entered_scope(check: &mut Checker<'_>, aside: &crate::state::kept::Aside) -> Stopping<()> {
+    let run = &mut check.state;
     let mut kept = run.indexed_standing(&run.logs.hypotheses.indexed, |indexed| indexed.binder);
     if !crate::state::kept::reads_kept(check) {
         kept = 0;
@@ -1240,14 +1229,14 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
     // gave read what a branch learned that does not hold here: entered
     // again, with each binder after it. One that read none holds in
     // every branch, as a cell of the rules' region does.
-    let hypotheses = &mut check.elaboration.logs.hypotheses;
+    let hypotheses = &mut check.state.logs.hypotheses;
     let indexed = &hypotheses.indexed;
     hypotheses
         .read_refined
         .retain(|&place| (place as usize) < kept.min(indexed.len()));
     let read_refined = hypotheses.read_refined.clone();
     for place in read_refined {
-        if !check.elaboration.logs.hypotheses.indexed[place as usize]
+        if !check.state.logs.hypotheses.indexed[place as usize]
             .read
             .holds(check)
         {
@@ -1255,7 +1244,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
             break;
         }
     }
-    let hypotheses = &mut check.elaboration.logs.hypotheses;
+    let hypotheses = &mut check.state.logs.hypotheses;
     hypotheses
         .read_refined
         .retain(|&place| (place as usize) < kept);
@@ -1263,7 +1252,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
     // hypothesis under the refinement in force now, or now that the
     // unknown it waited on is solved.
     let refined = check.refinement();
-    let hypotheses = &mut check.elaboration.logs.hypotheses;
+    let hypotheses = &mut check.state.logs.hypotheses;
     let indexed = &hypotheses.indexed;
     hypotheses
         .stuck
@@ -1281,18 +1270,14 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
     }) {
         kept = kept.min(place as usize);
     }
-    let hypotheses = &mut check.elaboration.logs.hypotheses;
+    let hypotheses = &mut check.state.logs.hypotheses;
     hypotheses.stuck.retain(|&place| (place as usize) < kept);
-    check.elaboration.logs.hypotheses.left(kept);
-    for position in kept..check.elaboration.scope.len() {
-        let entry = &check.elaboration.scope[position];
+    check.state.logs.hypotheses.left(kept);
+    for position in kept..check.state.scope.len() {
+        let entry = &check.state.scope[position];
         let (value, binder) = (entry.local, entry.binder);
-        let entered = check
-            .elaboration
-            .logs
-            .hypotheses
-            .enter(aside, binder, refined);
-        let place = check.elaboration.logs.hypotheses.indexed.len() - 1;
+        let entered = check.state.logs.hypotheses.enter(aside, binder, refined);
+        let place = check.state.logs.hypotheses.indexed.len() - 1;
         // A join point is no hypothesis: its name is never a value, and
         // inside its own function a call of it is the recursion of the
         // body in work, which only its list makes stand.
@@ -1327,7 +1312,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
         let type_ = check.local_type(local);
         if matches!(check.weak_head(type_)?, Value::Neutral(_)) {
             let waited = check.unknown_held(type_)?;
-            let hypotheses = &mut check.elaboration.logs.hypotheses;
+            let hypotheses = &mut check.state.logs.hypotheses;
             let place = hypotheses.indexed.len() - 1;
             hypotheses.indexed[place].stuck = true;
             hypotheses.indexed[place].waited = waited;
@@ -1341,7 +1326,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
                 value,
                 type_,
             };
-            check.elaboration.logs.hypotheses.never_built.push(found);
+            check.state.logs.hypotheses.never_built.push(found);
         }
         let mut work = vec![(
             value,
@@ -1361,7 +1346,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
                     type_,
                 };
                 let (left, right) = (side_of(check, left)?, side_of(check, right)?);
-                let by_side = &mut check.elaboration.logs.hypotheses.by_side;
+                let by_side = &mut check.state.logs.hypotheses.by_side;
                 by_side.entry(left).or_default().push(found);
                 if right != left {
                     by_side.entry(right).or_default().push(found);
@@ -1411,7 +1396,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
                         }
                     }
                 }
-                let hypotheses = &mut check.elaboration.logs.hypotheses;
+                let hypotheses = &mut check.state.logs.hypotheses;
                 for (side, spoken) in terms {
                     hypotheses
                         .by_term
@@ -1438,7 +1423,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
                     entered,
                     link,
                 };
-                let hypotheses = &mut check.elaboration.logs.hypotheses;
+                let hypotheses = &mut check.state.logs.hypotheses;
                 hypotheses
                     .defined_by
                     .entry(link.defined)
@@ -1462,7 +1447,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
                     type_,
                 };
                 check
-                    .elaboration
+                    .state
                     .logs
                     .hypotheses
                     .by_head
@@ -1475,7 +1460,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
                     && let Some(result) = result_head(check, type_)?
                 {
                     check
-                        .elaboration
+                        .state
                         .logs
                         .hypotheses
                         .by_result_head
@@ -1497,7 +1482,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
                     type_,
                 };
                 check
-                    .elaboration
+                    .state
                     .logs
                     .hypotheses
                     .by_result_head
@@ -1516,7 +1501,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
                     type_,
                 };
                 check
-                    .elaboration
+                    .state
                     .logs
                     .hypotheses
                     .by_head
@@ -1560,7 +1545,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
             }
         }
         let read = crate::state::kept::Stamp::read_since(check, start);
-        check.elaboration.logs.hypotheses.read(place, read);
+        check.state.logs.hypotheses.read(place, read);
     }
     Ok(())
 }
@@ -1568,9 +1553,9 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::state::kept::Aside) 
 /// The link an equation of two addresses makes (`asking/addresses.rs`); none
 /// for any other type.
 fn address_link(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     type_: Value,
-) -> Elab<Option<crate::asking::addresses::Link>> {
+) -> Stopping<Option<crate::asking::addresses::Link>> {
     if !matches!(check.known_head(type_)?, Some(Known::Equal { .. })) {
         return Ok(None);
     }
@@ -1594,20 +1579,20 @@ fn address_link(
 /// The links in scope where the walk stands that define a local, or that
 /// define a local under a root. O(those links).
 pub(crate) fn defined_by(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     local: luminus_rules::Local,
-) -> Elab<Vec<crate::asking::addresses::Link>> {
+) -> Stopping<Vec<crate::asking::addresses::Link>> {
     enter_scope(check)?;
-    let hypotheses = &check.elaboration.logs.hypotheses;
+    let hypotheses = &check.state.logs.hypotheses;
     Ok(live_links(hypotheses, hypotheses.defined_by.get(&local)))
 }
 
 pub(crate) fn defined_under(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     root: luminus_rules::Local,
-) -> Elab<Vec<crate::asking::addresses::Link>> {
+) -> Stopping<Vec<crate::asking::addresses::Link>> {
     enter_scope(check)?;
-    let hypotheses = &check.elaboration.logs.hypotheses;
+    let hypotheses = &check.state.logs.hypotheses;
     Ok(live_links(hypotheses, hypotheses.defined_under.get(&root)))
 }
 
@@ -1634,11 +1619,11 @@ fn live_links(
 /// whoever reads them compares each address. Innermost first. O(the
 /// tokens of those roots).
 pub(crate) fn tokens_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     roots: &[crate::asking::addresses::Root],
-) -> Elab<Vec<Token>> {
+) -> Stopping<Vec<Token>> {
     enter_scope(check)?;
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     let indexed = &run.logs.hypotheses.indexed;
     let waiting = crate::asking::addresses::Root::Waiting;
     let mut found: Vec<Token> = roots
@@ -1667,15 +1652,15 @@ pub(crate) enum Spoken {
 /// which of the two; the caller compares. None for a term with no head.
 /// O(the accesses of that head and of the parts not decided).
 pub(crate) fn accesses_holding(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     term: Value,
-) -> Elab<Vec<(Token, Spoken)>> {
+) -> Stopping<Vec<(Token, Spoken)>> {
     let side = side_of(check, term)?;
     if side == Side::Other {
         return Ok(Vec::new());
     }
     enter_scope(check)?;
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<(Token, Spoken)> = [side, Side::Waiting]
         .iter()
@@ -1690,7 +1675,7 @@ pub(crate) fn accesses_holding(
 
 /// Whether a term is a part of a loop's head not decided, as it stands:
 /// an access whose part or content it is is kept under `Side::Waiting`.
-fn waits_on_a_part(check: &mut Elaborator<'_>, term: Value) -> Elab<bool> {
+fn waits_on_a_part(check: &mut Checker<'_>, term: Value) -> Stopping<bool> {
     Ok(check
         .waits_on(term)?
         .is_some_and(|unknown| crate::asking::heads::waiting_part(check, unknown)))
@@ -1699,11 +1684,11 @@ fn waits_on_a_part(check: &mut Elaborator<'_>, term: Value) -> Elab<bool> {
 /// The tokens in scope where the walk stands whose type has the head
 /// `head`, innermost first. O(the tokens of that head).
 pub(crate) fn tokens_here(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     head: &crate::asking::token_requests::Head,
-) -> Elab<Vec<Token>> {
+) -> Stopping<Vec<Token>> {
     enter_scope(check)?;
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<Token> = run
         .logs
@@ -1724,9 +1709,9 @@ pub(crate) fn tokens_here(
 
 /// The innermost binder in scope where the walk stands whose type no
 /// constructor of which can be built, with its type. O(those binders).
-pub(crate) fn never_built_here(check: &mut Elaborator<'_>) -> Elab<Option<(Value, Value)>> {
+pub(crate) fn never_built_here(check: &mut Checker<'_>) -> Stopping<Option<(Value, Value)>> {
     enter_scope(check)?;
-    let hypotheses = &check.elaboration.logs.hypotheses;
+    let hypotheses = &check.state.logs.hypotheses;
     Ok(hypotheses
         .never_built
         .iter()
@@ -1739,11 +1724,11 @@ pub(crate) fn never_built_here(check: &mut Elaborator<'_>) -> Elab<Option<(Value
 /// `head`, innermost first: each value and type. O(the facts of that
 /// head).
 pub(crate) fn facts_here(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     head: (usize, u32),
-) -> Elab<Vec<(Value, Value)>> {
+) -> Stopping<Vec<(Value, Value)>> {
     enter_scope(check)?;
-    let run = &check.elaboration;
+    let run = &check.state;
     let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<&Hypothesis> = run
         .logs
@@ -1769,9 +1754,9 @@ pub(crate) fn facts_here(
 /// innermost last: what a join point, a label or a loop is handed, since
 /// the search may take any of them inside it (`tokens/`). O(the tokens
 /// in scope).
-pub(crate) fn live_tokens(check: &mut Elaborator<'_>) -> Elab<Vec<(usize, luminus_rules::Local)>> {
+pub(crate) fn live_tokens(check: &mut Checker<'_>) -> Stopping<Vec<(usize, luminus_rules::Local)>> {
     enter_scope(check)?;
-    let run = &check.elaboration;
+    let run = &check.state;
     let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<(usize, luminus_rules::Local, Vec<u32>)> = run
         .logs
@@ -1785,9 +1770,9 @@ pub(crate) fn live_tokens(check: &mut Elaborator<'_>) -> Elab<Vec<(usize, luminu
     found.sort_by_key(|&(position, _, _)| position);
     let mut live: Vec<(usize, luminus_rules::Local)> = Vec::new();
     for (position, local, path) in found {
-        let origin = check.elaboration.origin_of(local);
+        let origin = check.state.origin_of(local);
         let innermost = check
-            .elaboration
+            .state
             .standing_for(origin)
             .is_none_or(|(_, standing)| standing == local);
         if live.last().is_some_and(|&(_, last)| last == local)
@@ -1806,9 +1791,9 @@ pub(crate) fn live_tokens(check: &mut Elaborator<'_>) -> Elab<Vec<(usize, luminu
 /// to here spent, each a local or a field at any depth of one, with its
 /// place in the scope, in the order of the scope: what a path leaves
 /// where paths meet (`walk/meetings.rs`). O(the tokens of the scope).
-pub(crate) fn live_held(check: &mut Elaborator<'_>) -> Elab<Vec<(usize, crate::tokens::Held)>> {
+pub(crate) fn live_held(check: &mut Checker<'_>) -> Stopping<Vec<(usize, crate::tokens::Held)>> {
     enter_scope(check)?;
-    let run = &check.elaboration;
+    let run = &check.state;
     let indexed = &run.logs.hypotheses.indexed;
     let mut found: Vec<Token> = run
         .logs
@@ -1823,9 +1808,9 @@ pub(crate) fn live_held(check: &mut Elaborator<'_>) -> Elab<Vec<(usize, crate::t
     let mut live = Vec::new();
     let mut by_path = Vec::new();
     for token in found {
-        let origin = check.elaboration.origin_of(token.local);
+        let origin = check.state.origin_of(token.local);
         let innermost = check
-            .elaboration
+            .state
             .standing_for(origin)
             .is_none_or(|(_, standing)| standing == token.local);
         if !innermost {
@@ -1865,11 +1850,11 @@ pub(crate) fn live_held(check: &mut Elaborator<'_>) -> Elab<Vec<(usize, crate::t
 /// statement that opened it into names, which hold its fields.
 /// O(the uses of the local, and the fields of a record).
 pub(crate) fn spent_whole(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     local: luminus_rules::Local,
     path: &[u32],
     type_: Value,
-) -> Elab<Option<Option<luminus_names::names::Place>>> {
+) -> Stopping<Option<Option<luminus_names::names::Place>>> {
     if let Some(place) = crate::state::path_index::spent(check, local, path) {
         return Ok(Some(luminus_names::names::Place::of_spot(place)));
     }
@@ -1916,7 +1901,7 @@ pub(crate) fn spent_whole(
 /// through those names, so the field is no token of its own, and the
 /// field and its name are not two tokens. O(the uses of the local).
 pub(crate) fn read_through_names(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     local: luminus_rules::Local,
     path: &[u32],
 ) -> bool {
@@ -1928,10 +1913,10 @@ pub(crate) fn read_through_names(
 /// opens a variable defines it (`luminus_rules`, `open_statement`). None
 /// for any other path. O(the path).
 pub(crate) fn named_field(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     local: luminus_rules::Local,
     path: &[u32],
-) -> Elab<Option<luminus_rules::Local>> {
+) -> Stopping<Option<luminus_rules::Local>> {
     if path.is_empty() {
         return Ok(None);
     }
@@ -1949,13 +1934,13 @@ pub(crate) fn named_field(
 
 /// Whether a type is a `type` of another module that does not export a
 /// constructor of it: the search opens and builds no value of it.
-pub(crate) fn private_constructor(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
+pub(crate) fn private_constructor(check: &mut Checker<'_>, type_: Value) -> Stopping<bool> {
     let Some((mentioned, _)) =
         crate::asking::shapes::called(check, crate::asking::shapes::Stands::AsItStands, type_)?
     else {
         return Ok(false);
     };
-    let run = &check.elaboration;
+    let run = &check.state;
     let hidden = run
         .constructors(mentioned.block, mentioned.member)
         .is_some_and(|constructors| constructors.iter().any(|constructor| !constructor.public));
@@ -1975,16 +1960,16 @@ enum Side {
 }
 
 /// The head a value is kept under as a side of an equation, as it stands.
-fn side_of(check: &mut Elaborator<'_>, value: Value) -> Elab<Side> {
+fn side_of(check: &mut Checker<'_>, value: Value) -> Stopping<Side> {
     Ok(match check.shape(value)?.0 {
         Shape::Local(local) => Side::Variable(local),
         Shape::Rigid(mentioned, _) => Side::Member(
-            crate::state::elaboration::address(mentioned.block).unwrap_or(0),
+            crate::state::checker::address(mentioned.block).unwrap_or(0),
             mentioned.member.index() as u32,
         ),
         Shape::Neutral(neutral) => match crate::state::roles::called(check, neutral) {
             Some((block, member, _)) => Side::Member(
-                crate::state::elaboration::address(block).unwrap_or(0),
+                crate::state::checker::address(block).unwrap_or(0),
                 member.index() as u32,
             ),
             None => Side::Other,
@@ -1997,14 +1982,14 @@ fn side_of(check: &mut Elaborator<'_>, value: Value) -> Elab<Side> {
 /// each proof and type, innermost first: those kept under the head of
 /// either, and those whose side has no head. O(those equations).
 pub(crate) fn equations_of_sides(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     (one, other): (Value, Value),
-) -> Elab<Vec<(Value, Value)>> {
+) -> Stopping<Vec<(Value, Value)>> {
     enter_scope(check)?;
     let mut keys = vec![side_of(check, one)?, side_of(check, other)?, Side::Other];
     keys.dedup();
     let mut found: Vec<Hypothesis> = Vec::new();
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     let indexed = &run.logs.hypotheses.indexed;
     for key in keys {
         if let Some(kept) = run.logs.hypotheses.by_side.get(&key) {
@@ -2033,15 +2018,15 @@ pub(crate) fn equations_of_sides(
 /// former at their head, which may compute to any. The cost is that of
 /// `Hypotheses`.
 pub(crate) fn candidates(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     own: &Own,
     type_: Value,
-) -> Elab<Vec<(Value, Value)>> {
+) -> Stopping<Vec<(Value, Value)>> {
     enter_hypotheses(check, own)?;
     let head = head_of(check, type_)?;
     let mut candidates: Vec<Hypothesis> = Vec::new();
     for key in [head, None] {
-        let run = &mut check.elaboration;
+        let run = &mut check.state;
         let indexed = std::mem::take(&mut run.logs.hypotheses.indexed);
         if let Some(kept) = run.logs.hypotheses.by_head.get_mut(&key) {
             kept.retain(|found| standing(&indexed, found.position, found.entered));
@@ -2062,7 +2047,7 @@ pub(crate) fn candidates(
 /// The head of the result of a function type, where that result is
 /// looked for in scope and has a former at its head; none for any other
 /// type. O(the binders).
-fn result_head(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(usize, u32)>> {
+fn result_head(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<(usize, u32)>> {
     if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
         return Ok(None);
     }
@@ -2085,12 +2070,12 @@ pub(crate) type Fact = (Value, Value, bool);
 /// type whose result has it, innermost first: each value, type, and
 /// whether it is of function type. O(the facts of that head).
 pub(crate) fn facts_of_head(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     own: &Own,
     head: (usize, u32),
-) -> Elab<Vec<Fact>> {
+) -> Stopping<Vec<Fact>> {
     enter_hypotheses(check, own)?;
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     let indexed = &run.logs.hypotheses.indexed;
     let stands = |found: &Hypothesis| standing(indexed, found.position, found.entered);
     let mut found: Vec<(u32, Value, Value, bool)> = Vec::new();
@@ -2120,9 +2105,9 @@ pub(crate) fn facts_of_head(
 /// type. A function type to a proposition is kept with no head, beside
 /// the facts that may compute to any type. O(the facts with no head and
 /// those of function type).
-pub(crate) fn function_facts(check: &mut Elaborator<'_>, own: &Own) -> Elab<Vec<(Value, Value)>> {
+pub(crate) fn function_facts(check: &mut Checker<'_>, own: &Own) -> Stopping<Vec<(Value, Value)>> {
     enter_hypotheses(check, own)?;
-    let run = &check.elaboration;
+    let run = &check.state;
     let indexed = &run.logs.hypotheses.indexed;
     let stands = |found: &Hypothesis| standing(indexed, found.position, found.entered);
     let mut found: Vec<Hypothesis> = run
@@ -2149,11 +2134,11 @@ pub(crate) fn function_facts(check: &mut Elaborator<'_>, own: &Own) -> Elab<Vec<
 /// Every hypothesis in scope, outermost first: its value and its type.
 /// O(the hypotheses in scope), beside entering those not entered yet.
 pub(crate) fn hypotheses_in_scope(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     own: &Own,
-) -> Elab<Vec<(Value, Value)>> {
+) -> Stopping<Vec<(Value, Value)>> {
     enter_hypotheses(check, own)?;
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     let indexed = &run.logs.hypotheses.indexed;
     let mut all: Vec<Hypothesis> = run
         .logs
@@ -2188,7 +2173,7 @@ pub(crate) enum AtLast {
 /// # Errors
 ///
 /// At the bound of the check, and for a value no typed term has.
-pub(crate) fn owed_at_last(check: &mut Elaborator<'_>, owed: Owed) -> Result<AtLast, Wrong> {
+pub(crate) fn owed_at_last(check: &mut Checker<'_>, owed: Owed) -> Result<AtLast, Wrong> {
     luminus_rules::Typing::at_last(check, |check| {
         let asked = check.owed_asked(owed);
         match asked.and_then(|fitted| answered_question(check, fitted)) {
@@ -2211,15 +2196,12 @@ pub(crate) fn owed_at_last(check: &mut Elaborator<'_>, owed: Owed) -> Result<AtL
 /// LUS2002 for an unknown nothing fixed, where it was made, as the end of
 /// the definition says it (`finished`): where paths meet, a request that
 /// still waits on it is answered by nothing more that comes.
-pub(crate) fn cannot_infer(check: &mut Elaborator<'_>, unknown: Unknown) -> Stop {
-    let Some(entry) = crate::state::elaboration::unknowns(check)
-        .get(unknown)
-        .cloned()
-    else {
+pub(crate) fn cannot_infer(check: &mut Checker<'_>, unknown: Unknown) -> Stop {
+    let Some(entry) = crate::state::checker::unknowns(check).get(unknown).cloned() else {
         return Wrong::Malformed.into();
     };
     let message = open_message(&entry.role);
-    check.elaboration.error_found_by(
+    check.state.error_found_by(
         Code::CannotInfer,
         open_section(&entry.role),
         entry.place.at,
@@ -2232,11 +2214,11 @@ pub(crate) fn cannot_infer(check: &mut Elaborator<'_>, unknown: Unknown) -> Stop
 /// search for tokens writes its moves where it stands, and the measure is
 /// searched where its part ends (`scratchpad/foundation/audit/plan/plan.md`,
 /// unit 26).
-pub(crate) fn waits_not_yet(check: &mut Elaborator<'_>, on: Unknown, at: At) -> Stop {
-    let at = crate::state::elaboration::unknowns(check)
+pub(crate) fn waits_not_yet(check: &mut Checker<'_>, on: Unknown, at: At) -> Stop {
+    let at = crate::state::checker::unknowns(check)
         .get(on)
         .map_or(at, |entry| entry.place.at);
-    check.elaboration.error(
+    check.state.error(
         Code::NotBuiltYet,
         at,
         Message::new(
@@ -2248,15 +2230,13 @@ pub(crate) fn waits_not_yet(check: &mut Elaborator<'_>, on: Unknown, at: At) -> 
 /// LUS2021: a `_` where a value of the program is asked, with the value
 /// unification gave it, "write `head` here" (`language/syntax.md`,
 /// Holes).
-pub(crate) fn hole_runs(check: &mut Elaborator<'_>, unknown: Unknown, at: At) -> Stop {
+pub(crate) fn hole_runs(check: &mut Checker<'_>, unknown: Unknown, at: At) -> Stop {
     let message = match crate::report::printer::printed_solution(check, unknown) {
         Some(value) => Message::new("a value of the program is asked here: write `{value}` here")
             .with("value", Named::Text(value)),
         None => Message::new("a value of the program is asked here: write it"),
     };
-    check
-        .elaboration
-        .error(Code::HoleInRuntimePosition, at, message)
+    check.state.error(Code::HoleInRuntimePosition, at, message)
 }
 
 /// That the walk stands where an unknown was made (`in_own_scope`). A
@@ -2286,13 +2266,13 @@ impl Own {
 /// binders between the two scopes), none where the walk stands there
 /// already.
 pub(crate) fn in_own_scope<'s, T>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     unknown: Unknown,
-    stage: impl FnOnce(&mut Elaborator<'s>, &Own) -> T,
+    stage: impl FnOnce(&mut Checker<'s>, &Own) -> T,
 ) -> Result<T, Wrong> {
     let own = Own { unknown };
-    let standing = crate::state::elaboration::standing_of(check, unknown);
-    let here = check.elaboration.standing(check.writer().environment_now());
+    let standing = crate::state::checker::standing_of(check, unknown);
+    let here = check.state.standing(check.writer().environment_now());
     if here.scope == standing.scope
         && here.environment == standing.environment
         && (here.self_value, here.self_type) == (standing.self_value, standing.self_type)
@@ -2301,9 +2281,9 @@ pub(crate) fn in_own_scope<'s, T>(
         // refinement in force, and the parts in work are its own.
         return luminus_rules::Typing::in_scope_of(check, unknown, |check| stage(check, &own));
     }
-    crate::state::elaboration::where_entry_stands(
+    crate::state::checker::where_entry_stands(
         check,
-        (unknown, crate::state::elaboration::Parts::Apart),
+        (unknown, crate::state::checker::Parts::Apart),
         |check| stage(check, &own),
     )
 }
@@ -2314,10 +2294,10 @@ pub(crate) fn in_own_scope<'s, T>(
 /// once `A` is fixed, is a binder left out as any other: a comparison
 /// solves it and a value stage fills it. O(the class of the type).
 pub(crate) fn answered_by_search(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     mark: Option<Class>,
     type_: Value,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     Ok(match check.held(mark, type_, Held::Linear) {
         Ok(Held::Tracked) | Err(Refusal::Stuck(_)) => true,
         _ => crate::asking::unify::is_fact(check, type_)?,
@@ -2327,15 +2307,15 @@ pub(crate) fn answered_by_search(
 /// The rule of a hole at a type a rule asked, and what the unknown
 /// stands for: its role, and where it is blamed.
 pub(crate) fn unknown_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     expected: Expected,
     at: At,
     role: Purpose,
-) -> Elab<(Unknown, Typed)> {
+) -> Stopping<(Unknown, Typed)> {
     let (unknown, typed) = check.hole(expected)?;
     let computed = check.computed_here();
-    let place = check.elaboration.place(at);
-    let entry = crate::state::elaboration::unknowns(check).entry_mut(unknown);
+    let place = check.state.place(at);
+    let entry = crate::state::checker::unknowns(check).entry_mut(unknown);
     (entry.role, entry.place, entry.computed) = (role, place, computed);
     Ok((unknown, typed))
 }
@@ -2347,7 +2327,8 @@ pub(crate) fn unknown_at(
 /// scope whose type is a goal form is one, and a fact of function type is
 /// kept by the head of its result (`asking/unify.rs`, `Hypotheses`). O(the steps
 /// of the head).
-pub(crate) fn answers(check: &mut Elaborator<'_>, type_: Value, opens: bool) -> Elab<bool> {
+pub(crate) fn answers(check: &mut Checker<'_>, type_: Value, opens: bool) -> Stopping<bool> {
+    let decided = check.state.lent.decided;
     let read = check.goal_head(
         type_,
         &mut |check, function| {
@@ -2360,14 +2341,39 @@ pub(crate) fn answers(check: &mut Elaborator<'_>, type_: Value, opens: bool) -> 
             }
             Ok(Some(check.result(&telescope)?))
         },
-        &mut played_at,
+        &mut |check, head| role_at(check, head, decided),
     )?;
     Ok(matches!(read, GoalHead::Stopped(..)))
+}
+
+/// The role of `roles` a head a goal is read to plays: a member, or a
+/// call of a definition, that plays it. O(the roles).
+pub(crate) fn role_at(
+    check: &mut Checker<'_>,
+    head: Value,
+    roles: &[luminus_names::role_table::Role],
+) -> Stopping<Option<luminus_names::role_table::Role>> {
+    let mentioned = match check.shape(head)?.0 {
+        Shape::Rigid(mentioned, _) => mentioned,
+        Shape::Neutral(neutral) => match check.neutral(neutral).head {
+            HeadShape::Definition(mentioned) => mentioned,
+            _ => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    let Some(block) = mentioned.block else {
+        return Ok(None);
+    };
+    Ok(roles.iter().copied().find(|&role| {
+        check.state.role(role).is_some_and(|(played, member)| {
+            member == mentioned.member && std::sync::Arc::ptr_eq(played, block)
+        })
+    }))
 }
 
 /// Whether a type is a fact the search answers: a fact of the kernel
 /// (`Check::is_fact`) whose head no decider answers, as the judgments
 /// `Objective` and `Splits` are answered (`search/deciders.rs`).
-pub(crate) fn is_fact(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
+pub(crate) fn is_fact(check: &mut Checker<'_>, type_: Value) -> Stopping<bool> {
     Ok(check.is_fact(type_)? && !crate::asking::unify::answers(check, type_, false)?)
 }

@@ -29,7 +29,7 @@
 //! each head read, and one application for each decision.
 
 use crate::asking::instances::{is_former, key_of, role_key};
-use crate::state::elaboration::{Elab, Elaborator, Stop};
+use crate::state::checker::{Checker, Stop, Stopping};
 use crate::state::resolve::InTable;
 use crate::state::roles::plays;
 use crate::walk::decide::Head;
@@ -118,11 +118,11 @@ pub(crate) const HELD: [(Role, &str, Held); 16] = [
 /// The member at the head of a field of an instance, at its binders as
 /// variables.
 pub(crate) fn field_member<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     target: luminus_rules::terms::Target,
     own: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
     field: &str,
-) -> Elab<Option<MemberOf<'s>>> {
+) -> Stopping<Option<MemberOf<'s>>> {
     let declared = check.declared_type_of(target)?;
     let mut arguments = Vec::new();
     // Past the binders of each function type to the trait it gives.
@@ -133,7 +133,7 @@ pub(crate) fn field_member<'s>(
             while telescope.given() < telescope.count() {
                 arguments.push(check.bind(&mut telescope)?);
             }
-            Ok::<_, crate::state::elaboration::Stop>(Some(check.result(&telescope)?))
+            Ok::<_, crate::state::checker::Stop>(Some(check.result(&telescope)?))
         },
         &mut |check, head| Ok(check.judgment_at(head)?),
     )?;
@@ -175,10 +175,10 @@ pub(crate) fn field_member<'s>(
 
 /// The number of the field of that name of a record type.
 pub(crate) fn field_index(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     type_: Value,
     field: &str,
-) -> Elab<Option<usize>> {
+) -> Stopping<Option<usize>> {
     let Some((_, signs)) = crate::report::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
@@ -193,24 +193,23 @@ pub(crate) fn field_index(
 /// own, as a default the trait writes. None where the table gives none
 /// there. O(the binders of the instance and the fields of its trait).
 pub(crate) fn instance_field<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     former: Key,
     held: Held,
-) -> Elab<Option<Field<'s>>> {
+) -> Stopping<Option<Field<'s>>> {
     let Some(&(role, field, _)) = HELD.iter().find(|(_, _, what)| *what == held) else {
         return Ok(None);
     };
     let Some(trait_) = role_key(check, role) else {
         return Ok(None);
     };
-    let InTable::Declared(Some(block), member) = check.elaboration.instance((trait_, former))
-    else {
+    let InTable::Declared(Some(block), member) = check.state.instance((trait_, former)) else {
         return Ok(None);
     };
-    let target = check.check.import(block, member);
+    let target = check.rules.import(block, member);
     // The field is read off the instance's type, and what reading did is
     // taken back.
-    let tried = crate::state::elaboration::attempt(check, |check| {
+    let tried = crate::state::checker::attempt(check, |check| {
         let read = (|| {
             let mut type_ = check.declared_type_of(target)?;
             let mut binders = 0;
@@ -224,11 +223,11 @@ pub(crate) fn instance_field<'s>(
             }
             Ok::<_, Stop>(field_index(check, type_, field)?.map(|index| (index, binders)))
         })();
-        Ok(crate::state::elaboration::Tried::<(), _>::GivenUp(read))
+        Ok(crate::state::checker::Tried::<(), _>::GivenUp(read))
     })?;
     let read = match tried {
-        crate::state::elaboration::Tried::GivenUp(read) => read,
-        crate::state::elaboration::Tried::Kept(()) => Ok(None),
+        crate::state::checker::Tried::GivenUp(read) => read,
+        crate::state::checker::Tried::Kept(()) => Ok(None),
     };
     Ok(read?.map(|(index, binders)| Field {
         instance: (block, member),
@@ -258,10 +257,10 @@ pub(crate) enum Decides<'s> {
 /// What a field of the instance at a former decides, by the member it
 /// holds or as the field. None where the table gives no instance there.
 pub(crate) fn decides<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     former: Key,
     held_: Held,
-) -> Elab<Option<Decides<'s>>> {
+) -> Stopping<Option<Decides<'s>>> {
     if let Some(found) = held(check, former, held_)? {
         return Ok(Some(Decides::Member(found)));
     }
@@ -276,10 +275,10 @@ pub(crate) fn decides<'s>(
 /// function it wrote as a member of its own, and is opened: the member
 /// the instance holds is the first outside it. A loop over the steps.
 pub(crate) fn head_member<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     value: Value,
     own: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
-) -> Elab<Option<MemberOf<'s>>> {
+) -> Stopping<Option<MemberOf<'s>>> {
     let is_own = |block: Option<&std::sync::Arc<luminus_rules::terms::Block>>| match (block, own) {
         (Some(block), Some(own)) => std::sync::Arc::ptr_eq(block, own),
         _ => false,
@@ -336,20 +335,20 @@ pub(crate) fn head_member<'s>(
 /// admitted (`language/tokens.md`, Operators): the instance the table
 /// gives at the slot of the field's trait and the former, read at its
 /// binders as variables. None where the table gives none there, or its
-/// field calls no member. Read once in a run (`Elaboration::held`).
+/// field calls no member. Read once in a run (`CheckerState::held`).
 /// O(1) expected past the first read.
 pub(crate) fn held<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     former: Key,
     held: Held,
-) -> Elab<
+) -> Stopping<
     Option<(
         &'s std::sync::Arc<luminus_rules::terms::Block>,
         luminus_rules::terms::Member,
     )>,
 > {
     if crate::state::kept::reads_kept(check)
-        && let Some(found) = check.elaboration.held.get(&(former, held))
+        && let Some(found) = check.state.held.get(&(former, held))
     {
         return Ok(found.map(|(block, member, _)| (block, member)));
     }
@@ -359,17 +358,17 @@ pub(crate) fn held<'s>(
     let Some(trait_) = role_key(check, role) else {
         return Ok(None);
     };
-    let found = match check.elaboration.instance((trait_, former)) {
+    let found = match check.state.instance((trait_, former)) {
         InTable::Declared(Some(block), member) => {
-            let target = check.check.import(block, member);
-            let tried = crate::state::elaboration::attempt(check, |check| {
-                Ok(crate::state::elaboration::Tried::<(), _>::GivenUp(
+            let target = check.rules.import(block, member);
+            let tried = crate::state::checker::attempt(check, |check| {
+                Ok(crate::state::checker::Tried::<(), _>::GivenUp(
                     field_member(check, target, Some(block), field),
                 ))
             })?;
             let found = match tried {
-                crate::state::elaboration::Tried::GivenUp(found) => found,
-                crate::state::elaboration::Tried::Kept(()) => Ok(None),
+                crate::state::checker::Tried::GivenUp(found) => found,
+                crate::state::checker::Tried::Kept(()) => Ok(None),
             };
             match found? {
                 Some((Some(block), member)) => {
@@ -380,7 +379,7 @@ pub(crate) fn held<'s>(
         }
         InTable::Declared(None, _) | InTable::RestsOn(..) | InTable::Absent => None,
     };
-    check.elaboration.held.insert((former, held), found);
+    check.state.held.insert((former, held), found);
     Ok(found.map(|(block, member, _)| (block, member)))
 }
 
@@ -388,11 +387,11 @@ pub(crate) fn held<'s>(
 /// operation of the machine does, which is no operator where it is
 /// printed.
 pub(crate) fn gives_tuple<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
-) -> Elab<bool> {
-    let target = check.check.import(block, member);
+) -> Stopping<bool> {
+    let target = check.rules.import(block, member);
     let mut type_ = check.declared_type_of(target)?;
     while let Value::FunctionType(_) = check.weak_head(type_)? {
         let mut telescope = check.telescope(type_)?;
@@ -412,11 +411,11 @@ pub(crate) fn gives_tuple<'s>(
 /// that `HELD` reads. For the printer, which writes an operator in its
 /// place. O(the fields `HELD` names).
 pub(crate) fn held_by<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
-) -> Elab<Option<(Held, Key)>> {
-    let target = check.check.import(block, member);
+) -> Stopping<Option<(Held, Key)>> {
+    let target = check.rules.import(block, member);
     let mut type_ = check.declared_type_of(target)?;
     let mut last = None;
     while let Value::FunctionType(_) = check.weak_head(type_)? {
@@ -455,10 +454,10 @@ pub(crate) fn held_by<'s>(
 /// `!=` with no decision of its own is the negation of `==`: the second
 /// says so. None where the former has neither.
 pub(crate) fn decision_at<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     former: Key,
     relation: Relation,
-) -> Elab<Option<(Decides<'s>, bool)>> {
+) -> Stopping<Option<(Decides<'s>, bool)>> {
     if let Some(found) = decides(check, former, Held::Decision(relation))? {
         return Ok(Some((found, false)));
     }
@@ -475,11 +474,11 @@ pub(crate) fn decision_at<'s>(
 /// decision of its equality. None for any other head, and where the
 /// decision is the negation of another.
 pub(crate) fn decision_by_head<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
     arguments: Option<luminus_rules::Arguments>,
-) -> Elab<Option<Decides<'s>>> {
+) -> Stopping<Option<Decides<'s>>> {
     if let Some(arguments) = arguments
         && arguments.count() == 3
         && plays(check, block, member, Role::Equal)
@@ -517,9 +516,9 @@ pub(crate) fn decision_by_head<'s>(
 /// its proposition as a key, which an operand of the program is not.
 /// None elsewhere.
 pub(crate) fn negated_equality<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     equal: Value,
-) -> Elab<Option<Decides<'s>>> {
+) -> Stopping<Option<Decides<'s>>> {
     let Some((mentioned, Some(arguments))) =
         crate::asking::shapes::called(check, crate::asking::shapes::Stands::AsItStands, equal)?
     else {
@@ -546,10 +545,10 @@ pub(crate) fn negated_equality<'s>(
 /// The head of a proposition, read before each step of computing it: a
 /// `Not`, or a head the table decides (`search/decisions.rs`,
 /// `decision_by_head`). A loop over the steps. O(the steps).
-pub(crate) fn head<'s>(check: &mut Elaborator<'s>, proposition: Value) -> Elab<Head<'s>> {
+pub(crate) fn head<'s>(check: &mut Checker<'s>, proposition: Value) -> Stopping<Head<'s>> {
     let read = check.goal_head(
         proposition,
-        &mut |_, _| Ok::<_, crate::state::elaboration::Stop>(None),
+        &mut |_, _| Ok::<_, crate::state::checker::Stop>(None),
         &mut |check, value| at_head(check, value),
     )?;
     Ok(match read {
@@ -560,7 +559,7 @@ pub(crate) fn head<'s>(check: &mut Elaborator<'s>, proposition: Value) -> Elab<H
 
 /// What a head a proposition is read to says: a `Not`, or a head the table
 /// decides; none for any other, which is opened a step.
-pub(crate) fn at_head<'s>(check: &mut Elaborator<'s>, value: Value) -> Elab<Option<Head<'s>>> {
+pub(crate) fn at_head<'s>(check: &mut Checker<'s>, value: Value) -> Stopping<Option<Head<'s>>> {
     let (shape, _) = check.shape(value)?;
     let (head, arguments) = match shape {
         Shape::Rigid(mentioned, arguments) => (
@@ -603,10 +602,10 @@ pub(crate) fn at_head<'s>(check: &mut Elaborator<'s>, value: Value) -> Elab<Opti
 /// the head is none the table decides, and at a `Not` but that of `Equal`
 /// at an integer type: `decide_not` is written as a call (`decision`).
 pub(crate) fn decision_value(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     _at: At,
     proposition: Value,
-) -> Elab<Option<(Value, Value)>> {
+) -> Stopping<Option<(Value, Value)>> {
     let (decides, read) = match head(check, proposition)? {
         Head::Decided(decides, read) => (decides, read),
         Head::Not(inner) => match crate::search::decisions::negated_equality(check, inner)? {
@@ -620,7 +619,7 @@ pub(crate) fn decision_value(
     };
     let value = match decides {
         crate::search::decisions::Decides::Member((block, member)) => {
-            let target = check.check.import(block, member);
+            let target = check.rules.import(block, member);
             crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), &arguments)?
                 .0
         }
@@ -631,7 +630,7 @@ pub(crate) fn decision_value(
             let Some((keys, operands)) = arguments.split_at_checked(field.binders) else {
                 return Ok(None);
             };
-            let target = check.check.import(block, member);
+            let target = check.rules.import(block, member);
             let instance =
                 crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), keys)?
                     .0;
@@ -650,7 +649,7 @@ pub(crate) fn decision_value(
 /// What a decision is applied to: the arguments of the head read, and
 /// for `Equal(T, a, b)` the arguments of the former of `T` and then `a`
 /// and `b`. O(the arguments).
-pub(crate) fn decided_at(check: &mut Elaborator<'_>, read: Value) -> Elab<Option<Vec<Value>>> {
+pub(crate) fn decided_at(check: &mut Checker<'_>, read: Value) -> Stopping<Option<Vec<Value>>> {
     let (shape, _) = check.shape(read)?;
     let (mentioned, arguments) = match shape {
         Shape::Rigid(mentioned, Some(arguments)) => (mentioned, arguments),

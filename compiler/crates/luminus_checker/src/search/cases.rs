@@ -77,7 +77,7 @@
 //! **The budget.** The stage is bounded as a whole: the goal the driver
 //! asks and every goal asked while it is, its branches, its bounds and
 //! the searches of the arithmetic in them, spend one budget
-//! (`state/elaboration.rs`, `Searching`): `Limits::splits` counts the questions
+//! (`state/checker.rs`, `Searching`): `Limits::splits` counts the questions
 //! cases ask, and `Limits::operations` the operations of every search.
 //! Passed, the goal is LUS9002. Cases are asked of an answer only: a
 //! failure where the goal or a hypothesis reads an unknown not solved yet
@@ -96,7 +96,7 @@ use luminus_rules::{
 
 use crate::asking::shapes::{constructor_head, former_of};
 use crate::search::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
 
@@ -115,12 +115,12 @@ pub(crate) enum Waited {
 /// proof, the answer of the first branch not proved, or none where
 /// nothing is split.
 pub(crate) fn split(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     when: When,
     read: &[Value],
     named: &[deciders::Split],
-) -> Elab<Option<Answer>> {
+) -> Stopping<Option<Answer>> {
     let hypotheses = goal.hypotheses(check)?;
     let (made, taken, decided): (Vec<_>, Vec<_>, Vec<_>) = match goal.within() {
         Some(within) => (
@@ -308,7 +308,7 @@ pub(crate) fn split(
 /// is sought again under it. None where no atom has bounds or the goal
 /// is not proved with them. So independent `match`es cost the sum of
 /// their cases, not the product, where their bounds are enough.
-fn by_bounds(check: &mut Elaborator<'_>, goal: &Goal<'_>, read: &[Value]) -> Elab<Option<Answer>> {
+fn by_bounds(check: &mut Checker<'_>, goal: &Goal<'_>, read: &[Value]) -> Stopping<Option<Answer>> {
     let mut facts = Vec::new();
     for &atom in read {
         let Some((least, greatest)) = bounds(check, atom)? else {
@@ -367,7 +367,7 @@ type Bounds = (Option<Value>, Value);
 /// constructor that fits: each the value in its case, the least none
 /// where it is zero. None for any other atom. O(the constructors), a
 /// probe and a weak head each.
-fn bounds(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<Bounds>> {
+fn bounds(check: &mut Checker<'_>, atom: Value) -> Stopping<Option<Bounds>> {
     let Some((variable, type_, count)) = waited_variable(check, atom)? else {
         return Ok(None);
     };
@@ -420,7 +420,7 @@ fn below(left: &[u32], right: &[u32]) -> bool {
 
 /// One question of the budget of cases of the question in work spent:
 /// whether one was left (`deciders::budget`).
-fn spent(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<bool> {
+fn spent(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<bool> {
     Ok(crate::search::deciders::budget(check, goal)?.split())
 }
 
@@ -428,9 +428,9 @@ fn spent(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<bool> {
 /// head, its type, and how many constructors that type splits into;
 /// none for any other value. What `bounds` and `inverse` probe.
 fn waited_variable(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     value: Value,
-) -> Elab<Option<(Local, Value, usize)>> {
+) -> Stopping<Option<(Local, Value, usize)>> {
     let weak = check.weak_head(value)?;
     let Some(neutral) =
         crate::asking::shapes::stuck(check, crate::asking::shapes::Stands::AsItStands, weak)?
@@ -457,7 +457,7 @@ fn waited_variable(
 /// arguments of a call or a constructor, the fields of a tuple and the
 /// value a neutral eliminates, and not under a binder. O(the values
 /// read).
-pub(crate) fn waited(check: &mut Elaborator<'_>, roots: &[Value]) -> Elab<Vec<Waited>> {
+pub(crate) fn waited(check: &mut Checker<'_>, roots: &[Value]) -> Stopping<Vec<Waited>> {
     let mut seen = Set::default();
     let mut found = Vec::new();
     let mut work: Vec<Value> = roots.iter().rev().copied().collect();
@@ -538,13 +538,13 @@ struct Split {
 /// what `base` holds and the fields. The proof is the `match` on the
 /// variable at `motive`.
 fn split_variable(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     when: When,
     motive: Value,
     base: Within,
     split: Split,
-) -> Elab<Answer> {
+) -> Stopping<Answer> {
     let Split {
         variable,
         type_,
@@ -587,7 +587,7 @@ fn split_variable(
             let answer = check.nested(|check| {
                 let (at_head, decider) = deciders::at_head(check, motive)?;
                 let branch = goal.branch(at_head, within);
-                Ok::<_, crate::state::elaboration::Stop>(
+                Ok::<_, crate::state::checker::Stop>(
                     deciders::proved(check, &branch, decider, when)?.answer,
                 )
             });
@@ -601,7 +601,7 @@ fn split_variable(
                 }
                 _ => None,
             };
-            Ok::<_, crate::state::elaboration::Stop>(Some((bound, answer, case)))
+            Ok::<_, crate::state::checker::Stop>(Some((bound, answer, case)))
         })?
         else {
             continue;
@@ -644,9 +644,9 @@ fn split_variable(
 /// variable, or a hypothesis is bound and no declaration plays `Equal`.
 /// O(the fields and the hypotheses).
 pub(crate) fn case_bound(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     probe: &luminus_rules::Probe,
-) -> Elab<Option<CaseBound>> {
+) -> Stopping<Option<CaseBound>> {
     let mut fields = Vec::with_capacity(probe.fields.len());
     for field in &probe.fields {
         let Value::Local(local) = field else {
@@ -680,7 +680,7 @@ pub(crate) struct CaseBound {
 /// one inside another each add theirs, the outermost first. A
 /// refutation with no case as it is.
 fn in_case(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     refutation: deciders::Refutation,
     (name, case): (String, Option<String>),
     asked: String,
@@ -725,12 +725,12 @@ fn in_case(
 /// where the proposition was split on already on this path, or has no
 /// decision.
 fn split_decision(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     when: When,
     base: Within,
     proposition: Value,
-) -> Elab<Option<Answer>> {
+) -> Stopping<Option<Answer>> {
     for &before in &base.decided {
         if check.converts_as_it_stands(before, proposition)? {
             return Ok(None);
@@ -769,12 +769,12 @@ fn split_decision(
             let answer = check.nested(|check| {
                 let (at_head, decider) = deciders::at_head(check, goal.type_())?;
                 let branch = goal.branch(at_head, within);
-                Ok::<_, crate::state::elaboration::Stop>(
+                Ok::<_, crate::state::checker::Stop>(
                     deciders::proved(check, &branch, decider, when)?.answer,
                 )
             });
             let answer = answer.map(|answer| answer.of_branch(check));
-            Ok::<_, crate::state::elaboration::Stop>(Some((bound, answer)))
+            Ok::<_, crate::state::checker::Stop>(Some((bound, answer)))
         })?
         else {
             continue;
@@ -841,9 +841,9 @@ pub(crate) type ConstructorHead = (usize, luminus_rules::terms::Member, u32);
 /// reads the cases as the rules compute them. O(the constructors, a
 /// probe and a weak head each).
 pub(crate) fn inverse(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     call: Value,
-) -> Elab<Option<(Local, Vec<ConstructorHead>)>> {
+) -> Stopping<Option<(Local, Vec<ConstructorHead>)>> {
     let Some((variable, type_, count)) = waited_variable(check, call)? else {
         return Ok(None);
     };
@@ -870,16 +870,16 @@ pub(crate) fn inverse(
 /// split. None where nothing reads `e` but `e`, which no split reduces.
 /// O(the hypotheses), and the split.
 fn generalized(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     when: When,
     base: Within,
     (scrutinee, type_, count, former): (Value, Value, usize, Former),
-) -> Elab<Option<Answer>> {
-    let Some((block, member)) = check.elaboration.role(Role::Equal) else {
+) -> Stopping<Option<Answer>> {
+    let Some((block, member)) = check.state.role(Role::Equal) else {
         return Ok(None);
     };
-    let equal = check.check.import(block, member);
+    let equal = check.rules.import(block, member);
     let variable = check.proof_binder(type_);
     let equation_type = crate::asking::unify::applied(
         check,

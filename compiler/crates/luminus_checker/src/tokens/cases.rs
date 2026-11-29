@@ -90,7 +90,7 @@ impl Scrutinee {
     /// `search/cases.rs`, `generalized`, reads a hypothesis); as it is where the
     /// scrutinee is that variable, or where it does not occur. O(the
     /// value).
-    fn read(&self, check: &mut Elaborator<'_>, value: Value) -> Value {
+    fn read(&self, check: &mut Checker<'_>, value: Value) -> Value {
         if matches!(self.value, Value::Local(variable) if variable == self.variable) {
             return value;
         }
@@ -105,13 +105,13 @@ impl Scrutinee {
 /// of the variable the address or a token's waits on, among the
 /// candidates of the request (`Asking::candidate`).
 pub(super) fn under_each_case(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     type_: Value,
     asked: &Asked,
     at: usize,
     asking: &Asking<'_>,
-) -> Elab<Cased> {
+) -> Stopping<Cased> {
     let address = asked.arguments[at];
     let (live, _) = candidates(check, asked.key())?;
     let live: Vec<Held> = live
@@ -139,7 +139,7 @@ pub(super) fn under_each_case(
     let addresses: Vec<Value> = live
         .iter()
         .map(|held| argument_of(check, held.type_, at))
-        .collect::<Elab<_>>()?;
+        .collect::<Stopping<_>>()?;
     // The token each case chooses: one whose address is the address asked
     // as the case reads both (`in_case`), else as the search compares two
     // addresses, which reads the refinement of a variable.
@@ -226,7 +226,7 @@ pub(super) fn under_each_case(
                     Ok(false) => None,
                     Err(stop) => Some(Err(stop)),
                 })
-                .collect::<Elab<Vec<_>>>()?;
+                .collect::<Stopping<Vec<_>>>()?;
             (type_, open)
         } else {
             (tokens[0].type_, (0..asked.arguments.len()).collect())
@@ -235,7 +235,7 @@ pub(super) fn under_each_case(
             let values = tokens
                 .iter()
                 .map(|held| argument_of(check, held.type_, position))
-                .collect::<Elab<Vec<_>>>()?;
+                .collect::<Stopping<Vec<_>>>()?;
             let Some(read) = read(check, whole)? else {
                 return Err(luminus_rules::Wrong::Malformed.into());
             };
@@ -258,11 +258,11 @@ pub(super) fn under_each_case(
 /// asked, the address of each token and the other side of each equation
 /// in scope with one of those as a side. None where there is none.
 fn scrutinee(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     address: Value,
     live: &[Held],
     at: usize,
-) -> Elab<Option<Scrutinee>> {
+) -> Stopping<Option<Scrutinee>> {
     let mut read = sides(check, address)?;
     for held in live {
         let theirs = argument_of(check, held.type_, at)?;
@@ -313,7 +313,7 @@ fn scrutinee(
 /// variable the probe refined. O(the values met, each the equations with
 /// a side at its head), the values met at most the sides of the
 /// equations in scope and what each computes to.
-fn in_case(check: &mut Elaborator<'_>, scrutinee: &Scrutinee, value: Value) -> Elab<Vec<Value>> {
+fn in_case(check: &mut Checker<'_>, scrutinee: &Scrutinee, value: Value) -> Stopping<Vec<Value>> {
     let mut values = vec![scrutinee.read(check, value)];
     let mut at = 0;
     while at < values.len() {
@@ -342,7 +342,7 @@ fn in_case(check: &mut Elaborator<'_>, scrutinee: &Scrutinee, value: Value) -> E
 
 /// A value and the other side of each equation in scope it is a side
 /// of. O(the equations with a side at its head).
-fn sides(check: &mut Elaborator<'_>, value: Value) -> Elab<Vec<Value>> {
+fn sides(check: &mut Checker<'_>, value: Value) -> Stopping<Vec<Value>> {
     let mut read = vec![value];
     for (_, type_) in crate::asking::unify::equations_of_sides(check, (value, value))? {
         let Some([_, left, right]) = check.equal_sides(type_)? else {
@@ -360,11 +360,11 @@ fn sides(check: &mut Elaborator<'_>, value: Value) -> Elab<Vec<Value>> {
 /// What `ask` answers with the variable refined to the constructor of
 /// that number, where it fits.
 fn under_fitting<T>(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     scrutinee: &Scrutinee,
     number: u32,
-    ask: impl FnOnce(&mut Elaborator<'_>) -> Elab<T>,
-) -> Elab<Option<T>> {
+    ask: impl FnOnce(&mut Checker<'_>) -> Stopping<T>,
+) -> Stopping<Option<T>> {
     let environment = check.writer().environment_now();
     let asked = (
         scrutinee.type_,
@@ -380,11 +380,11 @@ fn under_fitting<T>(
 
 /// What `ask` answers under the constructor of that number, which fits.
 fn under<T>(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     scrutinee: &Scrutinee,
     number: u32,
-    ask: impl FnOnce(&mut Elaborator<'_>) -> Elab<T>,
-) -> Elab<T> {
+    ask: impl FnOnce(&mut Checker<'_>) -> Stopping<T>,
+) -> Stopping<T> {
     match under_fitting(check, scrutinee, number, ask)? {
         Some(answer) => Ok(answer),
         None => Err(luminus_rules::Wrong::Malformed.into()),
@@ -395,12 +395,12 @@ fn under<T>(
 /// one value: the value one case computes it to where it is that in
 /// every case, and otherwise the `match` on the variable of each.
 fn one_value(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     scrutinee: &Scrutinee,
     values: &[Value],
     of: Value,
-) -> Elab<Value> {
+) -> Stopping<Value> {
     // Whether it is one value reads the values where the step stands,
     // through the door of a loop's head.
     let one =
@@ -437,10 +437,10 @@ fn one_value(
 /// first as it stands where all convert with it, else the value one case
 /// computes it to where every case converts with that. Writes nothing.
 fn alike(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     scrutinee: &Scrutinee,
     values: &[Value],
-) -> Elab<Option<Value>> {
+) -> Stopping<Option<Value>> {
     let mut alike = true;
     for &value in &values[1..] {
         if !check.converts_as_it_stands(value, values[0])? {
@@ -476,12 +476,12 @@ fn alike(
 /// a `match` on the variable, opened into one name for each: the first,
 /// which answers the request.
 fn written_in_front(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     scrutinee: &Scrutinee,
     (live, fields): (&[Held], &[Vec<usize>]),
     types: &[Value],
-) -> Elab<Held> {
+) -> Stopping<Held> {
     let Some(statement) = crate::tokens::in_front::statement_began(check) else {
         return Err(no_room(check, node));
     };
@@ -503,7 +503,7 @@ fn written_in_front(
                     })
                 },
                 |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
-                |check, _, local| check.elaboration.enter(None, local),
+                |check, _, local| check.state.enter(None, local),
             )?
         };
         let motive = check.as_expected(&motive)?;
@@ -553,12 +553,12 @@ fn written_in_front(
 /// branch, the case by its place among those that fit. The fields and
 /// the hypotheses of a branch are names of the scope while it is walked.
 fn matched(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     scrutinee: &Scrutinee,
     motive: Expected,
-    branch: &mut dyn FnMut(&mut Elaborator<'_>, usize, Expected) -> Elab<Typed>,
-) -> Elab<Typed> {
+    branch: &mut dyn FnMut(&mut Checker<'_>, usize, Expected) -> Stopping<Typed>,
+) -> Stopping<Typed> {
     let subject = check.subject();
     let typed = match scrutinee.value {
         Value::Local(variable) => check.variable(Fresh::NEW, variable)?,
@@ -595,7 +595,7 @@ fn matched(
                 asking.answer(check, stated)
             }
             SplitStep::AsksBranch(mut asking) => {
-                let depth = check.elaboration.scope.len();
+                let depth = check.state.scope.len();
                 let offer = asking.offer();
                 let Arm::Constructor(number) = offer.arm else {
                     return Err(luminus_rules::Wrong::Malformed.into());
@@ -609,7 +609,7 @@ fn matched(
                     .copied()
                     .collect();
                 for local in bound {
-                    check.elaboration.enter(None, local);
+                    check.state.enter(None, local);
                 }
                 let case = scrutinee
                     .numbers
@@ -617,7 +617,7 @@ fn matched(
                     .position(|&fits| fits == number)
                     .ok_or(luminus_rules::Wrong::Malformed)?;
                 let body = check.nested(|check| branch(check, case, expected));
-                check.elaboration.leave(depth);
+                check.state.leave(depth);
                 asking.answer(check, BranchPart { names, body: body? })
             }
             SplitStep::Waits(waiting) => crate::asking::unify::answered(check, *waiting)?,
