@@ -321,22 +321,22 @@ pub fn check_block<'s>(
             if whole {
                 // The rules of the lemmas of the block before each, beside
                 // those of the file.
-                let mut in_block = names.rules.clone();
+                let mut in_block = names.rules().clone();
                 for member in block.members() {
                     if !Rule::is_stated(&block, member) {
                         continue;
                     }
-                    let own = names.order.len() as u32;
+                    let own = names.order().len() as u32;
                     // A definition stands above those of the modules
                     // before its own in the order of the modules, then
                     // above those of the blocks before its own.
-                    let header = &names.header;
+                    let header = &names.header();
                     let own_module = (header.height, Arc::<str>::from(header.name.as_str()));
                     let precedence = |of: &Arc<Block>, member: Member| {
                         let address = Arc::as_ptr(of) as usize;
                         let (module, place) = if Arc::ptr_eq(of, &block) {
                             (own_module.clone(), own)
-                        } else if let Some(place) = names.order.get(&address) {
+                        } else if let Some(place) = names.order().get(&address) {
                             (own_module.clone(), *place)
                         } else {
                             let home = program.home(address);
@@ -346,7 +346,7 @@ pub fn check_block<'s>(
                             });
                             (
                                 module,
-                                home.and_then(|module| module.names.order.get(&address))
+                                home.and_then(|module| module.names().order().get(&address))
                                     .copied()
                                     .unwrap_or(0),
                             )
@@ -563,7 +563,7 @@ fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Pla
                                    the rules, so reading it might not end"
             .to_owned(),
         RuleRefused::Overlaps(block, member) => {
-            let other = names.entries.iter().find(|(_, named)| {
+            let other = names.entries().iter().find(|(_, named)| {
                 matches!(&named.stands, Stands::Member(of, at) if Arc::ptr_eq(of, block) && at == member)
             });
             let name = other.map_or("itself", |(name, _)| name.as_str());
@@ -711,7 +711,7 @@ fn new_name<'s>(check: &mut Checker<'s>, name: Token) -> Stopping<&'s str> {
     let earlier = run.own.contains_key(written)
         || run
             .names
-            .entries
+            .entries()
             .get(written)
             .is_some_and(|named| named.statement < now);
     if earlier {
@@ -1108,7 +1108,7 @@ fn module_pattern<'s>(
             (found, _) => {
                 outcome = Err(no_field(run, module, field, found));
                 Stands::Failed(Failure {
-                    module: Arc::from(run.names.header.name.as_str()),
+                    module: Arc::from(run.names.header().name.as_str()),
                     statement: index,
                 })
             }
@@ -1263,7 +1263,7 @@ fn state_instance(
     }
     let run = &check.state;
     if run.instances_in_work.iter().any(|(at, _)| *at == slot)
-        || names.instances.contains_key(&slot)
+        || names.instances().contains_key(&slot)
     {
         return Err(check.state.error_found_by(
             Code::NameDefinedTwice,

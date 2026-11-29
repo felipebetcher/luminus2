@@ -1027,7 +1027,7 @@ impl<'r, 's> Spelling<'r, 's> {
             return Some(symbol);
         }
         let module = self.run.home(Some(block))?;
-        crate::report::printer::operator_of(module.names.role_of(block, member)?)
+        crate::report::printer::operator_of(module.names().role_of(block, member)?)
     }
 
     /// How a member that is no constructor is written where the walk
@@ -1050,7 +1050,7 @@ impl<'r, 's> Spelling<'r, 's> {
         }
         if let Some(module) = self.run.home(Some(block))
             && let Some((luminus_names::names::Reach::Own, name)) =
-                module.names.written(block, member)
+                module.names().written(block, member)
         {
             return format!("{}.{name}", module.name());
         }
@@ -1470,10 +1470,10 @@ pub fn dump_core(
     program: &luminus_names::names::Program,
 ) -> String {
     let mut out = String::new();
-    for block in &module.names.blocks {
+    for block in module.names().blocks() {
         let naming = Dumped {
             block,
-            names: &module.names,
+            names: module.names(),
             program,
         };
         for member in block.members() {
@@ -1556,7 +1556,7 @@ impl Dumped<'_> {
         }
         if let Some(module) = self.program.home(Arc::as_ptr(block) as usize)
             && let Some((luminus_names::names::Reach::Own, name)) =
-                module.names.written(block, member)
+                module.names().written(block, member)
         {
             return format!("{}.{name}", module.name());
         }
@@ -1574,9 +1574,9 @@ impl Dumped<'_> {
         let names = self
             .program
             .home(address)
-            .map_or(self.names, |module| &module.names);
+            .map_or(self.names, |module| module.names());
         names
-            .types
+            .types()
             .get(&(address, former))?
             .iter()
             .find(|known| known.member == constructor)?
@@ -1646,8 +1646,8 @@ impl Naming for Dumped<'_> {
         let names = self
             .program
             .home(address)
-            .map_or(self.names, |module| &module.names);
-        let known = names.types.get(&(address, former))?;
+            .map_or(self.names, |module| module.names());
+        let known = names.types().get(&(address, former))?;
         Some(named_by_number(block.constructors(former), known))
     }
 }

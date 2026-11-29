@@ -80,7 +80,7 @@ pub(crate) fn formed<'s>(
         let run = &check.state;
         let now = run.statement_index;
         let of_file = run.own.get(written).is_some_and(|own| own.statement < now)
-            || run.names.entries.contains_key(written);
+            || run.names.entries().contains_key(written);
         if run.find(written).is_some() || !of_file {
             return Ok(None);
         }

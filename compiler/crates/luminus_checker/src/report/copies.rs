@@ -37,7 +37,7 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
         let run = &mut check.state;
         let member = Some(crossed.member);
         let symbol = match &crossed.block {
-            None if !run.names.header.library => run
+            None if !run.names.header().library => run
                 .logs
                 .symbols
                 .iter()

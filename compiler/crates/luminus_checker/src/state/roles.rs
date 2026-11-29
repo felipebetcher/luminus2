@@ -294,8 +294,8 @@ impl<'s> CheckerState<'s> {
         let below = program
             .roles
             .declaration(role)
-            .is_some_and(|(module, _)| names.header.below.reaches_roles_of(module));
-        if !names.roles.contains_key(&role) && below && !self.roles_read.contains(&role) {
+            .is_some_and(|(module, _)| names.header().below.reaches_roles_of(module));
+        if !names.roles().contains_key(&role) && below && !self.roles_read.contains(&role) {
             self.roles_read.push(role);
         }
         luminus_names::outside::role(names, program, role)
@@ -332,7 +332,7 @@ impl<'s> CheckerState<'s> {
         self.names.role_of(block, member).or_else(|| {
             self.program
                 .home(Arc::as_ptr(block) as usize)
-                .and_then(|module| module.names.role_of(block, member))
+                .and_then(|module| module.names().role_of(block, member))
         })
     }
 }

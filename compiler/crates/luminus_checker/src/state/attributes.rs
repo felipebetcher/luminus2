@@ -296,7 +296,7 @@ pub(crate) fn read(
         let Some(argument) = shaped(statement, entry.arguments, &arguments) else {
             return Err(misplaced(check, entry, node));
         };
-        let library = check.state.names.header.library;
+        let library = check.state.names.header().library;
         let stands = match (entry.place, target) {
             (Place::RunningFunction | Place::Function, Target::Definition { function, .. }) => {
                 function
@@ -363,7 +363,7 @@ pub(crate) fn read(
                 let run = &check.state;
                 let here = run
                     .names
-                    .header
+                    .header()
                     .role_module
                     .map(|module| (module, run.statement_index));
                 let first = run.program.roles.declaration(role);

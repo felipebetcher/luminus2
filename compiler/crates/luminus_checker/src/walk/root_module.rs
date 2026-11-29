@@ -32,7 +32,7 @@ pub(crate) fn defined(check: &mut Checker<'_>) {
         StatementForm::Definition { name, .. } | StatementForm::External { name, .. } => name,
         _ => return,
     };
-    if !run.names.header.root_module || statement.token_text(name) != MAIN {
+    if !run.names.header().root_module || statement.token_text(name) != MAIN {
         return;
     }
     let Some(member) = run.own.get(MAIN).and_then(|own| own.member) else {
@@ -209,7 +209,7 @@ fn head_arguments<'s>(
 pub(crate) fn mentioned(check: &mut Checker<'_>, name: Token) {
     let run = &check.state;
     let written = run.statement.token_text(name);
-    if !run.names.header.root_module
+    if !run.names.header().root_module
         || written != MAIN
         || matches!(check.standing(), luminus_rules::Standing::Erased)
     {
@@ -241,7 +241,7 @@ pub(crate) fn named_inside(check: &mut Checker<'_>, member: Member, at: At) {
         StatementForm::Definition { name, .. } => statement.token_text(name) == MAIN,
         _ => false,
     };
-    if !run.names.header.root_module
+    if !run.names.header().root_module
         || !defines_main
         || run.of_statement.defining != Some(member)
         || matches!(check.standing(), luminus_rules::Standing::Erased)

@@ -8,7 +8,10 @@ of a node say, and the roles the compiler reads with the run's table of
 their declarations. Nothing here takes the checker's state: the checker
 and the command read it, and a run builds its `Program` and `Roles`
 from it before any block is checked. Terms are read through
-`luminus_rules::terms`, which builds none.
+`luminus_rules::terms`, which builds none. What is public is what the
+checker and the command use, and nothing more; `Names` and `Module`,
+which hold what the blocks added keep consistent, are read through
+their methods, and a record a run passes along has its fields open.
 
 ## Modules
 
