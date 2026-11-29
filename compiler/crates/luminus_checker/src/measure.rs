@@ -78,8 +78,7 @@
 //! is walked twice. Space: one entry for each call, and the table.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_rules::terms::Read as _;
-use luminus_rules::terms::{Member, Unknown};
+use luminus_rules::terms::{Member, Read as _, Unknown};
 use luminus_rules::{
     BinderPart, Budget, DefaultPart, DefaultShape, Local, Parameter, Passed, Typed, Value,
 };
@@ -87,7 +86,7 @@ use luminus_rules::{
 use crate::deciders::Quietly;
 use crate::elaboration::{Elab, Elaboration, Elaborator};
 use crate::names::{At, Place};
-use crate::roles::Role;
+use crate::role_table::Role;
 use crate::unknowns::Purpose;
 
 /// A measure the checker may take, with how a reader would write it.

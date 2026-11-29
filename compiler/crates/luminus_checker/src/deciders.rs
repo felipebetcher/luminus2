@@ -83,7 +83,7 @@ use luminus_rules::{
 use crate::blame::blame;
 use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::names::At;
-use crate::roles::Role;
+use crate::role_table::Role;
 use crate::unify::{Fact, Own, in_own_scope};
 
 /// What a decider answers of a goal.

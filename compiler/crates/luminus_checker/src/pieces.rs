@@ -42,7 +42,7 @@ use luminus_rules::{
 use luminus_syntax::Node;
 
 use crate::elaboration::{Elab, Elaborator, Stop};
-use crate::roles::Role;
+use crate::role_table::Role;
 use crate::tokens::{Held, held_local, memory_value, no_room, token_walked};
 
 /// A member of the library by name, imported, at its arguments.

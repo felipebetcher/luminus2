@@ -22,7 +22,7 @@ use std::sync::Arc;
 use luminus_rules::terms::{Block, Member};
 
 use crate::names::{Constructor, Names, Program, Reached, Slot, Stands};
-use crate::roles::Role;
+use crate::role_table::Role;
 
 /// What a name of the file stands for to a statement: brought by a
 /// statement before it.

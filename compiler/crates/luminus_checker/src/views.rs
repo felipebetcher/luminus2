@@ -21,7 +21,7 @@ use luminus_rules::{Numeric, Value};
 
 use crate::elaboration::{Elab, Elaborator};
 use crate::operators::{is_former, key_of};
-use crate::roles::Role;
+use crate::role_table::Role;
 
 /// The view of a type: the instance applied, a value of `View(T, N)`,
 /// and `T` and `N`. A message writes a field of it as what the instance

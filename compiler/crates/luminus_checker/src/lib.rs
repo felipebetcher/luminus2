@@ -50,6 +50,7 @@ mod places;
 mod printer;
 mod records;
 mod resolve;
+mod role_table;
 mod roles;
 mod root_module;
 mod rows;
@@ -78,6 +79,6 @@ pub use names::{
     Module, Names, NotChecked, Place, Program, Reached, Stands,
 };
 pub use printer::dump_core;
-pub use roles::{Role, Roles, declared as roles_declared};
+pub use role_table::{Role, Roles, declared as roles_declared};
 pub use root_module::MAIN;
 pub use starts::is_start;

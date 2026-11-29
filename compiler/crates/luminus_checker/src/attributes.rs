@@ -57,7 +57,7 @@ use luminus_syntax::{Children, Expression, Node, Statement, Token};
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
 use crate::marks::{Marking, marking};
-use crate::roles::Role;
+use crate::role_table::Role;
 
 /// One attribute of `language/syntax.md`, Attributes.
 struct Entry {

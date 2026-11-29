@@ -33,7 +33,7 @@ use luminus_syntax::{Children, Node};
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::{check_against, unknown_at};
-use crate::roles::Role;
+use crate::role_table::Role;
 use crate::unknowns::Purpose;
 
 /// The array a type is, read at its weak head: its element, its length

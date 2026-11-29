@@ -226,10 +226,13 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `records`: a write to a field of a local with no address, at any
   depth, and the local used whole after it.
 - `resolve`: what a name and a path of the source stand for.
-- `roles`: the roles the compiler reads, the run's table of their
-  declarations, the one lookup, `Elaboration::role`, and the one finder
-  of a call of the member that plays a role (`library_call`), read
-  through bindings, rigid or waiting.
+- `role_table`: the roles the compiler reads (`Role`, one closed list
+  written by `roles!` with the type each is read at), and the run's
+  table of their declarations (`Roles`, `declared`).
+- `roles`: who plays each role, the one lookup, `Elaboration::role`, the
+  check of a declaration against its role's expected type, and the one
+  finder of a call of the member that plays a role (`library_call`),
+  read through bindings, rigid or waiting.
 - `root_module`: `main` of the root module of a build, its type and
   where it may be named.
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
@@ -359,7 +362,8 @@ reads through any constructor a field that is copied, and is LUS4022 for
 one used once (`expression.rs`, `taken_out`).
 
 **Roles.** A member of the library the rules or the checker read plays
-a role (`roles.rs`), a variant of `Role`, read by one lookup. A
+a role, a variant of `Role` (`role_table.rs`), read by one lookup
+(`roles.rs`). A
 declaration under `std` plays one by `#[role(name)]` (`attributes.rs`):
 a second declaration is LUS1007, a shape the rule does not read LUS1015
 (`definition.rs`, `state_role`), and a form whose role the run lacks is

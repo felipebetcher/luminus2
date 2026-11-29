@@ -113,7 +113,7 @@ use luminus_rules::{Budget, ProofPart, ProofStep, Value};
 
 use crate::deciders::{Answer, Goal, Proof};
 use crate::elaboration::{Elab, Elaborator};
-use crate::roles::Role;
+use crate::role_table::Role;
 use luminus_structures::Set;
 
 /// What the rules with a condition gave of some values.

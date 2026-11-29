@@ -377,8 +377,9 @@ pub(crate) fn view_at(
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let value_type = check.view_binder(some, &values)?;
-    let pointer = crate::tokens::memory_value(check, crate::roles::Role::Pointer, &[value_type])?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+    let pointer =
+        crate::tokens::memory_value(check, crate::role_table::Role::Pointer, &[value_type])?
+            .ok_or(luminus_rules::Wrong::Malformed)?;
     let step = check.view(Fresh::NEW, walked, values.len())?;
     let typed = crate::parts::driven(check, step, |check, part, _| match part {
         luminus_rules::ViewPart::Value(position) => {
@@ -450,7 +451,7 @@ pub(crate) fn of_cell(
     for position in candidates {
         let alone = left_out(check, former, &telescope, &arguments, &[position])?;
         let Some(call) =
-            crate::tokens::memory_value(check, crate::roles::Role::LayoutOf, &[alone])?
+            crate::tokens::memory_value(check, crate::role_table::Role::LayoutOf, &[alone])?
         else {
             return Ok(None);
         };

@@ -74,7 +74,7 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use crate::contents;
 use crate::deciders::{Answer, Failure, Goal, Proof, Said, Split};
 use crate::elaboration::{Elab, Elaborator};
-use crate::roles::Role;
+use crate::role_table::Role;
 
 /// The decider of `Valid(T, bytes)` (`deciders.rs`).
 pub(crate) fn valid(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {

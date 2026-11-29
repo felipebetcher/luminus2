@@ -512,10 +512,10 @@ pub(crate) struct Elaboration<'s> {
     /// The version in force.
     pub(crate) aliases: u32,
     /// The roles read of other modules, each once.
-    pub(crate) roles_read: Vec<crate::roles::Role>,
+    pub(crate) roles_read: Vec<crate::role_table::Role>,
     /// The roles the block in work plays, each once a statement declared
     /// it and it stood (`definition.rs`, `state_role`).
-    pub(crate) roles_in_work: Vec<(crate::roles::Role, Member)>,
+    pub(crate) roles_in_work: Vec<(crate::role_table::Role, Member)>,
     /// The instances the block in work declares, by their slot, each once
     /// its statement declared it (`definition.rs`, `state_instance`).
     pub(crate) instances_in_work: Vec<(crate::names::Slot, Member)>,
@@ -1151,7 +1151,7 @@ impl Leaves for Message {}
 impl Leaves for Code {}
 impl Leaves for Budget {}
 impl Leaves for crate::cases::ConstructorHead {}
-impl Leaves for crate::roles::Role {}
+impl Leaves for crate::role_table::Role {}
 impl Leaves for Member {}
 impl Leaves for &Arc<Block> {}
 impl Leaves for luminus_rules::No {}

@@ -16,7 +16,7 @@ use luminus_syntax::{Expression, Node, Token};
 use crate::contents::library_value;
 use crate::elaboration::{Elab, Elaborator, node as at_node, token as at_token};
 use crate::names::ExternalSymbol;
-use crate::roles::Role;
+use crate::role_table::Role;
 
 /// Reads how the declared function of type `type_`, written at `node`,
 /// crosses to C, says what does not cross, and keeps its symbol: the

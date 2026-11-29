@@ -252,7 +252,7 @@ fn whole_empty(
     };
     let type_ = crate::tokens::memory_value(
         check,
-        crate::roles::Role::Access,
+        crate::role_table::Role::Access,
         &[of, address, empty, part],
     )?
     .ok_or(luminus_rules::Wrong::Malformed)?;

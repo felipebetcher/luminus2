@@ -39,7 +39,7 @@ use luminus_syntax::{Node, Token};
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::{Operand, call_written};
-use crate::roles::Role;
+use crate::role_table::Role;
 
 /// The cell of a local with an address, kept beside its address.
 #[derive(Clone, Copy, Debug)]

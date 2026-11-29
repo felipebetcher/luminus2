@@ -147,7 +147,7 @@ fn judgment_head(
     part: Value,
 ) -> Elab<Option<(usize, u32)>> {
     // `Depth` is no goal: what decided arithmetic reads of `depth`.
-    let Some(name) = crate::roles::Role::of_judgment(judgment) else {
+    let Some(name) = crate::role_table::Role::of_judgment(judgment) else {
         return Ok(None);
     };
     let (run, writer) = (&mut check.elaboration, &mut check.check);

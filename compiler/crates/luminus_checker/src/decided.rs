@@ -334,9 +334,9 @@ fn typed_atoms(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value
     let mut typed = Vec::new();
     for stands in &reading.unknowns {
         let (atom, role) = match stands {
-            StandsFor::Natural(atom) => (*atom, Some(crate::roles::Role::Natural)),
+            StandsFor::Natural(atom) => (*atom, Some(crate::role_table::Role::Natural)),
             StandsFor::Above(atom) | StandsFor::Below(atom) => {
-                (*atom, Some(crate::roles::Role::Integer))
+                (*atom, Some(crate::role_table::Role::Integer))
             }
             StandsFor::Fraction(atom) => (*atom, None),
             _ => continue,
@@ -399,7 +399,7 @@ fn ranges(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value, Val
 /// hypothesis whose type, `Bounded(at)`, the reading reads as numbers.
 /// The rules check that the value is in hand. O(the atoms).
 fn in_hand_bounds(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value, Value)>> {
-    use crate::roles::Role;
+    use crate::role_table::Role;
     let mut made = Vec::new();
     let mut bounded = Vec::new();
     for stands in &reading.unknowns {
@@ -451,7 +451,7 @@ fn through_views(
     check: &mut Elaborator<'_>,
     hypotheses: &[(Value, Value)],
 ) -> Elab<Vec<(Value, Value)>> {
-    use crate::roles::Role;
+    use crate::role_table::Role;
     use luminus_rules::Relation;
     let mut made = Vec::new();
     for (value, type_) in hypotheses {

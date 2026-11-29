@@ -26,7 +26,7 @@ use luminus_syntax::Node;
 use crate::elaboration::{Elab, Elaborator, node as at_node};
 use crate::expression::Operand;
 use crate::names::At;
-use crate::roles::Role;
+use crate::role_table::Role;
 
 /// `decide(P)` at `node`, `P` written at `proposition`.
 pub(crate) fn decided(check: &mut Elaborator<'_>, node: Node, proposition: Node) -> Elab<Typed> {

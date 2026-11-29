@@ -116,7 +116,7 @@ use crate::expression::{
 };
 use crate::literals::library;
 use crate::names::{Key, Slot};
-use crate::roles::Role;
+use crate::role_table::Role;
 
 /// What the operands of an operation are: a number of the table. A
 /// number added to the language is one more variant, and each table
@@ -870,7 +870,7 @@ pub(crate) fn slot_of(
     // A judgment by its former, before a definition of one, as `NoSize`,
     // unfolds to what it states.
     let (trait_, argument) = if let Some((judgment, argument)) = check.judgment_goal(type_)?
-        && let Some(role) = crate::roles::Role::of_judgment(judgment)
+        && let Some(role) = crate::role_table::Role::of_judgment(judgment)
         && let Some((block, member)) = check.elaboration.role(role)
     {
         ((std::sync::Arc::as_ptr(block) as usize, member), argument)

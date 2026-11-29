@@ -40,7 +40,7 @@ use crate::front::{self, Front};
 use crate::marks::{Marking, marking};
 use crate::names::Stands;
 use crate::paths::{Leaves, leave};
-use crate::roles::Role;
+use crate::role_table::Role;
 use crate::tuples::tuple;
 use crate::unify::{Since, settle_statement};
 use crate::unknowns::Purpose;

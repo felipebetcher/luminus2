@@ -97,7 +97,7 @@ use luminus_rules::{
 
 use crate::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
 use crate::elaboration::{Elab, Elaborator};
-use crate::roles::Role;
+use crate::role_table::Role;
 use luminus_structures::Set;
 
 /// The former of a type, as the hypotheses are kept by head

@@ -79,7 +79,7 @@ use crate::names::{
     Standing, Stands,
 };
 use crate::resolve::{no_field, stands_for};
-use crate::roles::Role;
+use crate::role_table::Role;
 use crate::signatures::{as_written, binders_to};
 use crate::unify::finish;
 use luminus_structures::{Map, Set};

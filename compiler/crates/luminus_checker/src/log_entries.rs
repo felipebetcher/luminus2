@@ -82,7 +82,7 @@ use luminus_rules::{BinderPart, DefaultPart, Step, Typed, Value};
 use luminus_syntax::{Node, Token};
 
 use crate::elaboration::{Elab, Elaborator, Stop};
-use crate::roles::Role;
+use crate::role_table::Role;
 use crate::shapes::Stands;
 
 /// Writes the monoid of each log the attribute at `node` names and states

@@ -529,7 +529,7 @@ fn under_number(
     check: &mut Elaborator<'_>,
     pair: &Undecided,
 ) -> Result<Option<(Unknown, Value, Value)>, Wrong> {
-    let Some((block, member)) = check.elaboration.role(crate::roles::Role::NaturalOf) else {
+    let Some((block, member)) = check.elaboration.role(crate::role_table::Role::NaturalOf) else {
         return Ok(None);
     };
     let block = block.clone();
@@ -2050,7 +2050,7 @@ pub(crate) fn head_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(
     // A judgment, by its former, before a definition of one unfolds to
     // what it states.
     if let Some((judgment, _)) = check.judgment_goal(type_)?
-        && let Some(role) = crate::roles::Role::of_judgment(judgment)
+        && let Some(role) = crate::role_table::Role::of_judgment(judgment)
         && let Some((block, member)) = check.elaboration.role(role)
     {
         return Ok(Some((

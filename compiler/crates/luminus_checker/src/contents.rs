@@ -45,7 +45,7 @@ use luminus_diagnostics::{Code, Message};
 
 use crate::deciders::{Answer, Failure, Goal, Proof};
 use crate::elaboration::{Elab, Elaborator};
-use crate::roles::Role;
+use crate::role_table::Role;
 
 /// The decider of `Full(content)` (`deciders.rs`): a content
 /// `.Initialized(v)` is the constructor of `Full` at `v` with `Filled(v)`

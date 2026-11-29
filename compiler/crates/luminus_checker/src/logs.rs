@@ -253,7 +253,7 @@ logs! {
     /// The definitions of the statement in work that may be names the
     /// rules know: each is stated once its cycle of calls is closed
     /// (`definition.rs`, `state_role`).
-    known_owed: Appended<((crate::roles::Role, luminus_syntax::Node), Member)>,
+    known_owed: Appended<((crate::role_table::Role, luminus_syntax::Node), Member)>,
     /// Each `type` of the block, with the statement and the place of its
     /// name: where what its class reads was not final, the rules ask it
     /// again where the block ends, and say there what it refuses.

@@ -159,7 +159,7 @@ use luminus_syntax::Node;
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::Operand;
-use crate::roles::Role;
+use crate::role_table::Role;
 use crate::unknowns::Purpose;
 
 mod address;
@@ -196,8 +196,9 @@ pub(crate) use facts::{fact, is_fact};
 pub(crate) use frozen::{refrozen, refrozen_in_front};
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
 pub(crate) use report::no_room;
-pub(crate) use request::{Bound, Matched, is_open, matching};
-pub(crate) use request::{Proved, address_of, prove, same_part, token_head};
+pub(crate) use request::{
+    Bound, Matched, Proved, address_of, is_open, matching, prove, same_part, token_head,
+};
 pub(crate) use waiting::{Moves, moves_written, pressed};
 
 /// What a request is answered by, and the tokens of the scope are kept

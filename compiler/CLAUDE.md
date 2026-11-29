@@ -27,7 +27,7 @@ why nothing can.
   capable.** Nothing can: whether a structure is the right one is a
   judgement of the design, which a review makes.
 - **The general case.** A declaration of the library is named in one
-  table, `roles!` (`luminus_checker`, `roles.rs`), and a role's
+  table, `roles!` (`luminus_checker`, `role_table.rs`), and a role's
   expected type is checked at its attribute. A constructor of the library
   the rules read by its place is read through one table of names
   (`luminus_rules`, `enumerations.rs`), which the role of its type checks

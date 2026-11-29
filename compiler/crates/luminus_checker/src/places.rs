@@ -73,7 +73,7 @@ use luminus_syntax::{Node, NodeKind, Pattern, Postfix, Token};
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::Operand;
-use crate::roles::Role;
+use crate::role_table::Role;
 
 /// A step of a path, as written.
 #[derive(Clone, Copy)]

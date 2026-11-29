@@ -58,7 +58,7 @@ use luminus_structures::Set;
 
 use crate::elaboration::{Elab, Elaborator};
 use crate::equality::Reader;
-use crate::roles::Role;
+use crate::role_table::Role;
 use crate::tokens::Held;
 use crate::unify::Spoken;
 

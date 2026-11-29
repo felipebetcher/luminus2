@@ -1377,7 +1377,10 @@ impl Rows {
         let Some(own) = rows.iter().position(|row| row.gives == Gives::Body(body)) else {
             return Ok(Vec::new());
         };
-        for name in [crate::roles::Role::Equal, crate::roles::Role::Empty] {
+        for name in [
+            crate::role_table::Role::Equal,
+            crate::role_table::Role::Empty,
+        ] {
             if !crate::expression::role_in_scope(check, name) {
                 return Ok(Vec::new());
             }
@@ -2427,7 +2430,10 @@ pub(crate) fn stated(
         Stated::Equation(equation) => equal_of(check, node, equation).map(Some),
         // A file that knows no `Equal` or no `Empty` states none.
         Stated::Excluded(exclusion) => {
-            for name in [crate::roles::Role::Equal, crate::roles::Role::Empty] {
+            for name in [
+                crate::role_table::Role::Equal,
+                crate::role_table::Role::Empty,
+            ] {
                 if !crate::expression::role_in_scope(check, name) {
                     return Ok(None);
                 }
@@ -2770,7 +2776,7 @@ fn difference(check: &mut Elaborator<'_>, node: Node, sides: [Value; 3]) -> Elab
 
 /// The known `Empty`, mentioned.
 fn empty(check: &mut Elaborator<'_>, node: Node) -> Elab<Typed> {
-    let empty = crate::expression::role_mention(check, crate::roles::Role::Empty)?;
+    let empty = crate::expression::role_mention(check, crate::role_table::Role::Empty)?;
     empty.ok_or_else(|| {
         check.elaboration.error_found_by(
             Code::UnknownName,

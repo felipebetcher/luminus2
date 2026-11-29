@@ -90,7 +90,7 @@ use crate::marks::{Marking, marking};
 use crate::names::{At, Stands};
 use crate::places::{Place, Root, Step as PlaceStep};
 use crate::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
-use crate::roles::Role;
+use crate::role_table::Role;
 use crate::statements::{Writing, block};
 use crate::tuples::{tuple, tuple_of_its_fields, tuple_type};
 use crate::unify::fits;

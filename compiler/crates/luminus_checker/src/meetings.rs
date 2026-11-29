@@ -1623,7 +1623,7 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
         fields.push((None, type_, Some(luminus_rules::terms::Class::Ghost)));
     }
     if unreached {
-        let empty = crate::contents::library_value(check, crate::roles::Role::Empty, &[])?
+        let empty = crate::contents::library_value(check, crate::role_table::Role::Empty, &[])?
             .ok_or(luminus_rules::Wrong::Malformed)?;
         fields.push((None, empty, Some(luminus_rules::terms::Class::Ghost)));
     }

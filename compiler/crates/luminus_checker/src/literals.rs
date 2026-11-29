@@ -77,7 +77,7 @@ use luminus_syntax::{Children, Node, Token};
 use crate::constructors::construct_numbered;
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::{Operand, call_written, check_against, role_mention};
-use crate::roles::Role;
+use crate::role_table::Role;
 use crate::unify::fits;
 use crate::walk::{Step, postpone};
 
