@@ -82,7 +82,7 @@ use luminus_rules::{BinderPart, DefaultPart, Step, Typed, Value};
 use luminus_syntax::Node;
 
 use crate::asking::shapes::Stands;
-use crate::state::elaboration::{Elab, Elaborator, Stop};
+use crate::state::checker::{Checker, Stop, Stopping};
 use luminus_names::role_table::Role;
 
 /// The type of a log's monoid, typed by the rule of a function type: the
@@ -90,11 +90,11 @@ use luminus_names::role_table::Role;
 /// `Monoid` at the type of `binder`. LUS1004 where the run plays no
 /// `Monoid`.
 pub(crate) fn monoid_type(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     value: Node,
     type_: Value,
     binder: usize,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let telescope = std::cell::RefCell::new(check.telescope(type_)?);
     let names = check.signature(&telescope.borrow())?;
     // The binders bound so far, which each next binder's type reads, and
@@ -113,7 +113,7 @@ pub(crate) fn monoid_type(
             let name = names[position]
                 .name
                 .as_deref()
-                .map(|name| check.check.name(name));
+                .map(|name| check.rules.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark: None,
@@ -123,7 +123,7 @@ pub(crate) fn monoid_type(
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, _, local| {
-            check.elaboration.enter(None, local);
+            check.state.enter(None, local);
             bound.borrow_mut().push(local);
         },
         |check, _| {
@@ -145,10 +145,10 @@ pub(crate) fn monoid_type(
 /// Gives the former's telescope each binder bound since it was last
 /// given one.
 fn given(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     telescope: &mut luminus_rules::Telescope,
     bound: &[Value],
-) -> Elab<()> {
+) -> Stopping<()> {
     for &local in &bound[telescope.given() as usize..] {
         crate::asking::unify::give_fitted(check, telescope, local)?;
     }
@@ -156,7 +156,7 @@ fn given(
 }
 
 /// The type of a former of the block in work, read off its value.
-pub(crate) fn former_type(check: &mut Elaborator<'_>, former: Member) -> Elab<Value> {
+pub(crate) fn former_type(check: &mut Checker<'_>, former: Member) -> Stopping<Value> {
     let value = check.computed_value(|check| {
         Ok::<_, Stop>(check.mention(luminus_rules::Fresh::NEW, Target::Own(former))?)
     })?;
@@ -166,11 +166,11 @@ pub(crate) fn former_type(check: &mut Elaborator<'_>, former: Member) -> Elab<Va
 }
 
 /// LUS1004 where a log is declared and the run plays no `Monoid`.
-fn no_monoid(check: &mut Elaborator<'_>, value: Node) -> Stop {
-    check.elaboration.error_found_by(
+fn no_monoid(check: &mut Checker<'_>, value: Node) -> Stop {
+    check.state.error_found_by(
         luminus_diagnostics::Code::UnknownName,
         "library.md#roles",
-        crate::state::elaboration::node(value),
+        crate::state::checker::node(value),
         luminus_diagnostics::Message::new(
             "a log grows by a `{role}`, and this run does not play that role",
         )
@@ -194,9 +194,9 @@ pub(crate) struct Log {
 /// The logs the former of a token type states, with the former and its
 /// arguments; none for a type that is no former applied.
 fn stated<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     type_: Value,
-) -> Elab<
+) -> Stopping<
     Option<(
         luminus_rules::Mentioned<'s>,
         luminus_rules::Arguments,
@@ -224,7 +224,7 @@ fn stated<'s>(
 
 /// Whether the former of a token type declares a log: what `logs_of`
 /// reads, with no monoid made. O(1) past the reading of the type's head.
-pub(crate) fn declares_log(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
+pub(crate) fn declares_log(check: &mut Checker<'_>, type_: Value) -> Stopping<bool> {
     Ok(stated(check, type_)?.is_some_and(|(_, _, logs)| !logs.is_empty()))
 }
 
@@ -238,7 +238,7 @@ impl Log {
 /// The logs the former of a token type declares, at its arguments; none
 /// for a type that is no former applied. O(the logs, and the binders
 /// before each).
-pub(crate) fn logs_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Vec<Log>> {
+pub(crate) fn logs_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Vec<Log>> {
     let Some((of, arguments, stated)) = stated(check, type_)? else {
         return Ok(Vec::new());
     };
@@ -286,7 +286,7 @@ pub(crate) struct Taken {
 }
 
 /// `join(a, b)` of a log.
-pub(crate) fn joined(check: &mut Elaborator<'_>, log: &Log, a: Value, b: Value) -> Elab<Value> {
+pub(crate) fn joined(check: &mut Checker<'_>, log: &Log, a: Value, b: Value) -> Stopping<Value> {
     Ok(crate::asking::unify::applied(check, luminus_rules::Callee::Value(log.join), &[a, b])?.0)
 }
 
@@ -297,11 +297,11 @@ pub(crate) type Placed = (usize, Value);
 /// the index's type, in their order, whose `join` converts with it, by
 /// their positions and values.
 pub(crate) fn as_join(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     stands: Stands,
     log: &Log,
     value: Value,
-) -> Elab<Option<(Placed, Placed)>> {
+) -> Stopping<Option<(Placed, Placed)>> {
     let Some((_, arguments)) = check.application(value)? else {
         return Ok(None);
     };
@@ -323,11 +323,11 @@ pub(crate) fn as_join(
 
 /// The positions of the arguments of the index's type.
 fn indexed(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     stands: Stands,
     log: &Log,
     arguments: &[Value],
-) -> Elab<Vec<usize>> {
+) -> Stopping<Vec<usize>> {
     let mut positions = Vec::with_capacity(arguments.len());
     for (position, &argument) in arguments.iter().enumerate() {
         if let Some(type_) = check.type_of_value(argument)?
@@ -348,13 +348,13 @@ fn indexed(
 /// gives, so a part it would rest on is not known to be the start there
 /// and stays to decide.
 pub(crate) fn taken_off(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     stands: Stands,
     log: &Log,
     start: Value,
     (index, path): (Value, &[Step]),
-) -> Elab<Option<Taken>> {
-    let taking = |check: &mut Elaborator<'_>| {
+) -> Stopping<Option<Taken>> {
+    let taking = |check: &mut Checker<'_>| {
         let mut steps = Vec::new();
         let entry =
             check.nested(|check| layer(check, stands, log, start, (index, path), &mut steps))?;
@@ -369,7 +369,7 @@ pub(crate) fn taken_off(
 /// Whether two values convert, read where `stands` says: where the step
 /// stands, through the door that keeps a part of a loop's head the answer
 /// rests on; as it stands, with such a part counted as differing.
-fn converts(check: &mut Elaborator<'_>, stands: Stands, left: Value, right: Value) -> Elab<bool> {
+fn converts(check: &mut Checker<'_>, stands: Stands, left: Value, right: Value) -> Stopping<bool> {
     match stands {
         Stands::AsItStands => check.converts_with_parts_open(left, right),
         Stands::WhereTheStepStands => check.converts_as_it_stands(left, right),
@@ -395,11 +395,11 @@ pub(crate) enum Answers {
 /// a candidate's: `t` taken off the candidate's index, and `u` matched
 /// with the entries (`asking/token_requests.rs`, `matching`).
 pub(crate) fn answers(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     log: &Log,
     (asked, theirs): (Value, Value),
     bound: &mut crate::tokens::Bound,
-) -> Elab<Answers> {
+) -> Stopping<Answers> {
     let stands = Stands::WhereTheStepStands;
     let Some(((_, start), (at, rest))) = as_join(check, stands, log, asked)? else {
         return Ok(Answers::NoJoin);
@@ -423,13 +423,13 @@ pub(crate) fn answers(
 /// LUS2001 where an index at a log does not hold the start a type asks
 /// it to grow from (`language/syntax.md`, Where paths meet, Logs).
 pub(crate) fn not_held(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     at: luminus_names::names::At,
     (index, start): (Value, Value),
 ) -> Stop {
     let index = crate::report::printer::printed(check, index);
     let start = crate::report::printer::printed(check, start);
-    check.elaboration.error_found_by(
+    check.state.error_found_by(
         luminus_diagnostics::Code::TypeMismatch,
         "syntax.md#where-paths-meet",
         at,
@@ -444,13 +444,13 @@ pub(crate) fn not_held(
 /// One layer of the taking off: the entries, with the casts it needs
 /// added to `steps`.
 fn layer(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     stands: Stands,
     log: &Log,
     start: Value,
     (index, path): (Value, &[Step]),
     steps: &mut Vec<crate::walk::casts::Along>,
-) -> Elab<Option<Value>> {
+) -> Stopping<Option<Value>> {
     // The start itself: nothing was added.
     if converts(check, stands, index, start)? {
         let whole = joined(check, log, start, log.unit)?;

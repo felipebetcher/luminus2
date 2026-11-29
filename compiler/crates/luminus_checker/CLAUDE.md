@@ -16,7 +16,7 @@ builds of values, a goal or a part of a proof, is made by the rule of a
 call over values (`Check::applied`, `tuple_at`, `give_fitted`), and a
 goal is an `Expected` (`Check::as_type`). Where a rule does
 not serve it, the rule changes in `luminus_rules`. Every part is
-walked as a part of its own (`Elaborator::walked`, in `infer` and
+walked as a part of its own (`Checker::walked`, in `infer` and
 `check_against`), whose record the rule that takes it places, so a part
 whose place a later rule decides, as the scrutinee of a `match` that
 the rows take, a field of a tuple that makes its own type, an operand
@@ -39,19 +39,20 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 - `context`: the parts in work around the walk (blocks, ends, loops,
   functions that call themselves, fuels, calls, fronts) as one stack of
   frames, each kind found in O(1).
-- `elaboration`: the check and the elaboration side by side (`Elaborator`),
-  with the brackets of the rules the checker runs its code inside,
+- `checker`: the rules' check and the checker's own state side by
+  side (`Checker`: `rules` and `state`), with what the walk lends the
+  layers below it (`Lent`), the brackets of the rules the checker runs its code inside,
   the scope as a tree, and the walk from one scope to another.
 - `kept`: what an answer kept across steps of the walk read, the
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.
-- `logs`: what the elaboration of a block appends, held in one value so
+- `logs`: what the checker appends over a block, held in one value so
   that an attempt given up drops all of it.
 - `path_index`: what the path to where the search stands used, read
   from an index of the rules' log of its own.
 - `resolve`: what a name and a path of the source stand for, and the
-  instance the table holds at a slot (`Elaboration::instance`).
-- `roles`: who plays each role, the one lookup, `Elaboration::role`, the
+  instance the table holds at a slot (`CheckerState::instance`).
+- `roles`: who plays each role, the one lookup, `CheckerState::role`, the
   check of a declaration against its role's expected type, and the one
   finder of a call of the member that plays a role (`library_call`),
   read through bindings, rigid or waiting.
@@ -100,7 +101,7 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   the paths, kept, following a written variable or opened, and the calls
   are made; a step that cannot wait reads through one door
   (`where_it_stands`), which keeps each part the reading rests on; a
-  comparison as it stands is that door (`Elaborator::converts_as_it_stands`,
+  comparison as it stands is that door (`Checker::converts_as_it_stands`,
   over the rules' three answers, `AsItStands`), and one where a part
   that differs opens is `converts_with_parts_open`; a reading that
   refused for an unknown rested on it (`refusing_where_it_stands`), and
@@ -280,7 +281,7 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   its type before the dot, and a record from its fields.
 - `decide`: `decide(P)`, the decision the table gives for the head of
   `P`, read a step at a time, which a disjunction matches on too.
-- `definition`: `elaborate`, the statements of a block into a frozen
+- `definition`: `check_block`, the statements of a block into a frozen
   block that is admitted by what its check kept, and the drivers of the rules of a
   declared type and of the body of a definition (`declared_driven`,
   `body_driven`).
@@ -385,7 +386,7 @@ and the closure read the rules with a condition through one matcher
 decides an unknown only in the scope it was made in. An attempt takes no step woken and no
 unknown left open below its mark (`state/unknowns.rs`, `Floor`). An attempt that is given up takes back the
 rules' checkpoint, the unknowns, the logs and where the writer stood
-together (`state/elaboration.rs`), so a rule a driver dropped between two
+together (`state/checker.rs`), so a rule a driver dropped between two
 steps leaves nothing open past it. An attempt is a closure (`attempt`, `Tried`): what
 it keeps comes out as it is, and of one given up only what is `Leaves`,
 a type that holds no value of the region, so nothing the attempt made is
@@ -394,7 +395,7 @@ read after it is gone.
 **Visibility** is two lookups and nothing else. A name of another module
 is read through `Module::field` (`luminus_names`, `names.rs`), which answers LUS1005 for
 one that is not `public` and LUS2011 for one the module has not. A
-constructor is written through `Elaboration::may_write`: where a value is
+constructor is written through `CheckerState::may_write`: where a value is
 built (`walk/constructors.rs`, `constructing`), a branch is written (`walk/rows.rs`,
 `arms`) and a pattern opens a record (`walk/rows.rs`, `opens`). A field path
 reads through any constructor a field that is copied, and is LUS4022 for

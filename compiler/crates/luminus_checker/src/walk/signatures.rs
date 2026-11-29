@@ -15,7 +15,7 @@ use luminus_syntax::{BinderForm, Expression, Node};
 
 use crate::asking::function_drivers::of_signature;
 use crate::report::blame::text;
-use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
+use crate::state::checker::{Checker, Stop, Stopping, node as at_node, token as at_token};
 use crate::tokens::checked::{stand_at, unknown_type};
 use crate::walk::constructors::marked_type;
 use crate::walk::expression::{check_against, not_built, written_type};
@@ -30,7 +30,7 @@ pub(crate) enum Item {
     /// (`language/syntax.md`, `_` in a signature).
     Hole(Node),
     /// A local of the scope a member a block binds closes over, by its
-    /// place among `Elaboration::closed`, with the node of the member
+    /// place among `CheckerState::closed`, with the node of the member
     /// (`walk/local.rs`).
     Closed(u32, Node),
 }
@@ -51,8 +51,8 @@ pub(crate) fn as_written(binders: &[Node]) -> Vec<Item> {
 /// How many binders of the function type written at `node` stand before
 /// its `...`, where it writes one: those its signature has, `_` in the
 /// place of an argument included.
-pub(crate) fn variadic_place(check: &Elaborator<'_>, node: Node) -> Option<u32> {
-    let statement = check.elaboration.statement;
+pub(crate) fn variadic_place(check: &Checker<'_>, node: Node) -> Option<u32> {
+    let statement = check.state.statement;
     let Expression::Function { binders, .. } = statement.expression(node) else {
         return None;
     };
@@ -73,29 +73,29 @@ pub(crate) struct SourceBinders<'a> {
 }
 
 impl<'a> SourceBinders<'a> {
-    pub(crate) fn new(check: &mut Elaborator<'_>, binders: &'a [Item]) -> Self {
+    pub(crate) fn new(check: &mut Checker<'_>, binders: &'a [Item]) -> Self {
         Self {
             binders,
-            parameters: check.elaboration.of_statement.result_parameters.take(),
+            parameters: check.state.of_statement.result_parameters.take(),
         }
     }
 
     /// The name of a binder, as the block holds it.
     pub(crate) fn name(
         &self,
-        check: &mut Elaborator<'_>,
+        check: &mut Checker<'_>,
         position: usize,
     ) -> Option<luminus_rules::terms::Name> {
         let written = self.written_name(check, position)?;
-        Some(check.check.name(written))
+        Some(check.rules.name(written))
     }
 
     /// The name a binder writes, where it writes one.
-    fn written_name<'s>(&self, check: &Elaborator<'s>, position: usize) -> Option<&'s str> {
-        let statement = check.elaboration.statement;
+    fn written_name<'s>(&self, check: &Checker<'s>, position: usize) -> Option<&'s str> {
+        let statement = check.state.statement;
         match self.binders[position] {
             Item::Hole(_) => None,
-            Item::Closed(index, _) => Some(check.elaboration.closed[index as usize].name),
+            Item::Closed(index, _) => Some(check.state.closed[index as usize].name),
             Item::Binder(binder) => match statement.binder(binder) {
                 BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
                     Some(statement.token_text(name))
@@ -107,8 +107,8 @@ impl<'a> SourceBinders<'a> {
 
     /// The type of a binder: the one it writes, or, for a bare name of a
     /// result, the type and the mark of the parameter of that name.
-    pub(crate) fn binder(&self, check: &mut Elaborator<'_>, position: usize) -> Elab<BinderPart> {
-        let statement = check.elaboration.statement;
+    pub(crate) fn binder(&self, check: &mut Checker<'_>, position: usize) -> Stopping<BinderPart> {
+        let statement = check.state.statement;
         let name = self.name(check, position);
         let binder = match self.binders[position] {
             Item::Binder(binder) => binder,
@@ -129,7 +129,7 @@ impl<'a> SourceBinders<'a> {
             // binders before it that stand for locals, a key a key and
             // any other erased; a call fills it, so it has no name.
             Item::Closed(index, _) => {
-                let run = &check.elaboration;
+                let run = &check.state;
                 let closed = run.closed[index as usize];
                 let naming: Vec<(luminus_rules::Local, luminus_rules::terms::BinderLevel)> = run
                     .closed[..index as usize]
@@ -165,7 +165,7 @@ impl<'a> SourceBinders<'a> {
                 })
             }
             BinderForm::Given { name: given, .. } => {
-                let run = &check.elaboration;
+                let run = &check.state;
                 let written = statement.token_text(given);
                 let parameter = run
                     .find_depth(written)
@@ -174,7 +174,7 @@ impl<'a> SourceBinders<'a> {
                 let Some((Value::Local(local), mark)) =
                     parameter.map(|entry| (entry.local, run.binders[entry.binder as usize].mark))
                 else {
-                    return Err(check.elaboration.error_found_by(
+                    return Err(check.state.error_found_by(
                         Code::TupleValueWhereTypeIsExpected,
                         "syntax.md#functions",
                         at_token(given),
@@ -205,11 +205,11 @@ impl<'a> SourceBinders<'a> {
     /// or a default, which has the type of the binder.
     pub(crate) fn default(
         &self,
-        check: &mut Elaborator<'_>,
+        check: &mut Checker<'_>,
         position: usize,
         asked: Expected,
-    ) -> Elab<DefaultPart> {
-        let statement = check.elaboration.statement;
+    ) -> Stopping<DefaultPart> {
+        let statement = check.state.statement;
         let binder = match self.binders[position] {
             Item::Binder(binder) => binder,
             Item::Hole(hole) => {
@@ -237,28 +237,27 @@ impl<'a> SourceBinders<'a> {
 
     /// Brings the variable of a binder into scope, with the mark it
     /// writes.
-    pub(crate) fn bound(&self, check: &mut Elaborator<'_>, position: usize, local: Value) {
+    pub(crate) fn bound(&self, check: &mut Checker<'_>, position: usize, local: Value) {
         self.bound_for(check, position, local, None);
     }
 
     /// Brings the variable of a binder into scope, with the mark it
     /// writes, standing for `origin` where one is given: a binder of a
     /// loop's invariant stands for what the entry found
-    /// (`Elaboration::enter_standing_for`).
+    /// (`CheckerState::enter_standing_for`).
     pub(crate) fn bound_for(
         &self,
-        check: &mut Elaborator<'_>,
+        check: &mut Checker<'_>,
         position: usize,
         local: Value,
         origin: Option<luminus_rules::Local>,
     ) {
         let written = self.written_name(check, position);
         let mark = self.mark(check, position);
-        let run = &mut check.elaboration;
+        let run = &mut check.state;
         // A local a member closes over is found at its level from here.
         if let Item::Closed(index, _) = self.binders[position] {
-            run.closed[index as usize].level =
-                Some(crate::state::elaboration::next_level(&run.scope));
+            run.closed[index as usize].level = Some(crate::state::checker::next_level(&run.scope));
         }
         if let (Item::Hole(hole), Value::Local(local)) = (self.binders[position], local) {
             run.of_statement
@@ -273,12 +272,12 @@ impl<'a> SourceBinders<'a> {
 
     /// The mark a binder writes: of its type, of the parameter it names,
     /// `ghost` for a `_`, and of the local a member closes over.
-    pub(crate) fn mark(&self, check: &mut Elaborator<'_>, position: usize) -> Option<Class> {
+    pub(crate) fn mark(&self, check: &mut Checker<'_>, position: usize) -> Option<Class> {
         match self.binders[position] {
-            Item::Binder(binder) => match check.elaboration.statement.binder(binder) {
+            Item::Binder(binder) => match check.state.statement.binder(binder) {
                 BinderForm::Binder { declared_type, .. } => marked_type(check, declared_type).0,
                 BinderForm::Given { name, .. } => {
-                    let run = &check.elaboration;
+                    let run = &check.state;
                     let text = run.statement.token_text(name);
                     run.find(text)
                         .and_then(|entry| run.binders[entry.binder as usize].mark)
@@ -286,7 +285,7 @@ impl<'a> SourceBinders<'a> {
                 _ => None,
             },
             Item::Hole(_) => Some(Class::Ghost),
-            Item::Closed(index, _) => check.elaboration.closed[index as usize].binder().0,
+            Item::Closed(index, _) => check.state.closed[index as usize].binder().0,
         }
     }
 }
@@ -298,13 +297,13 @@ impl<'a> SourceBinders<'a> {
 /// beside the signature its rule is given where the type is the declared
 /// type of the member in work. The scope is left as it was found.
 pub(crate) fn binders_to<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     stated: Option<Kind>,
     builds: (Option<usize>, Option<AwaitedSignature>),
     binders: &[Item],
-    result: impl FnOnce(&mut Elaborator<'s>) -> Elab<Typed>,
-) -> Elab<(Typed, Kinded<Unknown>)> {
-    let run = &mut check.elaboration;
+    result: impl FnOnce(&mut Checker<'s>) -> Stopping<Typed>,
+) -> Stopping<(Typed, Kinded<Unknown>)> {
+    let run = &mut check.state;
     let depth = run.scope.len();
     let holes = run.of_statement.signature_holes.len();
     let source = SourceBinders::new(check, binders);
@@ -317,21 +316,17 @@ pub(crate) fn binders_to<'s>(
         |check, position, _, asked| source.default(check, position, asked),
         |check, position, local| source.bound(check, position, local),
         |check, _| {
-            check.elaboration.of_statement.result_parameters = Some(depth);
+            check.state.of_statement.result_parameters = Some(depth);
             // A fact the result leaves out is found among the binders,
             // while they are in scope.
             let since = crate::asking::unify::Since::begin(check);
             let result = result(check);
-            check.elaboration.of_statement.result_parameters = None;
+            check.state.of_statement.result_parameters = None;
             let result = result?;
             crate::tokens::stages::settle_hypotheses(check, since)?;
             Ok::<_, Stop>(result)
         },
     );
-    check
-        .elaboration
-        .of_statement
-        .signature_holes
-        .truncate(holes);
+    check.state.of_statement.signature_holes.truncate(holes);
     typed
 }

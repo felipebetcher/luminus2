@@ -73,11 +73,11 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 
 use crate::search::contents;
 use crate::search::deciders::{Answer, Failure, Goal, Proof, Said, Split};
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 use luminus_names::role_table::Role;
 
 /// The decider of `Valid(T, bytes)` (`search/deciders.rs`).
-pub(crate) fn valid(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn valid(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some((constructor, held, bytes)) = asked(check, goal.type_())? else {
         return Ok(Answer::NotMine);
     };
@@ -102,7 +102,7 @@ pub(crate) fn valid(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer>
 
 /// Whether the bytes are `to_bytes(item)` at a type that converts with
 /// `T`, as they stand.
-fn own_bytes(check: &mut Elaborator<'_>, held: Value, bytes: Value) -> Elab<bool> {
+fn own_bytes(check: &mut Checker<'_>, held: Value, bytes: Value) -> Stopping<bool> {
     let Some(call) = crate::asking::library::library_call(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -191,7 +191,7 @@ type Asked = (Target, Value, Value);
 
 /// The constructor of `Valid`, `T` and the bytes, where the type is
 /// `Valid(T, bytes)`.
-fn asked(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Asked>> {
+fn asked(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Asked>> {
     let Some(call) = crate::asking::library::library_call(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -209,8 +209,8 @@ fn asked(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Asked>> {
 }
 
 /// `Valid(T, bytes)` as a former applied, at its weak head.
-fn asked_rigid(check: &mut Elaborator<'_>, weak: Value) -> Elab<Option<Asked>> {
-    let Some((block, valid)) = check.elaboration.role(Role::Valid) else {
+fn asked_rigid(check: &mut Checker<'_>, weak: Value) -> Stopping<Option<Asked>> {
+    let Some((block, valid)) = check.state.role(Role::Valid) else {
         return Ok(None);
     };
     let Some((asked, Some(arguments))) =
@@ -232,30 +232,30 @@ fn asked_rigid(check: &mut Elaborator<'_>, weak: Value) -> Elab<Option<Asked>> {
 }
 
 /// The first constructor of the `type` a role names, as a target.
-fn only_constructor(check: &mut Elaborator<'_>, name: Role) -> Elab<Option<Target>> {
+fn only_constructor(check: &mut Checker<'_>, name: Role) -> Stopping<Option<Target>> {
     Ok(constructor_at(check, name, 0))
 }
 
 /// The constructor at `place` of the `type` a role names, as a target.
-fn constructor_at(check: &mut Elaborator<'_>, name: Role, place: usize) -> Option<Target> {
-    let (block, former) = check.elaboration.role(name)?;
+fn constructor_at(check: &mut Checker<'_>, name: Role, place: usize) -> Option<Target> {
+    let (block, former) = check.state.role(name)?;
     let member = check
-        .elaboration
+        .state
         .constructors(Some(block), former)?
         .get(place)?
         .member;
-    Some(check.check.import(block, member))
+    Some(check.rules.import(block, member))
 }
 
 /// A proof of `Valid(T, bytes)`: the value read off the bytes, given to
 /// the constructor, each field after it a part.
 fn valid_value(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     constructor: Target,
     (held, bytes): (Value, Value),
     steps: &mut Vec<ProofStep>,
-) -> Elab<Read> {
+) -> Stopping<Read> {
     let Some(layout) = layout_of(check, held)? else {
         return Ok(Err(Unread::Because(NOT_WHOLE)));
     };
@@ -298,12 +298,12 @@ fn valid_value(
 /// The type of the bytes, `List(Content(Byte))`, as `Valid` declares its
 /// binder: read off its constructor at `T`, not off the value, which a
 /// search may hand over as a call whose type is not on its head.
-fn bytes_type(check: &mut Elaborator<'_>, constructor: Target, held: Value) -> Elab<Value> {
+fn bytes_type(check: &mut Checker<'_>, constructor: Target, held: Value) -> Stopping<Value> {
     let (_, declared) =
         crate::asking::unify::applied(check, luminus_rules::Callee::Member(constructor), &[])?;
     let mut telescope = check
         .telescope(declared)
-        .map_err(crate::state::elaboration::Stop::from)?;
+        .map_err(crate::state::checker::Stop::from)?;
     crate::asking::unify::give_fitted(check, &mut telescope, held)?;
     Ok(check.parameter(&telescope)?)
 }
@@ -311,18 +311,18 @@ fn bytes_type(check: &mut Elaborator<'_>, constructor: Target, held: Value) -> E
 /// A member called at the values given first and at a proof of each
 /// binder after them, each a part of the goal.
 fn fields_proved(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     steps: &mut Vec<ProofStep>,
     target: Target,
     first: &[Value],
     more: &[(Value, Value)],
-) -> Elab<Read> {
+) -> Stopping<Read> {
     let (_, declared) =
         crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
     let mut telescope = check
         .telescope(declared)
-        .map_err(crate::state::elaboration::Stop::from)?;
+        .map_err(crate::state::checker::Stop::from)?;
     let mut given = first.to_vec();
     for value in first {
         crate::asking::unify::give_fitted(check, &mut telescope, *value)?;
@@ -363,7 +363,7 @@ fn reason(field: usize) -> &'static str {
 /// `.Alone` where the type is whole and the part is 1, and otherwise
 /// `.Exact` at `from_bytes` of a proof of `Valid` of the bytes, each
 /// field a part. LUS3005 where none holds.
-pub(crate) fn kept(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn kept(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(call) = crate::asking::library::library_call(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -380,8 +380,8 @@ pub(crate) fn kept(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> 
 }
 
 /// `Kept(T, bytes, part)` as a former applied, at its weak head.
-fn kept_rigid(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
-    let Some((block, kept)) = check.elaboration.role(Role::Kept) else {
+fn kept_rigid(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
+    let Some((block, kept)) = check.state.role(Role::Kept) else {
         return Ok(Answer::NotMine);
     };
     let Some((asked, Some(arguments))) = crate::asking::shapes::called(
@@ -409,10 +409,10 @@ fn kept_rigid(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
 }
 
 fn kept_of(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     [held, bytes, part]: [Value; 3],
-) -> Elab<Answer> {
+) -> Stopping<Answer> {
     for value in [held, bytes, part] {
         if let Some(on) = check.waits_on(value)? {
             return Ok(Answer::Waits(on));
@@ -464,17 +464,17 @@ fn kept_of(
 /// `.Alone` at the values given first: `whole` a part, and `alone`
 /// where its sides convert; none otherwise.
 fn alone_proved(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     steps: &mut Vec<ProofStep>,
     constructor: Target,
     first: &[Value],
-) -> Elab<Option<Value>> {
+) -> Stopping<Option<Value>> {
     let (member, declared) =
         crate::asking::unify::applied(check, luminus_rules::Callee::Member(constructor), &[])?;
     let mut telescope = check
         .telescope(declared)
-        .map_err(crate::state::elaboration::Stop::from)?;
+        .map_err(crate::state::checker::Stop::from)?;
     for value in first {
         crate::asking::unify::give_fitted(check, &mut telescope, *value)?;
     }
@@ -504,7 +504,7 @@ fn alone_proved(
 /// The decider of `Bounded(value)` (`search/deciders.rs`): a fact; a value in
 /// hand by `held_bounded`; otherwise the goal it computes to, with the
 /// bound of each value in hand it reads a hypothesis.
-pub(crate) fn bounded(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn bounded(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(call) = crate::asking::library::library_call(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -559,10 +559,10 @@ pub(crate) fn bounded(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answe
 /// (`language/proofs.md`, The bound of an address), with what the part
 /// that was asked read; its wait, or a budget it passed, as it is.
 fn not_bounded(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     answer: Answer,
     (type_, value): (Value, Value),
-) -> Elab<Answer> {
+) -> Stopping<Answer> {
     let said = Message::new(
         "`Bounded` fails: the addresses of `{value}`, of type `{type}`, are not shown bounded",
     )
@@ -586,11 +586,11 @@ fn not_bounded(
 /// `held_bounded` of a value the program has in hand, where `Bounded` of
 /// it at `type_` is `asked`.
 fn held_bounded(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     type_: Value,
     value: Value,
     asked: Value,
-) -> Elab<Option<Value>> {
+) -> Stopping<Option<Value>> {
     if !matches!(check.in_hand_value(value, type_), Ok(true)) {
         return Ok(None);
     }
@@ -607,9 +607,9 @@ fn held_bounded(
 /// value is read once, so a value that shares a part is read in O(its
 /// distinct nodes), in a loop.
 fn in_hand_read(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     value: Value,
-) -> Elab<Vec<(luminus_rules::Local, Value)>> {
+) -> Stopping<Vec<(luminus_rules::Local, Value)>> {
     let mut found: Vec<(luminus_rules::Local, Value)> = Vec::new();
     let mut work = vec![value];
     let mut seen: luminus_structures::Set<Value> = luminus_structures::Set::default();
@@ -693,7 +693,7 @@ struct Window {
 
 impl Bytes {
     /// The bytes read in a loop to the first rest that is no constructor.
-    fn of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Self> {
+    fn of(check: &mut Checker<'_>, bytes: Value) -> Stopping<Self> {
         let mut written = Vec::new();
         let mut rest = bytes;
         loop {
@@ -736,7 +736,7 @@ impl Bytes {
 
     /// The list read, of the type `list`: the contents written out
     /// before what follows them.
-    fn as_read(&self, check: &mut Elaborator<'_>, list: Value) -> Elab<Option<Value>> {
+    fn as_read(&self, check: &mut Checker<'_>, list: Value) -> Stopping<Option<Value>> {
         let Some(content) = pointed_type(check, list)? else {
             return Ok(None);
         };
@@ -779,7 +779,7 @@ impl Bytes {
 }
 
 /// `values` where the bytes are `contents(numbers(values))`.
-fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
+fn numbers_of(check: &mut Checker<'_>, bytes: Value) -> Stopping<Option<Value>> {
     let Some(call) = crate::asking::library::library_call(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -808,7 +808,7 @@ fn numbers_of(check: &mut Elaborator<'_>, bytes: Value) -> Elab<Option<Value>> {
 }
 
 /// `layout(T)`, as the rules compute it; none where it is stuck.
-fn layout_of(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<Value>> {
+fn layout_of(check: &mut Checker<'_>, held: Value) -> Stopping<Option<Value>> {
     let Some(layout) = crate::asking::library::library_value(check, Role::LayoutOf, &[held])?
     else {
         return Ok(None);
@@ -818,7 +818,7 @@ fn layout_of(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<Value>> {
 }
 
 /// `size(T)` as a closed number.
-fn closed_size(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<u64>> {
+fn closed_size(check: &mut Checker<'_>, held: Value) -> Stopping<Option<u64>> {
     let Some(layout) = layout_of(check, held)? else {
         return Ok(None);
     };
@@ -827,20 +827,20 @@ fn closed_size(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<u64>> {
 }
 
 /// `size(T)`, `size_of(layout(T))`, as a value, closed or not.
-pub(crate) fn size(check: &mut Elaborator<'_>, of: Value) -> Elab<Value> {
+pub(crate) fn size(check: &mut Checker<'_>, of: Value) -> Stopping<Value> {
     let layout = crate::asking::library::library_value(check, Role::LayoutOf, &[of])?
         .ok_or(luminus_rules::Wrong::Malformed)?;
     size_of(check, layout)
 }
 
 /// `Valid(T, bytes)`, the goal of a move from bytes to a cell.
-pub(crate) fn goal(check: &mut Elaborator<'_>, of: Value, bytes: Value) -> Elab<Value> {
+pub(crate) fn goal(check: &mut Checker<'_>, of: Value, bytes: Value) -> Stopping<Value> {
     crate::asking::library::library_value(check, Role::Valid, &[of, bytes])?
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
 
 /// `size_of(layout)`.
-fn size_of(check: &mut Elaborator<'_>, layout: Value) -> Elab<Value> {
+fn size_of(check: &mut Checker<'_>, layout: Value) -> Stopping<Value> {
     crate::asking::library::library_value(check, Role::SizeOf, &[layout])?
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
@@ -848,7 +848,7 @@ fn size_of(check: &mut Elaborator<'_>, layout: Value) -> Elab<Value> {
 /// The number a value is, where it is a closed `Natural`, `.Successor`
 /// of one, or an integer of a fixed type, and fits a word. A
 /// `.Successor` is read in a loop.
-fn closed_number(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<u64>> {
+fn closed_number(check: &mut Checker<'_>, value: Value) -> Stopping<Option<u64>> {
     let mut above = 0u64;
     let mut value = value;
     loop {
@@ -898,22 +898,22 @@ fn words(number: u64) -> Vec<u32> {
 /// The value a layout reads from the bytes at `start`, of the type
 /// `held`.
 fn value_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     reading: &mut Reading<'_, '_>,
     layout: Value,
     held: Value,
     start: u64,
-) -> Elab<Read> {
+) -> Stopping<Read> {
     check.nested(|check| value_here(check, reading, layout, held, start))
 }
 
 fn value_here(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     reading: &mut Reading<'_, '_>,
     layout: Value,
     held: Value,
     start: u64,
-) -> Elab<Read> {
+) -> Stopping<Read> {
     let not_read = Ok(Err(Unread::Because(NOT_READ)));
     let Some(node) = check.layout_node(layout)? else {
         return not_read;
@@ -1036,12 +1036,12 @@ fn value_here(
 /// `number_at`, by `number_at_reads_as_byte`, each lemma's instance a
 /// hypothesis of the fields, its bound a part.
 fn stretch_scalar(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     reading: &mut Reading<'_, '_>,
     kind: ScalarKind<Value>,
     held: Value,
     (at, count): (u64, u64),
-) -> Elab<Option<Value>> {
+) -> Stopping<Option<Value>> {
     let Some(values) = reading.bytes.values() else {
         return Ok(None);
     };
@@ -1113,7 +1113,7 @@ fn stretch_scalar(
         crate::asking::unify::applied(check, luminus_rules::Callee::Member(lemma), &[])?;
     let mut telescope = check
         .telescope(declared)
-        .map_err(crate::state::elaboration::Stop::from)?;
+        .map_err(crate::state::checker::Stop::from)?;
     let mut given = first;
     for value in &given {
         crate::asking::unify::give_fitted(check, &mut telescope, *value)?;
@@ -1134,7 +1134,7 @@ fn stretch_scalar(
 }
 
 /// How many constructors a chain of choices holds. O(the chain).
-fn choices(check: &mut Elaborator<'_>, chain: Value) -> Elab<u64> {
+fn choices(check: &mut Checker<'_>, chain: Value) -> Stopping<u64> {
     let mut chain = chain;
     let mut count = 0u64;
     loop {
@@ -1155,11 +1155,11 @@ fn choices(check: &mut Elaborator<'_>, chain: Value) -> Elab<u64> {
 /// proved nor decided on the path, the splits on it; where no
 /// constructor is left, not read.
 fn tag_number(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     reading: &mut Reading<'_, '_>,
     bytes: &[Value],
     count: u64,
-) -> Elab<Result<u64, Unread>> {
+) -> Stopping<Result<u64, Unread>> {
     // The constructors whose number agrees with the digits read so far.
     let mut left: Vec<u64> = (0..count).collect();
     for (place, content) in bytes.iter().enumerate() {
@@ -1199,12 +1199,12 @@ fn tag_number(
 /// have: the first `n == d` the driver proves; else the split on the
 /// first not decided on the path. None left: no constructor.
 fn digit_of_scope(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     reading: &mut Reading<'_, '_>,
     n: Value,
     left: &[u64],
     digit_of: impl Fn(u64) -> u64,
-) -> Elab<Result<u64, Unread>> {
+) -> Stopping<Result<u64, Unread>> {
     let Some(of) = check.type_of_waiting(n)? else {
         return Ok(Err(Unread::Because(NOT_READ)));
     };
@@ -1261,12 +1261,12 @@ fn digit_of_scope(
 /// type of a closed sign and width, so a digit is made at the type of the
 /// byte it is compared with, whoever wrote that type. None where the
 /// number is of no such type or does not fit it.
-fn number_of(check: &mut Elaborator<'_>, of: Value, number: u64) -> Elab<Option<Value>> {
+fn number_of(check: &mut Checker<'_>, of: Value, number: u64) -> Stopping<Option<Value>> {
     let written = check.written_typed(of)?;
     let expected = check.as_expected(&written)?;
     let magnitude = words(number);
     let made = luminus_rules::Typing::part_apart(check, move |check| {
-        Ok::<_, crate::state::elaboration::Stop>(check.number(
+        Ok::<_, crate::state::checker::Stop>(check.number(
             luminus_rules::Fresh::NEW,
             expected,
             false,
@@ -1275,7 +1275,7 @@ fn number_of(check: &mut Elaborator<'_>, of: Value, number: u64) -> Elab<Option<
     });
     match made {
         Ok(typed) => Ok(Some(check.value(&typed)?)),
-        Err(crate::state::elaboration::Stop::Refusal(luminus_rules::Refusal::Wrong(
+        Err(crate::state::checker::Stop::Refusal(luminus_rules::Refusal::Wrong(
             luminus_rules::Wrong::DoesNotFit | luminus_rules::Wrong::NoNumber,
         ))) => Ok(None),
         Err(other) => Err(other),
@@ -1284,7 +1284,7 @@ fn number_of(check: &mut Elaborator<'_>, of: Value, number: u64) -> Elab<Option<
 
 /// The chain of fields of the record of the constructor `chosen` in a
 /// chain of choices.
-fn chosen_record(check: &mut Elaborator<'_>, chain: Value, chosen: u64) -> Elab<Option<Value>> {
+fn chosen_record(check: &mut Checker<'_>, chain: Value, chosen: u64) -> Stopping<Option<Value>> {
     let mut chain = chain;
     let mut at = 0u64;
     let record = loop {
@@ -1305,7 +1305,7 @@ fn chosen_record(check: &mut Elaborator<'_>, chain: Value, chosen: u64) -> Elab<
 }
 
 /// The closed numbers of full bytes `number(n)`.
-fn closed_bytes(check: &mut Elaborator<'_>, contents: &[Value]) -> Elab<Option<Vec<u8>>> {
+fn closed_bytes(check: &mut Checker<'_>, contents: &[Value]) -> Stopping<Option<Vec<u8>>> {
     let mut digits = Vec::with_capacity(contents.len());
     for content in contents {
         let Some(byte) = contents::initialized_value(check, *content)? else {
@@ -1334,7 +1334,7 @@ fn closed_bytes(check: &mut Elaborator<'_>, contents: &[Value]) -> Elab<Option<V
 /// An integer of the type `held` from its bytes: `from_numbers` of the
 /// numbers written there, then of `take(k, drop(j, values))` of the
 /// stretch.
-fn integer(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Option<Value>> {
+fn integer(check: &mut Checker<'_>, held: Value, window: &Window) -> Stopping<Option<Value>> {
     let Some((_, Some(arguments))) =
         crate::asking::shapes::called(check, crate::asking::shapes::Stands::AsItStands, held)?
     else {
@@ -1355,7 +1355,7 @@ fn integer(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Opt
         crate::asking::unify::applied(check, luminus_rules::Callee::Member(from_numbers), &[])?;
     let mut telescope = check
         .telescope(declared)
-        .map_err(crate::state::elaboration::Stop::from)?;
+        .map_err(crate::state::checker::Stop::from)?;
     crate::asking::unify::give_fitted(check, &mut telescope, sign)?;
     crate::asking::unify::give_fitted(check, &mut telescope, width)?;
     let list = check.parameter(&telescope)?;
@@ -1401,11 +1401,11 @@ fn integer(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Opt
 /// compares opens it, so the closure meets the word, and the rules on it,
 /// through this equation.
 fn word_read(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     reading: &mut Reading<'_, '_>,
     (held, value): (Value, Value),
     (start, size): (u64, u64),
-) -> Elab<bool> {
+) -> Stopping<bool> {
     let Some((_, Some(arguments))) =
         crate::asking::shapes::called(check, crate::asking::shapes::Stands::AsItStands, held)?
     else {
@@ -1463,14 +1463,14 @@ fn word_read(
 }
 
 /// A closed `Natural`, of `natural`, the former.
-fn natural(check: &mut Elaborator<'_>, natural: Value, number: u64) -> Elab<Value> {
+fn natural(check: &mut Checker<'_>, natural: Value, number: u64) -> Stopping<Value> {
     check
         .natural_of(natural, &words(number))?
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
 
 /// A `Byte` from its byte, the content written there.
-fn byte(check: &mut Elaborator<'_>, window: &Window) -> Elab<Option<Value>> {
+fn byte(check: &mut Checker<'_>, window: &Window) -> Stopping<Option<Value>> {
     match window.written[..] {
         [content] => contents::initialized_value(check, content),
         _ => Ok(None),
@@ -1479,7 +1479,7 @@ fn byte(check: &mut Elaborator<'_>, window: &Window) -> Elab<Option<Value>> {
 
 /// An address of the type `held`, `Pointer(T)`, from the eight pieces of
 /// one address `of`, in order: `address_as(of, T = T)`.
-fn address(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Option<Value>> {
+fn address(check: &mut Checker<'_>, held: Value, window: &Window) -> Stopping<Option<Value>> {
     let mut of = None;
     for (place, content) in window.written.iter().enumerate() {
         let Some(byte) = contents::initialized_value(check, *content)? else {
@@ -1532,13 +1532,13 @@ fn address(check: &mut Elaborator<'_>, held: Value, window: &Window) -> Elab<Opt
 /// of the element at its place: the list of `.Initialized` of each,
 /// seen as the array by `cells_as_array`, whose length is a part.
 fn array(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     reading: &mut Reading<'_, '_>,
     held: Value,
     element: Value,
     count: Value,
     start: u64,
-) -> Elab<Read> {
+) -> Stopping<Read> {
     let not_read = Ok(Err(Unread::Because(NOT_READ)));
     let Some(array) = crate::asking::library::array_type(check, held)? else {
         return not_read;
@@ -1575,7 +1575,7 @@ fn array(
         crate::asking::unify::applied(check, luminus_rules::Callee::Member(seen), &[])?;
     let mut telescope = check
         .telescope(declared)
-        .map_err(crate::state::elaboration::Stop::from)?;
+        .map_err(crate::state::checker::Stop::from)?;
     for value in [array.held, array.length, cells] {
         crate::asking::unify::give_fitted(check, &mut telescope, value)?;
     }
@@ -1601,7 +1601,7 @@ fn array(
 }
 
 /// `T` of a former of one argument at it, as `Pointer(T)` or `List(T)`.
-fn pointed_type(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<Value>> {
+fn pointed_type(check: &mut Checker<'_>, held: Value) -> Stopping<Option<Value>> {
     let Some((_, Some(arguments))) =
         crate::asking::shapes::called(check, crate::asking::shapes::Stands::AsItStands, held)?
     else {
@@ -1614,8 +1614,8 @@ fn pointed_type(check: &mut Elaborator<'_>, held: Value) -> Elab<Option<Value>> 
 }
 
 /// A member a role names, of the file itself or of its module.
-fn bytes_member(check: &mut Elaborator<'_>, name: Role) -> Option<Target> {
-    let (run, writer) = (&mut check.elaboration, &mut check.check);
+fn bytes_member(check: &mut Checker<'_>, name: Role) -> Option<Target> {
+    let (run, writer) = (&mut check.state, &mut check.rules);
     let (block, member) = run.role(name)?;
     Some(writer.import(block, member))
 }
@@ -1623,11 +1623,11 @@ fn bytes_member(check: &mut Elaborator<'_>, name: Role) -> Option<Target> {
 /// A list of these values of the type `held`, before `tail` where there
 /// is one.
 fn list_value(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     held: Value,
     items: &[Value],
     tail: Option<Value>,
-) -> Elab<Option<Value>> {
+) -> Stopping<Option<Value>> {
     let (Some(nil), Some(prepend)) = (
         constructor_at(check, Role::List, 0),
         constructor_at(check, Role::List, 1),
@@ -1653,10 +1653,10 @@ fn list_value(
 
 /// The cells `.Initialized` of each value, a list of `Content(T)`.
 fn initialized_cells(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     held: Value,
     items: &[Value],
-) -> Elab<Option<Value>> {
+) -> Stopping<Option<Value>> {
     let Some(initialized) = constructor_at(check, Role::Content, 1) else {
         return Ok(None);
     };
@@ -1681,13 +1681,13 @@ fn initialized_cells(
 /// A record read from the bytes, along the links of its layout: the
 /// constructor `chosen` of the type, or its one constructor or tuple.
 fn record(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     reading: &mut Reading<'_, '_>,
     held: Value,
     chain: Value,
     start: u64,
     chosen: Option<u64>,
-) -> Elab<Read> {
+) -> Stopping<Read> {
     let not_read = Ok(Err(Unread::Because(NOT_READ)));
     // The types of the fields, from the constructor or the tuple type.
     let weak = check.weak_head(held)?;
@@ -1706,13 +1706,12 @@ fn record(
                 None,
                 check
                     .open(weak)
-                    .map_err(crate::state::elaboration::Stop::from)?,
+                    .map_err(crate::state::checker::Stop::from)?,
                 Vec::new(),
             )
         }
         Some((former, arguments)) => {
-            let Some(constructors) = check.elaboration.constructors(former.block, former.member)
-            else {
+            let Some(constructors) = check.state.constructors(former.block, former.member) else {
                 return not_read;
             };
             let place = usize::try_from(chosen.unwrap_or(0)).unwrap_or(usize::MAX);
@@ -1720,7 +1719,7 @@ fn record(
                 return not_read;
             };
             let target = match former.block {
-                Some(block) => check.check.import(block, constructor),
+                Some(block) => check.rules.import(block, constructor),
                 None => Target::Own(constructor),
             };
             let mut parameters = Vec::new();
@@ -1733,7 +1732,7 @@ fn record(
                 crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
             let mut telescope = check
                 .telescope(declared)
-                .map_err(crate::state::elaboration::Stop::from)?;
+                .map_err(crate::state::checker::Stop::from)?;
             for parameter in &parameters {
                 crate::asking::unify::give_fitted(check, &mut telescope, *parameter)?;
             }

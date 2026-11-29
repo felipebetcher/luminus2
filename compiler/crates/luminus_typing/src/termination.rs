@@ -43,7 +43,7 @@
 //! `g(0)` without end. Rocq's guard checker reads binder types, return
 //! clauses and propositions alike (`kernel/inductive.ml`,
 //! `check_one_fix`), and its types of a fixpoint, as Lean's headers
-//! (`Elab/MutualDef.lean`, `elabHeaders`), cannot name the functions;
+//! (`Stopping/MutualDef.lean`, `elabHeaders`), cannot name the functions;
 //! Lean's structural recursion refuses a bare name anywhere in a body
 //! (`Structural/BRecOn.lean`, `replaceRecApps`). Agda reads every body
 //! so and leaves signatures unread (`Termination/TermCheck.hs`,

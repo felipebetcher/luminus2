@@ -592,7 +592,7 @@ const DECIDERS: &[Decider] = &[
         &[(
             "luminus_names/src/outside.rs free role",
             "the one lookup of a role: the file's own, then the module of roles the run's table \
-             names, which the elaboration asks and whoever verifies a record of it",
+             names, which the checker asks and whoever verifies a record of it",
         )],
     ),
     // A call of the member that plays a role is found by one finder,
@@ -840,7 +840,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_checker/",
         &[
             (
-                "luminus_checker/src/state/elaboration.rs method computed_value",
+                "luminus_checker/src/state/checker.rs method computed_value",
                 "the value of a part the checker computes, the part given up once read",
             ),
             (
@@ -1216,7 +1216,7 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
-    // An attempt is a closure (`elaboration.rs`, `attempt`): given up, only
+    // An attempt is a closure (`state/checker.rs`, `attempt`): given up, only
     // what is `Leaves` leaves it, so no value it made is read after (unit
     // 28: three deciders answered a failure that held such values). A
     // raw attempt is held open only where a closure cannot hold it.
@@ -1225,7 +1225,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_checker/",
         &[
             (
-                "luminus_checker/src/state/elaboration.rs free attempt",
+                "luminus_checker/src/state/checker.rs free attempt",
                 "the one attempt, a closure",
             ),
             (
@@ -1289,7 +1289,7 @@ const DECIDERS: &[Decider] = &[
         "Leaves for ",
         "luminus_checker/",
         &[(
-            "luminus_checker/src/state/elaboration.rs the module",
+            "luminus_checker/src/state/checker.rs the module",
             "the one list of what leaves an attempt given up",
         )],
     ),
@@ -1380,14 +1380,14 @@ const DECIDERS: &[Decider] = &[
         ],
     ),
     // A block that stood holds the rules' `Admitted`, which only the
-    // rules make (`luminus_names`, `Elaborated`). That a statement
+    // rules make (`luminus_names`, `CheckedBlock`). That a statement
     // with no member stood, so that there is no block to admit, is what
     // the type cannot say: one place says it.
     (
         "Standing::Stands(None)",
         "luminus_",
         &[(
-            "luminus_checker/src/walk/definition.rs free elaborate",
+            "luminus_checker/src/walk/definition.rs free check_block",
             "the block of no member, whose every statement stood",
         )],
     ),
@@ -1444,7 +1444,7 @@ const DECIDERS: &[Decider] = &[
                 "a goal asked quietly: the bound is handed on first, and any other refusal is no answer",
             ),
             (
-                "luminus_checker/src/state/elaboration.rs free stopped",
+                "luminus_checker/src/state/checker.rs free stopped",
                 "an attempt a refusal ended is given up, and the stop handed on",
             ),
             (
@@ -3375,50 +3375,50 @@ fn integer_constants(text: &str) -> Vec<String> {
 }
 
 /// Every table the checker keeps across steps of the walk, the
-/// fields of `Elaboration`, `OfStatement`, `Logs` and its two indices that
+/// fields of `CheckerState`, `OfStatement`, `Logs` and its two indices that
 /// are a `Map`, a `Set` or a `Keyed`, each with what it is: an answer read
 /// again, with what keeps it where it holds (a `Stamp` of what its reading
 /// read, `luminus_checker`, `state/kept.rs`), or no answer and what it is. A
 /// table added fails here until it says which.
 const TABLES: &[(&str, &str)] = &[
     (
-        "luminus_checker/src/state/elaboration.rs Elaboration alias_versions",
+        "luminus_checker/src/state/checker.rs CheckerState alias_versions",
         "no answer: the names a block binds to a module, a version for each state of the walk",
     ),
     (
-        "luminus_checker/src/state/elaboration.rs Elaboration held",
+        "luminus_checker/src/state/checker.rs CheckerState held",
         "an answer read again, off with `Shortcuts::kept`: the member a field of an instance holds, read off the table of instances, which no refinement gives",
     ),
     (
-        "luminus_checker/src/state/elaboration.rs Elaboration own",
+        "luminus_checker/src/state/checker.rs CheckerState own",
         "no answer: the members the block binds by name",
     ),
     (
-        "luminus_checker/src/state/elaboration.rs Elaboration own_types",
+        "luminus_checker/src/state/checker.rs CheckerState own_types",
         "no answer: the constructors of each `type` of the block",
     ),
     (
-        "luminus_checker/src/state/elaboration.rs Elaboration fields",
+        "luminus_checker/src/state/checker.rs CheckerState fields",
         "no answer: where each constructor of the block was written",
     ),
     (
-        "luminus_checker/src/state/elaboration.rs Elaboration innermost",
+        "luminus_checker/src/state/checker.rs CheckerState innermost",
         "no answer: the innermost entry of the scope of each name",
     ),
     (
-        "luminus_checker/src/state/elaboration.rs Elaboration innermost_of",
+        "luminus_checker/src/state/checker.rs CheckerState innermost_of",
         "no answer: the innermost entry of the scope of each origin",
     ),
     (
-        "luminus_checker/src/state/elaboration.rs Elaboration locals",
+        "luminus_checker/src/state/checker.rs CheckerState locals",
         "no answer: the place of each local in scope",
     ),
     (
-        "luminus_checker/src/state/elaboration.rs Elaboration premises",
+        "luminus_checker/src/state/checker.rs CheckerState premises",
         "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`instances.rs`, `from_table`); an unknown is made once in a block, and one an attempt gave up is given up in the table of the rules and never asked again",
     ),
     (
-        "luminus_checker/src/state/elaboration.rs OfStatement ends_at",
+        "luminus_checker/src/state/checker.rs OfStatement ends_at",
         "no answer: the part in work each block, `match` or loop ends, by its node",
     ),
     (
@@ -3538,7 +3538,7 @@ fn every_table_of_the_checker_is_listed() {
         }
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
         for (owner, opening) in [
-            ("Elaboration", "pub(crate) struct Elaboration<'s>"),
+            ("CheckerState", "pub(crate) struct CheckerState<'s>"),
             ("OfStatement", "pub(crate) struct OfStatement<'s>"),
             ("Logs", "logs! "),
             ("Hypotheses", "pub(crate) struct Hypotheses"),

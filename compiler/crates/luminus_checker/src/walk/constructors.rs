@@ -1,7 +1,7 @@
 //! A constructor applied to its fields, with or without its type before
 //! the dot (`language/syntax.md`, Inductive types).
 //!
-//! A constructor is written through `Elaboration::may_write` where a value
+//! A constructor is written through `CheckerState::may_write` where a value
 //! is built (`constructing`), and a record of a type from its fields
 //! walked apart (`record_of`).
 //!
@@ -15,7 +15,7 @@ use luminus_syntax::{Children, Node, Token};
 
 use crate::asking::operands::Operand;
 use crate::report::blame::text;
-use crate::state::elaboration::{Elab, Elaborator, Stop, address, node as at_node};
+use crate::state::checker::{Checker, Stop, Stopping, address, node as at_node};
 use crate::tokens::checked::{checked, stand_at};
 use crate::tokens::in_front::alone;
 use crate::walk::call::{Answer, Entries, One, argument, read_entries};
@@ -28,10 +28,10 @@ use luminus_names::names::Constructor;
 /// dot: the former as applied, or with every parameter left out, each
 /// found as a binder a call leaves out is.
 pub(crate) fn former_applied<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     former: Node,
     typed: Typed,
-) -> Elab<Expected> {
+) -> Stopping<Expected> {
     let value = check.value(&typed)?;
     let Some((_, None)) =
         crate::asking::shapes::called(check, crate::asking::shapes::Stands::AsItStands, value)?
@@ -60,12 +60,12 @@ pub(crate) fn former_applied<'s>(
 /// the type are those the type expected gives, and the entries are the
 /// fields.
 pub(crate) fn construct<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     expected: Expected,
     name: Which,
     entries: Option<Children<'s>>,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     // A some-type is the one tuple type a constructor goes through.
     if let Some(count) = crate::tokens::pieces::fields(check, expected.type_())? {
         return crate::walk::some::through(check, node, expected, count, |check, asked| {
@@ -140,12 +140,12 @@ pub(crate) fn construct<'s>(
 /// literal of a `type` whose values are written with a number stands
 /// for, as a negative number at the `Integer`.
 pub(crate) fn construct_numbered(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     expected: Expected,
     number: u32,
-    field: impl FnOnce(&mut Elaborator<'_>, Expected) -> Elab<Typed>,
-) -> Elab<Typed> {
+    field: impl FnOnce(&mut Checker<'_>, Expected) -> Stopping<Typed>,
+) -> Stopping<Typed> {
     let Constructing {
         head,
         count,
@@ -214,11 +214,11 @@ struct Constructing {
 /// tuple, or the one constructor of the `type` at the parameters the type
 /// gives, checked in one go (`walk/records.rs`).
 pub(crate) fn record_of(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     type_: Value,
     parts: Vec<Operand>,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let written = check.written_typed(type_)?;
     let expected = check.as_expected(&written)?;
     if matches!(check.weak_head(type_)?, Value::TupleType(_)) {
@@ -260,12 +260,12 @@ pub(crate) fn record_of(
 /// none of this.
 #[inline(never)]
 fn constructing(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     expected: Value,
     which: Which,
-) -> Elab<Constructing> {
-    let statement = check.elaboration.statement;
+) -> Stopping<Constructing> {
+    let statement = check.state.statement;
     let written = match which {
         Which::Name(name) => name.map(|name| statement.token_text(name)),
         Which::Only | Which::Numbered(_) => None,
@@ -275,7 +275,7 @@ fn constructing(
     let (mentioned, parameters) = match shape {
         Shape::Rigid(mentioned, parameters) => (mentioned, parameters),
         Shape::Unknown { .. } => {
-            return Err(check.elaboration.error(
+            return Err(check.state.error(
                 Code::ConstructorWithoutType,
                 at_node(node),
                 Message::new(""),
@@ -284,7 +284,7 @@ fn constructing(
         _ => return Err(unknown_constructor(check, node, written, &[], expected)),
     };
     let Some(constructors) = check
-        .elaboration
+        .state
         .constructors(mentioned.block, mentioned.member)
         .map(<[Constructor]>::to_vec)
     else {
@@ -316,7 +316,7 @@ fn constructing(
     };
     let constructor = &constructors[number];
     check
-        .elaboration
+        .state
         .may_write(address(mentioned.block), constructor, at_node(node))?;
     // The parameters of the type come from the type expected; its
     // indices are what the constructor gives.
@@ -326,7 +326,7 @@ fn constructing(
 
     let target = match mentioned.block {
         None => Target::Own(constructor.member),
-        Some(block) => check.check.import(block, constructor.member),
+        Some(block) => check.rules.import(block, constructor.member),
     };
     let head = check.mention(Fresh::NEW, target)?;
     Ok(Constructing {
@@ -337,7 +337,7 @@ fn constructing(
 }
 
 pub(crate) fn unknown_constructor(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     written: Option<&str>,
     constructors: &[Constructor],
@@ -349,7 +349,7 @@ pub(crate) fn unknown_constructor(
 
 /// LUS2024 with the type expected already written.
 pub(crate) fn unknown_constructor_of(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     written: Option<&str>,
     constructors: &[Constructor],
@@ -374,7 +374,7 @@ pub(crate) fn unknown_constructor_of(
             "`{type}` has no constructor with no name; its constructors are {constructors}",
         ),
     };
-    check.elaboration.error_found_by(
+    check.state.error_found_by(
         Code::UnknownConstructor,
         "syntax.md#application",
         at_node(node),
@@ -387,9 +387,6 @@ pub(crate) fn unknown_constructor_of(
 
 /// The mark, whether it is `constant`, and the type of a type written
 /// at the head of a binder or of a statement (`luminus_names`, `marks.rs`).
-pub(crate) fn marked_type(
-    check: &Elaborator<'_>,
-    declared_type: Node,
-) -> (Option<Class>, bool, Node) {
-    marking(check.elaboration.statement, declared_type).of_binder(declared_type)
+pub(crate) fn marked_type(check: &Checker<'_>, declared_type: Node) -> (Option<Class>, bool, Node) {
+    marking(check.state.statement, declared_type).of_binder(declared_type)
 }

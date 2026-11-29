@@ -90,7 +90,7 @@
 //! work, as any goal asked under it does. A set of rules whose instances do not
 //! end reaches it, and the goal is LUS9002: nothing is accepted because
 //! the budget ran out. A rule of a goal spends one question of the
-//! budget of cases (`state/elaboration.rs`, `Searching`), as a split does.
+//! budget of cases (`state/checker.rs`, `Searching`), as a split does.
 //!
 //! Time: a round is one walk of the head's tree for each call read whose
 //! head has a rule with a condition (O(1) for any other), each position a
@@ -112,7 +112,7 @@ use luminus_decide::closure::{Closed, Node};
 use luminus_rules::{Budget, ProofPart, ProofStep, Value};
 
 use crate::search::deciders::{Answer, Goal, Proof};
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
 
@@ -186,11 +186,11 @@ enum Bound {
 /// instance is made once, and the closure of the equations in scope is
 /// asked over it (`search/equality.rs`, `of_atoms`).
 pub(crate) fn steps(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     roots: &[(Value, Value)],
     stepping: &mut Stepping,
-) -> Elab<Steps> {
+) -> Stopping<Steps> {
     let (reader, matching, exchange) = stepping.parts(check);
     for &(value, type_) in roots {
         let node = crate::search::equality::intern(check, reader, value, type_)?;
@@ -244,7 +244,7 @@ impl Stepping {
     /// what it told the arithmetic.
     pub(crate) fn parts(
         &mut self,
-        check: &mut Elaborator<'_>,
+        check: &mut Checker<'_>,
     ) -> (
         &mut crate::search::equality::Reader,
         &mut Matching,
@@ -272,11 +272,11 @@ impl Stepping {
 /// before decided, and given to the closure as an equation. Whether one
 /// was given; at the budget, `matching.steps.stopped` says it.
 pub(crate) fn instances(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     reader: &mut crate::search::equality::Reader,
     matching: &mut Matching,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     if matching.steps.stopped.is_some() {
         return Ok(false);
     }
@@ -349,9 +349,9 @@ pub(crate) fn instances(
                 return Ok(given);
             }
             matching.asked += 1;
-            check.elaboration.conditions_asked.push(value);
+            check.state.conditions_asked.push(value);
             let made = applied(check, goal, &matched, &mut matching.steps.proof);
-            check.elaboration.conditions_asked.pop();
+            check.state.conditions_asked.pop();
             match made? {
                 Applied::Lemma(lemma, stated) => {
                     crate::search::equality::instance_given(check, reader, lemma, stated)?;
@@ -391,13 +391,13 @@ pub(crate) enum Applied {
 /// the goal, its proof a step of `proof`. One mention of the lemma, so
 /// the goals of its conditions are read at its levels.
 pub(crate) fn applied<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     goal: &Goal<'_>,
     matched: &luminus_rules::Matched<'s>,
     proof: &mut Vec<ProofStep>,
-) -> Elab<Applied> {
+) -> Stopping<Applied> {
     let (block, member) = matched.rule.lemma();
-    let target = check.check.import(block, member);
+    let target = check.rules.import(block, member);
     let (lemma, type_) =
         crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
     let mut telescope = check.telescope(type_)?;
@@ -442,11 +442,11 @@ pub(crate) fn applied<'s>(
 /// a variable of its type there. O(the binders of the lemma, and the
 /// walk of the right side for each condition).
 fn right_side<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     matched: &luminus_rules::Matched<'s>,
-) -> Elab<Option<Value>> {
+) -> Stopping<Option<Value>> {
     let (block, member) = matched.rule.lemma();
-    let target = check.check.import(block, member);
+    let target = check.rules.import(block, member);
     let (_, type_) =
         crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
     let mut telescope = check.telescope(type_)?;
@@ -491,9 +491,9 @@ fn right_side<'s>(
 /// neither proved nor refuted, which cases splits on. A goal asked again
 /// while the conditions of a rule on it are asked is not read again.
 pub(crate) fn by_rules(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
-) -> Elab<Result<Proof, Vec<Value>>> {
+) -> Stopping<Result<Proof, Vec<Value>>> {
     let value = goal.type_();
     let matches = check.conditional_matches(value, None)?;
     let mut undecided = Vec::new();
@@ -508,9 +508,9 @@ pub(crate) fn by_rules(
             break;
         }
         let mut steps = Vec::new();
-        check.elaboration.conditions_asked.push(value);
+        check.state.conditions_asked.push(value);
         let made = applied(check, goal, &matched, &mut steps);
-        check.elaboration.conditions_asked.pop();
+        check.state.conditions_asked.pop();
         match made? {
             Applied::Lemma(lemma, stated) => {
                 if check.converts_as_it_stands(stated, value)? {
@@ -532,11 +532,11 @@ pub(crate) fn by_rules(
 /// a step of `proof`, where it holds; none inside where neither it nor
 /// its negation is proved; none where its negation is.
 fn decided(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     condition: Value,
     proof: &mut Vec<ProofStep>,
-) -> Elab<Option<Option<Value>>> {
+) -> Stopping<Option<Option<Value>>> {
     if let Ok(named) = goal.named_part(check, condition, &[], proof)? {
         return Ok(Some(Some(named)));
     }
@@ -553,8 +553,8 @@ fn decided(
 /// Whether the conditions of the rules at a call are being decided
 /// already, further out: the same call read again through a hypothesis.
 /// O(the calls being decided), each a conversion.
-fn asked_under(check: &mut Elaborator<'_>, call: Value) -> Elab<bool> {
-    let asked = check.elaboration.conditions_asked.clone();
+fn asked_under(check: &mut Checker<'_>, call: Value) -> Stopping<bool> {
+    let asked = check.state.conditions_asked.clone();
     for before in asked {
         if before == call || check.converts_as_it_stands(before, call)? {
             return Ok(true);
@@ -565,6 +565,6 @@ fn asked_under(check: &mut Elaborator<'_>, call: Value) -> Elab<bool> {
 
 /// One question of the budget of cases of the question in work spent:
 /// whether one was left (`deciders::budget`).
-fn spent(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<bool> {
+fn spent(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<bool> {
     Ok(crate::search::deciders::budget(check, goal)?.split())
 }

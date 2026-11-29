@@ -20,7 +20,7 @@
 use luminus_rules::{Numeric, Value};
 
 use crate::asking::instances::{is_former, key_of};
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 use luminus_names::role_table::Role;
 
 /// The view of a type: the instance applied, a value of `View(T, N)`,
@@ -38,8 +38,8 @@ pub(crate) struct ViewOf {
 /// declared former applied and the instance's number system is the
 /// `Natural` or the `Integer`. None otherwise, and where the instance
 /// asks for more than the arguments of the former.
-pub(crate) fn view_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<ViewOf>> {
-    let Some((trait_block, trait_member)) = check.elaboration.role(Role::View) else {
+pub(crate) fn view_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<ViewOf>> {
+    let Some((trait_block, trait_member)) = check.state.role(Role::View) else {
         return Ok(None);
     };
     let Some((former, Some(arguments))) =
@@ -54,11 +54,11 @@ pub(crate) fn view_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<V
         (std::sync::Arc::as_ptr(trait_block) as usize, trait_member),
         key_of(&former),
     );
-    let Some((block, member)) = check.elaboration.instance_told(slot)? else {
+    let Some((block, member)) = check.state.instance_told(slot)? else {
         return Ok(None);
     };
     let target = match block {
-        Some(block) => check.check.import(block, member),
+        Some(block) => check.rules.import(block, member),
         None => luminus_rules::terms::Target::Own(member),
     };
     let mut values = Vec::with_capacity(arguments.count() as usize);
@@ -93,15 +93,15 @@ pub(crate) fn view_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<V
 /// hypothesis, its proof and its type. None where the run plays no such
 /// role or the values do not fit it.
 pub(crate) fn lemma(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     role: Role,
     view: ViewOf,
     values: &[Value],
-) -> Elab<Option<(Value, Value)>> {
-    let Some((block, member)) = check.elaboration.role(role) else {
+) -> Stopping<Option<(Value, Value)>> {
+    let Some((block, member)) = check.state.role(role) else {
         return Ok(None);
     };
-    let target = check.check.import(block, member);
+    let target = check.rules.import(block, member);
     let mut given = vec![view.of, view.system, view.view];
     given.extend_from_slice(values);
     let Ok((proof, type_)) =
@@ -116,7 +116,7 @@ pub(crate) fn lemma(
 /// of the value it is called on last: `in_range(x)` at the view of the
 /// type of `x`, the atom read at its weak head, so that `pattern(x)`, met
 /// first, is `natural(x)`. None for any other atom.
-pub(crate) fn range_of(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<(Value, Value)>> {
+pub(crate) fn range_of(check: &mut Checker<'_>, atom: Value) -> Stopping<Option<(Value, Value)>> {
     let weak = check.weak_head(atom)?;
     let Some((_, arguments)) = check.application(weak)? else {
         return Ok(None);

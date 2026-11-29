@@ -9,7 +9,7 @@
 //! Time: O(1) beside the rule and the walk of the part; a call costs its
 //! steps, each answered once.
 
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 use crate::state::unknowns::Purpose;
 use crate::tokens::in_front::Writing;
 use crate::walk::call::Answer;
@@ -21,31 +21,31 @@ use luminus_syntax::Node;
 /// The unknown that stands for a part whose walk waits, at a node: it
 /// holds what the part will hold (`Check::walk_waits`).
 pub(crate) fn placeholder_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     expected: Expected,
     at: At,
-) -> Elab<(Unknown, Typed)> {
+) -> Stopping<(Unknown, Typed)> {
     let (unknown, typed) = check.walk_waits(expected)?;
     let computed = check.computed_here();
-    let place = check.elaboration.place(at);
-    let entry = crate::state::elaboration::unknowns(check).entry_mut(unknown);
+    let place = check.state.place(at);
+    let entry = crate::state::checker::unknowns(check).entry_mut(unknown);
     (entry.role, entry.place, entry.computed) = (Purpose::Part, place, computed);
     Ok((unknown, typed))
 }
 
 /// A type left to be found, at a node: an unknown that is some type.
-pub(crate) fn unknown_type(check: &mut Elaborator<'_>, at: At) -> Elab<Typed> {
+pub(crate) fn unknown_type(check: &mut Checker<'_>, at: At) -> Stopping<Typed> {
     let (unknown, typed) = check.type_hole()?;
-    let place = check.elaboration.place(at);
-    crate::state::elaboration::unknowns(check)
+    let place = check.state.place(at);
+    crate::state::checker::unknowns(check)
         .entry_mut(unknown)
         .place = place;
     Ok(typed)
 }
 
 /// Says where what is walked next stands, for the count of uses.
-pub(crate) fn stand_at(check: &mut Elaborator<'_>, at: luminus_names::names::At) {
-    let run = &mut check.elaboration;
+pub(crate) fn stand_at(check: &mut Checker<'_>, at: luminus_names::names::At) {
+    let run = &mut check.state;
     run.standing_at = at;
     let place = run.place(at);
     check.at(place.spot());
@@ -67,13 +67,13 @@ pub(crate) fn stand_at(check: &mut Elaborator<'_>, at: luminus_names::names::At)
 /// in that loop. Only what this meeting woke: what was woken before it
 /// is being taken up further out. O(1) where nothing woke.
 pub(crate) fn checked(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     typed: Typed,
     expected: Expected,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let woken = crate::state::unknowns::woken_so_far(check);
-    let meets = check.elaboration.lent.meets;
+    let meets = check.state.lent.meets;
     let met = meets(check, node, typed, expected)?;
     crate::asking::woken::part_ends(check, woken)?;
     Ok(met)
@@ -82,10 +82,10 @@ pub(crate) fn checked(
 /// The rule of a part found where a type is asked (`Check::checked`),
 /// driven: the part at the type, or given back where the two differ.
 pub(crate) fn by_rule(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     typed: Typed,
     expected: Expected,
-) -> Elab<luminus_rules::Checked> {
+) -> Stopping<luminus_rules::Checked> {
     let next = check.checked(typed, expected)?;
     crate::asking::unify::next(check, next)
 }
@@ -93,7 +93,7 @@ pub(crate) fn by_rule(
 /// A sort written at a new site, with its type: the sort one level up,
 /// so that a type written back from it stands at the level it has. A
 /// sort written `lowest` is at the lowest level, and has no site.
-pub(crate) fn sort(check: &mut Elaborator<'_>, class: Option<Class>, lowest: bool) -> Elab<Typed> {
+pub(crate) fn sort(check: &mut Checker<'_>, class: Option<Class>, lowest: bool) -> Stopping<Typed> {
     Ok(check.sort(Fresh::NEW, class, lowest)?)
 }
 
@@ -103,10 +103,10 @@ pub(crate) fn sort(check: &mut Elaborator<'_>, class: Option<Class>, lowest: boo
 /// sequence with its type, which gives its name. `began` is where its
 /// walk began.
 pub(crate) fn with_its_type(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     typed: Typed,
     began: luminus_rules::Began,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     if check.inferable(&typed) {
         check.began_unused(began)?;
         return Ok(typed);
@@ -127,11 +127,11 @@ pub(crate) fn with_its_type(
 /// A part bound to a name, as the block `{ name = part; name }`, which
 /// states the type of the part.
 pub(crate) fn bound_with_type(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     typed: Typed,
     began: luminus_rules::Began,
-) -> Elab<Typed> {
-    let depth = check.elaboration.scope.len();
+) -> Stopping<Typed> {
+    let depth = check.state.scope.len();
     let mut writing = Writing::new(check, 1, None);
     let binding = check.bind_in_front(&mut writing.sequence, (typed, began), None, false)?;
     writing.entered(check, None, binding);
@@ -144,7 +144,7 @@ pub(crate) fn bound_with_type(
 
 /// The field of that number of a value the checker wrote, with its
 /// type.
-pub(crate) fn field_written(check: &mut Elaborator<'_>, typed: Typed, field: u32) -> Elab<Typed> {
+pub(crate) fn field_written(check: &mut Checker<'_>, typed: Typed, field: u32) -> Stopping<Typed> {
     let subject = check.subject();
     Ok(check.projection(Fresh::NEW, typed, &subject, field)?)
 }
@@ -160,29 +160,29 @@ pub(crate) fn field_written(check: &mut Elaborator<'_>, typed: Typed, field: u32
 /// in work while its arguments are walked (`tokens/`, `CallInWork`).
 /// O(the binders) beside what each argument and each step costs.
 pub(crate) fn driven<'s, A: Into<Answer>>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     last: Vec<bool>,
     step: CallStep,
-    mut argument: impl FnMut(&mut Elaborator<'s>, Parameter) -> Elab<A>,
-) -> Elab<Typed> {
+    mut argument: impl FnMut(&mut Checker<'s>, Parameter) -> Stopping<A>,
+) -> Stopping<Typed> {
     check
-        .elaboration
+        .state
         .context
         .push(crate::tokens::CallInWork::new(last));
     let typed = steps(check, step, &mut argument);
-    check.elaboration.context.pop::<crate::tokens::CallInWork>();
+    check.state.context.pop::<crate::tokens::CallInWork>();
     typed
 }
 
 /// The rule of a call of `function`, which the walk asked `subject` of,
 /// driven over `count` arguments of which it gives none last.
 pub(crate) fn called<'s, A: Into<Answer>>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     function: Typed,
     subject: &luminus_rules::Subject,
     count: usize,
-    argument: impl FnMut(&mut Elaborator<'s>, Parameter) -> Elab<A>,
-) -> Elab<Typed> {
+    argument: impl FnMut(&mut Checker<'s>, Parameter) -> Stopping<A>,
+) -> Stopping<Typed> {
     let step = check.call(luminus_rules::Fresh::NEW, function, subject, count)?;
     driven(check, Vec::new(), step, argument)
 }
@@ -190,21 +190,21 @@ pub(crate) fn called<'s, A: Into<Answer>>(
 /// The rule of a tuple of `count` fields at the type expected, driven,
 /// giving none last.
 pub(crate) fn tupled<'s, A: Into<Answer>>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     expected: Expected,
     count: usize,
-    field: impl FnMut(&mut Elaborator<'s>, Parameter) -> Elab<A>,
-) -> Elab<Typed> {
+    field: impl FnMut(&mut Checker<'s>, Parameter) -> Stopping<A>,
+) -> Stopping<Typed> {
     let step = check.tuple(luminus_rules::Fresh::NEW, expected, count)?;
     driven(check, Vec::new(), step, field)
 }
 
 /// The steps of `driven`, each answered until the call is typed.
 pub(crate) fn steps<'s, A: Into<Answer>>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     mut step: CallStep,
-    argument: &mut impl FnMut(&mut Elaborator<'s>, Parameter) -> Elab<A>,
-) -> Elab<Typed> {
+    argument: &mut impl FnMut(&mut Checker<'s>, Parameter) -> Stopping<A>,
+) -> Stopping<Typed> {
     // Where the search for what is given last is blamed: at the first
     // binder given last.
     let mut searched_at = None;

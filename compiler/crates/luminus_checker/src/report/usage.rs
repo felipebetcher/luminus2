@@ -16,7 +16,7 @@ use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_rules::{Fault, FaultKind, Wrong};
 
 use crate::report::printer::Says;
-use crate::state::elaboration::Elaborator;
+use crate::state::checker::Checker;
 use luminus_names::names::{At, Place};
 
 /// The code of a fault.
@@ -240,7 +240,7 @@ pub(crate) enum Stopped<'a> {
 /// the call as `call`. Every writer of LUS2029 goes through it, so each
 /// carries the same data.
 pub(crate) fn stuck<'s, C: Says<'s>>(
-    check: &mut Elaborator<'s, C>,
+    check: &mut Checker<'s, C>,
     place: Place,
     message: &'static str,
     stopped: Stopped<'_>,
@@ -282,11 +282,11 @@ fn note(kind: FaultKind) -> &'static str {
 
 /// The local of a fault as the source names it, with the fields of the
 /// path.
-fn named<'s, C: Says<'s>>(check: &mut Elaborator<'s, C>, fault: &Fault) -> String {
+fn named<'s, C: Says<'s>>(check: &mut Checker<'s, C>, fault: &Fault) -> String {
     let Some(local) = fault.local else {
         return String::new();
     };
-    let mut text = check.elaboration.named_local(local).to_owned();
+    let mut text = check.state.named_local(local).to_owned();
     let mut type_ = check.local_type(local);
     let mut value = luminus_rules::Value::Local(local);
     for &field in &fault.path {
@@ -318,12 +318,12 @@ const RESULT_HAS_NO_LAYOUT: &str = "the result of this function is in the progra
 
 /// What stopped a part the checker computes, in words.
 fn stuck_at<'s, C: Says<'s>>(
-    check: &mut Elaborator<'s, C>,
+    check: &mut Checker<'s, C>,
     stuck: Option<luminus_rules::StuckAt>,
 ) -> String {
     match stuck {
         Some(luminus_rules::StuckAt::Local(local)) => {
-            let run = &check.elaboration;
+            let run = &check.state;
             let name = run
                 .locals
                 .get(&local)
@@ -344,13 +344,13 @@ fn stuck_at<'s, C: Says<'s>>(
 /// or of the block where it ends (`Check::statement_ends`,
 /// `Check::block_ends`), or blames at `whole` why they could not say.
 pub(crate) fn said<'s, C: Says<'s>>(
-    check: &mut Elaborator<'s, C>,
+    check: &mut Checker<'s, C>,
     faults: Result<Vec<Fault>, Wrong>,
     whole: At,
 ) {
     match faults {
         Ok(faults) => {
-            let whole = check.elaboration.place(whole);
+            let whole = check.state.place(whole);
             report(check, faults, whole);
         }
         Err(wrong) => {
@@ -361,12 +361,12 @@ pub(crate) fn said<'s, C: Says<'s>>(
 
 /// Writes what the classes and the count of uses refused. A fault with
 /// no place of its own is said at `whole`.
-fn report<'s, C: Says<'s>>(check: &mut Elaborator<'s, C>, faults: Vec<Fault>, whole: Place) {
+fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole: Place) {
     for fault in faults {
         let place = Place::of_spot(fault.place).unwrap_or(whole);
         if fault.kind == FaultKind::Stuck {
             let diagnostic = stuck(check, place, text(fault.kind), Stopped::At(fault.stuck));
-            check.elaboration.logs.diagnostics.push(diagnostic);
+            check.state.logs.diagnostics.push(diagnostic);
             continue;
         }
         let name = named(check, &fault);
@@ -429,7 +429,7 @@ fn report<'s, C: Says<'s>>(check: &mut Elaborator<'s, C>, faults: Vec<Fault>, wh
         {
             // The fix writes `ghost`: in place of `tracked`, or before a
             // type that writes no mark.
-            let statement = check.elaboration.statement;
+            let statement = check.state.statement;
             let first = statement.first_token(written);
             let at = Place {
                 statement: place.statement,
@@ -441,7 +441,7 @@ fn report<'s, C: Says<'s>>(check: &mut Elaborator<'s, C>, faults: Vec<Fault>, wh
             };
             diagnostic = diagnostic.with_edit(at, replacement);
         }
-        check.elaboration.logs.diagnostics.push(diagnostic);
+        check.state.logs.diagnostics.push(diagnostic);
     }
 }
 

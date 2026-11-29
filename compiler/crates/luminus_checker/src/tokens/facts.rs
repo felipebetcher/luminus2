@@ -24,10 +24,10 @@ pub(super) type FactFit = (Value, Value, Value);
 /// The facts in scope that answer a request, innermost first, those that
 /// convert with another counted once.
 pub(super) fn facts_answering(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     asked: &Asked,
-) -> Elab<Vec<FactFit>> {
+) -> Stopping<Vec<FactFit>> {
     let mut fixed = Vec::with_capacity(asked.arguments.len());
     for &argument in &asked.arguments {
         fixed.push(!is_open(check, argument)?);
@@ -90,7 +90,7 @@ pub(super) fn facts_answering(
 
 /// The fact that answers a request; none where none does, and LUS4020
 /// where several that say different things do.
-fn answering_fact(check: &mut Elaborator<'_>, node: Node, asked: &Asked) -> Elab<Option<FactFit>> {
+fn answering_fact(check: &mut Checker<'_>, node: Node, asked: &Asked) -> Stopping<Option<FactFit>> {
     let answering = facts_answering(check, node, asked)?;
     match answering.as_slice() {
         [] => Ok(None),
@@ -102,11 +102,11 @@ fn answering_fact(check: &mut Elaborator<'_>, node: Node, asked: &Asked) -> Elab
 /// The search for a fact given last: the fact, or the fact cast in front
 /// to the arguments asked where `moves` allows it.
 pub(super) fn fact_found(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     asked: &Asked,
     moves: bool,
-) -> Elab<Found> {
+) -> Stopping<Found> {
     let Some((value, held, target)) = answering_fact(check, node, asked)? else {
         return Ok(Found::Missing(None));
     };
@@ -136,11 +136,11 @@ pub(super) fn fact_found(
 /// `own`, of the type `type_` asked at `at`, at the end of its
 /// statement: whether it is solved.
 pub(crate) fn fact(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     own: &crate::asking::unify::Own,
     type_: Value,
     at: luminus_names::names::At,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     let luminus_names::names::At::Node(node) = at else {
         return Ok(false);
     };
@@ -153,15 +153,15 @@ pub(crate) fn fact(
     if !check.converts_as_it_stands(held, target)? {
         return Ok(false);
     }
-    let tried = crate::state::elaboration::attempt(check, |check| {
+    let tried = crate::state::checker::attempt(check, |check| {
         Ok(
             match crate::asking::unify::fit(check, held, type_).is_ok()
                 && check.solve_to(own.unknown(), value, None)?.is_ok()
             {
-                true => crate::state::elaboration::Tried::Kept(()),
-                false => crate::state::elaboration::Tried::GivenUp(()),
+                true => crate::state::checker::Tried::Kept(()),
+                false => crate::state::checker::Tried::GivenUp(()),
             },
         )
     })?;
-    Ok(matches!(tried, crate::state::elaboration::Tried::Kept(())))
+    Ok(matches!(tried, crate::state::checker::Tried::Kept(())))
 }

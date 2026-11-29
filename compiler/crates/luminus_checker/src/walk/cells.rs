@@ -38,7 +38,7 @@ use luminus_rules::{Fresh, Local, Value};
 use luminus_syntax::{Node, Token};
 
 use crate::asking::operands::Operand;
-use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
 use crate::tokens::pieces::cell_type;
 use crate::walk::expression::call_written;
 use luminus_names::role_table::Role;
@@ -58,12 +58,12 @@ pub(crate) struct Cell {
 /// Binds the local `name` to a cell in the frame that holds `initial`, a
 /// local bound with no name: the cell, opened, and the write of the value.
 pub(crate) fn bind<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     item: Node,
     name: Token,
     initial: Local,
-) -> Elab<()> {
-    let written = check.elaboration.statement.token_text(name);
+) -> Stopping<()> {
+    let written = check.state.statement.token_text(name);
     let held = check.local_type(initial);
     made(
         check,
@@ -79,22 +79,22 @@ pub(crate) fn bind<'s>(
 /// left empty: the binding of a start (`walk/starts.rs`, `binding`). The
 /// address.
 pub(crate) fn bind_empty<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     item: Node,
     name: Token,
     held: Value,
-) -> Elab<Local> {
-    let written = check.elaboration.statement.token_text(name);
+) -> Stopping<Local> {
+    let written = check.state.statement.token_text(name);
     made(check, item, Some(written), (None, held), false)
 }
 
 /// A value in no place that an index is taken of, in a cell of its own
 /// for its statement (`language/memory.md`, Paths): the address.
 pub(crate) fn bind_for_statement(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     value: luminus_rules::Typed,
-) -> Elab<luminus_rules::Typed> {
+) -> Stopping<luminus_rules::Typed> {
     let held = value.type_();
     let value = check.value(&value)?;
     let at = made(check, node, None, (Some(value), held), true)?;
@@ -106,12 +106,12 @@ pub(crate) fn bind_for_statement(
 /// in front of the statement in work for a value in no place. With no
 /// `initial` it is left empty.
 fn made<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     name: Option<&'s str>,
     (initial, held): (Option<Value>, Value),
     of_statement: bool,
-) -> Elab<Local> {
+) -> Stopping<Local> {
     // A `type` applied is held at the some-type that leaves out its
     // positional value parameters, its value packed.
     let (held, packed) = match crate::walk::some::of_cell(check, held)? {
@@ -120,7 +120,7 @@ fn made<'s>(
     };
     let cell = role(check, node, Role::FrameCell)?;
     let write = role(check, node, Role::Write)?;
-    let cell_call = move |check: &mut Elaborator<'s>| {
+    let cell_call = move |check: &mut Checker<'s>| {
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.written_typed(held)?)
         })?;
@@ -132,7 +132,7 @@ fn made<'s>(
             vec![(Some("T"), Operand::Walked { node, part: typed })],
         )
     };
-    let write_call = move |check: &mut Elaborator<'s>, at: Local, initial: Value| {
+    let write_call = move |check: &mut Checker<'s>, at: Local, initial: Value| {
         let write = write.clone_walked(check)?;
         let address = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.variable(Fresh::NEW, at)?)
@@ -179,7 +179,7 @@ fn made<'s>(
     let [at, _access, mark] = made[..] else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    check.elaboration.logs.cells.insert(
+    check.state.logs.cells.insert(
         at,
         Cell {
             mark,
@@ -204,15 +204,15 @@ fn made<'s>(
 /// A call bound in front of the statement in work and opened there into
 /// `count` names with none written.
 fn in_front(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     began: luminus_rules::Began,
     call: luminus_rules::Typed,
     count: usize,
-) -> Elab<Vec<Local>> {
+) -> Stopping<Vec<Local>> {
     match crate::tokens::in_front::opened(check, node, began, call, count)? {
         Some(names) => Ok(names),
-        None => Err(check.elaboration.error_found_by(
+        None => Err(check.state.error_found_by(
             Code::OperatorCannotBeUsed,
             "values.md#operators",
             at_node(node),
@@ -224,8 +224,8 @@ fn in_front(
 }
 
 /// Whether a cell was bound since the scope stood at `depth`.
-pub(crate) fn bound_since(check: &Elaborator<'_>, depth: usize) -> bool {
-    check.elaboration.scope[depth.min(check.elaboration.scope.len())..]
+pub(crate) fn bound_since(check: &Checker<'_>, depth: usize) -> bool {
+    check.state.scope[depth.min(check.state.scope.len())..]
         .iter()
         .any(|entry| matches!(entry.local, Value::Local(local) if cell_of(check, local).is_some()))
 }
@@ -233,28 +233,28 @@ pub(crate) fn bound_since(check: &Elaborator<'_>, depth: usize) -> bool {
 /// Whether a cell ends where a path leaves to `depth` with `value`: one
 /// was bound since, or the value indexes, and may index a value in no
 /// place, whose cell ends before the value is given.
-pub(crate) fn ending(check: &Elaborator<'_>, depth: usize, value: Option<Node>) -> bool {
+pub(crate) fn ending(check: &Checker<'_>, depth: usize, value: Option<Node>) -> bool {
     bound_since(check, depth)
         || value.is_some_and(|value| crate::walk::places::indexes(check, value))
 }
 
 /// The cell a local is the address of; none for any other.
-pub(crate) fn cell_of(check: &Elaborator<'_>, local: Local) -> Option<Cell> {
-    check.elaboration.logs.cells.get(&local).copied()
+pub(crate) fn cell_of(check: &Checker<'_>, local: Local) -> Option<Cell> {
+    check.state.logs.cells.get(&local).copied()
 }
 
 /// A read by name of a local with an address: where code runs, `read` or
 /// `move_out` at its address by the class of what it holds, bound in
 /// front; where nothing runs, the value the access at its address holds.
 pub(crate) fn read(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     at: Local,
     cell: Cell,
-) -> Elab<luminus_rules::Typed> {
+) -> Stopping<luminus_rules::Typed> {
     if matches!(check.standing(), luminus_rules::Standing::Erased) {
         let Some(held) = crate::tokens::held_at(check, node, Value::Local(at))? else {
-            return Err(check.elaboration.error_found_by(
+            return Err(check.state.error_found_by(
                 Code::NoAccessHere,
                 "memory.md",
                 at_node(node),
@@ -267,7 +267,7 @@ pub(crate) fn read(
             held,
         )?
         else {
-            return Err(check.elaboration.error_found_by(
+            return Err(check.state.error_found_by(
                 Code::ReadOfCellNotFull,
                 "memory.md",
                 at_node(node),
@@ -287,11 +287,11 @@ pub(crate) fn read(
 
 /// `mutable x = e;` of a local with an address: the write of the value.
 pub(crate) fn written<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     item: Node,
     at: Local,
     value: Node,
-) -> Elab<()> {
+) -> Stopping<()> {
     let address = check.variable(Fresh::NEW, at)?;
     let subject = check.subject();
     crate::walk::places::write(
@@ -308,10 +308,10 @@ pub(crate) fn written<'s>(
 /// The ends of the cells bound since the scope stood at `depth`, the
 /// last first, each a statement of the block in work; they are no cells
 /// after it.
-pub(crate) fn ended<'s>(check: &mut Elaborator<'s>, node: Node, depth: usize) -> Elab<()> {
+pub(crate) fn ended<'s>(check: &mut Checker<'s>, node: Node, depth: usize) -> Stopping<()> {
     let ending = ended_at(check, node, depth, false)?;
     for at in ending {
-        check.elaboration.logs.cells.remove(&at);
+        check.state.logs.cells.remove(&at);
     }
     Ok(())
 }
@@ -320,12 +320,12 @@ pub(crate) fn ended<'s>(check: &mut Elaborator<'s>, node: Node, depth: usize) ->
 /// stood at `depth`, where their statement ends; they are no cells after
 /// it.
 pub(crate) fn ended_with_statement<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     depth: usize,
-) -> Elab<()> {
+) -> Stopping<()> {
     for at in ended_at(check, node, depth, true)? {
-        check.elaboration.logs.cells.remove(&at);
+        check.state.logs.cells.remove(&at);
     }
     Ok(())
 }
@@ -338,21 +338,17 @@ pub(crate) fn ended_with_statement<'s>(
 /// ends, it is no cell after, and its statement does not end it again.
 /// The answer is the addresses ended. O(the binders since `depth`).
 pub(crate) fn ended_at<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     depth: usize,
     of_statement: bool,
-) -> Elab<Vec<Local>> {
-    let lent = match check
-        .elaboration
-        .context
-        .last::<crate::walk::front::Front>()
-    {
+) -> Stopping<Vec<Local>> {
+    let lent = match check.state.context.last::<crate::walk::front::Front>() {
         Some(crate::walk::front::Front::Writing(writing)) => writing.lent,
         Some(crate::walk::front::Front::Body(_, _, _, lent)) => *lent,
         _ => false,
     };
-    let ending: Vec<(Local, Cell)> = check.elaboration.scope[depth..]
+    let ending: Vec<(Local, Cell)> = check.state.scope[depth..]
         .iter()
         .rev()
         .filter_map(|entry| match entry.local {
@@ -364,7 +360,7 @@ pub(crate) fn ended_at<'s>(
     let mut ended = Vec::with_capacity(ending.len());
     for (at, cell) in ending {
         let end = role(check, node, Role::EndCell)?;
-        let mut walk = move |check: &mut Elaborator<'s>| {
+        let mut walk = move |check: &mut Checker<'s>| {
             let end = end.clone_walked(check)?;
             let address = luminus_rules::Typing::part_apart(check, |check| {
                 Ok::<_, Stop>(check.variable(Fresh::NEW, at)?)
@@ -392,7 +388,7 @@ pub(crate) fn ended_at<'s>(
         crate::walk::statements::bind_walked(check, node, &mut walk)?;
         crate::walk::ends::settle_statement(check, since)?;
         if lent && cell.of_statement && !of_statement {
-            check.elaboration.logs.cells.remove(&at);
+            check.state.logs.cells.remove(&at);
         }
         ended.push(at);
     }
@@ -403,10 +399,10 @@ pub(crate) fn ended_at<'s>(
 /// that opens what it gives back: the access is a local of its own, which
 /// a loop carries as it is.
 pub(crate) fn written_statement<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
-    mut walk: impl FnMut(&mut Elaborator<'s>) -> Elab<luminus_rules::Typed>,
-) -> Elab<()> {
+    mut walk: impl FnMut(&mut Checker<'s>) -> Stopping<luminus_rules::Typed>,
+) -> Stopping<()> {
     let whole = crate::walk::statements::bind_walked_value(check, node, &mut walk)?;
     let Value::Local(whole) = whole else {
         return Err(luminus_rules::Wrong::Malformed.into());
@@ -423,15 +419,15 @@ pub(crate) struct Library<'s> {
 }
 
 impl<'s> Library<'s> {
-    pub(crate) fn clone_walked(self, check: &mut Elaborator<'s>) -> Elab<luminus_rules::Typed> {
+    pub(crate) fn clone_walked(self, check: &mut Checker<'s>) -> Stopping<luminus_rules::Typed> {
         crate::state::resolve::member(check, self.block, self.member)
     }
 }
 
 /// The member that plays a role a local with an address reads; LUS1004,
 /// naming the form, where the run has none.
-pub(crate) fn role<'s>(check: &mut Elaborator<'s>, node: Node, name: Role) -> Elab<Library<'s>> {
-    match check.elaboration.role(name) {
+pub(crate) fn role<'s>(check: &mut Checker<'s>, node: Node, name: Role) -> Stopping<Library<'s>> {
+    match check.state.role(name) {
         Some((block, member)) => Ok(Library { block, member }),
         None => Err(crate::asking::library::missing(
             check,
@@ -448,16 +444,16 @@ pub(crate) fn role<'s>(check: &mut Elaborator<'s>, node: Node, name: Role) -> El
 /// The field is read off the record of the frame of the cell, so a path
 /// goes through a some-type to its value.
 pub(crate) fn field_address(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     at: luminus_rules::Typed,
     name: Token,
-) -> Elab<luminus_rules::Typed> {
+) -> Stopping<luminus_rules::Typed> {
     match field(check, node, at, name)? {
         Field::Cell(address) => Ok(address),
-        Field::Content(..) => Err(check.elaboration.error(
+        Field::Content(..) => Err(check.state.error(
             Code::NotAPlace,
-            crate::state::elaboration::token(name),
+            crate::state::checker::token(name),
             Message::new("an erased or `tracked` field has no cell, and so no address"),
         )),
     }
@@ -475,11 +471,11 @@ pub(crate) enum Field {
 /// The field `name` of the record in the cell at `at`: the address of its
 /// cell (`field_address`), or its number where it has none.
 pub(crate) fn field(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     at: luminus_rules::Typed,
     name: Token,
-) -> Elab<Field> {
+) -> Stopping<Field> {
     field_of(check, node, at, name, None)
 }
 
@@ -487,21 +483,21 @@ pub(crate) fn field(
 /// `known` where the caller knows it, else of the one a token at the cell
 /// states.
 pub(crate) fn field_of(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     at: luminus_rules::Typed,
     name: Token,
     known: Option<u32>,
-) -> Elab<Field> {
-    let written = check.elaboration.statement.token_text(name);
+) -> Stopping<Field> {
+    let written = check.state.statement.token_text(name);
     let Some(of) = check.pointed(at.type_())? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let no_such_field = |check: &mut Elaborator<'_>| {
-        check.elaboration.error_found_by(
+    let no_such_field = |check: &mut Checker<'_>| {
+        check.state.error_found_by(
             Code::NoSuchField,
             "memory.md",
-            crate::state::elaboration::token(name),
+            crate::state::checker::token(name),
             Message::new("the cell has no field `{name}`")
                 .with("name", luminus_diagnostics::Value::Text(written.to_owned())),
         )
@@ -532,10 +528,10 @@ pub(crate) fn field_of(
     };
     let Some((fields, signs)) = found else {
         return Err(match !stated && check.has_constructors(of)? {
-            true => check.elaboration.error_found_by(
+            true => check.state.error_found_by(
                 Code::NoSuchField,
                 "memory.md",
-                crate::state::elaboration::token(name),
+                crate::state::checker::token(name),
                 Message::new(
                     "no token at the cell states which constructor it holds: a field \
                      `{name}` is read in the branch of a `match` on the address",
@@ -573,17 +569,17 @@ pub(crate) fn field_of(
 /// out of it (`tokens::token_of_field`), and where nothing runs it is read
 /// off the content too.
 pub(crate) fn content_field(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     address: luminus_rules::Typed,
     position: u32,
-) -> Elab<luminus_rules::Typed> {
+) -> Stopping<luminus_rules::Typed> {
     let Some(of) = check.pointed(address.type_())? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let address = check.value(&address)?;
-    let no_access = |check: &mut Elaborator<'_>| {
-        check.elaboration.error_found_by(
+    let no_access = |check: &mut Checker<'_>| {
+        check.state.error_found_by(
             Code::NoAccessHere,
             "memory.md",
             at_node(node),
@@ -602,7 +598,7 @@ pub(crate) fn content_field(
         content,
     )?
     else {
-        return Err(check.elaboration.error_found_by(
+        return Err(check.state.error_found_by(
             Code::ReadOfCellNotFull,
             "memory.md",
             at_node(node),

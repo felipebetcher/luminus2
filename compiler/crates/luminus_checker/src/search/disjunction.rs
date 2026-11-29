@@ -34,7 +34,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{Local, ProofCase, ProofPart, ProofStep, Value};
 
 use crate::search::deciders::{Answer, Failure, Goal, Proof};
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 
 /// A case of the disjunction: its number, and its fields, each a new
 /// variable and its type.
@@ -47,7 +47,7 @@ struct Case {
 type Decision = (Value, Value);
 
 /// The decider of a disjunction.
-pub(crate) fn disjunction(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<Answer> {
+pub(crate) fn disjunction(check: &mut Checker<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let type_ = goal.type_();
     let Some(cases) = cases(check, type_)? else {
         return Ok(Answer::NotMine);
@@ -111,7 +111,7 @@ fn neither() -> Answer {
 /// constructors or more, each with fields and each field a proposition
 /// or a disjunction. None for
 /// any other goal.
-fn cases(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Vec<Case>>> {
+fn cases(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Vec<Case>>> {
     // A goal is erased: a type of which a value runs is data.
     if check.class_of(type_)?.in_program != luminus_rules::Answer::No {
         return Ok(None);
@@ -124,10 +124,7 @@ fn cases(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Vec<Case>>> {
     let Some(block) = mentioned.block else {
         return Ok(None);
     };
-    let count = match check
-        .elaboration
-        .constructors(Some(block), mentioned.member)
-    {
+    let count = match check.state.constructors(Some(block), mentioned.member) {
         Some(constructors) if constructors.len() >= 2 => constructors.len(),
         _ => return Ok(None),
     };
@@ -165,14 +162,14 @@ fn cases(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Vec<Case>>> {
 /// The constructor of a case at its fields, each a part of the goal
 /// under the hypotheses and `more`: the proof, or what a field answered.
 fn fields_proved(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     type_: Value,
     case: &Case,
     more: &[(Value, Value)],
-) -> Elab<Result<Proof, Answer>> {
-    use crate::state::elaboration::Tried;
-    let built = crate::state::elaboration::attempt(check, |check| {
+) -> Stopping<Result<Proof, Answer>> {
+    use crate::state::checker::Tried;
+    let built = crate::state::checker::attempt(check, |check| {
         Ok(
             match (|| {
                 let mut steps = Vec::new();
@@ -211,7 +208,7 @@ fn fields_proved(
                     names: None,
                 });
                 let result = ProofPart::Apply(Box::new(ProofPart::Step(steps.len() - 1)), proofs);
-                Ok::<_, crate::state::elaboration::Stop>(Ok(Proof { steps, result }))
+                Ok::<_, crate::state::checker::Stop>(Ok(Proof { steps, result }))
             })()? {
                 Ok(proof) => Tried::Kept(proof),
                 Err(answer) => Tried::GivenUp(answer.unproved(check)),
@@ -228,13 +225,13 @@ fn fields_proved(
 /// `.Yes` that case, its `.No` the rest with the refutation among the
 /// hypotheses, and the last case where none is left.
 fn chain(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     goal: &Goal<'_>,
     type_: Value,
     decided: &[(&Case, Decision)],
     last: &Case,
     more: Vec<(Value, Value)>,
-) -> Elab<Result<Proof, Answer>> {
+) -> Stopping<Result<Proof, Answer>> {
     let Some(((case, (decision, decision_type)), rest)) = decided.split_first() else {
         return fields_proved(check, goal, type_, last, &more);
     };
@@ -275,7 +272,7 @@ fn chain(
                 Ok(Err(answer)) => Ok(Err(answer.said_here(check))),
                 other => other,
             };
-            Ok::<_, crate::state::elaboration::Stop>(Some((bound, branch)))
+            Ok::<_, crate::state::checker::Stop>(Some((bound, branch)))
         })?
         else {
             continue;

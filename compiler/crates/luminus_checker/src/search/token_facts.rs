@@ -58,7 +58,7 @@ use luminus_structures::Set;
 
 use crate::asking::unify::Spoken;
 use crate::search::equality::Reader;
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 use crate::tokens::Held;
 use luminus_names::role_table::Role;
 
@@ -115,10 +115,10 @@ impl Facts {
 /// pairs of accesses whose addresses are one class. Each fact new is given to the closure.
 /// Whether one was given.
 pub(crate) fn instances(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     reader: &mut Reader,
     facts: &mut Facts,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     let mut new = Vec::new();
     while facts.read < reader.len() {
         let node = Node(facts.read as u32);
@@ -163,11 +163,11 @@ pub(crate) fn instances(
 /// Whether a fact of one token is new: its key not tried, and the token
 /// one a look may take.
 fn one_token(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     facts: &mut Facts,
     role: Role,
     found: &Found,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     let place = (found.token.local, found.token.path.clone());
     if !facts.tried.insert((role, vec![place])) {
         return Ok(false);
@@ -176,7 +176,7 @@ fn one_token(
 }
 
 /// `placed` of an access.
-fn placed(check: &mut Elaborator<'_>, found: &Found) -> Elab<Vec<Fact>> {
+fn placed(check: &mut Checker<'_>, found: &Found) -> Stopping<Vec<Fact>> {
     let Some(access) = held(check, &found.token)? else {
         return Ok(Vec::new());
     };
@@ -185,7 +185,7 @@ fn placed(check: &mut Elaborator<'_>, found: &Found) -> Elab<Vec<Fact>> {
 
 /// `bounded` of an access, and `below_frozen` with each `Frozen` at its
 /// address.
-fn bounded(check: &mut Elaborator<'_>, found: &Found) -> Elab<Vec<Fact>> {
+fn bounded(check: &mut Checker<'_>, found: &Found) -> Stopping<Vec<Fact>> {
     let Some(access) = held(check, &found.token)? else {
         return Ok(Vec::new());
     };
@@ -219,11 +219,11 @@ fn bounded(check: &mut Elaborator<'_>, found: &Found) -> Elab<Vec<Fact>> {
 /// `apart` of two accesses of one type of cell, where they are two
 /// tokens held together.
 fn apart(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     facts: &mut Facts,
     left: &Found,
     right: &Found,
-) -> Elab<Vec<Fact>> {
+) -> Stopping<Vec<Fact>> {
     let ([type_, a, x, p], [other_type, b, y, q]) = (left.parts, right.parts);
     if !check.converts_as_it_stands(type_, other_type)? {
         return Ok(Vec::new());
@@ -245,11 +245,11 @@ fn apart(
 /// `agree` of two accesses at one address, where they are two tokens
 /// held together.
 fn agree(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     facts: &mut Facts,
     left: &Found,
     right: &Found,
-) -> Elab<Vec<Fact>> {
+) -> Stopping<Vec<Fact>> {
     let ([type_, at, x, p], [other_type, _, y, q]) = (left.parts, right.parts);
     if !check.converts_as_it_stands(type_, other_type)? {
         return Ok(Vec::new());
@@ -272,12 +272,12 @@ fn agree(
 /// the fact was tried, where one place holds the other, or where they are
 /// not in hand together.
 fn two(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     facts: &mut Facts,
     role: Role,
     left: &Found,
     right: &Found,
-) -> Elab<Option<[Value; 2]>> {
+) -> Stopping<Option<[Value; 2]>> {
     let mut places = [
         (left.token.local, left.token.path.clone()),
         (right.token.local, right.token.path.clone()),
@@ -303,10 +303,10 @@ fn two(
 /// that is the number of an address, `placed` of an access at it. Each
 /// tried once across the readings of one goal (`facts`).
 pub(crate) fn of_atoms(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     reading: &luminus_rules::Reading,
     facts: &mut Facts,
-) -> Elab<Vec<Fact>> {
+) -> Stopping<Vec<Fact>> {
     let mut made = Vec::new();
     for stands in &reading.unknowns {
         match *stands {
@@ -333,11 +333,11 @@ pub(crate) fn of_atoms(
 /// a term: of a part, `bounded` and `below_frozen`; of a content, `agree`
 /// with each other access at its address.
 fn of_term(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     facts: &mut Facts,
     value: Value,
     wanted: Spoken,
-) -> Elab<Vec<Fact>> {
+) -> Stopping<Vec<Fact>> {
     let mut made = Vec::new();
     for (token, spoken) in crate::asking::unify::accesses_holding(check, value)? {
         if spoken != wanted {
@@ -390,10 +390,10 @@ fn of_term(
 /// the arithmetic: through it, three programs of `tests/` broke
 /// (`scratchpad/foundation/unit-35.md`).
 fn at_address(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     _node: Option<luminus_syntax::Node>,
     at: Value,
-) -> Elab<Vec<Found>> {
+) -> Stopping<Vec<Found>> {
     let Value::Local(root) = crate::asking::addresses::root(check, at)? else {
         return Ok(Vec::new());
     };
@@ -421,17 +421,17 @@ fn at_address(
 /// none where a premise does not compute to a type of one value, or the
 /// call is refused.
 fn fact_of(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     role: Role,
     given: &[Value],
     premises: usize,
     tokens: &[Value],
     facts: &[u32],
-) -> Elab<Vec<Fact>> {
-    let Some((block, member)) = check.elaboration.role(role) else {
+) -> Stopping<Vec<Fact>> {
+    let Some((block, member)) = check.state.role(role) else {
         return Ok(Vec::new());
     };
-    let target = check.check.import(block, member);
+    let target = check.rules.import(block, member);
     let Ok((_, type_)) = crate::asking::unify::applied(check, Callee::Member(target), &[]) else {
         return Ok(Vec::new());
     };
@@ -472,7 +472,7 @@ fn fact_of(
 }
 
 /// The address an atom is the number of, through its view.
-fn numbered(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<Value>> {
+fn numbered(check: &mut Checker<'_>, atom: Value) -> Stopping<Option<Value>> {
     let weak = check.weak_head(atom)?;
     let Some((_, arguments)) = check.application(weak)? else {
         return Ok(None);
@@ -496,8 +496,8 @@ fn numbered(check: &mut Elaborator<'_>, atom: Value) -> Elab<Option<Value>> {
 }
 
 /// The `Frozen` facts in scope at an address.
-fn frozen_at(check: &mut Elaborator<'_>, at: Value) -> Elab<Vec<Fact>> {
-    let Some((block, member)) = check.elaboration.role(Role::Frozen) else {
+fn frozen_at(check: &mut Checker<'_>, at: Value) -> Stopping<Vec<Fact>> {
+    let Some((block, member)) = check.state.role(Role::Frozen) else {
         return Ok(Vec::new());
     };
     let head = (
@@ -528,10 +528,10 @@ fn frozen_at(check: &mut Elaborator<'_>, at: Value) -> Elab<Vec<Fact>> {
 /// A token as a value, where a look may take it: the local that stands
 /// for its origin, with no value, and no field of a record opened into
 /// names (`unify::read_through_names`), so that one token is one entry.
-fn held(check: &mut Elaborator<'_>, token: &Held) -> Elab<Option<Value>> {
-    let origin = check.elaboration.origin_of(token.local);
+fn held(check: &mut Checker<'_>, token: &Held) -> Stopping<Option<Value>> {
+    let origin = check.state.origin_of(token.local);
     let innermost = check
-        .elaboration
+        .state
         .standing_for(origin)
         .is_none_or(|(_, standing)| standing == token.local);
     if !innermost
@@ -553,7 +553,7 @@ fn held(check: &mut Elaborator<'_>, token: &Held) -> Elab<Option<Value>> {
 /// Whether two tokens are in hand together, as the rules' look asks
 /// (`replay/uses.rs`, `looked`): no use of either before the later of
 /// their bindings. O(the uses of each).
-fn together(check: &mut Elaborator<'_>, left: &Held, right: &Held) -> bool {
+fn together(check: &mut Checker<'_>, left: &Held, right: &Held) -> bool {
     let point = [left.local, right.local]
         .into_iter()
         .map(|local| crate::state::path_index::bound_at(check, local).unwrap_or(0))

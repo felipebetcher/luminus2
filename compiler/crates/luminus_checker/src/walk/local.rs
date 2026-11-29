@@ -66,8 +66,8 @@ use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 
 use crate::asking::operands::Operand;
-use crate::state::elaboration::{
-    Elab, Elaborator, Parts, Stop, Surroundings, elsewhere, node as at_node, token as at_token,
+use crate::state::checker::{
+    Checker, Parts, Stop, Stopping, Surroundings, elsewhere, node as at_node, token as at_token,
 };
 use crate::state::roles::own;
 use crate::walk::expression::call_with;
@@ -132,7 +132,7 @@ pub(crate) enum Function {
 /// is chosen (`Check::type_chooses_at_compile_time`), asked of the
 /// signature once what it leaves open is filled. A function type is a
 /// type, and no member. O(the binders), beside the walk of the signature.
-pub(crate) fn read(check: &mut Elaborator<'_>, node: Node) -> Elab<Function> {
+pub(crate) fn read(check: &mut Checker<'_>, node: Node) -> Stopping<Function> {
     let mut signature = crate::walk::functions::signature(check, node, None, None)?;
     signature.settle(check)?;
     let chooses =
@@ -145,8 +145,8 @@ pub(crate) fn read(check: &mut Elaborator<'_>, node: Node) -> Elab<Function> {
 
 /// Whether a function is one the checker runs: its result is written
 /// `constant U`.
-fn runs_in_checker(check: &Elaborator<'_>, node: Node) -> bool {
-    let statement = check.elaboration.statement;
+fn runs_in_checker(check: &Checker<'_>, node: Node) -> bool {
+    let statement = check.state.statement;
     let Expression::Function {
         result: Some(result),
         ..
@@ -164,8 +164,8 @@ fn runs_in_checker(check: &Elaborator<'_>, node: Node) -> bool {
 /// scope, nor the label of a `type` that closes over one (LUS2018): the
 /// checker decides it at its end, and it is the same function wherever it
 /// is called. The answer is the first such name.
-fn names_a_local(check: &Elaborator<'_>, node: Node) -> Option<Token> {
-    let statement = check.elaboration.statement;
+fn names_a_local(check: &Checker<'_>, node: Node) -> Option<Token> {
+    let statement = check.state.statement;
     let mut first = None;
     luminus_names::blocks::walk_from(
         statement,
@@ -186,8 +186,8 @@ fn names_a_local(check: &Elaborator<'_>, node: Node) -> Option<Token> {
 /// the order of the scope. The label of a `type` around it names the
 /// locals that `type` closes over, since the label stands for the former
 /// at them.
-fn mentioned<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Vec<Closed<'s>>> {
-    let statement = check.elaboration.statement;
+fn mentioned<'s>(check: &mut Checker<'s>, node: Node) -> Stopping<Vec<Closed<'s>>> {
+    let statement = check.state.statement;
     let mut named: Vec<&'s str> = Vec::new();
     luminus_names::blocks::walk_from(
         statement,
@@ -223,7 +223,7 @@ fn mentioned<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Vec<Closed<'s>>
     }
     // The locals the types of those name, until none is added.
     let scope: Vec<(usize, Option<&'s str>, Value)> = check
-        .elaboration
+        .state
         .scope
         .iter()
         .enumerate()
@@ -253,10 +253,10 @@ fn mentioned<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Vec<Closed<'s>>
 /// for, by the items of its prefix: the depth of the binder, the name of
 /// the local it closes over, and the binder.
 fn standing_for<'s>(
-    check: &Elaborator<'s>,
+    check: &Checker<'s>,
     items: &[crate::walk::signatures::Item],
-) -> Elab<Vec<(usize, &'s str, Local)>> {
-    let run = &check.elaboration;
+) -> Stopping<Vec<(usize, &'s str, Local)>> {
+    let run = &check.state;
     let mut locals = Vec::new();
     for item in items {
         let crate::walk::signatures::Item::Closed(index, _) = *item else {
@@ -264,7 +264,7 @@ fn standing_for<'s>(
         };
         let closed = &run.closed[index as usize];
         let level = closed.level.ok_or(luminus_rules::Wrong::Malformed)?;
-        let level = crate::state::elaboration::position_of(&run.scope, level)
+        let level = crate::state::checker::position_of(&run.scope, level)
             .ok_or(luminus_rules::Wrong::Malformed)?;
         let Some(Value::Local(local)) = run.scope.get(level).map(|entry| entry.local) else {
             return Err(luminus_rules::Wrong::Malformed.into());
@@ -274,7 +274,7 @@ fn standing_for<'s>(
     Ok(locals)
 }
 
-fn closed_local<'s>(check: &mut Elaborator<'s>, name: &'s str, local: Local) -> Closed<'s> {
+fn closed_local<'s>(check: &mut Checker<'s>, name: &'s str, local: Local) -> Closed<'s> {
     Closed {
         name,
         local,
@@ -290,15 +290,15 @@ fn closed_local<'s>(check: &mut Elaborator<'s>, name: &'s str, local: Local) -> 
 /// locals it closes over, its signature the one read where it is
 /// written, and its name the member's from here on.
 pub(crate) fn function(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     name: Token,
     node: Node,
     signature: Signature,
-) -> Elab<()> {
+) -> Stopping<()> {
     if runs_in_checker(check, node)
         && let Some(local) = names_a_local(check, node)
     {
-        return Err(check.elaboration.error_found_by(
+        return Err(check.state.error_found_by(
             Code::MarkDoesNotFit,
             "values.md#constants-and-keys",
             at_token(local),
@@ -312,13 +312,13 @@ pub(crate) fn function(
         // `self` and its label name the member at the binders that stand
         // for what it closes over: a function that calls itself is a
         // cycle of one, and its keys are those of each call.
-        let label = match check.elaboration.statement.expression(node) {
+        let label = match check.state.statement.expression(node) {
             luminus_syntax::Expression::Function {
                 name: Some(label), ..
-            } => Some(check.elaboration.statement.token_text(label)),
+            } => Some(check.state.statement.token_text(label)),
             _ => None,
         };
-        let run = &mut check.elaboration;
+        let run = &mut check.state;
         let around = (
             run.of_statement.self_value.replace(member),
             run.of_statement.self_function.replace(node),
@@ -329,7 +329,7 @@ pub(crate) fn function(
             run.of_statement.self_value_closed.replace(prefix.clone()),
         );
         let written = function_member(check, member, node, prefix, signature);
-        let run = &mut check.elaboration;
+        let run = &mut check.state;
         (
             run.of_statement.self_value,
             run.of_statement.self_function,
@@ -343,16 +343,16 @@ pub(crate) fn function(
 
 /// The function of a member a block binds, over the binders of `prefix`.
 fn function_member<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     member: Member,
     node: Node,
     prefix: Vec<crate::walk::signatures::Item>,
     signature: Signature,
-) -> Elab<Member> {
+) -> Stopping<Member> {
     // The signature is the member's declared type before the body is
     // read, so a call of `self` there is a call of the member.
-    let mut declare = |check: &mut Elaborator<'s>, signature: &Typed| {
-        check.check.declare(member, signature)?;
+    let mut declare = |check: &mut Checker<'s>, signature: &Typed| {
+        check.rules.declare(member, signature)?;
         let type_ = check.value(signature)?;
         crate::walk::definition::decide_by_type(check, member, type_);
         Ok(())
@@ -379,11 +379,11 @@ fn function_member<'s>(
             if written.signature.is_none() {
                 return Err(luminus_rules::Wrong::Malformed.into());
             }
-            check.elaboration.logs.bodies.push((member, written.typed));
+            check.state.logs.bodies.push((member, written.typed));
             Ok(member)
         }
         Err(stop) => {
-            check.check.failed(member);
+            check.rules.failed(member);
             Err(stop)
         }
     }
@@ -394,11 +394,11 @@ fn function_member<'s>(
 /// types mention, before its declared parameters; its name and `Self`
 /// are the former at those locals.
 pub(crate) fn type_(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     name: Token,
     class: Option<luminus_rules::terms::Class>,
     node: Node,
-) -> Elab<()> {
+) -> Stopping<()> {
     let at = at_token(name);
     former_over_locals(check, (Some(name), at, class, node)).map(|_| ())
 }
@@ -407,10 +407,10 @@ pub(crate) fn type_(
 /// whose value where it is written is the former at the locals it closes
 /// over. It belongs to no module (`walk/definition.rs`, `type_over`).
 pub(crate) fn unbound_type(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     class: Option<luminus_rules::terms::Class>,
     node: Node,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let (member, closed) = former_over_locals(check, (None, at_node(node), class, node))?;
     let function = shaped(check, member)?;
     let subject = check.subject();
@@ -428,8 +428,8 @@ pub(crate) fn unbound_type(
 ///
 /// Time: the freeze of its members and a lookup of their words; for a
 /// shape new to the run, the facts about levels the check kept so far.
-fn shaped<'s>(check: &mut Elaborator<'s>, former: Member) -> Elab<Typed> {
-    let (run, writer) = (&mut check.elaboration, &mut check.check);
+fn shaped<'s>(check: &mut Checker<'s>, former: Member) -> Stopping<Typed> {
+    let (run, writer) = (&mut check.state, &mut check.rules);
     let constructors = run.own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]);
     let group: Vec<Member> = std::iter::once(former)
         .chain(constructors.iter().map(|constructor| constructor.member))
@@ -456,15 +456,15 @@ fn shaped<'s>(check: &mut Elaborator<'s>, former: Member) -> Elab<Typed> {
         let said = crate::walk::definition::admission_refused(
             refused,
             shown.blamed,
-            &check.elaboration.places,
-            check.check.sites_made(),
+            &check.state.places,
+            check.rules.sites_made(),
             &sites,
         );
-        check.elaboration.logs.diagnostics.extend(said);
+        check.state.logs.diagnostics.extend(said);
         return Err(Stop::Reported);
     }
     let block = shown.block;
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     let earlier = run
         .shapes
         .iter()
@@ -481,32 +481,32 @@ fn shaped<'s>(check: &mut Elaborator<'s>, former: Member) -> Elab<Typed> {
 /// former: of an earlier block of the file, or of a module below it
 /// (`outside::shape`), asked as a question of the block.
 fn held<'s>(
-    check: &Elaborator<'s>,
+    check: &Checker<'s>,
     block: &std::sync::Arc<luminus_rules::terms::Block>,
 ) -> Option<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)> {
-    let names: &'s luminus_names::names::Names = check.elaboration.names;
+    let names: &'s luminus_names::names::Names = check.state.names;
     let held = luminus_names::outside::shape(names, block)?
         .shape(std::sync::Arc::as_ptr(block) as usize)?;
     Some((held, held.members().next()?))
 }
 
 fn former_over_locals(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     (name, at, class, node): (Option<Token>, At, Option<luminus_rules::terms::Class>, Node),
-) -> Elab<(Member, Vec<Local>)> {
-    let self_type = check.elaboration.of_statement.self_type;
+) -> Stopping<(Member, Vec<Local>)> {
+    let self_type = check.state.of_statement.self_type;
     let written = over_locals(check, (name, node, true), |check, prefix| {
-        let run = &mut check.elaboration;
+        let run = &mut check.state;
         let around = run.of_statement.self_closed.replace(prefix.clone());
         let written = crate::walk::definition::type_in_block(
             check,
             (at, class, node),
             (&prefix, name.is_none()),
         );
-        check.elaboration.of_statement.self_closed = around;
+        check.state.of_statement.self_closed = around;
         written
     });
-    check.elaboration.of_statement.self_type = self_type;
+    check.state.of_statement.self_type = self_type;
     written
 }
 
@@ -514,16 +514,16 @@ fn former_over_locals(
 /// mentions, by `write`, and binds its name, where it has one, to it from
 /// here on. The answer is the member and the locals it closes over.
 fn over_locals<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     (name, node, former): (Option<Token>, Node, bool),
-    write: impl FnOnce(&mut Elaborator<'s>, Vec<crate::walk::signatures::Item>) -> Elab<Member>,
-) -> Elab<(Member, Vec<Local>)> {
+    write: impl FnOnce(&mut Checker<'s>, Vec<crate::walk::signatures::Item>) -> Stopping<Member>,
+) -> Stopping<(Member, Vec<Local>)> {
     let mut closed = mentioned(check, node)?;
     for closed in &mut closed {
         closed.of_former = former;
     }
     let locals: Vec<Local> = closed.iter().map(|closed| closed.local).collect();
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     let first = run.closed.len();
     run.closed.extend(closed);
     let count = run.closed.len() - first;
@@ -533,7 +533,7 @@ fn over_locals<'s>(
     // The member stands at the top of the block: no local of the body
     // is in scope, nothing is bound in front, and no loop is in work.
     let top = Surroundings {
-        standing: crate::state::elaboration::Standing {
+        standing: crate::state::checker::Standing {
             scope: None,
             environment: luminus_rules::Environment::EMPTY,
             self_value: None,
@@ -548,7 +548,7 @@ fn over_locals<'s>(
     // label this member does not name closes over none of its binders,
     // and is left out.
     let around: Vec<TypeLabel<'s>> = check
-        .elaboration
+        .state
         .context
         .iter::<TypeLabel<'s>>()
         .map(|(_, label)| label.clone())
@@ -559,7 +559,7 @@ fn over_locals<'s>(
             labels.push(label);
             continue;
         };
-        let run = &check.elaboration;
+        let run = &check.state;
         let inside: Option<Vec<crate::walk::signatures::Item>> = standing_for(check, items)?
             .into_iter()
             .map(|(_, _, local)| {
@@ -580,12 +580,12 @@ fn over_locals<'s>(
     let written = luminus_rules::Typing::at_top(check, |check| {
         elsewhere(check, top, |check| {
             for label in labels.into_iter().rev() {
-                check.elaboration.context.push(label);
+                check.state.context.push(label);
             }
             write(check, prefix)
         })
     });
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     run.closed.truncate(first);
     let member = written?;
     if let Some(name) = name {
@@ -604,8 +604,8 @@ fn over_locals<'s>(
 
 /// The member a name stands for, where a block bound it so and no local
 /// bound since hides it.
-pub(crate) fn find<'r, 's>(check: &'r Elaborator<'s>, name: &str) -> Option<&'r LocalMember<'s>> {
-    let run = &check.elaboration;
+pub(crate) fn find<'r, 's>(check: &'r Checker<'s>, name: &str) -> Option<&'r LocalMember<'s>> {
+    let run = &check.state;
     let found = run
         .local_members
         .iter()
@@ -620,12 +620,12 @@ pub(crate) fn find<'r, 's>(check: &'r Elaborator<'s>, name: &str) -> Option<&'r 
 /// A call of a member a block bound: the member at the locals it closes
 /// over, then at the entries written.
 pub(crate) fn called<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     name: &str,
     entries: Option<Children<'s>>,
     subject: Subject,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let Some(local) = find(check, name) else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
@@ -636,13 +636,13 @@ pub(crate) fn called<'s>(
 
 /// A member at the locals it closes over, then at the entries written.
 fn callee_at_locals<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     function: Typed,
     closed: &[Local],
     entries: Option<Children<'s>>,
     subject: Subject,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let mut operands: Vec<Operand> = Vec::new();
     for &local in closed {
         let part =
@@ -664,8 +664,8 @@ fn callee_at_locals<'s>(
 }
 
 /// A member a block bound, named where it is no callee (LUS2018).
-pub(crate) fn not_called(check: &mut Elaborator<'_>, name: Token) -> Stop {
-    check.elaboration.error_found_by(
+pub(crate) fn not_called(check: &mut Checker<'_>, name: Token) -> Stop {
+    check.state.error_found_by(
         Code::MarkDoesNotFit,
         "values.md#constants-and-keys",
         at_token(name),
@@ -687,8 +687,8 @@ pub(crate) struct TypeLabel<'s> {
 
 /// The label of a `type` being written that a name is, where no binder
 /// hides it: the innermost of that name.
-pub(crate) fn label<'s>(check: &Elaborator<'s>, name: &str) -> Option<TypeLabel<'s>> {
-    let run = &check.elaboration;
+pub(crate) fn label<'s>(check: &Checker<'s>, name: &str) -> Option<TypeLabel<'s>> {
+    let run = &check.state;
     if run.find(name).is_some() {
         return None;
     }
@@ -702,12 +702,12 @@ pub(crate) fn label<'s>(check: &Elaborator<'s>, name: &str) -> Option<TypeLabel<
 /// `Self` inside a `type` a block binds: the former at the binders that
 /// stand for the locals it closes over, then at the entries written.
 pub(crate) fn self_called<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     entries: Option<Children<'s>>,
     subject: Subject,
-) -> Elab<Typed> {
-    let run = &check.elaboration;
+) -> Stopping<Typed> {
+    let run = &check.state;
     let former = run
         .of_statement
         .self_type
@@ -721,13 +721,13 @@ pub(crate) fn self_called<'s>(
 /// the binders that stand for the locals it closes over, then at the
 /// entries written.
 pub(crate) fn member_at<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     (former, closed): (Member, &[crate::walk::signatures::Item]),
     entries: Option<Children<'s>>,
     subject: Subject,
-) -> Elab<Typed> {
-    let run = &check.elaboration;
+) -> Stopping<Typed> {
+    let run = &check.state;
     let mut levels = Vec::new();
     for item in closed {
         let crate::walk::signatures::Item::Closed(index, _) = *item else {
@@ -735,13 +735,13 @@ pub(crate) fn member_at<'s>(
         };
         let level = run.closed[index as usize]
             .level
-            .and_then(|level| crate::state::elaboration::position_of(&run.scope, level))
+            .and_then(|level| crate::state::checker::position_of(&run.scope, level))
             .ok_or(luminus_rules::Wrong::Malformed)?;
         levels.push(level);
     }
     let mut operands: Vec<Operand> = Vec::new();
     for level in levels {
-        let Value::Local(local) = check.elaboration.scope[level].local else {
+        let Value::Local(local) = check.state.scope[level].local else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
         let part =

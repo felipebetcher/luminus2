@@ -27,11 +27,11 @@ use luminus_rules::ViewedPart;
 /// address: an empty cell at any values, a full one only at the values
 /// its content packs. None where the access is neither.
 pub(super) fn into_view(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     held: &Held,
     view: Value,
-) -> Elab<Option<Held>> {
+) -> Stopping<Option<Held>> {
     let Some([some, _, content, part]) = check.access_parts(held.type_)? else {
         return Ok(None);
     };
@@ -66,10 +66,10 @@ pub(super) fn into_view(
 /// token at a view of it, where one is in scope: its content the values
 /// of the view packed with the value, or empty. None where none is.
 pub(super) fn viewed_back(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     target: &Address,
-) -> Elab<Option<Held>> {
+) -> Stopping<Option<Held>> {
     // The addresses of the accesses and of the shells in scope at a view
     // of the target: an access there, or one mended there from its
     // pieces, is taken back.
@@ -143,12 +143,12 @@ pub(super) fn viewed_back(
 /// The move of a view, `into` it or back, of the token `held`, giving
 /// the access `stated`, written in front of the statement in work.
 fn moved(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     held: &Held,
     stated: Value,
     into: bool,
-) -> Elab<Held> {
+) -> Stopping<Held> {
     let Some(statement) = crate::tokens::in_front::statement_began(check) else {
         return Err(no_room(check, node));
     };

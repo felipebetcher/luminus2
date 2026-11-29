@@ -15,7 +15,7 @@
 //! context and a type, and its `substitution` entry a context, a body and
 //! a type (`ng_kernel/nCic.ml`), given to the rules as data, which never
 //! assigns. Sixty's `Entry` is `Unsolved type` or `Solved term type`, one
-//! table by index (`src/Elaboration/Meta.hs`). Gundry, McBride and
+//! table by index (`src/CheckerState/Meta.hs`). Gundry, McBride and
 //! McKinna keep `α : T` and `α := v : T` in the ordered context, which
 //! only grows. Ours is read in its scope's own environment, so its type
 //! is not closed over the locals.

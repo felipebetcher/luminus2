@@ -64,7 +64,7 @@
 //! whatever it reads. A comparison as it stands is the door itself: the
 //! rules answer it equal, apart, or with the unknowns it waits on
 //! (`AsItStands`), and the checker's one reader of that answer,
-//! `Elaborator::converts_as_it_stands`, keeps each part those unknowns
+//! `Checker::converts_as_it_stands`, keeps each part those unknowns
 //! reach and compares again (`compared_where_it_stands`). So no step
 //! takes "not decided yet" for "apart": the two-valued comparison is the
 //! rules' own (`pub(crate)`), and the one that counts a part as
@@ -101,14 +101,14 @@ use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{AsItStands, Shape, Value};
 use luminus_syntax::Node;
 
-use crate::state::elaboration::{Elab, Elaborator, Parts, Stop, node as at_node};
+use crate::state::checker::{Checker, Parts, Stop, Stopping, node as at_node};
 use crate::tokens::Held;
 use crate::walk::loops::Handed;
 use crate::walk::meetings::Most;
 use crate::walk::writes::{Rebinding, WriterLevel};
 
 /// The head of a loop in work or decided, by its place among
-/// `Elaboration::heads`.
+/// `CheckerState::heads`.
 pub(crate) struct Head<'s> {
     pub(crate) node: Node,
     /// The join point, and what its calls give before the opened parts
@@ -220,7 +220,7 @@ impl<'s> Head<'s> {
 /// The body of the loop begins: how it reads the scope around, and the
 /// binders each part is a function of.
 pub(crate) fn enters(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     head: usize,
     (rebinding, level, given): (Rebinding, WriterLevel, usize),
     binders: &[Value],
@@ -232,7 +232,7 @@ pub(crate) fn enters(
             _ => None,
         })
         .collect();
-    check.elaboration.heads[head].body = Some(Body {
+    check.state.heads[head].body = Some(Body {
         rebinding,
         level,
         given,
@@ -242,26 +242,24 @@ pub(crate) fn enters(
 
 /// Whether a head has parts the decision has not decided yet: a call of
 /// its loop then waits.
-pub(crate) fn waits(check: &Elaborator<'_>, head: usize) -> bool {
-    let at = &check.elaboration.heads[head];
+pub(crate) fn waits(check: &Checker<'_>, head: usize) -> bool {
+    let at = &check.state.heads[head];
     at.opened.is_some() && at.decided.is_none()
 }
 
 /// The unknown a call of the loop waits on: the type of the opened parts.
-pub(crate) fn waited_on(check: &Elaborator<'_>, head: usize) -> Option<Unknown> {
-    check.elaboration.heads[head]
-        .opened
-        .map(|(_, unknown)| unknown)
+pub(crate) fn waited_on(check: &Checker<'_>, head: usize) -> Option<Unknown> {
+    check.state.heads[head].opened.map(|(_, unknown)| unknown)
 }
 
 /// What a path's index at a log added to the index at the entry, as it
 /// stands (`log_entries::taken_off`): the head decides the part by it.
 pub(crate) fn grown(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     (log, start): (&crate::asking::log_entries::Log, Value),
     index: Value,
     argument: u32,
-) -> Elab<Option<crate::asking::log_entries::Taken>> {
+) -> Stopping<Option<crate::asking::log_entries::Taken>> {
     let path = [
         luminus_rules::Step::Unfold,
         luminus_rules::Step::Argument(argument),
@@ -273,18 +271,18 @@ pub(crate) fn grown(
 /// The token that answered each value carried with parts on a path, by
 /// the value's place: the call gives it, cast along a log's laws, and
 /// where its type is proved the binder's (`checked::checked`).
-pub(crate) fn answers(check: &Elaborator<'_>, head: usize, path: usize) -> Vec<Answered> {
-    check.elaboration.heads[head].paths[path].answers.clone()
+pub(crate) fn answers(check: &Checker<'_>, head: usize, path: usize) -> Vec<Answered> {
+    check.state.heads[head].paths[path].answers.clone()
 }
 
 /// What the entry gives each value carried with a log, as a call does: the
 /// casts that show the index there, `t0`, is `join(t0, unit)`, where that
 /// does not convert (`log_entries::taken_off`).
 pub(crate) fn entry_casts(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     head: usize,
-) -> Elab<Vec<(usize, Vec<crate::walk::casts::Along>)>> {
-    let parts: Vec<(usize, u32, Option<LogStart>)> = check.elaboration.heads[head]
+) -> Stopping<Vec<(usize, Vec<crate::walk::casts::Along>)>> {
+    let parts: Vec<(usize, u32, Option<LogStart>)> = check.state.heads[head]
         .parts
         .iter()
         .map(|part| (part.carried, part.argument, part.log))
@@ -305,8 +303,8 @@ pub(crate) fn entry_casts(
 
 /// Where a path's call stands: the unknown that stands for it, which
 /// waits on the head.
-pub(crate) fn stands(check: &mut Elaborator<'_>, head: usize, path: usize, at: Unknown) {
-    check.elaboration.heads[head].paths[path].at = Some(at);
+pub(crate) fn stands(check: &mut Checker<'_>, head: usize, path: usize, at: Unknown) {
+    check.state.heads[head].paths[path].at = Some(at);
 }
 
 /// The token that answers a value carried at a call, as at an end of a
@@ -315,10 +313,10 @@ pub(crate) fn stands(check: &mut Elaborator<'_>, head: usize, path: usize, at: U
 /// binder's type. None where none does, or two keep as much: the call
 /// says it when it is taken up.
 pub(crate) fn answering(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     handed: Handed<'_>,
     taken: &[crate::tokens::Held],
-) -> Elab<Option<crate::tokens::Held>> {
+) -> Stopping<Option<crate::tokens::Held>> {
     let local = crate::asking::heads::standing(check, handed)?;
     let type_ = check.local_type(local);
     if crate::state::path_index::spent(check, local, &[]).is_none() {
@@ -343,9 +341,9 @@ pub(crate) fn answering(
 /// Time: the cost of `read` once, and again for each round that keeps
 /// a part, at most the parts of the heads that wait.
 pub(crate) fn where_it_stands<'s, T>(
-    check: &mut Elaborator<'s>,
-    mut read: impl FnMut(&mut Elaborator<'s>) -> Elab<T>,
-) -> Elab<T> {
+    check: &mut Checker<'s>,
+    mut read: impl FnMut(&mut Checker<'s>) -> Stopping<T>,
+) -> Stopping<T> {
     loop {
         let start = check.reading_starts();
         let answer = read(check);
@@ -370,9 +368,9 @@ pub(crate) fn where_it_stands<'s, T>(
 /// door, and where it reaches no part to keep it is the answer, as any
 /// other refusal. Time: as `where_it_stands`.
 pub(crate) fn refusing_where_it_stands<'s, T>(
-    check: &mut Elaborator<'s>,
-    mut read: impl FnMut(&mut Elaborator<'s>) -> Result<T, luminus_rules::Refusal>,
-) -> Elab<Result<T, luminus_rules::Refusal>> {
+    check: &mut Checker<'s>,
+    mut read: impl FnMut(&mut Checker<'s>) -> Result<T, luminus_rules::Refusal>,
+) -> Stopping<Result<T, luminus_rules::Refusal>> {
     let answer = where_it_stands(check, |check| match read(check) {
         Err(luminus_rules::Refusal::Stuck(on)) => {
             Err(Stop::Refusal(luminus_rules::Refusal::Stuck(on)))
@@ -390,7 +388,7 @@ pub(crate) fn refusing_where_it_stands<'s, T>(
 /// each part of a head that waits that they reach is kept, as through
 /// `where_it_stands`, and the answer is whether any was, so the rule
 /// reads again. O(what `rested_parts` costs), once a round.
-pub(crate) fn kept_where_read(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<bool> {
+pub(crate) fn kept_where_read(check: &mut Checker<'_>, met: &[Unknown]) -> Stopping<bool> {
     if !any_waits(check) {
         return Ok(false);
     }
@@ -402,7 +400,7 @@ pub(crate) fn kept_where_read(check: &mut Elaborator<'_>, met: &[Unknown]) -> El
 /// kept, and compared again. Where it waits on an unknown no part
 /// reaches, the part is not known to be the whole, and is read so. The
 /// one reader of it in the checker (`luminus_cli/tests/structure.rs`).
-pub(crate) fn is_whole(check: &mut Elaborator<'_>, token: Value, part: Value) -> Elab<bool> {
+pub(crate) fn is_whole(check: &mut Checker<'_>, token: Value, part: Value) -> Stopping<bool> {
     match where_it_stands(check, |check| Ok(check.is_whole(token, part)?)) {
         Err(Stop::Refusal(luminus_rules::Refusal::Stuck(_))) => Ok(false),
         answer => answer,
@@ -421,9 +419,9 @@ pub(crate) fn is_whole(check: &mut Elaborator<'_>, token: Value, part: Value) ->
 /// Time: one comparison, and one more for each round that keeps a part,
 /// at most the parts of the heads that wait.
 fn compared_where_it_stands(
-    check: &mut Elaborator<'_>,
-    compare: impl Fn(&mut Elaborator<'_>) -> Result<AsItStands, luminus_rules::Wrong>,
-) -> Elab<bool> {
+    check: &mut Checker<'_>,
+    compare: impl Fn(&mut Checker<'_>) -> Result<AsItStands, luminus_rules::Wrong>,
+) -> Stopping<bool> {
     loop {
         match compare(check)? {
             AsItStands::Equal => return Ok(true),
@@ -437,21 +435,21 @@ fn compared_where_it_stands(
     }
 }
 
-impl Elaborator<'_> {
+impl Checker<'_> {
     /// Whether two values convert as they stand, where the step stands:
     /// the one comparison as they stand of the checker, which keeps a
     /// part of a loop's head the answer would rest on
     /// (`compared_where_it_stands`).
-    pub(crate) fn converts_as_it_stands(&mut self, left: Value, right: Value) -> Elab<bool> {
+    pub(crate) fn converts_as_it_stands(&mut self, left: Value, right: Value) -> Stopping<bool> {
         compared_where_it_stands(self, |check| {
-            check.check.compared_as_it_stands_asked(left, right)
+            check.rules.compared_as_it_stands_asked(left, right)
         })
     }
 
     /// `converts_as_it_stands` with their levels aside: whether they are
     /// one shape, as the sides of an equation are read.
-    pub(crate) fn converts_levels_aside(&mut self, left: Value, right: Value) -> Elab<bool> {
-        compared_where_it_stands(self, |check| check.check.compared_levels_aside(left, right))
+    pub(crate) fn converts_levels_aside(&mut self, left: Value, right: Value) -> Stopping<bool> {
+        compared_where_it_stands(self, |check| check.rules.compared_levels_aside(left, right))
     }
 
     /// Whether two values convert as they stand, where a part of a loop's
@@ -461,15 +459,15 @@ impl Elaborator<'_> {
     /// part is kept, and no is the answer that holds whatever the part
     /// becomes. Only those ask it (`luminus_cli/tests/structure.rs`,
     /// `DECIDERS`).
-    pub(crate) fn converts_with_parts_open(&mut self, left: Value, right: Value) -> Elab<bool> {
-        Ok(self.check.compared_as_it_stands_asked(left, right)? == AsItStands::Equal)
+    pub(crate) fn converts_with_parts_open(&mut self, left: Value, right: Value) -> Stopping<bool> {
+        Ok(self.rules.compared_as_it_stands_asked(left, right)? == AsItStands::Equal)
     }
 }
 
 /// Whether a head waits: its parts are unknowns not decided yet.
-fn any_waits(check: &Elaborator<'_>) -> bool {
+fn any_waits(check: &Checker<'_>) -> bool {
     check
-        .elaboration
+        .state
         .heads
         .iter()
         .any(|head| head.opened.is_some() && head.decided.is_none())
@@ -479,7 +477,7 @@ fn any_waits(check: &Elaborator<'_>) -> bool {
 /// (`rested_parts`), and takes up what waits on the unknowns on the way,
 /// held or not: the step cannot wait, so what it rests on is taken up
 /// here, as where a part meets its type. Whether any part was kept.
-fn kept_rested(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<bool> {
+fn kept_rested(check: &mut Checker<'_>, met: &[Unknown]) -> Stopping<bool> {
     let (parts, through) = rested_parts(check, met)?;
     let mark = crate::state::unknowns::woken_so_far(check);
     let mut kept = false;
@@ -490,7 +488,7 @@ fn kept_rested(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<bool> {
         return Ok(false);
     }
     for unknown in through {
-        crate::state::elaboration::unknowns(check).wake(unknown);
+        crate::state::checker::unknowns(check).wake(unknown);
     }
     crate::asking::woken::part_ends(check, mark)?;
     Ok(true)
@@ -505,9 +503,12 @@ fn kept_rested(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<bool> {
 /// waits, reads `c`: only `c`, once it has a value, fixes `x`.
 /// O(the unknowns made since the first head that waits, and the
 /// comparisons that wait on them, times their size).
-fn rested_parts(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<(Vec<Unknown>, Vec<Unknown>)> {
+fn rested_parts(
+    check: &mut Checker<'_>,
+    met: &[Unknown],
+) -> Stopping<(Vec<Unknown>, Vec<Unknown>)> {
     let parts: Vec<Unknown> = check
-        .elaboration
+        .state
         .heads
         .iter()
         .filter(|head| head.opened.is_some() && head.decided.is_none())
@@ -521,7 +522,7 @@ fn rested_parts(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<(Vec<Unknow
     }
     // Each comparison as the unknowns it joins.
     let mut joins: Vec<Vec<Unknown>> = Vec::new();
-    for (on, comparison) in crate::state::elaboration::unknowns(check).comparisons_waiting(from) {
+    for (on, comparison) in crate::state::checker::unknowns(check).comparisons_waiting(from) {
         let mut held = check.unknowns_held(comparison.found())?;
         held.extend(check.unknowns_held(comparison.expected())?);
         held.push(on);
@@ -551,8 +552,8 @@ fn rested_parts(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<(Vec<Unknow
 
 /// Whether `local` is the binder of the opened parts of a head, as its
 /// signature or its body holds it.
-pub(crate) fn is_opened_binder(check: &Elaborator<'_>, local: luminus_rules::Local) -> bool {
-    check.elaboration.heads.iter().any(|head| {
+pub(crate) fn is_opened_binder(check: &Checker<'_>, local: luminus_rules::Local) -> bool {
+    check.state.heads.iter().any(|head| {
         head.opened.is_some_and(|(binder, _)| binder == local)
             || head
                 .body
@@ -562,8 +563,8 @@ pub(crate) fn is_opened_binder(check: &Elaborator<'_>, local: luminus_rules::Loc
 }
 
 /// Whether `unknown` is a part of a head that waits.
-pub(crate) fn waiting_part(check: &Elaborator<'_>, unknown: Unknown) -> bool {
-    check.elaboration.heads.iter().any(|head| {
+pub(crate) fn waiting_part(check: &Checker<'_>, unknown: Unknown) -> bool {
+    check.state.heads.iter().any(|head| {
         head.opened.is_some()
             && head.decided.is_none()
             && head.parts.iter().any(|part| part.unknown == unknown)
@@ -573,17 +574,12 @@ pub(crate) fn waiting_part(check: &Elaborator<'_>, unknown: Unknown) -> bool {
 /// A step that cannot wait met `unknown` (`where_it_stands`): where it is
 /// a part of a head that waits, it is kept, and the answer is whether it
 /// was.
-pub(crate) fn keeps(check: &mut Elaborator<'_>, unknown: Unknown) -> Elab<bool> {
-    let found = check
-        .elaboration
-        .heads
-        .iter()
-        .enumerate()
-        .find_map(|(head, at)| {
-            let waits = at.opened.is_some() && at.decided.is_none();
-            let part = at.parts.iter().position(|part| part.unknown == unknown)?;
-            waits.then_some((head, part))
-        });
+pub(crate) fn keeps(check: &mut Checker<'_>, unknown: Unknown) -> Stopping<bool> {
+    let found = check.state.heads.iter().enumerate().find_map(|(head, at)| {
+        let waits = at.opened.is_some() && at.decided.is_none();
+        let part = at.parts.iter().position(|part| part.unknown == unknown)?;
+        waits.then_some((head, part))
+    });
     match found {
         Some((head, part)) if check.writer().solution(unknown).is_none() => {
             solve(check, head, part, Choice::Kept)
@@ -598,10 +594,10 @@ pub(crate) fn keeps(check: &mut Elaborator<'_>, unknown: Unknown) -> Elab<bool> 
 /// whose answer decides no part reads it as it stands. The one reader of
 /// a content in the checker (`luminus_cli/tests/structure.rs`).
 pub(crate) fn content_value(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     stands: crate::asking::shapes::Stands,
     content: Value,
-) -> Elab<Option<Option<Value>>> {
+) -> Stopping<Option<Option<Value>>> {
     match stands {
         crate::asking::shapes::Stands::AsItStands => Ok(check.content_value(content)?),
         crate::asking::shapes::Stands::WhereTheStepStands => {
@@ -614,16 +610,16 @@ pub(crate) fn content_value(
 /// (`Check::content_constructor`), read where the step stands
 /// (`where_it_stands`): the one reader of it in the checker.
 pub(crate) fn content_constructor(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     of: Value,
     content: Value,
-) -> Elab<Option<u32>> {
+) -> Stopping<Option<u32>> {
     where_it_stands(check, |check| Ok(check.content_constructor(of, content)?))
 }
 
 /// The constructor a shell keeps (`Check::kept_constructor`), read where
 /// the step stands (`where_it_stands`).
-pub(crate) fn kept_constructor(check: &mut Elaborator<'_>, kept: Value) -> Elab<Option<u32>> {
+pub(crate) fn kept_constructor(check: &mut Checker<'_>, kept: Value) -> Stopping<Option<u32>> {
     where_it_stands(check, |check| Ok(check.kept_constructor(kept)?))
 }
 
@@ -631,12 +627,12 @@ pub(crate) fn kept_constructor(check: &mut Elaborator<'_>, kept: Value) -> Elab<
 /// read where the step stands (`where_it_stands`): the one reader of a
 /// cut in the checker (`luminus_cli/tests/structure.rs`).
 pub(crate) fn cut_pieces(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     of: Value,
     content: Value,
     constructor: Option<u32>,
     whole: bool,
-) -> Elab<Result<Vec<luminus_rules::Piece>, luminus_rules::Refusal>> {
+) -> Stopping<Result<Vec<luminus_rules::Piece>, luminus_rules::Refusal>> {
     refusing_where_it_stands(check, |check| {
         check.cut_pieces(of, content, constructor, whole)
     })
@@ -646,19 +642,19 @@ pub(crate) fn cut_pieces(
 /// `Divisible` (`Check::divided_pieces`), read where the step stands
 /// (`where_it_stands`): the one reader of such a cut in the checker.
 pub(crate) fn divided_pieces(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     instance: Value,
     token: Value,
-) -> Elab<Result<luminus_rules::DividedPieces, luminus_rules::Refusal>> {
+) -> Stopping<Result<luminus_rules::DividedPieces, luminus_rules::Refusal>> {
     refusing_where_it_stands(check, |check| check.divided_pieces(instance, token))
 }
 
 /// Every part solved as `choices` say: the parts that could not be.
 pub(crate) fn applied(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     head: usize,
     choices: &[Choice],
-) -> Elab<Vec<usize>> {
+) -> Stopping<Vec<usize>> {
     let mut unsolved = Vec::new();
     for (part, &choice) in choices.iter().enumerate() {
         if !solve(check, head, part, choice)? {
@@ -669,8 +665,8 @@ pub(crate) fn applied(
 }
 
 /// The candidate after `choice` for a part.
-pub(crate) fn next(check: &Elaborator<'_>, head: usize, part: usize, choice: Choice) -> Choice {
-    let follows = check.elaboration.heads[head].parts[part].follows.len();
+pub(crate) fn next(check: &Checker<'_>, head: usize, part: usize, choice: Choice) -> Choice {
+    let follows = check.state.heads[head].parts[part].follows.len();
     match choice {
         Choice::Kept if follows > 0 => Choice::Follows(0),
         Choice::Follows(at) if at + 1 < follows => Choice::Follows(at + 1),
@@ -680,22 +676,22 @@ pub(crate) fn next(check: &Elaborator<'_>, head: usize, part: usize, choice: Cho
 
 /// The number of a value through the view of its type.
 pub(crate) fn number(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     view: crate::asking::views::ViewOf,
     value: Value,
-) -> Elab<Value> {
+) -> Stopping<Value> {
     let callee = luminus_rules::Callee::Field(view.view, 0);
     Ok(crate::asking::unify::applied(check, callee, &[value])?.0)
 }
 
 /// What the calls wait on solved, once the parts are: they are taken up.
-pub(crate) fn opens(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
-    let Some((binder, gate)) = check.elaboration.heads[head].opened else {
+pub(crate) fn opens(check: &mut Checker<'_>, head: usize) -> Stopping<()> {
+    let Some((binder, gate)) = check.state.heads[head].opened else {
         return Ok(());
     };
-    let node = check.elaboration.heads[head].node;
+    let node = check.state.heads[head].node;
     let type_ = check.local_type(binder);
-    crate::state::elaboration::where_entry_stands(check, (gate, Parts::Kept), |check| {
+    crate::state::checker::where_entry_stands(check, (gate, Parts::Kept), |check| {
         let typed = check.written_typed(type_)?;
         let fitted = check.fill_unknown(gate, typed)?;
         crate::asking::unify::fitted_at(check, fitted, at_node(node))
@@ -704,17 +700,17 @@ pub(crate) fn opens(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
 
 /// A part solved to what its choice makes it, a function of the binders
 /// it is applied to, where the body stands: whether it could be.
-fn solve(check: &mut Elaborator<'_>, head: usize, part: usize, choice: Choice) -> Elab<bool> {
+fn solve(check: &mut Checker<'_>, head: usize, part: usize, choice: Choice) -> Stopping<bool> {
     if choice == Choice::Fixed {
         return Ok(true);
     }
-    let unknown = check.elaboration.heads[head].parts[part].unknown;
+    let unknown = check.state.heads[head].parts[part].unknown;
     let Some(value) = value_of(check, head, part, choice)? else {
         return Ok(false);
     };
     let (Some(type_), Some(spine)) = (
         check.entry_type(unknown),
-        check.elaboration.heads[head]
+        check.state.heads[head]
             .body
             .as_ref()
             .map(|body| body.spine.clone()),
@@ -730,14 +726,14 @@ fn solve(check: &mut Elaborator<'_>, head: usize, part: usize, choice: Choice) -
 /// What a part is where the body stands, as its choice makes it: none
 /// where it cannot be written there.
 fn value_of(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     head: usize,
     part: usize,
     choice: Choice,
-) -> Elab<Option<Value>> {
-    let entry = check.elaboration.heads[head].parts[part].entry;
+) -> Stopping<Option<Value>> {
+    let entry = check.state.heads[head].parts[part].entry;
     let Some((rebinding, level, given, opened)) =
-        check.elaboration.heads[head].body.as_ref().map(|body| {
+        check.state.heads[head].body.as_ref().map(|body| {
             let opened = body.spine.last().copied();
             (body.rebinding.clone(), body.level, body.given, opened)
         })
@@ -757,7 +753,7 @@ fn value_of(
             Err(stop) => return Err(stop),
         },
         Choice::Follows(at) => {
-            let (_, outside, view) = check.elaboration.heads[head].parts[part].follows[at];
+            let (_, outside, view) = check.state.heads[head].parts[part].follows[at];
             let binder = rebinding.written(check, outside, level, given)?;
             match view {
                 None => binder,
@@ -788,11 +784,11 @@ fn value_of(
 /// nothing reads and which is of its field's type whatever the call
 /// gives; at the entry, where `path` is none, the entry's.
 pub(crate) fn opened_values(
-    check: &Elaborator<'_>,
+    check: &Checker<'_>,
     head: usize,
     path: Option<usize>,
 ) -> Vec<Option<Value>> {
-    let at = &check.elaboration.heads[head];
+    let at = &check.state.heads[head];
     (0..at.parts.len())
         .map(|part| {
             let opens = at
@@ -811,10 +807,10 @@ pub(crate) fn opened_values(
 /// walk stands, none where none does or two keep as much: a loop's head
 /// reads it at a call, and the call says what is wrong when it is made.
 pub(crate) fn keeping_most(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     type_: Value,
     answered: &[Held],
-) -> Elab<Option<Held>> {
+) -> Stopping<Option<Held>> {
     Ok(match most(check, (type_, &[]), (answered, None))? {
         Most::One(held) => Some(held),
         Most::None | Most::Several => None,
@@ -825,10 +821,10 @@ pub(crate) fn keeping_most(
 /// the value given, whose parts that differ from `type_` with `opened`
 /// open are among those of every other.
 pub(crate) fn most(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     (type_, opened): (Value, &[Vec<u32>]),
     (answered, given): (&[Held], Option<luminus_rules::Local>),
-) -> Elab<Most> {
+) -> Stopping<Most> {
     let Some(former) = crate::asking::token_requests::token_head(check, type_)? else {
         return Ok(Most::None);
     };
@@ -880,11 +876,11 @@ pub(crate) fn covering<T>(candidates: Vec<(T, Vec<Vec<u32>>)>) -> Vec<T> {
 /// where it converts, compared in turn where both are one head called on
 /// arguments, and opened otherwise.
 pub(crate) fn differing(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     type_: Value,
     opened: &[Vec<u32>],
     other: Value,
-) -> Elab<Vec<Vec<u32>>> {
+) -> Stopping<Vec<Vec<u32>>> {
     let mut found = Vec::new();
     let (Some(mine), Some(theirs)) = (arguments(check, type_)?, arguments(check, other)?) else {
         return Ok(found);
@@ -896,12 +892,12 @@ pub(crate) fn differing(
 }
 
 pub(crate) fn differ(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     (mine, theirs): (Value, Value),
     path: Vec<u32>,
     opened: &[Vec<u32>],
     found: &mut Vec<Vec<u32>>,
-) -> Elab<()> {
+) -> Stopping<()> {
     if opened.iter().any(|open| path.starts_with(open)) {
         return Ok(());
     }
@@ -925,7 +921,7 @@ pub(crate) fn differ(
 /// The arguments of a former, a constructor or a declared member called
 /// on them, read before any definition in it is unfolded; none for any
 /// other value.
-pub(crate) fn arguments(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<Vec<Value>>> {
+pub(crate) fn arguments(check: &mut Checker<'_>, value: Value) -> Stopping<Option<Vec<Value>>> {
     let (Shape::Rigid(_, Some(arguments)), _) = check.shape(value)? else {
         return Ok(None);
     };
@@ -937,7 +933,7 @@ pub(crate) fn arguments(check: &mut Elaborator<'_>, value: Value) -> Elab<Option
 }
 
 /// Whether two values are one former, constructor or declared member.
-pub(crate) fn same_head(check: &mut Elaborator<'_>, one: Value, other: Value) -> Elab<bool> {
+pub(crate) fn same_head(check: &mut Checker<'_>, one: Value, other: Value) -> Stopping<bool> {
     let (Shape::Rigid(left, _), _) = check.shape(one)? else {
         return Ok(false);
     };
@@ -950,10 +946,10 @@ pub(crate) fn same_head(check: &mut Elaborator<'_>, one: Value, other: Value) ->
 /// The types of the binders of the head of a value called on `values`,
 /// each under the values before it.
 pub(crate) fn argument_types(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     value: Value,
     values: &[Value],
-) -> Elab<Vec<Value>> {
+) -> Stopping<Vec<Value>> {
     let forced = check.force(value)?;
     let Some(declared) = check.head_type(forced)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
@@ -971,16 +967,16 @@ pub(crate) fn argument_types(
 }
 
 /// The local that stands for one handed on where the walk is.
-pub(crate) fn standing(check: &Elaborator<'_>, handed: Handed<'_>) -> Elab<luminus_rules::Local> {
+pub(crate) fn standing(check: &Checker<'_>, handed: Handed<'_>) -> Stopping<luminus_rules::Local> {
     standing_for(check, handed.origin)
 }
 
 /// The local that stands for an origin where the walk is.
 pub(crate) fn standing_for(
-    check: &Elaborator<'_>,
+    check: &Checker<'_>,
     origin: luminus_rules::Local,
-) -> Elab<luminus_rules::Local> {
-    match check.elaboration.standing_for(origin) {
+) -> Stopping<luminus_rules::Local> {
+    match check.state.standing_for(origin) {
         Some((_, local)) => Ok(local),
         None => Err(luminus_rules::Wrong::Malformed.into()),
     }

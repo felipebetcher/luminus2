@@ -34,7 +34,7 @@
 //! The questions, each with its one reader: the former, constructor or
 //! declared member a value is at its weak head, with its arguments
 //! (`called`), and so the constructors of the `type` it is
-//! (`Elaboration::constructors`), its declaration, and whether two
+//! (`CheckerState::constructors`), its declaration, and whether two
 //! values are one (`same_member`); the member a value is a call of,
 //! rigid or waiting (`member_called`); whether it is a call of the member
 //! a role names (`library::library_call`, and `roles::plays` of a
@@ -51,7 +51,7 @@ use luminus_rules::{Arguments, Check, Mentioned, Neutral, Shape, Value, Wrong};
 
 use crate::report::printer::called_as_it_stands;
 use crate::search::cases::{ConstructorHead, Former};
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 use luminus_rules::terms::Read as _;
 
 /// A member called: its block, none for the block in work, the member
@@ -85,11 +85,11 @@ pub(crate) enum Kind {
 
 /// `value` read by `reading`, where `stands` says.
 fn read<'s, T>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     stands: Stands,
     value: Value,
     reading: impl Fn(&mut Check<'s>, Value) -> Result<T, Wrong>,
-) -> Elab<T> {
+) -> Stopping<T> {
     match stands {
         Stands::AsItStands => Ok(reading(check, value)?),
         Stands::WhereTheStepStands => {
@@ -101,10 +101,10 @@ fn read<'s, T>(
 /// The former, constructor or declared member `value` is at its weak
 /// head, with its arguments once it is called; none for any other value.
 pub(crate) fn called<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     stands: Stands,
     value: Value,
-) -> Elab<Option<(Mentioned<'s>, Option<Arguments>)>> {
+) -> Stopping<Option<(Mentioned<'s>, Option<Arguments>)>> {
     read(check, stands, value, called_as_it_stands)
 }
 
@@ -113,10 +113,10 @@ pub(crate) fn called<'s>(
 /// its block, none for the block in work, the member and its arguments,
 /// none where it is not called. None for any other value.
 pub(crate) fn member_called<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     stands: Stands,
     value: Value,
-) -> Elab<Option<Called<'s>>> {
+) -> Stopping<Option<Called<'s>>> {
     read(check, stands, value, |check, value| {
         let weak = check.weak_head(value)?;
         Ok(match check.shape(weak)?.0 {
@@ -131,7 +131,7 @@ pub(crate) fn member_called<'s>(
 }
 
 /// Whether `value` is a literal at its weak head, a number or a list.
-pub(crate) fn literal(check: &mut Elaborator<'_>, stands: Stands, value: Value) -> Elab<bool> {
+pub(crate) fn literal(check: &mut Checker<'_>, stands: Stands, value: Value) -> Stopping<bool> {
     read(check, stands, value, |check, value| {
         let weak = check.weak_head(value)?;
         Ok(matches!(check.shape(weak)?.0, Shape::Literal(_)))
@@ -139,7 +139,7 @@ pub(crate) fn literal(check: &mut Elaborator<'_>, stands: Stands, value: Value) 
 }
 
 /// The kind of the type `type_` at its weak head.
-pub(crate) fn kind(check: &mut Elaborator<'_>, stands: Stands, type_: Value) -> Elab<Kind> {
+pub(crate) fn kind(check: &mut Checker<'_>, stands: Stands, type_: Value) -> Stopping<Kind> {
     read(check, stands, type_, |check, type_| {
         let weak = check.weak_head(type_)?;
         Ok(match check.shape(weak)?.0 {
@@ -158,10 +158,10 @@ pub(crate) fn kind(check: &mut Elaborator<'_>, stands: Stands, type_: Value) -> 
 /// call and not as what its definition says: a reader that wants the weak
 /// head gives it.
 pub(crate) fn stuck(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     stands: Stands,
     value: Value,
-) -> Elab<Option<Neutral>> {
+) -> Stopping<Option<Neutral>> {
     read(check, stands, value, |check, value| {
         Ok(match check.shape(value)?.0 {
             Shape::Neutral(neutral) => Some(neutral),
@@ -182,7 +182,7 @@ pub(crate) fn same_member(one: &Mentioned<'_>, other: &Mentioned<'_>) -> bool {
 
 /// The former at the weak head of a type, by the address of its block
 /// and its place there.
-pub(crate) fn former_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Former>> {
+pub(crate) fn former_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Former>> {
     Ok(
         match crate::asking::shapes::called(
             check,
@@ -190,7 +190,7 @@ pub(crate) fn former_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option
             type_,
         )? {
             Some((mentioned, _)) => Some((
-                crate::state::elaboration::address(mentioned.block).unwrap_or(0),
+                crate::state::checker::address(mentioned.block).unwrap_or(0),
                 mentioned.member.index() as u32,
             )),
             _ => None,
@@ -201,9 +201,9 @@ pub(crate) fn former_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option
 /// The constructor a value is written with at its weak head, a list
 /// literal read as its constructors; none for any other value.
 pub(crate) fn constructor_head(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     value: Value,
-) -> Elab<Option<ConstructorHead>> {
+) -> Stopping<Option<ConstructorHead>> {
     let mut weak = check.weak_head(value)?;
     if let (Shape::Literal(literal), _) = check.shape(weak)?
         && let luminus_rules::LiteralShape::List { .. } = check.literal(literal)

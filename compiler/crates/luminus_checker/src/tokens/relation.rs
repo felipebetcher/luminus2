@@ -8,18 +8,18 @@
 //! Time: O(the steps of the two addresses), beside each proof asked.
 
 use crate::asking::addresses::*;
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 use luminus_names::role_table::Role;
 use luminus_rules::Value;
 use luminus_syntax::Node;
 
 /// `high` less `low`, 0 where the two convert.
 pub(crate) fn difference(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     high: Value,
     low: Value,
-) -> Elab<Value> {
+) -> Stopping<Value> {
     let mut numbers = Numbers {
         check,
         node,
@@ -33,11 +33,11 @@ pub(crate) fn difference(
 /// high` where `strict`; where it is not, what the arithmetic found
 /// against it.
 pub(crate) fn proved_order(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     (low, high): (Value, Value),
     strict: bool,
-) -> Elab<Result<(), String>> {
+) -> Stopping<Result<(), String>> {
     let mut numbers = Numbers {
         check,
         node,
@@ -54,11 +54,11 @@ pub(crate) fn proved_order(
 /// Whether two numbers are the same, by conversion or by decided
 /// arithmetic where the search stands.
 pub(crate) fn same_number(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     one: Value,
     other: Value,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     let mut numbers = Numbers {
         check,
         node,
@@ -95,11 +95,11 @@ pub(crate) enum Relation {
 /// by the roots, by conversion, then step by step from the root, each
 /// pair of steps by `step_relation`. O(the steps).
 pub(crate) fn relation(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     asked: &Address,
     held: &Address,
-) -> Elab<Relation> {
+) -> Stopping<Relation> {
     if !check.converts_as_it_stands(asked.root, held.root)? {
         return Ok(Relation::Other);
     }
@@ -155,11 +155,11 @@ pub(crate) fn relation(
 /// range by conversion, then by decided arithmetic over the starts and
 /// the counts. At most eight decided goals.
 fn step_relation(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     asked: Step,
     held: Step,
-) -> Elab<Relation> {
+) -> Stopping<Relation> {
     let (asked_from, asked_count, asked_cell) = match asked {
         Step::View(asked) => return view_relation(check, asked, held),
         Step::Retype(asked) => return retype_relation(check, asked, held),
@@ -260,10 +260,10 @@ fn step_relation(
 /// values hold the same cell at two types, which neither proves apart.
 /// O(the values).
 fn view_relation(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     asked: luminus_rules::Arguments,
     held: Step,
-) -> Elab<Relation> {
+) -> Stopping<Relation> {
     let Step::View(held) = held else {
         return Ok(Relation::Doubt("a view and a step of one cell".to_string()));
     };
@@ -288,7 +288,7 @@ fn view_relation(
 /// (`retype_retype`: the bytes seen at a type are the cell seen at it).
 /// Two other types are two views of its first bytes, which neither
 /// proves apart. O(one conversion and the array's type).
-fn retype_relation(check: &mut Elaborator<'_>, asked: Value, held: Step) -> Elab<Relation> {
+fn retype_relation(check: &mut Checker<'_>, asked: Value, held: Step) -> Stopping<Relation> {
     let Step::Retype(held) = held else {
         return Ok(Relation::Doubt(
             "a cell seen at another type and a step inside it".to_string(),
@@ -307,7 +307,7 @@ fn retype_relation(check: &mut Elaborator<'_>, asked: Value, held: Step) -> Elab
 /// search stands: what they found against a goal not proved, and the
 /// budget that stopped one.
 struct Numbers<'c, 's> {
-    check: &'c mut Elaborator<'s>,
+    check: &'c mut Checker<'s>,
     node: Node,
     why: String,
     stopped: Option<luminus_rules::Budget>,
@@ -316,7 +316,7 @@ struct Numbers<'c, 's> {
 impl Numbers<'_, '_> {
     /// Whether two numbers are the same: by conversion, `Some(true)`;
     /// proved by decided equality, `Some(false)`; none where not proved.
-    fn same(&mut self, one: Value, other: Value) -> Elab<Option<bool>> {
+    fn same(&mut self, one: Value, other: Value) -> Stopping<Option<bool>> {
         if self.check.converts_as_it_stands(one, other)? {
             return Ok(Some(true));
         }
@@ -327,7 +327,7 @@ impl Numbers<'_, '_> {
         else {
             return Ok(None);
         };
-        let node = crate::state::elaboration::node(self.node);
+        let node = crate::state::checker::node(self.node);
         let Some(goal) =
             crate::asking::library::equation_goal(self.check, node, [natural, one, other])?
         else {
@@ -337,7 +337,7 @@ impl Numbers<'_, '_> {
     }
 
     /// Whether `low <= high` is proved.
-    fn at_most(&mut self, low: Value, high: Value) -> Elab<bool> {
+    fn at_most(&mut self, low: Value, high: Value) -> Stopping<bool> {
         if self.check.converts_as_it_stands(low, high)? {
             return Ok(true);
         }
@@ -348,7 +348,7 @@ impl Numbers<'_, '_> {
     }
 
     /// Whether `low < high` is proved.
-    fn below(&mut self, low: Value, high: Value) -> Elab<bool> {
+    fn below(&mut self, low: Value, high: Value) -> Stopping<bool> {
         if let Some(order) = self.closed_order(low, high)? {
             return Ok(order.is_lt());
         }
@@ -358,7 +358,7 @@ impl Numbers<'_, '_> {
     /// How two closed numbers are ordered, by their values: no proof is
     /// asked of them, so a scope that contradicts, where every goal is
     /// proved, orders them as any other does. None where either is open.
-    fn closed_order(&mut self, one: Value, other: Value) -> Elab<Option<std::cmp::Ordering>> {
+    fn closed_order(&mut self, one: Value, other: Value) -> Stopping<Option<std::cmp::Ordering>> {
         let (Some(one), Some(other)) = (
             self.check.closed_natural(one)?,
             self.check.closed_natural(other)?,
@@ -383,7 +383,7 @@ impl Numbers<'_, '_> {
         ))
     }
 
-    fn order(&mut self, role: Role, low: Value, high: Value) -> Elab<bool> {
+    fn order(&mut self, role: Role, low: Value, high: Value) -> Stopping<bool> {
         match crate::asking::library::library_value(self.check, role, &[low, high])? {
             Some(goal) => self.proved(goal),
             None => Ok(false),
@@ -392,7 +392,7 @@ impl Numbers<'_, '_> {
 
     /// Whether a goal is proved where the search stands; what was found
     /// against it, and a budget that stopped it, kept.
-    fn proved(&mut self, goal: Value) -> Elab<bool> {
+    fn proved(&mut self, goal: Value) -> Stopping<bool> {
         Ok(match crate::tokens::prove(self.check, self.node, goal)? {
             crate::tokens::Proved::Yes(_) => true,
             crate::tokens::Proved::No(why) => {
@@ -413,17 +413,17 @@ impl Numbers<'_, '_> {
         self.stopped
     }
 
-    fn one(&mut self) -> Elab<Value> {
+    fn one(&mut self) -> Stopping<Value> {
         crate::asking::library::natural_value(self.check, self.node, &[1])
     }
 
-    fn sum(&mut self, one: Value, other: Value) -> Elab<Value> {
+    fn sum(&mut self, one: Value, other: Value) -> Stopping<Value> {
         sum(self.check, one, other)
     }
 
     /// `high` less `low`: 0 where the two convert, so that a token cut
     /// down to its own start is cut at no offset.
-    fn difference(&mut self, high: Value, low: Value) -> Elab<Value> {
+    fn difference(&mut self, high: Value, low: Value) -> Stopping<Value> {
         if self.check.converts_as_it_stands(high, low)? {
             return crate::asking::library::natural_value(self.check, self.node, &[]);
         }
@@ -435,11 +435,11 @@ impl Numbers<'_, '_> {
 /// Whether an address is the one `target` reads as, each step by
 /// conversion.
 pub(crate) fn is_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     address: Value,
     target: &Address,
-) -> Elab<bool> {
+) -> Stopping<bool> {
     let read = read(check, address)?;
     Ok(matches!(
         relation(check, node, target, &read)?,

@@ -3,7 +3,7 @@
 //!
 //! Time and space: as `Dependents` states.
 
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 use luminus_rules::Value;
 use luminus_structures::Map;
 
@@ -36,16 +36,16 @@ struct Dependent {
 /// The locals in scope whose types name `local`, each with its place in
 /// the scope (`Dependents`).
 pub(crate) fn dependents_of(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     local: luminus_rules::Local,
-) -> Elab<Vec<(usize, luminus_rules::Local)>> {
-    let run = &mut check.elaboration;
+) -> Stopping<Vec<(usize, luminus_rules::Local)>> {
+    let run = &mut check.state;
     let kept = run.indexed_standing(&run.dependents.indexed, |&binder| binder);
     run.dependents.indexed.truncate(kept);
-    for position in kept..check.elaboration.scope.len() {
-        let entry = &check.elaboration.scope[position];
+    for position in kept..check.state.scope.len() {
+        let entry = &check.state.scope[position];
         let (value, binder) = (entry.local, entry.binder);
-        check.elaboration.dependents.indexed.push(binder);
+        check.state.dependents.indexed.push(binder);
         let Value::Local(dependent) = value else {
             continue;
         };
@@ -57,7 +57,7 @@ pub(crate) fn dependents_of(
                 local: dependent,
             };
             check
-                .elaboration
+                .state
                 .dependents
                 .of
                 .entry(named)
@@ -65,7 +65,7 @@ pub(crate) fn dependents_of(
                 .push(found);
         }
     }
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     let indexed = &run.dependents.indexed;
     let Some(found) = run.dependents.of.get_mut(&local) else {
         return Ok(Vec::new());

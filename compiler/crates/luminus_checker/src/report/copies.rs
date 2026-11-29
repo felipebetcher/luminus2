@@ -13,24 +13,20 @@
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_rules::{CopiesWalked, CopyFails, CopyStopped, CrossingRefused, Wrong};
 
-use crate::state::elaboration::Elaborator;
+use crate::state::checker::Checker;
 
 /// Says what stops each copy the block demanded, as the rules walked them
 /// where it ends (`Check::block_ends`), and keeps each C function a copy
 /// calls for the table of the run.
 pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
-    check: &mut Elaborator<'s, C>,
+    check: &mut Checker<'s, C>,
     walked: &Result<CopiesWalked, Wrong>,
 ) {
     let (stopped, crossed) = match walked {
         Ok(walked) => (walked.stopped.clone(), walked.crossed.clone()),
         Err(wrong) => {
-            let at = check.elaboration.statement.root();
-            crate::report::blame::blame(
-                check,
-                (*wrong).into(),
-                crate::state::elaboration::node(at),
-            );
+            let at = check.state.statement.root();
+            crate::report::blame::blame(check, (*wrong).into(), crate::state::checker::node(at));
             return;
         }
     };
@@ -38,7 +34,7 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
     // the run compares with its other ones (LUS6006). A declared function
     // of the library is an instruction, which the table holds none of.
     for (crossed, place) in crossed {
-        let run = &mut check.elaboration;
+        let run = &mut check.state;
         let member = Some(crossed.member);
         let symbol = match &crossed.block {
             None if !run.names.header.library => run
@@ -96,7 +92,7 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
         });
     }
     for (fails, member, place) in stopped {
-        let run = &mut check.elaboration;
+        let run = &mut check.state;
         let Some(place) = luminus_names::names::Place::of_spot(place)
             .or_else(|| member.map(|member| run.places[member.index()]))
         else {
@@ -109,7 +105,7 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
                 "the copy this call makes, at the values of its keys, computes a constant that is stuck there, at {name}",
                 crate::report::usage::Stopped::At(Some(at)),
             );
-            check.elaboration.logs.diagnostics.push(diagnostic);
+            check.state.logs.diagnostics.push(diagnostic);
             continue;
         }
         let (code, section, text) = error_of(fails.stopped());

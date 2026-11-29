@@ -21,7 +21,7 @@ use luminus_rules::{Fresh, Shape, TagBytes, TagPart, Typed, Value};
 use luminus_syntax::Node;
 use luminus_syntax::Token;
 
-use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
 use crate::tokens::Held;
 use luminus_names::names::{At, Place};
 
@@ -29,10 +29,10 @@ use luminus_names::names::{At, Place};
 /// with `T` a `type`: the value in the cell read for its tag, and that
 /// value; none where `typed` is no such address.
 pub(crate) fn in_cell(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     typed: &Typed,
-) -> Elab<Option<(Typed, Value)>> {
+) -> Stopping<Option<(Typed, Value)>> {
     let Some(of) = check.pointed(typed.type_())? else {
         return Ok(None);
     };
@@ -41,7 +41,7 @@ pub(crate) fn in_cell(
     }
     let address = check.value(typed)?;
     let Some((held, content)) = token_at(check, node, address)? else {
-        return Err(check.elaboration.error_found_by(
+        return Err(check.state.error_found_by(
             Code::NoAccessHere,
             "memory.md",
             at_node(node),
@@ -59,7 +59,7 @@ pub(crate) fn in_cell(
             TagBytes::Outside => {}
             TagBytes::Niche => return Err(in_niche(check, node, of)?),
             TagBytes::Unknown => {
-                return Err(check.elaboration.error_found_by(
+                return Err(check.state.error_found_by(
                     Code::NoAccessHere,
                     "memory.md",
                     at_node(node),
@@ -76,7 +76,7 @@ pub(crate) fn in_cell(
         content,
     )?
     else {
-        return Err(check.elaboration.error_found_by(
+        return Err(check.state.error_found_by(
             Code::ReadOfCellNotFull,
             "memory.md",
             at_node(node),
@@ -90,7 +90,7 @@ pub(crate) fn in_cell(
         check.shape(weak)?.0,
         Shape::Local(_) | Shape::Neutral(_) | Shape::Rigid(..)
     ) {
-        return Err(check.elaboration.error_found_by(
+        return Err(check.state.error_found_by(
             Code::MatchOnTypeWithoutConstructors,
             "syntax.md#match",
             at_node(node),
@@ -112,7 +112,11 @@ pub(crate) fn in_cell(
 /// The token a tag at `address` is read through, with its content: the
 /// access there, or else the shell of a cut there; none where neither is
 /// in scope unspent.
-fn token_at(check: &mut Elaborator<'_>, node: Node, address: Value) -> Elab<Option<(Held, Value)>> {
+fn token_at(
+    check: &mut Checker<'_>,
+    node: Node,
+    address: Value,
+) -> Stopping<Option<(Held, Value)>> {
     let (live, _) = crate::tokens::at_address(check, node, address, false)?;
     let mut shell = None;
     for held in live {
@@ -145,7 +149,7 @@ fn token_at(check: &mut Elaborator<'_>, node: Node, address: Value) -> Elab<Opti
 /// is a `type` that nothing binds, the message names the type and where
 /// it is, and there is no edit. O(the names of the file) to find the
 /// statement.
-fn in_niche(check: &mut Elaborator<'_>, node: Node, of: Value) -> Elab<Stop> {
+fn in_niche(check: &mut Checker<'_>, node: Node, of: Value) -> Stopping<Stop> {
     let weak = check.weak_head(of)?;
     let (block, member) = match crate::asking::shapes::called(
         check,
@@ -156,7 +160,7 @@ fn in_niche(check: &mut Elaborator<'_>, node: Node, of: Value) -> Elab<Stop> {
         None => return Err(luminus_rules::Wrong::Malformed.into()),
     };
     let written = crate::report::printer::printed(check, weak);
-    let run = &check.elaboration;
+    let run = &check.state;
     // The statement of the type in this file, and how many constructors
     // it has.
     let here = match &block {
@@ -207,6 +211,6 @@ fn in_niche(check: &mut Elaborator<'_>, node: Node, of: Value) -> Elab<Stop> {
             format!("#[tag({width})]\n{}", written_in.token_text(first)),
         );
     }
-    check.elaboration.logs.diagnostics.push(diagnostic);
+    check.state.logs.diagnostics.push(diagnostic);
     Ok(Stop::Reported)
 }

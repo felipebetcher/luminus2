@@ -11,7 +11,7 @@
 use luminus_rules::{Expected, Step, Typed, Value};
 use luminus_syntax::{Node, Pattern};
 
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 use crate::tokens::checked::checked;
 use crate::tokens::in_front::Writing;
 use crate::tokens::proof_casts::cast_over;
@@ -29,14 +29,14 @@ use crate::walk::front::Front;
 /// O(the scope) to see that nothing else names the variable, beside the
 /// walk of the branch.
 pub(crate) fn transport<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     rows: &[(Node, Node)],
     (scrutinee_type, scrutinee_value): (Value, Value),
     asked: Expected,
-) -> Elab<Option<Typed>> {
+) -> Stopping<Option<Typed>> {
     let expected = asked.type_();
-    let statement = check.elaboration.statement;
+    let statement = check.state.statement;
     let [(pattern, body)] = rows else {
         return Ok(None);
     };
@@ -60,8 +60,8 @@ pub(crate) fn transport<'s>(
     let Some((variable, other)) = sides else {
         return Ok(None);
     };
-    for entry in 0..check.elaboration.scope.len() {
-        let Value::Local(local) = check.elaboration.scope[entry].local else {
+    for entry in 0..check.state.scope.len() {
+        let Value::Local(local) = check.state.scope[entry].local else {
             continue;
         };
         if local == variable || Value::Local(local) == scrutinee_value {
@@ -97,7 +97,7 @@ pub(crate) fn transport<'s>(
             // The cast is typed with nothing refined, so the branch is
             // walked with the name of the variable bound to the other
             // side: where it names the variable, it names that value.
-            let run = &check.elaboration;
+            let run = &check.state;
             let depth = run.scope.len();
             let named = run
                 .scope
@@ -111,9 +111,9 @@ pub(crate) fn transport<'s>(
             // The binding is held as the variable is.
             let mut writing = Writing::new(check, 1, Some(expected));
             writing.bind_in_place_of(check, other, of, name, mark)?;
-            check.elaboration.context.push(Front::Writing(writing));
+            check.state.context.push(Front::Writing(writing));
             let walked = check_against(check, *body, expected);
-            let Front::Writing(writing) = check.elaboration.context.pop::<Front>() else {
+            let Front::Writing(writing) = check.state.context.pop::<Front>() else {
                 return Err(luminus_rules::Wrong::Malformed.into());
             };
             writing.finish(check, depth, walked?)

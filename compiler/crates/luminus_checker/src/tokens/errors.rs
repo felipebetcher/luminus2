@@ -10,14 +10,14 @@ use luminus_syntax::Node;
 
 use crate::asking::token_requests::Head;
 use crate::asking::token_requests::token_head;
-use crate::state::elaboration::{Elaborator, Stop, node as at_node};
+use crate::state::checker::{Checker, Stop, node as at_node};
 use crate::tokens::Held;
 
 /// The error of a request no token answers: LUS4018, naming the request
 /// and the tokens of its former in scope, the candidates the search read,
 /// with where the token at that address went, where a use spent one.
 pub(crate) fn missing(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     request: Option<(String, Vec<Named>, Head)>,
     went: Option<luminus_names::names::Place>,
@@ -45,26 +45,26 @@ pub(crate) fn missing(
     };
     let mut diagnostic = luminus_diagnostics::Diagnostic::new(
         Code::NoAccessHere,
-        check.elaboration.place(at_node(node)),
+        check.state.place(at_node(node)),
         message,
     )
     .found_by("tokens.md#the-search-for-tokens");
     if let Some(went) = went {
         diagnostic = diagnostic.with_note(went, Message::new("the token went here"));
     }
-    check.elaboration.logs.diagnostics.push(diagnostic);
+    check.state.logs.diagnostics.push(diagnostic);
     Stop::Reported
 }
 
 /// The error of several tokens that answer one request: LUS4020, naming
 /// them.
 pub(crate) fn several<'h>(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     held: impl Iterator<Item = &'h Held>,
 ) -> Stop {
     let names: Vec<String> = held.map(|held| named(check, held)).collect();
-    check.elaboration.error(
+    check.state.error(
         Code::SeveralTokensAnswer,
         at_node(node),
         Message::new("several tokens answer this: {names}; name the one meant")
@@ -73,8 +73,8 @@ pub(crate) fn several<'h>(
 }
 
 /// A token as the program names it: its local and its fields.
-pub(crate) fn named(check: &Elaborator<'_>, held: &Held) -> String {
-    let mut text = check.elaboration.named_local(held.local).to_owned();
+pub(crate) fn named(check: &Checker<'_>, held: &Held) -> String {
+    let mut text = check.state.named_local(held.local).to_owned();
     for field in &held.path {
         text.push_str(&format!(".{field}"));
     }
@@ -82,19 +82,19 @@ pub(crate) fn named(check: &Elaborator<'_>, held: &Held) -> String {
 }
 
 /// The error of a budget passed while a request was decided.
-pub(crate) fn budget(check: &mut Elaborator<'_>, node: Node, budget: Budget) -> Stop {
-    check.elaboration.error_found_by(
+pub(crate) fn budget(check: &mut Checker<'_>, node: Node, budget: Budget) -> Stop {
+    check.state.error_found_by(
         Code::BudgetPassed,
         "errors.md#limits",
         at_node(node),
-        crate::state::elaboration::passed("the decision of a token searched for", budget),
+        crate::state::checker::passed("the decision of a token searched for", budget),
     )
 }
 
 /// The error of a request whose answer needs a move where none can be
 /// written: it waited past its call.
-pub(crate) fn no_room(check: &mut Elaborator<'_>, node: Node) -> Stop {
-    check.elaboration.error_found_by(
+pub(crate) fn no_room(check: &mut Checker<'_>, node: Node) -> Stop {
+    check.state.error_found_by(
         Code::CannotInfer,
         "tokens.md#the-search-for-tokens",
         at_node(node),
@@ -107,7 +107,7 @@ pub(crate) fn no_room(check: &mut Elaborator<'_>, node: Node) -> Stop {
 /// LUS3002 where the content a request fixes is not proved the same as
 /// the one the token its address chose holds.
 pub(crate) fn content_differs(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     wanted: Value,
     has: Value,
@@ -116,7 +116,7 @@ pub(crate) fn content_differs(
     let wanted = crate::report::printer::printed(check, wanted);
     let has = crate::report::printer::printed(check, has);
     let token = named(check, held);
-    check.elaboration.error_found_by(
+    check.state.error_found_by(
         Code::EqualityHoleFails,
         "tokens.md#the-search-for-tokens",
         at_node(node),
@@ -132,7 +132,7 @@ pub(crate) fn content_differs(
 /// LUS4020 where several facts answer a fact left out and do not convert
 /// with each other: each named by its value.
 pub(crate) fn several_facts(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     answering: &[(Value, Value, Value)],
 ) -> Stop {
@@ -140,7 +140,7 @@ pub(crate) fn several_facts(
         .iter()
         .map(|&(value, _, _)| format!("`{}`", crate::report::printer::printed(check, value)))
         .collect();
-    check.elaboration.error(
+    check.state.error(
         Code::SeveralTokensAnswer,
         at_node(node),
         Message::new(
@@ -154,9 +154,9 @@ pub(crate) fn several_facts(
 /// as in an erased function, where a reader may take it for a token
 /// (`language/tokens.md`, Candidates): its name. O(the scope), on the
 /// way to an error.
-fn ghost_held(check: &mut Elaborator<'_>, head: Head) -> Option<String> {
-    for position in (0..check.elaboration.scope.len()).rev() {
-        let Value::Local(local) = check.elaboration.scope[position].local else {
+fn ghost_held(check: &mut Checker<'_>, head: Head) -> Option<String> {
+    for position in (0..check.state.scope.len()).rev() {
+        let Value::Local(local) = check.state.scope[position].local else {
             continue;
         };
         if !matches!(check.held_local(local), Ok(luminus_rules::Held::Ghost)) {
@@ -164,7 +164,7 @@ fn ghost_held(check: &mut Elaborator<'_>, head: Head) -> Option<String> {
         }
         let type_ = check.local_type(local);
         if token_head(check, type_).ok()?.as_ref() == Some(&head) {
-            return Some(format!("`{}`", check.elaboration.named_local(local)));
+            return Some(format!("`{}`", check.state.named_local(local)));
         }
     }
     None

@@ -3,9 +3,9 @@
 
 use std::fmt::Write;
 
-use luminus_checker::elaborate;
+use luminus_checker::check_block;
 use luminus_names::{
-    Below, BlockSource, Elaborated, Header, Names, Program, Roles, blocks, roles_declared,
+    Below, BlockSource, CheckedBlock, Header, Names, Program, Roles, blocks, roles_declared,
 };
 use luminus_rules::terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement};
 use luminus_rules::{Admissions, Collection, Limits, Region, Tuning};
@@ -22,25 +22,25 @@ Sized = type (size: Natural) { Make };
 four: Sized(.Successor(.Successor(two))) = .Make;
 ";
 
-/// Elaborates a text, and has the admissions admit every block, on a stack
+/// Checks a text, and has the admissions admit every block, on a stack
 /// that may not grow: what stands here nests no deeper than the stack
 /// of the thread holds.
-fn elaborated(text: &str) -> Vec<Elaborated> {
+fn checked_block(text: &str) -> Vec<CheckedBlock> {
     let limits = Limits {
         stack: 0,
         ..Limits::default()
     };
-    elaborated_within(text, limits)
+    checked_within(text, limits)
 }
 
-/// The blocks of a text. A text that is not long is elaborated twice
+/// The blocks of a text. A text that is not long is checked_block twice
 /// more, with a collection at every turn of the machine of evaluation
 /// and with one at every turn it may run at, and writes the same
 /// blocks: no rule holds a value that a collection moves.
-fn elaborated_within(text: &str, limits: Limits) -> Vec<Elaborated> {
-    let all = elaborated_under(text, limits).0;
+fn checked_within(text: &str, limits: Limits) -> Vec<CheckedBlock> {
+    let all = checked_under(text, limits).0;
     if text.len() < 20_000 {
-        let written = |all: &[Elaborated]| -> Vec<_> {
+        let written = |all: &[CheckedBlock]| -> Vec<_> {
             all.iter()
                 .map(|found| {
                     let block = found.block();
@@ -56,7 +56,7 @@ fn elaborated_within(text: &str, limits: Limits) -> Vec<Elaborated> {
                 },
                 ..limits
             };
-            assert_eq!(written(&elaborated_under(text, often).0), written(&all));
+            assert_eq!(written(&checked_under(text, often).0), written(&all));
         }
     }
     all
@@ -64,14 +64,14 @@ fn elaborated_within(text: &str, limits: Limits) -> Vec<Elaborated> {
 
 /// The blocks of a text, each admitted by the admissions that comes with
 /// them.
-fn elaborated_under(text: &str, limits: Limits) -> (Vec<Elaborated>, Admissions) {
-    let (all, admissions, _) = elaborated_with_region(text, limits);
+fn checked_under(text: &str, limits: Limits) -> (Vec<CheckedBlock>, Admissions) {
+    let (all, admissions, _) = checked_with_region(text, limits);
     (all, admissions)
 }
 
 /// The blocks of a text, the admissions that admitted them, and the region
 /// as the check of the last block left it.
-fn elaborated_with_region(text: &str, limits: Limits) -> (Vec<Elaborated>, Admissions, Region) {
+fn checked_with_region(text: &str, limits: Limits) -> (Vec<CheckedBlock>, Admissions, Region) {
     let checked = checked(text, limits);
     for found in &checked.0 {
         assert!(
@@ -84,7 +84,7 @@ fn elaborated_with_region(text: &str, limits: Limits) -> (Vec<Elaborated>, Admis
 }
 
 /// The same, whatever is reported of each block.
-fn checked(text: &str, limits: Limits) -> (Vec<Elaborated>, Admissions, Region) {
+fn checked(text: &str, limits: Limits) -> (Vec<CheckedBlock>, Admissions, Region) {
     let tree = parse(text.to_owned()).unwrap();
     assert!(tree.errors().is_empty());
     let statements: Vec<_> = tree.statements().collect();
@@ -107,7 +107,7 @@ fn checked(text: &str, limits: Limits) -> (Vec<Elaborated>, Admissions, Region) 
     let mut admissions = Admissions::new(limits);
     let mut all = Vec::new();
     for block in blocks(&statements) {
-        let (found, used) = elaborate(
+        let (found, used) = check_block(
             &statements,
             &block,
             &names,
@@ -204,7 +204,7 @@ fn a_block_states_the_list_each_definition_ends_by() {
     // `ackermann` goes down on its first parameter, then on its second.
     // `start` passes its parameter as it is to `finish`, which calls it
     // on a piece: both go down on it, and a rank tells the two apart.
-    let all = elaborated(
+    let all = checked_block(
         "
 #[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
 ackermann = function (m: Natural, n: Natural) -> Natural {
@@ -223,7 +223,7 @@ start = function (n: Natural) -> Natural { finish(n) };
 finish = function (n) { match n { .Zero { .Zero } .Successor(p) { start(p) } } };
 ",
     );
-    let orders = |found: &Elaborated| -> Vec<Vec<luminus_rules::terms::Measure>> {
+    let orders = |found: &CheckedBlock| -> Vec<Vec<luminus_rules::terms::Measure>> {
         let block = found.block().unwrap();
         block
             .members()
@@ -261,7 +261,7 @@ external word: Word;
 identity = function (T: Type, value: T) -> T {{ value }};
 same = identity(T = _, value = word);"
     );
-    let all = elaborated(&text);
+    let all = checked_block(&text);
     let block = all.last().unwrap().block().cloned().unwrap();
     let member = block.members().next().unwrap();
     let Some(Declaration::Definition { type_, .. }) = block.declaration(member) else {
@@ -338,7 +338,7 @@ long = function (start: Natural) -> (count: Natural, made: Sized(count)) {
         "    (count = x{statements}, made = Sized(x{statements}).Make)\n}};"
     )
     .unwrap();
-    let all = elaborated(&text);
+    let all = checked_block(&text);
     let block = all[2].block().unwrap();
     let member = all[2].exports[0].member().unwrap();
     let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
@@ -364,7 +364,7 @@ Pair = type { (low: Natural, high: Natural) };
 pair = function (n: Natural) -> Pair { .(low = n, high = n) };
 held = Holds(function (n) { m = Natural.Successor(n); .(low, high) = pair(m); high }).Held;
 ";
-    let all = elaborated(text);
+    let all = checked_block(text);
     let block = all[4].block().unwrap();
     let member = all[4].exports[0].member().unwrap();
     let Some(Declaration::Definition { type_, .. }) = block.declaration(member) else {
@@ -416,7 +416,7 @@ fn a_long_body_and_a_wide_match_are_counted_in_what_is_written() {
         writeln!(text, "        .C{branch} {{ step(token = t{statements}) }}").unwrap();
     }
     text.push_str("    }\n};\n");
-    let all = elaborated(&text);
+    let all = checked_block(&text);
     assert_eq!(all.len(), 4);
 }
 
@@ -442,7 +442,7 @@ fn a_match_over_thousands_of_constructors_costs_its_rows() {
         )
         .unwrap();
     }
-    let all = elaborated(&text);
+    let all = checked_block(&text);
     let last = all.last().unwrap();
     let block = last.block().unwrap();
     let member = last.exports[0].member().unwrap();
@@ -486,7 +486,7 @@ long = function (option: Option(Color)) -> Color {
         .unwrap();
     }
     writeln!(text, "    x{statements}\n}};").unwrap();
-    let all = elaborated(&text);
+    let all = checked_block(&text);
     let block = all[2].block().unwrap();
     let member = all[2].exports[0].member().unwrap();
     let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
@@ -531,7 +531,7 @@ built: {type_} = {value};
 "
     );
     // The walk nests as the pattern does, on a stack that grows.
-    assert_eq!(elaborated_within(&text, Limits::default()).len(), 4);
+    assert_eq!(checked_within(&text, Limits::default()).len(), 4);
 }
 
 /// Thousands of calls, each of which leaves a binder out and holds a part
@@ -559,7 +559,7 @@ long = function (start: Natural) -> Natural {
         .unwrap();
     }
     writeln!(text, "    x{statements}\n}};").unwrap();
-    let all = elaborated(&text);
+    let all = checked_block(&text);
     assert_eq!(all.len(), 3);
 }
 
@@ -600,7 +600,7 @@ step0: function (word: Word, count: Count) -> Word;
         }} }};"
     )
     .unwrap();
-    let all = elaborated(&text);
+    let all = checked_block(&text);
     let cycle = all.last().unwrap().block().cloned().unwrap();
     let ranks: Vec<u32> = cycle
         .members()
@@ -688,7 +688,7 @@ same = function (x: Bool) -> Equal(",
         steps: 200 * DEPTH as u64,
         ..Limits::default()
     };
-    assert_eq!(elaborated_within(&text, limits).len(), 7);
+    assert_eq!(checked_within(&text, limits).len(), 7);
 }
 
 /// A function type nested in the result of another, thousands deep,
@@ -711,7 +711,7 @@ fn a_nest_of_function_types_costs_its_levels() {
             steps: 100 * DEPTH as u64,
             ..Limits::default()
         };
-        assert_eq!(elaborated_within(&text, limits).len(), 2);
+        assert_eq!(checked_within(&text, limits).len(), 2);
     }
 }
 
@@ -965,11 +965,11 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
 
 fn stated(text: &str) -> (Stated, std::time::Duration) {
     let start = std::time::Instant::now();
-    let all = elaborated(text);
+    let all = checked_block(text);
     let spent = start.elapsed();
     let mut stated = Stated::default();
-    for elaborated in &all {
-        let block = elaborated.block().unwrap();
+    for checked_block in &all {
+        let block = checked_block.block().unwrap();
         let levels = block.levels();
         let (nodes, targets) = mentions(block);
         stated.sites += block.sites() as usize;
@@ -1116,7 +1116,7 @@ size: Natural = ",
         steps: 40_000,
         ..Limits::default()
     };
-    elaborated_within(&text, limits);
+    checked_within(&text, limits);
 }
 
 /// An unknown that unification meets against a call is solved with
@@ -1141,7 +1141,7 @@ left_out = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
 };
 ",
     );
-    let all = elaborated(&text);
+    let all = checked_block(&text);
     let last = all.last().unwrap();
     let block = last.block().unwrap();
     let member = last.exports[0].member().unwrap();
@@ -1174,7 +1174,7 @@ fn a_chain_leaves_a_neutral_for_each_definition() {
             writeln!(text, "link_{link}: Bool = not(link_{});", link - 1).unwrap();
         }
         writeln!(text, "end: Equal(link_{length}, .No) = .Reflexivity;").unwrap();
-        let (_, _, region) = elaborated_with_region(&text, Limits::default());
+        let (_, _, region) = checked_with_region(&text, Limits::default());
         assert!(region.bytes() < 256 * length);
     }
 }
@@ -1193,7 +1193,7 @@ fn a_recursion_leaves_the_bytes_of_its_argument() {
 proved: Equal(is_even(size), .Yes) = .Reflexivity;
 ",
         );
-        let (_, _, region) = elaborated_with_region(&text, Limits::default());
+        let (_, _, region) = checked_with_region(&text, Limits::default());
         assert!(region.bytes() < 256 << power);
     }
 }
@@ -1225,7 +1225,7 @@ proved: Equal(",
             space: 160 * length,
             ..Limits::default()
         };
-        elaborated_under(&text, limits);
+        checked_under(&text, limits);
     }
 }
 
@@ -1249,7 +1249,7 @@ proved: Equal(is_even(size), .Yes) = .Reflexivity;
             },
             ..Limits::default()
         };
-        elaborated_under(&text, limits);
+        checked_under(&text, limits);
     }
 }
 
@@ -1271,7 +1271,7 @@ fn a_kind_that_rises_is_found_in_place() {
 };
 ",
     );
-    let all = elaborated(&text);
+    let all = checked_block(&text);
     let holder = all.last().unwrap();
     let block = holder.block().unwrap();
     let kinds: Vec<Kind> = block
@@ -1334,7 +1334,7 @@ proved: Equal(is_even(size), .Yes) = .Reflexivity;
                     ..Limits::default()
                 };
                 let text = text.clone();
-                std::panic::catch_unwind(move || elaborated_under(&text, limits).0.len()).is_ok()
+                std::panic::catch_unwind(move || checked_under(&text, limits).0.len()).is_ok()
             })
             .collect();
         assert!(
@@ -1402,7 +1402,7 @@ fn a_number_costs_its_bits() {
             steps: 400,
             ..Limits::default()
         };
-        let (_, _, region) = elaborated_with_region(&text, limits);
+        let (_, _, region) = checked_with_region(&text, limits);
         held.push(region.bytes());
     }
     // 10^10000 is 33,220 bits, 4 KB: the check of the product holds the
@@ -1428,7 +1428,7 @@ fn a_number_past_the_bound_of_space_is_refused_where_it_is_made() {
         ..Limits::default()
     };
     let (all, _, _) = checked(&text, limits);
-    let said = |found: &Elaborated| -> Vec<_> {
+    let said = |found: &CheckedBlock| -> Vec<_> {
         found
             .diagnostics
             .iter()
@@ -1463,7 +1463,7 @@ fn a_computation_over_numbers_costs_its_steps_in_bits() {
             steps: 40 * bits,
             ..Limits::default()
         };
-        elaborated_under(&text, limits);
+        checked_under(&text, limits);
     }
 }
 
@@ -1487,7 +1487,7 @@ fn a_list_of_a_million_items_is_one_literal() {
             write!(text, "{item}, ").unwrap();
         }
         text.push_str("];\n");
-        let (all, _) = elaborated_under(&text, fixed(length));
+        let (all, _) = checked_under(&text, fixed(length));
         let block = all.last().unwrap().block().unwrap();
         // One structure an item, and the few of the type and the node.
         assert!(block.structures() < length + 16);
@@ -1527,7 +1527,7 @@ fn a_string_where_nothing_runs_is_its_bytes_with_no_zero() {
     let written = |bytes: &str| {
         format!("{declarations}same: Equal(T = Text, \"ab\", text_of([{bytes}])) = .Reflexivity;\n")
     };
-    elaborated(&written("97, 98"));
+    checked_block(&written("97, 98"));
     let (refused, _, _) = checked(&written("97, 98, 0"), Limits::default());
     assert!(refused.iter().any(|found| !found.diagnostics.is_empty()));
 }

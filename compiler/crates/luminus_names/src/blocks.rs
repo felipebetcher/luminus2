@@ -32,7 +32,7 @@
 //!
 //! The same walk reads the paths of a file that start at a root
 //! (`reaches`): the modules a file reaches are known from its syntax
-//! alone, before anything is elaborated, since a name a statement of the
+//! alone, before anything is checked_block, since a name a statement of the
 //! top level writes hides a root from the statement after it whatever
 //! the statement turns out to be.
 //!

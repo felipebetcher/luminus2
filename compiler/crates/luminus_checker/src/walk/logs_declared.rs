@@ -6,7 +6,7 @@
 //! Time: one member written for each log declared.
 
 use crate::asking::log_entries::monoid_type;
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 use luminus_rules::Value;
 use luminus_rules::terms::{Kind, Member, Target};
 use luminus_syntax::{Node, Token};
@@ -18,16 +18,16 @@ use luminus_syntax::{Node, Token};
 /// values leave to find is found as the statement's own, after its type:
 /// `first` is the first unknown of the statement.
 pub(crate) fn declared(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     (node, logs): (Node, &[(Token, Node)]),
     (former, type_): (Member, Value),
     first: usize,
-) -> Elab<()> {
+) -> Stopping<()> {
     let telescope = check.telescope(type_)?;
     let signs = check.signature(&telescope)?;
     let mut named: Vec<usize> = Vec::with_capacity(logs.len());
     for &(name, value) in logs {
-        let text = check.elaboration.statement.token_text(name);
+        let text = check.state.statement.token_text(name);
         let Some(binder) = signs
             .iter()
             .position(|sign| sign.name.as_deref() == Some(text))
@@ -41,7 +41,7 @@ pub(crate) fn declared(
             binder: binder as u32,
             monoid: Target::Own(monoid),
         };
-        check.check.state_log(former, log);
+        check.rules.state_log(former, log);
     }
     crate::walk::ends::finish(check, first)
 }
@@ -49,29 +49,29 @@ pub(crate) fn declared(
 /// The member a log's monoid is: `function (the binders up to the
 /// index) -> Monoid(the index's type)`, its body the value written.
 pub(crate) fn monoid_member(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     value: Node,
     type_: Value,
     binder: usize,
-) -> Elab<Member> {
-    let depth = check.elaboration.scope.len();
+) -> Stopping<Member> {
+    let depth = check.state.scope.len();
     let signature = monoid_type(check, value, type_, binder);
-    check.elaboration.leave(depth);
+    check.state.leave(depth);
     let signature = signature?;
     let asked = check.as_expected(&signature)?;
     crate::walk::expression::lifted_member(check, value, |check, awaited, written| {
         let written = check.written_signature(asked.type_(), written)?;
-        let depth = check.elaboration.scope.len();
+        let depth = check.state.scope.len();
         let function = crate::asking::function_drivers::function_driven(
             check,
             (asked, Some(awaited)),
             Some(Kind::Erased),
             binder + 1,
             |_, _| None,
-            |check, _, local, mark| check.elaboration.enter_marked(None, local, mark),
+            |check, _, local, mark| check.state.enter_marked(None, local, mark),
             |check, _, result| crate::walk::expression::check_against(check, value, result),
         );
-        check.elaboration.leave(depth);
+        check.state.leave(depth);
         Ok((written, asked.type_(), function?))
     })
 }

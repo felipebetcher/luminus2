@@ -36,12 +36,12 @@
 //! block is frozen (`luminus_checker`, `walk/definition.rs`), LUS2051 where it is none or where
 //! the head of its left side is of another module, and a rule a comparison
 //! reads is stated in the block as a mention of its lemma
-//! (`luminus_checker`, `state/elaboration.rs`, `stated`).
+//! (`luminus_checker`, `state/checker.rs`, `stated`).
 //!
 //! Visibility is checked here and nowhere else: a name of another module
 //! is found through `Module::field`, which answers LUS1005 for one that
 //! is not `public` and LUS2011 for one the module has not, and a
-//! constructor through `Elaboration::may_write`.
+//! constructor through `CheckerState::may_write`.
 
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
@@ -202,10 +202,10 @@ pub type Slot = (Key, Key);
 /// instances whose type failed.
 pub type InModule<'a> = (Option<&'a (Arc<Block>, Member)>, &'a [(String, Failure)]);
 
-/// What elaborating a block gives. Its block is read through whether
+/// What checker a block gives. Its block is read through whether
 /// it stood (`Standing`), which no caller writes: a block that stood is
-/// one the rules admitted, and only `elaborate` makes one.
-pub struct Elaborated {
+/// one the rules admitted, and only `check_block` makes one.
+pub struct CheckedBlock {
     pub standing: Standing,
     pub exports: Vec<Export>,
     /// The constructors of each `type` of the block, by the block and the
@@ -249,7 +249,7 @@ pub enum Standing {
     Failed(Option<Arc<Block>>),
 }
 
-impl Elaborated {
+impl CheckedBlock {
     /// Whether every statement stood, and the rules admitted the block
     /// where there is one.
     #[must_use]
@@ -287,7 +287,7 @@ pub struct ExternalSymbol {
     /// `Type` binders or its keys are known only at each copy.
     pub prototype: Option<luminus_rules::Prototype>,
     /// The declared function, where this is its declaration: its member,
-    /// of the block in work while it is elaborated and of the frozen
+    /// of the block in work while it is checked_block and of the frozen
     /// block after. None for a call at a copy.
     pub member: Option<Member>,
     pub place: Place,
@@ -426,7 +426,7 @@ impl Below {
     }
 }
 
-/// The names of a file that the blocks elaborated so far give. A lookup
+/// The names of a file that the blocks checked_block so far give. A lookup
 /// and an addition are O(1) expected.
 pub struct Names {
     pub header: Header,
@@ -437,8 +437,8 @@ pub struct Names {
     /// The rules of computation in force after the blocks added: those
     /// of the lemmas of each block that stands before, in the order
     /// `blocks` gives the blocks of the file. So the rules a block is
-    /// elaborated under are a fact of the file, whatever order a run
-    /// takes its blocks in: whoever elaborates a block gives it the
+    /// checked_block under are a fact of the file, whatever order a run
+    /// takes its blocks in: whoever checks a block gives it the
     /// names of exactly the blocks before it. A rule is stated in the
     /// file of the head of its left side, so these are every rule on a
     /// head of the file, and no rule on any other.
@@ -605,41 +605,41 @@ impl Names {
 
     /// Adds the names a block gives. A name the file has already keeps
     /// what it stood for.
-    pub fn add(&mut self, elaborated: &Elaborated) {
+    pub fn add(&mut self, checked_block: &CheckedBlock) {
         self.written = OnceLock::new();
-        if let Some(block) = elaborated.block() {
+        if let Some(block) = checked_block.block() {
             let place = self.order.len() as u32;
             self.order.insert(Arc::as_ptr(block) as usize, place);
             self.blocks.push(Arc::clone(block));
         }
-        for (block, former, constructors) in &elaborated.types {
+        for (block, former, constructors) in &checked_block.types {
             let address = Arc::as_ptr(block) as usize;
             self.types.insert((address, *former), constructors.clone());
         }
-        for shape in &elaborated.shapes {
+        for shape in &checked_block.shapes {
             self.shapes
                 .insert(Arc::as_ptr(shape) as usize, Arc::clone(shape));
         }
-        for stood in &elaborated.rules {
+        for stood in &checked_block.rules {
             self.rules = self.rules.with(Arc::clone(&stood.rule));
             if let Some(order) = &stood.order {
                 self.rules = self.rules.ordered(Arc::clone(order));
             }
         }
-        if let Some(block) = elaborated.block() {
-            for symbol in &elaborated.symbols {
+        if let Some(block) = checked_block.block() {
+            for symbol in &checked_block.symbols {
                 if let Some(member) = symbol.member {
                     self.external_symbols
                         .insert((Arc::as_ptr(block) as usize, member), symbol.symbol.clone());
                 }
             }
-            for (role, member) in &elaborated.roles {
+            for (role, member) in &checked_block.roles {
                 self.roles.insert(*role, (Arc::clone(block), *member));
                 self.played
                     .insert((Arc::as_ptr(block) as usize, *member), *role);
             }
-            let instances = elaborated.instances.iter().map(|(_, member)| member);
-            for member in elaborated
+            let instances = checked_block.instances.iter().map(|(_, member)| member);
+            for member in checked_block
                 .roles
                 .iter()
                 .map(|(_, member)| member)
@@ -650,23 +650,23 @@ impl Names {
                 }
             }
         }
-        if let Some(block) = elaborated.block() {
+        if let Some(block) = checked_block.block() {
             let address = Arc::as_ptr(block) as usize;
-            for ((trait_, former), member) in &elaborated.instances {
+            for ((trait_, former), member) in &checked_block.instances {
                 let own = |(at, member): Key| (if at == 0 { address } else { at }, member);
                 self.instances
                     .insert((own(*trait_), own(*former)), (Arc::clone(block), *member));
             }
         }
-        for (name, statement) in &elaborated.instances_failed {
+        for (name, statement) in &checked_block.instances_failed {
             let failure = Failure {
                 module: Arc::from(self.header.name.as_str()),
                 statement: *statement,
             };
             self.instances_failed.push((name.clone(), failure));
         }
-        for export in &elaborated.exports {
-            let stands = match (&export.gives, elaborated.block()) {
+        for export in &checked_block.exports {
+            let stands = match (&export.gives, checked_block.block()) {
                 (Gives::Own(Some(member)), Some(block)) => {
                     Stands::Member(Arc::clone(block), *member)
                 }

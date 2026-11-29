@@ -1,8 +1,8 @@
 //! The checker at work over a block being written: the rules' check
-//! and the elaboration side by side, the scope, the unknowns and what
+//! and the checker's own state side by side, the scope, the unknowns and what
 //! waits on them.
 //!
-//! **Lifetimes.** `Elaboration` lives for one block, and holds what lives
+//! **Lifetimes.** `CheckerState` lives for one block, and holds what lives
 //! as long: the scope, what the block read and what it gives. What lives shorter is held apart, each
 //! with its own way to end: the unknowns and their trail (`state/unknowns.rs`),
 //! what the block appends, which an attempt drops (`state/logs.rs`), the parts
@@ -32,12 +32,12 @@
 //! Baker): O(the binders between the two scopes), and nothing where the
 //! walk stood in a scope that is still open around this one.
 //!
-//! **The check beside.** The `Elaborator` holds the rules' `Check`,
-//! whose block in work is the `Writer`, and the `Elaboration`, side by
+//! **The check beside.** The `Checker` holds the rules' `Check`,
+//! whose block in work is the `Writer`, and the `CheckerState`, side by
 //! side, as Lean's `MetaM` holds its state over `CoreM`'s. A function of
 //! the checker is given both; a function of the rules the check
 //! alone. The rules run code of the checker only inside a bracket, one
-//! function of the rules given the `Elaborator` (`Driver`) and the code,
+//! function of the rules given the `Checker` (`Driver`) and the code,
 //! which it opens, runs and closes with what the code answered, as
 //! `MetaM` closes `withNewMCtxDepth` in a `finally`.
 //!
@@ -78,7 +78,7 @@ use luminus_names::names::{At, Constructor, Failure, Module, Names, Place, Progr
 
 /// The checker at work over one block: the rules' check of the
 /// block in work and the checker's own state, side by side, which
-/// `elaborate` (`walk/definition.rs`) makes, walks the block with and takes
+/// `check_block` (`walk/definition.rs`) makes, walks the block with and takes
 /// apart to freeze the check once the walk is done. A function of the
 /// checker is given both; a function of the rules is given the check
 /// alone (`Deref`), and reaches nothing of the checker by its type. A
@@ -90,34 +90,34 @@ use luminus_names::names::{At, Constructor, Failure, Module, Names, Place, Progr
 /// what the judgments where the block ends refused and writes nothing of:
 /// a function that says a refusal reads the check through `Reads`, and
 /// so says it of either.
-pub(crate) struct Elaborator<'s, C = Check<'s>> {
-    pub(crate) check: C,
-    pub(crate) elaboration: Elaboration<'s>,
+pub(crate) struct Checker<'s, C = Check<'s>> {
+    pub(crate) rules: C,
+    pub(crate) state: CheckerState<'s>,
 }
 
-impl<C> std::ops::Deref for Elaborator<'_, C> {
+impl<C> std::ops::Deref for Checker<'_, C> {
     type Target = C;
 
     fn deref(&self) -> &Self::Target {
-        &self.check
+        &self.rules
     }
 }
 
-impl<C> std::ops::DerefMut for Elaborator<'_, C> {
+impl<C> std::ops::DerefMut for Checker<'_, C> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.check
+        &mut self.rules
     }
 }
 
 /// The checker lends the rules its check around code of its own
-/// (`Driver`): the code is given the check and the elaboration both.
-impl<'s> luminus_rules::Driver<'s> for Elaborator<'s> {
+/// (`Driver`): the code is given the check and the state both.
+impl<'s> luminus_rules::Driver<'s> for Checker<'s> {
     fn check(&mut self) -> &mut luminus_rules::Typing<'s> {
-        &mut self.check
+        &mut self.rules
     }
 }
 
-impl<'s> Elaborator<'s> {
+impl<'s> Checker<'s> {
     /// The value of a part the checker computes, walked for its value
     /// alone (`Check::computed`): the part is given up once its value is
     /// read, so no record of its walk is left for no rule to place,
@@ -127,8 +127,8 @@ impl<'s> Elaborator<'s> {
         walk: impl FnOnce(&mut Self) -> Result<Typed, E>,
     ) -> Result<Value, E> {
         let typed = luminus_rules::Typing::computed(self, walk)?;
-        let value = self.check.value(&typed);
-        self.check.given_up(typed);
+        let value = self.rules.value(&typed);
+        self.rules.given_up(typed);
         Ok(value?)
     }
 
@@ -148,9 +148,9 @@ impl<'s> Elaborator<'s> {
         stop: &mut luminus_rules::Stops<'_, Self, T, E>,
     ) -> Result<luminus_rules::GoalHead<T>, E> {
         use luminus_rules::{GoalHead, GoalRead};
-        let mut reading = self.check.goal_reading(goal);
+        let mut reading = self.rules.goal_reading(goal);
         loop {
-            match self.check.goal_read(&mut reading)? {
+            match self.rules.goal_read(&mut reading)? {
                 GoalRead::Waits(unknown) => return Ok(GoalHead::Waits(unknown)),
                 GoalRead::Result(result) => return Ok(GoalHead::Result(result)),
                 GoalRead::Meets(forced) => {
@@ -179,7 +179,7 @@ impl<'s> Elaborator<'s> {
         &mut self,
         inside: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
-        luminus_structures::deeper(self, |elaborating| elaborating.check.stack(), inside)
+        luminus_structures::deeper(self, |checker| checker.rules.stack(), inside)
             .unwrap_or_else(|| Err(Wrong::Bound(Budget::Stack).into()))
     }
 }
@@ -191,11 +191,11 @@ impl<'s> Elaborator<'s> {
 /// is of the other's statement and place; any other is of where the walk
 /// stands, at the place the rules say. O(1) beside the entries made.
 pub(crate) fn unknowns<'c, 's, C: luminus_rules::Reads<'s>>(
-    check: &'c mut Elaborator<'s, C>,
+    check: &'c mut Checker<'s, C>,
 ) -> &'c mut Unknowns<'s> {
     for made in check.take_made() {
         let environment = check.writer().environment_now();
-        let run = &mut check.elaboration;
+        let run = &mut check.state;
         let (in_statement, place, computed) = match made.as_ {
             MadeAs::Beside(other) => {
                 let entry = run.unknowns.entry(other);
@@ -220,32 +220,32 @@ pub(crate) fn unknowns<'c, 's, C: luminus_rules::Reads<'s>>(
         };
         run.unknowns.push(entry, made.as_ == MadeAs::Here);
     }
-    &mut check.elaboration.unknowns
+    &mut check.state.unknowns
 }
 
 /// A step that waits or waited, read beside the check: a step holds no
 /// entry, so the entries the rules made need not be taken first.
 pub(crate) fn step<'c, 's>(
-    check: &'c Elaborator<'s>,
+    check: &'c Checker<'s>,
     kept: u32,
 ) -> &'c crate::state::unknowns::Waiting<'s> {
-    check.elaboration.unknowns.step(kept)
+    check.state.unknowns.step(kept)
 }
 
 /// Starts a statement with nothing in scope and nothing waiting: what
 /// the rules made before is an entry of the statement before.
-pub(crate) fn start<'s>(check: &mut Elaborator<'s>, statement: Statement<'s>, index: u32) {
+pub(crate) fn start<'s>(check: &mut Checker<'s>, statement: Statement<'s>, index: u32) {
     unknowns(check);
     // The binders a failed statement left open are given up.
-    check.check.statement_starts();
-    check.elaboration.start(statement, index);
+    check.rules.statement_starts();
+    check.state.start(statement, index);
 }
 
 /// Where an unknown stands: the scope of its entry, which is the
 /// rules' (`Check::entry_environment`), named by the innermost binder
 /// of it the walk entered, and where it was made in its statement.
 /// O(the frames walked to that binder).
-pub(crate) fn standing_of(check: &mut Elaborator<'_>, unknown: Unknown) -> Standing {
+pub(crate) fn standing_of(check: &mut Checker<'_>, unknown: Unknown) -> Standing {
     let in_statement = unknowns(check).entry(unknown).in_statement;
     let environment = check
         .entry_environment(unknown)
@@ -255,7 +255,7 @@ pub(crate) fn standing_of(check: &mut Elaborator<'_>, unknown: Unknown) -> Stand
         .unwrap_or(luminus_rules::terms::Depth::OUTERMOST);
     let scope = depth.binders().rev().find_map(|level| {
         let local = check.scope_local(unknown, level)?;
-        check.elaboration.locals.get(&local).copied()
+        check.state.locals.get(&local).copied()
     });
     Standing {
         scope,
@@ -351,11 +351,11 @@ pub(crate) enum Parts {
 /// run inside the bracket of the rules that moves the writer there
 /// (`Surroundings`). O(the binders between the two scopes).
 pub(crate) fn elsewhere<'s, T>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     to: Surroundings,
-    walk: impl FnOnce(&mut Elaborator<'s>) -> T,
+    walk: impl FnOnce(&mut Checker<'s>) -> T,
 ) -> T {
-    let (run, writer) = (&mut check.elaboration, &check.check);
+    let (run, writer) = (&mut check.state, &check.rules);
     let from = (
         run.standing(writer.writer().environment_now()),
         run.of_statement.result_parameters.take(),
@@ -370,7 +370,7 @@ pub(crate) fn elsewhere<'s, T>(
         Parts::Apart => Some(std::mem::take(&mut run.context)),
     };
     let answer = walk(check);
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     if let Some(context) = parts {
         run.context = context;
     }
@@ -387,9 +387,9 @@ pub(crate) fn elsewhere<'s, T>(
 /// what the checker holds of where it stood (`elsewhere`), the parts in
 /// work as `parts` says.
 pub(crate) fn where_entry_stands<'s, T>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     (unknown, parts): (Unknown, Parts),
-    walk: impl FnOnce(&mut Elaborator<'s>) -> T,
+    walk: impl FnOnce(&mut Checker<'s>) -> T,
 ) -> Result<T, Wrong> {
     let standing = standing_of(check, unknown);
     luminus_rules::Typing::in_scope_of(check, unknown, |check| {
@@ -397,7 +397,7 @@ pub(crate) fn where_entry_stands<'s, T>(
     })
 }
 
-/// Why a part of a definition is not elaborated.
+/// Why a part of a definition is not checked_block.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Stop {
     /// The diagnostic is written, or the definition is listed as not
@@ -425,7 +425,7 @@ impl From<Wrong> for Stop {
     }
 }
 
-pub(crate) type Elab<T> = Result<T, Stop>;
+pub(crate) type Stopping<T> = Result<T, Stop>;
 
 /// A binder in scope.
 pub(crate) struct ScopeEntry<'s> {
@@ -450,7 +450,7 @@ pub(crate) struct BinderRecord<'s> {
     /// The binder outside it.
     pub(crate) parent: Option<u32>,
     pub(crate) local: Value,
-    /// The local it stands for (`Elaboration::origin_of`).
+    /// The local it stands for (`CheckerState::origin_of`).
     origin: Option<Local>,
     /// Whether it is a binding of the source that hides a variable a
     /// loop in work writes (`walk/writes.rs`, `hiding`).
@@ -458,7 +458,7 @@ pub(crate) struct BinderRecord<'s> {
 }
 
 /// A comparison kept to the end of the block: it waited on the value of
-/// a binding decided there (`Elaboration::late`).
+/// a binding decided there (`CheckerState::late`).
 pub(crate) struct LateComparison {
     pub(crate) owed: luminus_rules::Owed,
     pub(crate) place: Place,
@@ -493,15 +493,15 @@ pub(crate) struct Written {
 /// whether it gives a tuple, an operation of the machine.
 pub(crate) type Held<'s> = (&'s Arc<Block>, Member, bool);
 
-/// The elaboration of one block (the module's header, Lifetimes).
+/// The checker's own state over one block (the module's header, Lifetimes).
 /// The rule of a call over the operands the checker gives, each with the
 /// name of the binder it fills where it names one.
 pub(crate) type CallWritten = for<'s, 'n> fn(
-    &mut Elaborator<'s>,
+    &mut Checker<'s>,
     Node,
     Typed,
     Vec<(Option<&'n str>, crate::asking::operands::Operand)>,
-) -> Elab<Typed>;
+) -> Stopping<Typed>;
 
 /// What the layers above lend those below, handed down by the walk
 /// where it makes the checker, so the layers below name nothing above
@@ -511,26 +511,26 @@ pub(crate) type CallWritten = for<'s, 'n> fn(
 #[derive(Clone, Copy)]
 pub(crate) struct Lent {
     /// Takes up the walk kept at this serial of the steps that wait.
-    pub(crate) take_up_walk: for<'s> fn(&mut Elaborator<'s>, u32) -> Elab<()>,
+    pub(crate) take_up_walk: for<'s> fn(&mut Checker<'s>, u32) -> Stopping<()>,
     /// Runs the stages again for an unknown, where its statement ended
     /// or not.
-    pub(crate) stages_again: for<'s> fn(&mut Elaborator<'s>, Unknown, bool) -> Elab<()>,
+    pub(crate) stages_again: for<'s> fn(&mut Checker<'s>, Unknown, bool) -> Stopping<()>,
     /// The value of a type with every entry left out, as a block with no
     /// value at the node is (`walk/statements.rs`, `block_value`).
-    pub(crate) left_out: for<'s> fn(&mut Elaborator<'s>, Node, Expected) -> Elab<Typed>,
+    pub(crate) left_out: for<'s> fn(&mut Checker<'s>, Node, Expected) -> Stopping<Typed>,
     /// A part met at the type expected, as the walk meets it: by the
     /// rule, as an array, a view or a cast (`walk/expression.rs`, `met`).
-    pub(crate) meets: for<'s> fn(&mut Elaborator<'s>, Node, Typed, Expected) -> Elab<Typed>,
+    pub(crate) meets: for<'s> fn(&mut Checker<'s>, Node, Typed, Expected) -> Stopping<Typed>,
     /// The rule of a call over operands the checker gives, which the walk
     /// writes where an operand is a part of the source
     /// (`walk/expression.rs`, `call_written`).
     pub(crate) call_written: CallWritten,
     /// Whether a decider of the search reads a goal of this head
     /// (`search/deciders.rs`, `played_at`).
-    pub(crate) decided_head: for<'s> fn(&mut Elaborator<'s>, Value) -> Elab<bool>,
+    pub(crate) decided_head: for<'s> fn(&mut Checker<'s>, Value) -> Stopping<bool>,
 }
 
-pub(crate) struct Elaboration<'s> {
+pub(crate) struct CheckerState<'s> {
     /// What the layers above lend those below (`Lent`).
     pub(crate) lent: Lent,
     pub(crate) statement: Statement<'s>,
@@ -711,7 +711,7 @@ pub(crate) struct OfStatement<'s> {
     pub(crate) defining: Option<Member>,
 }
 
-impl<'s> Elaboration<'s> {
+impl<'s> CheckerState<'s> {
     pub(crate) fn new(
         (statements, statement): (&'s [Statement<'s>], Statement<'s>),
         (names, program): (&'s Names, &'s Program),
@@ -1098,7 +1098,7 @@ impl<'s> Elaboration<'s> {
         block: Option<usize>,
         constructor: &Constructor,
         at: At,
-    ) -> Elab<()> {
+    ) -> Stopping<()> {
         let program: &'s Program = self.program;
         let home = block.and_then(|block| program.home(block));
         let Some(module) = home.filter(|_| !constructor.public) else {
@@ -1258,9 +1258,9 @@ impl<T: Leaves, E: Leaves> Leaves for Result<T, E> {
 /// take back, but for the places `structure.rs` lists, which hold an
 /// attempt open across a loop.
 pub(crate) fn attempt<'s, T, L: Leaves>(
-    check: &mut Elaborator<'s>,
-    body: impl FnOnce(&mut Elaborator<'s>) -> Elab<Tried<T, L>>,
-) -> Elab<Tried<T, L>> {
+    check: &mut Checker<'s>,
+    body: impl FnOnce(&mut Checker<'s>) -> Stopping<Tried<T, L>>,
+) -> Stopping<Tried<T, L>> {
     let trial = begin_attempt(check);
     match body(check) {
         Ok(Tried::Kept(kept)) => {
@@ -1278,11 +1278,11 @@ pub(crate) fn attempt<'s, T, L: Leaves>(
 /// Marks the state of the check, which holds where the writer stands
 /// (`Check::checkpoint`), of the unknowns and of the logs, to come back
 /// to.
-pub(crate) fn begin_attempt<'s>(check: &mut Elaborator<'s>) -> Attempt<'s> {
+pub(crate) fn begin_attempt<'s>(check: &mut Checker<'s>) -> Attempt<'s> {
     // What was given before the attempt wakes outside it.
     crate::state::unknowns::told(check);
     let checkpoint = check.checkpoint();
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     let unknowns = run.unknowns.mark();
     let logs = run.logs.mark();
     Attempt {
@@ -1293,11 +1293,11 @@ pub(crate) fn begin_attempt<'s>(check: &mut Elaborator<'s>) -> Attempt<'s> {
 }
 
 /// Keeps what was done since an attempt started.
-pub(crate) fn keep<'s>(check: &mut Elaborator<'s>, attempt: Attempt<'s>) {
+pub(crate) fn keep<'s>(check: &mut Checker<'s>, attempt: Attempt<'s>) {
     // What the attempt made is an entry made inside it.
     unknowns(check);
     check.commit(attempt.check);
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     run.unknowns.keep(attempt.unknowns);
     run.logs.keep(attempt.logs);
 }
@@ -1307,24 +1307,24 @@ pub(crate) fn keep<'s>(check: &mut Elaborator<'s>, attempt: Attempt<'s>) {
 /// binders the writer opened since. So a rule that is a value, which a
 /// driver that stopped dropped between two steps, leaves nothing open
 /// past the attempt, as a statement that failed leaves nothing past
-/// itself (`Elaboration::start`).
-pub(crate) fn give_up<'s>(check: &mut Elaborator<'s>, attempt: Attempt<'s>) {
+/// itself (`CheckerState::start`).
+pub(crate) fn give_up<'s>(check: &mut Checker<'s>, attempt: Attempt<'s>) {
     // What the attempt made is an entry made inside it, given up with it.
     unknowns(check);
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     run.unknowns.give_up(attempt.unknowns);
     run.logs.truncate(attempt.logs);
     check.rollback(attempt.check);
     // What the attempt read stays read, for the answer that leaves it;
     // an unknown it made is gone with it.
-    let made = crate::state::elaboration::unknowns(check).len();
+    let made = crate::state::checker::unknowns(check).len();
     check.keep_met_made_before(made);
 }
 
 /// Ends an attempt that a stop ended: one that reported its error is
 /// kept, so the report stays with the definition that fails; one a rule
 /// refused, which no place was blamed for yet, is given up. The stop.
-pub(crate) fn stopped<'s>(check: &mut Elaborator<'s>, attempt: Attempt<'s>, stop: Stop) -> Stop {
+pub(crate) fn stopped<'s>(check: &mut Checker<'s>, attempt: Attempt<'s>, stop: Stop) -> Stop {
     match stop {
         Stop::Reported => {
             keep(check, attempt);
@@ -1376,7 +1376,7 @@ impl Searching {
     }
 }
 
-/// The address of a block, as `Elaboration::sees` is told it.
+/// The address of a block, as `CheckerState::sees` is told it.
 pub(crate) fn address(
     block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
 ) -> Option<usize> {

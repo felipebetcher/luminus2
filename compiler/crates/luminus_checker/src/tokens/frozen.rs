@@ -15,12 +15,12 @@ use super::*;
 /// the statement (`refrozen`). None where no `Frozen` is at the address
 /// or above it.
 pub(crate) fn thawed(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     asked: &Asked,
     at: usize,
     address: Value,
-) -> Elab<Option<Held>> {
+) -> Stopping<Option<Held>> {
     let Head::Former(former) = asked.head else {
         return Ok(None);
     };
@@ -109,7 +109,7 @@ pub(crate) fn thawed(
             ("fact", value_operand(check, node, fact)?),
         ];
         let made = moved_through(check, node, &instance, "thaw", operands, 2)?;
-        check.elaboration.logs.thawed.push((theirs, node, former));
+        check.state.logs.thawed.push((theirs, node, former));
         let held = held_local(check, made[1])?;
         return Ok(Some(cut_down(check, node, held, &steps)?));
     }

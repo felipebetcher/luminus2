@@ -12,12 +12,12 @@ use crate::asking::token_requests::holds_unknown;
 
 /// The answer of a former with an address.
 pub(super) fn by_address(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     (type_, asked): (Value, &Asked),
     at: usize,
     asking: Asking<'_>,
-) -> Elab<Found> {
+) -> Stopping<Found> {
     let Asking { moves, meeting, .. } = asking;
     let address = asked.arguments[at];
     if is_open(check, address)? {
@@ -190,12 +190,12 @@ pub(super) fn by_address(
 /// it stands answers it (`language/tokens.md`, Where the search runs).
 /// O(the tokens of its former in scope) matches.
 fn at_open_address(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     asked: &Asked,
     at: usize,
     asking: Asking<'_>,
-) -> Elab<Found> {
+) -> Stopping<Found> {
     if asking.moves && !asking.meeting && holds_unknown(check, asked.arguments[at])? {
         return Ok(Found::Waits);
     }
@@ -226,12 +226,12 @@ struct Compared {
 /// candidate of the request is not compared (`Asking::candidate`).
 /// O(the tokens of the former).
 fn compared(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     asked: &Asked,
     at: usize,
     asking: &Asking<'_>,
-) -> Elab<Compared> {
+) -> Stopping<Compared> {
     let address = asked.arguments[at];
     let (mut live, mut spent) = at_class(check, asked.key(), address)?;
     live.retain(|held| asking.candidate(held));
@@ -287,11 +287,11 @@ fn compared(
 /// pieces below it, at the content the mend gives where none is asked
 /// (`sliced.rs`, `mended`); none where no pieces tile it.
 pub(super) fn mended_below(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     asked: &Asked,
     at: usize,
-) -> Elab<Option<Held>> {
+) -> Stopping<Option<Held>> {
     let Compared {
         mut covered,
         overlapping,
@@ -323,7 +323,7 @@ pub(super) fn mended_below(
 
 /// LUS4008: a token in scope at an address neither proved the same as
 /// the one asked nor apart from it, with what the arithmetic found.
-pub(super) fn in_doubt(check: &mut Elaborator<'_>, node: Node, why: String) -> Stop {
+pub(super) fn in_doubt(check: &mut Checker<'_>, node: Node, why: String) -> Stop {
     let message = if why.is_empty() {
         Message::new(
             "a token in scope is at an address neither proved the same as the one asked nor apart from it",
@@ -335,7 +335,7 @@ pub(super) fn in_doubt(check: &mut Elaborator<'_>, node: Node, why: String) -> S
         .with("why", Named::Text(why))
     };
     check
-        .elaboration
+        .state
         .error(Code::AddressesNeitherSameNorApart, at_node(node), message)
 }
 
@@ -347,13 +347,13 @@ pub(super) fn in_doubt(check: &mut Elaborator<'_>, node: Node, why: String) -> S
 /// into one, and the part asked taken of it. A former with no part has
 /// one piece. O(the pieces) comparisons of parts and joins.
 pub(super) fn taken(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     asked: &Asked,
     address: Option<Value>,
     mut pieces: Vec<Held>,
     moves: bool,
-) -> Elab<Taken> {
+) -> Stopping<Taken> {
     if pieces.len() > 1
         && let Some(part) = asked.roles.part
         && !is_open(check, asked.arguments[part])?
@@ -394,12 +394,12 @@ pub(super) fn taken(
 }
 
 /// Whether a request is for an `Access`, which a mend gives.
-fn asks_access(check: &mut Elaborator<'_>, asked: &Asked) -> bool {
+fn asks_access(check: &mut Checker<'_>, asked: &Asked) -> bool {
     role_head(check, Role::Access).is_some_and(|access| asked.head == access)
 }
 
 /// Whether a token is an `Access`, which is cut with its shell.
-fn is_access(check: &mut Elaborator<'_>, held: &Held) -> Elab<bool> {
+fn is_access(check: &mut Checker<'_>, held: &Held) -> Stopping<bool> {
     Ok(match read(check, held.type_)? {
         Some(asked) => asks_access(check, &asked),
         None => false,
@@ -421,7 +421,7 @@ pub(super) type Above = (Held, Vec<crate::asking::addresses::Step>);
 /// where it is neither the same nor apart.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn compare(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     asked: &Asked,
     (at, address): (usize, Value),
@@ -434,7 +434,7 @@ pub(super) fn compare(
         &mut Vec<Held>,
     ),
     doubt: &mut Option<String>,
-) -> Elab<()> {
+) -> Stopping<()> {
     use crate::tokens::relation::Relation;
     let theirs = argument_of(check, held.type_, at)?;
     let asked_address = crate::asking::addresses::read(check, address)?;
@@ -494,11 +494,11 @@ pub(super) fn compare(
 /// each by the cut of its kind (`asking/addresses.rs`, The steps): a field step
 /// by the cut of the record, the piece at the cell of the field.
 pub(super) fn cut_down(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     held: Held,
     steps: &[crate::asking::addresses::Step],
-) -> Elab<Held> {
+) -> Stopping<Held> {
     use crate::asking::addresses::Step;
     let mut held = held;
     for &step in steps {
@@ -570,12 +570,12 @@ pub(super) fn cut_down(
 /// the proofs that each is the same as its own, bound in front with no
 /// name.
 pub(super) fn cast_to(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     held: Held,
     asked: &Asked,
     positions: &[usize],
-) -> Elab<Held> {
+) -> Stopping<Held> {
     let fit = super::request::Fit {
         held,
         proved: positions.to_vec(),
@@ -590,11 +590,11 @@ pub(super) fn cast_to(
 /// request left open (`log_entries::answers`), then as
 /// `cast_to` at the positions proved the same.
 pub(super) fn cast_fit(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     fit: super::request::Fit,
     asked: &Asked,
-) -> Elab<Held> {
+) -> Stopping<Held> {
     let super::request::Fit {
         held,
         proved,
@@ -648,11 +648,11 @@ pub(super) fn cast_fit(
 /// cast stand as the value of that name, held as its type holds it,
 /// whatever position the statement in work stands in.
 pub(super) fn cast_in_front(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
-    walk: &(dyn Fn(&mut Elaborator<'_>) -> Elab<Typed> + Sync),
+    walk: &(dyn Fn(&mut Checker<'_>) -> Stopping<Typed> + Sync),
     expected: Value,
-) -> Elab<Local> {
+) -> Stopping<Local> {
     let Some(statement) = crate::tokens::in_front::statement_began(check) else {
         return Err(no_room(check, node));
     };
@@ -685,11 +685,11 @@ pub(super) fn cast_in_front(
 /// address, or of one above it cut down to it. None where no access in
 /// scope covers the address. O(the accesses in scope).
 pub(crate) fn token_of_field(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     address: Value,
     field: u32,
-) -> Elab<Option<Held>> {
+) -> Stopping<Option<Held>> {
     use crate::tokens::relation::Relation;
     let Some(access) = role_head(check, Role::Access) else {
         return Ok(None);
@@ -734,11 +734,11 @@ pub(crate) fn token_of_field(
 /// same. A token above is found only where `above` asks it. O(the
 /// tokens of the class), each one relation.
 pub(crate) fn at_address(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     address: Value,
     above: bool,
-) -> Elab<(Vec<Held>, Vec<Held>)> {
+) -> Stopping<(Vec<Held>, Vec<Held>)> {
     use crate::tokens::relation::Relation;
     let Value::Local(root) = crate::asking::addresses::root(check, address)? else {
         return Ok((Vec::new(), Vec::new()));
@@ -746,7 +746,7 @@ pub(crate) fn at_address(
     let tokens = of_class(check, crate::asking::addresses::Root::Local(root))?;
     let (live, spent) = sorted(check, tokens)?;
     let asked = crate::asking::addresses::read(check, address)?;
-    let placed = |check: &mut Elaborator<'_>, tokens: Vec<Held>| -> Elab<Vec<Held>> {
+    let placed = |check: &mut Checker<'_>, tokens: Vec<Held>| -> Stopping<Vec<Held>> {
         let mut found = Vec::new();
         for held in tokens {
             let Some(theirs) = address_of(check, held.type_)? else {
@@ -770,10 +770,10 @@ pub(crate) fn at_address(
 /// The content the innermost access in scope at an address holds, a
 /// local or a field of one, spent or not; none where none is.
 pub(crate) fn held_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     address: Value,
-) -> Elab<Option<Value>> {
+) -> Stopping<Option<Value>> {
     let (live, spent) = at_address(check, node, address, false)?;
     for held in live.into_iter().chain(spent) {
         if let Some((_, content)) = access_parts(check, held.type_)? {
@@ -786,10 +786,10 @@ pub(crate) fn held_at(
 /// The part of the access at `address`, or above it, that no use on the
 /// path spent; none where no access is there.
 pub(crate) fn access_part_at(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     address: Value,
-) -> Elab<Option<Value>> {
+) -> Stopping<Option<Value>> {
     let (live, _) = at_address(check, node, address, true)?;
     for held in live {
         if let Some([_, _, _, part]) = check.access_parts(held.type_)? {
@@ -805,11 +805,11 @@ pub(crate) fn access_part_at(
 /// where no token at it states one (`language/memory.md`, A variant in a
 /// cell).
 pub(crate) fn stated_constructor(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     node: Node,
     of: Value,
     address: Value,
-) -> Elab<Option<u32>> {
+) -> Stopping<Option<u32>> {
     let (live, _) = at_address(check, node, address, false)?;
     for held in live {
         if let Some([_, _, content, _]) = check.access_parts(held.type_)? {
@@ -829,11 +829,11 @@ pub(crate) fn stated_constructor(
 /// place of the one it has, the content held of type `held`; none for
 /// any other type.
 pub(crate) fn access_holding(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     type_: Value,
     held: Value,
     value: Value,
-) -> Elab<Option<Value>> {
+) -> Stopping<Option<Value>> {
     if access_parts(check, type_)?.is_none() {
         return Ok(None);
     }
@@ -849,18 +849,18 @@ pub(crate) fn access_holding(
     for position in 0..arguments.count() {
         values.push(check.argument_at(arguments, position)?);
     }
-    let Some((block, member)) = check.elaboration.role(Role::Content) else {
+    let Some((block, member)) = check.state.role(Role::Content) else {
         return Ok(None);
     };
     let Some(initialized) = check
-        .elaboration
+        .state
         .constructors(Some(block), member)
         .and_then(|constructors| constructors.get(1))
         .map(|constructor| constructor.member)
     else {
         return Ok(None);
     };
-    let target = check.check.import(block, initialized);
+    let target = check.rules.import(block, initialized);
     values[2] = crate::asking::unify::applied(
         check,
         luminus_rules::Callee::Member(target),
@@ -871,16 +871,16 @@ pub(crate) fn access_holding(
 }
 
 /// The address of an `Access`; none for any other type.
-pub(crate) fn access_address(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Value>> {
+pub(crate) fn access_address(check: &mut Checker<'_>, type_: Value) -> Stopping<Option<Value>> {
     Ok(access_parts(check, type_)?.map(|(at, _)| at))
 }
 
 /// The address and the content of an `Access`; none for any other type,
 /// as the rules know it (`Check::access_parts`).
 pub(super) fn access_parts(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     type_: Value,
-) -> Elab<Option<(Value, Value)>> {
+) -> Stopping<Option<(Value, Value)>> {
     Ok(check
         .access_parts(type_)?
         .map(|[_, at, content, _]| (at, content)))

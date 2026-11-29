@@ -74,7 +74,7 @@
 use crate::asking::unify::{Since, at_an_end};
 use crate::asking::woken::drain;
 use crate::report::blame::{open_message, open_section};
-use crate::state::elaboration::{Elab, Elaborator};
+use crate::state::checker::{Checker, Stopping};
 use crate::state::unknowns::Purpose;
 use crate::tokens::stages::{Ending, Over, ask_at_last, propositions_with_unknowns, stages};
 use crate::walk::steps::take_up_chosen;
@@ -96,18 +96,18 @@ use luminus_syntax::Expression;
 /// and each walk is looked at once, by the innermost statement around
 /// it: O(those the statement made) for each stage, beside what each
 /// solution wakes.
-pub(crate) fn settle_statement(check: &mut Elaborator<'_>, since: Since) -> Elab<()> {
+pub(crate) fn settle_statement(check: &mut Checker<'_>, since: Since) -> Stopping<()> {
     at_an_end(check, |check| settled_statement(check, since))
 }
 
 /// `settle_statement`, where held wakes are taken up.
-pub(crate) fn settled_statement(check: &mut Elaborator<'_>, since: Since) -> Elab<()> {
+pub(crate) fn settled_statement(check: &mut Checker<'_>, since: Since) -> Stopping<()> {
     drain(check)?;
     stages(check, Over::Unsettled(since.unknowns), Ending::Statement)?;
     propositions_with_unknowns(check, since.unknowns)?;
     let mut next = since.walks;
     let mut chose = false;
-    while let Some(kept) = crate::state::elaboration::unknowns(check).unsettled_walk_at(next) {
+    while let Some(kept) = crate::state::checker::unknowns(check).unsettled_walk_at(next) {
         next += 1;
         if let Some(chosen) = crate::walk::steps::chooses(check, kept)? {
             take_up_chosen(check, chosen)?;
@@ -121,13 +121,13 @@ pub(crate) fn settled_statement(check: &mut Elaborator<'_>, since: Since) -> Ela
         stages(check, Over::Unsettled(since.unknowns), Ending::Statement)?;
         propositions_with_unknowns(check, since.unknowns)?;
     }
-    crate::state::elaboration::unknowns(check).unknowns_settled(since.unknowns);
-    crate::state::elaboration::unknowns(check).walks_settled(since.walks);
+    crate::state::checker::unknowns(check).unknowns_settled(since.unknowns);
+    crate::state::checker::unknowns(check).walks_settled(since.walks);
     Ok(())
 }
 
 /// `finish`, where held wakes are taken up.
-pub(crate) fn finished(check: &mut Elaborator<'_>, first: usize) -> Elab<()> {
+pub(crate) fn finished(check: &mut Checker<'_>, first: usize) -> Stopping<()> {
     settle_statement(check, Since::WHOLE)?;
     // The literals are decided first: a number that still waits on its
     // type is of the numbers the checker reasons with, where nothing
@@ -142,10 +142,10 @@ pub(crate) fn finished(check: &mut Elaborator<'_>, first: usize) -> Elab<()> {
     ask_at_last(check, every, true)?;
     // A type that an unknown fixed since may have one value.
     stages(check, Over::Made(first), Ending::Definition)?;
-    let count = crate::state::elaboration::unknowns(check).len();
+    let count = crate::state::checker::unknowns(check).len();
     let unsolved = (first..count).find(|&index| {
-        let entry = crate::state::elaboration::unknowns(check).at(index).clone();
-        let (run, writer) = (&check.elaboration, check.writer());
+        let entry = crate::state::checker::unknowns(check).at(index).clone();
+        let (run, writer) = (&check.state, check.writer());
         let found = match entry.role {
             Purpose::Kind => writer.kind_found(entry.unknown).is_some(),
             _ => writer.solution(entry.unknown).is_some(),
@@ -161,8 +161,8 @@ pub(crate) fn finished(check: &mut Elaborator<'_>, first: usize) -> Elab<()> {
     let Some(index) = unsolved else {
         return Ok(());
     };
-    let entry = crate::state::elaboration::unknowns(check).at(index).clone();
-    let run = &mut check.elaboration;
+    let entry = crate::state::checker::unknowns(check).at(index).clone();
+    let run = &mut check.state;
     let (at, unknown) = (entry.place.at, entry.unknown);
     if let (Purpose::Part, At::Node(node)) = (&entry.role, at) {
         // The walk of a part waited to the end on the type it reads.
@@ -192,7 +192,7 @@ pub(crate) fn finished(check: &mut Elaborator<'_>, first: usize) -> Elab<()> {
                 }
                 None => None,
             };
-            let run = &mut check.elaboration;
+            let run = &mut check.state;
             let Some(expected) = typed else {
                 return Err(run.error(
                     Code::ConstructorWithoutType,
@@ -234,11 +234,11 @@ pub(crate) fn finished(check: &mut Elaborator<'_>, first: usize) -> Elab<()> {
 /// Ends a definition: the comparisons that still wait are asked at last,
 /// and an unknown made since `first` that has no solution cannot be
 /// inferred.
-pub(crate) fn finish(check: &mut Elaborator<'_>, first: usize) -> Elab<()> {
-    check.elaboration.finishing = true;
+pub(crate) fn finish(check: &mut Checker<'_>, first: usize) -> Stopping<()> {
+    check.state.finishing = true;
     let finished = at_an_end(check, |check| finished(check, first));
     // A declared type finishes before its body is walked: the body is
     // not at its end.
-    check.elaboration.finishing = false;
+    check.state.finishing = false;
     finished
 }

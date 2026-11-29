@@ -23,7 +23,7 @@ use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node};
 
 use crate::asking::heads::standing;
-use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
 use crate::tokens::checked::{stand_at, unknown_type};
 use crate::walk::expression::check_against;
 use crate::walk::loops::{Handed, InWork, Recursive, calls_a_loop, handed_locals, not_a_jump};
@@ -36,10 +36,10 @@ use crate::walk::writes::{
 /// bound, driven: `written` walks the type in the position the rule
 /// entered (`luminus_rules`, `join.rs`).
 pub(crate) fn label_bound<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     sequence: &mut luminus_rules::Sequence,
-    written: impl FnOnce(&mut Elaborator<'s>) -> Elab<Typed>,
-) -> Elab<luminus_rules::LabelBinding> {
+    written: impl FnOnce(&mut Checker<'s>) -> Stopping<Typed>,
+) -> Stopping<luminus_rules::LabelBinding> {
     let declaring = check.label_begins(Fresh::NEW, sequence, None)?;
     let written = written(check)?;
     let typed = declaring.answer(check, written)?;
@@ -52,17 +52,17 @@ pub(crate) fn label_bound<'s>(
 /// bound, each named as `names` says, and the rest of the sequence
 /// opened as its body. The answer is the parameters.
 pub(crate) fn label_ended(
-    check: &mut Elaborator<'_>,
+    check: &mut Checker<'_>,
     sequence: &mut luminus_rules::Sequence,
     binding: luminus_rules::LabelBinding,
     entry: Typed,
     names: &[Option<&str>],
-) -> Elab<Vec<Value>> {
+) -> Stopping<Vec<Value>> {
     let entry = binding.entry(check, entry)?;
     let entry = crate::asking::unify::next(check, entry)?;
     let interned: Vec<Option<luminus_rules::terms::Name>> = names
         .iter()
-        .map(|name| name.map(|name| check.check.name(name)))
+        .map(|name| name.map(|name| check.rules.name(name)))
         .collect();
     Ok(entry.ends(check, sequence, &interned)?)
 }
@@ -70,8 +70,8 @@ pub(crate) fn label_ended(
 /// Whether a part is a block, a `match` or a `loop` whose syntax calls a
 /// loop in work around it: a jump out of the part. O(the nodes of the
 /// part).
-pub(crate) fn jumps_out(check: &Elaborator<'_>, node: Node) -> bool {
-    let statement = check.elaboration.statement;
+pub(crate) fn jumps_out(check: &Checker<'_>, node: Node) -> bool {
+    let statement = check.state.statement;
     matches!(
         statement.expression(node),
         Expression::Block { .. } | Expression::Match { .. } | Expression::Loop { .. }
@@ -86,12 +86,12 @@ pub(crate) fn jumps_out(check: &Elaborator<'_>, node: Node) -> bool {
 /// end of the loop hands it on. O(the forms around the part, and the log
 /// of the places of each name).
 fn handed_to_label<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
-) -> Elab<(Vec<&'s str>, Vec<Handed<'s>>)> {
+) -> Stopping<(Vec<&'s str>, Vec<Handed<'s>>)> {
     let written = written_locals(check, node)?;
     let written = read_after(check, node, &written);
-    let run = &mut check.elaboration;
+    let run = &mut check.state;
     let statement = run.statement;
     // A call of the loop in work after the part passes all it writes
     // and carries.
@@ -142,10 +142,10 @@ fn handed_to_label<'s>(
 /// for the number of such parts. `declared` is the type of the value,
 /// where the statement writes one.
 pub(crate) fn label<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     node: Node,
     declared: Option<Expected>,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let (written, carried) = handed_to_label(check, node)?;
     let value = match declared {
         Some(declared) => declared,
@@ -190,9 +190,9 @@ pub(crate) fn label<'s>(
             )
         })?;
         // The label is a name of the sequence with no name of the source.
-        check.elaboration.enter(None, binding.name());
+        check.state.enter(None, binding.name());
         crate::asking::woken::fits(check, own.type_(), result.type_(), at_node(node))?;
-        let depth = check.elaboration.scope.len();
+        let depth = check.state.scope.len();
         let ends = begin_ends(
             check,
             node,
@@ -247,12 +247,12 @@ pub(crate) fn label<'s>(
 /// The function type of a label: what its part writes and is used once
 /// after it at their types, and its value, to the type of its sequence.
 fn label_signature<'s>(
-    check: &mut Elaborator<'s>,
+    check: &mut Checker<'s>,
     kind: luminus_rules::terms::Kind,
     (written, carried): (&[&'s str], &[Handed<'s>]),
     value: Value,
     result: Value,
-) -> Elab<Typed> {
+) -> Stopping<Typed> {
     let mut given: Vec<(Option<&'s str>, Value)> = Vec::new();
     for name in written {
         given.push((Some(*name), type_of(check, name)?));
@@ -272,7 +272,7 @@ fn label_signature<'s>(
         |check, position, _| {
             let (name, type_) = given[position];
             let type_ = rebinding.written(check, type_, level, position)?;
-            let name = name.map(|name| check.check.name(name));
+            let name = name.map(|name| check.rules.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark: None,
@@ -281,15 +281,15 @@ fn label_signature<'s>(
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, position, local| check.elaboration.enter(given[position].0, local),
+        |check, position, local| check.state.enter(given[position].0, local),
         |check, _| Ok(check.written_typed(result)?),
     );
     Ok(typed?.0)
 }
 
 /// The join point a label names, where no local bound since hides it.
-pub(crate) fn label_join(check: &Elaborator<'_>, name: &str) -> Option<luminus_rules::Local> {
-    let run = &check.elaboration;
+pub(crate) fn label_join(check: &Checker<'_>, name: &str) -> Option<luminus_rules::Local> {
+    let run = &check.state;
     let (_, recursive) = run
         .context
         .iter::<Recursive>()

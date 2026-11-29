@@ -1,4 +1,4 @@
-//! What the elaboration of a block appends as it goes, held in one value
+//! What the checker appends over a block as it goes, held in one value
 //! so that an attempt given up drops all it appended.
 //!
 //! **Logs.** Each field of `Logs` is a `Log`: it says what a mark of it
@@ -244,7 +244,7 @@ logs! {
     late: Appended<luminus_rules::Late>,
     /// The comparisons that wait on one of those values at the end of
     /// their statement, asked again when the block ends.
-    late_comparisons: Appended<crate::state::elaboration::LateComparison>,
+    late_comparisons: Appended<crate::state::checker::LateComparison>,
     /// The body of each definition the statement in work wrote, its own
     /// and each function it wrote as a member of its own (`walk/expression.rs`,
     /// `lifted`): the rules write them where the statement ends
