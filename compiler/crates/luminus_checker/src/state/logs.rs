@@ -23,7 +23,7 @@ use luminus_diagnostics::Diagnostic;
 use luminus_rules::terms::{Member, Unknown};
 use luminus_rules::{Local, Value};
 
-use crate::source::names::{At, NotChecked, Place};
+use luminus_names::names::{At, NotChecked, Place};
 use luminus_structures::Map;
 
 /// What an attempt appends to, and drops when it is given up.
@@ -236,7 +236,7 @@ logs! {
     /// The definitions that failed and gave no type.
     not_checked: Appended<NotChecked>,
     /// The externals of the block that cross to C (`asking/crossing.rs`).
-    symbols: Appended<crate::source::names::ExternalSymbol>,
+    symbols: Appended<luminus_names::names::ExternalSymbol>,
     /// The reasons found for the members that have their bodies.
     reasons: Appended<(Member, luminus_rules::Reason)>,
     /// The bindings whose values wait for the end of the block, which
@@ -253,7 +253,7 @@ logs! {
     /// The definitions of the statement in work that may be names the
     /// rules know: each is stated once its cycle of calls is closed
     /// (`walk/definition.rs`, `state_role`).
-    known_owed: Appended<((crate::source::role_table::Role, luminus_syntax::Node), Member)>,
+    known_owed: Appended<((luminus_names::role_table::Role, luminus_syntax::Node), Member)>,
     /// Each `type` of the block, with the statement and the place of its
     /// name: where what its class reads was not final, the rules ask it
     /// again where the block ends, and say there what it refuses.
@@ -262,7 +262,7 @@ logs! {
     /// back, to be frozen again after the read or the statement, with
     /// where and the former of the token, whose instance of `Freezable`
     /// freezes it (`tokens/`, `refrozen`).
-    thawed: Appended<(Value, luminus_syntax::Node, crate::source::names::Key)>,
+    thawed: Appended<(Value, luminus_syntax::Node, luminus_names::names::Key)>,
     /// What the entry of a join point with a fuel passes, at the measure
     /// of the values it calls with (`walk/measure.rs`).
     fuel_makers: Appended<(Local, Value)>,

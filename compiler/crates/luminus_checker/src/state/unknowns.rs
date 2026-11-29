@@ -55,9 +55,9 @@
 use luminus_rules::terms::{Class, Unknown};
 use luminus_rules::{Comparison, KindQuestion, Owed, Refinement, Value, Woken};
 
-use crate::source::names::Place;
 use crate::state::elaboration::Elaborator;
 use crate::walk::steps::Walk;
+use luminus_names::names::Place;
 
 /// What an unknown stands for: which stage of the end of its statement
 /// fills it, and what is said where nothing does.

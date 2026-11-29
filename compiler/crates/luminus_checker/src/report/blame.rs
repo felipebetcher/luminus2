@@ -5,10 +5,10 @@
 //!
 //! Time: O(the message), which prints the values it names.
 
-use crate::source::names::At;
 use crate::state::elaboration::{Elaborator, Stop, passed, unknowns};
 use crate::state::unknowns::Purpose;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
+use luminus_names::names::At;
 use luminus_rules::{Refusal, Wrong};
 
 /// The error of a rule that refused, at the place blamed: its code by the
@@ -255,7 +255,7 @@ pub(crate) fn blame<'s, C: crate::report::printer::Says<'s>>(
             .sites_made()
             .iter()
             .find(|(site, _)| *site == blamed)
-            .and_then(|(_, spot)| crate::source::names::Place::of_spot(*spot))
+            .and_then(|(_, spot)| luminus_names::names::Place::of_spot(*spot))
     {
         check
             .elaboration

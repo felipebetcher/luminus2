@@ -45,8 +45,8 @@
 //! of types and numbers. Space: the pieces.
 
 use super::*;
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator};
+use luminus_names::role_table::Role;
 use luminus_rules::Value;
 
 /// A token read off its type: the cell's type, address, content and

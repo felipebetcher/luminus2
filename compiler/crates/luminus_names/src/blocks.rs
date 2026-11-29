@@ -178,25 +178,25 @@ struct Writes<'s> {
 
 /// What a statement does with its locals, read off its syntax once.
 #[derive(Default)]
-pub(crate) struct Uses<'s> {
+pub struct Uses<'s> {
     /// The names each block, `match`, `loop`, lambda and function of the
     /// statement writes and does not bind, in the order of their first
     /// write.
-    pub(crate) written: Map<Node, Vec<Written<'s>>>,
+    pub written: Map<Node, Vec<Written<'s>>>,
     /// For each binder, by the token of its name, the paths from it that
     /// take an address (`language/memory.md`, A local with an address):
     /// fields, then `.pointer` or an index. Whether one goes through a
     /// `Pointer`, and so takes no address of the binder, is told by the
-    /// types where the binder is bound (`walk/places.rs`, `has_cell`).
-    pub(crate) addressed: Map<Token, Vec<Addressing>>,
+    /// types where the binder is bound (`luminus_checker`, `walk/places.rs`, `has_cell`).
+    pub addressed: Map<Token, Vec<Addressing>>,
 }
 
 /// A path from a binder that takes an address: its fields, then
 /// `.pointer` or an index.
 #[derive(Clone)]
-pub(crate) struct Addressing {
-    pub(crate) fields: Vec<Token>,
-    pub(crate) indexed: bool,
+pub struct Addressing {
+    pub fields: Vec<Token>,
+    pub indexed: bool,
 }
 
 /// The path from a name that takes an address, where the steps after
@@ -221,9 +221,9 @@ fn addressing(statement: Statement<'_>, steps: impl Iterator<Item = Node>) -> Op
 /// A name a part writes, and whether some write of it there is of the
 /// name whole, `mutable x = e;`, or each is by a path, `mutable x.f = e;`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Written<'s> {
-    pub(crate) name: &'s str,
-    pub(crate) whole: bool,
+pub struct Written<'s> {
+    pub name: &'s str,
+    pub whole: bool,
 }
 
 impl<'s> Writes<'s> {
@@ -249,7 +249,7 @@ impl<'s> Writes<'s> {
 /// answers for that no local of the statement hides, with what follows the name
 /// where it is the head of an operand. It stops, and answers so, when
 /// `found` does. O(the nodes of the statement), with a stack of its own.
-pub(crate) fn walk<'s>(
+pub fn walk<'s>(
     statement: Statement<'s>,
     followed: &dyn Fn(&str) -> bool,
     found: &mut dyn FnMut(Token, Option<Children<'s>>) -> bool,
@@ -259,7 +259,7 @@ pub(crate) fn walk<'s>(
 
 /// Walks a part of a statement as `walk` walks a statement: each
 /// mention in it that no local of the part hides.
-pub(crate) fn walk_from<'s>(
+pub fn walk_from<'s>(
     statement: Statement<'s>,
     part: Node,
     followed: &dyn Fn(&str) -> bool,
@@ -270,7 +270,7 @@ pub(crate) fn walk_from<'s>(
 
 /// What a statement does with its locals (`Uses`). O(the nodes of the
 /// statement, and for each write the parts it is written by).
-pub(crate) fn uses(statement: Statement<'_>) -> Uses<'_> {
+pub fn uses(statement: Statement<'_>) -> Uses<'_> {
     let mut writes = Writes {
         open: Vec::new(),
         uses: Uses::default(),

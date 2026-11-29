@@ -33,10 +33,10 @@ use luminus_syntax::{Children, Node};
 
 use crate::asking::library::{array_type, natural_expected, natural_value};
 use crate::asking::unify::unknown_at;
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::state::unknowns::Purpose;
 use crate::walk::expression::check_against;
+use luminus_names::role_table::Role;
 
 /// The array a type is, read at its weak head: its element, its length
 /// and its former applied to other arguments.

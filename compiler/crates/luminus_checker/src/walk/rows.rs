@@ -109,7 +109,6 @@ use luminus_syntax::{Children, Node, Pattern, Token};
 
 use crate::report::blame::text;
 use crate::report::printer::field_signs;
-use crate::source::names::Constructor;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
 use crate::tokens::checked::stand_at;
 use crate::tokens::in_front::Writing;
@@ -119,6 +118,7 @@ use crate::walk::constructors::unknown_constructor;
 use crate::walk::expression::{Operand, builds, call_with, check_against};
 use crate::walk::front::Front;
 use crate::walk::loops::Handed;
+use luminus_names::names::Constructor;
 use luminus_structures::Map;
 
 /// A value a pattern may look at.
@@ -1381,8 +1381,8 @@ impl Rows {
             return Ok(Vec::new());
         };
         for name in [
-            crate::source::role_table::Role::Equal,
-            crate::source::role_table::Role::Empty,
+            luminus_names::role_table::Role::Equal,
+            luminus_names::role_table::Role::Empty,
         ] {
             if !crate::asking::library::role_in_scope(check, name) {
                 return Ok(Vec::new());

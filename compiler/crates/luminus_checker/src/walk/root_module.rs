@@ -16,9 +16,9 @@ use luminus_rules::Value;
 use luminus_rules::terms::{Kind, Member, Read};
 use luminus_syntax::{StatementForm, Token};
 
-use crate::source::names::At;
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator};
+use luminus_names::names::At;
+use luminus_names::role_table::Role;
 
 /// The name of the function a build runs.
 pub const MAIN: &str = "main";

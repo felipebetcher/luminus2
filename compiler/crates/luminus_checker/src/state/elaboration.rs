@@ -70,10 +70,10 @@ use luminus_rules::{
 use luminus_structures::{Map, PersistentMap};
 use luminus_syntax::{Node, Statement, Token};
 
-use crate::source::names::{At, Constructor, Failure, Module, Names, Place, Program, Stands};
 use crate::state::context::Context;
 use crate::state::logs::Logs;
 use crate::state::unknowns::{Purpose, UnknownEntry, Unknowns};
+use luminus_names::names::{At, Constructor, Failure, Module, Names, Place, Program, Stands};
 
 /// The checker at work over one block: the rules' check of the
 /// block in work and the checker's own state, side by side, which
@@ -512,20 +512,20 @@ pub(crate) struct Elaboration<'s> {
     /// The version in force.
     pub(crate) aliases: u32,
     /// The roles read of other modules, each once.
-    pub(crate) roles_read: Vec<crate::source::role_table::Role>,
+    pub(crate) roles_read: Vec<luminus_names::role_table::Role>,
     /// The roles the block in work plays, each once a statement declared
     /// it and it stood (`walk/definition.rs`, `state_role`).
-    pub(crate) roles_in_work: Vec<(crate::source::role_table::Role, Member)>,
+    pub(crate) roles_in_work: Vec<(luminus_names::role_table::Role, Member)>,
     /// The instances the block in work declares, by their slot, each once
     /// its statement declared it (`walk/definition.rs`, `state_instance`).
-    pub(crate) instances_in_work: Vec<(crate::source::names::Slot, Member)>,
+    pub(crate) instances_in_work: Vec<(luminus_names::names::Slot, Member)>,
     /// The names of the instances of the block in work whose type failed.
     pub(crate) instances_failed: Vec<(&'s str, u32)>,
     /// What the field of the instance at a former holds, once read
     /// (`search/decisions.rs`, `held`): a memo of the run, which
     /// changes no answer.
     pub(crate) held:
-        Map<(crate::source::names::Key, crate::search::decisions::Held), Option<Held<'s>>>,
+        Map<(luminus_names::names::Key, crate::search::decisions::Held), Option<Held<'s>>>,
     /// Each premise of an instance the table gave, an unknown, with the
     /// unknown the instance was given to and the slot and the type of
     /// that one's goal: the chain of goals (`asking/instances.rs`, `from_table`).
@@ -533,7 +533,7 @@ pub(crate) struct Elaboration<'s> {
         luminus_rules::terms::Unknown,
         (
             luminus_rules::terms::Unknown,
-            crate::source::names::Slot,
+            luminus_names::names::Slot,
             Value,
         ),
     >,
@@ -660,9 +660,9 @@ pub(crate) struct OfStatement<'s> {
     /// The name with no type that the definition in work mentions, and
     /// where it failed where that is another block.
     pub(crate) mentions_untyped: Option<(&'s str, Option<Failure>)>,
-    /// What the statement in work does with its locals (`source/blocks.rs`,
+    /// What the statement in work does with its locals (`luminus_names`, `blocks.rs`,
     /// `uses`), read when first asked.
-    pub(crate) uses: Option<crate::source::blocks::Uses<'s>>,
+    pub(crate) uses: Option<luminus_names::blocks::Uses<'s>>,
     /// The body of the function in work, while it is walked.
     pub(crate) body: Option<Node>,
     /// Where each name is written in the statement in work, by the place
@@ -1035,7 +1035,7 @@ impl<'s> Elaboration<'s> {
         match block {
             None => self.own_types.get(&member).map(Vec::as_slice),
             Some(block) => {
-                crate::source::outside::constructors(self.names, self.program, block, member)
+                luminus_names::outside::constructors(self.names, self.program, block, member)
             }
         }
     }
@@ -1158,7 +1158,7 @@ impl Leaves for Message {}
 impl Leaves for Code {}
 impl Leaves for Budget {}
 impl Leaves for crate::search::cases::ConstructorHead {}
-impl Leaves for crate::source::role_table::Role {}
+impl Leaves for luminus_names::role_table::Role {}
 impl Leaves for Member {}
 impl Leaves for &Arc<Block> {}
 impl Leaves for luminus_rules::No {}

@@ -12,9 +12,10 @@
 //! The run's table (`Roles`, in `Program`) holds the module and the
 //! statement of the one declaration of each role, made from the syntax
 //! when the run loads (`declared`): a second declaration is LUS1007 where
-//! it is read (`state/attributes.rs`), and plays nothing. A role the checker
+//! it is read (`luminus_checker`, `state/attributes.rs`), and plays nothing. A role the checker
 //! writes into terms has the type it is read at, written beside its
-//! variant as source text (`Expected`), which `state/roles.rs` checks.
+//! variant as source text (`Expected`), which the checker checks
+//! (`luminus_checker`, `state/roles.rs`).
 //!
 //! Time: O(1) for a lookup. `declared` is O(the attributes of a file).
 
@@ -129,7 +130,7 @@ roles! {
     IntegerMaximum = "integer_maximum",
     // The declared formers the backend's table lays out, or the rules of
     // a record in a cell read (`luminus_rules`, `layout.rs`, `cells.rs`),
-    // and `Frozen`, which the search for tokens thaws (`tokens/frozen.rs`).
+    // and `Frozen`, which the search for tokens thaws (`luminus_checker`, `tokens/frozen.rs`).
     Frozen = "Frozen": "function (T: Type = _, at: Pointer(T), content: Content(T)) -> ghost Type",
     Thread = "Thread",
     Array = "Array",
@@ -187,7 +188,7 @@ roles! {
     AddressOf = "address": "function (T: Type = _, at: Pointer(T)) -> FixedInteger(.Unsigned, .Bits64)",
     DecideAddressEqual = "decide_address_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) == address(at = b))",
     DecideAddressNotEqual = "decide_address_not_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) != address(at = b))",
-    // What the checker knows of the tokens it holds (`search/token_facts.rs`),
+    // What the checker knows of the tokens it holds (`luminus_checker`, `search/token_facts.rs`),
     // each a look at the tokens it takes (`luminus_rules`, `looks.rs`).
     TokenBounded = "bounded": "tracked function (T: Type, at: Pointer(T), content: ghost Content(T), part: Part, sized: _, access: Access(at, content, part = part)) -> (access, fact: _)",
     TokensApart = "apart": "tracked function (T: Type = _, a: Pointer(T), b: Pointer(T), x: ghost Content(T) = _, y: ghost Content(T) = _, p: Part = _, q: Part = _, above: _ = _, sized: _ = _, left: Access(a, x, part = p), right: Access(b, y, part = q)) -> (left, right, fact: Not(Equal(a, b)))",
@@ -195,7 +196,7 @@ roles! {
     BelowFrozen = "below_frozen": "tracked function (T: Type, at: Pointer(T), x: Content(T), y: Content(T), part: Part, sized: _, access: Access(at, x, part = part), frozen: Frozen(at, y)) -> (access, fact: _, same: Equal(x, y))",
     Placed = "placed": "tracked function (T: Type = _, at: Pointer(T), content: ghost Content(T) = _, part: Part = _, access: Access(at, content, part = part) = _) -> (access, aligned: _, not_null: _, inside: _)",
     // A view of a type into a number system, and the facts the checker
-    // makes through one (`asking/views.rs`).
+    // makes through one (`luminus_checker`, `asking/views.rs`).
     View = "View": "ghost function (T: Type, N: Type) -> ghost Type",
     ViewEqual = "equal_have_equal_numbers": "function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, same: a == b) -> view.number(a) == view.number(b)",
     ViewDiffer = "differing_have_differing_numbers": "function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, differ: a != b) -> view.number(a) != view.number(b)",
@@ -253,7 +254,7 @@ roles! {
     PrependKeepsCellsFilled = "prepend_keeps_cells_filled": "function (T: Type = _, value: T, rest: List(Content(T)), here: Filled(value), others: FilledCells(rest)) -> FilledCells(.Prepend(.Initialized(value), rest))",
     Lexicographic = "Lexicographic": "ghost function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B)) -> ghost Type" { 0: "function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B), smaller: less_a(small.first, big.first)) -> Lexicographic(less_a, less_b, small, big)", 1: "function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B), same: small.first == big.first, smaller: less_b(small.second, big.second)) -> Lexicographic(less_a, less_b, small, big)" },
     Replicate = "replicate": "function (T: Type = _, count: Natural, item: T) -> List(T)",
-    // The operations at each number (`walk/operators.rs`).
+    // The operations at each number (`luminus_checker`, `walk/operators.rs`).
     NaturalDifference = "natural_difference": "function (a: Natural, b: Natural, fits: NaturalLessOrEqual(b, a)) -> Natural",
     NaturalQuotient = "natural_quotient": "function (a: Natural, b: Natural, nonzero: b != 0) -> Natural",
     NaturalRemainder = "natural_remainder": "function (a: Natural, b: Natural, nonzero: b != 0) -> Natural",
@@ -340,7 +341,7 @@ roles! {
     RepCells = "rep_cells",
     FixedIntegerBytes = "fixed_integer_bytes",
     AddressRep = "address_rep",
-    // What the hole of `Valid` reads and writes (`search/valid.rs`).
+    // What the hole of `Valid` reads and writes (`luminus_checker`, `search/valid.rs`).
     Valid = "Valid": "ghost function (T: Type, bytes: List(Content(Byte))) -> ghost Type",
     Kept = "Kept": "ghost function (T: Type, bytes: List(Content(Byte)), part: Part) -> ghost Type",
     ToBytes = "to_bytes": "function (T: Type = _, item: T) -> List(Content(Byte))",
@@ -440,7 +441,7 @@ impl Roles {
     }
 
     /// The name of a module of roles, by its number among them.
-    pub(crate) fn name(&self, module: u32) -> &str {
+    pub fn name(&self, module: u32) -> &str {
         &self.modules[module as usize].1
     }
 }

@@ -65,13 +65,13 @@ use luminus_rules::terms::Member;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 
-use crate::source::names::At;
 use crate::state::elaboration::{
     Elab, Elaborator, Parts, Stop, Surroundings, elsewhere, node as at_node, token as at_token,
 };
 use crate::state::roles::own;
 use crate::walk::expression::{Operand, call_with};
 use crate::walk::functions::Signature;
+use luminus_names::names::At;
 
 /// A local of the scope a member closes over, which is a binder of the
 /// member: its name, the local, its type there, whether it is a
@@ -154,8 +154,8 @@ fn runs_in_checker(check: &Elaborator<'_>, node: Node) -> bool {
         return false;
     };
     matches!(
-        crate::source::marks::marking(statement, result),
-        crate::source::marks::Marking::Constant(_)
+        luminus_names::marks::marking(statement, result),
+        luminus_names::marks::Marking::Constant(_)
     )
 }
 
@@ -166,7 +166,7 @@ fn runs_in_checker(check: &Elaborator<'_>, node: Node) -> bool {
 fn names_a_local(check: &Elaborator<'_>, node: Node) -> Option<Token> {
     let statement = check.elaboration.statement;
     let mut first = None;
-    crate::source::blocks::walk_from(
+    luminus_names::blocks::walk_from(
         statement,
         node,
         &|name| {
@@ -188,7 +188,7 @@ fn names_a_local(check: &Elaborator<'_>, node: Node) -> Option<Token> {
 fn mentioned<'s>(check: &mut Elaborator<'s>, node: Node) -> Elab<Vec<Closed<'s>>> {
     let statement = check.elaboration.statement;
     let mut named: Vec<&'s str> = Vec::new();
-    crate::source::blocks::walk_from(
+    luminus_names::blocks::walk_from(
         statement,
         node,
         &|name| {
@@ -483,8 +483,8 @@ fn held<'s>(
     check: &Elaborator<'s>,
     block: &std::sync::Arc<luminus_rules::terms::Block>,
 ) -> Option<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)> {
-    let names: &'s crate::source::names::Names = check.elaboration.names;
-    let held = crate::source::outside::shape(names, block)?
+    let names: &'s luminus_names::names::Names = check.elaboration.names;
+    let held = luminus_names::outside::shape(names, block)?
         .shape(std::sync::Arc::as_ptr(block) as usize)?;
     Some((held, held.members().next()?))
 }

@@ -28,28 +28,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 
 ## Modules
 
-The modules are filed in folders by layer, lowest first; a module calls only modules of its folder and of the folders below it (`compiler/architecture.md`, The checker).
-
-### `source/`: what a block is read from, which takes no `Elaborator`
-
-- `blocks`: the statements of a file grouped into blocks, and the paths a
-  file writes from a root.
-- `marks`: what the prefixes at the head of a node say, read in one
-  place.
-- `names`: the names of a file, the module a file is once checked, and
-  the modules of a run; what a block gives them (`Elaborated`), which
-  holds the `Admitted` of the block where it stood, and its block bare
-  where it did not.
-- `outside`: what a block asks of what is outside it beside the parts
-  the rules read and the names of other modules: a name of the file, a
-  path, a root, a role, an instance at a slot the checker asks the
-  table, the constructors of a `type` of another block, the symbol of a
-  declared function, and whether the block of a shape it writes is held
-  by an earlier block of the file or a module below it (`shape`, never a
-  module it does not reach); and the one function that answers each.
-- `role_table`: the roles the compiler reads (`Role`, one closed list
-  written by `roles!` with the type each is read at), and the run's
-  table of their declarations (`Roles`, `declared`).
+What a block is read from, its names, roles and blocks, is the crate
+`luminus_names`, below the checker. The modules are filed in folders by
+layer, lowest first; a module calls only modules of its folder and of the folders below it (`compiler/architecture.md`, The checker).
 
 ### `state/`: the checker's state over one block and its lookups
 
@@ -411,7 +392,7 @@ a type that holds no value of the region, so nothing the attempt made is
 read after it is gone.
 
 **Visibility** is two lookups and nothing else. A name of another module
-is read through `Module::field` (`source/names.rs`), which answers LUS1005 for
+is read through `Module::field` (`luminus_names`, `names.rs`), which answers LUS1005 for
 one that is not `public` and LUS2011 for one the module has not. A
 constructor is written through `Elaboration::may_write`: where a value is
 built (`walk/constructors.rs`, `constructing`), a branch is written (`walk/rows.rs`,
@@ -420,7 +401,7 @@ reads through any constructor a field that is copied, and is LUS4022 for
 one used once (`walk/expression.rs`, `taken_out`).
 
 **Roles.** A member of the library the rules or the checker read plays
-a role, a variant of `Role` (`source/role_table.rs`), read by one lookup
+a role, a variant of `Role` (`luminus_names`, `role_table.rs`), read by one lookup
 (`state/roles.rs`). A
 declaration under `std` plays one by `#[role(name)]` (`state/attributes.rs`):
 a second declaration is LUS1007, a shape the rule does not read LUS1015

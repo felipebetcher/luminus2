@@ -139,6 +139,7 @@ dependencies = [
  "luminus_decide",
  "luminus_diagnostics",
  "luminus_levels",
+ "luminus_names",
  "luminus_rules",
  "luminus_structures",
  "luminus_syntax",
@@ -151,6 +152,7 @@ dependencies = [
  "luminus_checker",
  "luminus_decide",
  "luminus_diagnostics",
+ "luminus_names",
  "luminus_rules",
  "luminus_structures",
  "luminus_syntax",
@@ -202,6 +204,16 @@ version = "0.0.0"
 dependencies = [
  "luminus_structures",
  "luminus_terms",
+]
+
+[[package]]
+name = "luminus_names"
+version = "0.0.0"
+dependencies = [
+ "luminus_diagnostics",
+ "luminus_rules",
+ "luminus_structures",
+ "luminus_syntax",
 ]
 
 [[package]]

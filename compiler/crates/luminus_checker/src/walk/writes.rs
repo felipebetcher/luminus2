@@ -11,7 +11,7 @@
 //! for the rest of the block, as a branch of `match` would hand them on.
 //! So values flow through terms, and the sequence stays flat. Which names
 //! a part writes is read once for each statement, by the walk that reads
-//! what it mentions (`source/blocks.rs`, `writes`).
+//! what it mentions (`luminus_names`, `blocks.rs`, `writes`).
 //!
 //! A write binds a constant where the local it hides is one. A part that
 //! writes a constant binds it again as a constant after it, and a loop
@@ -281,12 +281,12 @@ pub(crate) type NamePlaces<'s> = (Map<&'s str, Vec<u32>>, Vec<Option<Node>>);
 pub(crate) fn written_by<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
-) -> Vec<crate::source::blocks::Written<'s>> {
+) -> Vec<luminus_names::blocks::Written<'s>> {
     let run = &mut check.elaboration;
     let statement = run.statement;
     run.of_statement
         .uses
-        .get_or_insert_with(|| crate::source::blocks::uses(statement))
+        .get_or_insert_with(|| luminus_names::blocks::uses(statement))
         .written
         .get(&node)
         .cloned()

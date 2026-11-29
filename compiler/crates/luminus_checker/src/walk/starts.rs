@@ -220,7 +220,7 @@ fn constructor_number(
     let Some(constructors) = check
         .elaboration
         .constructors(mentioned.block, mentioned.member)
-        .map(<[crate::source::names::Constructor]>::to_vec)
+        .map(<[luminus_names::names::Constructor]>::to_vec)
     else {
         return Ok(None);
     };
@@ -256,7 +256,7 @@ fn whole_empty(
     };
     let type_ = crate::tokens::memory_value(
         check,
-        crate::source::role_table::Role::Access,
+        luminus_names::role_table::Role::Access,
         &[of, address, empty, part],
     )?
     .ok_or(luminus_rules::Wrong::Malformed)?;

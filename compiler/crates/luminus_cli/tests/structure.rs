@@ -588,9 +588,9 @@ const DECIDERS: &[Decider] = &[
     ),
     (
         ".roles.get(",
-        "luminus_checker/",
+        "luminus_checker/|luminus_names/",
         &[(
-            "luminus_checker/src/source/outside.rs free role",
+            "luminus_names/src/outside.rs free role",
             "the one lookup of a role: the file's own, then the module of roles the run's table \
              names, which the elaboration asks and whoever verifies a record of it",
         )],
@@ -794,10 +794,10 @@ const DECIDERS: &[Decider] = &[
     // class read where `ghost function` stated a kind.
     (
         "Expression::Marked",
-        "luminus_checker/",
+        "luminus_checker/|luminus_names/",
         &[
             (
-                "luminus_checker/src/source/marks.rs free marking",
+                "luminus_names/src/marks.rs free marking",
                 "the one reader of what the prefixes at the head of a node say",
             ),
             (
@@ -817,7 +817,7 @@ const DECIDERS: &[Decider] = &[
                 "a walk of the syntax that looks through every prefix and reads none",
             ),
             (
-                "luminus_checker/src/source/blocks.rs free walk_with",
+                "luminus_names/src/blocks.rs free walk_with",
                 "the walk of what a statement mentions, which reads no mark",
             ),
         ],
@@ -1380,7 +1380,7 @@ const DECIDERS: &[Decider] = &[
         ],
     ),
     // A block that stood holds the rules' `Admitted`, which only the
-    // rules make (`luminus_checker`, `Elaborated`). That a statement
+    // rules make (`luminus_names`, `Elaborated`). That a statement
     // with no member stood, so that there is no block to admit, is what
     // the type cannot say: one place says it.
     (
@@ -1531,7 +1531,7 @@ const DECIDERS: &[Decider] = &[
     // `fill`). Each other reader of a `_` asks another question.
     (
         "Expression::Hole",
-        "luminus_checker/",
+        "luminus_checker/|luminus_names/",
         &[
             (
                 "luminus_checker/src/walk/expression.rs free left_out",
@@ -1554,7 +1554,7 @@ const DECIDERS: &[Decider] = &[
                 "a form whose value takes the type asked of it",
             ),
             (
-                "luminus_checker/src/source/blocks.rs free walk_with",
+                "luminus_names/src/blocks.rs free walk_with",
                 "a form that names nothing",
             ),
             (
@@ -1610,7 +1610,7 @@ const DECIDERS: &[Decider] = &[
     // term as written, before it is opened.
     (
         ".shape(",
-        "luminus_checker/",
+        "luminus_checker/|luminus_names/",
         &[
             (
                 "luminus_checker/src/asking/shapes.rs free constructor_head",
@@ -1693,7 +1693,7 @@ const DECIDERS: &[Decider] = &[
                 "the member a value is read to through the unfoldings of its own block",
             ),
             (
-                "luminus_checker/src/source/outside.rs free shape",
+                "luminus_names/src/outside.rs free shape",
                 "`Names::shape`, the block of a shape, no value",
             ),
             (
@@ -2793,8 +2793,8 @@ const COSTLESS: &[(&str, &str)] = &[
         "the modules of the crate and what it exports",
     ),
     (
-        "luminus_checker/src/source/mod.rs",
-        "the modules of a layer of the checker",
+        "luminus_names/src/lib.rs",
+        "the modules of the crate and what it exports",
     ),
     (
         "luminus_checker/src/state/mod.rs",

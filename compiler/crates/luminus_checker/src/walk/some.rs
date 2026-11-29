@@ -402,7 +402,7 @@ pub(crate) fn view_at(
     let value_type = check.view_binder(some, &values)?;
     let pointer = crate::tokens::memory_value(
         check,
-        crate::source::role_table::Role::Pointer,
+        luminus_names::role_table::Role::Pointer,
         &[value_type],
     )?
     .ok_or(luminus_rules::Wrong::Malformed)?;
@@ -492,7 +492,7 @@ pub(crate) fn of_cell(
         let alone = left_out(check, former, &telescope, &arguments, &[position])?;
         let Some(call) = crate::tokens::memory_value(
             check,
-            crate::source::role_table::Role::LayoutOf,
+            luminus_names::role_table::Role::LayoutOf,
             &[alone],
         )?
         else {

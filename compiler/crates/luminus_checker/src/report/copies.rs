@@ -49,11 +49,11 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
                 .map(|symbol| symbol.symbol.clone()),
             None => None,
             Some(block) => {
-                crate::source::outside::symbol(run.names, run.program, block, crossed.member)
+                luminus_names::outside::symbol(run.names, run.program, block, crossed.member)
                     .map(<[u8]>::to_vec)
             }
         };
-        let (Some(symbol), Some(place)) = (symbol, crate::source::names::Place::of_spot(place))
+        let (Some(symbol), Some(place)) = (symbol, luminus_names::names::Place::of_spot(place))
         else {
             continue;
         };
@@ -88,7 +88,7 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
             ));
             continue;
         }
-        run.logs.symbols.push(crate::source::names::ExternalSymbol {
+        run.logs.symbols.push(luminus_names::names::ExternalSymbol {
             symbol,
             prototype: Some(prototype),
             member: None,
@@ -97,7 +97,7 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
     }
     for (fails, member, place) in stopped {
         let run = &mut check.elaboration;
-        let Some(place) = crate::source::names::Place::of_spot(place)
+        let Some(place) = luminus_names::names::Place::of_spot(place)
             .or_else(|| member.map(|member| run.places[member.index()]))
         else {
             continue;

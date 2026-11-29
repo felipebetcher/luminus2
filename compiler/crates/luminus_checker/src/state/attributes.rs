@@ -55,9 +55,9 @@ use luminus_rules::Declared;
 use luminus_rules::terms::{Kind, Polarities, Polarity, TagWidth};
 use luminus_syntax::{Children, Expression, Node, Statement, Token};
 
-use crate::source::marks::{Marking, marking};
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
+use luminus_names::marks::{Marking, marking};
+use luminus_names::role_table::Role;
 
 /// One attribute of `language/syntax.md`, Attributes.
 struct Entry {

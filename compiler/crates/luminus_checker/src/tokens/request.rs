@@ -194,7 +194,7 @@ pub(super) fn sorted(
             .iter()
             .position(|held| held.local == field && held.path.is_empty())
         {
-            spent.push((live.remove(at), crate::source::names::Place::of_spot(place)));
+            spent.push((live.remove(at), luminus_names::names::Place::of_spot(place)));
         }
     }
     Ok((live, spent))

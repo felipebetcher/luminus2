@@ -58,9 +58,9 @@ use luminus_structures::Set;
 
 use crate::asking::unify::Spoken;
 use crate::search::equality::Reader;
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator};
 use crate::tokens::Held;
+use luminus_names::role_table::Role;
 
 /// A fact: its proof and its type.
 type Fact = (Value, Value);
@@ -93,11 +93,11 @@ pub(crate) struct Facts {
 
 impl Facts {
     /// The facts of a goal that stands at `at`.
-    pub(crate) fn at(at: crate::source::names::At) -> Self {
+    pub(crate) fn at(at: luminus_names::names::At) -> Self {
         Self {
             node: match at {
-                crate::source::names::At::Node(node) => Some(node),
-                crate::source::names::At::Token(_) => None,
+                luminus_names::names::At::Node(node) => Some(node),
+                luminus_names::names::At::Token(_) => None,
             },
             ..Self::default()
         }

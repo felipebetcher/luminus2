@@ -83,9 +83,9 @@ use luminus_rules::{
 
 use crate::report::blame::{blame, open_message, open_section};
 use crate::search::deciders::played_at;
-use crate::source::names::{At, Place};
 use crate::state::elaboration::{Elab, Elaborator, Stop};
 use crate::state::unknowns::{Purpose, Waiting, Waits};
+use luminus_names::names::{At, Place};
 use luminus_structures::Map;
 
 /// Goes on from what conversion left blocked: each
@@ -466,7 +466,7 @@ fn under_number(
 ) -> Result<Option<(Unknown, Value, Value)>, Wrong> {
     let Some((block, member)) = check
         .elaboration
-        .role(crate::source::role_table::Role::NaturalOf)
+        .role(luminus_names::role_table::Role::NaturalOf)
     else {
         return Ok(None);
     };
@@ -1200,7 +1200,7 @@ pub(crate) fn head_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<(
     // A judgment, by its former, before a definition of one unfolds to
     // what it states.
     if let Some((judgment, _)) = check.judgment_goal(type_)?
-        && let Some(role) = crate::source::role_table::Role::of_judgment(judgment)
+        && let Some(role) = luminus_names::role_table::Role::of_judgment(judgment)
         && let Some((block, member)) = check.elaboration.role(role)
     {
         return Ok(Some((
@@ -1869,9 +1869,9 @@ pub(crate) fn spent_whole(
     local: luminus_rules::Local,
     path: &[u32],
     type_: Value,
-) -> Elab<Option<Option<crate::source::names::Place>>> {
+) -> Elab<Option<Option<luminus_names::names::Place>>> {
     if let Some(place) = crate::state::path_index::spent(check, local, path) {
-        return Ok(Some(crate::source::names::Place::of_spot(place)));
+        return Ok(Some(luminus_names::names::Place::of_spot(place)));
     }
     // A record a statement opened into names holds its fields there.
     if path.is_empty() && crate::state::path_index::opened_into_names(check, local) {

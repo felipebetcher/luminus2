@@ -19,7 +19,7 @@ use luminus_syntax::{Expression, Mark, Node, Statement};
 
 /// What the prefixes at the head of a node say.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Marking {
+pub enum Marking {
     /// No prefix: the node itself.
     Plain,
     /// `m Type`: the class of a sort, and whether it is written `lowest`;
@@ -46,7 +46,7 @@ pub(crate) enum Marking {
 
 impl Marking {
     /// The node under the prefixes.
-    pub(crate) fn operand(self, node: Node) -> Node {
+    pub fn operand(self, node: Node) -> Node {
         match self {
             Self::Plain => node,
             Self::Sort(_, _, operand)
@@ -59,7 +59,7 @@ impl Marking {
 
     /// What a binder or a statement whose type is written here holds:
     /// its class, whether it is `constant`, and its type as written.
-    pub(crate) fn of_binder(self, node: Node) -> (Option<Class>, bool, Node) {
+    pub fn of_binder(self, node: Node) -> (Option<Class>, bool, Node) {
         match self {
             // The mark of a sort and the kind of a function are the
             // type's own, and mark no binder.
@@ -77,7 +77,7 @@ impl Marking {
 }
 
 /// What the prefixes at the head of `node` say.
-pub(crate) fn marking(statement: Statement<'_>, node: Node) -> Marking {
+pub fn marking(statement: Statement<'_>, node: Node) -> Marking {
     let Expression::Marked {
         mark,
         lowest,
@@ -109,7 +109,7 @@ pub(crate) fn marking(statement: Statement<'_>, node: Node) -> Marking {
     }
 }
 
-pub(crate) fn class_of(mark: Mark) -> Class {
+pub fn class_of(mark: Mark) -> Class {
     match mark {
         Mark::Free => Class::Free,
         Mark::Linear => Class::Linear,

@@ -78,9 +78,9 @@ use luminus_rules::{Reading, StandsFor, Value};
 use luminus_structures::{Integer, Rational};
 
 use crate::asking::views::view_of;
-use crate::source::names::At;
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop};
+use luminus_names::names::At;
+use luminus_names::role_table::Role;
 
 /// The decider of a goal of arithmetic, where the rules' reading reads
 /// it (`search/deciders.rs`): the goal and its hypotheses read, the problem
@@ -338,9 +338,9 @@ fn typed_atoms(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value
     let mut typed = Vec::new();
     for stands in &reading.unknowns {
         let (atom, role) = match stands {
-            StandsFor::Natural(atom) => (*atom, Some(crate::source::role_table::Role::Natural)),
+            StandsFor::Natural(atom) => (*atom, Some(luminus_names::role_table::Role::Natural)),
             StandsFor::Above(atom) | StandsFor::Below(atom) => {
-                (*atom, Some(crate::source::role_table::Role::Integer))
+                (*atom, Some(luminus_names::role_table::Role::Integer))
             }
             StandsFor::Fraction(atom) => (*atom, None),
             _ => continue,
@@ -403,7 +403,7 @@ fn ranges(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value, Val
 /// hypothesis whose type, `Bounded(at)`, the reading reads as numbers.
 /// The rules check that the value is in hand. O(the atoms).
 fn in_hand_bounds(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value, Value)>> {
-    use crate::source::role_table::Role;
+    use luminus_names::role_table::Role;
     let mut made = Vec::new();
     let mut bounded = Vec::new();
     for stands in &reading.unknowns {
@@ -456,7 +456,7 @@ fn through_views(
     check: &mut Elaborator<'_>,
     hypotheses: &[(Value, Value)],
 ) -> Elab<Vec<(Value, Value)>> {
-    use crate::source::role_table::Role;
+    use luminus_names::role_table::Role;
     use luminus_rules::Relation;
     let mut made = Vec::new();
     for (value, type_) in hypotheses {
@@ -812,11 +812,11 @@ fn asked_by(check: &mut Elaborator<'_>, unknown: Unknown) -> String {
     };
     let run = &check.elaboration;
     let operator = match entry.place.at {
-        crate::source::names::At::Node(node) => matches!(
+        luminus_names::names::At::Node(node) => matches!(
             run.statement.expression(node),
             luminus_syntax::Expression::Operation { .. }
         ),
-        crate::source::names::At::Token(_) => false,
+        luminus_names::names::At::Token(_) => false,
     };
     match &entry.role {
         crate::state::unknowns::Purpose::Hole { .. } => "the `_` written here".to_owned(),

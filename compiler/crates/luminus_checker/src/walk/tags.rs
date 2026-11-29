@@ -21,9 +21,9 @@ use luminus_rules::{Fresh, Shape, TagBytes, TagPart, Typed, Value};
 use luminus_syntax::Node;
 use luminus_syntax::Token;
 
-use crate::source::names::{At, Place};
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::tokens::Held;
+use luminus_names::names::{At, Place};
 
 /// The scrutinee of a `match` on the address `typed`, of a `Pointer(T)`
 /// with `T` a `type`: the value in the cell read for its tag, and that

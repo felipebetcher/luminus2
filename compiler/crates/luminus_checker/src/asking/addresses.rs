@@ -80,8 +80,8 @@
 use luminus_rules::{AddressStep, Local, Value};
 use luminus_syntax::Node;
 
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator};
+use luminus_names::role_table::Role;
 use luminus_structures::Set;
 
 /// The key the tokens of the scope are kept under: the local an address
@@ -832,7 +832,7 @@ pub(crate) fn is_address_type(check: &mut Elaborator<'_>, type_: Value) -> Elab<
             check,
             block,
             of.member,
-            crate::source::role_table::Role::Pointer,
+            luminus_names::role_table::Role::Pointer,
         )
     }))
 }

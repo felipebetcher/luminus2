@@ -41,10 +41,10 @@ use luminus_rules::{
 };
 use luminus_syntax::Node;
 
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop};
 use crate::tokens::errors::no_room;
 use crate::tokens::{Held, held_local, memory_value, token_walked};
+use luminus_names::role_table::Role;
 
 /// A member of the library by name, imported, at its arguments.
 fn library_at(check: &mut Elaborator<'_>, name: Role, arguments: &[Value]) -> Elab<Value> {

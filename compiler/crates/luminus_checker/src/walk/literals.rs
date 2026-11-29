@@ -76,13 +76,13 @@ use luminus_syntax::{Children, Node, Token};
 
 use crate::asking::library::library;
 use crate::search::deciders::{fits_a_word, read};
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::tokens::stages::fits;
 use crate::tokens::waiting::postpone;
 use crate::walk::constructors::construct_numbered;
 use crate::walk::expression::{Operand, call_written, check_against};
 use crate::walk::steps::Step;
+use luminus_names::role_table::Role;
 
 /// A type of the library as a value.
 fn library_type(

@@ -161,10 +161,10 @@ use crate::asking::token_requests::*;
 use crate::asking::token_requests::{Head, given_last_in};
 use crate::asking::token_requests::{address_of, is_open, matching, token_head};
 use crate::asking::unify::is_fact;
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::state::unknowns::Purpose;
 use crate::walk::expression::Operand;
+use luminus_names::role_table::Role;
 
 mod address;
 mod cases;
@@ -273,7 +273,7 @@ pub(crate) struct Held {
 }
 
 /// A token a use on the path spent, with where.
-pub(super) type Spent = (Held, Option<crate::source::names::Place>);
+pub(super) type Spent = (Held, Option<luminus_names::names::Place>);
 
 /// A call whose arguments are walked (`tokens/checked.rs`, `driven`): which of its
 /// binders are given last, the variables that stand for those given so
@@ -866,7 +866,7 @@ pub(super) enum Found {
     /// field a request (`language/tokens.md`, Building).
     Built,
     /// No token answers: where one went, where a use on the path took it.
-    Missing(Option<crate::source::names::Place>),
+    Missing(Option<luminus_names::names::Place>),
     /// No token answers, and the hypotheses in scope contradict: the
     /// contradiction is a value of every type (`language/syntax.md`, A
     /// branch that contradicts). Where a token's address was proved the

@@ -1475,7 +1475,7 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
     if unreached {
         let empty = crate::asking::library::library_value(
             check,
-            crate::source::role_table::Role::Empty,
+            luminus_names::role_table::Role::Empty,
             &[],
         )?
         .ok_or(luminus_rules::Wrong::Malformed)?;

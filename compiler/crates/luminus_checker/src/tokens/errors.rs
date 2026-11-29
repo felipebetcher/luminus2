@@ -20,7 +20,7 @@ pub(crate) fn missing(
     check: &mut Elaborator<'_>,
     node: Node,
     request: Option<(String, Vec<Named>, Head)>,
-    went: Option<crate::source::names::Place>,
+    went: Option<luminus_names::names::Place>,
 ) -> Stop {
     let message = match request {
         None => Message::new("no token in scope answers this: none of its type is here"),

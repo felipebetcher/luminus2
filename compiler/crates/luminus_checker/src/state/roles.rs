@@ -1,5 +1,5 @@
-//! Who plays each role (`source/role_table.rs` holds the roles and the run's
-//! table of their declarations), and the one lookup of each.
+//! Who plays each role, and the one lookup of each; the roles and the
+//! run's table of their declarations are `luminus_names`.
 //!
 //! Who plays each role is found three ways, each held once:
 //! - the run's table (`Roles`, in `Program`), the module and the statement
@@ -42,8 +42,8 @@ use luminus_rules::{Asked, EliminationShape, Fresh, HeadShape, Typed, Value, Wro
 use luminus_syntax::{BinderForm, Expression, Node, Statement, StatementForm, SyntaxTree};
 
 use crate::search::equality::Call;
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaboration, Elaborator, Stop, node as at_node};
+use luminus_names::role_table::Role;
 use luminus_structures::Map;
 
 /// The role whose expected type the walk reads, and the member that
@@ -294,8 +294,8 @@ impl<'s> Elaboration<'s> {
     /// run has no declaration of it that the file sees, or where the
     /// declaration did not stand.
     pub(crate) fn role(&mut self, role: Role) -> Option<(&'s Arc<Block>, Member)> {
-        let names: &'s crate::source::names::Names = self.names;
-        let program: &'s crate::source::names::Program = self.program;
+        let names: &'s luminus_names::names::Names = self.names;
+        let program: &'s luminus_names::names::Program = self.program;
         // A role of a module of roles below is one the block rests on.
         let below = program
             .roles
@@ -304,14 +304,14 @@ impl<'s> Elaboration<'s> {
         if !names.roles.contains_key(&role) && below && !self.roles_read.contains(&role) {
             self.roles_read.push(role);
         }
-        crate::source::outside::role(names, program, role)
+        luminus_names::outside::role(names, program, role)
     }
 
     /// The members of the file, of the module of each block of another
     /// file and of the modules of roles below by the row a rule asks them
     /// by, as the check is given them.
     pub(crate) fn rows_in_force(&self) -> luminus_rules::RowsInForce<'s> {
-        let names: &'s crate::source::names::Names = self.names;
+        let names: &'s luminus_names::names::Names = self.names;
         names.rows_in_force(self.program)
     }
 

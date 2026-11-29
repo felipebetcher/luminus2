@@ -38,7 +38,6 @@ use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
 use crate::asking::function_drivers::{argument_holes, driven, of_signature};
 use crate::asking::unify::Since;
 use crate::report::blame::text;
-use crate::source::marks::{Marking, marking};
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::tokens::checked::stand_at;
 use crate::walk::call::{Callee, Entries, One, read_entries};
@@ -46,6 +45,7 @@ use crate::walk::ends::settle_statement;
 use crate::walk::expression::written_type;
 use crate::walk::signatures::{Item, binders_to};
 use crate::walk::statements::{unit_typed, writing};
+use luminus_names::marks::{Marking, marking};
 
 /// What is told the type of a function before its body is read.
 pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Elaborator<'s>, &Typed) -> Elab<()>;
@@ -628,7 +628,9 @@ pub(crate) fn warn_defaults(check: &mut Elaborator<'_>, binders: &[Item], type_:
         };
         let run = &mut check.elaboration;
         let place = run.place(at_node(default));
-        let equals = run.place(crate::At::Token(luminus_syntax::Token::from_index(equals)));
+        let equals = run.place(luminus_names::At::Token(luminus_syntax::Token::from_index(
+            equals,
+        )));
         let diagnostic = luminus_diagnostics::Diagnostic::new(
             Code::DefaultNoCallCanFind,
             place,

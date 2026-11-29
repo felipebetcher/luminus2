@@ -96,10 +96,10 @@
 //! each request waiting.
 
 use super::*;
-use crate::source::names::At;
 use crate::state::elaboration::{Elab, Elaborator};
 use crate::state::unknowns::{Claim, Waiting, Waits};
 use crate::walk::steps::{MovesKept, Step, Walk};
+use luminus_names::names::At;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Typed};
 
@@ -184,7 +184,7 @@ pub(super) fn deferred(
 /// the scope outside the tuple type, so the second does not read the
 /// first field, which the token may fill with a field of a name, no
 /// variable to solve over.
-fn moved_type(check: &mut Elaborator<'_>, at: crate::source::names::At) -> Elab<Expected> {
+fn moved_type(check: &mut Elaborator<'_>, at: luminus_names::names::At) -> Elab<Expected> {
     let mut types = Vec::with_capacity(2);
     for _ in 0..2 {
         let typed = crate::tokens::checked::unknown_type(check, at)?;

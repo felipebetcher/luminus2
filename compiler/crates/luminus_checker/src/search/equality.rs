@@ -132,9 +132,9 @@ use luminus_rules::{
 };
 
 use crate::search::deciders::{self, Answer, Failure, Proof, Split};
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator};
 use crate::state::roles::called;
+use luminus_names::role_table::Role;
 use luminus_structures::{Map, Set};
 
 /// The form of a goal: an equation, or `Empty`, which a contradiction of

@@ -1,6 +1,6 @@
 # Architecture
 
-The compiler is seventeen crates. A dependency points down this table, and
+The compiler is eighteen crates. A dependency points down this table, and
 no crate depends on one below it.
 
 | Crate | Holds | Depends on |
@@ -18,10 +18,11 @@ no crate depends on one below it.
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
 | `luminus_decide` | the search that decides a hole | terms, rules, structures |
-| `luminus_checker` | the source into terms | syntax, levels, rules, decide, diagnostics, structures |
+| `luminus_names` | what a block is read from: the blocks and names of a file, the modules of a run, what a block asks of what is outside it, the roles and their table | syntax, rules, diagnostics, structures |
+| `luminus_checker` | the source into terms | names, syntax, levels, rules, decide, diagnostics, structures |
 | `luminus_cache` | bytes under the hash of a question, which no crate uses yet | nothing |
 | `luminus_backend` | erasure and code | nothing |
-| `luminus_cli` | the program `luminus` | checker, decide, rules, syntax, diagnostics, terms, structures |
+| `luminus_cli` | the program `luminus` | checker, names, decide, rules, syntax, diagnostics, terms, structures |
 
 The checker elaborates: it turns the source into terms, searches and
 proposes. The rules decide: each is written once, in `luminus_rules`,
@@ -62,7 +63,7 @@ kept, which the block states from then on, stand with the ranks found
 (`luminus_levels`, `LevelsKept::state`). It is admitted before it is
 shared, and given back shared. What must read only blocks that stood, as
 the backend, takes an `Admitted`. What a block gives the file
-(`luminus_checker`, `Elaborated`) holds the `Admitted` of a block that
+(`luminus_names`, `Elaborated`) holds the `Admitted` of a block that
 stood and reads its block from it; one that did not stand holds its
 block bare.
 
@@ -284,10 +285,10 @@ the rules check it against the unknown's type as they give it (Unknowns).
 
 ## The checker
 
-The checker is one crate whose modules are filed in folders by layer,
-lowest first: `source/` (what a block is read from: the blocks and names
-of a file, what a block asks of what is outside it, the marks, the
-roles and their table), `state/` (the `Elaborator`, its scope, the
+The checker reads what a block is read from in `luminus_names` (the
+blocks and names of a file, what a block asks of what is outside it,
+the marks, the roles and their table). It is one crate whose modules
+are filed in folders by layer, lowest first: `state/` (the `Elaborator`, its scope, the
 unknowns, the logs and the lookups), `report/` (what it says), `asking/`
 (the readers and askers of the rules), `search/` (the search for
 proofs), `tokens/` (the search for tokens and the stages that fill what
@@ -687,7 +688,7 @@ definition whose value is nothing but such a path binds its name to the
 module or to the member itself, at the top level and in a block, so a
 type exported again is the same member and nothing unfolds.
 
-A file that is checked is a `Module` (`luminus_checker`, `source/names.rs`):
+A file that is checked is a `Module` (`luminus_names`, `names.rs`):
 its names, each with whether it is `public` and what it stands for, the
 constructors of its types, and its rules of computation. It is frozen
 and shared by `Arc`. A file that reaches it copies nothing: a field is
@@ -720,7 +721,7 @@ tokens asking the first before it builds or opens a value.
 
 What a block asks of what is outside it, beside the names it looks up
 in a module and the parts of members the rules read, has one function
-for each question (`luminus_checker`, `source/outside.rs`): a name of the
+for each question (`luminus_names`, `outside.rs`): a name of the
 file, a path, a root, a role, an instance at a slot the checker asks
 the table, the constructors of a `type` and the symbol of an external.
 The elaboration asks through it.

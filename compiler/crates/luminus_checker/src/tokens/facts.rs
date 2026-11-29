@@ -139,9 +139,9 @@ pub(crate) fn fact(
     check: &mut Elaborator<'_>,
     own: &crate::asking::unify::Own,
     type_: Value,
-    at: crate::source::names::At,
+    at: luminus_names::names::At,
 ) -> Elab<bool> {
-    let crate::source::names::At::Node(node) = at else {
+    let luminus_names::names::At::Node(node) = at else {
         return Ok(false);
     };
     let Some(asked) = read(check, type_)? else {

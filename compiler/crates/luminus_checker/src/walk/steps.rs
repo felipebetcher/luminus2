@@ -69,12 +69,12 @@ use luminus_rules::{Expected, Later, Refusal, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 
 use crate::report::blame::blame;
-use crate::source::names::At;
 use crate::state::elaboration::{Elab, Elaborator, Stop};
 use crate::state::unknowns::Waits;
 use crate::tokens::checked::checked;
 use crate::walk::expression::{call, check_against, match_on, project};
 use crate::walk::tuples::tuple_of_its_fields;
+use luminus_names::names::At;
 
 /// A step of the walk that reads the head of a type, with what it was
 /// given.

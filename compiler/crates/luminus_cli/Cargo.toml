@@ -16,6 +16,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+luminus_names = { workspace = true }
 luminus_structures = { workspace = true }
 luminus_terms = { workspace = true }
 luminus_rules = { workspace = true }

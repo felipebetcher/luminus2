@@ -29,13 +29,13 @@
 //! each head read, and one application for each decision.
 
 use crate::asking::instances::{is_former, key_of, role_key};
-use crate::source::names::{At, Key};
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop};
 use crate::state::resolve::InTable;
 use crate::state::roles::plays;
 use crate::walk::decide::Head;
 use crate::walk::operators::{Admitted, MemberOf, Operation, Relation};
+use luminus_names::names::{At, Key};
+use luminus_names::role_table::Role;
 use luminus_rules::{EliminationShape, HeadShape, Shape, Value};
 
 /// What a field of an instance holds that the language reads: an

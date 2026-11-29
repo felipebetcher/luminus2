@@ -10,12 +10,12 @@
 //! Time: one lookup of the role and one application of the rules for
 //! each value.
 
-use crate::source::names::At;
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::state::roles::{played_call, role_mention};
 use crate::walk::arrays::ArrayType;
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_names::names::At;
+use luminus_names::role_table::Role;
 use luminus_rules::terms::{Known, Table};
 use luminus_rules::{Expected, Fresh, Refusal, Typed, Value, Wrong};
 use luminus_syntax::Node;
@@ -175,7 +175,7 @@ pub(crate) fn natural_value(check: &mut Elaborator<'_>, node: Node, words: &[u32
 /// another type makes a proof it refuses. O(two comparisons).
 pub(crate) fn equation_goal(
     check: &mut Elaborator<'_>,
-    at: crate::source::names::At,
+    at: luminus_names::names::At,
     [of, one, other]: [Value; 3],
 ) -> Elab<Option<Value>> {
     for side in [one, other] {

@@ -112,8 +112,8 @@ use luminus_decide::closure::{Closed, Node};
 use luminus_rules::{Budget, ProofPart, ProofStep, Value};
 
 use crate::search::deciders::{Answer, Goal, Proof};
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator};
+use luminus_names::role_table::Role;
 use luminus_structures::Set;
 
 /// What the rules with a condition gave of some values.

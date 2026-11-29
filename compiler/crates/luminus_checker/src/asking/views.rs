@@ -20,8 +20,8 @@
 use luminus_rules::{Numeric, Value};
 
 use crate::asking::instances::{is_former, key_of};
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator};
+use luminus_names::role_table::Role;
 
 /// The view of a type: the instance applied, a value of `View(T, N)`,
 /// and `T` and `N`. A message writes a field of it as what the instance

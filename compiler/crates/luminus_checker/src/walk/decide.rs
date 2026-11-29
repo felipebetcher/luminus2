@@ -24,9 +24,9 @@ use luminus_rules::{Expected, Typed, Value};
 use luminus_syntax::Node;
 
 use crate::search::decisions::{decision_value, head};
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, node as at_node};
 use crate::walk::expression::Operand;
+use luminus_names::role_table::Role;
 
 /// `decide(P)` at `node`, `P` written at `proposition`.
 pub(crate) fn decided(check: &mut Elaborator<'_>, node: Node, proposition: Node) -> Elab<Typed> {

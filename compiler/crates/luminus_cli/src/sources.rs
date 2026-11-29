@@ -38,8 +38,8 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use luminus_checker::{Reached, Role, Roles, reaches, roles_declared};
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Source, Value};
+use luminus_names::{Reached, Role, Roles, reaches, roles_declared};
 use luminus_structures::Lines;
 use luminus_syntax::{Statement, SyntaxTree, parse};
 
@@ -228,7 +228,7 @@ impl Sources {
                 let shown = shown.to_string_lossy().into_owned();
                 let read = SourceFile::new(shown, format!("{LIBRARY}.{name}"), text)?;
                 for statement in whole_statements(&read.tree) {
-                    for name in luminus_checker::exported(statement) {
+                    for name in luminus_names::exported(statement) {
                         bare_names.insert(statement.token_text(name).to_owned());
                     }
                 }

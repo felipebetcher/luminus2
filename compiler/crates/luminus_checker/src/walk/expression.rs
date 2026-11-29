@@ -81,9 +81,6 @@ use luminus_syntax::{Children, Expression, Node, Postfix, Token};
 
 use crate::report::blame::{blame, text};
 use crate::report::printer::{constructor_field_signs, field_signs};
-use crate::source::marks::{Marking, marking};
-use crate::source::names::Stands;
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
 use crate::state::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use crate::state::roles::own;
@@ -100,6 +97,9 @@ use crate::walk::places::{Place, Root, Step as PlaceStep};
 use crate::walk::statements::block;
 use crate::walk::steps::Step;
 use crate::walk::tuples::{tuple, tuple_of_its_fields, tuple_type};
+use luminus_names::marks::{Marking, marking};
+use luminus_names::names::Stands;
+use luminus_names::role_table::Role;
 
 /// The error of a form the compiler does not build yet (LUS9004), with
 /// the section of `language/` that states its rule, as `file.md#anchor`

@@ -1770,7 +1770,7 @@ pub(crate) fn carried<'s>(
 ) -> Elab<Vec<Handed<'s>>> {
     let statement = check.elaboration.statement;
     let mut named = Vec::new();
-    crate::source::blocks::walk_from(
+    luminus_names::blocks::walk_from(
         statement,
         body,
         &|name| local_of(check, name).is_some() && !written.contains(&name),
@@ -2032,7 +2032,7 @@ pub(crate) fn used_once_in_rest<'s>(
 /// Whether the syntax of a part calls a loop in work around it.
 pub(crate) fn calls_a_loop(check: &Elaborator<'_>, node: Node) -> bool {
     let statement = check.elaboration.statement;
-    crate::source::blocks::walk_from(
+    luminus_names::blocks::walk_from(
         statement,
         node,
         &|name| loop_named(check, name).is_some(),
@@ -2089,7 +2089,7 @@ pub(crate) fn calls_itself(
     };
     let statement = check.elaboration.statement;
     let label = label.map(|label| statement.token_text(label));
-    crate::source::blocks::walk_from(
+    luminus_names::blocks::walk_from(
         statement,
         body,
         &|name| name == "self" || Some(name) == label,

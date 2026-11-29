@@ -82,9 +82,9 @@ use luminus_rules::{
 
 use crate::asking::unify::{Fact, Own, in_own_scope};
 use crate::report::blame::blame;
-use crate::source::names::At;
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use luminus_names::names::At;
+use luminus_names::role_table::Role;
 use luminus_structures::natural;
 use luminus_syntax::{Node, Token};
 

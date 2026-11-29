@@ -97,8 +97,8 @@ pub(crate) fn stated(
         // A file that knows no `Equal` or no `Empty` states none.
         Stated::Excluded(exclusion) => {
             for name in [
-                crate::source::role_table::Role::Equal,
-                crate::source::role_table::Role::Empty,
+                luminus_names::role_table::Role::Equal,
+                luminus_names::role_table::Role::Empty,
             ] {
                 if !crate::asking::library::role_in_scope(check, name) {
                     return Ok(None);
@@ -236,7 +236,7 @@ pub(crate) fn indexed_sides(
 
 /// The known `Empty`, mentioned.
 pub(crate) fn empty(check: &mut Elaborator<'_>, node: Node) -> Elab<Typed> {
-    let empty = crate::state::roles::role_mention(check, crate::source::role_table::Role::Empty)?;
+    let empty = crate::state::roles::role_mention(check, luminus_names::role_table::Role::Empty)?;
     empty.ok_or_else(|| {
         check.elaboration.error_found_by(
             Code::UnknownName,

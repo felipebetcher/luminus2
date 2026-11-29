@@ -3,9 +3,9 @@
 
 use std::fmt::Write;
 
-use luminus_checker::{
-    Below, BlockSource, Elaborated, Header, Names, Program, Roles, blocks, elaborate,
-    roles_declared,
+use luminus_checker::elaborate;
+use luminus_names::{
+    Below, BlockSource, Elaborated, Header, Names, Program, Roles, blocks, roles_declared,
 };
 use luminus_rules::terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement};
 use luminus_rules::{Admissions, Collection, Limits, Region, Tuning};

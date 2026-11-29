@@ -57,7 +57,7 @@
 //! address): a binder of any kind has a cell where a path from it takes an
 //! address that is its own, `.pointer` of it or of a field of it, or an
 //! index of it. The paths from each binder are read off the statement's
-//! syntax once (`source/blocks.rs`, `Uses`); whether one goes through a `Pointer`
+//! syntax once (`luminus_names`, `blocks.rs`, `Uses`); whether one goes through a `Pointer`
 //! before it ends, and so takes an address the binder only holds, is told
 //! here by the binder's type (`has_cell`). A local of a statement gets its
 //! cell after its statement, a field a pattern of a statement binds after
@@ -71,9 +71,9 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{Fresh, Local, Standing, Subject, Typed, Value};
 use luminus_syntax::{Node, NodeKind, Pattern, Postfix, Token};
 
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::walk::expression::Operand;
+use luminus_names::role_table::Role;
 
 /// A step of a path, as written.
 #[derive(Clone, Copy)]
@@ -212,7 +212,7 @@ fn fields_held(
             Step::Index(_) | Step::Dereference => return Ok(None),
         }
     }
-    let path = crate::source::blocks::Addressing {
+    let path = luminus_names::blocks::Addressing {
         fields: fields.clone(),
         indexed: false,
     };
@@ -921,7 +921,7 @@ pub(crate) fn has_cell(check: &mut Elaborator<'_>, name: Token, local: Local) ->
         let uses = run
             .of_statement
             .uses
-            .get_or_insert_with(|| crate::source::blocks::uses(statement));
+            .get_or_insert_with(|| luminus_names::blocks::uses(statement));
         match uses.addressed.get(&name) {
             Some(paths) => paths.clone(),
             None => return Ok(false),
@@ -950,7 +950,7 @@ pub(crate) fn has_cell(check: &mut Elaborator<'_>, name: Token, local: Local) ->
 fn own_address(
     check: &mut Elaborator<'_>,
     local: Local,
-    path: &crate::source::blocks::Addressing,
+    path: &luminus_names::blocks::Addressing,
 ) -> Elab<bool> {
     let mut type_ = check.local_type(local);
     let mut whole = Value::Local(local);
@@ -1026,7 +1026,7 @@ pub(crate) fn body_binders(check: &mut Elaborator<'_>, block: Node) -> Vec<Token
     let uses = run
         .of_statement
         .uses
-        .get_or_insert_with(|| crate::source::blocks::uses(statement));
+        .get_or_insert_with(|| luminus_names::blocks::uses(statement));
     names
         .into_iter()
         .filter(|name| uses.addressed.contains_key(name))

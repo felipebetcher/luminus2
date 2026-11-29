@@ -5,10 +5,10 @@
 //!
 //! Time: the walk of the text and one conversion for each part.
 
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, node as at_node};
 use crate::state::roles::{Reading, differs, names_fit, not_played, signatures_agree, text};
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_names::role_table::Role;
 use luminus_rules::terms::{Member, Read, Term};
 use luminus_rules::{Conversion, Environment, Value, Wrong};
 use luminus_syntax::Node;

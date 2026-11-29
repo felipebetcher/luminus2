@@ -5,11 +5,11 @@
 //!
 //! Time: one call written for each fact thawed.
 
-use crate::Role;
 use crate::asking::token_requests::Head;
 use crate::state::elaboration::{Elab, Elaborator};
 use crate::tokens::moves::{Applied, instance_mentioned, instance_of};
 use crate::tokens::{Asked, Roles, value_operand};
+use luminus_names::Role;
 use luminus_rules::{Typed, Value};
 use luminus_syntax::Node;
 
@@ -50,7 +50,7 @@ pub(crate) fn frozen_again(
     check: &mut Elaborator<'_>,
     node: Node,
     address: Value,
-    former: crate::source::names::Key,
+    former: luminus_names::names::Key,
 ) -> Elab<Typed> {
     let asked = Asked {
         head: Head::Former(former),

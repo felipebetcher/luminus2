@@ -84,10 +84,10 @@ use luminus_rules::{
 };
 
 use crate::search::deciders::Quietly;
-use crate::source::names::{At, Place};
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator};
 use crate::state::unknowns::Purpose;
+use luminus_names::names::{At, Place};
+use luminus_names::role_table::Role;
 
 /// A measure the checker may take, with how a reader would write it.
 pub(crate) struct Candidate {
@@ -1899,8 +1899,8 @@ fn own_function(
     statement: luminus_syntax::Statement<'_>,
     value: luminus_syntax::Node,
 ) -> Option<luminus_syntax::Node> {
-    let form = match crate::source::marks::marking(statement, value) {
-        crate::source::marks::Marking::Kind(_, operand) => operand,
+    let form = match luminus_names::marks::marking(statement, value) {
+        luminus_names::marks::Marking::Kind(_, operand) => operand,
         _ => value,
     };
     let walked = match statement.expression(form) {

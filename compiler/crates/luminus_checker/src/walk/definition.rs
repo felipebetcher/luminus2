@@ -67,13 +67,6 @@ use luminus_rules::{
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
 
 use crate::report::blame::blame;
-use crate::source::blocks::BlockSource;
-use crate::source::marks::{Marking, marking};
-use crate::source::names::{
-    At, Constructor, Elaborated, Export, Failure, Found, Gives, Names, NotChecked, Place, Program,
-    Standing, Stands,
-};
-use crate::source::role_table::Role;
 use crate::state::elaboration::{
     Elab, Elaboration, Elaborator, Own, Stop, Written, node as at_node, token as at_token,
 };
@@ -83,6 +76,13 @@ use crate::walk::ends::finish;
 use crate::walk::expression::{check_against, infer, not_built};
 use crate::walk::functions::function;
 use crate::walk::signatures::{as_written, binders_to};
+use luminus_names::blocks::BlockSource;
+use luminus_names::marks::{Marking, marking};
+use luminus_names::names::{
+    At, Constructor, Elaborated, Export, Failure, Found, Gives, Names, NotChecked, Place, Program,
+    Standing, Stands,
+};
+use luminus_names::role_table::Role;
 use luminus_structures::{Map, Set};
 
 /// The end of a statement of the block: the rules end it with the bodies
@@ -448,7 +448,7 @@ pub fn elaborate<'s>(
             .symbols
             .into_vec()
             .into_iter()
-            .map(|symbol| crate::source::names::ExternalSymbol {
+            .map(|symbol| luminus_names::names::ExternalSymbol {
                 member: symbol
                     .member
                     .and_then(|member| members.get(member.index()).copied().flatten()),

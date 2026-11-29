@@ -82,8 +82,8 @@ use luminus_rules::{BinderPart, DefaultPart, Step, Typed, Value};
 use luminus_syntax::Node;
 
 use crate::asking::shapes::Stands;
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop};
+use luminus_names::role_table::Role;
 
 /// The type of a log's monoid, typed by the rule of a function type: the
 /// binders of the former up to `binder`, each of its type there, to the
@@ -424,7 +424,7 @@ pub(crate) fn answers(
 /// it to grow from (`language/syntax.md`, Where paths meet, Logs).
 pub(crate) fn not_held(
     check: &mut Elaborator<'_>,
-    at: crate::source::names::At,
+    at: luminus_names::names::At,
     (index, start): (Value, Value),
 ) -> Stop {
     let index = crate::report::printer::printed(check, index);

@@ -1,0 +1,20 @@
+//! What a block is read from: the statements of a file grouped into
+//! blocks and the paths a file writes from a root (`blocks`), the names
+//! of a file, the module a file is once checked and the modules of a run
+//! (`names`), what a block asks of what is outside it (`outside`), what
+//! the prefixes at the head of a node say (`marks`), and the roles the
+//! compiler reads with the run's table of their declarations
+//! (`role_table`).
+
+pub mod blocks;
+pub mod marks;
+pub mod names;
+pub mod outside;
+pub mod role_table;
+
+pub use blocks::{BlockSource, PathWritten, blocks, exported, reaches, written};
+pub use names::{
+    At, Below, Constructor, Elaborated, Export, ExternalSymbol, Failure, Found, Gives, Header,
+    Module, Names, NotChecked, Place, Program, Reached, Stands,
+};
+pub use role_table::{Role, Roles, declared as roles_declared};

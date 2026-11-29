@@ -54,10 +54,11 @@
 //! mention) for what a root says, and the sort of what is reported.
 //! Space: the blocks of the run, and one region for each thread.
 
-use luminus_checker::{
-    Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, elaborate, written,
-};
+use luminus_checker::elaborate;
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
+use luminus_names::{
+    Below, Failure, Gives, Header, Module, Names, Program, Stands, blocks, written,
+};
 use luminus_rules::{Admissions, AdmittedBlocks, Limits, Prototype, Region, Rule};
 use std::ops::Range;
 use std::sync::Arc;
@@ -862,7 +863,7 @@ fn check_file(
         );
         region = used;
         let place =
-            |place: luminus_checker::Place| at(place.bytes(statements[place.statement as usize]));
+            |place: luminus_names::Place| at(place.bytes(statements[place.statement as usize]));
         let said = found.diagnostics.len();
         for diagnostic in &elaborated.diagnostics {
             found.diagnostics.push(diagnostic.clone().map_places(place));

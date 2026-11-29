@@ -21,8 +21,8 @@ use std::sync::Arc;
 
 use luminus_rules::terms::{Block, Member};
 
-use crate::source::names::{Constructor, Names, Program, Reached, Slot, Stands};
-use crate::source::role_table::Role;
+use crate::names::{Constructor, Names, Program, Reached, Slot, Stands};
+use crate::role_table::Role;
 
 /// What a name of the file stands for to a statement: brought by a
 /// statement before it.
@@ -80,12 +80,12 @@ pub enum Instance<'a> {
     Declared(&'a Arc<Block>, Member),
     /// None, where an instance whose type failed may be the one: the name
     /// of the definition, and where it failed.
-    RestsOn(&'a str, &'a crate::source::names::Failure),
+    RestsOn(&'a str, &'a crate::names::Failure),
     Absent,
 }
 
 /// The instance at a slot as the file and the modules of the trait and
-/// of the former hold it (`asking/instances.rs`, The table of instances): the
+/// of the former hold it (`luminus_checker`, `asking/instances.rs`, The table of instances): the
 /// file holds a slot whose keys are of the file or of the block in work,
 /// and the module of a key of another file holds the rest.
 #[must_use]

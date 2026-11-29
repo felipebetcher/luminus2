@@ -96,8 +96,8 @@ use luminus_rules::{
 
 use crate::asking::shapes::{constructor_head, former_of};
 use crate::search::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator};
+use luminus_names::role_table::Role;
 use luminus_structures::Set;
 
 /// The former of a type, as the hypotheses are kept by head

@@ -36,8 +36,8 @@ use luminus_rules::terms::{Acts, Declaration, Member, Read};
 use luminus_rules::{Reason, Wrong};
 
 use crate::report::blame::blame;
-use crate::source::names::Place;
 use crate::state::elaboration::{Elaborator, Stop};
+use luminus_names::names::Place;
 
 /// States on each definition of the block whether it is an action, from
 /// the reasons its walk found, decides each binding that waited for it,

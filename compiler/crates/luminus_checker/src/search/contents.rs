@@ -45,8 +45,8 @@ use luminus_diagnostics::{Code, Message};
 
 use crate::asking::library::library_value;
 use crate::search::deciders::{Answer, Failure, Goal, Proof};
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator};
+use luminus_names::role_table::Role;
 
 /// The decider of `Full(content)` (`search/deciders.rs`): a content
 /// `.Initialized(v)` is the constructor of `Full` at `v` with `Filled(v)`

@@ -34,10 +34,10 @@ use luminus_rules::terms::{Block, Member};
 use luminus_rules::{Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node, Postfix, Token};
 
-use crate::source::names::{Failure, Found, Module, Names, Program, Reached, Slot, Stands};
 use crate::state::elaboration::{
     Elab, Elaboration, Elaborator, Stop, node as at_node, token as at_token,
 };
+use luminus_names::names::{Failure, Found, Module, Names, Program, Reached, Slot, Stands};
 
 /// What a name stands for where it is written.
 pub(crate) enum Resolved<'s> {
@@ -67,10 +67,10 @@ pub(crate) fn resolve<'s>(run: &Elaboration<'s>, written: &'s str, head: bool) -
         return Resolved::Own(own.member);
     }
     let names: &'s Names = run.names;
-    if let Some(stands) = crate::source::outside::name(names, written, now) {
+    if let Some(stands) = luminus_names::outside::name(names, written, now) {
         return Resolved::Stands(stands);
     }
-    if head && crate::source::outside::root(run.program, written) {
+    if head && luminus_names::outside::root(run.program, written) {
         return Resolved::Root;
     }
     Resolved::Outside
@@ -181,7 +181,7 @@ fn through<'s>(
                 path.push('.');
                 path.push_str(statement.token_text(step));
                 let program: &'s Program = run.program;
-                standing = match crate::source::outside::path(program, &path) {
+                standing = match luminus_names::outside::path(program, &path) {
                     Some(Reached::Folder) => Standing::Root(path),
                     Some(Reached::File(file)) => match program.module(file) {
                         Some(module) => {
@@ -433,7 +433,7 @@ pub(crate) enum InTable<'s> {
     /// None, where an instance whose type failed, which has no slot, may
     /// be the one: what asked rests on that definition, of the block in
     /// work where it has no `Failure`.
-    RestsOn(&'s str, Option<&'s crate::source::names::Failure>),
+    RestsOn(&'s str, Option<&'s luminus_names::names::Failure>),
     Absent,
 }
 
@@ -444,8 +444,8 @@ impl<'s> crate::state::elaboration::Elaboration<'s> {
         &self,
         address: usize,
     ) -> Option<&'s std::sync::Arc<luminus_rules::terms::Block>> {
-        let names: &'s crate::source::names::Names = self.names;
-        let program: &'s crate::source::names::Program = self.program;
+        let names: &'s luminus_names::names::Names = self.names;
+        let program: &'s luminus_names::names::Program = self.program;
         let names = match names.order.contains_key(&address) {
             true => names,
             false => &program.home(address)?.names,
@@ -466,11 +466,11 @@ impl<'s> crate::state::elaboration::Elaboration<'s> {
         if let Some((_, member)) = self.instances_in_work.iter().find(|(at, _)| *at == slot) {
             return InTable::Declared(None, *member);
         }
-        let names: &'s crate::source::names::Names = self.names;
-        let program: &'s crate::source::names::Program = self.program;
+        let names: &'s luminus_names::names::Names = self.names;
+        let program: &'s luminus_names::names::Program = self.program;
         let own = |address: usize| address == 0 || names.holds(address);
-        match crate::source::outside::instance(names, program, slot) {
-            crate::source::outside::Instance::Declared(block, member) => {
+        match luminus_names::outside::instance(names, program, slot) {
+            luminus_names::outside::Instance::Declared(block, member) => {
                 InTable::Declared(Some(block), member)
             }
             // A failed instance of the block in work comes before one of
@@ -478,10 +478,10 @@ impl<'s> crate::state::elaboration::Elaboration<'s> {
             _ if (own(slot.0.0) || own(slot.1.0)) && !self.instances_failed.is_empty() => {
                 InTable::RestsOn(self.instances_failed[0].0, None)
             }
-            crate::source::outside::Instance::RestsOn(name, failure) => {
+            luminus_names::outside::Instance::RestsOn(name, failure) => {
                 InTable::RestsOn(name, Some(failure))
             }
-            crate::source::outside::Instance::Absent => InTable::Absent,
+            luminus_names::outside::Instance::Absent => InTable::Absent,
         }
     }
 }

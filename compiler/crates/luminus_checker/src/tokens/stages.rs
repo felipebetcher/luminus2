@@ -19,10 +19,10 @@ use crate::asking::unify::{
 };
 use crate::report::blame::blame;
 use crate::search::deciders::{Decision, When};
-use crate::source::names::At;
 use crate::state::elaboration::{Elab, Elaborator, Stop};
 use crate::state::unknowns::{Purpose, Waiting, Waits};
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_names::names::At;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Held, Refusal, Value, Wrong};
 use value_open::ValueOpen;
@@ -263,7 +263,7 @@ pub(crate) fn token(check: &mut Elaborator<'_>, open: &Open, ending: Ending) -> 
     // The token is found, and used where its binder stood, in the scope
     // the unknown was made in, under the refinement it was made under.
     let found = in_own_scope(check, unknown, |check, _| {
-        let crate::source::names::At::Node(node) = at else {
+        let luminus_names::names::At::Node(node) = at else {
             return Ok::<_, crate::state::elaboration::Stop>(Staged::NotMine);
         };
         // The search reads the path to where the request stood.

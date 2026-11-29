@@ -46,9 +46,9 @@ use luminus_rules::terms::{
 use luminus_rules::{Arguments, Check, Judged, Reads, Refusal, Shape, Sign, Value, Wrong};
 
 use crate::search::decisions::{HELD, Held};
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop};
 use crate::walk::operators::{Domain, FUNCTIONS};
+use luminus_names::role_table::Role;
 use luminus_structures::Set;
 
 /// A check a message is written over (`Reads`): the one in work, or one
@@ -1049,7 +1049,7 @@ impl<'r, 's> Spelling<'r, 's> {
             return written.to_owned();
         }
         if let Some(module) = self.run.home(Some(block))
-            && let Some((crate::source::names::Reach::Own, name)) =
+            && let Some((luminus_names::names::Reach::Own, name)) =
                 module.names.written(block, member)
         {
             return format!("{}.{name}", module.name());
@@ -1168,7 +1168,7 @@ impl Naming for Spelling<'_, '_> {
 /// The name of each constructor of a former, by its number.
 fn named_by_number(
     members: &[Member],
-    known: &[crate::source::names::Constructor],
+    known: &[luminus_names::names::Constructor],
 ) -> Vec<Option<String>> {
     members
         .iter()
@@ -1354,7 +1354,7 @@ pub(crate) fn mismatch<'s, C: Says<'s>>(
     found: Value,
     expected: Value,
     section: &str,
-    at: crate::source::names::At,
+    at: luminus_names::names::At,
 ) -> crate::state::elaboration::Stop {
     let quoted = |check: &mut Elaborator<'s, C>, value| {
         check
@@ -1466,8 +1466,8 @@ pub(crate) fn mismatch<'s, C: Says<'s>>(
 /// terms of the module).
 #[must_use]
 pub fn dump_core(
-    module: &crate::source::names::Module,
-    program: &crate::source::names::Program,
+    module: &luminus_names::names::Module,
+    program: &luminus_names::names::Program,
 ) -> String {
     let mut out = String::new();
     for block in &module.names.blocks {
@@ -1535,8 +1535,8 @@ pub fn dump_core(
 /// The names a frozen block of a module is written with.
 struct Dumped<'a> {
     block: &'a Arc<Block>,
-    names: &'a crate::source::names::Names,
-    program: &'a crate::source::names::Program,
+    names: &'a luminus_names::names::Names,
+    program: &'a luminus_names::names::Program,
 }
 
 impl Dumped<'_> {
@@ -1555,7 +1555,7 @@ impl Dumped<'_> {
             return written.to_owned();
         }
         if let Some(module) = self.program.home(Arc::as_ptr(block) as usize)
-            && let Some((crate::source::names::Reach::Own, name)) =
+            && let Some((luminus_names::names::Reach::Own, name)) =
                 module.names.written(block, member)
         {
             return format!("{}.{name}", module.name());

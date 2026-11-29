@@ -24,13 +24,13 @@
 //! each step bounded by the budget of steps.
 
 use crate::search::decisions::{HELD, Held};
-use crate::source::names::{Key, Slot};
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::state::resolve::{InTable, Instanced};
 use crate::walk::expression::Operand;
 use crate::walk::operators::{Domain, Operation, Spelling};
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_names::names::{Key, Slot};
+use luminus_names::role_table::Role;
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
 use luminus_syntax::Node;
@@ -100,7 +100,7 @@ pub(crate) fn slot_of(
     // A judgment by its former, before a definition of one, as `NoSize`,
     // unfolds to what it states.
     let (trait_, argument) = if let Some((judgment, argument)) = check.judgment_goal(type_)?
-        && let Some(role) = crate::source::role_table::Role::of_judgment(judgment)
+        && let Some(role) = luminus_names::role_table::Role::of_judgment(judgment)
         && let Some((block, member)) = check.elaboration.role(role)
     {
         ((std::sync::Arc::as_ptr(block) as usize, member), argument)
@@ -264,7 +264,7 @@ pub(crate) type Applied = (Vec<(Unknown, Value, Value)>, Value, Value);
 pub(crate) fn applied(
     check: &mut Elaborator<'_>,
     target: luminus_rules::terms::Target,
-    at: crate::source::names::At,
+    at: luminus_names::names::At,
 ) -> Elab<Applied> {
     let (member, type_) =
         crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;

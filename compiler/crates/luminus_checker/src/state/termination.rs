@@ -54,9 +54,9 @@ use luminus_rules::terms::{Declaration, Holds, Measure, Member, Read as _, Targe
 use luminus_rules::{Below, Candidates, CycleMention, HeldWhere, HoldsQuestion, Passed};
 use luminus_structures::{Map, Set, strongly_connected};
 
-use crate::source::names::Place;
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elaboration, Elaborator};
+use luminus_names::names::Place;
+use luminus_names::role_table::Role;
 
 type Mention = CycleMention;
 

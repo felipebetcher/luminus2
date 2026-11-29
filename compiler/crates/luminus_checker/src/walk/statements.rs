@@ -30,9 +30,6 @@ use luminus_syntax::{Children, Expression, Node, Pattern, StatementForm, Token};
 
 use crate::asking::unify::{Since, unknown_at};
 use crate::report::blame::blame;
-use crate::source::marks::{Marking, marking};
-use crate::source::names::Stands;
-use crate::source::role_table::Role;
 use crate::state::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
 use crate::state::roles::role_mention;
 use crate::state::unknowns::Purpose;
@@ -44,6 +41,9 @@ use crate::walk::expression::{check_against, infer, not_built, operand, written_
 use crate::walk::front::Front;
 use crate::walk::paths::{Leaves, leave};
 use crate::walk::tuples::tuple;
+use luminus_names::marks::{Marking, marking};
+use luminus_names::names::Stands;
+use luminus_names::role_table::Role;
 
 /// A block: its statements in a loop, each by the rule of a statement of
 /// a sequence, then its value, against the type expected where there is
@@ -742,7 +742,7 @@ fn module_bound<'s>(check: &mut Elaborator<'s>, item: Node) -> Elab<bool> {
                 };
                 let field = entry.name.unwrap_or(bound);
                 match module.field(source.token_text(field)) {
-                    (crate::source::names::Found::Public, Some(stands)) => {
+                    (luminus_names::names::Found::Public, Some(stands)) => {
                         run.bind_alias(source.token_text(bound), stands);
                     }
                     (found, _) => {

@@ -9,12 +9,12 @@
 //! Time: O(1) beside the rule and the walk of the part; a call costs its
 //! steps, each answered once.
 
-use crate::source::names::At;
 use crate::state::elaboration::{Elab, Elaborator};
 use crate::state::unknowns::Purpose;
 use crate::tokens::in_front::Writing;
 use crate::walk::call::Answer;
 use crate::walk::expression::met;
+use luminus_names::names::At;
 use luminus_rules::terms::{Class, Unknown};
 use luminus_rules::{CallStep, Expected, Fresh, Parameter, Typed, Value};
 use luminus_syntax::Node;
@@ -45,7 +45,7 @@ pub(crate) fn unknown_type(check: &mut Elaborator<'_>, at: At) -> Elab<Typed> {
 }
 
 /// Says where what is walked next stands, for the count of uses.
-pub(crate) fn stand_at(check: &mut Elaborator<'_>, at: crate::source::names::At) {
+pub(crate) fn stand_at(check: &mut Elaborator<'_>, at: luminus_names::names::At) {
     let run = &mut check.elaboration;
     run.standing_at = at;
     let place = run.place(at);

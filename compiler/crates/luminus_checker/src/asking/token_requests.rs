@@ -380,7 +380,7 @@ pub(crate) fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
 pub(crate) enum Head {
     /// The former's key: the address of its block, zero for the block in
     /// work, and its member, as the table of instances keys it.
-    Former(crate::source::names::Key),
+    Former(luminus_names::names::Key),
     Spine {
         root: Rooted,
         fields: Vec<u32>,
@@ -391,7 +391,7 @@ pub(crate) enum Head {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Rooted {
     Local(Local),
-    Member(crate::source::names::Key),
+    Member(luminus_names::names::Key),
 }
 
 /// The key of a member of a block: the address of the block, zero for the
@@ -399,7 +399,7 @@ pub(crate) enum Rooted {
 pub(crate) fn member_key(
     block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
     member: luminus_rules::terms::Member,
-) -> crate::source::names::Key {
+) -> luminus_names::names::Key {
     (
         crate::state::elaboration::address(block).unwrap_or(0),
         member,

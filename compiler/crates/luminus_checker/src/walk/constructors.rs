@@ -14,14 +14,14 @@ use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Node, Token};
 
 use crate::report::blame::text;
-use crate::source::marks::marking;
-use crate::source::names::Constructor;
 use crate::state::elaboration::{Elab, Elaborator, Stop, address, node as at_node};
 use crate::tokens::checked::{checked, stand_at};
 use crate::tokens::in_front::alone;
 use crate::walk::call::{Answer, Entries, One, argument, read_entries};
 use crate::walk::expression::{Operand, builds, call_with, left_out_of};
 use crate::walk::statements::no_value;
+use luminus_names::marks::marking;
+use luminus_names::names::Constructor;
 
 /// The type a constructor is asked of, where a former stands before the
 /// dot: the former as applied, or with every parameter left out, each
@@ -385,7 +385,7 @@ pub(crate) fn unknown_constructor_of(
 }
 
 /// The mark, whether it is `constant`, and the type of a type written
-/// at the head of a binder or of a statement (`source/marks.rs`).
+/// at the head of a binder or of a statement (`luminus_names`, `marks.rs`).
 pub(crate) fn marked_type(
     check: &Elaborator<'_>,
     declared_type: Node,

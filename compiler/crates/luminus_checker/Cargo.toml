@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+luminus_names = { workspace = true }
 luminus_syntax = { workspace = true }
 luminus_levels = { workspace = true }
 luminus_rules = { workspace = true }

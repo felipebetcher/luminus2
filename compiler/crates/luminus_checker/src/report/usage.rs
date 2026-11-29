@@ -16,8 +16,8 @@ use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_rules::{Fault, FaultKind, Wrong};
 
 use crate::report::printer::Says;
-use crate::source::names::{At, Place};
 use crate::state::elaboration::Elaborator;
+use luminus_names::names::{At, Place};
 
 /// The code of a fault.
 pub(crate) fn code(kind: FaultKind) -> Code {
