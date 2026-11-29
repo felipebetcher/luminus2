@@ -99,8 +99,8 @@ module again at each of its places.
 today, each about a minute of checking at each place it passes one,
 are one list, `KEPT_OUT` (`luminus_cli/tests/runner`), each with the
 cause that keeps it there; a program that reaches one of them is on it
-too. A run leaves them out, and so `check.sh` does, but the run that
-closes a phase and a run whose filter names one. Each stays on
+too. Every run leaves them out, `check.sh` and the run that closes a
+phase too, but a run whose filter names one. Each stays on
 `scratchpad/specification/failing.md`. A name comes off the list in
 the commit that closes its cause, and the list goes when it is empty.
 

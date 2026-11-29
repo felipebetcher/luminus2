@@ -55,8 +55,8 @@ pub fn beside(program: &str) -> bool {
 }
 
 /// The programs that run a budget of the default limits out, each with
-/// the cause that keeps it here (`tests/CLAUDE.md`, Kept out): a run
-/// leaves them out but the run that closes a phase and a run whose
+/// the cause that keeps it here (`tests/CLAUDE.md`, Kept out): every run
+/// leaves them out, the run that closes a phase too, but a run whose
 /// filter names them. Each passes about a minute of checking at each
 /// place, so they made a run of the suite eight minutes in place of
 /// three. A name goes in the commit that closes its cause, and the list
@@ -82,12 +82,10 @@ pub const KEPT_OUT: [(&str, &str); 6] = [
     ),
 ];
 
-/// Whether a run leaves a program out: it is on `KEPT_OUT`, the run is
-/// not the one that closes a phase, and no filter of the run is a part
-/// of its path.
-pub fn kept_out(program: &str, run: Tunings, filters: &[String]) -> bool {
-    run != Tunings::All
-        && KEPT_OUT.iter().any(|(name, _)| *name == program)
+/// Whether a run leaves a program out: it is on `KEPT_OUT` and no filter
+/// of the run is a part of its path.
+pub fn kept_out(program: &str, filters: &[String]) -> bool {
+    KEPT_OUT.iter().any(|(name, _)| *name == program)
         && !filters
             .iter()
             .any(|filter| program.contains(filter.as_str()))
