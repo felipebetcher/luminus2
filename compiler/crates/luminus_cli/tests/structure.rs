@@ -38,10 +38,11 @@
 //!   rules), each a crate but the top: `luminus_work`,
 //!   `luminus_conversion`, `luminus_count`, `luminus_typing`,
 //!   `luminus_writer`, then `luminus_rules`. A crate's boundary keeps it
-//!   from naming one above; what a lower crate makes public for the
-//!   layers above and takes code of theirs is listed in `HANDED_CODE`
-//!   (`ACROSS_LAYERS`), since the checker reaches it through the layers
-//!   of `Check`.
+//!   from naming one above, and what a lower crate offers only the
+//!   layers above is the trait of its layer (`<Layer>ForRules`), which
+//!   `luminus_rules` does not re-export, so whoever drives the rules
+//!   cannot name it. Code a driver may hand a function it can name is
+//!   listed in `HANDED_CODE`.
 //! - A limit only refuses (`CLAUDE.md`). `CONSTANTS` lists each integer
 //!   constant of the sources, with whether it is a bound and what it
 //!   refuses, or why it changes no answer. A constant that would stand
@@ -2272,11 +2273,14 @@ fn each_question_is_decided_where_it_is_listed() {
     );
 }
 
-/// The checker writes no term but through a rule, and
-/// tells no rule a type that no rule answered: it names no builder of
-/// terms, and no sort it makes up as the type of a part.
+/// The checker tells no rule a type that no rule answered: it names no
+/// sort it makes up as the type of a part. That it writes no term is
+/// held by its dependencies: it reads terms through `luminus_rules`
+/// (`terms`), which gives no builder, and has the rules' writer only by
+/// a shared reference. A value is data a driver makes as the rules do,
+/// so no type tells a sort made up from one a rule found.
 #[test]
-fn the_checker_writes_through_the_rules_alone() {
+fn the_checker_makes_up_no_sort() {
     let mut found = Vec::new();
     for file in sources() {
         let name = name_of(&file);
@@ -2284,13 +2288,11 @@ fn the_checker_writes_through_the_rules_alone() {
             continue;
         }
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
-        for named in ["TermBuilder", "Value::sort("] {
-            if text.contains(named) {
-                found.push(format!("{name} {named}"));
-            }
+        if text.contains("Value::sort(") {
+            found.push(name);
         }
     }
-    assert!(found.is_empty(), "the checker names: {found:?}");
+    assert!(found.is_empty(), "the checker makes up a sort: {found:?}");
 }
 
 /// The roles the search for tokens names (`luminus_checker`,
@@ -2602,32 +2604,20 @@ fn the_decider_of_valid_names_its_roles() {
 /// them, which runs its own code inside a bracket (`log.rs`,
 /// `Driver`), advances a step, or gives data, as
 /// the facts of a judgment are given (`judgment.rs`). What is listed is
-/// whoever finds the ranks, the one call of the rules, and a search of
-/// the proposer's own in `writer/`, which the rules never run.
-/// Why a function of a lower crate of the rules takes code: the rules of
-/// a layer above call it with code of their own across the boundary of
-/// a crate. The checker reaches it through the layers of `Check` and
-/// calls it nowhere.
-const ACROSS_LAYERS: &str =
-    "code of the rules of a layer above, which call it across the boundary of a crate";
-
+/// whoever finds the ranks, the one call of the rules, a search of the
+/// proposer's own in `writer/`, which the rules never run, and the one
+/// writer of terms, which no driver holds but by a shared reference.
+/// What a crate of the rules offers only the layers above it, a driver
+/// cannot name (`<Layer>ForRules`), and is not scanned.
 const HANDED_CODE: &[(&str, &str)] = &[
     ("luminus_rules/src/check.rs new", RANKS),
-    ("luminus_conversion/src/goals.rs goal_head", ACROSS_LAYERS),
-    ("luminus_conversion/src/mentions.rs new", ACROSS_LAYERS),
+    ("luminus_rules/src/check.rs over", RANKS),
     (
-        "luminus_conversion/src/unify.rs unify_indices",
-        ACROSS_LAYERS,
+        "luminus_work/src/builder.rs write",
+        "the rules writing a node of their own: a driver has the writer only by a shared \
+         reference (`Check::writer`), since only the rules make one (`Work::new`), so it cannot \
+         call this",
     ),
-    ("luminus_count/src/entries.rs leaned_decided", ACROSS_LAYERS),
-    ("luminus_count/src/layer.rs logged_at", ACROSS_LAYERS),
-    (
-        "luminus_typing/src/forms.rs has_type_or_waits",
-        ACROSS_LAYERS,
-    ),
-    ("luminus_typing/src/typed.rs stated", ACROSS_LAYERS),
-    ("luminus_work/src/builder.rs write", ACROSS_LAYERS),
-    ("luminus_work/src/layer.rs evaluating", ACROSS_LAYERS),
     ("luminus_levels/src/facts.rs new", RANKS),
     (
         "luminus_writer/src/rule_stands.rs rule_stands",
@@ -2643,14 +2633,16 @@ const RANKS: &str = "whoever finds the ranks, asked as each fact about levels co
     runs the rules, and is trusted for nothing, every fact checked against the ranks it states \
     at the end";
 
-/// No public function of the rules takes code of whoever drives it but
-/// those of `HANDED_CODE`, a closure, a function, or a name of one, and
+/// No public function of the rules a driver can name takes code of
+/// whoever drives it but those of `HANDED_CODE`, a closure, a function,
+/// or a name of one, and
 /// the brackets: a function generic over the driver (`Driver`), whose
 /// code is given the driver alone (`FnOnce(&mut D`), so it is closed on
 /// every path and the code reaches nothing of the rules but what the
 /// driver lends (`log.rs`, `Driver`).
 #[test]
 fn the_rules_run_code_of_whoever_drives_them_only_in_a_bracket() {
+    let driven = given_to_drivers();
     let markers = [
         "impl Fn", "dyn Fn", "FnMut", "FnOnce", "Opens<", "Stops<", "Ranks",
     ];
@@ -2663,8 +2655,18 @@ fn the_rules_run_code_of_whoever_drives_them_only_in_a_bracket() {
             continue;
         }
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let types = impl_types(&text);
+        // A crate of the rules beneath the top, which whoever drives the
+        // rules depends on not at all; the levels it depends on.
+        let lower = RULES.iter().any(|rules| name.starts_with(rules))
+            && !name.starts_with("luminus_rules/src/");
         let mut rest = text.as_str();
         while let Some(at) = rest.find("pub fn ") {
+            let offset = text.len() - rest.len() + at;
+            let named = types
+                .iter()
+                .find(|(open, close, _)| *open < offset && offset < *close)
+                .map(|(_, _, type_)| type_.as_str());
             let signature = &rest[at..];
             let end = signature.find(['{', ';']).unwrap_or(signature.len());
             let signature = &signature[..end];
@@ -2679,7 +2681,12 @@ fn the_rules_run_code_of_whoever_drives_them_only_in_a_bracket() {
                 && !["implFn(", "dynFn", "FnMut", "Opens<", "Stops<", "Ranks"]
                     .iter()
                     .any(|marker| compact.contains(marker));
-            if markers.iter().any(|marker| signature.contains(marker)) && !bracket {
+            let reached = !lower
+                || match named {
+                    Some(type_) => LAYERS.contains(&type_) || driven.contains(type_),
+                    None => driven.contains(function.as_str()),
+                };
+            if markers.iter().any(|marker| signature.contains(marker)) && !bracket && reached {
                 found.push(format!("{name} {function}"));
             }
             rest = &rest[at + "pub fn ".len()..];
@@ -2970,6 +2977,90 @@ fn closing(bytes: &[u8], open: usize) -> usize {
         }
     }
     bytes.len()
+}
+
+/// The layers of the check, whose public methods a driver reaches
+/// through `Check`.
+const LAYERS: &[&str] = &[
+    "Work",
+    "Converting",
+    "Counting",
+    "Typing",
+    "Writing",
+    "Check",
+];
+
+/// The names `luminus_rules` gives whoever drives the rules from the
+/// crates beneath it: each name its `pub use` lines end in.
+fn given_to_drivers() -> BTreeSet<String> {
+    let file = sources()
+        .into_iter()
+        .find(|file| name_of(file) == "luminus_rules/src/lib.rs")
+        .expect("the rules are read");
+    let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+    let mut names = BTreeSet::new();
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("pub use ") {
+        let end = rest[at..].find(';').map_or(rest.len(), |end| at + end);
+        let statement = &rest[at + "pub use ".len()..end];
+        for word in statement.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
+            if !word.is_empty() {
+                names.insert(word.to_owned());
+            }
+        }
+        rest = &rest[end..];
+    }
+    names
+}
+
+/// The ranges of the bodies of the `impl`s of a text, each with the name
+/// of the type it is for.
+fn impl_types(text: &str) -> Vec<(usize, usize, String)> {
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find("impl") {
+        let start = from + at;
+        from = start + 4;
+        let before = start > 0 && is_word(bytes[start - 1]);
+        let after = bytes.get(start + 4).is_some_and(|byte| is_word(*byte));
+        if before || after {
+            continue;
+        }
+        let Some(brace) = text[start..].find('{') else {
+            break;
+        };
+        let open = start + brace;
+        let header = &text[start + 4..open];
+        let header = header.split(" where").next().unwrap_or(header);
+        let target = header.rsplit(" for ").next().unwrap_or(header);
+        let target = target.trim_start();
+        // Past the generics of the `impl`, the last segment of the path.
+        let target = if header.trim_start().starts_with('<') && !header.contains(" for ") {
+            let mut depth = 0_usize;
+            let mut cut = 0;
+            for (index, character) in target.char_indices() {
+                match character {
+                    '<' => depth += 1,
+                    '>' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            cut = index + 1;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            &target[cut..]
+        } else {
+            target
+        };
+        let path = target.trim().split('<').next().unwrap_or("");
+        let type_ = path.rsplit("::").next().unwrap_or("").trim().to_owned();
+        found.push((open, closing(bytes, open), type_));
+    }
+    found
 }
 
 /// The ranges of the bodies of the `impl`s of a text.

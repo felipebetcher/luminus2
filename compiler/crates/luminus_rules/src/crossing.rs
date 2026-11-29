@@ -34,7 +34,9 @@
 //! Time: O(the nodes of the layout of each binder and of the result).
 //! Space: the C type, one node for each node of the layout that has bytes.
 
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::{Class, Kind};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::check::Check;
 use crate::value::{RigidNode, Value};
@@ -142,7 +144,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(layout) = self.weak_head(layout)? else {
             return Ok(None);
         };
-        let call = RigidNode::new(self.state.region()[layout].mention(), None);
+        let call = RigidNode::new(self.state().region()[layout].mention(), None);
         let Some(mut words) = self.layout_words(call)? else {
             return Ok(None);
         };

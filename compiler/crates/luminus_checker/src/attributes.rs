@@ -52,8 +52,8 @@ use std::num::NonZeroU64;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::Declared;
+use luminus_rules::terms::{Kind, Polarities, Polarity, TagWidth};
 use luminus_syntax::{Children, Expression, Node, Statement, Token};
-use luminus_terms::{Kind, Polarities, Polarity, TagWidth};
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
 use crate::marks::{Marking, marking};

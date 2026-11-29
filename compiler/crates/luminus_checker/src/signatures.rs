@@ -9,12 +9,12 @@
 
 use luminus_diagnostics::{Code, Message};
 
+use luminus_rules::terms::{Class, Kind, Kinded, Unknown};
 use luminus_rules::{
     AwaitedSignature, BinderPart, BindersStep, Closing, DefaultPart, Environment, Expected, Fresh,
     Typed, Value,
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix};
-use luminus_terms::{Class, Kind, Kinded, Unknown};
 
 use crate::constructors::marked_type;
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
@@ -159,7 +159,7 @@ impl<'a> SourceBinders<'a> {
         &self,
         check: &mut Elaborator<'_>,
         position: usize,
-    ) -> Option<luminus_terms::Name> {
+    ) -> Option<luminus_rules::terms::Name> {
         let written = self.written_name(check, position)?;
         Some(check.check.name(written))
     }
@@ -205,8 +205,8 @@ impl<'a> SourceBinders<'a> {
             Item::Closed(index, _) => {
                 let run = &check.elaboration;
                 let closed = run.closed[index as usize];
-                let naming: Vec<(luminus_rules::Local, luminus_terms::BinderLevel)> = run.closed
-                    [..index as usize]
+                let naming: Vec<(luminus_rules::Local, luminus_rules::terms::BinderLevel)> = run
+                    .closed[..index as usize]
                     .iter()
                     .filter_map(|before| before.level.map(|level| (before.local, level)))
                     .collect();

@@ -8,6 +8,7 @@
 
 use crate::log::{Count, CountMark};
 use crate::memos::{CountMemos, CountMemosMark};
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::layer::{Converting, ConvertingMark};
 use luminus_work::entries::Leaned;
 use luminus_work::layer::{Layer, Work};
@@ -39,7 +40,7 @@ pub struct CountingMark<'s> {
 }
 
 impl<'s> Counting<'s> {
-    pub fn new(below: Converting<'s>) -> Self {
+    pub(crate) fn new(below: Converting<'s>) -> Self {
         Self {
             below,
             count: Count::new(),
@@ -50,7 +51,7 @@ impl<'s> Counting<'s> {
     }
 
     /// Marks this layer and the ones beneath. Every field is named here.
-    pub fn mark(&mut self) -> CountingMark<'s> {
+    pub(crate) fn mark(&mut self) -> CountingMark<'s> {
         let below = self.below.mark();
         let Self {
             below: _,
@@ -69,7 +70,7 @@ impl<'s> Counting<'s> {
     }
 
     /// Gives up what this layer and the ones beneath did since a mark.
-    pub fn back(&mut self, mark: CountingMark<'s>, keep_levels: bool) {
+    pub(crate) fn back(&mut self, mark: CountingMark<'s>, keep_levels: bool) {
         let CountingMark {
             below,
             count,
@@ -83,14 +84,14 @@ impl<'s> Counting<'s> {
     }
 
     /// Keeps what this layer and the ones beneath did since a mark.
-    pub fn commit(&mut self, mark: &CountingMark<'s>) {
+    pub(crate) fn commit(&mut self, mark: &CountingMark<'s>) {
         self.below.commit(&mark.below);
         self.count_memos.commit();
     }
 
     /// Notes that what stands at a spot is refused where what it leaned
     /// on turns out an action: a call of it where nothing runs.
-    pub fn lean(&mut self, leaned: Leaned, spot: Spot) {
+    pub(crate) fn lean(&mut self, leaned: Leaned, spot: Spot) {
         self.leans_at.push((leaned, spot));
     }
 
@@ -102,13 +103,13 @@ impl<'s> Counting<'s> {
 
     /// Where the count stands in the source: the spot an event logged now
     /// blames. O(1).
-    pub fn count_place(&self) -> Spot {
+    pub(crate) fn count_place(&self) -> Spot {
         self.count.place
     }
 
     /// Runs `log` with the count standing at `place`, as where a part
     /// taken earlier stood. O(1) beside `log`.
-    pub fn logged_at<T>(&mut self, place: Spot, log: impl FnOnce(&mut Self) -> T) -> T {
+    pub(crate) fn logged_at<T>(&mut self, place: Spot, log: impl FnOnce(&mut Self) -> T) -> T {
         let around = std::mem::replace(&mut self.count.place, place);
         let logged = log(self);
         self.count.place = around;
@@ -116,31 +117,31 @@ impl<'s> Counting<'s> {
     }
 
     /// Whether the walk stands in an erased position. O(1).
-    pub fn in_erased(&self) -> bool {
+    pub(crate) fn in_erased(&self) -> bool {
         self.count.erased > 0
     }
 
     /// Whether the walk stands in a position where nothing runs: erased,
     /// or held `tracked`. O(1).
-    pub fn nothing_runs_here(&self) -> bool {
+    pub(crate) fn nothing_runs_here(&self) -> bool {
         self.count.erased > 0 || self.count.tracked > 0
     }
 
     /// Whether the walk stands inside the record of a statement that
     /// declares types, which are not whole until it ends. O(1).
-    pub fn declares(&mut self, declaring: bool) {
+    pub(crate) fn declares(&mut self, declaring: bool) {
         self.count.declaring = declaring;
     }
 
     /// Whether a sequence that holds what may not end is walked, and
     /// whether a new value was named, since the member began: what its
     /// end reads. O(1).
-    pub fn holding_and_new(&self) -> (bool, bool) {
+    pub(crate) fn holding_and_new(&self) -> (bool, bool) {
         (self.count.sequences_holding > 0, self.count.new_values > 0)
     }
 
     /// A sequence that holds what may not end begins or ends. O(1).
-    pub fn sequence_holds(&mut self, begins: bool) {
+    pub(crate) fn sequence_holds(&mut self, begins: bool) {
         match begins {
             true => self.count.sequences_holding += 1,
             false => self.count.sequences_holding -= 1,
@@ -149,7 +150,7 @@ impl<'s> Counting<'s> {
 
     /// A term written back is read, or its reading ended: nothing in it
     /// is counted. O(1).
-    pub fn reading_back(&mut self, begins: bool) {
+    pub(crate) fn reading_back(&mut self, begins: bool) {
         match begins {
             true => self.count.read_back += 1,
             false => self.count.read_back -= 1,
@@ -159,39 +160,39 @@ impl<'s> Counting<'s> {
     /// The copies the replays of the block demanded since they were last
     /// taken, each with the member whose body demanded it and the place
     /// of its call. O(1).
-    pub fn take_demanded(&mut self) -> Vec<crate::replay::compiled::Demanded> {
+    pub(crate) fn take_demanded(&mut self) -> Vec<crate::replay::compiled::Demanded> {
         std::mem::take(&mut self.count.demanded)
     }
 
     /// The parts begun in the statement in work are forgotten, as a
     /// statement starts. O(the parts).
-    pub fn forget_begun(&mut self) {
+    pub(crate) fn forget_begun(&mut self) {
         self.count.begun.clear();
     }
 
     /// Says that a bracket closed on this check that opened on another,
     /// or a statement was started inside a bracket: it ends no statement
     /// and is admitted nowhere. O(1).
-    pub fn mark_replaced(&mut self) {
+    pub(crate) fn mark_replaced(&mut self) {
         self.replaced = true;
     }
 
     /// The value of a definition at the top level begins: where a
     /// function may have keys. What it answers is given back to
     /// `definition_value_ends`. O(1).
-    pub fn definition_value_begins(&mut self) -> Option<(usize, u32)> {
+    pub(crate) fn definition_value_begins(&mut self) -> Option<(usize, u32)> {
         let standing = (self.count.flows.len(), self.count.erased);
         self.count.definition.replace(standing)
     }
 
     /// The value of a definition at the top level ended. O(1).
-    pub fn definition_value_ends(&mut self, around: Option<(usize, u32)>) {
+    pub(crate) fn definition_value_ends(&mut self, around: Option<(usize, u32)>) {
         self.count.definition = around;
     }
 
     /// A statement in front of the statement that began at `began`
     /// begins, where nothing is erased: its events stand there. O(1).
-    pub fn front_begins(&mut self, began: Option<u32>) -> Option<u32> {
+    pub(crate) fn front_begins(&mut self, began: Option<u32>) -> Option<u32> {
         began.filter(|_| self.count.erased == 0).map(|began| {
             self.count.push(crate::log::Event::Front { began });
             let front = self.count.events.len() as u32 - 1;
@@ -201,21 +202,21 @@ impl<'s> Counting<'s> {
     }
 
     /// The statement in front ended. O(1).
-    pub fn front_ends(&mut self) {
+    pub(crate) fn front_ends(&mut self) {
         self.count.push(crate::log::Event::EndFront);
         self.count.fronts.pop();
     }
 
     /// A member written inside the member in work begins, `whole` saying
     /// whether the part around was given whole. O(1).
-    pub fn member_inside_begins(&mut self, member: luminus_terms::Member, whole: bool) {
+    pub(crate) fn member_inside_begins(&mut self, member: luminus_terms::Member, whole: bool) {
         self.count.whole_around.push(whole);
         self.log(crate::log::Event::Member(member));
     }
 
     /// The member written inside ended: the part around is as whole as
     /// it was. O(1).
-    pub fn member_inside_ends(&mut self) {
+    pub(crate) fn member_inside_ends(&mut self) {
         self.log(crate::log::Event::EndMember);
         if self.count.whole_around.pop() == Some(true) {
             self.count.built_at = Some(self.count.events.len());
@@ -225,7 +226,7 @@ impl<'s> Counting<'s> {
     /// A slot of the log for what may not end where a part is taken,
     /// said once a walk taken up later gives the part; none where the
     /// walk stands erased. O(1).
-    pub fn holding_slot(&mut self) -> Option<u32> {
+    pub(crate) fn holding_slot(&mut self) -> Option<u32> {
         (self.count.erased == 0).then(|| {
             self.count.push(crate::log::Event::Holding);
             self.count.events.len() as u32 - 1
@@ -234,7 +235,7 @@ impl<'s> Counting<'s> {
 
     /// Says what a slot of the log for what may not end holds: nothing,
     /// where it holds nothing yet, or what may not end at `place`. O(1).
-    pub fn fill_holding_slot(&mut self, slot: u32, place: Option<Spot>) {
+    pub(crate) fn fill_holding_slot(&mut self, slot: u32, place: Option<Spot>) {
         if let Some(event) = self.count.events.get_mut(slot as usize) {
             match place {
                 None => {
@@ -248,22 +249,22 @@ impl<'s> Counting<'s> {
     }
 
     /// Keeps what the body of a function ran (`memos.rs`).
-    pub fn keep_ran(&mut self, function: luminus_terms::Term, ran: crate::action::Ran) {
+    pub(crate) fn keep_ran(&mut self, function: luminus_terms::Term, ran: crate::action::Ran) {
         self.count_memos.keep_ran(function, ran);
     }
 
     /// Says that the type of its function calls through a binder.
-    pub fn call_through(&mut self, local: crate::value::Local) {
+    pub(crate) fn call_through(&mut self, local: crate::value::Local) {
         self.count_memos.call_through(local);
     }
 
     /// Notes that a statement reserved in front was leaned on. O(1).
-    pub fn leans_on(&mut self, leaned: Leaned) {
+    pub(crate) fn leans_on(&mut self, leaned: Leaned) {
         self.count.leans.push(leaned);
     }
 
     /// Ends the check and gives back the layer of conversion.
-    pub fn finish(self) -> Converting<'s> {
+    pub(crate) fn finish(self) -> Converting<'s> {
         self.below
     }
 }

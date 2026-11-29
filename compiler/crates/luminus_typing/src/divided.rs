@@ -43,6 +43,8 @@ use crate::cells::{FieldAt, FieldCell};
 use crate::layer::Typing;
 use crate::value::Value;
 use luminus_conversion::addresses::AddressStep;
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
@@ -80,7 +82,7 @@ impl Typing<'_> {
     /// What an instance of the type `instance` tells, where it is
     /// `Divisible(F)` and `F` is a former at its three binders, each at a
     /// place of its own; `Cut` otherwise. O(the arguments of the former).
-    pub fn divided(&mut self, instance: Value) -> Rule<Divided> {
+    pub(crate) fn divided(&mut self, instance: Value) -> Rule<Divided> {
         let Some(family) = self.divisible_family(instance)? else {
             return Err(Wrong::Cut.into());
         };
@@ -90,7 +92,7 @@ impl Typing<'_> {
     /// What an instance of the type `instance` tells, where it is
     /// `Shelled(F)`; none where it is of another type. O(the arguments of
     /// the former).
-    pub fn shelled(&mut self, instance: Value) -> Rule<Option<Shelled>> {
+    pub(crate) fn shelled(&mut self, instance: Value) -> Rule<Option<Shelled>> {
         match self.shelled_family(instance)? {
             Some(family) => Ok(Some(self.family(family)?)),
             None => Ok(None),
@@ -100,14 +102,14 @@ impl Typing<'_> {
     /// What a family tells, where it is a former at its `N` binders, each
     /// at a place of its own; `Cut` otherwise. O(the arguments of the
     /// former).
-    pub fn family<const N: usize>(&mut self, family: Value) -> Rule<Family<N>> {
+    pub(crate) fn family<const N: usize>(&mut self, family: Value) -> Rule<Family<N>> {
         let Some((locals, body)) = self.opened_function(family)? else {
             return Err(Wrong::Cut.into());
         };
         let Value::Rigid(rigid) = self.weak_head(body)? else {
             return Err(Wrong::Cut.into());
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         let Some(arguments) = node.arguments() else {
             return Err(Wrong::Cut.into());
         };
@@ -124,7 +126,7 @@ impl Typing<'_> {
         let mut places = [None; N];
         for place in 0..arguments.count() {
             let argument = self
-                .state
+                .state()
                 .region()
                 .value(arguments.start() + place)
                 .ok_or(Wrong::Malformed)?;
@@ -152,7 +154,7 @@ impl Typing<'_> {
     /// Whether a shell's family is the access: its former is the
     /// `Access` of `memory.lus`, which is cut with a shell and no
     /// instance. O(1).
-    pub fn of_access(&self, shelled: Shelled) -> bool {
+    pub(crate) fn of_access(&self, shelled: Shelled) -> bool {
         matches!(
             self.known_name(shelled.former),
             Some(luminus_terms::Known::Former {
@@ -165,7 +167,7 @@ impl Typing<'_> {
     /// The arguments of a token of the family at the places of its
     /// binders, where the token is the family at them; `Cut` otherwise.
     /// O(the arguments of the former).
-    pub fn family_whole<const N: usize>(
+    pub(crate) fn family_whole<const N: usize>(
         &mut self,
         family: Family<N>,
         token: Value,
@@ -173,7 +175,7 @@ impl Typing<'_> {
         let Value::Rigid(rigid) = self.weak_head(token)? else {
             return Err(Wrong::Cut.into());
         };
-        let Some(arguments) = self.state.region()[rigid].arguments() else {
+        let Some(arguments) = self.state().region()[rigid].arguments() else {
             return Err(Wrong::Cut.into());
         };
         let mut read = Vec::with_capacity(N);
@@ -182,14 +184,14 @@ impl Typing<'_> {
                 return Err(Wrong::Cut.into());
             }
             read.push(
-                self.state
+                self.state()
                     .region()
                     .value(arguments.start() + place as u32)
                     .ok_or(Wrong::Malformed)?,
             );
         }
         let whole: [Value; N] = read.try_into().map_err(|_| Wrong::Malformed)?;
-        let run = self.state.run_of(&whole);
+        let run = self.state_mut().run_of(&whole);
         let applied = self.evaluating(|machine, work| machine.applied(work, family.family, run))?;
         if !self.converts_as_it_stands(applied, token)? {
             return Err(Wrong::Cut.into());
@@ -200,14 +202,14 @@ impl Typing<'_> {
     /// The cell type, the address and the part of a token of the family,
     /// read at their places, where the token is the family at them;
     /// `Cut` otherwise. O(the arguments of the former).
-    pub fn divided_whole(&mut self, divided: Divided, token: Value) -> Rule<Whole> {
+    pub(crate) fn divided_whole(&mut self, divided: Divided, token: Value) -> Rule<Whole> {
         self.family_whole(divided, token)
     }
 
     /// The fields of the record a token of the family is at, in the
     /// program, each its number and its cell; `Cut` where none is. O(the
     /// frame).
-    pub fn divided_fields(&mut self, of: Value) -> Rule<Vec<(FieldAt, FieldCell)>> {
+    pub(crate) fn divided_fields(&mut self, of: Value) -> Rule<Vec<(FieldAt, FieldCell)>> {
         let Some(frame) = self.frame(of)? else {
             let weak = self.weak_head(of)?;
             return Err(self.refuse(weak, Wrong::NotARecord));
@@ -236,7 +238,7 @@ impl Typing<'_> {
     /// the some-type the token states, which `cell_stands` derives and
     /// compares, as the cut of an access does. O(the arguments of the
     /// former), and the frame up to the field where it mentions others.
-    pub fn divided_piece(
+    pub(crate) fn divided_piece(
         &mut self,
         divided: Divided,
         whole: Whole,

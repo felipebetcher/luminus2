@@ -50,9 +50,9 @@
 //! columns. Space: the mentions of the open definitions.
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
+use luminus_rules::terms::{Declaration, Holds, Measure, Member, Read, Target};
 use luminus_rules::{Below, Candidates, CycleMention, HeldWhere, HoldsQuestion, Passed};
 use luminus_structures::strongly_connected;
-use luminus_terms::{Declaration, Holds, Measure, Member, Read, Target};
 
 use crate::elaboration::Elaborator;
 use crate::names::Place;
@@ -276,7 +276,7 @@ fn close_part(check: &mut Elaborator<'_>, members: &[Member]) {
     run.cycles.open.retain(|member| !index.contains_key(member));
     match lists {
         Some(lists) => {
-            let cycle: Vec<luminus_terms::Ending<'_>> = members
+            let cycle: Vec<luminus_rules::terms::Ending<'_>> = members
                 .iter()
                 .zip(&lists)
                 .zip(holds)

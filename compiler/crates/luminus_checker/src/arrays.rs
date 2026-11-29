@@ -26,10 +26,10 @@
 //! seen as an array.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::terms::{Known, Table};
 use luminus_rules::{Expected, Fresh, SizedPart, Standing, Typed, Value};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node};
-use luminus_terms::{Known, Table};
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::{check_against, unknown_at};
@@ -113,7 +113,7 @@ fn erased_here(check: &Elaborator<'_>) -> bool {
         check.standing(),
         Standing::Erased
             | Standing::Held {
-                mark: Some(luminus_terms::Class::Ghost),
+                mark: Some(luminus_rules::terms::Class::Ghost),
                 ..
             }
     )

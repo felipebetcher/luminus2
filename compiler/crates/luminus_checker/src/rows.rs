@@ -438,7 +438,7 @@ impl Rows {
         for name in names {
             written.push(writing.written(check, *name)?);
         }
-        let interned: Vec<Option<luminus_terms::Name>> = written
+        let interned: Vec<Option<luminus_rules::terms::Name>> = written
             .iter()
             .map(|written| written.map(|written| check.check.name(written)))
             .collect();
@@ -496,10 +496,10 @@ impl Rows {
                 let alone = check.held(None, type_, luminus_rules::Held::Linear)?;
                 match held {
                     luminus_rules::Held::Tracked if alone != held => {
-                        Some(luminus_terms::Class::Tracked)
+                        Some(luminus_rules::terms::Class::Tracked)
                     }
                     luminus_rules::Held::Ghost if alone != held => {
-                        Some(luminus_terms::Class::Ghost)
+                        Some(luminus_rules::terms::Class::Ghost)
                     }
                     _ => None,
                 }
@@ -817,7 +817,7 @@ impl Rows {
         place: usize,
         number: u32,
         fields: &[Value],
-    ) -> Elab<(Vec<Row>, Vec<Option<luminus_terms::Name>>)> {
+    ) -> Elab<(Vec<Row>, Vec<Option<luminus_rules::terms::Name>>)> {
         let type_ = self.places[place].type_;
         let signs = match check.fields_at(type_, number)? {
             Some(telescope) => {
@@ -1539,7 +1539,7 @@ impl Rows {
     /// own (LUS2056).
     fn join_signature<'s>(
         check: &mut Elaborator<'s>,
-        (kind, body): (luminus_terms::Kind, Node),
+        (kind, body): (luminus_rules::terms::Kind, Node),
         (names, carried, facts): (&[Named], &[Handed<'s>], &[Value]),
         (expected, over_binders, meeting): (Expected, bool, Option<usize>),
     ) -> Elab<Typed> {
@@ -1547,7 +1547,8 @@ impl Rows {
         // Each binder stands for the local of a name's place, or of a
         // value carried: a type is written over the binders before it.
         let stands_for = Self::stood_for(check, names, carried)?;
-        let mut given: Vec<(Option<&'s str>, Value, Option<luminus_terms::Class>)> = Vec::new();
+        let mut given: Vec<(Option<&'s str>, Value, Option<luminus_rules::terms::Class>)> =
+            Vec::new();
         for &(name, type_, _) in names {
             given.push((Some(statement.token_text(name)), type_, None));
         }
@@ -1557,15 +1558,16 @@ impl Rows {
             given.push((handed.name, check.local_type(local), mark));
         }
         let level = crate::writes::WriterLevel::now(check);
-        let naming = |open: usize| -> Vec<(luminus_rules::Local, luminus_terms::BinderLevel)> {
-            stands_for[..open]
-                .iter()
-                .enumerate()
-                .filter_map(|(position, local)| {
-                    local.map(|local| (local, level.after(position).get()))
-                })
-                .collect()
-        };
+        let naming =
+            |open: usize| -> Vec<(luminus_rules::Local, luminus_rules::terms::BinderLevel)> {
+                stands_for[..open]
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(position, local)| {
+                        local.map(|local| (local, level.after(position).get()))
+                    })
+                    .collect()
+            };
         let typed = crate::signatures::function_type_driven(
             check,
             given.len() + facts.len(),
@@ -2132,7 +2134,7 @@ impl Rows {
                     for name in &names {
                         written.push(writing.written(check, *name)?);
                     }
-                    let interned: Vec<Option<luminus_terms::Name>> = written
+                    let interned: Vec<Option<luminus_rules::terms::Name>> = written
                         .iter()
                         .map(|written| written.map(|written| check.check.name(written)))
                         .collect();
@@ -2267,7 +2269,7 @@ pub(crate) fn motive_read_off(
 /// None where it does not, and what typing it did is given up.
 fn family_motive(
     check: &mut Elaborator<'_>,
-    family: luminus_terms::Term,
+    family: luminus_rules::terms::Term,
     inside: luminus_rules::Environment,
 ) -> Elab<Option<Motive>> {
     let tried = crate::elaboration::attempt(check, |check| {
@@ -2453,7 +2455,7 @@ fn excluded(check: &mut Elaborator<'_>, node: Node, exclusion: &Exclusion) -> El
     let typed = crate::signatures::function_type_driven(
         check,
         count + 1,
-        Some(luminus_terms::Kind::Erased),
+        Some(luminus_rules::terms::Kind::Erased),
         (None, None),
         |check, position, _| {
             let type_ = {
@@ -2475,7 +2477,7 @@ fn excluded(check: &mut Elaborator<'_>, node: Node, exclusion: &Exclusion) -> El
             // of a value.
             Ok::<_, Stop>(BinderPart {
                 name: None,
-                mark: Some(luminus_terms::Class::Ghost),
+                mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
                 type_: check.written_typed(type_)?,
             })
@@ -2747,7 +2749,7 @@ fn difference(check: &mut Elaborator<'_>, node: Node, sides: [Value; 3]) -> Elab
     let typed = crate::signatures::function_type_driven(
         check,
         1,
-        Some(luminus_terms::Kind::Erased),
+        Some(luminus_rules::terms::Kind::Erased),
         (None, None),
         |check, _, _| {
             let equal = crate::expression::equal_of_role(check, at_node(node), sides)?;

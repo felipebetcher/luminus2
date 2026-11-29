@@ -52,8 +52,8 @@
 //! made can be reached again. Nothing is put on the trail outside an
 //! attempt.
 
+use luminus_rules::terms::{Class, Unknown};
 use luminus_rules::{Comparison, KindQuestion, Owed, Refinement, Value, Woken};
-use luminus_terms::{Class, Unknown};
 
 use crate::elaboration::Elaborator;
 use crate::names::Place;

@@ -77,6 +77,7 @@
 //! equalities at the types of the parts of `T`, or of the fields of a
 //! side that is written.
 
+use luminus_work::for_rules::WorkForRules;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use luminus_terms::{
@@ -240,7 +241,7 @@ fn both_ways() -> &'static (Arc<Block>, Term) {
 impl<'s> Converting<'s> {
     /// What a type that is an `Equal` stands for; none for any other
     /// type, and for an equality that stays as written.
-    pub fn row_of_type(&mut self, type_: Value) -> Answer<Option<Row>> {
+    pub(crate) fn row_of_type(&mut self, type_: Value) -> Answer<Option<Row>> {
         match self.equality(type_)? {
             Some(equality) => self.row(equality),
             None => Ok(None),
@@ -248,7 +249,7 @@ impl<'s> Converting<'s> {
     }
 
     /// What an `Equal` stands for, by the head of the type of its sides.
-    pub fn row(&mut self, equality: Equality) -> Answer<Option<Row>> {
+    pub(crate) fn row(&mut self, equality: Equality) -> Answer<Option<Row>> {
         self.nested(|check| check.row_by_head(equality))
     }
 
@@ -308,7 +309,7 @@ impl<'s> Converting<'s> {
                     .map(Some)
             }
             Value::Rigid(rigid) => {
-                let node = self.state.region()[rigid];
+                let node = self.state().region()[rigid];
                 // Two closed numbers, and two integers of a fixed type
                 // written out, are equal or not at once: nothing is
                 // taken apart a `.Successor` at a time.
@@ -322,14 +323,14 @@ impl<'s> Converting<'s> {
                     Some(Known::FixedInteger { .. }) => {
                         let word = |check: &mut Self, side| -> Answer<_> {
                             Ok(match check.weak_head(side)? {
-                                Value::Literal(literal) => match check.state.region()[literal] {
+                                Value::Literal(literal) => match check.state().region()[literal] {
                                     LiteralNode::Word {
                                         negative,
                                         magnitude,
                                         ..
                                     } => Some((
                                         negative,
-                                        check.state.region().words(magnitude).to_vec(),
+                                        check.state().region().words(magnitude).to_vec(),
                                     )),
                                     _ => None,
                                 },
@@ -387,8 +388,8 @@ impl<'s> Converting<'s> {
                 None => answer = None,
             }
             let (one, other) = (
-                self.state.values().local(one),
-                self.state.values().local(other),
+                self.state_mut().values().local(one),
+                self.state_mut().values().local(other),
             );
             self.give(&mut left, one)?;
             self.give(&mut right, other)?;
@@ -420,14 +421,16 @@ impl<'s> Converting<'s> {
                 parts.extend((0..count).map(|upto| (None, upto)));
             }
             (Value::Rigid(rigid), Value::Rigid(_)) => {
-                let node = self.state.region()[rigid];
+                let node = self.state().region()[rigid];
                 if !matches!(
-                    self.state.declaration(&self.work, node.global()),
+                    self.state().declaration(self.work(), node.global()),
                     Some(Declaration::Former { .. })
                 ) {
                     return Ok(None);
                 }
-                let constructors = self.state.constructor_mentions(&self.work, node.mention());
+                let constructors = self
+                    .state()
+                    .constructor_mentions(self.work(), node.mention());
                 for (number, constructor) in (0..).zip(constructors) {
                     let Some(fields) = self.fields_of(node, constructor)?.0 else {
                         continue;
@@ -438,7 +441,7 @@ impl<'s> Converting<'s> {
             }
             _ => return Ok(None),
         }
-        let types = self.state.values().reserve(parts.len());
+        let types = self.state_mut().values().reserve(parts.len());
         for (position, (constructor, upto)) in parts.iter().enumerate() {
             let node = RowNode::Over {
                 former: equality.former,
@@ -448,7 +451,7 @@ impl<'s> Converting<'s> {
                 constructor: *constructor,
                 upto: *upto,
             };
-            let over = self.state.values().row(node);
+            let over = self.state_mut().values().row(node);
             // With no binder before it, the part is the equality itself.
             let type_ = if *upto == 0 {
                 let telescope = self.over_telescope(over)?;
@@ -456,12 +459,12 @@ impl<'s> Converting<'s> {
             } else {
                 Value::Over(over)
             };
-            self.state
+            self.state_mut()
                 .values()
                 .give(types.start() + position as u32, type_);
         }
         let (block, tuple) = fields_with_no_name(parts.len());
-        let instance = self.state.reading_of(block)?;
+        let instance = self.state_mut().reading_of(block)?;
         let Value::TupleType(closure) = self.evaluating(|machine, work| {
             machine.evaluate(work, instance, *tuple, Environment::EMPTY)
         })?
@@ -489,7 +492,7 @@ impl<'s> Converting<'s> {
         empty: luminus_terms::Target,
     ) -> Answer<Option<Row>> {
         let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.work, type_.global())
+            self.state().declaration(self.work(), type_.global())
         else {
             return Ok(None);
         };
@@ -503,7 +506,9 @@ impl<'s> Converting<'s> {
             written(self, equality.left)?,
             written(self, equality.right)?,
         );
-        let constructors = self.state.constructor_mentions(&self.work, type_.mention());
+        let constructors = self
+            .state()
+            .constructor_mentions(self.work(), type_.mention());
         // Two classes of a quotient are equal where their values are
         // equivalent; a class is no record, so nothing else is read of
         // one.
@@ -515,7 +520,7 @@ impl<'s> Converting<'s> {
             let given = type_.arguments().unwrap_or(Arguments::NONE);
             let value = |check: &Self, arguments: Arguments, position| {
                 check
-                    .state
+                    .state()
                     .region()
                     .value(arguments.start() + position)
                     .ok_or(Wrong::Malformed)
@@ -529,10 +534,10 @@ impl<'s> Converting<'s> {
             ];
             let arguments = self.values(&arguments);
             let mention = self
-                .state
+                .state_mut()
                 .unsited(equivalent, equality.former.mention().reading())?;
             return Ok(Some(Row::Type(
-                self.state
+                self.state_mut()
                     .values()
                     .rigid(RigidNode::new(mention, Some(arguments))),
             )));
@@ -593,7 +598,7 @@ impl<'s> Converting<'s> {
     ) -> Answer<Row> {
         let (mut left, mut right) = (telescopes(self)?, telescopes(self)?);
         let fields = count - parameters;
-        let types = self.state.values().reserve(fields as usize);
+        let types = self.state_mut().values().reserve(fields as usize);
         for field in 0..fields {
             let (before, after) = (self.parameter(&left)?, self.parameter(&right)?);
             let one = self.field_of_side(sides[0], field)?;
@@ -608,7 +613,7 @@ impl<'s> Converting<'s> {
                 self.cast_value(before, after, one)
             };
             let equal = self.equal_at(former, after, seen, other);
-            self.state.values().give(types.start() + field, equal);
+            self.state_mut().values().give(types.start() + field, equal);
             self.give(&mut left, one)?;
             self.give(&mut right, other)?;
         }
@@ -623,7 +628,7 @@ impl<'s> Converting<'s> {
     fn field_of_side(&mut self, side: Side, field: u32) -> Answer<Value> {
         match side {
             Side::Written(arguments, skipped) => self
-                .state
+                .state()
                 .region()
                 .value(arguments.start() + skipped + field)
                 .ok_or(Wrong::Malformed),
@@ -652,8 +657,8 @@ impl<'s> Converting<'s> {
         }
         Ok(match type_ {
             Value::FunctionType(closure) => {
-                let node = self.state.region()[closure];
-                let (_, count, _) = self.state.shape(&self.work, node)?;
+                let node = self.state().region()[closure];
+                let (_, count, _) = self.state().shape(self.work(), node)?;
                 // Where the kind is not found yet the equality stays as
                 // written.
                 match self.kind_read(node) {
@@ -663,13 +668,13 @@ impl<'s> Converting<'s> {
                 }
             }
             Value::TupleType(closure) => {
-                let node = self.state.region()[closure];
-                Some(TypeHead::Tuple(self.state.shape(&self.work, node)?.1))
+                let node = self.state().region()[closure];
+                Some(TypeHead::Tuple(self.state().shape(self.work(), node)?.1))
             }
             Value::Rigid(rigid) => {
-                let global = self.state.region()[rigid].global();
+                let global = self.state().region()[rigid].global();
                 let block = self
-                    .state
+                    .state()
                     .block_of(global)
                     .map_or(0, |block| Arc::as_ptr(block) as usize);
                 Some(TypeHead::Former(block, global.member()))
@@ -690,8 +695,8 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) = of else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
-        let Some(fixed) = self.state.block_of(node.global()) else {
+        let node = self.state().region()[rigid];
+        let Some(fixed) = self.state().block_of(node.global()) else {
             return Ok(None);
         };
         let signed = match self.numeric(of) {
@@ -723,7 +728,7 @@ impl<'s> Converting<'s> {
         let given = node.arguments().ok_or(Wrong::Malformed)?;
         let mut keys = Vec::with_capacity(3);
         for position in u32::from(!signed)..given.count() {
-            let key = self.state.region().value(given.start() + position);
+            let key = self.state().region().value(given.start() + position);
             keys.push(key.ok_or(Wrong::Malformed)?);
         }
         let mut number = |check: &mut Self, side| {
@@ -756,14 +761,14 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) = of else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         if !matches!(
-            self.state.declaration(&self.work, node.global()),
+            self.state().declaration(self.work(), node.global()),
             Some(Declaration::External { .. })
         ) {
             return Ok(None);
         }
-        let Some(block) = self.state.block_of(node.global()) else {
+        let Some(block) = self.state().block_of(node.global()) else {
             return Ok(None);
         };
         let Some((read, instance)) =
@@ -778,9 +783,9 @@ impl<'s> Converting<'s> {
         // The instance at the arguments of the former, and its type,
         // `View(T, N)`.
         let mention = match instance {
-            Value::Rigid(rigid) => self.state.region()[rigid].mention(),
-            Value::Neutral(neutral) => match self.state.region()[neutral].head() {
-                Head::Member(rigid) => self.state.region()[rigid].mention(),
+            Value::Rigid(rigid) => self.state().region()[rigid].mention(),
+            Value::Neutral(neutral) => match self.state().region()[neutral].head() {
+                Head::Member(rigid) => self.state().region()[rigid].mention(),
                 Head::Definition(mention) => mention,
                 _ => return Err(Wrong::Malformed),
             },
@@ -804,7 +809,7 @@ impl<'s> Converting<'s> {
         let Value::Rigid(trait_) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let Some(arguments) = self.state.region()[trait_].arguments() else {
+        let Some(arguments) = self.state().region()[trait_].arguments() else {
             return Ok(None);
         };
         let system = self.argument_at(arguments, 1)?;
@@ -835,7 +840,7 @@ impl<'s> Converting<'s> {
     /// left)`.
     fn both_ways(&mut self, left: Value, right: Value) -> Answer<Value> {
         let (block, function) = both_ways();
-        let instance = self.state.reading_of(block)?;
+        let instance = self.state_mut().reading_of(block)?;
         let function = self.evaluating(|machine, work| {
             machine.evaluate(work, instance, *function, Environment::EMPTY)
         })?;
@@ -849,31 +854,31 @@ impl<'s> Converting<'s> {
         let mut seen: Vec<Global> = Vec::new();
         let mut work = vec![former];
         while let Some(at) = work.pop() {
-            self.state.step()?;
-            for constructor in self.state.constructor_globals(&self.work, at) {
+            self.state_mut().step()?;
+            for constructor in self.state().constructor_globals(self.work(), at) {
                 let declared =
                     self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?;
                 let mut met = Vec::new();
                 self.mentioned_globals(declared, &mut met)?;
                 for global in met {
                     if !matches!(
-                        self.state.declaration(&self.work, global),
+                        self.state().declaration(self.work(), global),
                         Some(Declaration::Former { .. })
                     ) {
                         continue;
                     }
                     // The result of a constructor mentions its own type.
-                    if self.state.same_global(global, at)
+                    if self.state().same_global(global, at)
                         && !self.field_mentions(constructor, at)?
                     {
                         continue;
                     }
-                    if self.state.same_global(global, former) {
+                    if self.state().same_global(global, former) {
                         return Ok(true);
                     }
                     if !seen
                         .iter()
-                        .any(|other| self.state.same_global(*other, global))
+                        .any(|other| self.state().same_global(*other, global))
                     {
                         seen.push(global);
                         work.push(global);
@@ -897,7 +902,7 @@ impl<'s> Converting<'s> {
             self.mentioned_globals(type_, &mut met)?;
             if met
                 .iter()
-                .any(|global| self.state.same_global(*global, sought))
+                .any(|global| self.state().same_global(*global, sought))
             {
                 return Ok(true);
             }
@@ -907,7 +912,7 @@ impl<'s> Converting<'s> {
     }
 
     /// A function type or a tuple type as the row it would be.
-    pub fn row_of_binders(&mut self, type_: Value) -> Answer<Option<Row>> {
+    pub(crate) fn row_of_binders(&mut self, type_: Value) -> Answer<Option<Row>> {
         Ok(match self.weak_head(type_)? {
             Value::FunctionType(closure) => Some(Row::Pointwise(self.telescope_of(closure)?)),
             Value::TupleType(closure) => Some(Row::Fields(self.telescope_of(closure)?, 0)),
@@ -931,9 +936,9 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) = type_ else {
             return Ok(false);
         };
-        let former = self.state.region()[rigid];
+        let former = self.state().region()[rigid];
         if !matches!(
-            self.state.declaration(&self.work, former.global()),
+            self.state().declaration(self.work(), former.global()),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -981,8 +986,8 @@ impl<'s> Converting<'s> {
         }
         match type_ {
             Value::Rigid(rigid) => {
-                let former = self.state.region()[rigid];
-                match self.state.declaration(&self.work, former.global()) {
+                let former = self.state().region()[rigid];
+                match self.state().declaration(self.work(), former.global()) {
                     Some(Declaration::External { .. }) => Ok(true),
                     Some(Declaration::Former { .. }) => Ok(self.stated_of_values(former)?),
                     _ => Ok(false),
@@ -996,8 +1001,8 @@ impl<'s> Converting<'s> {
     /// binder of its former that is no type. O(its binders).
     fn stated_of_values(&mut self, former: RigidNode) -> Result<bool, Wrong> {
         if self
-            .state
-            .constructor_mentions(&self.work, former.mention())
+            .state()
+            .constructor_mentions(self.work(), former.mention())
             .is_empty()
         {
             return Ok(true);
@@ -1047,20 +1052,20 @@ impl<'s> Converting<'s> {
 
     /// A type as an `Equal` at all its arguments; none for any other.
     /// O(1) beside bringing the type to its head.
-    pub fn equality(&mut self, type_: Value) -> Answer<Option<Equality>> {
+    pub(crate) fn equality(&mut self, type_: Value) -> Answer<Option<Equality>> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        Ok(self.equality_of(self.state.region()[rigid]))
+        Ok(self.equality_of(self.state().region()[rigid]))
     }
 
     /// A former at its arguments as an `Equal`.
-    pub fn equality_of(&self, node: RigidNode) -> Option<Equality> {
+    pub(crate) fn equality_of(&self, node: RigidNode) -> Option<Equality> {
         let arguments = node.arguments().filter(|given| given.count() == 3)?;
         if !self.is_known(node.global(), |known| matches!(known, Known::Equal { .. })) {
             return None;
         }
-        let value = |position| self.state.region().value(arguments.start() + position);
+        let value = |position| self.state().region().value(arguments.start() + position);
         Some(Equality {
             former: node.at(None),
             of: value(0)?,
@@ -1070,16 +1075,22 @@ impl<'s> Converting<'s> {
     }
 
     /// `Equal(of, left, right)`, of the former another equality is of.
-    pub fn equal_at(&mut self, former: RigidNode, of: Value, left: Value, right: Value) -> Value {
+    pub(crate) fn equal_at(
+        &mut self,
+        former: RigidNode,
+        of: Value,
+        left: Value,
+        right: Value,
+    ) -> Value {
         let arguments = self.values(&[of, left, right]);
-        self.state.values().rigid(former.at(Some(arguments)))
+        self.state_mut().values().rigid(former.at(Some(arguments)))
     }
 
     /// A run of values of the region.
-    pub fn values(&mut self, values: &[Value]) -> Arguments {
-        let run = self.state.values().reserve(values.len());
+    pub(crate) fn values(&mut self, values: &[Value]) -> Arguments {
+        let run = self.state_mut().values().reserve(values.len());
         for (position, value) in values.iter().enumerate() {
-            self.state
+            self.state_mut()
                 .values()
                 .give(run.start() + position as u32, *value);
         }
@@ -1088,7 +1099,7 @@ impl<'s> Converting<'s> {
 
     /// Refuses unless a type is an `Equal` of two given sides, in either
     /// order, levels aside.
-    pub fn proves_equal(&mut self, proved: Value, left: Value, right: Value) -> Rule<()> {
+    pub(crate) fn proves_equal(&mut self, proved: Value, left: Value, right: Value) -> Rule<()> {
         if let Some(unknown) = self.waits_on(proved)? {
             return Err(Refusal::Stuck(unknown));
         }

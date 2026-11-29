@@ -408,8 +408,8 @@ pub(crate) fn written_statement<'s>(
 /// A member of the library found once and walked at each call.
 #[derive(Clone, Copy)]
 pub(crate) struct Library<'s> {
-    block: &'s std::sync::Arc<luminus_terms::Block>,
-    member: luminus_terms::Member,
+    block: &'s std::sync::Arc<luminus_rules::terms::Block>,
+    member: luminus_rules::terms::Member,
 }
 
 impl<'s> Library<'s> {
@@ -602,7 +602,7 @@ pub(crate) fn content_field(
     // nothing is moved there.
     let erased = matches!(check.standing(), luminus_rules::Standing::Erased);
     let token = !erased
-        && mark != Some(luminus_terms::Class::Ghost)
+        && mark != Some(luminus_rules::terms::Class::Ghost)
         && class.used_once == luminus_rules::Answer::Yes;
     if !token {
         let field = check.field_of(value, position)?;
@@ -640,7 +640,7 @@ pub(crate) fn cell_type(
             let types = check.cell_binder_types(of, field, &given)?;
             let type_ = *types.get(position).ok_or(luminus_rules::Wrong::Malformed)?;
             let last = position + 1 == count;
-            let mark = (!last).then_some(luminus_terms::Class::Ghost);
+            let mark = (!last).then_some(luminus_rules::terms::Class::Ghost);
             // The value of a some-type is named `self` (`some.rs`).
             let name = last.then(|| check.check.name("self"));
             Ok::<_, Stop>(luminus_rules::BinderPart {
@@ -653,7 +653,7 @@ pub(crate) fn cell_type(
         |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
         |check, position, variable| {
             // Each binder is in scope for the types of those after it.
-            let mark = (position + 1 < count).then_some(luminus_terms::Class::Ghost);
+            let mark = (position + 1 < count).then_some(luminus_rules::terms::Class::Ghost);
             check.elaboration.enter_marked(None, variable, mark);
             bound.borrow_mut().push(variable);
         },

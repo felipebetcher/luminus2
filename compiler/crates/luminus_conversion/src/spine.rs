@@ -70,6 +70,7 @@
 
 use crate::layer::Converting;
 use crate::value::{Arguments, Elimination, Head, Mention, Neutral, ReadingStart, Since, Value};
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 
@@ -141,10 +142,10 @@ pub struct DefinitionCalled {
 impl<'s> Converting<'s> {
     /// The call of a definition at the bottom of a spine, where there is
     /// one. O(1): it is the node above the lowest.
-    pub fn definition_called(&self, spine: &Spine) -> Option<DefinitionCalled> {
+    pub(crate) fn definition_called(&self, spine: &Spine) -> Option<DefinitionCalled> {
         let (&head, &call) = (spine.nodes.first()?, spine.nodes.get(1)?);
-        let node = self.state.region()[call];
-        let lowest = self.state.region()[head];
+        let node = self.state().region()[call];
+        let lowest = self.state().region()[head];
         match (lowest.head(), lowest.elimination(), node.elimination()) {
             (Head::Definition(mention), None, Some(Elimination::Apply(arguments))) => {
                 Some(DefinitionCalled {
@@ -160,34 +161,38 @@ impl<'s> Converting<'s> {
 
     /// The spine of a neutral: the one loop over the nodes of a spine
     /// for a step. O(the levels).
-    pub fn spine(&self, neutral: Neutral) -> Spine {
+    pub(crate) fn spine(&self, neutral: Neutral) -> Spine {
         let mut nodes = vec![neutral];
         let mut at = neutral;
-        while let Some(of) = self.state.region()[at].of() {
+        while let Some(of) = self.state().region()[at].of() {
             nodes.push(of);
             at = of;
         }
         nodes.reverse();
         Spine {
             nodes,
-            since: self.state.region().since(),
+            since: self.state().region().since(),
         }
     }
 
     /// What a step gave, eliminated again by the nodes above it.
-    pub fn stepped_value(&mut self, spine: &Spine, stepped: Stepped) -> Result<Value, Wrong> {
+    pub(crate) fn stepped_value(
+        &mut self,
+        spine: &Spine,
+        stepped: Stepped,
+    ) -> Result<Value, Wrong> {
         let Stepped {
             below,
             mut value,
             kept,
         } = stepped;
         if let Some(node) = kept {
-            self.state
+            self.state_mut()
                 .values()
                 .unfold_compared(node, value, spine.since);
         }
         for &node in &spine.nodes[below.min(spine.nodes.len())..] {
-            if let Some(elimination) = self.state.region()[node].elimination() {
+            if let Some(elimination) = self.state().region()[node].elimination() {
                 value = self.evaluating(|machine, work| {
                     machine.eliminate_value(work, value, elimination)
                 })?;
@@ -199,7 +204,7 @@ impl<'s> Converting<'s> {
     /// The steps that open a neutral by comparing, in their one order
     /// (the top of the module). `Check::weak_head` and conversion both ask
     /// here, so the two open the same.
-    pub fn compared_step(&mut self, neutral: Neutral) -> Result<Option<Value>, Wrong> {
+    pub(crate) fn compared_step(&mut self, neutral: Neutral) -> Result<Option<Value>, Wrong> {
         let spine = self.spine(neutral);
         let steps: [Step<'s>; 7] = [
             |check, spine| check.cast_step(spine),
@@ -225,15 +230,15 @@ impl<'s> Converting<'s> {
     /// and asked the rules of it. Every level under it is whole with it
     /// but under a cast at the head, and is marked down to a level marked
     /// already. O(the levels marked).
-    pub fn waits_whole(&mut self, neutral: Neutral, start: ReadingStart) {
-        let whole = !matches!(self.state.region()[neutral].head(), Head::Cast(_));
+    pub(crate) fn waits_whole(&mut self, neutral: Neutral, start: ReadingStart) {
+        let whole = !matches!(self.state().region()[neutral].head(), Head::Cast(_));
         let mut at = Some(neutral);
         while let Some(here) = at {
             if here != neutral && self.evaluating(|machine, work| machine.waits(work, here, true)) {
                 break;
             }
             self.evaluating(|machine, work| machine.keep_waiting(work, here, start, true));
-            at = self.state.region()[here].of().filter(|_| whole);
+            at = self.state().region()[here].of().filter(|_| whole);
         }
     }
 }

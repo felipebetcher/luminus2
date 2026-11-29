@@ -33,7 +33,7 @@ use std::num::NonZeroU32;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_rules::Reason;
-use luminus_terms::{Acts, Declaration, Member, Read};
+use luminus_rules::terms::{Acts, Declaration, Member, Read};
 
 use luminus_rules::Wrong;
 

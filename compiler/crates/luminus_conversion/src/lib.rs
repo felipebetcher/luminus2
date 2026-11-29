@@ -22,6 +22,7 @@ pub mod convert;
 pub mod equality;
 pub mod equation;
 pub mod floats;
+pub mod for_rules;
 pub mod goals;
 pub mod judgment;
 pub mod kinds;

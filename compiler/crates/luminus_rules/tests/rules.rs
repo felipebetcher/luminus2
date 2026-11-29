@@ -3,13 +3,15 @@
 use luminus_levels::LeastRanks;
 use luminus_rules::{
     Admissions, Blocked, Check, Conversion, Environment, Fault, Fresh, Given, Limits, Refusal,
-    Region, Showing, Value, Writer, Wrong,
+    Region, Showing, Value, Work, Wrong,
 };
 use luminus_structures::Map;
 use luminus_terms::{
     Binder, Block, Declaration, Default, Kind, Measure, Member, Read, Target, Term, TermBuilder,
     Variable,
 };
+use luminus_typing::for_rules::TypingForRules;
+use luminus_work::for_rules::WorkForRules;
 use std::sync::Arc;
 
 fn frozen(builder: TermBuilder) -> Block {
@@ -181,7 +183,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     let add = builder.mention(add, None);
     let sum = builder.application(add, &[unknown_term, zero]);
 
-    let mut check = checked(Writer::over(builder));
+    let mut check = checked(builder);
     let natural = value_of(&mut check, natural);
     check.declare_entry(unknown, natural).unwrap();
     let mut terms = Terms::default();
@@ -247,7 +249,7 @@ fn value_of<'s>(check: &mut Check<'s>, term: Term) -> Value {
 /// The check of a block with a member `T`, a `type` with no
 /// constructor, and an unknown, by the test's run.
 fn with_a_type(builder: TermBuilder<'_>) -> Check<'_> {
-    checked(Writer::over(builder))
+    checked(builder)
 }
 
 /// That a value waits is told again only while the unknowns it read
@@ -284,7 +286,7 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     let p = builder.bind();
     let at_successor = builder.branch(&[(p, None)], zero);
     let chosen = builder.match_(called, motive, &[(0, at_zero), (1, at_successor)], None);
-    let mut check = checked(Writer::over(builder));
+    let mut check = checked(builder);
     let natural = value_of(&mut check, natural);
     check.declare_entry(unknown, natural).unwrap();
     let one = value_of(&mut check, one);
@@ -316,7 +318,7 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let held_zero = builder.tuple(&[zero]);
     let held_one = builder.tuple(&[one]);
     let natural = naturals.type_(&mut builder);
-    let mut check = checked(Writer::over(builder));
+    let mut check = checked(builder);
     let natural = value_of(&mut check, natural);
     check.declare_entry(unknown, natural).unwrap();
     let (zero_value, one_value) = (value_of(&mut check, zero), value_of(&mut check, one));
@@ -484,11 +486,9 @@ fn a_block_with_an_entry_open_does_not_freeze() {
 
 /// A check of a block written by hand, which keeps the facts about
 /// levels it is asked.
-fn checked(writer: Writer<'_>) -> Check<'_> {
-    Check::new(
-        writer,
-        Region::new(),
-        Limits::default(),
+fn checked(builder: TermBuilder<'_>) -> Check<'_> {
+    Check::over(
+        Work::over(builder, Region::new(), Limits::default()),
         LeastRanks::new(Limits::default().steps),
     )
 }
@@ -501,7 +501,7 @@ fn settled(check: &mut Check<'_>) -> Result<Vec<Fault>, Wrong> {
 
 #[test]
 fn a_part_stands_twice_only_where_nothing_is_counted() {
-    let mut check = checked(Writer::default());
+    let mut check = checked(TermBuilder::new());
 
     // Walked where its uses count, a part stands once.
     let counted = check.sort(Fresh::NEW, None, false).unwrap();
@@ -525,7 +525,7 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
 /// which the replay refuses in every build.
 #[test]
 fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
-    let mut check = checked(Writer::default());
+    let mut check = checked(TermBuilder::new());
     let dropped = luminus_rules::Typing::part(&mut check, |check| {
         // An event logged: a subject no rule takes stands as nothing.
         let _subject = check.subject();
@@ -538,7 +538,7 @@ fn a_part_walked_and_dropped_is_a_fault_of_the_driver() {
 
 #[test]
 fn a_part_walked_is_taken_or_given_up() {
-    let mut check = checked(Writer::default());
+    let mut check = checked(TermBuilder::new());
     // Given up, they stand nowhere, said so.
     let given_up = luminus_rules::Typing::part(&mut check, |check| {
         // An event logged: a subject no rule takes stands as nothing.
@@ -569,7 +569,7 @@ fn a_part_walked_is_taken_or_given_up() {
 /// replay refuses in every build.
 #[test]
 fn a_member_settled_inside_a_bracket_is_a_fault_of_the_driver() {
-    let new = || checked(Writer::default());
+    let new = || checked(TermBuilder::new());
     let mut check = new();
     let inside = luminus_rules::Typing::aside(&mut check, |check| settled(check));
     assert!(matches!(inside, Err(Wrong::LeftOpen)));

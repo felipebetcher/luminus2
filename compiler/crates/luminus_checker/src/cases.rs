@@ -90,10 +90,10 @@
 
 use std::rc::Rc;
 
+use luminus_rules::terms::Read as _;
 use luminus_rules::{
     Budget, EliminationShape, HeadShape, Local, ProofCase, ProofPart, ProofStep, Shape, Value,
 };
-use luminus_terms::Read as _;
 
 use crate::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
 use crate::elaboration::{Elab, Elaborator};
@@ -839,7 +839,7 @@ fn split_decision(
 
 /// A constructor head: the block of its former, its former and its
 /// number.
-pub(crate) type ConstructorHead = (usize, luminus_terms::Member, u32);
+pub(crate) type ConstructorHead = (usize, luminus_rules::terms::Member, u32);
 
 /// The constructor a value is written with at its weak head, a list
 /// literal read as its constructors; none for any other value.
@@ -862,7 +862,8 @@ pub(crate) fn constructor_head(
         Some(block) => block.declaration(mentioned.member),
         None => check.writer().declaration(mentioned.member),
     };
-    let Some(luminus_terms::Declaration::Constructor { former, number, .. }) = declaration else {
+    let Some(luminus_rules::terms::Declaration::Constructor { former, number, .. }) = declaration
+    else {
         return Ok(None);
     };
     let block = mentioned

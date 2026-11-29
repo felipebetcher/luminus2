@@ -5,6 +5,7 @@
 
 use crate::layer::Converting;
 use luminus_terms::Site;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
@@ -14,8 +15,8 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// None.
-    pub fn new_site(&mut self) -> Result<Site, Wrong> {
-        let site = self.work.site();
+    pub(crate) fn new_site(&mut self) -> Result<Site, Wrong> {
+        let site = self.work_mut().site();
         self.site_made(site);
         Ok(site)
     }

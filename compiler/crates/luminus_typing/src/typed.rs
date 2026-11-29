@@ -58,7 +58,10 @@
 //! fifty bytes, held on the stack of the walk; taking a part is O(the
 //! refinements in force), and raising it O(1).
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Form, Read, Term, TermBuilder, Unknown};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::holds::Holding;
 use crate::layer::Typing;
@@ -349,7 +352,7 @@ impl<'s> Typing<'s> {
     ///
     /// `Malformed` where the node read states no such term, and what
     /// writing the value back refuses.
-    pub fn stated(
+    pub(crate) fn stated(
         &mut self,
         node: Fresh,
         value: Value,
@@ -357,14 +360,14 @@ impl<'s> Typing<'s> {
         slot: impl FnOnce(Form<'_, Unknown>) -> Option<Term>,
     ) -> Result<Term, Refusal> {
         match Self::existing(node) {
-            Some((term, _)) => Ok(slot(self.work.form(term)).ok_or(Wrong::Malformed)?),
+            Some((term, _)) => Ok(slot(self.work().form(term)).ok_or(Wrong::Malformed)?),
             None => self.write_back(value, type_, &[]),
         }
     }
 
     /// The term and the environment of a node that exists, as the
     /// driver of a finished term read it; none for a node to write.
-    pub fn existing(node: Fresh) -> Option<(Term, Environment)> {
+    pub(crate) fn existing(node: Fresh) -> Option<(Term, Environment)> {
         node.existing()
     }
 
@@ -378,7 +381,7 @@ impl<'s> Typing<'s> {
     /// block. `naming` holds locals the rule bound whose binders whoever
     /// runs the rules has not brought into its scope yet, each with the
     /// level of its binder.
-    pub fn write_back(
+    pub(crate) fn write_back(
         &mut self,
         value: Value,
         type_: Value,
@@ -416,7 +419,7 @@ impl<'s> Typing<'s> {
     }
 
     /// The node of a term the driver of a finished term reads.
-    pub fn read_node(term: Term, environment: Environment) -> Fresh {
+    pub(crate) fn read_node(term: Term, environment: Environment) -> Fresh {
         Fresh::read(term, environment)
     }
 
@@ -430,7 +433,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Misplaced` where it was made in an attempt given up.
-    pub fn asked_at(&self, expected: Expected) -> Result<Value, Wrong> {
+    pub(crate) fn asked_at(&self, expected: Expected) -> Result<Value, Wrong> {
         self.alive(expected.attempt)?;
         Ok(expected.type_)
     }
@@ -445,7 +448,7 @@ impl<'s> Typing<'s> {
         holding: Option<Box<Holding>>,
         make: impl FnOnce(&mut TermBuilder<'_>) -> Term,
     ) -> Typed {
-        let writing = &mut self.work;
+        let writing = self.work_mut();
         let environment = writing.environment(node);
         let term = writing.write(node, make);
         let depth = writing.depth();
@@ -474,7 +477,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Misplaced` where it was walked in another position.
-    pub fn take(&mut self, part: &Typed) -> Result<(), Wrong> {
+    pub(crate) fn take(&mut self, part: &Typed) -> Result<(), Wrong> {
         self.take_frame(part, false)
     }
 
@@ -486,7 +489,7 @@ impl<'s> Typing<'s> {
     ///
     /// As `take`, and `FrameMarkOutOfPlace` for a part that holds a mark
     /// taken by a rule that takes none.
-    pub fn take_frame(&mut self, part: &Typed, takes_frame: bool) -> Result<(), Wrong> {
+    pub(crate) fn take_frame(&mut self, part: &Typed, takes_frame: bool) -> Result<(), Wrong> {
         self.take_place_frame(part, takes_frame)?;
         // What may not end it holds stands where it is taken.
         self.part_holds_taken(part)
@@ -495,12 +498,12 @@ impl<'s> Typing<'s> {
     /// A part a rule takes to read a field of it or to call it, which
     /// gives what it holds that may not end to what the rule makes
     /// (`holds.rs`).
-    pub fn take_passing(&mut self, part: &Typed) -> Result<Option<Box<Holding>>, Wrong> {
+    pub(crate) fn take_passing(&mut self, part: &Typed) -> Result<Option<Box<Holding>>, Wrong> {
         self.take_place(part)?;
         Ok(part.holding.clone())
     }
 
-    pub fn take_place(&mut self, part: &Typed) -> Result<(), Wrong> {
+    pub(crate) fn take_place(&mut self, part: &Typed) -> Result<(), Wrong> {
         self.take_place_frame(part, false)
     }
 
@@ -544,15 +547,15 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check.
     pub fn value(&mut self, typed: &Typed) -> Result<Value, Wrong> {
-        let now = self.state.region().dropped();
-        let root = self.state.root();
+        let now = self.state().region().dropped();
+        let root = self.state().root();
         if let Some((value, found)) = typed.value.get() {
             // A value is still the one kept where nothing was dropped
             // since, and a suspension where its node is still the closure
             // of the term.
             let kept = found == now
                 || matches!(value, Value::Suspended(suspended)
-                if self.state.region().still(suspended).is_some_and(|node| {
+                if self.state().region().still(suspended).is_some_and(|node| {
                     let closure = node.closure();
                     closure.term() == typed.term
                         && closure.environment() == typed.made.environment
@@ -571,8 +574,8 @@ impl<'s> Typing<'s> {
 
     /// The term of a part as it stands under the binders open now, for
     /// the node of the rule that takes it. O(1).
-    pub fn here(&mut self, typed: &Typed) -> Term {
-        let (term, made) = self.work.raise(typed.term, typed.made.depth);
+    pub(crate) fn here(&mut self, typed: &Typed) -> Term {
+        let (term, made) = self.work_mut().raise(typed.term, typed.made.depth);
         if let Some(unknown) = made {
             self.give_part(unknown, typed.term, typed.type_, typed.made.environment);
             self.made_as(unknown, luminus_work::entries::MadeAs::Raised);
@@ -583,7 +586,7 @@ impl<'s> Typing<'s> {
     /// Places the record of a part here, inside the position a rule
     /// entered for it, where the rule leaves the position before it
     /// gives the part on: whoever takes it later places nothing. O(1).
-    pub fn stands_inside(&mut self, part: &Typed) {
+    pub(crate) fn stands_inside(&mut self, part: &Typed) {
         if let Some(logged) = part.made.logged {
             self.stands(logged);
         }
@@ -699,11 +702,11 @@ impl<'s> Typing<'s> {
 
     /// The serial of the innermost binder open in the writer, where it
     /// is one a `Variable` names; 0 where none is. O(1).
-    pub fn innermost_binder(&self) -> u32 {
-        self.work
+    pub(crate) fn innermost_binder(&self) -> u32 {
+        self.work()
             .depth()
             .innermost()
-            .and_then(|level| self.work.binder_serial(level))
+            .and_then(|level| self.work().binder_serial(level))
             .unwrap_or(0)
     }
 
@@ -711,11 +714,11 @@ impl<'s> Typing<'s> {
     /// was innermost where it was made is open at its level. Binders
     /// nest, so the ones outside it are those of the part's scope too.
     /// O(1).
-    pub fn in_its_scope(&self, made: &Made) -> bool {
+    pub(crate) fn in_its_scope(&self, made: &Made) -> bool {
         let Some(level) = made.depth.innermost() else {
             return true;
         };
-        match self.work.binder_serial(level) {
+        match self.work().binder_serial(level) {
             Some(now) if made.binder != 0 => made.binder == now,
             _ => true,
         }
@@ -725,7 +728,7 @@ impl<'s> Typing<'s> {
     /// an environment, which holds nothing that may not end: no mention
     /// of a definition stands in it as a part.
     pub(crate) fn part_now(&mut self, term: Term, type_: Value, environment: Environment) -> Typed {
-        let depth = self.work.depth();
+        let depth = self.work().depth();
         Typed {
             term,
             type_,
@@ -748,25 +751,25 @@ impl<'s> Typing<'s> {
 
 impl<'s> Typing<'s> {
     /// Declares a member ahead of its body, of a type a rule typed.
-    pub fn write_declared(&mut self, member: Member, type_: &Typed) {
-        self.work.builder.declare_ahead(member, type_.term);
+    pub(crate) fn write_declared(&mut self, member: Member, type_: &Typed) {
+        self.work_mut().builder.declare_ahead(member, type_.term);
     }
 
     /// The body of a member declared ahead, a term a rule typed; or the
     /// new body of a definition, at its type (`TermBuilder::rewrite_body`).
-    pub fn write_defined(&mut self, member: Member, body: &Typed) {
-        match self.work.builder.declaration(member) {
+    pub(crate) fn write_defined(&mut self, member: Member, body: &Typed) {
+        match self.work().builder.declaration(member) {
             Some(Declaration::Declared { type_ }) => {
-                self.work.builder.define(member, type_, body.term)
+                self.work_mut().builder.define(member, type_, body.term)
             }
-            _ => self.work.builder.rewrite_body(member, body.term),
+            _ => self.work_mut().builder.rewrite_body(member, body.term),
         }
     }
 
     /// A member declared with no body, of a type a rule typed, held as a
     /// mark says, with the polarity of each binder and the binder of its
     /// depth where it is a former.
-    pub fn write_external(
+    pub(crate) fn write_external(
         &mut self,
         member: Member,
         type_: &Typed,
@@ -774,28 +777,30 @@ impl<'s> Typing<'s> {
         variadic: Option<u32>,
         (polarities, depth): (luminus_terms::Polarities, Option<u8>),
     ) {
-        self.work
+        self.work_mut()
             .builder
             .external_held(member, type_.term, mark, variadic, polarities, depth);
     }
 
     /// A former, of a type a rule typed, with `parameters` parameters
     /// and the bytes of the tag an attribute fixes.
-    pub fn write_former(
+    pub(crate) fn write_former(
         &mut self,
         member: Member,
         type_: &Typed,
         parameters: u32,
         tag: Option<luminus_terms::TagWidth>,
     ) {
-        self.work
+        self.work_mut()
             .builder
             .former(member, type_.term, parameters, tag);
     }
 
     /// A constructor of a former, of a type a rule typed.
-    pub fn write_constructor(&mut self, member: Member, former: Member, type_: &Typed) {
-        self.work.builder.constructor(member, former, type_.term);
+    pub(crate) fn write_constructor(&mut self, member: Member, former: Member, type_: &Typed) {
+        self.work_mut()
+            .builder
+            .constructor(member, former, type_.term);
     }
 }
 

@@ -13,8 +13,8 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::Value;
+use luminus_rules::terms::{Kind, Member, Read};
 use luminus_syntax::{StatementForm, Token};
-use luminus_terms::{Kind, Member, Read};
 
 use crate::elaboration::{Elab, Elaborator};
 use crate::names::At;
@@ -49,9 +49,9 @@ pub(crate) fn defined(check: &mut Elaborator<'_>) {
 fn typed(check: &mut Elaborator<'_>, member: Member, at: At) -> Elab<()> {
     let type_ = match check.writer().declaration(member) {
         Some(
-            luminus_terms::Declaration::Definition { type_, .. }
-            | luminus_terms::Declaration::Declared { type_ }
-            | luminus_terms::Declaration::External { type_, .. },
+            luminus_rules::terms::Declaration::Definition { type_, .. }
+            | luminus_rules::terms::Declaration::Declared { type_ }
+            | luminus_rules::terms::Declaration::External { type_, .. },
         ) => type_,
         _ => return Err(luminus_rules::Wrong::Malformed.into()),
     };
@@ -131,7 +131,7 @@ fn fits(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
 /// A member of the library at values.
 fn applied<'s>(
     check: &mut Elaborator<'s>,
-    (block, member): (&'s std::sync::Arc<luminus_terms::Block>, Member),
+    (block, member): (&'s std::sync::Arc<luminus_rules::terms::Block>, Member),
     values: &[Value],
 ) -> Elab<Value> {
     let target = check.check.import(block, member);
@@ -151,7 +151,10 @@ fn converts(check: &mut Elaborator<'_>, left: Value, right: Value) -> Elab<bool>
 fn effects_back<'s>(
     check: &mut Elaborator<'s>,
     type_: Value,
-    (effects, log): ((&'s std::sync::Arc<luminus_terms::Block>, Member), Value),
+    (effects, log): (
+        (&'s std::sync::Arc<luminus_rules::terms::Block>, Member),
+        Value,
+    ),
 ) -> Elab<bool> {
     let weak = check.weak_head(type_)?;
     if !matches!(weak, Value::TupleType(_)) {
@@ -177,7 +180,7 @@ fn effects_back<'s>(
 fn head_arguments<'s>(
     check: &mut Elaborator<'s>,
     type_: Value,
-    (block, member): (&'s std::sync::Arc<luminus_terms::Block>, Member),
+    (block, member): (&'s std::sync::Arc<luminus_rules::terms::Block>, Member),
 ) -> Elab<Option<Vec<Value>>> {
     // A former at its arguments, or a call of a declared member.
     let Some((of, called, arguments)) =

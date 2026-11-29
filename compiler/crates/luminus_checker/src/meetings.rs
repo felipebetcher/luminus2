@@ -113,9 +113,9 @@
 //! end, one token for each that crosses, and the entries of each log.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::Node;
-use luminus_terms::{Read as _, Unknown};
 
 use crate::elaboration::{Elab, Elaborator, Stop, Tried, node as at_node};
 use crate::tokens::Held;
@@ -1601,7 +1601,7 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
             decided.unreached,
         )
     };
-    let mut fields: Vec<(Option<&str>, Value, Option<luminus_terms::Class>)> = Vec::new();
+    let mut fields: Vec<(Option<&str>, Value, Option<luminus_rules::terms::Class>)> = Vec::new();
     for name in &written {
         fields.push((
             Some(*name),
@@ -1620,12 +1620,12 @@ fn result_type(check: &mut Elaborator<'_>, meeting: usize) -> Elab<Typed> {
         let Some(type_) = opened_type(check, meeting, (*at, part))? else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
-        fields.push((None, type_, Some(luminus_terms::Class::Ghost)));
+        fields.push((None, type_, Some(luminus_rules::terms::Class::Ghost)));
     }
     if unreached {
         let empty = crate::contents::library_value(check, crate::roles::Role::Empty, &[])?
             .ok_or(luminus_rules::Wrong::Malformed)?;
-        fields.push((None, empty, Some(luminus_terms::Class::Ghost)));
+        fields.push((None, empty, Some(luminus_rules::terms::Class::Ghost)));
     }
     let first = fields.len();
     let depth = check.elaboration.scope.len();

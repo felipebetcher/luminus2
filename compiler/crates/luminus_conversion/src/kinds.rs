@@ -13,6 +13,7 @@ use luminus_terms::Kind;
 use luminus_terms::Kinded;
 use luminus_terms::Unknown;
 use luminus_work::entries::Entry;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
@@ -21,8 +22,8 @@ impl<'s> Converting<'s> {
     /// The kind of a function or of a function type, as far as it is
     /// found. This is the one read of a kind: every rule that needs one
     /// comes through it (`kind_read`, `kind_of_class`, `kind_waits`).
-    pub fn kind_now(&mut self, closure: ClosureNode) -> Result<Kinding, Wrong> {
-        Ok(match self.state.shape(&self.work, closure)?.0 {
+    pub(crate) fn kind_now(&mut self, closure: ClosureNode) -> Result<Kinding, Wrong> {
+        Ok(match self.state().shape(self.work(), closure)?.0 {
             Kinded::Is(kind) => Kinding::Is(kind),
             Kinded::Waits(unknown) => match self.kind_standing(unknown) {
                 Some((kind, true)) => Kinding::Is(kind),
@@ -35,7 +36,7 @@ impl<'s> Converting<'s> {
     /// The kind of a function or of a function type for a rule that
     /// branches on it: the rule waits where the kind does, and where it
     /// is the least so far, which is no answer yet.
-    pub fn kind_read(&mut self, closure: ClosureNode) -> Rule<Kind> {
+    pub(crate) fn kind_read(&mut self, closure: ClosureNode) -> Rule<Kind> {
         match self.kind_now(closure)? {
             Kinding::Is(kind) => Ok(kind),
             Kinding::Least(_, unknown) | Kinding::Waits(unknown) => Err(Refusal::Stuck(unknown)),
@@ -44,7 +45,7 @@ impl<'s> Converting<'s> {
 
     /// The kind of a function type for its class: a class read from a
     /// kind that is the least so far is not final.
-    pub fn kind_of_class(&mut self, closure: ClosureNode) -> Rule<Kind> {
+    pub(crate) fn kind_of_class(&mut self, closure: ClosureNode) -> Rule<Kind> {
         match self.kind_now(closure)? {
             Kinding::Is(kind) => Ok(kind),
             Kinding::Least(kind, _) => {
@@ -65,7 +66,7 @@ impl<'s> Converting<'s> {
         match telescope.kind() {
             Some(kind) => Ok(kind),
             None => {
-                let closure = self.state.region()[telescope.closure()];
+                let closure = self.state().region()[telescope.closure()];
                 self.kind_read(closure)
             }
         }
@@ -73,17 +74,17 @@ impl<'s> Converting<'s> {
 
     /// The kind an entry stands for, and whether it is final: none while
     /// the classes it rests on wait on an open entry. O(1).
-    pub fn kind_standing(&mut self, unknown: Unknown) -> Option<(Kind, bool)> {
-        let Entry::Kind { last } = self.entries.row(unknown) else {
+    pub(crate) fn kind_standing(&mut self, unknown: Unknown) -> Option<(Kind, bool)> {
+        let Entry::Kind { last } = self.entries().row(unknown) else {
             return None;
         };
-        let kind = self.work.kind_found(unknown)?;
+        let kind = self.work().kind_found(unknown)?;
         Some((kind, last))
     }
 
     /// The type of an open entry; none for one of a kind, or given up.
     /// O(1).
     pub fn entry_type(&self, unknown: Unknown) -> Option<Value> {
-        self.entries.type_of(unknown)
+        self.entries().type_of(unknown)
     }
 }

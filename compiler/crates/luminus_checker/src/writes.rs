@@ -345,7 +345,7 @@ pub(crate) struct Rebinding {
 /// the writer gives one (`now`), so the one cannot be passed where the
 /// other is asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct WriterLevel(luminus_terms::Depth);
+pub(crate) struct WriterLevel(luminus_rules::terms::Depth);
 
 impl WriterLevel {
     /// The level of the binder the writer opens next.
@@ -359,7 +359,7 @@ impl WriterLevel {
     }
 
     /// The binder the writer opens at this level.
-    pub(crate) fn get(self) -> luminus_terms::BinderLevel {
+    pub(crate) fn get(self) -> luminus_rules::terms::BinderLevel {
         self.0.next_binder()
     }
 }
@@ -408,7 +408,7 @@ impl Rebinding {
         level: WriterLevel,
         open: usize,
     ) -> Elab<Typed> {
-        let naming: Vec<(luminus_rules::Local, luminus_terms::BinderLevel)> = self.locals
+        let naming: Vec<(luminus_rules::Local, luminus_rules::terms::BinderLevel)> = self.locals
             [..open.min(self.locals.len())]
             .iter()
             .enumerate()
@@ -476,7 +476,7 @@ pub(crate) fn hiding(check: &mut Elaborator<'_>, name: &str, binding: Value) {
 /// The mark of the binder a name is bound to where the walk stands: a
 /// binder or a field that holds the local takes it, so that it holds the
 /// value as the local does.
-pub(crate) fn mark_of(check: &Elaborator<'_>, name: &str) -> Option<luminus_terms::Class> {
+pub(crate) fn mark_of(check: &Elaborator<'_>, name: &str) -> Option<luminus_rules::terms::Class> {
     let run = &check.elaboration;
     run.find(name)
         .and_then(|entry| run.binders[entry.binder as usize].mark)
@@ -761,7 +761,7 @@ pub(crate) fn opened<'s>(
             .iter()
             .map(|handed| handed.and_then(|handed| handed.name)),
     );
-    let interned: Vec<Option<luminus_terms::Name>> = names
+    let interned: Vec<Option<luminus_rules::terms::Name>> = names
         .iter()
         .map(|name| name.map(|name| check.check.name(name)))
         .collect();

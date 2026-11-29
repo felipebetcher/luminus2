@@ -47,7 +47,9 @@ use crate::layer::Counting;
 use crate::log::{Event, Framed};
 use crate::value::Value;
 use luminus_conversion::class::Held;
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::{Instruction, Known};
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;
 use luminus_work::run::Wrong;
@@ -133,7 +135,7 @@ impl<'s> Analysis<'s> for Region {
         if binder.held == Held::Ghost {
             return Ok(());
         }
-        let type_ = check.state.region()[binder.local].type_();
+        let type_ = check.state().region()[binder.local].type_();
         let Some((Known::Opened, arguments)) = check.known_applied(type_)? else {
             return Ok(());
         };
@@ -315,12 +317,12 @@ impl<'s> Counting<'s> {
         else {
             return Ok(None);
         };
-        let parameters = self.state.parameters(&self.work, former)?;
+        let parameters = self.state().parameters(self.work(), former)?;
         let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
         let mut fields = Vec::new();
         for position in parameters..given.count() {
             fields.push(
-                self.state
+                self.state()
                     .region()
                     .value(given.start() + position)
                     .ok_or(Wrong::Malformed)?,

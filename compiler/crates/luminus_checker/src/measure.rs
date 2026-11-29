@@ -78,11 +78,11 @@
 //! is walked twice. Space: one entry for each call, and the table.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::terms::Read as _;
+use luminus_rules::terms::{Member, Unknown};
 use luminus_rules::{
     BinderPart, Budget, DefaultPart, DefaultShape, Local, Parameter, Passed, Typed, Value,
 };
-use luminus_terms::Read as _;
-use luminus_terms::{Member, Unknown};
 
 use crate::deciders::Quietly;
 use crate::elaboration::{Elab, Elaboration, Elaborator};
@@ -591,7 +591,7 @@ fn type_argument(check: &mut Elaborator<'_>, type_: Value, position: usize) -> E
 fn role_member<'s>(
     check: &mut Elaborator<'s>,
     name: Role,
-) -> Elab<(&'s std::sync::Arc<luminus_terms::Block>, Member)> {
+) -> Elab<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)> {
     let found = check.elaboration.role(name);
     Ok(found.ok_or(luminus_rules::Wrong::Malformed)?)
 }
@@ -1521,7 +1521,7 @@ pub(crate) fn walks_again(
 /// and a name of the cycle there is not walked again, so such a cycle
 /// goes down by its lists or not at all. O(the nodes of the type).
 fn type_names_any(writer: &luminus_rules::Writer<'_>, member: Member, members: &[Member]) -> bool {
-    use luminus_terms::{Declaration, Form, Read, Target};
+    use luminus_rules::terms::{Declaration, Form, Read, Target};
     let type_ = match writer.declaration(member) {
         Some(Declaration::Definition { type_, .. } | Declaration::Declared { type_ }) => type_,
         _ => return false,
@@ -1732,11 +1732,11 @@ fn in_statement<'s>(
 
 /// The declared type of a definition, as a value.
 fn declared_type(check: &mut Elaborator<'_>, member: Member) -> Elab<Value> {
-    use luminus_terms::Read;
+    use luminus_rules::terms::Read;
     let type_ = match check.writer().declaration(member) {
         Some(
-            luminus_terms::Declaration::Definition { type_, .. }
-            | luminus_terms::Declaration::Declared { type_ },
+            luminus_rules::terms::Declaration::Definition { type_, .. }
+            | luminus_rules::terms::Declaration::Declared { type_ },
         ) => type_,
         _ => return Err(luminus_rules::Wrong::Malformed.into()),
     };
@@ -1874,7 +1874,7 @@ fn rewritten<'s>(
                                 .collect();
                             let callee = check.mention(
                                 luminus_rules::Fresh::NEW,
-                                luminus_terms::Target::Own(fueled),
+                                luminus_rules::terms::Target::Own(fueled),
                             )?;
                             let subject = check.subject();
                             let called = crate::call::called(

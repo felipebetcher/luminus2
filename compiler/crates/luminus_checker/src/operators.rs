@@ -105,9 +105,9 @@
 //! run, one read of the instance's field; whatever the program holds.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::terms::Unknown;
 use luminus_rules::{Expected, Numeric, Shape, Standing, Typed, Value};
 use luminus_syntax::{Expression, Node, Operands, TokenKind};
-use luminus_terms::Unknown;
 
 use crate::constructors::construct_numbered;
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
@@ -163,8 +163,8 @@ impl Domain {
         what: Held,
     ) -> Elab<
         Option<(
-            &'s std::sync::Arc<luminus_terms::Block>,
-            luminus_terms::Member,
+            &'s std::sync::Arc<luminus_rules::terms::Block>,
+            luminus_rules::terms::Member,
         )>,
     > {
         let Some(former) = role_key(check, self.former()) else {
@@ -303,8 +303,8 @@ impl Operation {
     /// it is one: the member `name` stands for in this file.
     pub(crate) fn of_member(
         check: &mut Elaborator<'_>,
-        block: &std::sync::Arc<luminus_terms::Block>,
-        member: luminus_terms::Member,
+        block: &std::sync::Arc<luminus_rules::terms::Block>,
+        member: luminus_rules::terms::Member,
     ) -> Option<Self> {
         FUNCTIONS.iter().find_map(|(operation, name)| {
             let (found, its) = check.elaboration.role(*name)?;
@@ -335,8 +335,8 @@ pub(crate) fn operator_of(name: Role) -> Option<&'static str> {
 /// tuple and is no operator. O(the fields read).
 pub(crate) fn operator_of_member(
     run: &crate::elaboration::Elaboration<'_>,
-    block: &std::sync::Arc<luminus_terms::Block>,
-    member: luminus_terms::Member,
+    block: &std::sync::Arc<luminus_rules::terms::Block>,
+    member: luminus_rules::terms::Member,
 ) -> Option<&'static str> {
     run.held.iter().find_map(|((_, what), found)| {
         let (its, at, tuple) = (*found)?;
@@ -359,8 +359,8 @@ pub(crate) fn at_number<'s>(
     operand: Value,
 ) -> Elab<
     Option<(
-        &'s std::sync::Arc<luminus_terms::Block>,
-        luminus_terms::Member,
+        &'s std::sync::Arc<luminus_rules::terms::Block>,
+        luminus_rules::terms::Member,
     )>,
 > {
     let Some((former, _)) =
@@ -376,14 +376,14 @@ pub(crate) fn at_number<'s>(
 
 /// A member of a block admitted.
 type Admitted<'s> = (
-    &'s std::sync::Arc<luminus_terms::Block>,
-    luminus_terms::Member,
+    &'s std::sync::Arc<luminus_rules::terms::Block>,
+    luminus_rules::terms::Member,
 );
 
 /// A member of a block, admitted or the block in work (none).
 type MemberOf<'s> = (
-    Option<&'s std::sync::Arc<luminus_terms::Block>>,
-    luminus_terms::Member,
+    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
+    luminus_rules::terms::Member,
 );
 
 /// What a field of an instance holds that the language reads: an
@@ -479,8 +479,8 @@ fn role_key(check: &mut Elaborator<'_>, role: Role) -> Option<Key> {
 /// variables.
 fn field_member<'s>(
     check: &mut Elaborator<'s>,
-    target: luminus_terms::Target,
-    own: Option<&std::sync::Arc<luminus_terms::Block>>,
+    target: luminus_rules::terms::Target,
+    own: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
     field: &str,
 ) -> Elab<Option<MemberOf<'s>>> {
     let declared = check.declared_type_of(target)?;
@@ -632,9 +632,9 @@ fn decides<'s>(check: &mut Elaborator<'s>, former: Key, held_: Held) -> Elab<Opt
 fn head_member<'s>(
     check: &mut Elaborator<'s>,
     value: Value,
-    own: Option<&std::sync::Arc<luminus_terms::Block>>,
+    own: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
 ) -> Elab<Option<MemberOf<'s>>> {
-    let is_own = |block: Option<&std::sync::Arc<luminus_terms::Block>>| match (block, own) {
+    let is_own = |block: Option<&std::sync::Arc<luminus_rules::terms::Block>>| match (block, own) {
         (Some(block), Some(own)) => std::sync::Arc::ptr_eq(block, own),
         _ => false,
     };
@@ -698,8 +698,8 @@ pub(crate) fn held<'s>(
     held: Held,
 ) -> Elab<
     Option<(
-        &'s std::sync::Arc<luminus_terms::Block>,
-        luminus_terms::Member,
+        &'s std::sync::Arc<luminus_rules::terms::Block>,
+        luminus_rules::terms::Member,
     )>,
 > {
     if crate::kept::reads_kept(check)
@@ -768,8 +768,8 @@ pub(crate) fn read_number_operations(check: &mut Elaborator<'_>) {
 /// printed.
 fn gives_tuple<'s>(
     check: &mut Elaborator<'s>,
-    block: &'s std::sync::Arc<luminus_terms::Block>,
-    member: luminus_terms::Member,
+    block: &'s std::sync::Arc<luminus_rules::terms::Block>,
+    member: luminus_rules::terms::Member,
 ) -> Elab<bool> {
     let target = check.check.import(block, member);
     let mut type_ = check.declared_type_of(target)?;
@@ -792,8 +792,8 @@ fn gives_tuple<'s>(
 /// place. O(the fields `HELD` names).
 pub(crate) fn held_by<'s>(
     check: &mut Elaborator<'s>,
-    block: &'s std::sync::Arc<luminus_terms::Block>,
-    member: luminus_terms::Member,
+    block: &'s std::sync::Arc<luminus_rules::terms::Block>,
+    member: luminus_rules::terms::Member,
 ) -> Elab<Option<(Held, Key)>> {
     let target = check.check.import(block, member);
     let mut type_ = check.declared_type_of(target)?;
@@ -840,14 +840,15 @@ pub(crate) fn key_of(mentioned: &luminus_rules::Mentioned<'_>) -> Key {
 /// Whether a rigid head is a declared former: a `type`, or an `external`
 /// that gives a sort. A constructor is none.
 pub(crate) fn is_former(check: &Elaborator<'_>, mentioned: &luminus_rules::Mentioned<'_>) -> bool {
-    use luminus_terms::Read as _;
+    use luminus_rules::terms::Read as _;
     matches!(
         match mentioned.block {
             Some(block) => block.declaration(mentioned.member),
             None => check.writer().declaration(mentioned.member),
         },
         Some(
-            luminus_terms::Declaration::Former { .. } | luminus_terms::Declaration::External { .. }
+            luminus_rules::terms::Declaration::Former { .. }
+                | luminus_rules::terms::Declaration::External { .. }
         )
     )
 }
@@ -917,8 +918,8 @@ impl<'s> crate::elaboration::Elaboration<'s> {
 /// An instance the table holds: a member of a block admitted, or of the
 /// block in work where the block is none.
 pub(crate) type Instanced<'s> = (
-    Option<&'s std::sync::Arc<luminus_terms::Block>>,
-    luminus_terms::Member,
+    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
+    luminus_rules::terms::Member,
 );
 
 /// What the table holds at a slot.
@@ -926,8 +927,8 @@ pub(crate) enum InTable<'s> {
     /// The instance: a member of a block admitted, or of the block in
     /// work.
     Declared(
-        Option<&'s std::sync::Arc<luminus_terms::Block>>,
-        luminus_terms::Member,
+        Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
+        luminus_rules::terms::Member,
     ),
     /// None, where an instance whose type failed, which has no slot, may
     /// be the one: what asked rests on that definition, of the block in
@@ -942,7 +943,7 @@ impl<'s> crate::elaboration::Elaboration<'s> {
     pub(crate) fn block_at(
         &self,
         address: usize,
-    ) -> Option<&'s std::sync::Arc<luminus_terms::Block>> {
+    ) -> Option<&'s std::sync::Arc<luminus_rules::terms::Block>> {
         let names: &'s crate::names::Names = self.names;
         let program: &'s crate::names::Program = self.program;
         let names = match names.order.contains_key(&address) {
@@ -1063,7 +1064,7 @@ pub(crate) fn from_table(
     }
     let target = match block {
         Some(block) => check.check.import(block, member),
-        None => luminus_terms::Target::Own(member),
+        None => luminus_rules::terms::Target::Own(member),
     };
     // Given up where the instance is of another type (true), or does
     // not solve the unknown (false).
@@ -1118,7 +1119,7 @@ pub(crate) type Applied = (Vec<(Unknown, Value, Value)>, Value, Value);
 /// a binder is typed at the levels the rules read it at.
 pub(crate) fn applied(
     check: &mut Elaborator<'_>,
-    target: luminus_terms::Target,
+    target: luminus_rules::terms::Target,
     at: crate::names::At,
 ) -> Elab<Applied> {
     let (member, type_) = crate::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
@@ -1269,8 +1270,8 @@ fn instance_written(check: &mut Elaborator<'_>, trait_: Role, type_: Value) -> O
 /// Whether a member is the one a role names.
 pub(crate) fn plays(
     check: &mut Elaborator<'_>,
-    block: &std::sync::Arc<luminus_terms::Block>,
-    member: luminus_terms::Member,
+    block: &std::sync::Arc<luminus_rules::terms::Block>,
+    member: luminus_rules::terms::Member,
     role: Role,
 ) -> bool {
     check
@@ -1306,8 +1307,8 @@ fn decision_at<'s>(
 /// decision is the negation of another.
 pub(crate) fn decision_by_head<'s>(
     check: &mut Elaborator<'s>,
-    block: &'s std::sync::Arc<luminus_terms::Block>,
-    member: luminus_terms::Member,
+    block: &'s std::sync::Arc<luminus_rules::terms::Block>,
+    member: luminus_rules::terms::Member,
     arguments: Option<luminus_rules::Arguments>,
 ) -> Elab<Option<Decides<'s>>> {
     if let Some(arguments) = arguments
@@ -1379,8 +1380,8 @@ pub(crate) fn negated_equality<'s>(
 enum Callee<'s> {
     Role(Role),
     Member(
-        &'s std::sync::Arc<luminus_terms::Block>,
-        luminus_terms::Member,
+        &'s std::sync::Arc<luminus_rules::terms::Block>,
+        luminus_rules::terms::Member,
     ),
     /// The field of an instance that calls no member of its own: the
     /// instance, its binders left out, projected to the field.
@@ -1507,8 +1508,8 @@ fn form(operator: TokenKind) -> &'static str {
 pub(crate) enum Spelling<'s> {
     Operator(TokenKind),
     Function(
-        &'s std::sync::Arc<luminus_terms::Block>,
-        luminus_terms::Member,
+        &'s std::sync::Arc<luminus_rules::terms::Block>,
+        luminus_rules::terms::Member,
     ),
 }
 
@@ -2449,8 +2450,8 @@ pub(crate) fn read_as_number(
 fn function_called<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
-    block: &'s std::sync::Arc<luminus_terms::Block>,
-    member: luminus_terms::Member,
+    block: &'s std::sync::Arc<luminus_rules::terms::Block>,
+    member: luminus_rules::terms::Member,
     left: Operand,
     right: Operand,
 ) -> Elab<Typed> {
@@ -2473,8 +2474,8 @@ fn function_called<'s>(
 pub(crate) fn operation_called<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
-    block: &'s std::sync::Arc<luminus_terms::Block>,
-    member: luminus_terms::Member,
+    block: &'s std::sync::Arc<luminus_rules::terms::Block>,
+    member: luminus_rules::terms::Member,
     entries: luminus_syntax::Children<'s>,
     read: Read,
 ) -> Elab<Option<Typed>> {

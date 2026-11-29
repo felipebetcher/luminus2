@@ -19,7 +19,7 @@
 
 use std::sync::Arc;
 
-use luminus_terms::{Block, Member};
+use luminus_rules::terms::{Block, Member};
 
 use crate::names::{Constructor, Names, Program, Reached, Slot, Stands};
 use crate::roles::Role;

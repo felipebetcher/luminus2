@@ -9,9 +9,9 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 
+use luminus_rules::terms::{Class, Target};
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Node, Token};
-use luminus_terms::{Class, Target};
 
 use crate::call::{Answer, Entries, One, argument, read_entries};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
@@ -180,7 +180,9 @@ pub(crate) fn construct_numbered(
 }
 
 /// The address of a block, as `Elaboration::sees` is told it.
-pub(crate) fn address(block: Option<&std::sync::Arc<luminus_terms::Block>>) -> Option<usize> {
+pub(crate) fn address(
+    block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
+) -> Option<usize> {
     block.map(|block| std::sync::Arc::as_ptr(block) as usize)
 }
 

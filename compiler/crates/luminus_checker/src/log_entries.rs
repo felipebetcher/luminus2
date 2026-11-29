@@ -77,9 +77,9 @@
 //! size of the entries the layer adds.
 
 use luminus_diagnostics::Value as Named;
+use luminus_rules::terms::{Kind, Member, Read as _, Target};
 use luminus_rules::{BinderPart, DefaultPart, Step, Typed, Value};
 use luminus_syntax::{Node, Token};
-use luminus_terms::{Kind, Member, Read as _, Target};
 
 use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::roles::Role;
@@ -111,7 +111,7 @@ pub(crate) fn declared(
         };
         named.push(binder);
         let monoid = monoid_member(check, value, type_, binder)?;
-        let log = luminus_terms::Log {
+        let log = luminus_rules::terms::Log {
             binder: binder as u32,
             monoid: Target::Own(monoid),
         };
@@ -262,7 +262,7 @@ fn stated<'s>(
     Option<(
         luminus_rules::Mentioned<'s>,
         luminus_rules::Arguments,
-        Vec<luminus_terms::Log>,
+        Vec<luminus_rules::terms::Log>,
     )>,
 > {
     let Some((of, Some(arguments))) =

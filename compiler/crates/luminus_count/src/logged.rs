@@ -23,6 +23,7 @@
 use crate::layer::Counting;
 use crate::log::{Event, NONE, SubjectKind};
 use crate::value::{Local, Origin, Value};
+use luminus_work::for_rules::WorkForRules;
 
 use luminus_work::run::Spot;
 
@@ -89,7 +90,7 @@ impl<'s> Counting<'s> {
         match self.count.events[at as usize] {
             Event::Use { local, place } => LoggedEvent::Use { local, place },
             Event::Bind { local, field, .. } => {
-                let of = match self.state.region()[local].origin() {
+                let of = match self.state().region()[local].origin() {
                     Origin::Field {
                         from: Value::Local(of),
                         ..

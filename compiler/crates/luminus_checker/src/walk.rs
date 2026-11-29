@@ -64,9 +64,9 @@
 //! open around that one. Space: one entry for each walk kept.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Later, Refusal, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
-use luminus_terms::{Read as _, Unknown};
 
 use crate::elaboration::{Elab, Elaborator, Stop, blame};
 use crate::expression::{call, check_against, checked, match_on, project};

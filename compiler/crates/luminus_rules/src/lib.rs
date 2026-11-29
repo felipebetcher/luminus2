@@ -10,6 +10,21 @@ mod known;
 mod positive;
 mod termination;
 
+/// What whoever drives the rules reads of terms: the frozen block, the
+/// forms of a term, its parts and what it declares. Its builder is not
+/// here: the rules alone write a term (`Writer`), so a driver that
+/// depends on this crate and not on `luminus_terms` writes none.
+pub mod terms {
+    pub use luminus_terms::arithmetic;
+    pub use luminus_terms::{
+        Acts, Binder, BinderLevel, Binders, Block, BranchNames, Class, Declaration, Default, Depth,
+        Ending, Ends, Form, FractionLaw, FreezeError, Holds, Index, Inside, Instruction, Judgment,
+        Kind, Kinded, Known, Log, Measure, Member, Memory, Name, Named, NumberOf, Opened,
+        Operation, Polarities, Polarity, Primitive, Read, RepWord, SequenceStatement, Site,
+        Stating, Table, TagWidth, Target, Term, Unknown,
+    };
+}
+
 pub use luminus_values::enumerations;
 pub(crate) use luminus_values::{evaluate, value};
 

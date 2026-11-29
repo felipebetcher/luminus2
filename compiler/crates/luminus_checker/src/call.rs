@@ -44,11 +44,11 @@
 //! binder.
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
+use luminus_rules::terms::Class;
 use luminus_rules::{
     Asked, CallStep, DefaultShape, Expected, Held, Parameter, Refusal, Sign, Standing, Typed,
 };
 use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
-use luminus_terms::Class;
 
 use crate::elaboration::{Elab, Elaborator, node as at_node, token as at_token};
 use crate::expression::check_against;

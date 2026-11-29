@@ -52,8 +52,10 @@
 //! path, O(places × path); a definition that holds nothing answers in
 //! O(1). Space: the places walked.
 
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Declaration, Holds, Member, Read, Target, Unknown};
 pub use luminus_values::holds::{Below, Candidates};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
 use crate::typed::Typed;
@@ -209,10 +211,10 @@ impl<'s> Typing<'s> {
     /// Whether the places a definition of the block in work holds are
     /// not stated yet: one of the cycle in work.
     fn places_unknown(&mut self, global: Global) -> bool {
-        self.state.block_of(global).is_none()
-            && self.work.termination(global.member()).is_none()
+        self.state().block_of(global).is_none()
+            && self.work().termination(global.member()).is_none()
             && matches!(
-                self.state.declaration(&self.work, global),
+                self.state().declaration(self.work(), global),
                 Some(Declaration::Definition { .. } | Declaration::Declared { .. })
             )
     }
@@ -228,7 +230,7 @@ impl<'s> Typing<'s> {
     /// What a mention of a member holds: what its value or the result of
     /// its function holds, where it holds anything or that is not known
     /// yet.
-    pub fn mention_holds(
+    pub(crate) fn mention_holds(
         &mut self,
         target: Target,
         global: Global,
@@ -267,7 +269,7 @@ impl<'s> Typing<'s> {
     /// What the call of a part gives, of what the part holds: the result
     /// of the function it is. A call through a field that holds a
     /// function is a mention of what the field holds, where it runs.
-    pub fn call_holds(
+    pub(crate) fn call_holds(
         &mut self,
         holding: Option<Box<Holding>>,
     ) -> Result<Option<Box<Holding>>, Wrong> {
@@ -320,7 +322,7 @@ impl<'s> Typing<'s> {
 
     /// What a field of a part gives, of what the part holds: what is
     /// under the field, and nothing where no path stated passes it.
-    pub fn field_holds(
+    pub(crate) fn field_holds(
         &mut self,
         holding: Option<Box<Holding>>,
         field: u32,
@@ -382,7 +384,7 @@ impl<'s> Typing<'s> {
 
     /// What a value built of `fields` holds: what each field holds,
     /// under it.
-    pub fn built_holds(
+    pub(crate) fn built_holds(
         fields: impl IntoIterator<Item = (u32, Option<Box<Holding>>)>,
     ) -> Option<Box<Holding>> {
         let mut built = Holding::default();
@@ -403,7 +405,7 @@ impl<'s> Typing<'s> {
     }
 
     /// A part that holds what may not end, taken where it stands.
-    pub fn part_holds_taken(&mut self, part: &Typed) -> Result<(), Wrong> {
+    pub(crate) fn part_holds_taken(&mut self, part: &Typed) -> Result<(), Wrong> {
         match part.holding() {
             Some(holding) => {
                 let holding = holding.clone();
@@ -522,7 +524,7 @@ impl<'s> Typing<'s> {
     /// through its steps and is taken where it was taken, and one taken
     /// later is taken at once. O(the holdings of the unknown taken and
     /// their steps).
-    pub fn pending_given(
+    pub(crate) fn pending_given(
         &mut self,
         unknown: Unknown,
         holding: Option<Box<Holding>>,
@@ -590,7 +592,7 @@ impl<'s> Typing<'s> {
     /// part, where the block ends: what the part holds was taken as
     /// pending (`pending_taken`), and would be taken nowhere. One whose
     /// entry was given up stands in no term. O(the walks of the block).
-    pub fn walk_not_given(&self) -> Option<Unknown> {
+    pub(crate) fn walk_not_given(&self) -> Option<Unknown> {
         let gave: luminus_structures::Set<Unknown> = self
             .recursion
             .walks_gave
@@ -611,7 +613,7 @@ impl<'s> Typing<'s> {
     /// A part given to a binder the type of the callee calls through: it
     /// has to end, so it is refused where it holds what may not end, and
     /// where it is a part walked later, once the walk gives it.
-    pub fn given_called_through(&mut self, part: &Typed) -> Result<(), Wrong> {
+    pub(crate) fn given_called_through(&mut self, part: &Typed) -> Result<(), Wrong> {
         let Some(holding) = part.holding() else {
             return Ok(());
         };
@@ -672,9 +674,9 @@ impl<'s> Typing<'s> {
         let declared = match record.constructor.map(|constructor| constructor.global()) {
             // The walk reads the constructor's type as well as which it is.
             Some(constructor) => match self
-                .state
-                .declaration(&self.work, constructor)
-                .and(self.state.declaration(&self.work, constructor))
+                .state()
+                .declaration(self.work(), constructor)
+                .and(self.state().declaration(self.work(), constructor))
             {
                 Some(Declaration::Constructor { type_, .. }) => Some((constructor, type_)),
                 _ => return Ok(None),
@@ -685,8 +687,8 @@ impl<'s> Typing<'s> {
         for field in 0..count {
             if let Some((constructor, term)) = declared {
                 let position = (record.parameters + field) as usize;
-                let function = match self.state.block_of(constructor) {
-                    None => declared_function(&self.work, term, position),
+                let function = match self.state().block_of(constructor) {
+                    None => declared_function(self.work(), term, position),
                     Some(block) => declared_function(&**block, term, position),
                 };
                 if !function {
@@ -766,12 +768,12 @@ impl<'s> Typing<'s> {
     ///
     /// `MayNotEnd` where a place logged is not stated, `Malformed` where
     /// a path stated would grow around a cycle.
-    pub fn stated_holds(
+    pub(crate) fn stated_holds(
         &mut self,
         member: Member,
         logged: &[(Member, Holds)],
     ) -> Result<(), Wrong> {
-        let root = &self.work;
+        let root = self.work();
         let Some(termination) = root.termination(member) else {
             return match logged.iter().any(|(of, _)| *of == member) {
                 true => Err(Wrong::MayNotEnd),
@@ -807,7 +809,7 @@ impl<'s> Typing<'s> {
     /// those not stated yet from `candidates`: for the run that writes
     /// the block, when a cycle closes.
     pub fn holds_below(&mut self, member: Member, path: &[u32], candidates: &Candidates) -> Below {
-        let root = self.state.root();
+        let root = self.state().root();
         let global =
             self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(member)));
         self.evaluating(|machine, work| machine.below(work, (global, path), candidates))
@@ -821,7 +823,7 @@ impl<'s> Typing<'s> {
     /// that hold it"). What it is whole, a function that may not end or
     /// a value that does not end, is a mention where the binding stands:
     /// a mention is enough, and a local holds no field it is under.
-    pub fn holds_bound(&mut self, part: &mut Typed) -> Result<Option<Box<Holding>>, Wrong> {
+    pub(crate) fn holds_bound(&mut self, part: &mut Typed) -> Result<Option<Box<Holding>>, Wrong> {
         let Some(holding) = part.holding_taken() else {
             return Ok(None);
         };
@@ -868,14 +870,14 @@ impl<'s> Typing<'s> {
     }
 
     /// Gives a binding what its value held.
-    pub fn local_holds(&mut self, local: Value, holding: Option<Box<Holding>>) {
+    pub(crate) fn local_holds(&mut self, local: Value, holding: Option<Box<Holding>>) {
         if let (Value::Local(local), Some(holding)) = (local, holding) {
             self.typing_memos.hold(local, *holding);
         }
     }
 
     /// What a mention of a local holds: what its value held.
-    pub fn local_holding(&self, local: crate::value::Local) -> Option<Box<Holding>> {
+    pub(crate) fn local_holding(&self, local: crate::value::Local) -> Option<Box<Holding>> {
         Some(Box::new(self.typing_memos.holding(local)?.clone()))
     }
 }

@@ -37,12 +37,12 @@
 //! equation (`unify.rs`, `equations_of_sides`), and decided equality only
 //! where the arguments of a pair do not come out.
 
+use luminus_rules::terms::Kind;
 use luminus_rules::{
     ApPart, BinderPart, CastPart, Conversion, DefaultPart, Expected, Fresh, Refusal, Step, Typed,
     Value, Wrong,
 };
 use luminus_syntax::{Node, Pattern};
-use luminus_terms::Kind;
 
 use crate::elaboration::{Elab, Elaborator, Stop, Tried, attempt, node as at_node};
 use crate::expression::{check_against, checked, equal_of_role, escaped, sort, with_its_type};

@@ -28,8 +28,8 @@
 //! the instances used.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::terms::Read as _;
 use luminus_rules::{FactRead, JudgedFacts, Judgment, Premises, Refusal, Value};
-use luminus_terms::Read as _;
 
 /// The judgments a goal or a premise asks, every one but `Depth`.
 const JUDGED: [Judgment; 7] = [
@@ -288,7 +288,7 @@ fn depth_of(check: &mut Elaborator<'_>, value: Value) -> Elab<Option<Value>> {
     };
     if !matches!(
         check.known_head(weak)?,
-        Some(luminus_terms::Known::Depth { .. })
+        Some(luminus_rules::terms::Known::Depth { .. })
     ) || arguments.count() != 1
     {
         return Ok(None);

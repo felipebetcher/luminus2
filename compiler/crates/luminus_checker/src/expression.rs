@@ -72,11 +72,11 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 
+use luminus_rules::terms::{Class, Kind, Member, Read, Target, Unknown};
 use luminus_rules::{
     Asked, Expected, Fresh, Refusal, Shape, Sign, Standing, Subject, Typed, Value,
 };
 use luminus_syntax::{Children, Expression, Node, Postfix, Token};
-use luminus_terms::{Class, Kind, Member, Read, Target, Unknown};
 
 use crate::call::{Answer, Callee, Entries, One, argument, hole, read_entries};
 use crate::casts::{cast_where_equal, transport};
@@ -730,7 +730,7 @@ fn check_form<'s>(check: &mut Elaborator<'s>, node: Node, expected: Expected) ->
 fn named_member<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
-) -> Elab<Option<(&'s std::sync::Arc<luminus_terms::Block>, Member)>> {
+) -> Elab<Option<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)>> {
     let statement = check.elaboration.statement;
     let (head, postfixes) = match statement.expression(node) {
         Expression::Name(head) => (head, None),
@@ -777,7 +777,7 @@ fn named_member<'s>(
 pub(crate) fn unapplied<'s>(
     check: &mut Elaborator<'s>,
     node: Node,
-    (block, member): (&'s std::sync::Arc<luminus_terms::Block>, Member),
+    (block, member): (&'s std::sync::Arc<luminus_rules::terms::Block>, Member),
     expected: Expected,
 ) -> Elab<Option<Typed>> {
     let wanted = expected.type_();
@@ -1929,7 +1929,7 @@ fn stands_for_a_type(check: &mut Elaborator<'_>, typed: &Typed) -> Elab<bool> {
                     Some(block) => block.declaration(mentioned.member),
                     None => check.writer().declaration(mentioned.member),
                 },
-                Some(luminus_terms::Declaration::Former { .. })
+                Some(luminus_rules::terms::Declaration::Former { .. })
             ),
             _ => false,
         },

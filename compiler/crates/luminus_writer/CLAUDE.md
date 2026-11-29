@@ -15,6 +15,12 @@ those are `luminus_rules`'.
 - `layer.rs` is the check at this layer (`Writing`), which holds the
   layer of typing and nothing of its own, and makes the layers of a
   check that asks of blocks that stood (`Writing::asking`).
+- `for_rules.rs` is what this layer offers the layers above it and no
+  one else (`WritingForRules`): a trait that `luminus_rules` does not re-export,
+  so whoever drives the rules cannot name it. A public method of
+  `Writing` is one a driver may call: a rule it runs, or a read that
+  makes nothing. A method only the layers above call is private to
+  this crate and offered through the trait.
 - `writes.rs` is the solution of an unknown, a statement reserved in
   front and settled, and a binding whose value is decided late.
 - `proof.rs` writes a proof a proposer found as the solution of a hole.

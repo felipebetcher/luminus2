@@ -7,9 +7,9 @@
 
 use luminus_diagnostics::{Code, Message};
 
+use luminus_rules::terms::Class;
 use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Shape, Sign, Typed, Value};
 use luminus_syntax::{Expression, Node};
-use luminus_terms::Class;
 
 use crate::call::{Entries, One, argument, read_entries};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
@@ -190,7 +190,7 @@ pub(crate) fn tuple_of<'s>(
     // fields after, by the first that holds it: a program that wants the
     // others equal to it declares the type (`language/syntax.md`, Tuple
     // types).
-    let depth = luminus_terms::Depth::OUTERMOST.deeper(check.elaboration.scope.len() as u32);
+    let depth = luminus_rules::terms::Depth::OUTERMOST.deeper(check.elaboration.scope.len() as u32);
     let mut named = Vec::new();
     // The type of each field of the type written so far; its variable is
     // the entry of the scope its binder made.
@@ -202,7 +202,8 @@ pub(crate) fn tuple_of<'s>(
             let (name, type_) = (fields[position].name, fields[position].type_);
             // Each local a field before holds names the binder of the
             // first field that holds it.
-            let mut naming: Vec<(luminus_rules::Local, luminus_terms::BinderLevel)> = Vec::new();
+            let mut naming: Vec<(luminus_rules::Local, luminus_rules::terms::BinderLevel)> =
+                Vec::new();
             for (before, field) in fields[..position].iter().enumerate() {
                 if let Some(held) = field.held
                     && !naming.iter().any(|(named, _)| *named == held)

@@ -13,9 +13,9 @@
 //! Time: forming one costs the binders of its former, and packing and
 //! going through cost the fields of the tuple.
 
+use luminus_rules::terms::Class;
 use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Postfix};
-use luminus_terms::Class;
 
 use crate::call::{Callee, Entries, One, read_entries};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};

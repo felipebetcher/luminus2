@@ -41,7 +41,10 @@
 //! binders before it its type names), per address; O(the values) for a
 //! list or an array, in a loop.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Class, Form, Known, Memory, Operation, Primitive, Read, Term};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::divided::{Divided, Shelled, Whole};
 use crate::layer::Typing;
@@ -219,20 +222,24 @@ impl<'s> Typing<'s> {
 
     /// The frame of a cell type, each binder given a new variable; none
     /// where the type is no record and no some-type of one.
-    pub fn frame(&mut self, of: Value) -> Rule<Option<Frame>> {
+    pub(crate) fn frame(&mut self, of: Value) -> Rule<Option<Frame>> {
         self.frame_at(of, None)
     }
 
     /// The frame of a cell type at the constructor of that number, each
     /// binder given a new variable; none where the type has no such
     /// constructor.
-    pub fn frame_of_constructor(&mut self, of: Value, constructor: u32) -> Rule<Option<Frame>> {
+    pub(crate) fn frame_of_constructor(
+        &mut self,
+        of: Value,
+        constructor: u32,
+    ) -> Rule<Option<Frame>> {
         self.frame_from(of, None, Some(constructor), &[])
     }
 
     /// The frame of a cell type, each binder given the field of `value`,
     /// a value of the type, or where there is none a new variable.
-    pub fn frame_at(&mut self, of: Value, value: Option<Value>) -> Rule<Option<Frame>> {
+    pub(crate) fn frame_at(&mut self, of: Value, value: Option<Value>) -> Rule<Option<Frame>> {
         self.frame_from(of, value, None, &[])
     }
 
@@ -378,7 +385,7 @@ impl<'s> Typing<'s> {
         let Value::Rigid(rigid) = self.weak_head(of)? else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         let Some(Known::Former {
             table: Some(luminus_terms::Table::Unaligned),
             ..
@@ -390,7 +397,7 @@ impl<'s> Typing<'s> {
             return Ok(None);
         };
         let inner = self
-            .state
+            .state()
             .region()
             .value(given.start())
             .ok_or(Wrong::Malformed)?;
@@ -446,9 +453,9 @@ impl<'s> Typing<'s> {
                 binders.push(binder);
                 continue;
             }
-            let given = self.state.run_of(&[binder.type_]);
+            let given = self.state_mut().run_of(&[binder.type_]);
             let type_ = self
-                .state
+                .state_mut()
                 .values()
                 .rigid(RigidNode::new(former.mention(), Some(given)));
             let local = match valued {
@@ -491,7 +498,7 @@ impl<'s> Typing<'s> {
 
     /// What a binder of a frame mentions among those before it, directly
     /// or through one it mentions, in the order of the frame.
-    pub fn mentioned_before(
+    pub(crate) fn mentioned_before(
         &mut self,
         frame: &Frame,
         position: usize,
@@ -520,7 +527,7 @@ impl<'s> Typing<'s> {
     }
 
     /// Whether a binder of a frame has a cell: it is in the program.
-    pub fn has_cell(&mut self, binder: FrameBinder) -> Rule<bool> {
+    pub(crate) fn has_cell(&mut self, binder: FrameBinder) -> Rule<bool> {
         if matches!(binder.mark, Some(Class::Ghost | Class::Tracked)) {
             return Ok(false);
         }
@@ -535,7 +542,7 @@ impl<'s> Typing<'s> {
     ///
     /// `NotARecord`, `FieldCount`, `NoCell` where the field is erased or
     /// `tracked`, and `CellType` where `cell` is another type.
-    pub fn cell_stands(&mut self, of: Value, at: FieldAt, cell: Value) -> Rule<()> {
+    pub(crate) fn cell_stands(&mut self, of: Value, at: FieldAt, cell: Value) -> Rule<()> {
         let Some(frame) = self.frame_of_constructor(of, at.constructor())? else {
             let weak = self.weak_head(of)?;
             return Err(self.refuse(weak, Wrong::NotARecord));
@@ -809,7 +816,7 @@ impl<'s> Typing<'s> {
         if let Some(arguments) = rigid.arguments() {
             for at in 0..arguments.count() {
                 fields.push(
-                    self.state
+                    self.state()
                         .region()
                         .value(arguments.start() + at)
                         .ok_or(Wrong::Malformed)?,
@@ -832,7 +839,7 @@ impl<'s> Typing<'s> {
         let Value::Rigid(rigid) = self.weak_head(token)? else {
             return Ok(false);
         };
-        let rigid = self.state.region()[rigid];
+        let rigid = self.state().region()[rigid];
         let Some(arguments) = rigid.arguments() else {
             return Ok(false);
         };
@@ -847,7 +854,7 @@ impl<'s> Typing<'s> {
         let mut telescope = self.telescope(declared)?;
         for at in 0..place {
             let given = self
-                .state
+                .state()
                 .region()
                 .value(arguments.start() + at)
                 .ok_or(Wrong::Malformed)?;
@@ -901,16 +908,16 @@ impl<'s> Typing<'s> {
                 let (cell, packed) = if mentioned.is_empty() {
                     (FieldCell::Type(binder.type_), binder.local)
                 } else {
-                    let given = self.state.values().reserve(mentioned.len() + 1);
+                    let given = self.state_mut().values().reserve(mentioned.len() + 1);
                     for (at, &before) in mentioned.iter().enumerate() {
-                        self.state
+                        self.state_mut()
                             .values()
                             .give(given.start() + at as u32, frame.binders[before].local);
                     }
-                    self.state
+                    self.state_mut()
                         .values()
                         .give(given.start() + mentioned.len() as u32, binder.local);
-                    (FieldCell::Mentions, self.state.values().tuple(given))
+                    (FieldCell::Mentions, self.state_mut().values().tuple(given))
                 };
                 pieces.push(Piece::Cell {
                     field: at,
@@ -994,25 +1001,25 @@ impl<'s> Typing<'s> {
                 else {
                     return Err(Wrong::Cut.into());
                 };
-                let (own, given) = (self.state.region()[own], self.state.region()[given]);
+                let (own, given) = (self.state().region()[own], self.state().region()[given]);
                 let (Some(own_arguments), Some(given_arguments)) =
                     (own.arguments(), given.arguments())
                 else {
                     return Err(Wrong::Cut.into());
                 };
-                if !self.state.same_global(own.global(), given.global())
+                if !self.state().same_global(own.global(), given.global())
                     || own_arguments.count() != given_arguments.count()
                 {
                     return Err(Wrong::Cut.into());
                 }
                 for at in 0..own_arguments.count() {
                     let mine = self
-                        .state
+                        .state()
                         .region()
                         .value(own_arguments.start() + at)
                         .ok_or(Wrong::Malformed)?;
                     let theirs = self
-                        .state
+                        .state()
                         .region()
                         .value(given_arguments.start() + at)
                         .ok_or(Wrong::Malformed)?;
@@ -1036,11 +1043,11 @@ impl<'s> Typing<'s> {
     /// otherwise. A token that has a part and no instance has no part that
     /// comes out of a cut below the whole (`language/memory.md`, The cut).
     /// O(the binders of the former) past the lookup of its instance.
-    pub fn part_position(&mut self, type_: Value) -> Rule<Option<u32>> {
+    pub(crate) fn part_position(&mut self, type_: Value) -> Rule<Option<u32>> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         let declared =
             self.evaluating(|machine, work| machine.type_by_rule(work, node.global()))?;
         let Some((position, _)) = self.part_binder(declared)? else {
@@ -1062,7 +1069,7 @@ impl<'s> Typing<'s> {
         let Value::Neutral(neutral) = self.force(value)? else {
             return Ok(false);
         };
-        let node = self.state.region()[neutral];
+        let node = self.state().region()[neutral];
         let (
             crate::value::Head::Definition(mention),
             Some(crate::value::Elimination::Apply(arguments)),
@@ -1078,12 +1085,12 @@ impl<'s> Typing<'s> {
             return Ok(false);
         }
         let first = self
-            .state
+            .state()
             .region()
             .value(arguments.start())
             .ok_or(Wrong::Malformed)?;
         let second = self
-            .state
+            .state()
             .region()
             .value(arguments.start() + 1)
             .ok_or(Wrong::Malformed)?;
@@ -1281,13 +1288,13 @@ impl<'s> Typing<'s> {
     /// holds it, as an argument of a `tracked function` is: `holder` is a
     /// type of the class it is held at. The position is left where the
     /// token is taken.
-    pub fn token_begins(&mut self, holder: Value) -> Rule<()> {
+    pub(crate) fn token_begins(&mut self, holder: Value) -> Rule<()> {
         Ok(self.enter_held(holder, None, luminus_count::log::Given::binder())?)
     }
 
     /// A move gives a new value, and emits no code: it moves tokens, as a
     /// tracked function does. `place` is where it began.
-    pub fn moved(&mut self, place: Spot) {
+    pub(crate) fn moved(&mut self, place: Spot) {
         self.called(
             place,
             luminus_terms::Kind::Tracked,
@@ -1913,11 +1920,11 @@ impl<'s> Typing<'s> {
     pub fn list(&mut self, node: Fresh, expected: Expected, count: usize) -> Rule<PartStep<Items>> {
         let type_ = self.asked_at(expected)?;
         let head = self.weak_head(type_)?;
-        if let Some(unknown) = self.state.flexible(head) {
+        if let Some(unknown) = self.state().flexible(head) {
             return Err(Refusal::Stuck(unknown));
         }
         let rigid = match head {
-            Value::Rigid(rigid) => self.state.region()[rigid],
+            Value::Rigid(rigid) => self.state().region()[rigid],
             other => return Err(self.refuse(other, Wrong::ListUnexpected)),
         };
         let (Some(Known::List), Some(parameters)) =
@@ -1926,13 +1933,13 @@ impl<'s> Typing<'s> {
             return Err(self.refuse(head, Wrong::ListUnexpected));
         };
         let prepend = self
-            .state
-            .constructor_mention(&self.work, rigid.mention(), 1)
+            .state()
+            .constructor_mention(self.work(), rigid.mention(), 1)
             .ok_or(Wrong::Malformed)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, prepend))?;
         let mut telescope = self.telescope(declared)?;
         let of = self
-            .state
+            .state()
             .region()
             .value(parameters.start())
             .ok_or(Wrong::Malformed)?;
@@ -1973,7 +1980,7 @@ impl<'s> Typing<'s> {
     ) -> Rule<PartStep<Items>> {
         let type_ = self.asked_at(expected)?;
         let head = self.weak_head(type_)?;
-        if let Some(unknown) = self.state.flexible(head) {
+        if let Some(unknown) = self.state().flexible(head) {
             return Err(Refusal::Stuck(unknown));
         }
         let Some((
@@ -2131,7 +2138,7 @@ impl<'s> Items {
                 // opens otherwise.
                 if repeated
                     && !matches!(
-                        check.work.form(type_term),
+                        check.work().form(type_term),
                         Form::Application { arguments, .. } if arguments.iter().nth(1).is_some()
                     )
                 {
@@ -2251,7 +2258,7 @@ impl Parts for Sized {
                 let Value::Rigid(rigid) = check.weak_head(known)? else {
                     return Err(Wrong::KnownShape.into());
                 };
-                let rigid = check.state.region()[rigid];
+                let rigid = check.state().region()[rigid];
                 if rigid.arguments().is_some()
                     || check.known_name(rigid.global()) != Some(Known::ArrayLength)
                 {

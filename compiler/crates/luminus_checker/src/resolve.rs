@@ -30,9 +30,9 @@
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::terms::{Block, Member};
 use luminus_rules::{Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node, Postfix, Token};
-use luminus_terms::{Block, Member};
 
 use crate::elaboration::{Elab, Elaboration, Elaborator, Stop, node as at_node, token as at_token};
 use crate::names::{Failure, Found, Module, Names, Program, Reached, Stands};

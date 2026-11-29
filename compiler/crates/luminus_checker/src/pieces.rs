@@ -159,8 +159,8 @@ pub(crate) fn access_family(check: &mut Elaborator<'_>, access: [Value; 4]) -> E
 fn sited_type<'s>(
     check: &mut Elaborator<'s>,
     (block, member): (
-        &'s std::sync::Arc<luminus_terms::Block>,
-        luminus_terms::Member,
+        &'s std::sync::Arc<luminus_rules::terms::Block>,
+        luminus_rules::terms::Member,
     ),
 ) -> Elab<Value> {
     let target = check.check.import(block, member);
@@ -521,14 +521,14 @@ pub(crate) enum Unwritten {
 /// comparison).
 pub(crate) fn unwritten(
     check: &mut Elaborator<'_>,
-    mark: Option<luminus_terms::Class>,
+    mark: Option<luminus_rules::terms::Class>,
     now: Value,
     was: Option<Value>,
 ) -> Elab<Unwritten> {
     let class = check.class_of(now)?;
-    let erased = mark == Some(luminus_terms::Class::Ghost)
+    let erased = mark == Some(luminus_rules::terms::Class::Ghost)
         || class.proposition
-        || (mark != Some(luminus_terms::Class::Tracked)
+        || (mark != Some(luminus_rules::terms::Class::Tracked)
             && class.in_program == luminus_rules::Answer::No
             && class.used_once == luminus_rules::Answer::No);
     if !erased {

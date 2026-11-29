@@ -125,11 +125,11 @@ use luminus_decide::closure::{
     By, Closed, Closure, Conflict, Constructor, Head, HeadForm, Node, Position, Step,
 };
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::terms::{Member, Read as _, Target as Import};
 use luminus_rules::{
     Budget, EliminationShape, HeadShape, Local, Numeric, ProofCase, ProofPart as Part, ProofStep,
     Shape, Value,
 };
-use luminus_terms::{Member, Read as _, Target as Import};
 
 use crate::deciders::{self, Answer, Failure, Proof, Split};
 use crate::elaboration::{Elab, Elaborator};
@@ -1790,7 +1790,10 @@ fn exclusion(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<[Value; 3]
     };
     check.bind(&mut telescope)?;
     let result = check.result(&telescope)?;
-    if !matches!(check.known_head(result)?, Some(luminus_terms::Known::Empty)) {
+    if !matches!(
+        check.known_head(result)?,
+        Some(luminus_rules::terms::Known::Empty)
+    ) {
         return Ok(None);
     }
     // The constructor at its parameters, then at the fields in order.
@@ -1987,7 +1990,7 @@ fn intern_once<'s>(
             };
             matches!(
                 declaration,
-                Some(luminus_terms::Declaration::Constructor { .. })
+                Some(luminus_rules::terms::Declaration::Constructor { .. })
             )
         }
         _ => false,
@@ -2101,7 +2104,7 @@ fn other_leaf(
 /// A call: the block of its member, none for the block in work, the
 /// member and the arguments.
 pub(crate) type Call<'s> = (
-    Option<&'s std::sync::Arc<luminus_terms::Block>>,
+    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
     Member,
     luminus_rules::Arguments,
 );
@@ -2631,7 +2634,7 @@ fn leaf(reader: &mut Reader, value: Value, type_: Value) -> Node {
 fn head_of<'s>(
     check: &mut Elaborator<'s>,
     reader: &mut Reader,
-    block: Option<&'s std::sync::Arc<luminus_terms::Block>>,
+    block: Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
     member: Member,
     type_: Value,
 ) -> Elab<Option<Head>> {
@@ -2662,9 +2665,9 @@ fn read_head<'s>(
     check: &mut Elaborator<'s>,
     reader: &mut Reader,
     import: Import,
-    block: Option<&'s std::sync::Arc<luminus_terms::Block>>,
+    block: Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
     key: (usize, Member),
-    declaration: luminus_terms::Declaration,
+    declaration: luminus_rules::terms::Declaration,
     type_: Value,
 ) -> Elab<Option<Head>> {
     let mut types = Vec::new();
@@ -2722,12 +2725,12 @@ fn read_head<'s>(
     }
     let mut parameters = 0;
     let constructor = match declaration {
-        luminus_terms::Declaration::Constructor { former, number, .. } => {
+        luminus_rules::terms::Declaration::Constructor { former, number, .. } => {
             let former_declaration = match block {
                 Some(block) => block.declaration(former),
                 None => check.writer().declaration(former),
             };
-            let Some(luminus_terms::Declaration::Former {
+            let Some(luminus_rules::terms::Declaration::Former {
                 parameters: count, ..
             }) = former_declaration
             else {

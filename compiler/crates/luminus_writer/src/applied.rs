@@ -31,7 +31,11 @@
 //! which compares two type values by their handles first; a function
 //! written back costs its term. Space: the arguments of the value made.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Target as Import;
+use luminus_typing::for_rules::TypingForRules;
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Writing;
 use crate::value::Value;
@@ -143,7 +147,11 @@ impl<'s> Writing<'s> {
             self.given_waiting(&mut telescope, *field, &mut waits)?;
         }
         let fields = self.values(fields);
-        Ok(Fitted::new(self.state.values().tuple(fields), waits, true))
+        Ok(Fitted::new(
+            self.state_mut().values().tuple(fields),
+            waits,
+            true,
+        ))
     }
 
     /// Gives the next binder of a telescope a value fitted to it.
@@ -162,7 +170,7 @@ impl<'s> Writing<'s> {
     }
 
     /// `give_fitted`, with what it leaves blocked added to `waits`.
-    pub fn given_waiting(
+    pub(crate) fn given_waiting(
         &mut self,
         telescope: &mut Telescope,
         value: Value,
@@ -227,9 +235,9 @@ impl<'s> Writing<'s> {
     /// counted, as a proof is checked where it is solved.
     fn written_fitted(&mut self, value: Value, binder: Value) -> Result<(), Refusal> {
         let term = self.stated_value(value, binder, &[])?;
-        let environment = self.work.environment_now();
+        let environment = self.work().environment_now();
         self.enter_erased();
-        let checked = self.check(term, environment, binder);
+        let checked = TypingForRules::check(&mut **self, term, environment, binder);
         self.leave();
         match checked {
             Ok(_) => Ok(()),
@@ -249,7 +257,7 @@ impl<'s> Writing<'s> {
     /// site of its own where its block has levels.
     fn member_typed(&mut self, target: Import) -> Result<(Value, Value), Refusal> {
         let site = self.member_site(target)?;
-        let root = self.state.root();
+        let root = self.state().root();
         let member = self.evaluating(|machine, work| machine.mention(work, root, target, site))?;
         self.enter_erased();
         let type_ = self.mention_type(target, site);

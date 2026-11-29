@@ -42,7 +42,9 @@ why nothing can.
   answer the rules keep takes what it read, which only the region
   makes (`answers.rs`, `Reads`).
 - **One implementation of each thing.** Each question with one answerer
-  is a line of `DECIDERS`; the checker names no builder of terms.
+  is a line of `DECIDERS`. The checker writes no term: it depends on
+  no builder of terms (`luminus_rules`, `terms`), and has the rules'
+  writer only by a shared reference.
 - **Equal by its shape.** Terms are interned by their builder, so equal
   shapes are one term; a `type` nothing binds is one block for each
   shape (`Admissions::admit_shape`); no map orders anything by an address,
@@ -71,7 +73,10 @@ why nothing can.
   that changes it once shared by `Arc`, and a `Telescope` cannot be
   copied.
 - **The types carry what a test would guard.** It is how each other
-  principle is refused; nothing checks it in itself.
+  principle is refused; nothing checks it in itself. What whoever
+  drives the rules may call is what is public on the layers of `Check`
+  and what `luminus_rules` re-exports: what a layer offers only the
+  layers above is a trait no driver can name (`<Layer>ForRules`).
 - **A defect that recurs is a defect of the structure.** A process: a
   unit's report names what refuses each defect it fixed
   (`scratchpad/foundation/units.md`).

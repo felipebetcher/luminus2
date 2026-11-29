@@ -5,8 +5,10 @@
 //!
 //! Time: O(the words of the number). Space: none.
 
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{Form, Known};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
 use crate::typed::{Expected, Typed};
@@ -27,7 +29,7 @@ impl<'s> Typing<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         if !matches!(
             self.known_name(node.global()),
             Some(Known::FixedInteger { .. })
@@ -37,7 +39,7 @@ impl<'s> Typing<'s> {
         let arguments = node.arguments().unwrap_or(Arguments::NONE);
         for position in 0..arguments.count() {
             let argument = self
-                .state
+                .state()
                 .region()
                 .value(arguments.start() + position)
                 .ok_or(Wrong::Malformed)?;
@@ -84,7 +86,12 @@ impl<'s> Typing<'s> {
 
     /// Whether a number fits a type: a `Natural` is no number below
     /// zero, and an integer type holds it in its width.
-    pub fn number_fits(&mut self, type_: Value, negative: bool, magnitude: &[u32]) -> Rule<()> {
+    pub(crate) fn number_fits(
+        &mut self,
+        type_: Value,
+        negative: bool,
+        magnitude: &[u32],
+    ) -> Rule<()> {
         use luminus_structures::natural;
         match self.numeric(type_)? {
             Numeric::Natural if negative => Err(Wrong::Mismatch.into()),

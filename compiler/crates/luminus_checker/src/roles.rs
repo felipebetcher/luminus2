@@ -45,9 +45,9 @@
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::terms::{Block, Member, Read, Term};
 use luminus_rules::{Asked, Conversion, Environment, Typed, Value, Wrong};
 use luminus_syntax::{BinderForm, Expression, Node, Statement, StatementForm, SyntaxTree};
-use luminus_terms::{Block, Member, Read, Term};
 
 use crate::elaboration::{Elab, Elaboration, Elaborator, Stop, node as at_node};
 use crate::expression::{own, role_mention};
@@ -1003,9 +1003,9 @@ impl Role {
     /// a judgment there: the judgment's former, and `Fractional` for
     /// `Splits` (`language/proofs.md`, `Splits`).
     #[must_use]
-    pub fn instancing(judgment: luminus_terms::Judgment) -> Option<Self> {
+    pub fn instancing(judgment: luminus_rules::terms::Judgment) -> Option<Self> {
         match judgment {
-            luminus_terms::Judgment::Splits => Some(Self::Fractional),
+            luminus_rules::terms::Judgment::Splits => Some(Self::Fractional),
             judgment => Self::of_judgment(judgment),
         }
     }
@@ -1013,8 +1013,8 @@ impl Role {
     /// The role of the former of a judgment read off a type; none for
     /// `Depth`, which is no goal.
     #[must_use]
-    pub fn of_judgment(judgment: luminus_terms::Judgment) -> Option<Self> {
-        use luminus_terms::Judgment;
+    pub fn of_judgment(judgment: luminus_rules::terms::Judgment) -> Option<Self> {
+        use luminus_rules::terms::Judgment;
         Some(match judgment {
             Judgment::Objective => Self::Objective,
             Judgment::Splits => Self::Splits,
@@ -1036,7 +1036,7 @@ impl Role {
 /// a lookup in the modules of roles.
 pub(crate) fn rows_told(check: &mut Elaborator<'_>) -> Vec<luminus_rules::StatedRow> {
     use luminus_rules::StatedRow;
-    use luminus_terms::Stating;
+    use luminus_rules::terms::Stating;
     let asked = check.take_rows_asked();
     for &row in &asked {
         let run = &mut check.elaboration;

@@ -49,7 +49,9 @@ use crate::value::Value;
 use crate::waiting::Compared;
 use crate::waiting::GoesOn;
 use crate::waiting::Waiting;
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Unknown;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 
@@ -268,7 +270,7 @@ impl<'s> Typing<'s> {
     ///
     /// `Mismatch`, `Level` where the levels refuse, and the unknown the
     /// comparison waits on, where it is blocked.
-    pub fn fits_alone(&mut self, found: Value, expected: Value) -> Rule<()> {
+    pub(crate) fn fits_alone(&mut self, found: Value, expected: Value) -> Rule<()> {
         match self.fit_or_waits(found, expected)? {
             Compared::Holds => Ok(()),
             Compared::Waits(blocked, _) => Err(self.refusal_of(blocked)),

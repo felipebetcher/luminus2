@@ -70,8 +70,8 @@ impl<'s> Instance<'s> {
 /// record a spine head projects from.
 enum InstanceOf<'s> {
     Member(
-        &'s std::sync::Arc<luminus_terms::Block>,
-        luminus_terms::Member,
+        &'s std::sync::Arc<luminus_rules::terms::Block>,
+        luminus_rules::terms::Member,
     ),
     Field(Value, u32),
 }
@@ -150,7 +150,10 @@ fn field_instance(
     check: &mut Elaborator<'_>,
     function: Value,
     head: &Head,
-    (trait_block, trait_member): (&std::sync::Arc<luminus_terms::Block>, luminus_terms::Member),
+    (trait_block, trait_member): (
+        &std::sync::Arc<luminus_rules::terms::Block>,
+        luminus_rules::terms::Member,
+    ),
 ) -> Elab<Option<(Value, u32)>> {
     use luminus_rules::{EliminationShape, HeadShape};
     let Some(neutral) =

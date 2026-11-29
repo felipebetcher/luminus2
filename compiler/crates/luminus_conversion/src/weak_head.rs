@@ -9,6 +9,7 @@ use crate::computation::OnTheWay;
 use crate::layer::Converting;
 use crate::value::Value;
 use luminus_terms::Unknown;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Wrong;
 
@@ -58,7 +59,7 @@ impl<'s> Converting<'s> {
             };
             // A neutral found to open by nothing is told so again while
             // nothing it read changed (`Region::stuck`).
-            if self.state.waits_on_its_head(&self.work, neutral)
+            if self.state().waits_on_its_head(self.work(), neutral)
                 || self.evaluating(|machine, work| machine.waits(work, neutral, true))
             {
                 return Ok(value);
@@ -90,6 +91,6 @@ impl<'s> Converting<'s> {
         let start = self.reading_starts();
         let weak = self.weak_head(value)?;
         // A rule that would read the head once an unknown is solved.
-        Ok(self.state.flexible(weak).or(self.rests_on(start).unknown))
+        Ok(self.state().flexible(weak).or(self.rests_on(start).unknown))
     }
 }

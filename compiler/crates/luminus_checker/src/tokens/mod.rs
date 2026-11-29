@@ -153,9 +153,9 @@
 //! is one call.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::terms::Unknown;
 use luminus_rules::{Budget, Fresh, Local, Parameter, Shape, Typed, Value};
 use luminus_syntax::Node;
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::Operand;
@@ -230,8 +230,8 @@ pub(crate) enum Rooted {
 /// The key of a member of a block: the address of the block, zero for the
 /// block in work, and the member.
 fn member_key(
-    block: Option<&std::sync::Arc<luminus_terms::Block>>,
-    member: luminus_terms::Member,
+    block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
+    member: luminus_rules::terms::Member,
 ) -> crate::names::Key {
     (crate::constructors::address(block).unwrap_or(0), member)
 }
@@ -239,8 +239,8 @@ fn member_key(
 impl Head {
     /// The head of a declared former, a member of a block.
     pub(crate) fn former(
-        block: Option<&std::sync::Arc<luminus_terms::Block>>,
-        member: luminus_terms::Member,
+        block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
+        member: luminus_rules::terms::Member,
     ) -> Self {
         Self::Former(member_key(block, member))
     }
@@ -249,8 +249,8 @@ impl Head {
 impl Rooted {
     /// A spine that starts from a member of a block.
     pub(crate) fn member(
-        block: Option<&std::sync::Arc<luminus_terms::Block>>,
-        member: luminus_terms::Member,
+        block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
+        member: luminus_rules::terms::Member,
     ) -> Self {
         Self::Member(member_key(block, member))
     }
@@ -338,7 +338,7 @@ pub(crate) struct CallInWork {
     /// not fix by the token it writes: the entries of a log
     /// (`log_entries.rs`), by the variable that stands for the binder.
     pub(super) entries: Vec<(Value, Value)>,
-    pub(super) asked: Vec<(usize, Value, Option<luminus_terms::Class>)>,
+    pub(super) asked: Vec<(usize, Value, Option<luminus_rules::terms::Class>)>,
     /// The cells its binders given last ask empty: the content and the
     /// index of each `content_at(cells, i) == .Uninitialized`.
     pub(super) emptied: Vec<(Value, Value)>,
@@ -480,7 +480,7 @@ pub(crate) fn asked_last(
     check: &mut Elaborator<'_>,
     position: usize,
     type_: Value,
-    mark: Option<luminus_terms::Class>,
+    mark: Option<luminus_rules::terms::Class>,
 ) {
     if let Some(call) = check.elaboration.context.last_mut::<CallInWork>() {
         call.asked.push((position, type_, mark));

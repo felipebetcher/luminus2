@@ -14,6 +14,7 @@ use crate::value::Head;
 use crate::value::Value;
 use luminus_count::action::Ran;
 use luminus_count::action::Reason;
+use luminus_count::for_rules::CountingForRules;
 use luminus_structures::Set;
 use luminus_terms::Acts;
 use luminus_terms::Among;
@@ -26,6 +27,7 @@ use luminus_terms::Read;
 use luminus_terms::Term;
 use luminus_work::entries::Leaned;
 use luminus_work::entries::Verdict;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
@@ -33,16 +35,16 @@ impl<'s> Typing<'s> {
     /// The reason a mention of a member gives the member in work, where
     /// the mention may run: a member of the block in work by its name, and
     /// any other where it is an action.
-    pub fn mention_runs(&mut self, global: Global) -> Rule<()> {
+    pub(crate) fn mention_runs(&mut self, global: Global) -> Rule<()> {
         if self.nothing_runs_here() || self.given_whole() {
             return Ok(());
         }
         let acts = self.acts_of(global)?;
         let defined = matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::Definition { .. } | Declaration::Declared { .. })
         );
-        if defined && self.state.block_of(global).is_none() {
+        if defined && self.state().block_of(global).is_none() {
             self.reason(Reason::Member(global.member()), acts);
         } else if acts == Some(true) {
             self.reason(Reason::Own, acts);
@@ -53,7 +55,7 @@ impl<'s> Typing<'s> {
     /// Keeps what the body of a function of the block in work ran, for a
     /// call through that function. A driver says so once the function is
     /// written, with what its rule answered.
-    pub fn function_ran(&mut self, function: Term, ran: Ran) {
+    pub(crate) fn function_ran(&mut self, function: Term, ran: Ran) {
         if ran != Ran::Nothing {
             self.keep_ran(function, ran);
         }
@@ -65,7 +67,7 @@ impl<'s> Typing<'s> {
     /// is a look or refused (`looks.rs`). The
     /// second answer is whether the callee is an action that runs. The
     /// members it leans on are added to `members`.
-    pub fn callee_verdict(
+    pub(crate) fn callee_verdict(
         &mut self,
         function: Value,
         function_type: Value,
@@ -98,7 +100,7 @@ impl<'s> Typing<'s> {
         let callee = self.evaluating(|machine, work| machine.force(work, function))?;
         let named = match callee {
             Value::Neutral(neutral) => {
-                let node = self.state.region()[neutral];
+                let node = self.state().region()[neutral];
                 matches!(node.head(), Head::Definition { .. }) && node.elimination().is_none()
             }
             _ => false,
@@ -111,9 +113,9 @@ impl<'s> Typing<'s> {
     /// binder (`language/theory.md`, rule 6 of Rules). It is read off the
     /// text of the type, once for each function type: O(the type), and
     /// O(1) after.
-    pub fn called_through(&mut self, closure: Closure) -> Result<Vec<u32>, Wrong> {
-        let node = self.state.region()[closure];
-        let source = self.state.region()[node.instance()].source();
+    pub(crate) fn called_through(&mut self, closure: Closure) -> Result<Vec<u32>, Wrong> {
+        let node = self.state().region()[closure];
+        let source = self.state().region()[node.instance()].source();
         let key = (source, node.term());
         if self.limits().tuning.shortcuts.kept
             && let Some(&(start, end)) = self.typing_memos.called.get(&key)
@@ -121,8 +123,8 @@ impl<'s> Typing<'s> {
             return Ok(self.typing_memos.called_positions[start as usize..end as usize].to_vec());
         }
         let mut called = Vec::new();
-        match self.state.block_at(source) {
-            None => calls_through(&self.work, node.term(), &mut called),
+        match self.state().block_at(source) {
+            None => calls_through(self.work(), node.term(), &mut called),
             Some(block) => calls_through(&**block, node.term(), &mut called),
         }
         called.sort_unstable();
@@ -143,8 +145,12 @@ impl<'s> Typing<'s> {
     /// `ActionNotStated` where a reason holds and the member is stated no
     /// action; `ActionNotWitnessed` where it is stated an action and no
     /// reason shows it at its rank.
-    pub fn stated_action(&mut self, member: Member, reasons: &[Reason]) -> Result<(), Wrong> {
-        let of = |other: Member| self.work.acts(other).unwrap_or_default();
+    pub(crate) fn stated_action(
+        &mut self,
+        member: Member,
+        reasons: &[Reason],
+    ) -> Result<(), Wrong> {
+        let of = |other: Member| self.work().acts(other).unwrap_or_default();
         let stated = of(member);
         match stated {
             Acts::No => {

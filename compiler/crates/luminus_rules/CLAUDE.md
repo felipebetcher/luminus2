@@ -59,7 +59,10 @@ every crate are named below by their file. This crate holds:
   block states it knows (`known.rs`), and what whoever proposes states
   through the check (`declaring.rs`);
 - what the checker and the other crates use of the rules, given from
-  the crates below (`lib.rs`).
+  the crates below (`lib.rs`), and what they read of terms (`terms`),
+  which holds no builder: whoever drives the rules depends on this
+  crate and on no crate beneath it, so it calls of a layer what is
+  public on it, and writes no term.
 
 The block in work is the check's writer (`Check::work`).
 

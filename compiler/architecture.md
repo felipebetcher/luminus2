@@ -18,7 +18,7 @@ no crate depends on one below it.
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
 | `luminus_decide` | the search that decides a hole | terms, rules, structures |
-| `luminus_checker` | the source into terms | syntax, terms, levels, rules, decide, diagnostics, structures |
+| `luminus_checker` | the source into terms | syntax, levels, rules, decide, diagnostics, structures |
 | `luminus_cache` | bytes under the hash of a question, which no crate uses yet | nothing |
 | `luminus_backend` | erasure and code | nothing |
 | `luminus_cli` | the program `luminus` | checker, decide, rules, syntax, diagnostics, terms, structures |
@@ -108,12 +108,21 @@ of its struct:
 
 A layer reaches the one beneath by dereference, so a rule calls the
 rules beneath as its own; each layer is a crate, so none names a layer
-above it, and what a rule hands its driver
-(`Typed`, `Expected`, the steps) has its fields and its makers private
-to `luminus_typing`: a crate above has one only from a rule, and an
-`Admitted` only `luminus_rules` makes; it names no field of another layer, each
-layer's fields being private to its tree, and calls no rule of a layer
-above (`luminus_cli/tests/structure.rs`, `LAYERS`). Code a lower layer
+above it. What whoever drives the rules may call is what is public on
+the layers: the rules it runs and the reads that make nothing. What a
+layer offers only the layers above it is a trait of its crate
+(`for_rules.rs`, `TypingForRules` and the like) that `luminus_rules`
+does not re-export, so a driver, which depends on `luminus_rules`
+alone, cannot name it; the substrate a rule writes through, the
+writer of the block in work, the machine of evaluation and the open
+entries, is reached only through it. This is the signature of a
+nucleus that a client cannot pass, as Andromeda's `nucleus.mli` over
+its internal modules and the abstract `thm` of an LCF kernel. What a
+rule hands its driver (`Typed`, `Expected`, the steps) has its fields
+and its makers private to `luminus_typing`: a crate above has one only
+from a rule, and an `Admitted` only `luminus_rules` makes. No layer
+names a field of another, each layer's fields being private to its
+crate. Code a lower layer
 runs for an upper one, as a walk nested on the stack or a question
 under another refinement, takes the upper layer through a trait with
 a default method (`Nesting`, `Aside`). Each layer marks and takes back

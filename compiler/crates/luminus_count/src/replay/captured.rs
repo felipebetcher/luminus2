@@ -20,7 +20,9 @@
 //! open, the locals of its environment once and one comparison for each
 //! fact at each such part. Space: those facts.
 
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Kind;
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Counting;
 use crate::log::Capture;
@@ -61,7 +63,7 @@ impl<'s> Counting<'s> {
             {
                 continue;
             }
-            let type_ = self.state.region()[capture.local].type_();
+            let type_ = self.state().region()[capture.local].type_();
             if self
                 .judge_type(
                     Judgment::Capturable,

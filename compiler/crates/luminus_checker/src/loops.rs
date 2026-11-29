@@ -238,7 +238,7 @@ pub(crate) fn comes_back<'s>(
     name: &str,
     postfixes: &[Postfix<'s>],
 ) -> Elab<Option<Typed>> {
-    let nothing_runs = check.kind_here() != luminus_terms::Kind::Runs;
+    let nothing_runs = check.kind_here() != luminus_rules::terms::Kind::Runs;
     let ([Postfix::Call(entries)], true) = (postfixes, nothing_runs) else {
         return Ok(None);
     };
@@ -315,7 +315,7 @@ pub(crate) fn misplaced_name<'s>(
 /// The error of a jump of a loop where it ends no path (LUS5002): a call
 /// in code that runs, which comes back nowhere, or a `break` anywhere.
 pub(crate) fn not_a_jump(check: &mut Elaborator<'_>, node: Node) -> Stop {
-    let message = match check.kind_here() == luminus_terms::Kind::Runs {
+    let message = match check.kind_here() == luminus_rules::terms::Kind::Runs {
         false => Message::new(
             "`name.break(...)` is a jump: it stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
         ),
@@ -989,11 +989,11 @@ impl Parted<'_> {
 /// variable of its own (`with_cells`).
 fn parted<'s>(
     check: &mut Elaborator<'s>,
-    kind: luminus_terms::Kind,
+    kind: luminus_rules::terms::Kind,
     written: &[&'s str],
     carried: &[Handed<'s>],
 ) -> Elab<Vec<Parted<'s>>> {
-    if kind == luminus_terms::Kind::Erased {
+    if kind == luminus_rules::terms::Kind::Erased {
         return Ok(Vec::new());
     }
     let mut parted = Vec::new();
@@ -1091,7 +1091,7 @@ fn opened_tuple(check: &mut Elaborator<'_>, types: &[Value]) -> Elab<Value> {
         |check, position, _| {
             Ok(BinderPart {
                 name: None,
-                mark: Some(luminus_terms::Class::Ghost),
+                mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
                 type_: check.written_typed(types[position])?,
             })
@@ -1117,13 +1117,13 @@ fn part_unknowns(
     written: &[&str],
     (type_, opened): (Value, Value),
     parted: &Parted<'_>,
-) -> Elab<Vec<Option<(luminus_terms::Unknown, Value)>>> {
+) -> Elab<Vec<Option<(luminus_rules::terms::Unknown, Value)>>> {
     let forced = check.force(type_)?;
     let Some(declared) = check.head_type(forced)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let rebinding = Rebinding::of(check, written, false, &[])?;
-    let mut made: Vec<Option<(luminus_terms::Unknown, Value)>> =
+    let mut made: Vec<Option<(luminus_rules::terms::Unknown, Value)>> =
         Vec::with_capacity(parted.parts.len());
     for &part in &parted.parts {
         if !part {
@@ -1135,7 +1135,7 @@ fn part_unknowns(
         let typed = crate::signatures::function_type_driven(
             check,
             written.len() + 1,
-            Some(luminus_terms::Kind::Erased),
+            Some(luminus_rules::terms::Kind::Erased),
             (None, None),
             |check, position, _| {
                 let type_ = match written.get(position) {
@@ -1147,7 +1147,7 @@ fn part_unknowns(
                 };
                 Ok::<_, Stop>(BinderPart {
                     name: None,
-                    mark: Some(luminus_terms::Class::Ghost),
+                    mark: Some(luminus_rules::terms::Class::Ghost),
                     constant: false,
                     type_,
                 })
@@ -1204,14 +1204,14 @@ fn part_unknowns(
 #[allow(clippy::type_complexity)]
 fn signature<'s>(
     check: &mut Elaborator<'s>,
-    (kind, node): (luminus_terms::Kind, Node),
+    (kind, node): (luminus_rules::terms::Kind, Node),
     (written, carried): (&[&'s str], &[Handed<'s>]),
     (invariants, entry): (&[Item], Option<&Entry>),
     (result, meeting): (Value, Option<usize>),
     mut fuel: Option<&mut Option<crate::measure::Made>>,
 ) -> Elab<(
     Typed,
-    Option<(luminus_rules::Local, luminus_terms::Unknown)>,
+    Option<(luminus_rules::Local, luminus_rules::terms::Unknown)>,
     Vec<crate::heads::Part<'s>>,
 )> {
     let parted = parted(check, kind, written, carried)?;
@@ -1222,7 +1222,8 @@ fn signature<'s>(
         invariants: invariants.len(),
         fueled: fuel.is_some(),
     };
-    let mut types: Vec<(Value, Option<luminus_terms::Class>)> = Vec::with_capacity(written.len());
+    let mut types: Vec<(Value, Option<luminus_rules::terms::Class>)> =
+        Vec::with_capacity(written.len());
     for name in written {
         types.push((type_of(check, name)?, mark_of(check, name)));
     }
@@ -1316,7 +1317,7 @@ fn signature<'s>(
             // Erased, of a type the head solves once the body is walked.
             Place::Opened => Ok(BinderPart {
                 name: None,
-                mark: Some(luminus_terms::Class::Ghost),
+                mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
                 type_: check.written_typed(opened_type.ok_or(luminus_rules::Wrong::Malformed)?)?,
             }),
@@ -1413,9 +1414,11 @@ fn signature<'s>(
                 if let Value::Local(local) = local {
                     opened.set(Some(local));
                 }
-                check
-                    .elaboration
-                    .enter_marked(None, local, Some(luminus_terms::Class::Ghost));
+                check.elaboration.enter_marked(
+                    None,
+                    local,
+                    Some(luminus_rules::terms::Class::Ghost),
+                );
             }
             Place::Carried(index) => {
                 check
@@ -1492,7 +1495,7 @@ fn entry_invariants<'s>(
                 let name = Some(check.check.name(name));
                 Ok(BinderPart {
                     name,
-                    mark: Some(luminus_terms::Class::Ghost),
+                    mark: Some(luminus_rules::terms::Class::Ghost),
                     constant: false,
                     type_,
                 })
@@ -1513,7 +1516,7 @@ fn entry_invariants<'s>(
         },
         |check, position, local| match written.get(position) {
             Some(name) => {
-                let mark = Some(luminus_terms::Class::Ghost);
+                let mark = Some(luminus_rules::terms::Class::Ghost);
                 check.elaboration.enter_marked(Some(*name), local, mark);
             }
             None => source.bound(check, position - written.len(), local),
@@ -1736,13 +1739,13 @@ pub(crate) fn handed_type<'s>(
     carried: &[Handed<'s>],
     index: usize,
     (depth, position): (usize, usize),
-) -> Elab<(Value, Option<luminus_terms::Class>)> {
+) -> Elab<(Value, Option<luminus_rules::terms::Class>)> {
     let handed = carried[index];
     if handed.cell {
         let held = crate::cells::cell_of(check, handed.origin)
             .ok_or(luminus_rules::Wrong::Malformed)?
             .held;
-        return Ok((held, Some(luminus_terms::Class::Ghost)));
+        return Ok((held, Some(luminus_rules::terms::Class::Ghost)));
     }
     let local = standing(check, handed)?;
     let mark = check.elaboration.mark_of_local(local);

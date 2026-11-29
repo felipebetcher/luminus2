@@ -43,8 +43,8 @@
 //! reached so far through the environment); the tuple once, O(the
 //! tokens). Space: one entry of the log for each use.
 
+use luminus_rules::terms::{Class, Read as _, Unknown};
 use luminus_rules::{BinderPart, DefaultPart, Held as Holding, Local, Typed, Value};
-use luminus_terms::{Class, Read as _, Unknown};
 
 use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::walk::Step;

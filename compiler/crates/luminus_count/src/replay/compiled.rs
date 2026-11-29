@@ -42,11 +42,13 @@ use crate::value::Head;
 use crate::value::Mention;
 use crate::value::{Origin, RigidNode, Value};
 use luminus_conversion::class::Held;
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Declaration;
 use luminus_terms::Form;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
 use luminus_terms::Term;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Refusal;
 use luminus_work::run::Spot;
@@ -131,11 +133,11 @@ impl<'s> Analysis<'s> for Compiled {
             return Ok(());
         }
         let local = binder.local;
-        if matches!(check.state.region()[local].origin(), Origin::Constant) {
+        if matches!(check.state().region()[local].origin(), Origin::Constant) {
             return Ok(());
         }
         let owed = Owed::Layout {
-            type_: check.state.region()[local].type_(),
+            type_: check.state().region()[local].type_(),
             local: Some(local),
             place: binder.place,
         };
@@ -220,7 +222,7 @@ impl<'s> Analysis<'s> for Compiled {
         let mut values: Vec<Value> = Vec::with_capacity(arguments.count() as usize);
         for position in 0..arguments.count() {
             let value = check
-                .state
+                .state()
                 .region()
                 .value(arguments.start() + position)
                 .ok_or(Wrong::Malformed)?;
@@ -245,7 +247,7 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn demanded(
+    pub(crate) fn demanded(
         &mut self,
         function: Value,
         arguments: &[Value],
@@ -255,20 +257,20 @@ impl<'s> Counting<'s> {
             // A declared function crosses at the values it is given.
             None => match self.evaluating(|machine, work| machine.force(work, function))? {
                 Value::Rigid(rigid)
-                    if self.state.region()[rigid].arguments().is_none()
+                    if self.state().region()[rigid].arguments().is_none()
                         && matches!(
-                            self.state
-                                .declaration(&self.work, self.state.region()[rigid].global()),
+                            self.state()
+                                .declaration(self.work(), self.state().region()[rigid].global()),
                             Some(Declaration::External { .. })
                         ) =>
                 {
-                    self.state.region()[rigid].mention()
+                    self.state().region()[rigid].mention()
                 }
                 _ => return Ok(None),
             },
         };
         let external = matches!(
-            self.state.declaration(&self.work, mention.global()),
+            self.state().declaration(self.work(), mention.global()),
             Some(Declaration::External { .. })
         );
         if !external && self.runs(mention)?.is_none() {
@@ -305,12 +307,12 @@ impl<'s> Counting<'s> {
     }
 
     /// The definition a function value names, with no argument given.
-    pub fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong> {
+    pub(crate) fn definition_named(&mut self, function: Value) -> Result<Option<Mention>, Wrong> {
         // As written: its head opened would be the function it is.
         Ok(
             match self.evaluating(|machine, work| machine.force(work, function))? {
                 Value::Neutral(neutral) => {
-                    let node = self.state.region()[neutral];
+                    let node = self.state().region()[neutral];
                     match (node.head(), node.elimination()) {
                         (Head::Definition(mention), None) => Some(mention),
                         _ => None,
@@ -322,14 +324,14 @@ impl<'s> Counting<'s> {
     }
 
     /// The body of a definition whose value is a function that runs.
-    pub fn runs(&mut self, mention: Mention) -> Result<Option<Term>, Wrong> {
+    pub(crate) fn runs(&mut self, mention: Mention) -> Result<Option<Term>, Wrong> {
         let Some(Declaration::Definition { body, .. }) =
-            self.state.declaration(&self.work, mention.global())
+            self.state().declaration(self.work(), mention.global())
         else {
             return Ok(None);
         };
         Ok(matches!(
-            self.state.form(&self.work, mention.reading(), body),
+            self.state().form(self.work(), mention.reading(), body),
             Form::Function {
                 kind: Kinded::Is(Kind::Runs),
                 ..
@@ -345,7 +347,7 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn has_layout(&mut self, layout: RigidNode, type_: Value) -> Result<bool, Wrong> {
+    pub(crate) fn has_layout(&mut self, layout: RigidNode, type_: Value) -> Result<bool, Wrong> {
         let Some(words) = self.layout_words(layout)? else {
             return Ok(true);
         };
@@ -377,10 +379,10 @@ impl<'s> Counting<'s> {
             Value::Local(local) => self.is_constant(local),
             Value::Neutral(neutral) => {
                 let mut at = neutral;
-                while let Some(of) = self.state.region()[at].of() {
+                while let Some(of) = self.state().region()[at].of() {
                     at = of;
                 }
-                match self.state.region()[at].head() {
+                match self.state().region()[at].head() {
                     Head::Local(local) => self.is_constant(local),
                     Head::Definition(_) | Head::Member(_) => self.names_a_constant(value)?,
                     _ => false,

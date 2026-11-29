@@ -10,8 +10,10 @@
 //! checkpoint, a rollback O(1) for each cell, answer and value made
 //! since, and a commit O(1). Space: what the layers keep.
 
+use luminus_count::for_rules::CountingForRules;
 use luminus_structures::Map;
 use luminus_terms::Term;
+use luminus_work::for_rules::WorkForRules;
 
 use crate::memos::{TypingMemos, TypingMemosMark};
 use crate::owed::{Owing, OwingMark};
@@ -61,7 +63,7 @@ pub struct Checkpoint<'s> {
 }
 
 impl<'s> Typing<'s> {
-    pub fn new(below: Counting<'s>) -> Self {
+    pub(crate) fn new(below: Counting<'s>) -> Self {
         Self {
             below,
             typing_memos: TypingMemos::new(),
@@ -119,7 +121,7 @@ impl<'s> Typing<'s> {
     /// for the facts about levels kept since, which stay: for a term read
     /// aside that stands in the block, whose levels are those its reading
     /// asked (`Check::shown`).
-    pub fn rollback_keeping_levels(&mut self, checkpoint: Checkpoint<'s>) {
+    pub(crate) fn rollback_keeping_levels(&mut self, checkpoint: Checkpoint<'s>) {
         self.back(checkpoint, true);
     }
 
@@ -150,36 +152,36 @@ impl<'s> Typing<'s> {
 
     /// The `type` of the statement in work whose stated class is not
     /// asked yet. O(1).
-    pub fn judging(&self) -> Option<luminus_terms::Member> {
+    pub(crate) fn judging(&self) -> Option<luminus_terms::Member> {
         self.judging
     }
 
     /// Each `type` whose class and proposition are asked where the block
     /// ends, taken.
-    pub fn take_formers_owed(&mut self) -> Vec<luminus_terms::Member> {
+    pub(crate) fn take_formers_owed(&mut self) -> Vec<luminus_terms::Member> {
         std::mem::take(&mut self.formers_owed)
     }
 
     /// The statement in work ended: no `type` of the next waits to have
     /// its stated class asked. O(1).
-    pub fn judging_ended(&mut self) {
+    pub(crate) fn judging_ended(&mut self) {
         self.judging = None;
     }
 
     /// The member whose body the rules began first in the statement in
     /// work. O(1).
-    pub fn first_body(&self) -> Option<luminus_terms::Member> {
+    pub(crate) fn first_body(&self) -> Option<luminus_terms::Member> {
         self.recursion.first_body
     }
 
     /// The statement in work ended: no body was begun in the next yet.
-    pub fn take_first_body(&mut self) -> Option<luminus_terms::Member> {
+    pub(crate) fn take_first_body(&mut self) -> Option<luminus_terms::Member> {
         self.recursion.first_body.take()
     }
 
     /// The level of the sort of each binder of a type of a constructor a
     /// rule typed, by its term (`field_levels`). O(1) expected.
-    pub fn field_levels_of(&self, term: Term) -> Vec<Found> {
+    pub(crate) fn field_levels_of(&self, term: Term) -> Vec<Found> {
         self.field_levels.get(&term).cloned().unwrap_or_default()
     }
 
@@ -187,18 +189,18 @@ impl<'s> Typing<'s> {
     /// written back so far wrote (`quote.rs`): no rule wrote those, so
     /// whoever hands such a value to a rule has it read
     /// (`Check::written_back`). O(1).
-    pub fn own_written(&self) -> u64 {
+    pub(crate) fn own_written(&self) -> u64 {
         self.recursion.own_written
     }
 
     /// An unknown that stands for a part whose walk waits: its walk gives
     /// the part before the block ends, or the block is refused. O(1).
-    pub fn walk_waits_for(&mut self, unknown: luminus_terms::Unknown) {
+    pub(crate) fn walk_waits_for(&mut self, unknown: luminus_terms::Unknown) {
         self.recursion.walks_waiting.push(unknown);
     }
 
     /// Keeps the members a provisional binding leans on (`memos.rs`).
-    pub fn lean_binding(
+    pub(crate) fn lean_binding(
         &mut self,
         local: crate::value::Local,
         members: &[luminus_work::entries::Leaned],
@@ -207,7 +209,7 @@ impl<'s> Typing<'s> {
     }
 
     /// The members a provisional binding leans on, taken (`memos.rs`).
-    pub fn take_leaned(
+    pub(crate) fn take_leaned(
         &mut self,
         local: crate::value::Local,
     ) -> Option<Vec<luminus_work::entries::Leaned>> {
@@ -215,7 +217,7 @@ impl<'s> Typing<'s> {
     }
 
     /// Ends the check and gives back the layer of the count.
-    pub fn finish(self) -> Counting<'s> {
+    pub(crate) fn finish(self) -> Counting<'s> {
         self.below
     }
 }

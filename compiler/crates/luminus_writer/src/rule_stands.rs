@@ -78,6 +78,8 @@
 //! The comparison of a pair is conversion as it stands: a pair that
 //! would join only by another order of reading is refused.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_work::for_rules::WorkForRules;
 use std::sync::Arc;
 
 use luminus_terms::{Among, Block, Declaration, Form, Inside, Member, Read, Term};
@@ -88,8 +90,7 @@ use crate::layer::Writing;
 use crate::value::{Environment, Instance, Local, Region, Value};
 use luminus_conversion::undecided::Conversion;
 use luminus_structures::Map;
-use luminus_work::builder::Writer;
-use luminus_work::layer::Nesting;
+use luminus_work::layer::{Nesting, Work};
 use luminus_work::rules_in_force::{
     Assignment, InForce, Key, Rule, Rules, RulesByBlock, Status, Symbol, Written,
     list_constructors, named,
@@ -167,7 +168,7 @@ pub fn rule_stands(
     // which mentions the lemma of each rule it reads. It keeps no level.
     // The rules in force are those of the file, the one asked about
     // among them, and those of the other modules.
-    let mut check = Writing::asking(Writer::new(), Region::new(), limits);
+    let mut check = Writing::asking(Work::new(Region::new(), limits));
     check.rules_in_force(InForce::new(&with, Some(beyond)));
     // A rule with a condition is read by the decided procedures alone,
     // as an equation: nothing of conversion is asked of it.
@@ -829,13 +830,13 @@ impl<'s> Writing<'s> {
         let Value::Rigid(former) = former else {
             return Err(Wrong::Malformed.into());
         };
-        let mention = self.state.region()[former].mention();
+        let mention = self.state().region()[former].mention();
         let constructor = self
-            .state
-            .constructor_mention(&self.work, mention, number)
+            .state()
+            .constructor_mention(self.work(), mention, number)
             .ok_or(Wrong::Malformed)?;
         Ok(self
-            .state
+            .state_mut()
             .values()
             .rigid(crate::value::RigidNode::new(constructor, None)))
     }
@@ -851,7 +852,7 @@ impl<'s> Writing<'s> {
             let Value::Local(local) = opened.variables[condition as usize] else {
                 return Err(Wrong::Malformed.into());
             };
-            let type_ = self.state.region()[local].type_();
+            let type_ = self.state().region()[local].type_();
             // The condition of an equation is a proposition; that of a
             // rule of a goal is a goal too, erased: a proposition or of
             // class `ghost`, as `Filled(v)`.
@@ -915,12 +916,14 @@ impl<'s> Writing<'s> {
         // Whether a call inside an argument was opened.
         let before = std::mem::replace(changed, false);
         if arity > 0 {
-            let given = self.state.values().reserve(arity as usize);
+            let given = self.state_mut().values().reserve(arity as usize);
             for argument in 0..arity {
                 let (built, after) = self.nested(|check| {
                     check.pattern_at(rule, opened, next, replaced, opening, changed, splits)
                 })?;
-                self.state.values().give(given.start() + argument, built);
+                self.state_mut()
+                    .values()
+                    .give(given.start() + argument, built);
                 next = after;
             }
             value = self.evaluating(|machine, work| machine.applied(work, value, given))?;
@@ -939,7 +942,7 @@ impl<'s> Writing<'s> {
             // and which its opening would hide from the rule.
             let weak = self.weak_head(unfolded)?;
             if let Value::Neutral(waiting) = weak {
-                let node = self.state.region()[waiting];
+                let node = self.state().region()[waiting];
                 if let crate::value::Head::Local(local) = node.head()
                     && !node.plain()
                     && let Some(parameter) = opened
@@ -1031,7 +1034,7 @@ impl<'s> Writing<'s> {
         };
         let sides = [self.rule_opened(host)?, self.rule_opened(inner)?];
         let rules = [host, inner];
-        let before = self.state.region().refined();
+        let before = self.state().region().refined();
         let joined = (|| {
             for ((side, parameter), at) in &defined {
                 let Value::Local(local) = sides[*side].variables[*parameter as usize] else {
@@ -1104,13 +1107,13 @@ impl<'s> Writing<'s> {
             .iter()
             .position(|variable| *variable == Value::Local(local))
             .ok_or(Wrong::Malformed)?;
-        let type_ = self.state.region()[local].type_();
+        let type_ = self.state().region()[local].type_();
         let Value::Rigid(former) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let former = self.state.region()[former];
+        let former = self.state().region()[former];
         if !matches!(
-            self.state.declaration(&self.work, former.global()),
+            self.state().declaration(self.work(), former.global()),
             Some(Declaration::Former { .. })
         ) {
             return Ok(false);
@@ -1118,10 +1121,10 @@ impl<'s> Writing<'s> {
         split[parameter] = true;
         let mut joins = true;
         for constructor in self
-            .state
-            .constructor_mentions(&self.work, former.mention())
+            .state()
+            .constructor_mentions(self.work(), former.mention())
         {
-            let before = self.state.region().refined();
+            let before = self.state().region().refined();
             let fits = self.fit::<Refusal>(
                 former,
                 constructor,

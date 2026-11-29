@@ -40,7 +40,7 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Message, Value as DataValue};
 use luminus_rules::Value;
-use luminus_terms::{
+use luminus_rules::terms::{
     Binder, BinderLevel, Block, Class, Declaration, Default, Depth, Ends, Form, Index, Inside,
     Kind, Kinded, Member, Named, Opened, Primitive, Read, SequenceStatement, Target, Term, Unknown,
 };
@@ -451,7 +451,7 @@ impl<R: Read> Printer<'_, R> {
         }
     }
 
-    fn text(&self, name: luminus_terms::Name) -> String {
+    fn text(&self, name: luminus_rules::terms::Name) -> String {
         self.terms.text(name).to_owned()
     }
 
@@ -698,7 +698,7 @@ impl<R: Read> Printer<'_, R> {
     /// The work that writes one statement of a sequence, and how many
     /// names it brings into scope for those after it.
     fn statement(&self, statement: SequenceStatement<'_>, then: &mut Vec<Work>) -> u32 {
-        let names = |names: luminus_terms::BranchNames<'_>| -> Vec<Option<String>> {
+        let names = |names: luminus_rules::terms::BranchNames<'_>| -> Vec<Option<String>> {
             (0..names.len())
                 .map(|index| names.get(index).map(|name| self.text(name)))
                 .collect()
@@ -901,7 +901,7 @@ impl<'a> Reader<'a> {
         Some(self.target(target))
     }
 
-    fn text(self, name: luminus_terms::Name) -> &'a str {
+    fn text(self, name: luminus_rules::terms::Name) -> &'a str {
         match self {
             Self::Work(writer) => writer.text(name),
             Self::Done(block) => block.text(name),

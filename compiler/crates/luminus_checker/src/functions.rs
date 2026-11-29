@@ -31,12 +31,12 @@
 
 use luminus_diagnostics::{Code, Message};
 
+use luminus_rules::terms::{Kind, Unknown};
 use luminus_rules::{
     Asked, AwaitedBody, AwaitedSignature, Environment, Expected, Fresh, FunctionStep, Refusal,
     Typed, Value,
 };
 use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
-use luminus_terms::{Kind, Unknown};
 
 use crate::call::{Callee, Entries, One, read_entries};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
@@ -435,8 +435,8 @@ pub(crate) fn function_read<'s>(
 pub(crate) fn driven<'s>(
     check: &mut Elaborator<'s>,
     mut step: FunctionStep,
-    mut name: impl FnMut(&mut Elaborator<'s>, usize) -> Option<luminus_terms::Name>,
-    mut entered: impl FnMut(&mut Elaborator<'s>, usize, Value, Option<luminus_terms::Class>),
+    mut name: impl FnMut(&mut Elaborator<'s>, usize) -> Option<luminus_rules::terms::Name>,
+    mut entered: impl FnMut(&mut Elaborator<'s>, usize, Value, Option<luminus_rules::terms::Class>),
     body: impl FnOnce(&mut Elaborator<'s>, Environment, Expected) -> Elab<Typed>,
 ) -> Elab<Typed> {
     let mut body = Some(body);
@@ -474,8 +474,8 @@ pub(crate) fn function_driven<'s>(
     (expected, awaited): (Expected, Option<AwaitedBody>),
     stated: Option<Kind>,
     count: usize,
-    name: impl FnMut(&mut Elaborator<'s>, usize) -> Option<luminus_terms::Name>,
-    entered: impl FnMut(&mut Elaborator<'s>, usize, Value, Option<luminus_terms::Class>),
+    name: impl FnMut(&mut Elaborator<'s>, usize) -> Option<luminus_rules::terms::Name>,
+    entered: impl FnMut(&mut Elaborator<'s>, usize, Value, Option<luminus_rules::terms::Class>),
     body: impl FnOnce(&mut Elaborator<'s>, Environment, Expected) -> Elab<Typed>,
 ) -> Elab<Typed> {
     let depth = check.elaboration.scope.len();

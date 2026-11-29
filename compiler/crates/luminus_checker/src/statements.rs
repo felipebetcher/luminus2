@@ -25,9 +25,9 @@
 
 use luminus_diagnostics::{Code, Message};
 
+use luminus_rules::terms::Class;
 use luminus_rules::{Expected, Fresh, Refusal, Sequence, Shape, Standing, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Pattern, StatementForm, Token};
-use luminus_terms::Class;
 
 use crate::constructors::{Which, construct, marked_type};
 use crate::elaboration::{Elab, Elaborator, Stop, blame, node as at_node, token as at_token};
@@ -242,7 +242,7 @@ impl<'s> Writing<'s> {
         });
         // A statement reserved in it whose part is not walked yet is a
         // call whose verdict is not known: the sequence leans on it.
-        let reserved: Vec<luminus_terms::Unknown> = run
+        let reserved: Vec<luminus_rules::terms::Unknown> = run
             .reservations_open
             .iter()
             .filter(|(of, _)| *of == serial)
@@ -1073,7 +1073,7 @@ pub(crate) fn opened_statement<'s>(
     names: &[Option<&'s str>],
 ) -> Elab<Vec<luminus_rules::Local>> {
     let count = names.len();
-    let interned: Vec<Option<luminus_terms::Name>> = names
+    let interned: Vec<Option<luminus_rules::terms::Name>> = names
         .iter()
         .map(|name| name.map(|name| check.check.name(name)))
         .collect();

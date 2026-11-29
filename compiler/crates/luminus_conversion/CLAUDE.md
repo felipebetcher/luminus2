@@ -20,6 +20,12 @@ which holds this layer beneath its own.
   whether the checker runs what is computed; its mark and rollback; and
   the traits a layer above implements, `ConvertingLayer` and `Aside`,
   whose code is the upper layer's own.
+- `for_rules.rs` is what this layer offers the layers above it and no
+  one else (`ConvertingForRules`): a trait that `luminus_rules` does not re-export,
+  so whoever drives the rules cannot name it. A public method of
+  `Converting` is one a driver may call: a rule it runs, or a read that
+  makes nothing. A method only the layers above call is private to
+  this crate and offered through the trait.
 - `weak_head.rs`, `convert.rs`, `undecided.rs`, `spine.rs`,
   `computation.rs`: weak head, the machine of conversion, what it leaves
   blocked and the one place a fit refuses (`fitted_after`), the one list

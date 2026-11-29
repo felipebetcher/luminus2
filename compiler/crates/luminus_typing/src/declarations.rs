@@ -10,7 +10,10 @@
 //! binders). Space: what the check holds while the rule runs.
 
 use crate::layer::Typing;
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Class, Declaration, Member, Read, Target, Term};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::typed::{Expected, Typed};
 use crate::value::{Environment, Global, Value};
@@ -137,8 +140,8 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `MarkDoesNotFit`, and what `class_of` refuses.
-    pub fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal> {
-        let Some(Declaration::Former { type_, .. }) = self.work.declaration(former) else {
+    pub(crate) fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal> {
+        let Some(Declaration::Former { type_, .. }) = self.work().declaration(former) else {
             return Ok(());
         };
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
@@ -156,7 +159,7 @@ impl<'s> Typing<'s> {
         if !matches!(result, Value::Sort(Some(Class::Free), _)) {
             return Ok(());
         }
-        let root = self.state.root();
+        let root = self.state().root();
         let global =
             self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
         if self.fields_used_once(global, telescope.as_ref())? {
@@ -174,7 +177,7 @@ impl<'s> Typing<'s> {
     ///
     /// `Undeclared`.
     pub fn body_of(&mut self, member: Member) -> Result<DefiningBody, Refusal> {
-        let type_ = match self.work.declaration(member) {
+        let type_ = match self.work().declaration(member) {
             Some(Declaration::Declared { type_ } | Declaration::Definition { type_, .. }) => type_,
             _ => return Err(Wrong::Undeclared.into()),
         };
@@ -227,7 +230,7 @@ impl<'s> Typing<'s> {
         self.write_former(member, type_, parameters, tag);
         self.former(type_.term, parameters)?;
         self.declares(true);
-        self.state.forming(Some(member));
+        self.state_mut().forming(Some(member));
         Ok(Forming { former: member })
     }
 
@@ -272,10 +275,10 @@ impl<'s> Typing<'s> {
         former: Member,
         levels: &[luminus_conversion::level::Found],
     ) -> Result<(), Refusal> {
-        let root = self.state.root();
+        let root = self.state().root();
         let former =
             self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
-        let stated = self.state.parameters(&self.work, former)?;
+        let stated = self.state().parameters(self.work(), former)?;
         let former_type = self.evaluating(|machine, work| machine.type_by_rule(work, former))?;
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
         let mut parameters = Vec::new();
@@ -342,15 +345,15 @@ impl<'s> Typing<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let rigid = self.state.region()[rigid];
+        let rigid = self.state().region()[rigid];
         let (start, count) = rigid
             .arguments()
             .map_or((0, 0), |given| (given.start(), given.count()));
-        if !self.state.same_global(rigid.global(), former) || count != binders {
+        if !self.state().same_global(rigid.global(), former) || count != binders {
             return Ok(false);
         }
         for (position, parameter) in parameters.iter().enumerate() {
-            let argument = self.state.region().value(start + position as u32);
+            let argument = self.state().region().value(start + position as u32);
             let argument = argument.ok_or(Wrong::Malformed)?;
             if self.evaluating(|machine, work| machine.force(work, argument))? != *parameter {
                 return Ok(false);
@@ -402,7 +405,7 @@ impl Forming {
     ///
     /// What finding the kinds refuses.
     pub fn ends<'s>(self, check: &mut Typing<'s>) -> Result<Formed, Refusal> {
-        check.state.forming(None);
+        check.state_mut().forming(None);
         check.judging = Some(self.former);
         check.kinds_owed()?;
         Ok(Formed {
@@ -509,7 +512,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `MarkDoesNotFit`, `FieldNotObjective`, and what the classes refuse.
-    pub fn former_ends(&mut self, former: Member) -> Result<(), Refusal> {
+    pub(crate) fn former_ends(&mut self, former: Member) -> Result<(), Refusal> {
         let asked = self.answered(|check| {
             check
                 .stated_class_fits(former)

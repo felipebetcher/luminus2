@@ -14,8 +14,8 @@
 //!
 //! Time and space: O(1).
 
+use luminus_rules::terms::{Class, Kind};
 use luminus_syntax::{Expression, Mark, Node, Statement};
-use luminus_terms::{Class, Kind};
 
 /// What the prefixes at the head of a node say.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

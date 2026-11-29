@@ -20,8 +20,8 @@
 use std::hash::Hash;
 
 use luminus_diagnostics::Diagnostic;
+use luminus_rules::terms::{Member, Unknown};
 use luminus_rules::{Local, Value};
-use luminus_terms::{Member, Unknown};
 
 use crate::names::{At, NotChecked, Place};
 use luminus_structures::Map;

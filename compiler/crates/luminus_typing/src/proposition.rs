@@ -23,7 +23,9 @@
 //!
 //! Time: O(the fields of the constructors) for each check.
 
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::{Declaration, Known, Member, Read, Target};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
 use crate::value::{Arguments, Global, RigidNode, Value};
@@ -56,11 +58,11 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `FieldNotObjective`, and what the classes refuse.
-    pub fn proposition_holds(&mut self, former: Member) -> Rule<()> {
-        let Some(Declaration::Former { parameters, .. }) = self.work.declaration(former) else {
+    pub(crate) fn proposition_holds(&mut self, former: Member) -> Rule<()> {
+        let Some(Declaration::Former { parameters, .. }) = self.work().declaration(former) else {
             return Ok(());
         };
-        let root = self.state.root();
+        let root = self.state().root();
         let global =
             self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
         let declared = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
@@ -79,7 +81,7 @@ impl<'s> Typing<'s> {
         ) {
             return Ok(());
         }
-        for constructor in self.state.constructor_globals(&self.work, global) {
+        for constructor in self.state().constructor_globals(self.work(), global) {
             if !self.fields_of_a_proof(constructor, parameters, None)? {
                 return Err(Wrong::Fault(FaultKind::FieldNotObjective).into());
             }
@@ -110,7 +112,7 @@ impl<'s> Typing<'s> {
         }
         let result = self.result(&telescope)?;
         let indices = match self.weak_head(result)? {
-            Value::Rigid(rigid) => self.state.region()[rigid]
+            Value::Rigid(rigid) => self.state().region()[rigid]
                 .arguments()
                 .unwrap_or(Arguments::NONE),
             _ => Arguments::NONE,
@@ -121,7 +123,7 @@ impl<'s> Typing<'s> {
                 self.mentioned_globals(type_, &mut met)?;
                 if met
                     .iter()
-                    .any(|global| self.state.same_global(*global, itself))
+                    .any(|global| self.state().same_global(*global, itself))
                 {
                     return Ok(false);
                 }
@@ -149,7 +151,7 @@ impl<'s> Typing<'s> {
             return Ok(false);
         };
         for position in parameters..result.count() {
-            let Some(index) = self.state.region().value(result.start() + position) else {
+            let Some(index) = self.state().region().value(result.start() + position) else {
                 continue;
             };
             let mut sought = |met: Met| matches!(met, Met::Local(local) if local == field);
@@ -172,7 +174,7 @@ impl<'s> Typing<'s> {
             let Value::Rigid(rigid) = self.weak_head(of)? else {
                 continue;
             };
-            let node = self.state.region()[rigid];
+            let node = self.state().region()[rigid];
             let (global, arguments) = (node.global(), node.arguments());
             let (true, Some(given)) = (
                 self.is_known(global, |known| {
@@ -182,7 +184,7 @@ impl<'s> Typing<'s> {
             ) else {
                 continue;
             };
-            let Some(about) = self.state.region().value(given.start()) else {
+            let Some(about) = self.state().region().value(given.start()) else {
                 continue;
             };
             if self.weak_head(about)? == type_ {
@@ -203,7 +205,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `DataOutOfProof`, and what the classes refuse.
-    pub fn match_reads(
+    pub(crate) fn match_reads(
         &mut self,
         former: RigidNode,
         scrutinee_type: Value,
@@ -228,7 +230,7 @@ impl<'s> Typing<'s> {
     /// constructors, or with a field that is no proof, gives data only to
     /// a proposition. A proof of any other type gives what it holds to
     /// any motive. O(the fields of its constructor).
-    pub fn motive_matters(
+    pub(crate) fn motive_matters(
         &mut self,
         former: RigidNode,
         scrutinee_type: Value,
@@ -241,8 +243,10 @@ impl<'s> Typing<'s> {
         if !self.is_proposition(scrutinee_type)? {
             return Ok(None);
         }
-        let parameters = self.state.parameters(&self.work, former.global())?;
-        let constructors = self.state.constructor_globals(&self.work, former.global());
+        let parameters = self.state().parameters(self.work(), former.global())?;
+        let constructors = self
+            .state()
+            .constructor_globals(self.work(), former.global());
         let stands = match constructors[..] {
             [] => true,
             [constructor] => {

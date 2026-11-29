@@ -72,7 +72,9 @@
 //! check. Space: the answers kept for each `type` and each definition
 //! met.
 
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::{Declaration, Member, Polarity, Target};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::check::Check;
 use crate::evaluate::Arm;
@@ -137,13 +139,13 @@ impl<'s> Check<'s> {
             leaned: usize::MAX,
             bodies: Map::default(),
         };
-        let root = self.state.root();
+        let root = self.state().root();
         for &former in formers {
             let mention = self.evaluating(|machine, work| {
                 machine.mention_of(work, root, Target::Own(former), None)
             })?;
             let (node, parameters) = self.at_variables(mention)?;
-            for of in self.state.constructor_mentions(&self.work, mention) {
+            for of in self.state().constructor_mentions(self.work(), mention) {
                 let (mut telescope, declared) = self.fields_of(node, of)?;
                 if let Some(telescope) = &mut telescope {
                     let mut field = parameters.len() as u32;
@@ -163,11 +165,11 @@ impl<'s> Check<'s> {
                 let Value::Rigid(result) = self.weak_head(result)? else {
                     return Err(Wrong::ConstructorResult.into());
                 };
-                let given = self.state.region()[result]
+                let given = self.state().region()[result]
                     .arguments()
                     .unwrap_or(Arguments::NONE);
                 for index in parameters.len() as u32..given.count() {
-                    let index = self.state.region().value(given.start() + index);
+                    let index = self.state().region().value(given.start() + index);
                     if self.occurs(&reading, index.ok_or(Wrong::Malformed)?, false)? {
                         return Ok(Some((of.global().member(), None)));
                     }
@@ -203,7 +205,7 @@ impl<'s> Check<'s> {
             Mentions::Somewhere | Mentions::UnderConstructors => return Ok(true),
         }
         for global in globals {
-            let found = match self.state.declaration(&self.work, global) {
+            let found = match self.state().declaration(self.work(), global) {
                 Some(Declaration::Former { .. }) => reading.block.contains(&global.member()),
                 Some(Declaration::Constructor { former, .. }) => {
                     choosing && reading.block.contains(&former)
@@ -221,14 +223,14 @@ impl<'s> Check<'s> {
 
     /// Whether a type holds what is looked for only strictly positively.
     fn strictly(&mut self, reading: &mut Reading, type_: Value) -> Rule<bool> {
-        self.state.step()?;
+        self.state_mut().step()?;
         let type_ = self.evaluating(|machine, work| machine.force(work, type_))?;
         self.nested(|check| match type_ {
             Value::Sort(..) => Ok(true),
             Value::Unknown(flexible) => {
-                Err(Refusal::Stuck(check.state.region()[flexible].unknown()))
+                Err(Refusal::Stuck(check.state().region()[flexible].unknown()))
             }
-            Value::Local(local) => match check.state.region()[local].value() {
+            Value::Local(local) => match check.state().region()[local].value() {
                 Some(value) => check.strictly(reading, value),
                 None => Ok(true),
             },
@@ -256,7 +258,7 @@ impl<'s> Check<'s> {
                 Ok(true)
             }
             Value::Rigid(rigid) => {
-                let node = check.state.region()[rigid];
+                let node = check.state().region()[rigid];
                 check.strictly_applied(reading, type_, node)
             }
             Value::Neutral(neutral) => check.strictly_waiting(reading, neutral),
@@ -278,12 +280,12 @@ impl<'s> Check<'s> {
         let given = node.arguments().unwrap_or(Arguments::NONE);
         let argument = |check: &Self, position: u32| {
             check
-                .state
+                .state()
                 .region()
                 .value(given.start() + position)
                 .ok_or(Wrong::Malformed)
         };
-        match self.state.declaration(&self.work, node.global()) {
+        match self.state().declaration(self.work(), node.global()) {
             Some(Declaration::Former { parameters, .. }) => {
                 let of_block = matches!(reading.sought, Sought::Block)
                     && node.global().source().is_work()
@@ -339,20 +341,22 @@ impl<'s> Check<'s> {
         let mut chain = Vec::new();
         let mut at = Some(neutral);
         while let Some(neutral) = at {
-            let node = self.state.region()[neutral];
+            let node = self.state().region()[neutral];
             chain.push((neutral, node.elimination()));
             at = node.of();
         }
         chain.reverse();
-        let head = self.state.region()[neutral].head();
+        let head = self.state().region()[neutral].head();
         match head {
-            Head::Unknown(flexible) => Err(Refusal::Stuck(self.state.region()[flexible].unknown())),
+            Head::Unknown(flexible) => {
+                Err(Refusal::Stuck(self.state().region()[flexible].unknown()))
+            }
             Head::Definition(mention) => {
                 let global = mention.global();
                 let inside = reading
                     .opened
                     .iter()
-                    .any(|opened| self.state.same_global(*opened, global));
+                    .any(|opened| self.state().same_global(*opened, global));
                 if inside {
                     // A call of a definition inside its own opening.
                     let arguments = match chain[..] {
@@ -366,7 +370,7 @@ impl<'s> Check<'s> {
                     }
                     let positive = self.positive_parameters(reading, mention)?;
                     for position in 0..arguments.count() {
-                        let value = self.state.region().value(arguments.start() + position);
+                        let value = self.state().region().value(arguments.start() + position);
                         let value = value.ok_or(Wrong::Malformed)?;
                         let stands = if positive.get(position as usize).copied().unwrap_or(false) {
                             self.strictly(reading, value)?
@@ -400,7 +404,7 @@ impl<'s> Check<'s> {
             | Head::Join(..)
             | Head::Unopened(_) => Ok(!self.occurs(reading, whole, false)?),
             Head::Local(local) => {
-                if self.state.region()[local].value().is_some()
+                if self.state().region()[local].value().is_some()
                     && let Some(opened) =
                         self.evaluating(|machine, work| machine.unfolded(work, neutral))?
                 {
@@ -438,10 +442,10 @@ impl<'s> Check<'s> {
         closure: crate::value::Closure,
         after: &[Elimination],
     ) -> Rule<bool> {
-        let node = self.state.region()[closure];
+        let node = self.state().region()[closure];
         let former = match self.matched_type(scrutinee)? {
             Some(type_) => match self.weak_head(type_)? {
-                Value::Rigid(former) => Some(self.state.region()[former]),
+                Value::Rigid(former) => Some(self.state().region()[former]),
                 _ => None,
             },
             None => None,
@@ -470,14 +474,14 @@ impl<'s> Check<'s> {
         let again = reading
             .matches
             .iter()
-            .any(|met| self.state.same_term(*met, node));
+            .any(|met| self.state().same_term(*met, node));
         let Some(former) = former.filter(|_| !chooses && !again) else {
             return Ok(!self.occurs(reading, whole, false)?);
         };
         let constructors = self
-            .state
-            .constructor_mentions(&self.work, former.mention());
-        let (written, default) = self.state.match_branches(&self.work, node)?;
+            .state()
+            .constructor_mentions(self.work(), former.mention());
+        let (written, default) = self.state().match_branches(self.work(), node)?;
         let mut arms: Vec<(Arm, Vec<Value>)> = Vec::new();
         for (number, _) in written {
             let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
@@ -529,7 +533,7 @@ impl<'s> Check<'s> {
             Fields(RigidNode),
             Body(Value),
         }
-        let (read, variables) = match self.state.declaration(&self.work, global) {
+        let (read, variables) = match self.state().declaration(self.work(), global) {
             Some(Declaration::Former { .. }) => {
                 let (node, variables) = self.at_variables(mention)?;
                 (Read::Fields(node), variables)
@@ -590,7 +594,10 @@ impl<'s> Check<'s> {
     /// Whether every field of every constructor of a `type` applied
     /// holds what is looked for only strictly positively.
     fn fields_stand(&mut self, reading: &mut Reading, node: RigidNode) -> Rule<bool> {
-        for constructor in self.state.constructor_mentions(&self.work, node.mention()) {
+        for constructor in self
+            .state()
+            .constructor_mentions(self.work(), node.mention())
+        {
             let (Some(mut telescope), _) = self.fields_of(node, constructor)? else {
                 continue;
             };
@@ -609,7 +616,7 @@ impl<'s> Check<'s> {
     /// its parameters. None where it has no body or is no function.
     fn body_at_variables(&mut self, mention: Mention) -> Rule<Option<(Value, Vec<Local>)>> {
         let Some(Declaration::Definition { body, .. }) =
-            self.state.declaration(&self.work, mention.global())
+            self.state().declaration(self.work(), mention.global())
         else {
             return Ok(None);
         };

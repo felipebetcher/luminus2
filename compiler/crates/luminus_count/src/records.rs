@@ -6,9 +6,11 @@
 use crate::layer::Counting;
 use crate::value::RigidNode;
 use crate::value::Value;
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::telescope::Record;
 use luminus_terms::Class;
 use luminus_terms::Declaration;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
@@ -26,7 +28,7 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// The unknown the type or an index waits on, and the bound.
-    pub fn record_by_constructor(
+    pub(crate) fn record_by_constructor(
         &mut self,
         type_: Value,
         value: Option<Value>,
@@ -37,7 +39,7 @@ impl<'s> Counting<'s> {
     /// The fields of a value of a type by the constructor told: of the
     /// record, of the one a value is at or else the one its type leaves
     /// alone, or of the one named.
-    pub fn record_told(&mut self, type_: Value, told: Told) -> Rule<Option<(Record, u32)>> {
+    pub(crate) fn record_told(&mut self, type_: Value, told: Told) -> Rule<Option<(Record, u32)>> {
         if let Some(record) = self.record(type_)? {
             return Ok(match told {
                 Told::Constructor(number) if number != 0 => None,
@@ -47,7 +49,7 @@ impl<'s> Counting<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let former = self.state.region()[rigid];
+        let former = self.state().region()[rigid];
         // A class of a quotient has no field: only a `match` reads it.
         if self.is_known(former.global(), |known| {
             matches!(known, luminus_terms::Known::Quotient { .. })
@@ -55,7 +57,7 @@ impl<'s> Counting<'s> {
             return Ok(None);
         }
         let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.work, former.global())
+            self.state().declaration(self.work(), former.global())
         else {
             return Ok(None);
         };
@@ -77,8 +79,8 @@ impl<'s> Counting<'s> {
             },
         };
         let Some(&mention) = self
-            .state
-            .constructor_mentions(&self.work, former.mention())
+            .state()
+            .constructor_mentions(self.work(), former.mention())
             .get(number as usize)
         else {
             // A number named past the constructors is no field.

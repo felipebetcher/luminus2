@@ -31,6 +31,7 @@ use crate::layer::Converting;
 use crate::value::{Mention, RigidNode, Value};
 use crate::walk::{Asked, Kept, Part, Property, Shape};
 use luminus_terms::Polarity;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 
@@ -73,12 +74,12 @@ impl<'s> Property<'s> for CanBeBuilt {
             Shape::Unknown(unknown) => return Err(Refusal::Stuck(unknown)),
             Shape::Sort | Shape::Function(_) | Shape::Row | Shape::Declared(..) => Some(Built::Yes),
             Shape::Former(node) => check
-                .state
-                .constructor_mentions(&check.work, node.mention())
+                .state()
+                .constructor_mentions(check.work(), node.mention())
                 .is_empty()
                 .then_some(Built::Never),
             Shape::Ahead(node) => {
-                check.walking.unwhole |= check.state.own(node.global());
+                check.walking.unwhole |= check.state().own(node.global());
                 Some(Built::Waits)
             }
             // What waits only on values whoever builds the type chooses
@@ -147,8 +148,10 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// The unknown a field's type waits on, and the bound of the check.
-    pub fn constructors_built(&mut self, node: RigidNode) -> Rule<Vec<Built>> {
-        let constructors = self.state.constructor_mentions(&self.work, node.mention());
+    pub(crate) fn constructors_built(&mut self, node: RigidNode) -> Rule<Vec<Built>> {
+        let constructors = self
+            .state()
+            .constructor_mentions(self.work(), node.mention());
         let mut built = Vec::with_capacity(constructors.len());
         for (number, constructor) in constructors.into_iter().enumerate() {
             built.push(self.constructor_built(node, number as u32, constructor)?);
@@ -162,7 +165,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// The unknown a field's type waits on, and the bound of the check.
-    pub fn constructor_built(
+    pub(crate) fn constructor_built(
         &mut self,
         node: RigidNode,
         number: u32,

@@ -67,7 +67,9 @@
 //! O(the nodes of the normal form) beside them. Space: the stack, at
 //! most the nodes of the normal form.
 
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::{Declaration, Known};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Counting;
 use crate::log::StuckAt;
@@ -100,7 +102,7 @@ impl<'s> Counting<'s> {
     /// What stops a part the checker computes from coming to a value
     /// form, of a type where it is known; none where it does, or where it
     /// is stuck only at a constant of the definition in work.
-    pub fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
+    pub(crate) fn stuck_at(&mut self, value: Value, type_: Option<Value>) -> Rule<Option<StuckAt>> {
         // What the checker computes runs with its memory.
         self.in_checker(|check| check.stuck_in_checker(value, type_))
     }
@@ -116,15 +118,15 @@ impl<'s> Counting<'s> {
                 | Value::Over(_)
                 | Value::Function(_) => {}
                 Value::Literal(literal) => {
-                    if let LiteralNode::List { items, .. } = self.state.region()[literal] {
+                    if let LiteralNode::List { items, .. } = self.state().region()[literal] {
                         for at in 0..items.count() {
-                            let item = self.state.region().value(items.start() + at);
+                            let item = self.state().region().value(items.start() + at);
                             work.push((item.ok_or(Wrong::Malformed)?, None));
                         }
                     }
                 }
                 Value::Tuple(tuple) => {
-                    let fields = self.state.region()[tuple].fields();
+                    let fields = self.state().region()[tuple].fields();
                     let telescope = match type_.map(|type_| self.weak_head(type_)).transpose()? {
                         Some(Value::TupleType(closure)) => Some(self.telescope_of(closure)?),
                         _ => None,
@@ -132,13 +134,13 @@ impl<'s> Counting<'s> {
                     self.held_parts(&mut work, fields, telescope, 0)?;
                 }
                 Value::Rigid(rigid) => {
-                    let node = self.state.region()[rigid];
+                    let node = self.state().region()[rigid];
                     let Some(arguments) = node.arguments() else {
                         continue;
                     };
                     let (telescope, parameters) = match self
-                        .state
-                        .declaration(&self.work, node.global())
+                        .state()
+                        .declaration(self.work(), node.global())
                     {
                         Some(Declaration::Constructor { .. }) => {
                             let type_ = self.evaluating(|machine, work| {
@@ -147,7 +149,7 @@ impl<'s> Counting<'s> {
                             let former = self
                                 .evaluating(|machine, work| machine.former_of(work, node.global()))
                                 .ok_or(Wrong::Malformed)?;
-                            let parameters = match self.state.declaration(&self.work, former) {
+                            let parameters = match self.state().declaration(self.work(), former) {
                                 Some(Declaration::Former { parameters, .. }) => parameters,
                                 _ => return Err(Wrong::Malformed.into()),
                             };
@@ -183,13 +185,13 @@ impl<'s> Counting<'s> {
                     };
                     self.held_parts(&mut work, arguments, telescope, parameters)?;
                 }
-                Value::Local(local) => match self.state.opened_local(local) {
+                Value::Local(local) => match self.state_mut().opened_local(local) {
                     Some(bound) => work.push((bound, type_)),
                     None => {
                         // An address of the checker's memory is no value
                         // form: it never reaches the program.
                         if matches!(
-                            self.state.region()[local].origin(),
+                            self.state().region()[local].origin(),
                             crate::value::Origin::Allocated
                         ) {
                             return Ok(Some(StuckAt::Allocated));
@@ -204,11 +206,11 @@ impl<'s> Counting<'s> {
                 // A vector literal is one where its arguments in the
                 // program are: `splat` or `insert` projected to its vector.
                 Value::Neutral(_)
-                    if let Some((rigid, arguments)) = self.state.first_of_call(value)
-                        && self.known_name(self.state.region()[rigid].global())
+                    if let Some((rigid, arguments)) = self.state().first_of_call(value)
+                        && self.known_name(self.state().region()[rigid].global())
                             == Some(Known::VectorLiteral) =>
                 {
-                    let mention = self.state.region()[rigid].mention();
+                    let mention = self.state().region()[rigid].mention();
                     let type_ =
                         self.evaluating(|machine, work| machine.declared_type(work, mention))?;
                     let telescope = self.telescope(type_)?;
@@ -252,7 +254,7 @@ impl<'s> Counting<'s> {
     ) -> Rule<()> {
         for at in 0..parts.count() {
             let part = self
-                .state
+                .state()
                 .region()
                 .value(parts.start() + at)
                 .ok_or(Wrong::Malformed)?;
@@ -281,7 +283,7 @@ impl<'s> Counting<'s> {
     fn fields_of_address(&self, neutral: crate::value::Neutral) -> bool {
         let mut at = neutral;
         loop {
-            let node = self.state.region()[at];
+            let node = self.state().region()[at];
             if !matches!(
                 node.elimination(),
                 Some(Elimination::Address(..) | Elimination::View(..))
@@ -310,7 +312,7 @@ impl<'s> Counting<'s> {
     fn neutral_stops(&mut self, subject: Subject) -> Rule<Stops> {
         let (head, elimination) = match subject {
             Subject::Node(neutral) => {
-                let node = self.state.region()[neutral];
+                let node = self.state().region()[neutral];
                 (node.head(), node.elimination())
             }
             Subject::Head(head) => (head, None),
@@ -361,7 +363,7 @@ impl<'s> Counting<'s> {
             Subject::Node(neutral) => Value::Neutral(neutral),
             Subject::Head(Head::Local(local)) => Value::Local(local),
             Subject::Head(Head::Member(rigid)) => Value::Rigid(rigid),
-            Subject::Head(head) => self.state.values().neutral(head, None, None),
+            Subject::Head(head) => self.state_mut().values().neutral(head, None, None),
         }
     }
 
@@ -374,7 +376,7 @@ impl<'s> Counting<'s> {
         let mut lowest = (Subject::Node(neutral), false);
         let mut at = neutral;
         loop {
-            let node = self.state.region()[at];
+            let node = self.state().region()[at];
             if matches!(
                 node.elimination(),
                 Some(Elimination::Match(_) | Elimination::Take(..))
@@ -409,7 +411,7 @@ impl<'s> Counting<'s> {
     pub fn is_constant(&self, local: crate::value::Local) -> bool {
         let mut at = local;
         loop {
-            let node = self.state.region()[at];
+            let node = self.state().region()[at];
             match (node.origin(), node.value()) {
                 (Origin::Constant, _) => return true,
                 (
@@ -432,7 +434,7 @@ impl<'s> Counting<'s> {
     /// Whether a value of a type holds a function type with what is
     /// chosen at compile time: the property of the walk of a type
     /// (`walk.rs`, `HoldsChosen`).
-    pub fn holds_chosen(&mut self, type_: Value) -> Rule<bool> {
+    pub(crate) fn holds_chosen(&mut self, type_: Value) -> Rule<bool> {
         self.walk(&mut luminus_conversion::walk::HoldsChosen, type_)
     }
 

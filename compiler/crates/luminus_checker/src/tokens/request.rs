@@ -42,9 +42,9 @@ pub(crate) fn headed(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<He
     if matches!(
         check.known_head(type_)?,
         Some(
-            luminus_terms::Known::Equal { .. }
-                | luminus_terms::Known::Unit
-                | luminus_terms::Known::Empty
+            luminus_rules::terms::Known::Equal { .. }
+                | luminus_rules::terms::Known::Unit
+                | luminus_rules::terms::Known::Empty
         )
     ) {
         return Ok(None);
@@ -178,7 +178,7 @@ pub(super) fn read(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Aske
         }
         let binder = check.parameter(&telescope)?;
         // Each read by what the rules know the binder's type to be.
-        use luminus_terms::{Known, Memory};
+        use luminus_rules::terms::{Known, Memory};
         match check.known_head(binder)? {
             Some(Known::Former {
                 memory: Some(Memory::Pointer),
@@ -380,10 +380,10 @@ fn compared(check: &mut Elaborator<'_>, one: Value, other: Value) -> Elab<Matche
 /// are never one.
 fn data_member(
     check: &mut Elaborator<'_>,
-    block: Option<&std::sync::Arc<luminus_terms::Block>>,
-    member: luminus_terms::Member,
+    block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
+    member: luminus_rules::terms::Member,
 ) -> bool {
-    use luminus_terms::Read as _;
+    use luminus_rules::terms::Read as _;
     let declaration = match block {
         Some(block) => block.declaration(member),
         None => check.writer().declaration(member),
@@ -391,8 +391,8 @@ fn data_member(
     matches!(
         declaration,
         Some(
-            luminus_terms::Declaration::Former { .. }
-                | luminus_terms::Declaration::Constructor { .. }
+            luminus_rules::terms::Declaration::Former { .. }
+                | luminus_rules::terms::Declaration::Constructor { .. }
         )
     )
 }

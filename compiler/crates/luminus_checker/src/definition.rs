@@ -56,15 +56,15 @@
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
+use luminus_rules::terms::{
+    Acts, Block, Declaration, FreezeError, Instruction, Kind, Known, Member, NumberOf, Operation,
+    Read, Site, TagWidth,
+};
 use luminus_rules::{
     Admissions, Check, Fresh, Limits, NotFrozen, Refused, Region, Rule, RuleRefused, Typed, Value,
     Wrong, rule_stands,
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
-use luminus_terms::{
-    Acts, Block, Declaration, FreezeError, Instruction, Kind, Known, Member, NumberOf, Operation,
-    Read, Site, TagWidth,
-};
 
 use crate::blocks::BlockSource;
 use crate::elaboration::{
@@ -169,7 +169,7 @@ pub fn elaborate<'s>(
     // The levels of the block are what its rules ask of them.
     let ranks = luminus_levels::LeastRanks::new(limits.steps);
     let mut check = Elaborator {
-        check: Check::new(luminus_rules::Writer::new(), region, limits, ranks),
+        check: Check::new(region, limits, ranks),
         elaboration: Elaboration::new((statements, first), (names, program), admissions),
     };
     // The rules of the lemmas of the blocks of the file before this one,
@@ -1103,7 +1103,7 @@ fn state_budget(check: &mut Elaborator<'_>, declared: usize) {
 /// and what it is to the rules of a record in a cell
 /// (`language/compilation.md`, Layout; `language/memory.md`).
 fn laid_out_former(name: Role) -> Known {
-    use luminus_terms::Table;
+    use luminus_rules::terms::Table;
     let table = match name {
         Role::Byte => Some(Table::Byte),
         Role::Pointer | Role::Thread => Some(Table::Address),
@@ -1113,9 +1113,9 @@ fn laid_out_former(name: Role) -> Known {
         _ => None,
     };
     let memory = match name {
-        Role::Pointer => Some(luminus_terms::Memory::Pointer),
-        Role::Access => Some(luminus_terms::Memory::Access),
-        Role::Shell => Some(luminus_terms::Memory::Shell),
+        Role::Pointer => Some(luminus_rules::terms::Memory::Pointer),
+        Role::Access => Some(luminus_rules::terms::Memory::Access),
+        Role::Shell => Some(luminus_rules::terms::Memory::Shell),
         _ => None,
     };
     Known::Former {
@@ -1180,7 +1180,7 @@ fn state_instance(
             Message::new(text),
         )
     };
-    let declared = check.declared_type_of(luminus_terms::Target::Own(member))?;
+    let declared = check.declared_type_of(luminus_rules::terms::Target::Own(member))?;
     // Read past the binders of each function type to the judgment or the
     // trait it gives.
     let read = check.goal_head(
@@ -1236,12 +1236,12 @@ fn state_instance(
     // (`Known::ViewOf`), which the row of `Equal` asks by the former.
     let ((trait_block, trait_member), (former_block, former_member)) = slot;
     let trait_ = trait_known(check, trait_block, trait_member);
-    let judgment = trait_.and_then(luminus_terms::Judgment::instanced_by);
+    let judgment = trait_.and_then(luminus_rules::terms::Judgment::instanced_by);
     if (judgment.is_some() || trait_ == Some(Known::View)) && check.writer().known(member).is_none()
     {
-        let mut target = |address: usize, member: Member| -> Elab<luminus_terms::Target> {
+        let mut target = |address: usize, member: Member| -> Elab<luminus_rules::terms::Target> {
             Ok(match address {
-                0 => luminus_terms::Target::Own(member),
+                0 => luminus_rules::terms::Target::Own(member),
                 address => {
                     let (run, writer) = (&mut check.elaboration, &mut check.check);
                     let Some(block) = run.block_at(address) else {
@@ -1276,8 +1276,8 @@ fn trait_known(
     check: &mut Elaborator<'_>,
     address: usize,
     member: Member,
-) -> Option<luminus_terms::Known> {
-    use luminus_terms::Read as _;
+) -> Option<luminus_rules::terms::Known> {
+    use luminus_rules::terms::Read as _;
     match address {
         0 => check.writer().known(member),
         address => check.elaboration.block_at(address)?.known(member),
@@ -1311,23 +1311,23 @@ fn state_role(
         Some(writer.import(block, member))
     };
     // An operation of the system `of`.
-    let operation = |operation, of: Option<luminus_terms::Target>| {
+    let operation = |operation, of: Option<luminus_rules::terms::Target>| {
         of.map(|of| Known::Operation { operation, of })
     };
     let known = match name {
         Role::Unit => Some(Known::Unit),
         Role::Empty => Some(Known::Empty),
         Role::Equivalent => Some(Known::Equivalent),
-        Role::Objective => Some(Known::Judged(luminus_terms::Judgment::Objective)),
-        Role::Splits => Some(Known::Judged(luminus_terms::Judgment::Splits)),
+        Role::Objective => Some(Known::Judged(luminus_rules::terms::Judgment::Objective)),
+        Role::Splits => Some(Known::Judged(luminus_rules::terms::Judgment::Splits)),
         Role::Fractional => Some(Known::Fractional),
         Role::Divisible => Some(Known::Divisible),
         Role::Shelled => Some(Known::Shelled),
-        Role::Capturable => Some(Known::Judged(luminus_terms::Judgment::Capturable)),
-        Role::NoSize => Some(Known::Judged(luminus_terms::Judgment::NoSize)),
-        Role::Plain => Some(Known::Judged(luminus_terms::Judgment::Plain)),
-        Role::NoMask => Some(Known::Judged(luminus_terms::Judgment::NoMask)),
-        Role::OneValue => Some(Known::Judged(luminus_terms::Judgment::OneValue)),
+        Role::Capturable => Some(Known::Judged(luminus_rules::terms::Judgment::Capturable)),
+        Role::NoSize => Some(Known::Judged(luminus_rules::terms::Judgment::NoSize)),
+        Role::Plain => Some(Known::Judged(luminus_rules::terms::Judgment::Plain)),
+        Role::NoMask => Some(Known::Judged(luminus_rules::terms::Judgment::NoMask)),
+        Role::OneValue => Some(Known::Judged(luminus_rules::terms::Judgment::OneValue)),
         Role::View => Some(Known::View),
         Role::Depth => companion(Role::Natural).map(|natural| Known::Depth { natural }),
         Role::Nodes => companion(Role::Natural).map(|natural| Known::Nodes { natural }),
@@ -1335,7 +1335,7 @@ fn state_role(
             companion(Role::List)
                 .zip(companion(Role::Content))
                 .map(|(list, content)| Known::Former {
-                    table: Some(luminus_terms::Table::Array),
+                    table: Some(luminus_rules::terms::Table::Array),
                     memory: None,
                     cells: Some([list, content]),
                 })
@@ -1348,7 +1348,7 @@ fn state_role(
         | Role::Unaligned
         | Role::Float => Some(laid_out_former(name)),
         Role::Vector => companion(Role::LaneCount).map(|count| Known::Former {
-            table: Some(luminus_terms::Table::Vector { count }),
+            table: Some(luminus_rules::terms::Table::Vector { count }),
             memory: None,
             cells: None,
         }),
@@ -1358,9 +1358,9 @@ fn state_role(
         Role::Rep => companion(Role::LayoutOf).map(|layout| Known::Rep { layout }),
         Role::RepCells | Role::FixedIntegerBytes | Role::AddressRep => {
             let word = match name {
-                Role::RepCells => luminus_terms::RepWord::Cells,
-                Role::FixedIntegerBytes => luminus_terms::RepWord::Integer,
-                _ => luminus_terms::RepWord::Address,
+                Role::RepCells => luminus_rules::terms::RepWord::Cells,
+                Role::FixedIntegerBytes => luminus_rules::terms::RepWord::Integer,
+                _ => luminus_rules::terms::RepWord::Address,
             };
             companion(Role::Rep).map(|rep| Known::RepWord { word, rep })
         }
@@ -1439,17 +1439,17 @@ fn state_role(
                 })
         }
         Role::PartTopIsPositive => companion(Role::PartFraction).map(|of| Known::FractionLaw {
-            law: luminus_terms::FractionLaw::TopPositive,
+            law: luminus_rules::terms::FractionLaw::TopPositive,
             of,
         }),
         Role::PartBottomIsPositive | Role::RationalBottomIsPositive => companion(fraction_of(name))
             .map(|of| Known::FractionLaw {
-                law: luminus_terms::FractionLaw::BottomPositive,
+                law: luminus_rules::terms::FractionLaw::BottomPositive,
                 of,
             }),
         Role::PartFractionKeepsRatio | Role::RationalFractionKeepsRatio => {
             companion(fraction_of(name)).map(|of| Known::FractionLaw {
-                law: luminus_terms::FractionLaw::KeepsRatio {
+                law: luminus_rules::terms::FractionLaw::KeepsRatio {
                     above: name == Role::PartFractionKeepsRatio,
                 },
                 of,
@@ -1457,7 +1457,7 @@ fn state_role(
         }
         Role::PartsOfEqualCrossProductsAreEqual | Role::RationalsOfEqualCrossProductsAreEqual => {
             companion(fraction_of(name)).map(|of| Known::FractionLaw {
-                law: luminus_terms::FractionLaw::OneSpelling,
+                law: luminus_rules::terms::FractionLaw::OneSpelling,
                 of,
             })
         }
@@ -2045,7 +2045,7 @@ fn top_level_class(
     check: &mut Elaborator<'_>,
     type_: Value,
     external: bool,
-    mark: Option<luminus_terms::Class>,
+    mark: Option<luminus_rules::terms::Class>,
     node: Node,
 ) -> Elab<luminus_rules::Declared> {
     check
@@ -2061,7 +2061,7 @@ fn type_definition(
     check: &mut Elaborator<'_>,
     (name, class, node, tag): (
         Token,
-        Option<luminus_terms::Class>,
+        Option<luminus_rules::terms::Class>,
         Node,
         Option<(TagWidth, Node)>,
     ),
@@ -2089,7 +2089,7 @@ fn type_definition(
         let held = u32::from(bytes) * 8 >= 64 || last >> (u32::from(bytes) * 8) == 0;
         let erased = matches!(
             class,
-            Some(luminus_terms::Class::Ghost | luminus_terms::Class::Tracked)
+            Some(luminus_rules::terms::Class::Ghost | luminus_rules::terms::Class::Tracked)
         );
         let needs = check.own_needs_tag(former)?;
         if !held || erased || !needs {
@@ -2104,7 +2104,7 @@ fn type_definition(
 /// former.
 pub(crate) fn type_in_block(
     check: &mut Elaborator<'_>,
-    (name, class, node): (At, Option<luminus_terms::Class>, Node),
+    (name, class, node): (At, Option<luminus_rules::terms::Class>, Node),
     closed: (&[crate::signatures::Item], bool),
 ) -> Elab<Member> {
     let first = crate::elaboration::unknowns(check).len();
@@ -2131,7 +2131,7 @@ pub(crate) fn type_in_block(
 /// constructors and none is `public` (LUS0005).
 fn type_over(
     check: &mut Elaborator<'_>,
-    written: (At, Option<luminus_terms::Class>, Node),
+    written: (At, Option<luminus_rules::terms::Class>, Node),
     first: usize,
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
@@ -2158,7 +2158,7 @@ fn type_over(
 
 fn type_labelled(
     check: &mut Elaborator<'_>,
-    (name, class, node): (At, Option<luminus_terms::Class>, Node),
+    (name, class, node): (At, Option<luminus_rules::terms::Class>, Node),
     first: usize,
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,

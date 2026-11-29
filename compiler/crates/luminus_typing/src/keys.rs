@@ -5,6 +5,8 @@
 
 use crate::layer::Typing;
 use crate::value::Value;
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
 use luminus_work::run::Wrong;
 
@@ -29,16 +31,16 @@ impl<'s> Typing<'s> {
 
     /// The positions of the keys among the binders of a telescope not
     /// given yet, counted from the first of them. O(the binders).
-    pub fn keys(
+    pub(crate) fn keys(
         &self,
         telescope: &luminus_conversion::telescope::Telescope,
     ) -> Result<Vec<u32>, Wrong> {
-        let node = self.state.region()[telescope.closure()];
+        let node = self.state().region()[telescope.closure()];
         let mut keys = Vec::new();
         for position in telescope.given()..telescope.count() {
             if self
-                .state
-                .binder(&self.work, node, position as usize)?
+                .state()
+                .binder(self.work(), node, position as usize)?
                 .constant
             {
                 keys.push(position - telescope.given());

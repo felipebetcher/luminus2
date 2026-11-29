@@ -35,6 +35,7 @@
 
 use crate::enumerations::ResultSide;
 use luminus_terms::{Known, RepWord, Stating, Table};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Aside;
 use crate::layer::Converting;
@@ -68,7 +69,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn rep_call(
+    pub(crate) fn rep_call(
         &mut self,
         member: RigidNode,
         runs: &[Arguments],
@@ -77,7 +78,7 @@ impl<'s> Converting<'s> {
         for run in runs {
             for position in 0..run.count() {
                 given.push(
-                    self.state
+                    self.state()
                         .region()
                         .value(run.start() + position)
                         .ok_or(Wrong::Malformed)?,
@@ -88,7 +89,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let rep = self
-            .state
+            .state_mut()
             .values()
             .rigid(RigidNode::new(member.mention(), None));
         let Some(laid) = self.layout_of(member, type_)? else {
@@ -104,8 +105,8 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let layout = self.companion(rep.global(), layout)?;
-        let layout = Value::Rigid(self.state.bare(layout)?);
-        let arguments = self.state.run_of(&[type_]);
+        let layout = Value::Rigid(self.state_mut().bare(layout)?);
+        let arguments = self.state_mut().run_of(&[type_]);
         let call = self.evaluating(|machine, work| {
             machine.eliminate_value(work, layout, Elimination::Apply(arguments))
         })?;
@@ -130,12 +131,12 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         let given = node.arguments().unwrap_or(Arguments::NONE);
         let mut arguments = Vec::with_capacity(given.count() as usize);
         for position in 0..given.count() {
             arguments.push(
-                self.state
+                self.state()
                     .region()
                     .value(given.start() + position)
                     .ok_or(Wrong::Malformed)?,
@@ -196,14 +197,14 @@ impl<'s> Converting<'s> {
                         let [byte] = items[..] else {
                             return Ok(None);
                         };
-                        let Value::Rigid(list_rigid) = self.state.values().rigid(list) else {
+                        let Value::Rigid(list_rigid) = self.state_mut().values().rigid(list) else {
                             return Err(Wrong::Malformed);
                         };
-                        let parameters = self.state.run_of(&[byte]);
+                        let parameters = self.state_mut().run_of(&[byte]);
                         let nil = self.evaluating(|machine, work| {
                             machine.constructed(work, list_rigid, 0, parameters)
                         })?;
-                        let fields = self.state.run_of(&[byte, value, nil]);
+                        let fields = self.state_mut().run_of(&[byte, value, nil]);
                         Ok(Some(self.evaluating(|machine, work| {
                             machine.constructed(work, list_rigid, 1, fields)
                         })?))
@@ -243,7 +244,7 @@ impl<'s> Converting<'s> {
                 let Some(unpacked) = self.packing(former, false, inner, value)? else {
                     return Ok(None);
                 };
-                let arguments = self.state.run_of(&[inner, unpacked]);
+                let arguments = self.state_mut().run_of(&[inner, unpacked]);
                 Ok(Some(self.evaluating(|machine, work| {
                     machine.eliminate_value(work, rep, Elimination::Apply(arguments))
                 })?))
@@ -273,7 +274,7 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        let parameters = self.state.parameters(&self.work, former.global())?;
+        let parameters = self.state().parameters(self.work(), former.global())?;
         let arguments = node.arguments().unwrap_or(Arguments::NONE);
         Ok(Some((
             Fields::Given {
@@ -302,7 +303,7 @@ impl<'s> Converting<'s> {
         let mut result = result;
         let mut at = 0;
         let record = loop {
-            self.state.step()?;
+            self.state_mut().step()?;
             match self.layout_node(chain)? {
                 Some(LayoutNode::Last { record }) if at == constructor => break record,
                 Some(LayoutNode::Choice { record, rest }) => {
@@ -355,10 +356,10 @@ impl<'s> Converting<'s> {
         types: [Value; 2],
         value: Value,
     ) -> Result<Value, Wrong> {
-        let Value::Rigid(sides) = self.state.values().rigid(sides) else {
+        let Value::Rigid(sides) = self.state_mut().values().rigid(sides) else {
             return Err(Wrong::Malformed);
         };
-        let arguments = self.state.run_of(&[types[0], types[1], value]);
+        let arguments = self.state_mut().run_of(&[types[0], types[1], value]);
         Ok(self.evaluating(|machine, work| {
             machine.constructed(work, sides, side.number() as usize, arguments)
         })?)
@@ -409,13 +410,13 @@ impl<'s> Converting<'s> {
         let mut result = result;
         let mut position = 0u32;
         let unit = loop {
-            self.state.step()?;
+            self.state_mut().step()?;
             match self.layout_node(chain)? {
                 Some(LayoutNode::End {}) => {
                     let Some((unit, _)) = self.former_of(result)? else {
                         return Ok(None);
                     };
-                    let Value::Rigid(unit) = self.state.values().rigid(unit) else {
+                    let Value::Rigid(unit) = self.state_mut().values().rigid(unit) else {
                         return Err(Wrong::Malformed);
                     };
                     break self.evaluating(|machine, work| {
@@ -441,7 +442,7 @@ impl<'s> Converting<'s> {
                     };
                     let field_type = self.parameter(telescope)?;
                     self.give(telescope, field)?;
-                    let arguments = self.state.run_of(&[field_type, field]);
+                    let arguments = self.state_mut().run_of(&[field_type, field]);
                     let head = self.evaluating(|machine, work| {
                         machine.eliminate_value(work, rep, Elimination::Apply(arguments))
                     })?;
@@ -461,8 +462,8 @@ impl<'s> Converting<'s> {
         };
         let mut value = unit;
         for head in heads.into_iter().rev() {
-            let pair = self.state.run_of(&[head, value]);
-            value = self.state.values().tuple(pair);
+            let pair = self.state_mut().run_of(&[head, value]);
+            value = self.state_mut().values().tuple(pair);
         }
         Ok(Some(value))
     }
@@ -478,7 +479,7 @@ impl<'s> Converting<'s> {
                 parameters,
                 ..
             } => Ok(self
-                .state
+                .state()
                 .region()
                 .value(arguments.start() + parameters + position)),
         }
@@ -494,7 +495,7 @@ impl<'s> Converting<'s> {
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
         let global = member.global();
-        let Some(of) = self.state.block_of(global) else {
+        let Some(of) = self.state().block_of(global) else {
             return Ok(None);
         };
         let Some((read_global, read)) =
@@ -520,7 +521,7 @@ impl<'s> Converting<'s> {
         if !self.levels_aside(|check| check.converts_as_it_stands(gives, result))? {
             return Ok(None);
         }
-        let run = self.state.run_of(arguments);
+        let run = self.state_mut().run_of(arguments);
         Ok(Some(self.evaluating(|machine, work| {
             machine.eliminate_value(work, read, Elimination::Apply(run))
         })?))

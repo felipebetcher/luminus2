@@ -47,10 +47,10 @@ use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::Diagnostic;
+use luminus_rules::terms::{Block, Known, Member, Read as _, Target};
 use luminus_rules::{Admitted, RowsByBlock, Rules, RulesByBlock, Spot, StatedRow, StatedRows};
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
-use luminus_terms::{Block, Known, Member, Read as _, Target};
 
 use crate::roles::{Role, Roles};
 use luminus_structures::{Map, Set};

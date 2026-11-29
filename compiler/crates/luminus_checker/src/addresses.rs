@@ -693,7 +693,7 @@ fn defined_below(
     for (_, type_) in crate::unify::equations_of_sides(check, (written, root))? {
         if !matches!(
             check.known_head(type_)?,
-            Some(luminus_terms::Known::Equal { .. })
+            Some(luminus_rules::terms::Known::Equal { .. })
         ) {
             continue;
         }

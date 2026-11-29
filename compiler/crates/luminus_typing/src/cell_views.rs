@@ -31,6 +31,8 @@
 //! Time: O(the binders of `S`) per view and per move, each given a value
 //! and compared once.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Class, Primitive};
 
 use crate::layer::Typing;

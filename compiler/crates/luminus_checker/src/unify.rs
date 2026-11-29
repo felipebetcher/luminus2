@@ -138,13 +138,13 @@
 //! its call (`literals.rs`, `fit_holes`) still says its own error.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::terms::Read as _;
+use luminus_rules::terms::{Class, Known, Unknown};
 use luminus_rules::{
     Blocked, Conversion, EliminationShape, Environment, Fitted, GoesOn, HeadShape, Held, Next,
     Refusal, Shape, Undecided, Value, Waiting as KernelWaiting, Wrong,
 };
 use luminus_syntax::Expression;
-use luminus_terms::Read as _;
-use luminus_terms::{Class, Known, Unknown};
 
 use crate::deciders::{Decision, When};
 use crate::elaboration::{Elab, Elaborator, Stop, blame};
@@ -2225,7 +2225,7 @@ fn entered_scope(check: &mut Elaborator<'_>, aside: &crate::kept::Aside) -> Elab
                 && held == luminus_rules::Held::Tracked
                 && !matches!(
                     check.known_head(type_),
-                    Ok(Some(luminus_terms::Known::Frame))
+                    Ok(Some(luminus_rules::terms::Known::Frame))
                 )
                 && let Some(head) = crate::tokens::token_head(check, type_)?
             {

@@ -98,7 +98,7 @@
 use super::*;
 use crate::unknowns::Claim;
 use luminus_rules::Expected;
-use luminus_terms::Read as _;
+use luminus_rules::terms::Read as _;
 
 /// A request whose moves wait, as `Step::Moves` keeps it: its call, its
 /// type, the tuple type of the statement reserved for its moves, and the

@@ -542,7 +542,7 @@ pub(crate) fn reflexive(
         return Ok(None);
     };
     let target = match mentioned.block {
-        None => luminus_terms::Target::Own(constructor),
+        None => luminus_rules::terms::Target::Own(constructor),
         Some(block) => check.check.import(block, constructor),
     };
     let proof = crate::unify::applied(check, luminus_rules::Callee::Member(target), &[of, one])?.0;

@@ -73,9 +73,9 @@
 use crate::deciders::{Answer, Failure, Goal, Proof, Said};
 use luminus_decide::{Answer as Searched, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_rules::terms::Unknown;
 use luminus_rules::{Reading, StandsFor, Value};
 use luminus_structures::{Integer, Rational};
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Elab, Elaborator, Stop};
 use crate::names::At;
@@ -358,7 +358,7 @@ fn typed_atoms(check: &mut Elaborator<'_>, reading: &Reading) -> Elab<Vec<(Value
 fn searched(
     check: &mut Elaborator<'_>,
     goal: &Goal<'_>,
-    problem: &luminus_terms::arithmetic::Problem,
+    problem: &luminus_rules::terms::arithmetic::Problem,
 ) -> Elab<Searched> {
     Ok(decide(
         problem,

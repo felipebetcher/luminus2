@@ -49,7 +49,9 @@
 //! the call stands where nothing runs. A block that stood decides every
 //! member, so a mention of another block reaches none of this.
 
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::{Acts, Declaration, Member, Read, Term};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Counting;
 use crate::log::Raised;
@@ -105,11 +107,11 @@ impl<'s> Counting<'s> {
     /// Whether a member is an action; none where it is not decided yet.
     /// A declared function is one by its type alone. O(1), and O(the
     /// binders) the first time for a declared function.
-    pub fn acts_of(&mut self, global: Global) -> Rule<Option<bool>> {
-        match self.state.declaration(&self.work, global) {
+    pub(crate) fn acts_of(&mut self, global: Global) -> Rule<Option<bool>> {
+        match self.state().declaration(self.work(), global) {
             Some(Declaration::Definition { .. } | Declaration::Declared { .. }) => {
-                Ok(match self.state.block_of(global) {
-                    None => self.work.acts(global.member()).map(Acts::is_action),
+                Ok(match self.state().block_of(global) {
+                    None => self.work().acts(global.member()).map(Acts::is_action),
                     Some(block) => block.acts(global.member()).map(Acts::is_action),
                 })
             }
@@ -138,7 +140,7 @@ impl<'s> Counting<'s> {
     /// is no action, or a declared function. A variable of the program is
     /// not known, and neither is what waits on one. O(the parts of the
     /// value down to its functions).
-    pub fn known(&mut self, value: Value, members: &mut Vec<Leaned>) -> Rule<Verdict> {
+    pub(crate) fn known(&mut self, value: Value, members: &mut Vec<Leaned>) -> Rule<Verdict> {
         let mut value = self.evaluating(|machine, work| machine.force(work, value))?;
         loop {
             match value {
@@ -147,33 +149,33 @@ impl<'s> Counting<'s> {
                     return Ok(Verdict::Term);
                 }
                 Value::Rigid(rigid) => {
-                    let node = self.state.region()[rigid];
+                    let node = self.state().region()[rigid];
                     let Some(arguments) = node.arguments() else {
                         return Ok(Verdict::Term);
                     };
                     return self.all_known(arguments.start(), arguments.count(), members);
                 }
                 Value::Tuple(tuple) => {
-                    let fields = self.state.region()[tuple].fields();
+                    let fields = self.state().region()[tuple].fields();
                     return self.all_known(fields.start(), fields.count(), members);
                 }
                 // A number holds no function; a list holds its values.
                 Value::Literal(literal) => {
-                    return match self.state.region()[literal] {
+                    return match self.state().region()[literal] {
                         LiteralNode::List { items, .. } => {
                             self.all_known(items.start(), items.count(), members)
                         }
                         _ => Ok(Verdict::Term),
                     };
                 }
-                Value::Local(local) => match self.state.opened_local(local) {
+                Value::Local(local) => match self.state_mut().opened_local(local) {
                     Some(bound) => {
                         value = self.evaluating(|machine, work| machine.force(work, bound))?;
                     }
                     None => return self.variable_known(local),
                 },
                 Value::Neutral(neutral) => {
-                    let node = self.state.region()[neutral];
+                    let node = self.state().region()[neutral];
                     if let (Head::Definition(mention), None) = (node.head(), node.elimination()) {
                         let global = mention.global();
                         return Ok(match self.acts_of(global)? {
@@ -206,7 +208,7 @@ impl<'s> Counting<'s> {
     fn all_known(&mut self, start: u32, count: u32, members: &mut Vec<Leaned>) -> Rule<Verdict> {
         let mut verdict = Verdict::Term;
         for position in 0..count {
-            let part = self.state.region().value(start + position);
+            let part = self.state().region().value(start + position);
             let part = part.ok_or(Wrong::Malformed)?;
             verdict = verdict.max(self.nested(|check| check.known(part, members))?);
             if verdict == Verdict::NoTerm {
@@ -220,16 +222,16 @@ impl<'s> Counting<'s> {
     /// where it is not decided yet: a member as the block in work states
     /// it, a statement reserved in front as what its part gave.
     fn leaned_now(&self, leaned: Leaned) -> Option<bool> {
-        let root = &self.work;
+        let root = self.work();
         self.leaned_decided(leaned, |member| root.acts(member).map(Acts::is_action))
     }
 
     /// What a call through a function written in place runs.
     fn ran_by(&mut self, closure: Closure, members: &mut Vec<Leaned>) -> Verdict {
-        let node = self.state.region()[closure];
+        let node = self.state().region()[closure];
         // A function of another block is reached only through a
         // definition that is no action, whose body runs none.
-        if node.instance() != self.state.root() {
+        if node.instance() != self.state().root() {
             return Verdict::Term;
         }
         self.ran_of(node.term(), members)
@@ -264,7 +266,7 @@ impl<'s> Counting<'s> {
     /// value is held `ghost` where the value is, at any depth of
     /// patterns: O(that depth).
     fn variable_known(&mut self, local: Local) -> Rule<Verdict> {
-        let node = self.state.region()[local];
+        let node = self.state().region()[local];
         if self.count_memos.called_through(local) {
             return Ok(Verdict::Term);
         }
@@ -316,7 +318,7 @@ impl<'s> Counting<'s> {
         let mut fields = Vec::new();
         let mut at = neutral;
         let local = loop {
-            let node = self.state.region()[at];
+            let node = self.state().region()[at];
             let Some(Elimination::Project(field)) = node.elimination() else {
                 return Ok(false);
             };
@@ -330,7 +332,7 @@ impl<'s> Counting<'s> {
         if self.nested(|check| check.variable_known(local))? == Verdict::Term {
             return Ok(true);
         }
-        let mut type_ = self.state.region()[local].type_();
+        let mut type_ = self.state().region()[local].type_();
         let mut value = Value::Local(local);
         while let Some(field) = fields.pop() {
             let Some(record) = self.record(type_)? else {
@@ -360,7 +362,7 @@ impl<'s> Counting<'s> {
 
     /// Whether a value of a type may hold a code address: the property of
     /// the walk of a type (`walk.rs`, `HoldsCode`).
-    pub fn holds_code(&mut self, type_: Value) -> Rule<bool> {
+    pub(crate) fn holds_code(&mut self, type_: Value) -> Rule<bool> {
         self.walk(&mut luminus_conversion::walk::HoldsCode, type_)
     }
 }

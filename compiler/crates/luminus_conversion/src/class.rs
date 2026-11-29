@@ -82,6 +82,7 @@
 //! arguments, each kept. Space: one answer for each type value asked.
 
 use luminus_terms::{Class, Declaration, Kind, Known};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
 use crate::value::{Arguments, Global, Head, Holding, Local, Origin, RigidNode, Value};
@@ -348,7 +349,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// What the class refuses, and the unknown it waits on.
-    pub fn marks_one(
+    pub(crate) fn marks_one(
         &mut self,
         left: Option<Class>,
         right: Option<Class>,
@@ -367,7 +368,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// What the classes refuse but an unknown they wait on.
-    pub fn marks_apart(
+    pub(crate) fn marks_apart(
         &mut self,
         left: (Option<Class>, Value),
         right: (Option<Class>, Value),
@@ -416,12 +417,12 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let held = self
-            .state
+            .state()
             .region()
             .value(arguments.start())
             .ok_or(Wrong::Malformed)?;
         let length = self
-            .state
+            .state()
             .region()
             .value(arguments.start() + 1)
             .ok_or(Wrong::Malformed)?;
@@ -441,7 +442,7 @@ impl<'s> Converting<'s> {
     fn known_proposition(&mut self, type_: Value) -> Rule<bool> {
         match self.weak_head(type_)? {
             Value::Rigid(rigid) => {
-                let node = self.state.region()[rigid];
+                let node = self.state().region()[rigid];
                 Ok(self.stated_class(node)? == Some(Class::Proposition))
             }
             other => Ok(self.class_of(other)?.proposition),
@@ -462,7 +463,7 @@ impl<'s> Converting<'s> {
 
     /// The class the sort that ends the declared type of a member writes,
     /// where the member is applied to all it takes.
-    pub fn stated_class(&mut self, node: RigidNode) -> Rule<Option<Class>> {
+    pub(crate) fn stated_class(&mut self, node: RigidNode) -> Rule<Option<Class>> {
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
         let result = match node.arguments() {
@@ -470,7 +471,7 @@ impl<'s> Converting<'s> {
             Some(arguments) => {
                 let mut telescope = self.telescope(declared)?;
                 for position in 0..arguments.count() {
-                    let argument = self.state.region().value(arguments.start() + position);
+                    let argument = self.state().region().value(arguments.start() + position);
                     self.give(&mut telescope, argument.ok_or(Wrong::Malformed)?)?;
                 }
                 self.result(&telescope)?
@@ -489,7 +490,7 @@ impl<'s> Converting<'s> {
     }
 
     /// Whether the first `count` arguments of two runs convert.
-    pub fn same_arguments(
+    pub(crate) fn same_arguments(
         &mut self,
         left: Option<Arguments>,
         right: Option<Arguments>,
@@ -503,8 +504,8 @@ impl<'s> Converting<'s> {
             return Ok(false);
         }
         for position in 0..left.count().min(count) {
-            let one = self.state.region().value(left.start() + position);
-            let other = self.state.region().value(right.start() + position);
+            let one = self.state().region().value(left.start() + position);
+            let other = self.state().region().value(right.start() + position);
             let (one, other) = (one.ok_or(Wrong::Malformed)?, other.ok_or(Wrong::Malformed)?);
             if !self.conversion(one, other)?.is_equal() {
                 return Ok(false);
@@ -515,12 +516,12 @@ impl<'s> Converting<'s> {
 
     /// Whether a field of a `type` is used once, at variables for its
     /// parameters: those `parameters` gave.
-    pub fn fields_used_once(
+    pub(crate) fn fields_used_once(
         &mut self,
         former: Global,
         parameters: Option<&crate::telescope::Telescope>,
     ) -> Rule<bool> {
-        let mention = self.state.by_rule(former)?;
+        let mention = self.state_mut().by_rule(former)?;
         let arguments = parameters.map(|telescope| self.given(telescope));
         let class = self.class_by_fields(RigidNode::new(mention, arguments))?;
         Ok(class.used_once != Answer::No)
@@ -531,10 +532,10 @@ impl<'s> Converting<'s> {
     fn class_under_tracked(&mut self, type_: Value) -> Rule<TypeClass> {
         let weak = self.weak_head(type_)?;
         if let Value::Rigid(rigid) = weak {
-            let node = self.state.region()[rigid];
+            let node = self.state().region()[rigid];
             if self.stated_class(node)? == Some(Class::Ghost)
                 && let Some(Declaration::Former { .. }) =
-                    self.state.declaration(&self.work, node.global())
+                    self.state().declaration(self.work(), node.global())
             {
                 return self.nested(|check| check.class_by_fields(node));
             }
@@ -574,7 +575,7 @@ impl<'s> Converting<'s> {
         while let Origin::Field {
             from: Value::Local(from),
             ..
-        } = self.state.region()[chain[chain.len() - 1]].origin()
+        } = self.state().region()[chain[chain.len() - 1]].origin()
         {
             if chain.contains(&from) {
                 break;
@@ -583,7 +584,7 @@ impl<'s> Converting<'s> {
         }
         let mut held = Held::Linear;
         for &local in chain.iter().rev() {
-            let node = self.state.region()[local];
+            let node = self.state().region()[local];
             held = match node.origin() {
                 Origin::Bound(Holding::Erased)
                 | Origin::Field {
@@ -624,7 +625,7 @@ impl<'s> Converting<'s> {
     pub fn declared_erased(&mut self, type_: Value) -> Rule<bool> {
         let mut type_ = self.weak_head(type_)?;
         if let Value::Rigid(rigid) = type_ {
-            let former = self.state.region()[rigid];
+            let former = self.state().region()[rigid];
             let declared =
                 self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
             if let Value::FunctionType(closure) = self.weak_head(declared)? {
@@ -633,7 +634,7 @@ impl<'s> Converting<'s> {
                     self.bind(&mut telescope)?;
                 }
                 let arguments = Some(self.given(&telescope));
-                type_ = self.state.values().rigid(former.at(arguments));
+                type_ = self.state_mut().values().rigid(former.at(arguments));
             }
         }
         match self.class_of(type_) {
@@ -655,12 +656,12 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// As `class_of`.
-    pub fn counted_class(&mut self, type_: Value, least: bool) -> Rule<TypeClass> {
+    pub(crate) fn counted_class(&mut self, type_: Value, least: bool) -> Rule<TypeClass> {
         let type_ = self.weak_head(type_)?;
         let Value::FunctionType(closure) = type_ else {
             return self.walk(&mut ClassOf { least }, type_);
         };
-        let node = self.state.region()[closure];
+        let node = self.state().region()[closure];
         Ok(kind_class(self.kind_of_class(node)?))
     }
 
@@ -671,7 +672,7 @@ impl<'s> Converting<'s> {
     ///
     /// `least` says whether a `type` that lacks constructors is read at
     /// the least class (`counted_class`).
-    pub fn kind_found(
+    pub(crate) fn kind_found(
         &mut self,
         binders: &[(Option<Class>, Value)],
         result: Value,
@@ -721,7 +722,7 @@ impl<'s> Converting<'s> {
         let mut binders = Vec::new();
         while telescope.given() < telescope.count() {
             let type_ = self.parameter(&telescope)?;
-            let variable = self.state.values().local(type_);
+            let variable = self.state_mut().values().local(type_);
             self.give(&mut telescope, variable)?;
             binders.push((variable, type_));
         }
@@ -743,14 +744,14 @@ impl<'s> Converting<'s> {
             let open = match self.weak_head(type_)? {
                 Value::Local(_) => true,
                 Value::Neutral(neutral) => {
-                    matches!(self.state.region()[neutral].head(), Head::Local(_))
+                    matches!(self.state().region()[neutral].head(), Head::Local(_))
                 }
                 _ => false,
             };
             // A key is given at each call that is compiled.
             let key = self
-                .state
-                .binder(&self.work, closure, given + position)?
+                .state()
+                .binder(self.work(), closure, given + position)?
                 .constant;
             let answered = open
                 || key
@@ -798,7 +799,7 @@ impl<'s> Converting<'s> {
             {
                 return Ok(true);
             }
-            let variable = self.state.values().local(type_);
+            let variable = self.state_mut().values().local(type_);
             self.give(&mut telescope, variable)?;
         }
         let result = self.result(&telescope)?;
@@ -856,7 +857,7 @@ impl<'s> Property<'s> for ClassOf {
             Shape::Unknown(unknown) => Err(Refusal::Stuck(unknown)),
             Shape::Sort => Ok(Some(TypeClass::GHOST)),
             Shape::Function(closure) => {
-                let node = check.state.region()[closure];
+                let node = check.state().region()[closure];
                 let class = kind_class(check.kind_of_class(node)?);
                 // A function type to a proposition is a proposition.
                 let mut telescope = check.telescope_of(closure)?;
@@ -894,7 +895,7 @@ impl<'s> Property<'s> for ClassOf {
                     // it. A `type` declared ahead has its class with its
                     // constructors.
                     _ => {
-                        let own = check.state.own(node.global());
+                        let own = check.state().own(node.global());
                         check.walking.unwhole |= own;
                         Ok(Some(if own && self.least {
                             TypeClass::GHOST

@@ -7,6 +7,7 @@ use crate::value::Arguments;
 use crate::value::Value;
 use luminus_terms::Declaration;
 use luminus_terms::Known;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
@@ -20,13 +21,13 @@ impl<'s> Converting<'s> {
     /// The unknown the type waits on, and the bound of the check.
     pub fn numeric(&mut self, type_: Value) -> Rule<Numeric> {
         let head = self.weak_head(type_)?;
-        if let Some(unknown) = self.state.flexible(head) {
+        if let Some(unknown) = self.state().flexible(head) {
             return Err(Refusal::Stuck(unknown));
         }
         let Value::Rigid(rigid) = head else {
             return Ok(Numeric::Other);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         let arguments = node.arguments().unwrap_or(Arguments::NONE);
         Ok(match self.known_name(node.global()) {
             Some(Known::Natural) => Numeric::Natural,
@@ -38,19 +39,19 @@ impl<'s> Converting<'s> {
                 for (position, of) in [(0, sign), (1, width)] {
                     let of = self.companion(node.global(), of)?;
                     let argument = self
-                        .state
+                        .state()
                         .region()
                         .value(arguments.start() + position)
                         .ok_or(Wrong::Malformed)?;
                     let argument = self.weak_head(argument)?;
                     if let Value::Rigid(written) = argument {
-                        let written = self.state.region()[written];
+                        let written = self.state().region()[written];
                         if let Some(Declaration::Constructor { number, .. }) =
-                            self.state.declaration(&self.work, written.global())
+                            self.state().declaration(self.work(), written.global())
                             && let Some(former) = self.evaluating(|machine, work| {
                                 machine.former_of(work, written.global())
                             })
-                            && self.state.same_global(former, of)
+                            && self.state().same_global(former, of)
                         {
                             numbers[position as usize] = Some(number);
                         }
@@ -70,7 +71,7 @@ impl<'s> Converting<'s> {
                 ..
             }) if arguments.count() == 1 => {
                 let precision = self
-                    .state
+                    .state()
                     .region()
                     .value(arguments.start())
                     .ok_or(Wrong::Malformed)?;

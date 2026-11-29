@@ -63,12 +63,12 @@
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
+use luminus_rules::terms::{Block, Class, Member, Unknown};
 use luminus_rules::{
     Budget, Check, Checkpoint, Environment, Local, MadeAs, Refusal, Typed, Value, Wrong,
 };
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
-use luminus_terms::{Block, Class, Member, Unknown};
 
 use crate::context::Context;
 use crate::logs::Logs;
@@ -252,7 +252,7 @@ pub(crate) fn standing_of(check: &mut Elaborator<'_>, unknown: Unknown) -> Stand
         .unwrap_or(Environment::EMPTY);
     let depth = check
         .scope_depth(unknown)
-        .unwrap_or(luminus_terms::Depth::OUTERMOST);
+        .unwrap_or(luminus_rules::terms::Depth::OUTERMOST);
     let scope = depth.binders().rev().find_map(|level| {
         let local = check.scope_local(unknown, level)?;
         check.elaboration.locals.get(&local).copied()
@@ -304,21 +304,24 @@ pub(crate) struct InStatement {
 
 /// The binder at a position of the scope of the walk, whose positions
 /// are the binders the writer opened, the outermost first.
-pub(crate) fn level_at(position: usize) -> luminus_terms::BinderLevel {
-    luminus_terms::Depth::OUTERMOST
+pub(crate) fn level_at(position: usize) -> luminus_rules::terms::BinderLevel {
+    luminus_rules::terms::Depth::OUTERMOST
         .deeper(position as u32)
         .next_binder()
 }
 
 /// The binder the next entry of the scope of the walk stands for.
-pub(crate) fn next_level<T>(scope: &[T]) -> luminus_terms::BinderLevel {
+pub(crate) fn next_level<T>(scope: &[T]) -> luminus_rules::terms::BinderLevel {
     level_at(scope.len())
 }
 
 /// The position of a binder in the scope of the walk; none past it.
-pub(crate) fn position_of<T>(scope: &[T], level: luminus_terms::BinderLevel) -> Option<usize> {
+pub(crate) fn position_of<T>(
+    scope: &[T],
+    level: luminus_rules::terms::BinderLevel,
+) -> Option<usize> {
     level
-        .position_in(luminus_terms::Depth::OUTERMOST, scope.len() as u32)
+        .position_in(luminus_rules::terms::Depth::OUTERMOST, scope.len() as u32)
         .map(|position| position as usize)
 }
 
@@ -526,8 +529,10 @@ pub(crate) struct Elaboration<'s> {
     /// Each premise of an instance the table gave, an unknown, with the
     /// unknown the instance was given to and the slot and the type of
     /// that one's goal: the chain of goals (`operators.rs`, `from_table`).
-    pub(crate) premises:
-        Map<luminus_terms::Unknown, (luminus_terms::Unknown, crate::names::Slot, Value)>,
+    pub(crate) premises: Map<
+        luminus_rules::terms::Unknown,
+        (luminus_rules::terms::Unknown, crate::names::Slot, Value),
+    >,
     /// The role whose expected type the walk reads, where it reads one
     /// (`roles.rs`, `fits_expected`): its names are roles.
     pub(crate) reading_role: Option<crate::roles::Reading>,

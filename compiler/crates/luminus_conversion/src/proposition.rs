@@ -10,6 +10,7 @@ use crate::spine::Stepped;
 use crate::value::Elimination;
 use crate::value::Value;
 use luminus_terms::Declaration;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
@@ -28,13 +29,13 @@ impl<'s> Converting<'s> {
     /// where no `match` of the neutral is such, or the indices do not
     /// convert. O(1) for a neutral that holds no `match`; else the type
     /// of the value, which is kept, and one comparison of two types.
-    pub fn match_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
-        if self.state.region()[spine.top()].plain() {
+    pub(crate) fn match_step(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
+        if self.state().region()[spine.top()].plain() {
             return Ok(None);
         }
         // The `match` nearest the head: those around it wait on it.
         let innermost = spine.nodes().iter().enumerate().find_map(|(at, &here)| {
-            let node = self.state.region()[here];
+            let node = self.state().region()[here];
             match node.elimination() {
                 Some(Elimination::Match(closure)) => Some((at, closure, node)),
                 _ => None,
@@ -52,16 +53,16 @@ impl<'s> Converting<'s> {
         let Value::Rigid(former) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let former = self.state.region()[former];
+        let former = self.state().region()[former];
         if !matches!(
-            self.state.declaration(&self.work, former.global()),
+            self.state().declaration(self.work(), former.global()),
             Some(Declaration::Former { .. })
         ) {
             return Ok(None);
         }
         let [constructor] = self
-            .state
-            .constructor_mentions(&self.work, former.mention())[..]
+            .state()
+            .constructor_mentions(self.work(), former.mention())[..]
         else {
             return Ok(None);
         };
@@ -87,7 +88,7 @@ impl<'s> Converting<'s> {
         if !self.converts_as_it_stands(gives, type_)? {
             return Ok(None);
         }
-        let closure = self.state.region()[closure];
+        let closure = self.state().region()[closure];
         let branch = self.evaluating(|machine, work| {
             machine.enter_branch(work, closure, Arm::Constructor(0), &fields)
         })?;

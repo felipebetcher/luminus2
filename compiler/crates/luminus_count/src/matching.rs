@@ -7,6 +7,8 @@
 use crate::layer::Counting;
 use crate::value::Environment;
 use crate::value::Value;
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
 use luminus_work::run::Wrong;
 
@@ -16,22 +18,26 @@ impl<'s> Counting<'s> {
     /// `match` that runs on a value with no tag. Nothing stays defined.
     /// O(the constructors), each one unification, and the walk of their
     /// fields.
-    pub fn fitting(&mut self, type_: Value, environment: Environment) -> Result<u32, Refusal> {
+    pub(crate) fn fitting(
+        &mut self,
+        type_: Value,
+        environment: Environment,
+    ) -> Result<u32, Refusal> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Err(Wrong::NotAnInductive.into());
         };
-        let former = self.state.region()[rigid];
+        let former = self.state().region()[rigid];
         let built = self.constructors_built(former)?;
         let mut fitting = 0;
         let constructors = self
-            .state
-            .constructor_mentions(&self.work, former.mention());
+            .state()
+            .constructor_mentions(self.work(), former.mention());
         for (constructor, built) in constructors.into_iter().zip(built) {
             if built == luminus_conversion::built::Built::Never {
                 continue;
             }
-            let before = self.state.region().refined();
-            let scrutinee = self.state.values().local(type_);
+            let before = self.state().region().refined();
+            let scrutinee = self.state_mut().values().local(type_);
             let fits = self.fit::<Refusal>(former, constructor, type_, scrutinee, environment);
             self.refine_to(before);
             fitting += u32::from(fits?.is_some());
@@ -43,11 +49,11 @@ impl<'s> Counting<'s> {
     /// indices leave several at some instance (`needs_tag`). One laid out
     /// alone has none either, and a `match` on it has one constructor that
     /// fits and can be built (`fitting`).
-    pub fn tagged(&mut self, type_: Value) -> Result<bool, Refusal> {
+    pub(crate) fn tagged(&mut self, type_: Value) -> Result<bool, Refusal> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let former = self.state.region()[rigid];
+        let former = self.state().region()[rigid];
         self.needs_tag(former.global())
     }
 }

@@ -28,7 +28,9 @@
 //! Time: O(1) beside the comparisons of its parts, and, for a shell,
 //! the layout of `T`.
 
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Primitive, Read};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
 use crate::parts::{PartAt, PartStep, Parts};
@@ -57,9 +59,9 @@ impl<'s> Typing<'s> {
 
     /// Whether a term is the value in a cell read for its tag, which a
     /// `match` takes apart in the cell.
-    pub fn reads_tag(&self, term: luminus_terms::Term) -> bool {
+    pub(crate) fn reads_tag(&self, term: luminus_terms::Term) -> bool {
         matches!(
-            self.work.form(term),
+            self.work().form(term),
             luminus_terms::Form::Primitive {
                 primitive: Primitive::Tag,
                 ..

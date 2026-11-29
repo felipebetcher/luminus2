@@ -61,9 +61,9 @@
 //! closed over.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::terms::Member;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
-use luminus_terms::Member;
 
 use crate::elaboration::{
     Elab, Elaborator, Parts, Stop, Surroundings, elsewhere, node as at_node, token as at_token,
@@ -81,7 +81,7 @@ pub(crate) struct Closed<'s> {
     pub(crate) local: Local,
     pub(crate) type_: Value,
     pub(crate) constant: bool,
-    pub(crate) level: Option<luminus_terms::BinderLevel>,
+    pub(crate) level: Option<luminus_rules::terms::BinderLevel>,
     /// Whether the member is a `type`, whose parameters are only that:
     /// a function makes a key a key and any other erased.
     pub(crate) of_former: bool,
@@ -91,11 +91,11 @@ impl Closed<'_> {
     /// How the binder that stands for the local holds it: a key a key and
     /// any other erased, but in a `type`, whose parameters are only that.
     /// The mark, and whether it is a key.
-    pub(crate) fn binder(&self) -> (Option<luminus_terms::Class>, bool) {
+    pub(crate) fn binder(&self) -> (Option<luminus_rules::terms::Class>, bool) {
         match self.of_former {
             true => (None, false),
             false => (
-                (!self.constant).then_some(luminus_terms::Class::Ghost),
+                (!self.constant).then_some(luminus_rules::terms::Class::Ghost),
                 self.constant,
             ),
         }
@@ -394,7 +394,7 @@ fn function_member<'s>(
 pub(crate) fn type_(
     check: &mut Elaborator<'_>,
     name: Token,
-    class: Option<luminus_terms::Class>,
+    class: Option<luminus_rules::terms::Class>,
     node: Node,
 ) -> Elab<()> {
     let at = at_token(name);
@@ -406,7 +406,7 @@ pub(crate) fn type_(
 /// over. It belongs to no module (`definition.rs`, `type_over`).
 pub(crate) fn unbound_type(
     check: &mut Elaborator<'_>,
-    class: Option<luminus_terms::Class>,
+    class: Option<luminus_rules::terms::Class>,
     node: Node,
 ) -> Elab<Typed> {
     let (member, closed) = former_over_locals(check, (None, at_node(node), class, node))?;
@@ -432,7 +432,7 @@ fn shaped<'s>(check: &mut Elaborator<'s>, former: Member) -> Elab<Typed> {
     let group: Vec<Member> = std::iter::once(former)
         .chain(constructors.iter().map(|constructor| constructor.member))
         .collect();
-    let before: Vec<(&[Member], &std::sync::Arc<luminus_terms::Block>)> = run
+    let before: Vec<(&[Member], &std::sync::Arc<luminus_rules::terms::Block>)> = run
         .shapes
         .iter()
         .map(|(members, block)| (members.as_slice(), block))
@@ -480,8 +480,8 @@ fn shaped<'s>(check: &mut Elaborator<'s>, former: Member) -> Elab<Typed> {
 /// (`outside::shape`), asked as a question of the block.
 fn held<'s>(
     check: &Elaborator<'s>,
-    block: &std::sync::Arc<luminus_terms::Block>,
-) -> Option<(&'s std::sync::Arc<luminus_terms::Block>, Member)> {
+    block: &std::sync::Arc<luminus_rules::terms::Block>,
+) -> Option<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)> {
     let names: &'s crate::names::Names = check.elaboration.names;
     let held = crate::outside::shape(names, block)?.shape(std::sync::Arc::as_ptr(block) as usize)?;
     Some((held, held.members().next()?))
@@ -489,7 +489,7 @@ fn held<'s>(
 
 fn former_over_locals(
     check: &mut Elaborator<'_>,
-    (name, at, class, node): (Option<Token>, At, Option<luminus_terms::Class>, Node),
+    (name, at, class, node): (Option<Token>, At, Option<luminus_rules::terms::Class>, Node),
 ) -> Elab<(Member, Vec<Local>)> {
     let self_type = check.elaboration.of_statement.self_type;
     let written = over_locals(check, (name, node, true), |check, prefix| {

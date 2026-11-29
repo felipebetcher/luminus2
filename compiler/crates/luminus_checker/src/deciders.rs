@@ -74,11 +74,11 @@
 use std::rc::Rc;
 
 use luminus_diagnostics::{Code, Message};
+use luminus_rules::terms::Unknown;
 use luminus_rules::{
     Budget, DecidedPart, Escape, Expected, GoalHead, HeadShape, Local, ProofPart, ProofStep,
     Refusal, Shape, Value,
 };
-use luminus_terms::Unknown;
 
 use crate::elaboration::{Elab, Elaborator, Stop, blame};
 use crate::names::At;
@@ -1555,9 +1555,9 @@ fn one_constructor_built<'s>(
     goal: &Goal<'_>,
     type_: Value,
     former: Option<(
-        &'s std::sync::Arc<luminus_terms::Block>,
-        luminus_terms::Member,
-        luminus_terms::Member,
+        &'s std::sync::Arc<luminus_rules::terms::Block>,
+        luminus_rules::terms::Member,
+        luminus_rules::terms::Member,
         Option<luminus_rules::Arguments>,
     )>,
 ) -> Elab<Result<Proof, Answer>> {

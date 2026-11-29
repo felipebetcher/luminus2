@@ -59,7 +59,7 @@ pub(crate) fn view_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<V
     };
     let target = match block {
         Some(block) => check.check.import(block, member),
-        None => luminus_terms::Target::Own(member),
+        None => luminus_rules::terms::Target::Own(member),
     };
     let mut values = Vec::with_capacity(arguments.count() as usize);
     for position in 0..arguments.count() {

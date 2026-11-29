@@ -142,7 +142,6 @@ dependencies = [
  "luminus_rules",
  "luminus_structures",
  "luminus_syntax",
- "luminus_terms",
 ]
 
 [[package]]

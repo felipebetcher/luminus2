@@ -59,8 +59,11 @@
 //! it. Space: one name, and one entry for each such call until the
 //! statement ends.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{JoinEnds, Kind, Kinded, Measure, Name};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::forms::{Opened, Sequence, StatementAt};
 use crate::layer::Typing;
@@ -194,14 +197,14 @@ impl DeclaringJoin {
         let type_ = declared_taken(check, &written)?;
         let entry = check.entry();
         check.room(sequence, 1);
-        let name_value = check.state.values().local(type_);
+        let name_value = check.state_mut().values().local(type_);
         check.give_value(&mut sequence.names, name_value)?;
         check.bound_to(name_value, None, entry);
         let Value::Local(local) = name_value else {
             return Err(Wrong::Malformed.into());
         };
         check
-            .state
+            .state_mut()
             .values()
             .set_origin(local, Origin::Join { function: None });
         // The statement stands before its own name.
@@ -250,7 +253,7 @@ impl DeclaringLabel {
         let parameters = telescope.count() - telescope.given();
         for _ in 0..parameters {
             let parameter = check.parameter(&telescope)?;
-            let variable = check.state.values().local(parameter);
+            let variable = check.state_mut().values().local(parameter);
             check.give(&mut telescope, variable)?;
         }
         let gives = check.result(&telescope)?;
@@ -347,7 +350,7 @@ impl JoinFunction {
         }
         // The function stands under the statement's own name.
         let value = check.statement_part(binding.at, 1, &function)?;
-        check.state.values().set_origin(
+        check.state_mut().values().set_origin(
             binding.local,
             Origin::Join {
                 function: Some(value),
@@ -422,14 +425,14 @@ impl LabelTyped {
         } = self;
         let entry = check.entry();
         check.room(sequence, 1 + parameters as usize);
-        let name_value = check.state.values().local(type_);
+        let name_value = check.state_mut().values().local(type_);
         check.give_value(&mut sequence.names, name_value)?;
         check.bound_to(name_value, None, entry);
         let Value::Local(local) = name_value else {
             return Err(Wrong::Malformed.into());
         };
         check
-            .state
+            .state_mut()
             .values()
             .set_origin(local, Origin::Join { function: None });
         check.label_entry_begins(local);
@@ -550,7 +553,7 @@ impl LabelEntry {
         for &name in names {
             let mark = check.next_binder(&telescope)?.mark;
             let type_ = check.parameter(&telescope)?;
-            let parameter = check.state.values().local(type_);
+            let parameter = check.state_mut().values().local(type_);
             bound.push(parameter);
             check.give(&mut telescope, parameter)?;
             check.give_value(&mut sequence.names, parameter)?;
@@ -585,7 +588,7 @@ impl<'s> Typing<'s> {
     /// the function, compared with the type (`JoinBinding::function`);
     /// then the statement ends (`JoinFunction::ends`).
     pub fn join_begins(&mut self, node: Fresh, name: Option<Name>) -> DeclaringJoin {
-        let inside = self.work.environment(node);
+        let inside = self.work().environment(node);
         self.enter_type();
         DeclaringJoin {
             inside,
@@ -632,7 +635,7 @@ impl<'s> Typing<'s> {
             .expected()
             .ok_or(Wrong::SequenceUnexpected)?
             .type_();
-        let inside = self.work.environment(node);
+        let inside = self.work().environment(node);
         self.enter_type();
         Ok(DeclaringLabel {
             inside,
@@ -643,7 +646,7 @@ impl<'s> Typing<'s> {
 
     /// The end of the rest of a sequence a label opened, where its
     /// sequence ends: the body of the label ends, and it calls no label.
-    pub fn label_frame_ends(&mut self, frame: LabelFrame) -> Result<(), Wrong> {
+    pub(crate) fn label_frame_ends(&mut self, frame: LabelFrame) -> Result<(), Wrong> {
         self.leave();
         if frame.kind == Kind::Erased {
             self.leave();

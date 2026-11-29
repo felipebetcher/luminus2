@@ -54,8 +54,8 @@ use crate::elaboration::{Elab, Elaborator};
 /// A member called: its block, none for the block in work, the member
 /// and its arguments, none where it is not called.
 pub(crate) type Called<'s> = (
-    Option<&'s std::sync::Arc<luminus_terms::Block>>,
-    luminus_terms::Member,
+    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
+    luminus_rules::terms::Member,
     Option<Arguments>,
 );
 

@@ -13,7 +13,7 @@
 //! and the region (`luminus_values`).
 
 use luminus_structures::{Set, deeper};
-use luminus_terms::{Depth, Site, Term};
+use luminus_terms::{Depth, Site, Term, TermBuilder};
 
 use crate::builder::Writer;
 use crate::entries::{Entries, EntriesMark};
@@ -25,14 +25,14 @@ use crate::value::{Environment, Region, Value};
 /// The check at the layer of work.
 pub struct Work<'s> {
     /// The block in work: the writer of a block with unknowns.
-    pub work: Writer<'s>,
-    pub state: State<'s>,
+    pub(crate) work: Writer<'s>,
+    pub(crate) state: State<'s>,
     /// The limits of the definition in work (`within`): its budgets,
     /// which only refuse, and the tuning. Evaluation spends what they
     /// give it (`Limits::bounds`).
     limits: Limits,
     /// The open entries of the block in work (`entries.rs`).
-    pub entries: Entries,
+    pub(crate) entries: Entries,
     /// How many checkpoints are open: the engine of the replay runs only
     /// where none is (`count_finished`), so none has to take it back.
     attempts: u32,
@@ -147,9 +147,17 @@ pub struct WorkMark<'s> {
 }
 
 impl<'s> Work<'s> {
-    pub fn new(work: Writer<'s>, region: Region, limits: Limits) -> Self {
+    /// The layer of work of a new block, that uses the memory of a
+    /// region, emptied first.
+    pub(crate) fn new(region: Region, limits: Limits) -> Self {
+        Self::over(TermBuilder::new(), region, limits)
+    }
+
+    /// The layer of work over a block written by hand, as the rules'
+    /// tests write one.
+    pub(crate) fn over(builder: TermBuilder<'s>, region: Region, limits: Limits) -> Self {
         Self {
-            work,
+            work: Writer::over(builder),
             state: State::new(region, limits.bounds()),
             limits,
             entries: Entries::new(),
@@ -166,7 +174,7 @@ impl<'s> Work<'s> {
     /// Marks this layer, to come back to with `back`. Every field is
     /// named here, so one added does not compile until it says how it
     /// comes back. O(the depth of the machine's walk).
-    pub fn mark(&mut self) -> WorkMark<'s> {
+    pub(crate) fn mark(&mut self) -> WorkMark<'s> {
         let Self {
             // What a checkpoint gives up of the block in work is the
             // entries' (`Entries::back`) and the binders the writer
@@ -201,7 +209,7 @@ impl<'s> Work<'s> {
     /// Gives up what this layer did since a mark: the attempt, the
     /// limits, the machine, the entries made or given since, and where
     /// the writer stood.
-    pub fn back(&mut self, mark: WorkMark<'s>) {
+    pub(crate) fn back(&mut self, mark: WorkMark<'s>) {
         let WorkMark {
             serial,
             stood,
@@ -221,7 +229,7 @@ impl<'s> Work<'s> {
     }
 
     /// Keeps what this layer did since a mark.
-    pub fn commit(&mut self, mark: &WorkMark<'s>) {
+    pub(crate) fn commit(&mut self, mark: &WorkMark<'s>) {
         self.serials.kept(mark.serial);
         self.attempts -= 1;
         if self.attempts == 0 {
@@ -231,23 +239,23 @@ impl<'s> Work<'s> {
     }
 
     /// How many checkpoints are open. O(1).
-    pub fn attempts(&self) -> u32 {
+    pub(crate) fn attempts(&self) -> u32 {
         self.attempts
     }
 
     /// The innermost attempt open; none is 0. O(1).
-    pub fn attempt_now(&self) -> u32 {
+    pub(crate) fn attempt_now(&self) -> u32 {
         self.serials.now()
     }
 
     /// The identity of the check. O(1).
-    pub fn identity(&self) -> Identity {
+    pub(crate) fn identity(&self) -> Identity {
         self.identity
     }
 
     /// Ends the check and gives back the block in work and the region,
     /// for the next check.
-    pub fn finish(self) -> (Writer<'s>, Region) {
+    pub(crate) fn finish(self) -> (Writer<'s>, Region) {
         (self.work, self.state.into_region())
     }
 
@@ -264,7 +272,7 @@ impl<'s> Work<'s> {
     /// Whether what was made in the attempt of this serial outlived it:
     /// that attempt, or one around it, was given up (`Attempts`). O(log
     /// of the attempts given up).
-    pub fn outlived(&self, serial: u32) -> bool {
+    pub(crate) fn outlived(&self, serial: u32) -> bool {
         serial != 0 && self.serials.outlived(serial)
     }
 
@@ -273,7 +281,7 @@ impl<'s> Work<'s> {
     /// # Errors
     ///
     /// `Misplaced` where it was.
-    pub fn alive(&self, serial: u32) -> Result<(), Wrong> {
+    pub(crate) fn alive(&self, serial: u32) -> Result<(), Wrong> {
         match self.outlived(serial) {
             true => Err(Wrong::Misplaced),
             false => Ok(()),
@@ -295,7 +303,7 @@ impl<'s> Work<'s> {
 
     /// The member that answers a row, told to the driver
     /// (`take_rows_asked`). O(1) expected.
-    pub fn stated_row(
+    pub(crate) fn stated_row(
         &mut self,
         row: StatedRow,
     ) -> Option<(
@@ -308,12 +316,12 @@ impl<'s> Work<'s> {
 
     /// The rows the rules asked since this was last asked, each once, in
     /// the order first asked.
-    pub fn rows_asked_since(&mut self) -> Vec<StatedRow> {
+    pub(crate) fn rows_asked_since(&mut self) -> Vec<StatedRow> {
         self.rows_asked.drain().collect()
     }
 
     /// The members the library answers rows with.
-    pub fn rows_stated(&self) -> &RowsInForce<'s> {
+    pub(crate) fn rows_stated(&self) -> &RowsInForce<'s> {
         &self.stated
     }
 
@@ -337,23 +345,26 @@ impl<'s> Work<'s> {
     /// Asks the machine of evaluation with the block in work it reads: a
     /// rule of any layer reaches both through this, since a layer above
     /// borrows this one whole. O(1) beside what `ask` costs.
-    pub fn evaluating<T>(&mut self, ask: impl FnOnce(&mut State<'s>, &Writer<'s>) -> T) -> T {
+    pub(crate) fn evaluating<T>(
+        &mut self,
+        ask: impl FnOnce(&mut State<'s>, &Writer<'s>) -> T,
+    ) -> T {
         ask(&mut self.state, &self.work)
     }
 
     /// The spot the driver stands at. O(1).
-    pub fn driver_spot(&self) -> Spot {
+    pub(crate) fn driver_spot(&self) -> Spot {
         self.standing
     }
 
     /// The driver stands at `spot` from here (`Check::at`). O(1).
-    pub fn stand_at(&mut self, spot: Spot) {
+    pub(crate) fn stand_at(&mut self, spot: Spot) {
         self.standing = spot;
     }
 
     /// Notes a site of the block in work a rule made, with the spot the
     /// driver stands at. O(1).
-    pub fn site_made(&mut self, site: Site) {
+    pub(crate) fn site_made(&mut self, site: Site) {
         self.sites_made.push((site, self.standing));
     }
 

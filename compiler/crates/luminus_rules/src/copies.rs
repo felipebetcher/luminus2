@@ -52,7 +52,10 @@
 //! copies of its member so far. Space: the copies and their values, and
 //! one entry of the work list for each part waiting to be walked.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Primitive, SequenceStatement, Term};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::check::Check;
 use crate::crossing::Prototype;
@@ -199,7 +202,7 @@ impl<'s> Check<'s> {
             });
         }
         let layout = self.layout_member()?;
-        let layout = layout.map(|node| self.state.values().rigid(node));
+        let layout = layout.map(|node| self.state_mut().values().rigid(node));
         let mut copies = Copies::default();
         let mut stopped = Vec::new();
         let mut crossed = Vec::new();
@@ -229,7 +232,7 @@ impl<'s> Check<'s> {
         let layout = match layout {
             Some(layout) => match self.weak_head(layout)? {
                 Value::Rigid(rigid) => {
-                    Some(RigidNode::new(self.state.region()[rigid].mention(), None))
+                    Some(RigidNode::new(self.state().region()[rigid].mention(), None))
                 }
                 _ => None,
             },
@@ -318,7 +321,7 @@ impl<'s> Check<'s> {
         let instance = copy.mention.reading();
         // A copy of a declared function is how it crosses there.
         if let Some(Declaration::External { variadic, .. }) =
-            self.state.declaration(&self.work, copy.mention.global())
+            self.state().declaration(self.work(), copy.mention.global())
         {
             return self.crossed_at(layout, copy.mention, &copy.values, variadic, crossed);
         }
@@ -326,7 +329,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         };
         let closure =
-            self.state
+            self.state_mut()
                 .values()
                 .closure(ClosureNode::new(instance, body, Environment::EMPTY));
         // The binders, each at the copy and as declared, where its class
@@ -354,7 +357,7 @@ impl<'s> Check<'s> {
                     let held = self.held(binder.mark, type_, Held::Linear)?;
                     let as_declared = self.parameter(&declared)?;
                     let was = self.held(binder.mark, as_declared, Held::Linear)?;
-                    let local = self.state.values().local(type_);
+                    let local = self.state_mut().values().local(type_);
                     self.give(&mut telescope, local)?;
                     self.give(&mut signature, local)?;
                     self.bind(&mut declared)?;
@@ -385,7 +388,7 @@ impl<'s> Check<'s> {
         {
             return Ok(Some(fails));
         }
-        let Form::Function { body: inside, .. } = self.state.form(&self.work, instance, body)
+        let Form::Function { body: inside, .. } = self.state().form(self.work(), instance, body)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -432,10 +435,10 @@ impl<'s> Check<'s> {
         work: &mut Vec<Copy>,
         crossed: &mut Vec<Crossed>,
     ) -> Result<Option<CopyFails>, Refusal> {
-        self.state.step()?;
+        self.state_mut().step()?;
         let Part2 { term, environment } = part;
         let at = |term| Part2 { term, environment };
-        match self.state.form(&self.work, instance, term) {
+        match self.state().form(self.work(), instance, term) {
             Form::Variable(_)
             | Form::Mention(..)
             | Form::Sort(..)
@@ -579,10 +582,11 @@ impl<'s> Check<'s> {
         part: Part2,
         parts: &mut Vec<Part2>,
     ) -> Result<Option<CopyFails>, Refusal> {
-        let closure =
-            self.state
-                .values()
-                .closure(ClosureNode::new(instance, part.term, part.environment));
+        let closure = self.state_mut().values().closure(ClosureNode::new(
+            instance,
+            part.term,
+            part.environment,
+        ));
         let mut telescope = self.telescope_of(closure)?;
         while telescope.given() < telescope.count() {
             let mark = self.next_binder(&telescope)?.mark;
@@ -596,7 +600,8 @@ impl<'s> Check<'s> {
             }
             self.bind(&mut telescope)?;
         }
-        let Form::Function { body, .. } = self.state.form(&self.work, instance, part.term) else {
+        let Form::Function { body, .. } = self.state().form(self.work(), instance, part.term)
+        else {
             return Err(Wrong::Malformed.into());
         };
         parts.push(Part2 {
@@ -624,7 +629,7 @@ impl<'s> Check<'s> {
     ) -> Result<Option<CopyFails>, Refusal> {
         let at = |term| Part2 { term, environment };
         if !matches!(
-            self.state.form(&self.work, instance, function),
+            self.state().form(self.work(), instance, function),
             Form::Mention(..) | Form::Variable(_)
         ) {
             parts.push(at(function));
@@ -640,7 +645,7 @@ impl<'s> Check<'s> {
         let mention = self
             .definition_named(head)?
             .or(match self.weak_head(head)? {
-                Value::Rigid(rigid) => Some(self.state.region()[rigid].mention()),
+                Value::Rigid(rigid) => Some(self.state().region()[rigid].mention()),
                 _ => None,
             });
         let telescope = match self.weak_head(head)? {
@@ -674,7 +679,7 @@ impl<'s> Check<'s> {
             Some(Kind::Runs) | None => {}
             // A call of a function the checker runs is a constant.
             Some(Kind::Checked) => {
-                let arguments = self.state.run_of(&values);
+                let arguments = self.state_mut().run_of(&values);
                 let call = self.evaluating(|machine, work| {
                     machine.eliminate_value(work, head, crate::value::Elimination::Apply(arguments))
                 })?;
@@ -704,7 +709,7 @@ impl<'s> Check<'s> {
         let Some(mention) = mention else {
             return Ok(None);
         };
-        match self.state.declaration(&self.work, mention.global()) {
+        match self.state().declaration(self.work(), mention.global()) {
             Some(Declaration::Definition { .. }) => {
                 if let Some(copy) = self.demanded(head, &values)? {
                     work.push(copy);
@@ -759,11 +764,11 @@ impl<'s> Check<'s> {
         let Some(call) = layout else {
             return Ok(None);
         };
-        let layout = self.state.values().rigid(call);
+        let layout = self.state_mut().values().rigid(call);
         let crossing = self.crossing(layout, type_, variadic, Some(values))?;
         let global = mention.global();
         crossed.push(Crossed {
-            block: self.state.block_of(global).cloned(),
+            block: self.state().block_of(global).cloned(),
             member: global.member(),
             prototype: crossing.map(|crossing| crossing.prototype),
         });
@@ -841,7 +846,7 @@ impl<'s> Check<'s> {
         {
             let inside =
                 self.under_new_fields(instance, environment, branch, scrutinee_type, number)?;
-            let body = self.state.branch_form(&self.work, instance, branch).body;
+            let body = self.state().branch_form(self.work(), instance, branch).body;
             parts.push(Part2 {
                 term: body,
                 environment: inside,
@@ -861,7 +866,7 @@ impl<'s> Check<'s> {
         scrutinee_type: Option<Value>,
         constructor: Option<u32>,
     ) -> Result<Environment, Wrong> {
-        let form = self.state.branch_form(&self.work, instance, branch);
+        let form = self.state().branch_form(self.work(), instance, branch);
         let names = form.names.len();
         let fields = names - form.hypotheses.len();
         if names == 0 {
@@ -871,10 +876,10 @@ impl<'s> Check<'s> {
         if let (Some(type_), Some(number)) = (scrutinee_type, constructor)
             && let Value::Rigid(rigid) = self.weak_head(type_)?
         {
-            let former = self.state.region()[rigid];
+            let former = self.state().region()[rigid];
             let mentions = self
-                .state
-                .constructor_mentions(&self.work, former.mention());
+                .state()
+                .constructor_mentions(self.work(), former.mention());
             if let Some(&mention) = mentions.get(number as usize)
                 && let (Some(mut telescope), _) = self.fields_of(former, mention)?
             {
@@ -884,12 +889,12 @@ impl<'s> Check<'s> {
                 }
             }
         }
-        let frame = self.state.values().frame(environment, names);
-        let start = self.state.region()[frame].start();
+        let frame = self.state_mut().values().frame(environment, names);
+        let start = self.state().region()[frame].start();
         for slot in 0..names {
             let type_ = types.get(slot).copied().unwrap_or(Value::sort(None));
-            let local = self.state.values().local(type_);
-            self.state.values().give(start + slot as u32, local);
+            let local = self.state_mut().values().local(type_);
+            self.state_mut().values().give(start + slot as u32, local);
         }
         Ok(Environment::of(environment, frame, names as u32))
     }
@@ -907,10 +912,10 @@ impl<'s> Check<'s> {
         parts: &mut Vec<Part2>,
     ) -> Result<Option<CopyFails>, Refusal> {
         let frame = self
-            .state
+            .state_mut()
             .values()
             .frame(environment, sequence.slots as usize);
-        let start = self.state.region()[frame].start();
+        let start = self.state().region()[frame].start();
         let mut given = 0;
         let mut others = sequence.others.iter();
         for statement in sequence.statements {
@@ -945,7 +950,7 @@ impl<'s> Check<'s> {
                         }
                         parts.push(here(value));
                     }
-                    self.state.values().give(start + given, bound);
+                    self.state_mut().values().give(start + given, bound);
                     given += 1;
                 }
                 Statement::Open { value, names } => {
@@ -956,7 +961,9 @@ impl<'s> Check<'s> {
                     for field in 0..names {
                         let projected =
                             self.evaluating(|machine, work| machine.project(work, opened, field))?;
-                        self.state.values().give(start + given + field, projected);
+                        self.state_mut()
+                            .values()
+                            .give(start + given + field, projected);
                     }
                     given += names;
                 }
@@ -981,15 +988,17 @@ impl<'s> Check<'s> {
                                 .ok_or(Wrong::Malformed)?;
                             for field in 0..fields {
                                 let value = self
-                                    .state
+                                    .state()
                                     .region()
                                     .value(arguments.start() + parameters + field)
                                     .ok_or(Wrong::Malformed)?;
-                                self.state.values().give(start + given + field, value);
+                                self.state_mut().values().give(start + given + field, value);
                             }
                             for hypothesis in fields..names {
-                                let proof = self.state.values().local(Value::sort(None));
-                                self.state.values().give(start + given + hypothesis, proof);
+                                let proof = self.state_mut().values().local(Value::sort(None));
+                                self.state_mut()
+                                    .values()
+                                    .give(start + given + hypothesis, proof);
                             }
                             given += names;
                         }
@@ -1037,7 +1046,7 @@ impl<'s> Check<'s> {
                                     Some(number),
                                 )?;
                                 let body =
-                                    self.state.branch_form(&self.work, instance, branch).body;
+                                    self.state().branch_form(self.work(), instance, branch).body;
                                 parts.push(Part2 {
                                     term: body,
                                     environment,
@@ -1046,16 +1055,18 @@ impl<'s> Check<'s> {
                             if let Some(branch) = default {
                                 let environment =
                                     self.under_new_fields(instance, inside, *branch, None, None)?;
-                                let body =
-                                    self.state.branch_form(&self.work, instance, *branch).body;
+                                let body = self
+                                    .state()
+                                    .branch_form(self.work(), instance, *branch)
+                                    .body;
                                 parts.push(Part2 {
                                     term: body,
                                     environment,
                                 });
                             }
                             for slot in 0..names {
-                                let local = self.state.values().local(Value::sort(None));
-                                self.state.values().give(start + given + slot, local);
+                                let local = self.state_mut().values().local(Value::sort(None));
+                                self.state_mut().values().give(start + given + slot, local);
                             }
                             given += names;
                         }
@@ -1065,8 +1076,8 @@ impl<'s> Check<'s> {
                     let type_ = self.evaluating(|machine, work| {
                         machine.evaluate(work, instance, type_, inside)
                     })?;
-                    let join = self.state.values().local(type_);
-                    self.state.values().give(start + given, join);
+                    let join = self.state_mut().values().local(type_);
+                    self.state_mut().values().give(start + given, join);
                     given += 1;
                     parts.push(Part2 {
                         term: value,
@@ -1090,8 +1101,10 @@ impl<'s> Check<'s> {
                                 }
                                 _ => Value::sort(None),
                             };
-                            let parameter = self.state.values().local(type_);
-                            self.state.values().give(start + given + slot, parameter);
+                            let parameter = self.state_mut().values().local(type_);
+                            self.state_mut()
+                                .values()
+                                .give(start + given + slot, parameter);
                         }
                         given += count;
                     }

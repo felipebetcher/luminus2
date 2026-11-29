@@ -66,8 +66,8 @@
 //! array of many cells is a tuple a cell deep, which the rules type
 //! nesting once a cell: its stack bounds it, and refuses past that bound.
 
+use luminus_rules::terms::Target;
 use luminus_rules::{LayoutNode, LiteralShape, ProofStep, ScalarKind, Shape, Value};
-use luminus_terms::Target;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 

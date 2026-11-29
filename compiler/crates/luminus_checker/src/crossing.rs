@@ -23,7 +23,7 @@ use crate::roles::Role;
 /// string after `=` where one is written, else the name.
 pub(crate) fn declared(
     check: &mut Elaborator<'_>,
-    (member, name, symbol): (luminus_terms::Member, Token, Option<Token>),
+    (member, name, symbol): (luminus_rules::terms::Member, Token, Option<Token>),
     node: Node,
     type_: Value,
     variadic: Option<u32>,

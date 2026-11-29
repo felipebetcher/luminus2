@@ -59,7 +59,7 @@ pub(crate) fn label_ended(
 ) -> Elab<Vec<Value>> {
     let entry = binding.entry(check, entry)?;
     let entry = crate::unify::next(check, entry)?;
-    let interned: Vec<Option<luminus_terms::Name>> = names
+    let interned: Vec<Option<luminus_rules::terms::Name>> = names
         .iter()
         .map(|name| name.map(|name| check.check.name(name)))
         .collect();
@@ -247,7 +247,7 @@ pub(crate) fn label<'s>(
 /// after it at their types, and its value, to the type of its sequence.
 fn label_signature<'s>(
     check: &mut Elaborator<'s>,
-    kind: luminus_terms::Kind,
+    kind: luminus_rules::terms::Kind,
     (written, carried): (&[&'s str], &[Handed<'s>]),
     value: Value,
     result: Value,

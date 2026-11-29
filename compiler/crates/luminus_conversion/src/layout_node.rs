@@ -14,6 +14,7 @@
 
 use crate::layer::Converting;
 use crate::value::{Arguments, Rigid, Value};
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Wrong;
 
 /// What a field of a constructor of `Layout` is.
@@ -148,20 +149,24 @@ impl<'s> Converting<'s> {
     }
 
     /// The node of `Layout`, a value of its former `layout`.
-    pub fn layout_value(&mut self, layout: Rigid, node: LayoutNode<Value>) -> Result<Value, Wrong> {
+    pub(crate) fn layout_value(
+        &mut self,
+        layout: Rigid,
+        node: LayoutNode<Value>,
+    ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
-        let arguments = self.state.run_of(&fields);
+        let arguments = self.state_mut().run_of(&fields);
         Ok(self.evaluating(|machine, work| machine.constructed(work, layout, number, arguments))?)
     }
 
     /// The kind of a scalar, a value of its former `kind`.
-    pub fn scalar_kind_value(
+    pub(crate) fn scalar_kind_value(
         &mut self,
         kind: Rigid,
         node: ScalarKind<Value>,
     ) -> Result<Value, Wrong> {
         let (number, fields) = node.parts();
-        let arguments = self.state.run_of(&fields);
+        let arguments = self.state_mut().run_of(&fields);
         Ok(self.evaluating(|machine, work| machine.constructed(work, kind, number, arguments))?)
     }
 
@@ -177,7 +182,7 @@ impl<'s> Converting<'s> {
         let given = node.arguments().unwrap_or(Arguments::NONE);
         let fields = (0..given.count())
             .map(|position| {
-                self.state
+                self.state()
                     .region()
                     .value(given.start() + position)
                     .ok_or(Wrong::Malformed)
