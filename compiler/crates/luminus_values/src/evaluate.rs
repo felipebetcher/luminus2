@@ -2477,7 +2477,11 @@ impl<'s> State<'s> {
         };
         let held = self.argument(work, instance, held, environment)?;
         let initialized = self
-            .constructor_mention(work, self.region.rigids[content.0].mention, 1)
+            .constructor_mention(
+                work,
+                self.region.rigids[content.0].mention,
+                crate::enumerations::ContentForm::Initialized.number() as usize,
+            )
             .ok_or(Wrong::Malformed)?;
         let items: Vec<Term> = items.iter().collect();
         let repeated = if repeated {

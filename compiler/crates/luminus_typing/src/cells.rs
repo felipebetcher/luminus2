@@ -1938,7 +1938,11 @@ impl<'s> Typing<'s> {
         };
         let prepend = self
             .state()
-            .constructor_mention(self.work(), rigid.mention(), 1)
+            .constructor_mention(
+                self.work(),
+                rigid.mention(),
+                luminus_values::enumerations::ListForm::Prepend.number() as usize,
+            )
             .ok_or(Wrong::Malformed)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, prepend))?;
         let mut telescope = self.telescope(declared)?;

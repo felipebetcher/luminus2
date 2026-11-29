@@ -680,9 +680,11 @@ impl<'s> Check<'s> {
                     if !self.is_bare(types[0], width)? {
                         return Ok(false);
                     }
-                    // The first constructor of the sign, with no argument.
+                    // The unsigned sign, with no argument.
                     let sign = self.state_mut().by_rule(sign)?;
-                    let Some(unsigned) = self.state().constructor_mention(self.work(), sign, 0)
+                    let number = crate::enumerations::Sign::Unsigned.number() as usize;
+                    let Some(unsigned) =
+                        self.state().constructor_mention(self.work(), sign, number)
                     else {
                         return Ok(false);
                     };
@@ -1083,9 +1085,13 @@ impl<'s> Check<'s> {
         {
             return Ok(false);
         }
-        let [empty, initialized] = self.constructor_types(global)?[..] else {
+        use crate::enumerations::ContentForm;
+        let types = self.constructor_types(global)?;
+        if types.len() != ContentForm::NAMES.len() {
             return Ok(false);
-        };
+        }
+        let empty = types[ContentForm::Uninitialized.number() as usize];
+        let initialized = types[ContentForm::Initialized.number() as usize];
         let Some((_, own, result)) = self.opened_binders(empty, 1)? else {
             return Ok(false);
         };
