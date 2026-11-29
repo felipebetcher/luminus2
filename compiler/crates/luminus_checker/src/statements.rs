@@ -537,6 +537,12 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
         }
         StatementForm::Definition {
             name,
+            declared_type: None,
+            value,
+            ..
+        } if frame_array_bound(check, item, name, value)? => Ok(()),
+        StatementForm::Definition {
+            name,
             declared_type,
             value,
             ..
@@ -574,6 +580,11 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                 .map(|branch| (branch.pattern, branch.body))
                 .collect();
             match source.pattern(pattern) {
+                Pattern::Name(name)
+                    if others.is_empty() && frame_array_bound(check, item, name, value)? =>
+                {
+                    Ok(())
+                }
                 Pattern::Name(name) if others.is_empty() => {
                     let (_, binding) = bind(check, Some(name), None, value)?;
                     addressed(check, item, name, binding)
@@ -806,6 +817,25 @@ pub(crate) fn bind_walked_value<'s>(
     walk: Walk<'_, 's>,
 ) -> Stopping<Value> {
     bind_with(check, None, None, node, Some(walk)).map(|(_, binding)| binding)
+}
+
+/// A binding by name whose whole value is a call of `alloca` where code
+/// runs, `buffer = alloca(T = u8, count = n);`: the name is the local
+/// with an address the call is (`cells.rs`, `frame_array`). Answers
+/// whether the binding was one.
+fn frame_array_bound<'s>(
+    check: &mut Walking<'s>,
+    item: Node,
+    name: Token,
+    value: Node,
+) -> Stopping<bool> {
+    let Some((block, member, entries)) = crate::cells::called_frame_array(check, value)? else {
+        return Ok(false);
+    };
+    let written = check.state.statement().token_text(name);
+    let walk = crate::cells::frame_array_call(block, member, entries, value, None);
+    crate::cells::frame_array(check, item, Some(written), walk)?;
+    Ok(true)
 }
 
 /// A statement of the block in work that opens a local of a record or a

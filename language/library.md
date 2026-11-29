@@ -195,9 +195,19 @@ observable event is accepted as [How it ends](values.md#loop) says.
 
 A call of `alloca`, a role of `memory.lus`, in code that runs is the cell of a
 local with an address ([A local with an address](memory.md#a-local-with-an-address)) of type
-`Array(T, natural(count))`, bound in front of its statement
-([Blocks](syntax.md#blocks)), whose scope is the rest of the block. It has no
+`Array(T, natural(count))`, made empty, bound in front of its statement
+([Blocks](syntax.md#blocks)), whose scope is the rest of the block. Its type
+is what the call gives, the address, the whole access, empty, and the frame
+mark, as a local of a type known where the program is built gets them; only
+its length is known when the program runs. It has no
 `Allocation`, and ends at the `}` of the block, or at the end of each turn in a
 loop body, as the cell of a local does (LUS4019, LUS4006). The block restores
 the stack pointer at its `}`, so the frame does not grow from turn to turn
 ([Values](compilation.md#values)).
+
+Where the call is the whole value of a binding by name, `buffer = alloca(T =
+u8, count = n);`, the local is that name. Anywhere else the local has no
+name, and the call is the root of the path it heads: `alloca(T = u8, count =
+n).pointer` is its address, and the call read as a value reads the cell. Where
+nothing runs a call of it is an action that runs, which stands nowhere there
+(rule 6 of [Rules](theory.md#rules)).

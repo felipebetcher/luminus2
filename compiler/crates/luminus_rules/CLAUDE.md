@@ -1163,8 +1163,9 @@ The block in work is the check's writer (`Check::work`).
   which is the list `[e; n]` is where nothing runs, so an array of one
   item at a key is the array a type writes of it. Its type is the one
   its term states.
-- The cell of a local with an address is the call of `cell` and
-  `end_cell` of `memory.lus`, and its mark is of type `Frame(at)`
+- The cell of a local with an address is the call of `cell`, or of
+  `alloca` for an array whose length is known when the program runs,
+  and of `end_cell` of `memory.lus`, and its mark is of type `Frame(at)`
   (`Known::Frame`, `Known::EndCell`): a part that holds a mark (a
   `Frame`, or a type with one in a field, `Check::holds_frame`) is
   taken only where `end_cell` takes its mark or where a statement opens

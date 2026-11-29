@@ -1756,7 +1756,10 @@ public external static: function (T: linear Type, value: constant T) -> constant
 // taken by nothing else: a value that holds one is taken only by `end_cell` or
 // by the statement that opens what `cell` gave (LUS4031), so it never leaves
 // the frame, and since it is used once, every path ends the cell once. None
-// of the three is public: a program writes the local.
+// of the three is public: a program writes the local. `end_cell` is a move,
+// which runs nothing: the frame gives its room back where the block or the
+// function ends, so the type of a cell need not be known where the program is
+// built to end it.
 #[role(Frame)]
 external Frame: function (T: linear Type = _, at: Pointer(T)) -> tracked Type;
 
@@ -1765,18 +1768,21 @@ external cell: function (T: linear Type)
     -> (at: Pointer(T), access: Access(at, .Uninitialized), mark: Frame(at));
 
 #[role(end_cell)]
-external end_cell: function (T: linear Type = _, at: Pointer(T), access: Access(at, .Uninitialized) = _, mark: Frame(at))
+external end_cell: tracked function (T: linear Type = _, at: Pointer(T), access: Access(at, .Uninitialized) = _, mark: Frame(at))
     -> Unit;
 
 // An array in the frame whose length arrives when the program runs is C99's
-// variable-length array. The checker writes a call of alloca as the cell of a
-// local with an address, so no call of it runs: it comes with its whole access,
-// empty, and with no Allocation, since nothing frees it, and it ends at the `}` of
-// the block that called alloca, where the access has to be whole and in scope
-// (lang.md 4.2). In a loop body it ends at the end of each turn.
-
+// variable-length array, LLVM's `alloca` with a count. A call of alloca where
+// code runs is the cell of a local with an address, of type
+// `Array(T, natural(count))`: it gives what `cell` gives, for a type whose
+// length is known when the program runs, and the cell ends as any cell of the
+// frame does, by `end_cell`, at the `}` of the block that called alloca, or at
+// the end of each turn in a loop body (library.md, The stack). It has no
+// Allocation, since nothing frees it. A program binds it by name,
+// `buffer = alloca(T = u8, count = n);`, and never sees the mark.
+#[role(alloca)]
 public external alloca: function (T: linear Type, count: u64)
-    -> (at: Pointer(Array(T, count)), access: Access(at, .Uninitialized));
+    -> (at: Pointer(Array(T, natural(count))), access: Access(at, .Uninitialized), mark: Frame(at));
 
 // ---- The moves of the checker ----------------------------------------------
 // The checker cuts a token that covers what a request asks, and mends the

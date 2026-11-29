@@ -518,12 +518,31 @@ pub(super) fn content_taken(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Asked,
-    held: Held,
+    mut held: Held,
     position: usize,
     (moves, meeting): (bool, bool),
 ) -> Stopping<Held> {
     let wanted = asked.arguments[position];
-    let has = argument_of(check, held.type_, position)?;
+    let mut has = argument_of(check, held.type_, position)?;
+    // An array held empty whole, asked as its cells, `.Initialized` of
+    // an array whatever its cells, is spread into them first: the one
+    // state spelled as its cells (`sliced.rs`, `spread`). Each content is
+    // read as it stands, so no part of a loop's head is kept for it.
+    if moves
+        && empty_as_it_stands(check, has)?
+        && matches!(
+            luminus_checker_asking::heads::content_value(
+                check,
+                luminus_checker_asking::shapes::Stands::AsItStands,
+                wanted,
+            )?,
+            Some(Some(_))
+        )
+        && let Some(spread) = super::sliced::spread_whole(check, node, &held)?
+    {
+        held = spread;
+        has = argument_of(check, held.type_, position)?;
+    }
     if is_open(check, wanted)? {
         return Ok(held);
     }
@@ -551,6 +570,11 @@ pub(super) fn content_taken(
         return Ok(held);
     }
     if is_empty(check, wanted)? {
+        // An array whose cells are each empty is gathered, whatever they
+        // may hold.
+        if moves && let Some(gathered) = super::sliced::gathered_whole(check, node, &held)? {
+            return Ok(gathered);
+        }
         return forgotten(check, node, held, moves);
     }
     // A value the call leaves open inside the content is fixed by the
@@ -832,6 +856,53 @@ pub(super) fn moved_through<'s>(
 
 /// The instance as a part: the member's mention, or the field of the
 /// record it is.
+/// The type a move of an instance asks of its binder after `given`, the
+/// values of the binders before it, read off the type of its field and
+/// written nowhere: what a move states of a token, as its type writes it.
+/// None where the instance has no such field.
+pub(super) fn move_binder<'s>(
+    check: &mut Tokens<'s>,
+    instance: &Instance<'s>,
+    field: &str,
+    given: &[Value],
+) -> Stopping<Option<Value>> {
+    let mut found = true;
+    let function = luminus_checker_state::layer::CheckerLayer::computed_value(
+        check,
+        |check: &mut Tokens<'s>| {
+            let mut applied = instance_mentioned(check, instance)?;
+            if !instance.arguments.is_empty() {
+                let callee = check.value(&applied)?;
+                check.given_up(applied);
+                let (value, _) = luminus_checker_asking::unify::applied(
+                    check,
+                    luminus_rules::Callee::Value(callee),
+                    &instance.arguments,
+                )?;
+                applied = check.written_typed(value)?;
+            }
+            let Some(index) =
+                luminus_checker_search::decisions::field_index(check, applied.type_(), field)?
+            else {
+                found = false;
+                return Ok(applied);
+            };
+            crate::checked::field_written(check, applied, index as u32)
+        },
+    )?;
+    if !found {
+        return Ok(None);
+    }
+    let Some(type_) = check.type_of_value(function)? else {
+        return Ok(None);
+    };
+    let mut telescope = check.telescope(type_)?;
+    for &value in given {
+        luminus_checker_asking::unify::give_fitted(check, &mut telescope, value)?;
+    }
+    Ok(Some(check.parameter(&telescope)?))
+}
+
 pub fn instance_mentioned<'s>(check: &mut Tokens<'s>, instance: &Instance<'s>) -> Stopping<Typed> {
     match instance.of {
         InstanceOf::Member(block, member) => {

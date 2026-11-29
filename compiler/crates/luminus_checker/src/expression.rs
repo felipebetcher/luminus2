@@ -1459,7 +1459,23 @@ pub(crate) fn operand<'s>(
             return crate::decide::decided(check, node, statement.entry(entry).value);
         }
     }
+    // A call of `alloca` where code runs is the cell of a local with an
+    // address, with no name, bound in front of its statement: the root of
+    // the path it heads (`cells.rs`, `frame_array`).
+    let frame_array = match (callee, postfixes.peek()) {
+        (Some((block, member)), Some(Postfix::Call(entries)))
+            if crate::cells::is_frame_array(check, block, member) =>
+        {
+            let entries = *entries;
+            postfixes.next();
+            let subject = subjects.pop().expect("one subject for each postfix");
+            let walk = crate::cells::frame_array_call(block, member, entries, node, Some(subject));
+            Some(crate::cells::frame_array(check, node, None, walk)?)
+        }
+        _ => None,
+    };
     let operation = match (callee, postfixes.peek()) {
+        _ if frame_array.is_some() => None,
         (Some((block, member)), Some(Postfix::Call(entries))) => {
             crate::operators::operation_called(check, node, block, member, *entries, read)?
         }
@@ -1525,6 +1541,7 @@ pub(crate) fn operand<'s>(
     let constant = match statement.expression(primary) {
         Expression::Name(name)
             if reached.is_none()
+                && frame_array.is_none()
                 && operation.is_none()
                 && matches!(
                     postfixes.peek(),
@@ -1560,6 +1577,7 @@ pub(crate) fn operand<'s>(
         Expression::Name(name)
             if local.is_none()
                 && reached.is_none()
+                && frame_array.is_none()
                 && operation.is_none()
                 && matches!(
                     postfixes.peek(),
@@ -1579,6 +1597,7 @@ pub(crate) fn operand<'s>(
         _ => None,
     };
     let root = match (head, operation, reached, local) {
+        _ if let Some(at) = frame_array => Root::Local(at),
         _ if let Some(value) = constant => Root::Constant {
             value,
             name: primary,

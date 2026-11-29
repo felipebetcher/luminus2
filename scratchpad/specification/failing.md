@@ -121,14 +121,6 @@ what the compiler says, and where the defect is judged to be. Run one with
   (`luminus_checker`, `statements.rs`, `module_bound`), so no mention
   reaches the rules: the checker must write such a binding of a member
   as a mention, as May not end counts one.
-- `memory/alloca.lus`. library.md, The stack: a call of `alloca` is the
-  cell of a local with an address of type `Array(T, natural(count))`, so
-  `buffer[0]` indexes it, and the cell ends full of `Coin`s at the end of a
-  turn, LUS4006. The compiler binds the result tuple of the `external`
-  (`at`, `access`), and the index is LUS2011. Defect: the checker, which
-  does not write the call as a cell, or `memory.lus`, whose declaration
-  says otherwise.
-
 - `loops/trace_at_an_exit.lus`. syntax.md, Where paths meet, Logs: a loop
   whose turns do effects and whose exit gives the result of the function
   around it is accepted. The compiler says LUS2001 at the call of the
@@ -220,8 +212,8 @@ what the compiler says, and where the defect is judged to be. Run one with
 
 Every file of `library/` and `examples/` is a program of the suite
 (`tests/CLAUDE.md`, The library and the examples), named by its folder,
-`library/mutex.lus`; an example is built. Of 49, 26 fail: 113 errors and
-warnings stand in their own files, 28 in 16 examples and 85 in 10 files
+`library/mutex.lus`; an example is built. Of 49, 26 fail: 106 errors and
+warnings stand in their own files, 28 in 16 examples and 78 in 10 files
 of the library. A program also says the errors of a module it reaches:
 the 20 of `logical.lus` at `arc`, `mutex`, `arc_shared`, `mutex_counter`
 and `slots`, and those of `rounding.lus` at `error`. Each error was read
@@ -253,9 +245,16 @@ on its own. A class names the program that shows it alone.
   of checking, so these files, and `error.lus` and `stream.lus`, which
   reach them, are kept out of a run but the closing run (`tests/CLAUDE.md`,
   Kept out). What each was read to cost is below.
-- **9. `alloca` is not built** (`memory/alloca.lus`, above): `system.lus`
-  660, 664, 766, 771, 772, 773, 1366, 1389, 1478, LUS4001 of the access the
-  `external` gives, a token the paths do not agree on.
+- **7. What the end of a path writes is not written at an exit by
+  `else`.** `files.lus` 37, 38, `system.lus` 664, 771, 836, 838, 1317,
+  LUS4001: a binding with `else`, or a `match` that ends the body, whose
+  branch gives a tuple with a token found, where a string thawed for the
+  call is frozen again after it, or where the cell of a local ends: at 664
+  and 771 the array `alloca` makes, whose access the call before the
+  branch gave back. syntax.md, Blocks, Bindings; tokens.md, `Frozen`;
+  memory.md, A local with an address. `tokens/moves_at_an_exit_by_else.lus`.
+  `luminus_checker` (`refreezing.rs`, and the end of a cell where a jump
+  leaves its scope): the path of the `else` is closed without them.
 - **5. A name standing unapplied at a state used once.** `arc_shared.lus`
   79, `flag.lus` 156, `mutex_counter.lus` 93 (LUS2001, `ThreadId`, found
   `Signal`), `halves.lus` 87 (LUS7001) and 93 (LUS2057): a run given to
@@ -265,14 +264,6 @@ on its own. A class names the program that shows it alone.
   `expression.rs`, `unapplied`: the name does not fit as it stands where
   the state is used once, and the lambda then passes only the binders of
   the type expected that write no default, by position.
-- **5. What the end of a path writes is not written at an exit by
-  `else`.** `files.lus` 37, 38, `system.lus` 836, 838, 1317, LUS4001: a
-  binding with `else` whose branch gives a tuple with a token found, where
-  a string thawed for the call is frozen again after it, or where the
-  cell of a local ends. syntax.md, Blocks, Bindings; tokens.md, `Frozen`;
-  memory.md, A local with an address. `tokens/moves_at_an_exit_by_else.lus`.
-  `luminus_checker` (`refreezing.rs`, and the end of a cell where a jump
-  leaves its scope): the path of the `else` is closed without them.
 - **4. A fact in a field of a record in scope does not answer
   `Capturable`.** `logical.lus` 225, 226, 266 (2), LUS4028: `law.plain`
   answers for `S` (proofs.md, `Objective`, written in this round).
@@ -542,15 +533,17 @@ arrow; the text states the rule in the section before it.
 - syntax.md#functions LUS2014, `elaboration/lambda_patterns.lus` → syntax.md#match (`luminus_checker/rows.rs`).
 - syntax.md#tuple-types LUS2059, `elaboration/entries_of_tuples.lus` → syntax.md#application (`luminus_checker/call.rs`, `Entries::section`: a tuple value is read as `Values`).
 - tokens.md#the-search-for-tokens LUS2002, `tokens/a_request_waits.lus`, `never` → syntax.md#application (`luminus_checker`).
+- library.md#the-stack LUS4006 and LUS4019, `memory/alloca.lus` and
+  `memory/alloca_scope.lus` → memory.md and tokens.md#the-search-for-tokens
+  (`luminus_checker_tokens`, `moves.rs`, `cannot_die` and `part_short`):
+  the end of the array is the end of any cell of the frame.
 - LUS4001 of library.md#main (`memory/main_token_left`), syntax.md#functions and syntax.md#match (`usage/count_errors.lus`, `matching/default.lus`), syntax.md#where-paths-meet, theory.md#where-marks-are-written, values.md#literals (`literals/repeated.lus`) and values.md#loop (`loops/carried_on_a_turn.lus`) → theory.md#classes: `luminus_checker_report/usage.rs`, `section`, names Classes for every count that fails, whatever rule the count was asked by.
 
 **The refusal is written, and the compiler does not give it** (each is an
-entry above): library.md#main LUS4006 and library.md#the-stack LUS4006
-(`static` and `alloca` are not built),
+entry above): library.md#main LUS4006 (`static` is not built),
 tokens.md#the-search-for-tokens LUS4005 (`tokens/opened_not_full.lus`: the compiler faults, LUS9003 "Cut", on the
 cut of an access whose content is a variable).
 
-**No program.** library.md#the-stack LUS4019, which needs `alloca` built.
 
 ## Rules with no accepting program
 

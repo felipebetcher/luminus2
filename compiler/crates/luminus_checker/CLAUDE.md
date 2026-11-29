@@ -44,8 +44,8 @@ for. This crate shows the command what it calls and no more:
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
   pattern read against the binders of the callee.
 - `casts`: a `match` on a proof written as a `cast` along an `ap`.
-- `cells`: a binder with an address, and a value in no place that is
-  indexed, as a cell in the frame.
+- `cells`: a binder with an address, a value in no place that is
+  indexed, and a call of `alloca`, each as a cell in the frame.
 - `constructors`: a constructor applied to its fields, with or without
   its type before the dot, and a record from its fields.
 - `decide`: `decide(P)`, the decision the table gives for the head of

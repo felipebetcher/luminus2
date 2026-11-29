@@ -1,0 +1,23 @@
+// library.md, The stack: a call of `alloca` is the cell of a local with an
+// address wherever it stands in code that runs. Bound by name it is that
+// local; anywhere else it is a local with no name, bound in front of its
+// statement, the root of the path it heads. A content of class `linear`
+// moved out of each cell it was written in leaves the cell to end.
+(Pointer, Access) = std.memory;
+memory = std.memory;
+Coin = linear type { (n: u64) };
+spend = function (coin: Coin) -> u64 {
+    .(n) = coin;
+    n
+};
+moved_out = function (n: u64, big: 0 < n) -> u64 { //~ RULE library.md#the-stack
+    coins = memory.alloca(T = Coin, count = n);
+    mutable coins[0] = Coin.(n = 4);
+    spend(coin = coins[0])
+};
+external fill: function (n: Natural = _, at: Pointer(Array(u8, n)), access: Access(at, .Uninitialized) = _)
+    -> (access: Access(at, [0; n]));
+unnamed = function (n: u64, big: 0 < n) -> u64 {
+    fill(at = memory.alloca(T = u8, count = n).pointer);
+    n
+};

@@ -450,8 +450,9 @@ public external Array: function (T: linear Type, n: Natural) -> linear Type;
 
 It has the class of `T`, and `Array(T, 0)` is `free`. As a local, a field or a
 tuple entry, `n` is known when the program is built: a closed term or a key
-([Layout](compilation.md#layout), LUS6002 otherwise). Behind a `Pointer` it may
-be anything. Its values are `[e; n]` and `[a, b, c]`
+([Layout](compilation.md#layout), LUS6002 otherwise), but in the cell a call of
+`alloca` makes, whose length is known when the program runs
+([The stack](library.md#the-stack)). Behind a `Pointer` it may be anything. Its values are `[e; n]` and `[a, b, c]`
 ([Literals](values.md#literals)).
 
 Held at `ghost`, in an erased position, an `Array(T, n)` is the list of the

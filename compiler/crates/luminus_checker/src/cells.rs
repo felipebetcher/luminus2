@@ -1,7 +1,18 @@
 //! A local with an address (`language/memory.md`, A local with an
 //! address): a binder that has a cell in the frame (`places.rs`,
-//! `has_cell`), and a value in no place an index is taken of, which has
-//! one for its statement.
+//! `has_cell`), a value in no place an index is taken of, which has
+//! one for its statement, and a call of `alloca` where code runs
+//! (`language/library.md`, The stack), an array whose length is known
+//! when the program runs.
+//!
+//! A cell is made by a call that gives its address, its whole access,
+//! empty, and its frame mark: `cell(T)` for a type known where the
+//! program is built, and the call of `alloca` itself, walked by the rule
+//! of a call, for the array. From there each is the same cell, kept
+//! beside its address and ended by `end_cell` with its mark, so the rules
+//! read the one as the other (`luminus_conversion`, `addresses.rs`, a
+//! cell of the frame is read off its mark). The member that plays
+//! `alloca` is found by its role, never by its name.
 //!
 //! Where it is bound the checker writes the value, with no name, then
 //! `cell(T)` of `memory.lus`, opened into the address, the whole access,
@@ -102,6 +113,179 @@ pub(crate) fn bind_for_statement(
     Ok(check.variable(Fresh::NEW, at)?)
 }
 
+/// A call of `alloca` where code runs (`language/library.md`, The stack):
+/// the cell of a local with an address of type `Array(T, natural(count))`,
+/// made empty by the call itself, which gives what `cell` gives, the
+/// address, the whole access, empty, and the frame mark, for a length
+/// known when the program runs. The call is walked by the rule of a
+/// call, which reads its entries; the cell is then the cell of any local
+/// with an address, and ends where its scope does. Its scope is the rest
+/// of the block: under `name`, as a statement of the block in work, where
+/// the call is the whole value of a binding by that name; with no name,
+/// in front of the statement in work, anywhere else. The address.
+pub(crate) fn frame_array<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    name: Option<&'s str>,
+    mut walk: impl FnMut(&mut Walking<'s>) -> Stopping<luminus_rules::Typed>,
+) -> Stopping<Local> {
+    let place = match name {
+        Some(_) => Made::Statement,
+        None => Made::InFront {
+            of_statement: false,
+        },
+    };
+    let (at, _) = made_by(check, node, name, &mut walk, None, place)?;
+    Ok(at)
+}
+
+/// Whether a member is the one that plays `alloca`, called where code
+/// runs: its call is then the cell of a local with an address. Where
+/// nothing runs it is the call of an action, which the rules refuse
+/// there (rule 6 of `language/theory.md`, Rules).
+pub(crate) fn is_frame_array(
+    check: &mut Walking<'_>,
+    block: &std::sync::Arc<luminus_rules::terms::Block>,
+    member: luminus_rules::terms::Member,
+) -> bool {
+    !matches!(check.standing(), luminus_rules::Standing::Erased)
+        && luminus_checker_state::roles::plays(check, block, member, Role::Alloca)
+}
+
+/// The member that plays `alloca` and the entries of its call, where a
+/// value is that call alone, by a name or a path, where code runs.
+pub(crate) fn called_frame_array<'s>(
+    check: &mut Walking<'s>,
+    value: Node,
+) -> Stopping<
+    Option<(
+        &'s std::sync::Arc<luminus_rules::terms::Block>,
+        luminus_rules::terms::Member,
+        luminus_syntax::Children<'s>,
+    )>,
+> {
+    let statement = check.state.statement();
+    let luminus_syntax::Expression::Operand { primary, postfixes } = statement.expression(value)
+    else {
+        return Ok(None);
+    };
+    let luminus_syntax::Expression::Name(head) = statement.expression(primary) else {
+        return Ok(None);
+    };
+    let postfixes: Vec<luminus_syntax::Postfix<'s>> =
+        postfixes.map(|node| statement.postfix(node)).collect();
+    let Some((luminus_syntax::Postfix::Call(entries), fields)) = postfixes.split_last() else {
+        return Ok(None);
+    };
+    let Some(fields) = fields
+        .iter()
+        .map(|postfix| match postfix {
+            luminus_syntax::Postfix::Field(name) => Some(*name),
+            _ => None,
+        })
+        .collect::<Option<Vec<Token>>>()
+    else {
+        return Ok(None);
+    };
+    let callee = match fields.is_empty() {
+        true => {
+            let written = statement.token_text(head);
+            luminus_checker_state::resolve::member_named(&mut check.below.state, written)
+        }
+        false => match luminus_checker_state::resolve::path(check, head, &fields)? {
+            Some((luminus_names::names::Stands::Member(block, member), taken))
+                if taken == fields.len() =>
+            {
+                Some((block, *member))
+            }
+            _ => None,
+        },
+    };
+    Ok(callee
+        .filter(|(block, member)| is_frame_array(check, block, *member))
+        .map(|(block, member)| (block, member, *entries)))
+}
+
+/// The walk of a call of `alloca` by the rule of a call, which reads its
+/// entries against its binders.
+pub(crate) fn frame_array_call<'s>(
+    block: &'s std::sync::Arc<luminus_rules::terms::Block>,
+    member: luminus_rules::terms::Member,
+    entries: luminus_syntax::Children<'s>,
+    node: Node,
+    subject: Option<luminus_rules::Subject>,
+) -> impl FnMut(&mut Walking<'s>) -> Stopping<luminus_rules::Typed> {
+    let mut subject = subject;
+    move |check: &mut Walking<'s>| {
+        let callee = luminus_checker_state::resolve::member(check, block, member)?;
+        let subject = match subject.take() {
+            Some(subject) => subject,
+            None => check.subject(),
+        };
+        crate::expression::call(check, node, callee, subject, entries)
+    }
+}
+
+/// Where a cell is made, and how long it lives.
+#[derive(Clone, Copy)]
+enum Made {
+    /// A statement of the block in work: the scope is the rest of the
+    /// block.
+    Statement,
+    /// In front of the statement in work: the scope is that statement
+    /// alone where `of_statement`, else the rest of the block.
+    InFront { of_statement: bool },
+}
+
+/// A cell made by the call `walk` gives, opened into its address, named
+/// `name`, its whole access, empty, and its frame mark, and kept beside
+/// its address with the type it holds: `held`, or where none is given
+/// the type its address points to. The address and the mark.
+fn made_by<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    name: Option<&'s str>,
+    walk: &mut dyn FnMut(&mut Walking<'s>) -> Stopping<luminus_rules::Typed>,
+    held: Option<Value>,
+    place: Made,
+) -> Stopping<(Local, Local)> {
+    let made = match place {
+        Made::InFront { .. } => {
+            let began = check.began();
+            let call = walk(check)?;
+            in_front(check, node, began, call, 3)?
+        }
+        Made::Statement => {
+            let whole = crate::statements::bind_walked_value(check, node, walk)?;
+            let Value::Local(whole) = whole else {
+                return Err(luminus_rules::Wrong::Malformed.into());
+            };
+            crate::statements::opened_statement(check, whole, &[name, None, None])?
+        }
+    };
+    let [at, _access, mark] = made[..] else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let held = match held {
+        Some(held) => held,
+        None => {
+            let address = check.local_type(at);
+            check
+                .pointed(address)?
+                .ok_or(luminus_rules::Wrong::Malformed)?
+        }
+    };
+    check.logs.cells.insert(
+        at,
+        Cell {
+            mark,
+            held,
+            of_statement: matches!(place, Made::InFront { of_statement: true }),
+        },
+    );
+    Ok((at, mark))
+}
+
 /// A cell made and written with `initial`, its address named `name`: as
 /// statements of the block in work after the binding of a binder, and
 /// in front of the statement in work for a value in no place. With no
@@ -121,7 +305,7 @@ fn made<'s>(
     };
     let cell = role(check, node, Role::FrameCell)?;
     let write = role(check, node, Role::Write)?;
-    let cell_call = move |check: &mut Walking<'s>| {
+    let mut cell_call = move |check: &mut Walking<'s>| {
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.written_typed(held)?)
         })?;
@@ -162,32 +346,11 @@ fn made<'s>(
             ],
         )
     };
-    let made = match of_statement {
-        true => {
-            let began = check.began();
-            let call = cell_call(check)?;
-            in_front(check, node, began, call, 3)?
-        }
-        false => {
-            let mut walk = cell_call;
-            let whole = crate::statements::bind_walked_value(check, node, &mut walk)?;
-            let Value::Local(whole) = whole else {
-                return Err(luminus_rules::Wrong::Malformed.into());
-            };
-            crate::statements::opened_statement(check, whole, &[name, None, None])?
-        }
+    let place = match of_statement {
+        true => Made::InFront { of_statement: true },
+        false => Made::Statement,
     };
-    let [at, _access, mark] = made[..] else {
-        return Err(luminus_rules::Wrong::Malformed.into());
-    };
-    check.logs.cells.insert(
-        at,
-        Cell {
-            mark,
-            held,
-            of_statement,
-        },
-    );
+    let (at, _) = made_by(check, node, name, &mut cell_call, Some(held), place)?;
     match (initial, of_statement) {
         (None, _) => {}
         (Some(initial), true) => {
