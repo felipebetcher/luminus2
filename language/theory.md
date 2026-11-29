@@ -655,9 +655,15 @@ fact `OneValue(T)` proves a goal and never makes two values of `T` one,
 since a conversion that read hypotheses would make `0` one with `1` under
 a false one.
 
-**Declared formers.** Two applications of one declared former are compared
-by their arguments, and unification takes them apart: a declared former is
-injective ([Equal types](proofs.md#equal-types)).
+**Declared formers.** Two applications of one declared former convert where
+their arguments do, and the search for a value solves an unknown argument
+by the other side's ([Unification](syntax.md#application)). A declared
+former is not injective: no rule takes two of its applications apart, so
+the unification of a `match` leaves their equation
+([`match`](syntax.md#match)), and an `Equal` of two of them is compared by
+its arguments. Every level of an `external` is irrelevant
+([Universes](#universes)), so an injective `Pointer` would map the types
+of every level into one, as an injective `type` would (below).
 
 **Equality.** `Equal(a, b)` at `T` is a proposition computed from the head of
 `T`, by the first row that applies:

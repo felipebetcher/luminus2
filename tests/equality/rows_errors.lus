@@ -55,3 +55,13 @@ written: Equal(Witnessed(Natural.Zero), Witnessed(Natural.Successor(Natural.Zero
     .Reflexivity,
     function (witness) { (to = function (p) { p }, back = function (q) { q }) }, //~ ERROR LUS2001
 );
+
+// A declared former is not injective: unification leaves the equation of
+// two of its applications, and `taken` does not learn `Equal(A, B)`. Every
+// level of an `external` is irrelevant, so an injective one would map the
+// types of every level into one, which with `classical.lus` proves `Empty`.
+external Word: function (T: Type) -> free Type;
+At = type (A: Type, X: Type) { Mk: Self(A, Word(A)) };
+taken = function (A: Type, B: Type, v: At(A, Word(B))) -> Equal(A, B) {
+    match v { .Mk { .Reflexivity } } //~ ERROR LUS2001
+};
