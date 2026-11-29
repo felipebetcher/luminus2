@@ -1226,7 +1226,7 @@ at: a mention at the site or the path of its reading, a sort at one
 level at that level. So the term asks of its levels what was asked of
 the value, and is not typed again for them. A sort at a `max`, or steps
 above a level, is written at a site of its own with each of those
-levels kept at most it (`luminus_rules`, `Converting::sort_written`):
+levels kept at most it (`luminus_conversion`, `Converting::sort_written`):
 it stands at least as high as the value, so what its place asks above
 it holds of each level of the value.
 
