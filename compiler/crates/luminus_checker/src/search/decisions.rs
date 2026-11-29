@@ -32,10 +32,10 @@ use crate::asking::instances::{is_former, key_of, role_key};
 use crate::search::layer::Searching;
 use crate::state::checker::{Stop, Stopping};
 use crate::state::layer::Layer;
-use crate::state::operations::{HELD, Held, Relation};
 use crate::state::resolve::InTable;
 use crate::state::roles::plays;
 use luminus_names::names::{At, Key};
+use luminus_names::operations::{HELD, Held, Relation};
 use luminus_names::role_table::Role;
 use luminus_rules::{EliminationShape, HeadShape, Shape, Value};
 
@@ -640,7 +640,7 @@ pub(crate) type MemberOf<'s> = (
 pub(crate) fn domain_held<'s>(
     check: &mut Searching<'s>,
     domain: crate::state::operations::Domain,
-    what: crate::state::operations::Held,
+    what: luminus_names::operations::Held,
 ) -> Stopping<Option<Admitted<'s>>> {
     let Some(former) = crate::asking::instances::role_key(check, domain.former()) else {
         return Ok(None);

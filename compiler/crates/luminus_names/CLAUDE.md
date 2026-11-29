@@ -4,8 +4,8 @@ What a block is read from, below the checker: the statements of a file
 grouped into blocks and the paths a file writes from a root, the names
 of a file, the module a file is once checked and the modules of a run,
 what a block asks of what is outside it, what the prefixes at the head
-of a node say, and the roles the compiler reads with the run's table of
-their declarations. Nothing here takes the checker's state: the checker
+of a node say, the roles the compiler reads with the run's table of
+their declarations, and the operations of numbers. Nothing here takes the checker's state: the checker
 and the command read it, and a run builds its `Program` and `Roles`
 from it before any block is checked. Terms are read through
 `luminus_rules::terms`, which builds none. What is public is what the
@@ -23,6 +23,14 @@ their methods, and a record a run passes along has its fields open.
   the modules of a run; what a block gives them (`CheckedBlock`), which
   holds the `Admitted` of the block where it stood, and its block bare
   where it did not.
+- `operations`: the operations of numbers the language reads by the
+  traits of the prelude: what a field of an instance holds (`Held`,
+  `HELD`), what an operator stands for (`Operation`, `Relation`) and the
+  function of each (`FUNCTIONS`). Which member is each at a number of the
+  language is a fact of the run: the first block of a file or module to
+  read it gives it (`CheckedBlock::operations`), and the file and the run
+  hold it (`Names::operation_of`, `Program::operation_of`), which the
+  checker's printer writes as an operator.
 - `outside`: what a block asks of what is outside it beside the parts
   the rules read and the names of other modules: a name of the file, a
   path, a root, a role, an instance at a slot the checker asks the

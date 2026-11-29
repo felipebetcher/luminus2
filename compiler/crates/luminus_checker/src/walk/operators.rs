@@ -74,12 +74,12 @@ use crate::asking::operands::Operand;
 use crate::search::decisions::{Decides, Field, decision_at, held};
 use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::state::layer::Layer;
-use crate::state::operations::{Held, Operation, Relation};
 use crate::state::operations::{Spelling, form};
 use crate::tokens::checked::{checked, field_written};
 use crate::walk::constructors::construct_numbered;
 use crate::walk::expression::{call_written, check_against, not_built, walked};
 use crate::walk::layer::Walking;
+use luminus_names::operations::{Held, Operation, Relation};
 use luminus_names::role_table::Role;
 
 /// How an operation is read where nothing is expected of it.
@@ -1229,7 +1229,9 @@ pub(crate) fn operation_called<'s>(
     let [Some(left), Some(right)] = operands else {
         return Ok(None);
     };
-    let Some(operation) = Operation::of_member(&mut check.state, block, member) else {
+    let Some(operation) =
+        crate::state::operations::operation_of_member(&mut check.state, block, member)
+    else {
         return Ok(None);
     };
     let spelling = Spelling::Function(block, member);
@@ -1244,11 +1246,13 @@ pub(crate) fn operation_called<'s>(
     Ok(Some(typed))
 }
 
-/// Reads the operation each instance at a number of the language holds,
-/// into the memo of the block (`held`) as its check ends, so that the
-/// printer writes an operator for a call of one that a term of another
-/// block holds where it says what the end of the block refused; before,
-/// it writes those the search read. A few lookups, once a block.
+/// Reads, as the block begins, the operation the instance at each number
+/// of the language holds that neither its file nor a module below read,
+/// for the table of the run (`luminus_names`, `operations.rs`), which a
+/// message writes as its operator: so what a message says reads no more
+/// than what the block stands on. One that gives a tuple, an operation
+/// of the machine, is no operator. A few lookups, for the operations the
+/// run has not read.
 pub(crate) fn read_number_operations(check: &mut crate::search::layer::Searching<'_>) {
     const DOMAINS: [Domain; 6] = [
         Domain::Natural,
@@ -1259,10 +1263,26 @@ pub(crate) fn read_number_operations(check: &mut crate::search::layer::Searching
         Domain::Float,
     ];
     for domain in DOMAINS {
-        for (_, _, what) in crate::state::operations::HELD {
-            if let Held::Operation(_) = what {
-                let _ = crate::search::decisions::domain_held(check, domain, what);
+        for (_, _, what) in luminus_names::operations::HELD {
+            let Held::Operation(operation) = what else {
+                continue;
+            };
+            let role = domain.former();
+            if check.state.number_known(role, operation) {
+                continue;
             }
+            // None held yet is read again by the next block, which may
+            // stand on the instance.
+            let Ok(Some((block, member))) =
+                crate::search::decisions::domain_held(check, domain, what)
+            else {
+                continue;
+            };
+            let held = match crate::search::decisions::gives_tuple(check, block, member) {
+                Ok(false) => Some((std::sync::Arc::clone(block), member)),
+                _ => None,
+            };
+            check.state.number_read((role, operation, held));
         }
     }
 }

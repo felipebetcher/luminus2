@@ -543,11 +543,15 @@ pub(crate) struct CheckerState<'s> {
     pub(in crate::state) instances_in_work: Vec<(luminus_names::names::Slot, Member)>,
     /// The names of the instances of the block in work whose type failed.
     pub(in crate::state) instances_failed: Vec<(&'s str, u32)>,
+    /// The operations of numbers this block read as it began, those its
+    /// file and the modules below had not (`walk/operators.rs`,
+    /// `read_number_operations`), for the table of the run.
+    numbers: Vec<luminus_names::NumberOperation>,
     /// What the field of the instance at a former holds, once read
     /// (`search/decisions.rs`, `held`): a memo of the run, which
     /// changes no answer.
     pub(in crate::state) held:
-        Map<(luminus_names::names::Key, crate::state::operations::Held), Option<Held<'s>>>,
+        Map<(luminus_names::names::Key, luminus_names::operations::Held), Option<Held<'s>>>,
     pub(in crate::state) own: TrailedMap<&'s str, Own>,
     /// Read anywhere; written through `declare_former` and
     /// `declare_constructor` alone.
@@ -635,6 +639,7 @@ impl<'s> CheckerState<'s> {
             roles_in_work: Vec::new(),
             instances_in_work: Vec::new(),
             instances_failed: Vec::new(),
+            numbers: Vec::new(),
             held: Map::default(),
             statement,
             statement_index: 0,
@@ -1089,6 +1094,8 @@ impl<'s> CheckerState<'s> {
             // Memos of what is frozen, and indices checked against what
             // they index at every question.
             held: _,
+            // Read as the block begins, before any attempt.
+            numbers: _,
             index: _,
             dependents: _,
             // Written where the statements of the block end, which no
@@ -1276,7 +1283,7 @@ impl<'s> CheckerState<'s> {
 
     pub(crate) fn held(
         &self,
-    ) -> &Map<(luminus_names::names::Key, crate::state::operations::Held), Option<Held<'s>>> {
+    ) -> &Map<(luminus_names::names::Key, luminus_names::operations::Held), Option<Held<'s>>> {
         &self.held
     }
 
@@ -1521,6 +1528,42 @@ impl<'s> CheckerState<'s> {
         self.instances_in_work.iter().any(|(at, _)| *at == slot)
     }
 
+    /// Keeps an operation of numbers the block read as it began.
+    pub(crate) fn number_read(&mut self, number: luminus_names::NumberOperation) {
+        self.numbers.push(number);
+    }
+
+    /// Whether the run, the file or this block read the operation of
+    /// numbers at the former that plays `role`.
+    pub(crate) fn number_known(
+        &self,
+        role: luminus_names::role_table::Role,
+        operation: luminus_names::operations::Operation,
+    ) -> bool {
+        self.names.number_read(role, operation)
+            || self.program.number_read(role, operation)
+            || self
+                .numbers
+                .iter()
+                .any(|(its, read, _)| (*its, *read) == (role, operation))
+    }
+
+    /// The operation of numbers a member is, read by this block, its file
+    /// or a module of the run (`luminus_names`, `operations.rs`). O(1)
+    /// expected, and the few this block read.
+    pub(crate) fn operation_of(
+        &self,
+        block: &Arc<Block>,
+        member: Member,
+    ) -> Option<luminus_names::operations::Operation> {
+        let read = self.numbers.iter().find_map(|(_, operation, held)| {
+            let (its, at) = held.as_ref()?;
+            (Arc::ptr_eq(its, block) && *at == member).then_some(*operation)
+        });
+        read.or_else(|| self.names.operation_of(block, member))
+            .or_else(|| self.program.operation_of(block, member))
+    }
+
     /// An instance of the block in work whose type failed.
     pub(crate) fn instance_failed(&mut self, name: &'s str, statement: u32) {
         self.instances_failed.push((name, statement));
@@ -1530,7 +1573,7 @@ impl<'s> CheckerState<'s> {
     /// (`search/decisions.rs`, `held`).
     pub(crate) fn hold(
         &mut self,
-        key: (luminus_names::names::Key, crate::state::operations::Held),
+        key: (luminus_names::names::Key, luminus_names::operations::Held),
         found: Option<Held<'s>>,
     ) {
         self.held.insert(key, found);
@@ -1542,6 +1585,7 @@ impl<'s> CheckerState<'s> {
             places: self.places,
             roles_read: self.roles_read,
             roles: self.roles_in_work,
+            numbers: self.numbers,
             instances: self.instances_in_work,
             instances_failed: self.instances_failed,
             logs: self.logs,
@@ -1556,6 +1600,7 @@ pub(crate) struct Ended<'s> {
     pub(crate) roles_read: Vec<luminus_names::role_table::Role>,
     pub(crate) roles: Vec<(luminus_names::role_table::Role, Member)>,
     pub(crate) instances: Vec<(luminus_names::names::Slot, Member)>,
+    pub(crate) numbers: Vec<luminus_names::NumberOperation>,
     pub(crate) instances_failed: Vec<(&'s str, u32)>,
     pub(crate) logs: Logs,
     pub(crate) own_types: Map<Member, Vec<Constructor>>,

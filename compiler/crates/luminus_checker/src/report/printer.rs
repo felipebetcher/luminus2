@@ -46,7 +46,7 @@ use luminus_rules::terms::{
 use luminus_rules::{Arguments, Check, Judged, Reads, Refusal, Shape, Sign, Value, Wrong};
 
 use crate::state::checker::{Checker, Stop, Stopping};
-use crate::state::operations::{FUNCTIONS, Held};
+use luminus_names::operations::FUNCTIONS;
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
 
@@ -1655,24 +1655,14 @@ pub(crate) fn operator_of(name: Role) -> Option<&'static str> {
 }
 
 /// The operator a member is written as, where a call of it is one
-/// (`report/printer.rs`): the operation the field of an instance read in this
-/// run holds (`held`), but the arithmetic of the machine, which gives a
-/// tuple and is no operator. O(the fields read).
+/// (`report/printer.rs`): the operation of numbers the run holds it as
+/// (`CheckerState::operation_of`). O(1) expected.
 pub(crate) fn operator_of_member(
     run: &crate::state::checker::CheckerState<'_>,
     block: &std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
 ) -> Option<&'static str> {
-    run.held().iter().find_map(|((_, what), found)| {
-        let (its, at, tuple) = (*found)?;
-        if !std::sync::Arc::ptr_eq(its, block) || at != member || tuple {
-            return None;
-        }
-        let Held::Operation(operation) = what else {
-            return None;
-        };
-        operation.symbol()
-    })
+    run.operation_of(block, member)?.symbol()
 }
 
 /// The fields of a record type, and what each writes beside its type;

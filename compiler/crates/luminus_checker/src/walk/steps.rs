@@ -127,7 +127,7 @@ pub(crate) enum Step<'s> {
     /// (`walk/operators.rs`, `compared`).
     Compare {
         node: Node,
-        relation: crate::state::operations::Relation,
+        relation: luminus_names::operations::Relation,
         spelling: crate::state::operations::Spelling<'s>,
         operands: [crate::asking::operands::Operand; 2],
         proposition: bool,

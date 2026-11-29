@@ -186,6 +186,9 @@ pub fn check_block<'s>(
     // The members of the file, of the modules of the blocks it reads
     // and of the modules of roles below by the row a rule asks them by.
     check.rows_in_force(names.rows_in_force(program));
+    // The operations of numbers the block stands on, before anything is
+    // said.
+    crate::walk::operators::read_number_operations(&mut check);
     let mut exports = Vec::new();
     for &index in &source.statements {
         check.start(statements[index as usize], index);
@@ -210,9 +213,6 @@ pub fn check_block<'s>(
     crate::state::termination::block_ends(&mut check);
     crate::asking::actions::settle(&mut check);
     crate::state::roles::rows_told(&mut check);
-    // A message names a number operation by its operator once read,
-    // which reads the roles of the run: read here, as the check ends.
-    crate::walk::operators::read_number_operations(&mut check);
     let (
         Checker {
             rules: block_check,
@@ -262,6 +262,7 @@ pub fn check_block<'s>(
     let roles_read = std::mem::take(&mut run.roles_read);
     let roles = std::mem::take(&mut run.roles);
     let instances = std::mem::take(&mut run.instances);
+    let numbers = std::mem::take(&mut run.numbers);
     let instances_failed = std::mem::take(&mut run.instances_failed)
         .into_iter()
         .map(|(name, statement)| (name.to_owned(), statement))
@@ -468,6 +469,7 @@ pub fn check_block<'s>(
         roles,
         roles_read,
         instances,
+        operations: numbers,
         instances_failed,
         rules,
     };
