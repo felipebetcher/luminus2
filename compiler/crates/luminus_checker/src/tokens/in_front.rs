@@ -13,7 +13,6 @@ use crate::report::blame::text;
 use crate::state::checker::{Stop, Stopping, node as at_node, token as at_token};
 use crate::tokens::checked::stand_at;
 use crate::tokens::layer::Tokens;
-use crate::walk::steps::Step;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::terms::Class;
 use luminus_rules::terms::Unknown;
@@ -546,7 +545,7 @@ pub(crate) fn through(
         .unwrap_or(fields.len()) as u32;
     let text = written_name(check, local, path);
     let depth = check.state.scope().len();
-    let step = Step::Kept {
+    let step = crate::tokens::waiting::TokensStep::Kept {
         binder,
         field,
         text,

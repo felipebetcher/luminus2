@@ -65,14 +65,16 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::terms::{Read as _, Unknown};
-use luminus_rules::{Expected, Later, Refusal, Subject, Typed, Value};
+use luminus_rules::{Expected, Refusal, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 
 use crate::report::blame::blame;
 use crate::state::checker::{Stop, Stopping};
 use crate::state::layer::Layer;
-use crate::state::unknowns::Waits;
+use crate::state::unknowns::{Waiting, Waits};
 use crate::tokens::checked::checked;
+use crate::tokens::layer::ReachesTokens;
+use crate::tokens::waiting::TokensStep;
 use crate::walk::expression::{call, check_against, match_on, project};
 use crate::walk::layer::Walking;
 use crate::walk::tuples::tuple_of_its_fields;
@@ -121,24 +123,6 @@ pub(crate) enum Step<'s> {
         entries: Children<'s>,
         expected: Expected,
     },
-    /// A token of the scope around a lambda, read through its
-    /// environment once the type of the environment is solved: the field
-    /// of the environment binder, and how a message names the token
-    /// (`walk/environment.rs`).
-    Kept {
-        binder: luminus_rules::Local,
-        field: u32,
-        text: String,
-    },
-    /// An address of a cell of a some-type walked where an address of
-    /// a type that waits is asked: viewed once that type is known
-    /// (`walk/some.rs`, `viewed`).
-    View {
-        node: Node,
-        value: Typed,
-        expected: Expected,
-        values: Vec<luminus_rules::Value>,
-    },
     /// A comparison of two operands walked, one of a type that waits
     /// (`walk/operators.rs`, `compared`).
     Compare {
@@ -149,24 +133,42 @@ pub(crate) enum Step<'s> {
         proposition: bool,
         expected: Expected,
     },
-    /// The moves of a request for a token whose part the deciders could
-    /// not compare yet, written in the statement reserved for them
-    /// (`tokens/waiting.rs`).
-    Moves(Box<crate::tokens::Moves>),
 }
 
-/// A step that waits. It is taken up where its placeholder was made.
-pub(crate) struct Walk<'s> {
-    pub(crate) step: Step<'s>,
-    /// The unknown that stands for its term: its type is the entry's.
-    pub(crate) placeholder: Unknown,
-    pub(crate) later: Later,
-    /// The statement whose value it stood in; none at the top of a
-    /// definition.
-    pub(crate) statement: Option<u32>,
-    /// The statement reserved in front of that one, which the step
-    /// fills where it may give a new value (`in_front::reserved`).
-    pub(crate) reservation: Option<crate::tokens::in_front::Reservation>,
+/// A walk that waits on an unknown, kept by the walk (`Walking::keep`)
+/// and taken up where its placeholder was made: its step, a call or a
+/// `match` the name of a statement reserved in front of the one in work,
+/// since it may give a new value. O(1).
+pub(crate) fn postpone<'s>(
+    check: &mut Walking<'s>,
+    step: Step<'s>,
+    type_: Option<Expected>,
+    on: Unknown,
+    at: At,
+) -> Stopping<Typed> {
+    let in_front = match &step {
+        Step::Call { node, .. } | Step::Match { node, .. } => Some((
+            crate::tokens::in_front::as_written(check.state.statement(), *node),
+            Some(*node),
+        )),
+        Step::Check { .. }
+        | Step::Project { .. }
+        | Step::Meet { .. }
+        | Step::Turn { .. }
+        | Step::Compare { .. } => None,
+    };
+    let (typed, postponed) = crate::tokens::waiting::postponed(check, (step, in_front), type_, at)?;
+    let place = check.state.place(at);
+    let index = check.keep_postponed(postponed);
+    crate::state::checker::unknowns(check).wait_walk(on, Waiting::new(Waits::Walk(index), place));
+    Ok(typed)
+}
+
+/// A step taken up: of the walk, or of the search for tokens, which the
+/// walk takes up in turn with its own (`Waits::Tokens`).
+enum Taken<'s> {
+    Walk(Step<'s>),
+    Tokens(TokensStep),
 }
 
 /// What a part that waits does for itself where its statement or its
@@ -235,7 +237,7 @@ pub(crate) fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<()> 
         match crate::state::checker::step(check, kept).what {
             // A walk taken up may solve what wakes the next, which is
             // taken up after it, before anything woken earlier.
-            Waits::Walk(_) => {
+            Waits::Walk(_) | Waits::Tokens(_) => {
                 check.nested(|check| take_up_alone(check, kept, None))?;
                 mark = 0;
             }
@@ -258,16 +260,28 @@ pub(crate) fn part_ends(check: &mut Walking<'_>, mark: usize) -> Stopping<()> {
 /// an end is walked, and its term solves the unknown that stood for it.
 fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> Stopping<()> {
     let waiting = crate::state::checker::unknowns(check).step_mut(kept);
-    if !matches!(waiting.what, Waits::Walk(_)) {
-        return Ok(());
-    }
-    let Waits::Walk(walk) = std::mem::replace(&mut waiting.what, Waits::Done) else {
-        return Ok(());
-    };
-    let walk = *walk;
     let at = waiting.place.at;
+    let what = match waiting.what {
+        Waits::Walk(index) => Waits::Walk(index),
+        Waits::Tokens(index) => Waits::Tokens(index),
+        _ => return Ok(()),
+    };
+    waiting.what = Waits::Done;
+    let walk = match what {
+        Waits::Walk(index) => check
+            .take_postponed(index)
+            .map(|kept| kept.map(Taken::Walk)),
+        Waits::Tokens(index) => check
+            .tokens()
+            .take_postponed(index)
+            .map(|kept| kept.map(Taken::Tokens)),
+        _ => None,
+    };
+    let Some(walk) = walk else {
+        return Err(Stop::Refusal(luminus_rules::Wrong::Malformed.into()));
+    };
     // A call of a loop ends its path: no statement binds what it gives.
-    let jump = matches!(walk.step, Step::Turn { .. });
+    let jump = matches!(walk.step, Taken::Walk(Step::Turn { .. }));
 
     // Terms were written around where the walk stood: nothing is bound
     // in front from it. What the branches around it learned is in force
@@ -278,7 +292,7 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
         luminus_rules::Typing::resumed(check, later, walk.step, |check, step| {
             // Moves are found where their request stood: the search
             // reads the path to there.
-            let stood = matches!(step, Step::Moves(_))
+            let stood = matches!(step, Taken::Tokens(TokensStep::Moves(_)))
                 .then(|| crate::state::path_index::stand_at(check, Some(later)));
             let outcome = crate::walk::front::closed(check, |check| match chosen {
                 None => step.go_on(check),
@@ -442,13 +456,6 @@ impl<'s> Step<'s> {
                 subject,
                 name,
             } => project(check, value, subject, name),
-            // The subject of the field is told before the binder is
-            // walked, so the use is of that field alone.
-            Self::Kept { binder, field, .. } => {
-                let subject = check.subject();
-                let whole = check.variable(luminus_rules::Fresh::NEW, binder)?;
-                Ok(check.projection(luminus_rules::Fresh::NEW, whole, &subject, field)?)
-            }
             Self::Call {
                 node,
                 function,
@@ -474,12 +481,6 @@ impl<'s> Step<'s> {
                 entries,
                 expected,
             } => crate::walk::loops::turned(check, node, (head, path, Some(entries)), expected),
-            Self::View {
-                node,
-                value,
-                expected,
-                values,
-            } => crate::tokens::checked::view_at(check, node, value, expected, values),
             Self::Compare {
                 node,
                 relation,
@@ -499,14 +500,23 @@ impl<'s> Step<'s> {
                 )?;
                 checked(check, node, typed, expected)
             }
-            Self::Moves(moves) => crate::tokens::moves_written(check, *moves),
         }
     }
 }
 
-impl<'s> Walk<'s> {
-    pub(crate) fn step(&self) -> &Step<'s> {
-        &self.step
+impl<'s> Taken<'s> {
+    fn chosen(self, check: &mut Walking<'s>, choice: Choice) -> Stopping<Typed> {
+        match self {
+            Self::Walk(step) => step.chosen(check, choice),
+            Self::Tokens(_) => Err(luminus_rules::Wrong::Malformed.into()),
+        }
+    }
+
+    fn go_on(self, check: &mut Walking<'s>) -> Stopping<Typed> {
+        match self {
+            Self::Walk(step) => step.go_on(check),
+            Self::Tokens(step) => step.go_on(check),
+        }
     }
 }
 
@@ -516,10 +526,11 @@ impl<'s> Walk<'s> {
 /// takes its binders from it with what is left open (`walk/functions.rs`).
 /// Any other waits on.
 pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Chosen>> {
-    let Waits::Walk(walk) = &crate::state::checker::step(check, kept).what else {
+    let Waits::Walk(index) = crate::state::checker::step(check, kept).what else {
         return Ok(None);
     };
-    let Step::Check { node, expected } = *walk.step() else {
+    let Some(&Step::Check { node, expected }) = check.postponed(index).map(|walk| &walk.step)
+    else {
         return Ok(None);
     };
     let waits = check.waits_on(expected.type_())?.is_some();
@@ -536,10 +547,10 @@ pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Cho
 /// operands whose type nothing gave, which compares numbers
 /// (`language/values.md`, Literals).
 pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
-    let Waits::Walk(walk) = &crate::state::checker::step(check, kept).what else {
+    let Waits::Walk(index) = crate::state::checker::step(check, kept).what else {
         return None;
     };
-    let choice = match walk.step() {
+    let choice = match &check.postponed(index)?.step {
         Step::Check { node, .. } => match check.state.statement().expression(*node) {
             Expression::Number(_) => Choice::Number,
             _ => return None,

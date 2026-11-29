@@ -2,8 +2,8 @@
 //! statement left open: the layer below it (`state/layer.rs`) and what
 //! only this layer and the walk above read: the statements reserved in
 //! front and the sequences that ended, the accesses thawed, the fuels of
-//! the join points, what a statement reserved in front gave, and the
-//! uses of a lambda's environment.
+//! the join points, what a statement reserved in front gave, the uses of
+//! a lambda's environment, and the steps of this layer that wait.
 //!
 //! **An attempt.** `mark_own` names each field and how it comes back: a
 //! table changed in place by its trail, a log by its length.
@@ -19,6 +19,7 @@ use crate::search::layer::Searching;
 use crate::state::checker::Checker;
 use crate::state::layer::{Reaches, layer};
 use crate::state::logs::Appended;
+use crate::tokens::waiting::{Claim, Postponed, TokensStep};
 
 /// The search for tokens and the stages at work over one block.
 pub(crate) struct Tokens<'s> {
@@ -40,6 +41,12 @@ pub(crate) struct Tokens<'s> {
     pub(crate) unreached: u32,
     /// What this layer appends over the block.
     pub(crate) logs: Logs,
+    /// The steps of this layer that wait, each at the index its step in
+    /// the unknowns names (`Waits::Tokens`), none once taken up.
+    kept: Vec<Option<Postponed<TokensStep>>>,
+    /// The tokens requests that wait will take, in the order claimed
+    /// (`waiting.rs`).
+    claims: Vec<Claim>,
 }
 
 layer!(Tokens, below: Searching, Mark, [Asking, Checker]);
@@ -83,6 +90,8 @@ crate::state::logs::logs! {
 /// Where this layer stood as an attempt began, field by field
 /// (`Tokens::mark_own`).
 pub(crate) struct Mark {
+    kept: usize,
+    claims: usize,
     reservations_open: TrailMark,
     unreached: u32,
     logs: LogsMark,
@@ -96,6 +105,8 @@ impl<'s> Tokens<'s> {
             reservations_open: TrailedMap::default(),
             unreached: 0,
             logs: Logs::default(),
+            kept: Vec::new(),
+            claims: Vec::new(),
         }
     }
 
@@ -111,6 +122,30 @@ impl<'s> Tokens<'s> {
         self.below.start(statement, index);
         self.logs.fueled.clear();
         self.logs.fuel_makers.clear();
+        self.kept.clear();
+        self.claims.clear();
+    }
+
+    /// Claims a token for a request that waits.
+    pub(crate) fn claim(&mut self, claim: Claim) {
+        self.claims.push(claim);
+    }
+
+    /// The tokens claimed, in the order claimed.
+    pub(crate) fn claims(&self) -> &[Claim] {
+        &self.claims
+    }
+
+    /// Keeps a step that waits; its index. O(1).
+    pub(crate) fn keep_postponed(&mut self, postponed: Postponed<TokensStep>) -> u32 {
+        self.kept.push(Some(postponed));
+        (self.kept.len() - 1) as u32
+    }
+
+    /// Takes a step kept, to take it up: a step is taken up once, and an
+    /// attempt given up does not give it back (`Unknowns::settle`).
+    pub(crate) fn take_postponed(&mut self, index: u32) -> Option<Postponed<TokensStep>> {
+        self.kept.get_mut(index as usize).and_then(Option::take)
     }
 
     /// Marks every field of this layer as an attempt begins, each named
@@ -124,8 +159,12 @@ impl<'s> Tokens<'s> {
             reservations_open,
             unreached,
             logs,
+            kept,
+            claims,
         } = self;
         Mark {
+            kept: kept.len(),
+            claims: claims.len(),
             reservations_open: reservations_open.mark(),
             unreached: *unreached,
             logs: logs.mark(),
@@ -141,5 +180,7 @@ impl<'s> Tokens<'s> {
         self.reservations_open.back(mark.reservations_open);
         self.unreached = mark.unreached;
         self.logs.truncate(mark.logs);
+        self.kept.truncate(mark.kept);
+        self.claims.truncate(mark.claims);
     }
 }

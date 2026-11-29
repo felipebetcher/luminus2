@@ -329,13 +329,13 @@ answer are data the walk gives where it makes the checker
 (`CheckerState::decided`). How two addresses
 stand to each other is the search for tokens' (`tokens/relation.rs`).
 
-A type is still named in a folder below the one that writes it, so the
-folders are one crate: the frames of the state (`state/context.rs`)
-hold types of the walk and of the search for tokens, a step that waits
-on an unknown holds a walk (`state/unknowns.rs`, `Waits::Walk`) and a
-claim a token in hand; the askers, the search and the search for tokens
-name types of the layers above them (a token in hand, the casts and the
-steps of the walk, the drivers' binders, the domains of numbers).
+A step that waits on an unknown names what its layer keeps by an
+index (`state/unknowns.rs`, `Waits::Walk`, `Waits::Tokens`): the walk
+keeps its walks, and the search for tokens its steps and the tokens its
+requests claimed, each marked and taken back with its layer. A type
+is still named in a folder below the one that writes it, so the folders
+are one crate: the frames of the state (`state/context.rs`) hold types
+of the walk and of the search for tokens.
 
 ## A call
 

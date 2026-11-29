@@ -386,7 +386,7 @@ pub(crate) fn jumped<'s>(
             expected,
         };
         let placeholder =
-            crate::tokens::waiting::postpone(check, step, Some(expected), on, at_node(node))?;
+            crate::walk::steps::postpone(check, step, Some(expected), on, at_node(node))?;
         let value = check.value(&placeholder)?;
         if let Some(at) = check.waits_on(value)? {
             crate::asking::heads::stands(check, head, path, at);

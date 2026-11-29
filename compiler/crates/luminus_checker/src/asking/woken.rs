@@ -42,7 +42,9 @@ pub(crate) fn taken_up(check: &mut Asking<'_>, kept: u32) -> Stopping<()> {
             let asked = check.kind_asked(question);
             asked.map_err(|refusal| blame(check, Stop::Refusal(refusal), place.at))
         }
-        Waits::Walk(_) | Waits::Stages { .. } => Err(luminus_rules::Wrong::Malformed.into()),
+        Waits::Walk(_) | Waits::Tokens(_) | Waits::Stages { .. } => {
+            Err(luminus_rules::Wrong::Malformed.into())
+        }
     }
 }
 

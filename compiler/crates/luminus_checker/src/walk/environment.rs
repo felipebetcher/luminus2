@@ -15,7 +15,7 @@
 //! name in front of the statement in work (`in_front::reserved`), and the
 //! part of that name is the field of the environment binder that holds
 //! the token, a step that waits on the type of the environment
-//! (`walk/steps.rs`, `Step::Kept`). Where the body ends, before its end meets
+//! (`tokens/waiting.rs`, `TokensStep::Kept`). Where the body ends, before its end meets
 //! the result, the type is solved to the tuple of those tokens, in the
 //! order of their first use, each field found where it is left out
 //! (`= _`); that wakes each reserved part, walked where it stood. The

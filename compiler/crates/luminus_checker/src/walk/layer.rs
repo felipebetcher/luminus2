@@ -3,7 +3,8 @@
 //! the block: the `match`es whose ends meet, the constructors of the
 //! block and where they were written, the members the blocks bind by
 //! name and what they close over, the shapes of the `type`s nothing
-//! binds, and what lives for the statement in work.
+//! binds, what lives for the statement in work, and the walks that
+//! wait.
 //!
 //! **An attempt.** `mark_own` names each field and how it comes back: a
 //! table changed in place by its trail, a list that only grows by its
@@ -22,8 +23,10 @@ use crate::state::checker::{Checker, Written};
 use crate::state::layer::layer;
 use crate::state::logs::Appended;
 use crate::tokens::layer::Tokens;
+use crate::tokens::waiting::Postponed;
 use crate::walk::local::{Closed, LocalMember};
 use crate::walk::meetings::Meetings;
+use crate::walk::steps::Step;
 use luminus_names::names::{At, NotChecked};
 
 /// The walk over the source at work over one block, which `check_block`
@@ -64,6 +67,9 @@ pub(crate) struct Walking<'s> {
     /// What undoes each change the walk made in place to its own tables
     /// while an attempt is open (`Change`).
     changes: Trail<Change>,
+    /// The walks that wait, each at the index its step in the unknowns
+    /// names (`Waits::Walk`), none once taken up.
+    kept: Vec<Option<Postponed<Step<'s>>>>,
 }
 
 layer!(Walking, below: Tokens, Mark, [Searching, Asking, Checker]);
@@ -150,6 +156,7 @@ enum Change {
 /// Where the walk stood as an attempt began, field by field
 /// (`Walking::mark_own`).
 pub(crate) struct Mark {
+    kept: usize,
     fields: TrailMark,
     shapes: usize,
     closed: usize,
@@ -179,6 +186,7 @@ impl<'s> Walking<'s> {
             logs: Logs::default(),
             of_statement: OfStatement::default(),
             changes: Trail::new(),
+            kept: Vec::new(),
         }
     }
 
@@ -207,6 +215,24 @@ impl<'s> Walking<'s> {
     pub(crate) fn start(&mut self, statement: Statement<'s>, index: u32) {
         self.below.start(statement, index);
         self.of_statement = OfStatement::default();
+        self.kept.clear();
+    }
+
+    /// Keeps a walk that waits; its index. O(1).
+    pub(crate) fn keep_postponed(&mut self, postponed: Postponed<Step<'s>>) -> u32 {
+        self.kept.push(Some(postponed));
+        (self.kept.len() - 1) as u32
+    }
+
+    /// The walk kept at an index, until it is taken up.
+    pub(crate) fn postponed(&self, index: u32) -> Option<&Postponed<Step<'s>>> {
+        self.kept.get(index as usize).and_then(Option::as_ref)
+    }
+
+    /// Takes a walk kept, to take it up: a walk is taken up once, and an
+    /// attempt given up does not give it back (`Unknowns::settle`).
+    pub(crate) fn take_postponed(&mut self, index: u32) -> Option<Postponed<Step<'s>>> {
+        self.kept.get_mut(index as usize).and_then(Option::take)
     }
 
     /// A local a member closes over is found at `level` from here.
@@ -234,6 +260,7 @@ impl<'s> Walking<'s> {
             logs,
             of_statement,
             changes,
+            kept,
         } = self;
         let OfStatement {
             ends_at,
@@ -250,6 +277,7 @@ impl<'s> Walking<'s> {
             name_places: _,
         } = of_statement;
         Mark {
+            kept: kept.len(),
             fields: fields.mark(),
             shapes: shapes.len(),
             closed: closed.len(),
@@ -287,6 +315,7 @@ impl<'s> Walking<'s> {
             }
         });
         self.reading_role = mark.reading_role;
+        self.kept.truncate(mark.kept);
         self.shapes.truncate(mark.shapes);
         self.closed.truncate(mark.closed);
         self.local_members.truncate(mark.local_members);

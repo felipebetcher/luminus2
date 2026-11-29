@@ -439,7 +439,7 @@ pub(crate) fn sized(
 /// another type is expected: the address viewed at values of the
 /// binders `S` leaves out (`language/memory.md`, Views), each an unknown
 /// the type expected fixes. Where one is not fixed yet, the view waits on
-/// it (`walk/steps.rs`, `Step::View`). An address grants nothing: a request at
+/// it (`waiting.rs`, `TokensStep::View`). An address grants nothing: a request at
 /// the view takes the access to the cell there (`tokens/viewed.rs`). The part given back where the address is
 /// of no some-type, or the type expected is no address, or one of a
 /// some-type, or one of another former than the value's, or where the
@@ -499,7 +499,7 @@ pub(crate) fn view_at(
     for &value in &values {
         let value = check.read_through(value)?;
         if let (Shape::Unknown { unknown, .. }, _) = check.shape(value)? {
-            let step = crate::walk::steps::Step::View {
+            let step = crate::tokens::waiting::TokensStep::View {
                 node,
                 value: walked,
                 expected,

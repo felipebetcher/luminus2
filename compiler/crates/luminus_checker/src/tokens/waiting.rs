@@ -14,7 +14,7 @@
 //! the first field of that name: the call is written whole now, and
 //! nothing after it waits on its token. The part of the statement is
 //! kept as a step of the walk on the unknown the comparison waited on
-//! (`walk/steps.rs`, `Step::Moves`), taken up at its mark when that unknown is
+//! (`TokensStep::Moves`), taken up at its mark when that unknown is
 //! solved: a block of its own (`in_front::body`), whose statements are the
 //! moves, written from where the search stopped, and whose value is the
 //! token and the tokens the moves left. So the moves stand in the term
@@ -22,7 +22,8 @@
 //! every statement that came after it, whenever they were written.
 //!
 //! **What a later request sees.** The deferred request claims its token
-//! (`state/unknowns.rs`, `Claim`): no candidate list holds a claimed token
+//! (`Claim`, which this layer keeps, in the order claimed, and an attempt
+//! given up drops): no candidate list holds a claimed token
 //! (`request.rs`, `sorted`). A request left to the end of its statement
 //! whose type is not known yet, as `state: A.State(instance)` before the
 //! default of `A`, claims what its type may come to (`claimed_by_type`).
@@ -97,14 +98,14 @@
 
 use super::*;
 use crate::state::checker::Stopping;
-use crate::state::unknowns::{Claim, Waiting, Waits};
+use crate::state::unknowns::{Waiting, Waits};
+use crate::tokens::in_front::Reservation;
 use crate::tokens::layer::Tokens;
-use crate::walk::steps::{Step, Walk};
 use luminus_names::names::At;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Typed};
 
-/// A request whose moves wait, as `Step::Moves` keeps it: its call, its
+/// A request whose moves wait, as `TokensStep::Moves` keeps it: its call, its
 /// type, the tuple type of the statement reserved for its moves, and the
 /// token it takes of where the search chose one.
 pub(crate) struct Moves {
@@ -169,7 +170,7 @@ pub(super) fn deferred(
     else {
         return Err(crate::asking::unify::waits_not_yet(check, on, at));
     };
-    crate::state::checker::unknowns(check).claim(Claim {
+    check.claim(Claim {
         token,
         type_: claimed_type,
         at: mark,
@@ -331,7 +332,7 @@ fn tuple_type_of(check: &mut Tokens<'_>, types: &[Value]) -> Stopping<Expected> 
 /// The claims that hold where the search stands: open, their mark on the
 /// path.
 fn holding(check: &mut Tokens<'_>) -> Vec<Claim> {
-    let claims = crate::state::checker::unknowns(check).claims().to_vec();
+    let claims = check.claims().to_vec();
     claims
         .into_iter()
         .filter(|claim| {
@@ -455,7 +456,7 @@ pub(crate) fn claimed_by_type(
     if !defaulted {
         return Ok(());
     }
-    crate::state::checker::unknowns(check).claim(Claim {
+    check.claim(Claim {
         token: None,
         type_,
         at: later.stands_at(),
@@ -511,20 +512,96 @@ pub(crate) fn pressed_once(
     Ok(true)
 }
 
-/// Keeps a step until `on` is solved. The answer is the term that stands
-/// for the step and its type: `type_`, or an unknown where the step finds
-/// its type. O(1).
-pub(crate) fn postpone<'s>(
-    check: &mut Tokens<'s>,
-    step: Step<'s>,
+/// A step of the search for tokens that waits on an unknown, kept by
+/// this layer (`Tokens::keep_postponed`) and taken up by the walk in turn with the
+/// walks that wait (`walk/steps.rs`, `take_up_alone`).
+pub(crate) enum TokensStep {
+    /// A token of the scope around a lambda, read through its
+    /// environment once the type of the environment is solved: the field
+    /// of the environment binder, and how a message names the token
+    /// (`in_front.rs`, `through`).
+    Kept {
+        binder: luminus_rules::Local,
+        field: u32,
+        text: String,
+    },
+    /// An address of a cell of a some-type walked where an address of a
+    /// type that waits is asked: viewed once that type is known
+    /// (`checked.rs`, `view_at`).
+    View {
+        node: Node,
+        value: Typed,
+        expected: Expected,
+        values: Vec<Value>,
+    },
+    /// The moves of a request for a token whose part the deciders could
+    /// not compare yet, written in the statement reserved for them
+    /// (`keep_moves`).
+    Moves(Box<Moves>),
+}
+
+impl TokensStep {
+    /// Goes on with the step, where it stood.
+    pub(crate) fn go_on(self, check: &mut Tokens<'_>) -> Stopping<Typed> {
+        match self {
+            // The subject of the field is told before the binder is
+            // walked, so the use is of that field alone.
+            Self::Kept { binder, field, .. } => {
+                let subject = check.subject();
+                let whole = check.variable(luminus_rules::Fresh::NEW, binder)?;
+                Ok(check.projection(luminus_rules::Fresh::NEW, whole, &subject, field)?)
+            }
+            Self::View {
+                node,
+                value,
+                expected,
+                values,
+            } => crate::tokens::checked::view_at(check, node, value, expected, values),
+            Self::Moves(moves) => moves_written(check, *moves),
+        }
+    }
+}
+
+/// A step that waits, with what taking it up reads: the unknown that
+/// stands for its term, whose type is the entry's; where it was walked;
+/// the statement whose value it stood in, none at the top of a
+/// definition; and the statement reserved in front of that one, which
+/// the step fills where it may give a new value (`in_front::reserved`).
+pub(crate) struct Postponed<S> {
+    pub(crate) step: S,
+    pub(crate) placeholder: Unknown,
+    pub(crate) later: luminus_rules::Later,
+    pub(crate) statement: Option<u32>,
+    pub(crate) reservation: Option<Reservation>,
+}
+
+impl<S> Postponed<S> {
+    /// The same, its step made another.
+    pub(crate) fn map<T>(self, step: impl FnOnce(S) -> T) -> Postponed<T> {
+        Postponed {
+            step: step(self.step),
+            placeholder: self.placeholder,
+            later: self.later,
+            statement: self.statement,
+            reservation: self.reservation,
+        }
+    }
+}
+
+/// A step made to wait: the term that stands for it and its type, of
+/// `type_` or an unknown where the step finds its type, and what taking
+/// it up reads. A step that may give a new value, a call, a `match` or a
+/// token read through an environment, is the name of a statement
+/// reserved in front of the one in work, written as `in_front` says.
+/// O(1).
+pub(crate) fn postponed<S>(
+    check: &mut Tokens<'_>,
+    (step, in_front): (S, Option<(String, Option<Node>)>),
     type_: Option<Expected>,
-    on: Unknown,
     at: At,
-) -> Stopping<Typed> {
+) -> Stopping<(Typed, Postponed<S>)> {
     let began = check.began();
     let later = crate::state::path_index::later(check);
-    let run = &mut check.state;
-    let place = run.place(at);
     let asked = match type_ {
         Some(type_) => type_,
         None => {
@@ -534,51 +611,57 @@ pub(crate) fn postpone<'s>(
     };
     let (placeholder, typed) = crate::tokens::checked::placeholder_at(check, asked, at)?;
     // The walk goes on where its placeholder was made, without the name
-    // reserved for it.
-    // A call or a `match` may give a new value once it is walked: a
-    // statement is reserved in front of the one in work, and the part
-    // is its name.
-    let (typed, reservation) = match &step {
-        Step::Call { node, .. } | Step::Match { node, .. } => {
-            let text = crate::tokens::in_front::as_written(check.state.statement(), *node);
-            match crate::tokens::in_front::reserved(check, (text, Some(*node)), began, &typed)? {
-                Some((name, reservation)) => (name, Some(reservation)),
-                None => (typed, None),
-            }
-        }
-        Step::Kept { text, .. } => {
-            match crate::tokens::in_front::reserved(check, (text.clone(), None), began, &typed)? {
-                Some((name, reservation)) => (name, Some(reservation)),
-                None => (typed, None),
-            }
-        }
-        // A call of a loop is a jump at the end of its path: nothing stands
-        // in front of it.
-        Step::Check { .. }
-        | Step::Project { .. }
-        | Step::View { .. }
-        | Step::Meet { .. }
-        | Step::Turn { .. }
-        | Step::Compare { .. }
-        | Step::Moves(_) => {
+    // reserved for it. A call of a loop is a jump at the end of its path:
+    // nothing stands in front of it.
+    let (typed, reservation) = match in_front {
+        Some(text) => match crate::tokens::in_front::reserved(check, text, began, &typed)? {
+            Some((name, reservation)) => (name, Some(reservation)),
+            None => (typed, None),
+        },
+        None => {
             check.began_unused(began)?;
             (typed, None)
         }
     };
-    let run = &mut check.state;
-    let walk = Walk {
-        step,
-        placeholder,
-        later,
-        statement: run
-            .context()
-            .last::<crate::state::context::OpenStatement>()
-            .map(|open| open.0),
-        reservation,
+    let statement = check
+        .state
+        .context()
+        .last::<crate::state::context::OpenStatement>()
+        .map(|open| open.0);
+    Ok((
+        typed,
+        Postponed {
+            step,
+            placeholder,
+            later,
+            statement,
+            reservation,
+        },
+    ))
+}
+
+/// Keeps a step of this layer until `on` is solved (`postponed`).
+pub(crate) fn postpone(
+    check: &mut Tokens<'_>,
+    step: TokensStep,
+    type_: Option<Expected>,
+    on: Unknown,
+    at: At,
+) -> Stopping<Typed> {
+    let in_front = match &step {
+        TokensStep::Kept { text, .. } => Some((text.clone(), None)),
+        TokensStep::View { .. } | TokensStep::Moves(_) => None,
     };
-    crate::state::checker::unknowns(check)
-        .wait_walk(on, Waiting::new(Waits::Walk(Box::new(walk)), place));
+    let (typed, postponed) = postponed(check, (step, in_front), type_, at)?;
+    keep(check, postponed, on, at);
     Ok(typed)
+}
+
+/// Keeps a step of this layer on `on`. O(1).
+fn keep(check: &mut Tokens<'_>, postponed: Postponed<TokensStep>, on: Unknown, at: At) {
+    let place = check.state.place(at);
+    let index = check.keep_postponed(postponed);
+    crate::state::checker::unknowns(check).wait_walk(on, Waiting::new(Waits::Tokens(index), place));
 }
 
 /// Whether a statement may be reserved in front of the statement in work
@@ -615,7 +698,6 @@ pub(crate) fn keep_moves<'s>(
             (began, crate::state::path_index::later(check))
         });
     let mark = later.stands_at();
-    let place = check.state.place(at);
     let expected = moves.expected();
     let (placeholder, typed) = crate::tokens::checked::placeholder_at(check, expected, at)?;
     let text = format!(
@@ -633,19 +715,19 @@ pub(crate) fn keep_moves<'s>(
     else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let run = &mut check.state;
-    let walk = Walk {
-        step: Step::Moves(Box::new(moves)),
+    let statement = check
+        .state
+        .context()
+        .last::<crate::state::context::OpenStatement>()
+        .map(|open| open.0);
+    let postponed = Postponed {
+        step: TokensStep::Moves(Box::new(moves)),
         placeholder,
         later,
-        statement: run
-            .context()
-            .last::<crate::state::context::OpenStatement>()
-            .map(|open| open.0),
+        statement,
         reservation: Some(reservation),
     };
-    crate::state::checker::unknowns(check)
-        .wait_walk(on, Waiting::new(Waits::Walk(Box::new(walk)), place));
+    keep(check, postponed, on, at);
     Ok(Some(MovesKept {
         names: [token, rest],
         until: placeholder,
@@ -661,4 +743,22 @@ pub(crate) struct MovesKept {
     pub(crate) names: [luminus_rules::Local; 2],
     pub(crate) until: Unknown,
     pub(crate) mark: Option<u32>,
+}
+
+/// What a request that waits will take (`tokens/waiting.rs`): the token
+/// it chose, where it chose one, and the type of what it may take, which
+/// is that token's, or the request's own where its type waits; where its
+/// moves stand, the event of the mark of their part; and the unknown they
+/// fill, open while the claim holds.
+#[derive(Clone)]
+pub(crate) struct Claim {
+    pub(crate) token: Option<Held>,
+    pub(crate) type_: Value,
+    pub(crate) at: Option<u32>,
+    pub(crate) until: Unknown,
+    /// What the request waits on, whose solution takes it up.
+    pub(crate) on: Unknown,
+    /// Whether its moves are reserved in front, so that what its path
+    /// leaves holds a name whose type is known only once they are written.
+    pub(crate) reserved: bool,
 }

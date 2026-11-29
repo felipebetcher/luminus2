@@ -733,8 +733,7 @@ fn met<'s>(
         given,
         expected,
     };
-    let placeholder =
-        crate::tokens::waiting::postpone(check, step, Some(expected), on, at_node(node))?;
+    let placeholder = crate::walk::steps::postpone(check, step, Some(expected), on, at_node(node))?;
     Ok(match holds {
         Some(holds) => placeholder.holding_as(holds),
         None => placeholder,

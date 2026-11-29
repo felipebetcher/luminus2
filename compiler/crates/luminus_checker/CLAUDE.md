@@ -73,9 +73,10 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   read through bindings, rigid or waiting.
 - `termination`: which cycles of calls of a block are whole, and the list
   each definition goes down by.
-- `unknowns`: the unknowns of the block in work, what waits on each, what
-  requests that wait claimed (`Claim`), and the trail an attempt is given
-  up by.
+- `unknowns`: the unknowns of the block in work, what waits on each, a
+  step that waits naming what its layer keeps by its index
+  (`Waits::Walk`, `Waits::Tokens`), and the trail an attempt is given up
+  by.
 
 ### `report/`: what the checker says
 
@@ -265,8 +266,10 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   lambda's environment reserved in front.
 - `layer`: this layer (`Tokens`): the statements reserved in front and
   the sequences that ended, the accesses thawed, the fuels of the join
-  points, what a statement reserved in front gave, and the uses of a
-  lambda's environment.
+  points, what a statement reserved in front gave, the uses of a
+  lambda's environment, and the steps of this layer that wait
+  (`waiting.rs`, `TokensStep`), which the walk takes up in turn with its
+  own.
 - `motives`: the one reading of the motive of a `match` off the type
   expected, its scrutinee abstracted where it is no variable
   (`motive_read_off`), which the rows and the search for tokens write
@@ -337,7 +340,7 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   type expected whose type is an unknown of a `tracked` sort left open
   when its statement ends, through which the body reads each token of
   the scope around, a name reserved in front at its first use on a path
-  whose part is the field (`walk/steps.rs`, `Step::Kept`); the type solved to
+  whose part is the field (`tokens/waiting.rs`, `TokensStep::Kept`); the type solved to
   the tuple of those tokens where the body ends. A callee declares the
   shape (`Kept: tracked Type = _`, `kept: Kept = _`, a function binder
   that takes a `Kept`); no name is read.
@@ -354,7 +357,9 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 - `layer`: the top layer (`Walking`): what the walk alone holds, the
   meetings, the constructors of the block and where they were written,
   the members blocks bind and what they close over, the shapes of the
-  `type`s nothing binds, its logs and what lives for its statement.
+  `type`s nothing binds, its logs, what lives for its statement, and the
+  walks that wait, each named by its index from the unknown it waits on
+  (`Waits::Walk`).
 - `labels`: the code after a part that jumps out of itself, a label
   bound in front of its statement whose entry is the part, with the
   drivers of a label (`label_bound`, `label_ended`).
@@ -403,12 +408,12 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   erased or `tracked` one bound with no name for the mend of the shell
   (`Logs::started`), and a local bound so given a cell made empty.
 - `statements`: a block and its statements, written as one sequence.
-- `steps`: a step of the walk that reads a type not known yet, kept on the
-  unknown it waits on, the one drain that takes up a walk woken
-  (`drain`, `part_ends`), and what one chooses for itself where its
-  statement or its definition ends (`Chosen`), walked by the rule of its
-  form, which cannot wait again; and the moves of a request that waits,
-  in the statement reserved for them (`Step::Moves`, `keep_moves`).
+- `steps`: a step of the walk that reads a type not known yet, kept by
+  the walk (`Walking::keep_postponed`) on the unknown it waits on, the
+  one drain that takes up a walk woken, and a step the search for
+  tokens kept in turn with them (`drain`, `part_ends`), and what one
+  chooses for itself where its statement or its definition ends
+  (`Chosen`), walked by the rule of its form, which cannot wait again.
 - `tags`: a `match` on an address: the scrutinee is the value in the
   cell read for its tag through the access or the shell at the cell, and
   a catch-all name names the address.

@@ -47,17 +47,11 @@
 //! each step numbered by when it woke, so a layer takes its steps in the
 //! order they woke across its queues and skips none of a layer above.
 //!
-//! **Claims.** A request for a token that waits (`tokens/waiting.rs`)
-//! claims the token it will take: the token, the event of the log where
-//! its moves stand, and the unknown its moves fill. A row appended, read
-//! in the order made, and dropped with the rest of what an attempt given
-//! up appended; the moves written end it, since they use the token.
-//!
 //! **Giving up.** Inside an attempt each change to an entry, to a list or
 //! to a step is put on the trail with what it was, and giving up undoes
 //! the trail newest first: O(1) for each change. What the attempt
 //! appended, the steps, the unknowns and walks no end of a statement
-//! looked at, `ready` and the claims, is then truncated to the lengths the attempt
+//! looked at and `ready`, is then truncated to the lengths the attempt
 //! began at, and an unknown given up holds no list, so no step the attempt
 //! made can be reached again. Nothing is put on the trail outside an
 //! attempt.
@@ -66,7 +60,6 @@ use luminus_rules::terms::{Class, Unknown};
 use luminus_rules::{Comparison, KindQuestion, Owed, Refinement, Value, Woken};
 
 use crate::state::checker::Checker;
-use crate::walk::steps::Walk;
 use luminus_names::names::Place;
 
 /// What an unknown stands for: which stage of the end of its statement
@@ -139,15 +132,15 @@ struct Entry {
 }
 
 /// What waits on an unknown, and is taken up when the unknown is solved.
-pub(crate) struct Waiting<'s> {
-    pub(crate) what: Waits<'s>,
+pub(crate) struct Waiting {
+    pub(crate) what: Waits,
     pub(crate) place: Place,
     /// The next one waiting on the same unknown.
     next: Option<u32>,
 }
 
-impl<'s> Waiting<'s> {
-    pub(crate) fn new(what: Waits<'s>, place: Place) -> Self {
+impl Waiting {
+    pub(crate) fn new(what: Waits, place: Place) -> Self {
         Self {
             what,
             place,
@@ -170,24 +163,29 @@ pub(crate) enum TakenUpBy {
 /// How many layers take up steps.
 const LAYERS: usize = 3;
 
-impl Waits<'_> {
+impl Waits {
     /// The layer that takes the step up.
     fn layer(&self) -> TakenUpBy {
         match self {
             Waits::Owed(_) | Waits::Kind(_) | Waits::Done => TakenUpBy::Asking,
             Waits::Stages { .. } => TakenUpBy::Tokens,
-            Waits::Walk(_) => TakenUpBy::Walk,
+            Waits::Walk(_) | Waits::Tokens(_) => TakenUpBy::Walk,
         }
     }
 }
 
-pub(crate) enum Waits<'s> {
+pub(crate) enum Waits {
     /// A comparison the rules owe (`luminus_rules`, `owed.rs`), asked
     /// again under the refinement it was asked under
     /// (`Check::where_asked`).
     Owed(Owed),
-    /// A part of the source whose walk goes on once a type is known.
-    Walk(Box<Walk<'s>>),
+    /// A part of the source whose walk goes on once a type is known,
+    /// kept by the walk at this index (`walk/layer.rs`, `Walking::keep_postponed`).
+    Walk(u32),
+    /// A step of the search for tokens that goes on once a type is known,
+    /// kept by that layer at this index (`tokens/layer.rs`, `Tokens::keep_postponed`)
+    /// and taken up by the walk in turn with the walks.
+    Tokens(u32),
     /// The kind of a function type, asked again once a class it reads
     /// is known.
     Kind(KindQuestion),
@@ -200,9 +198,9 @@ pub(crate) enum Waits<'s> {
     Done,
 }
 
-enum Undo<'s> {
+enum Undo {
     /// A step that waited, answered since, with what it was.
-    Settled(u32, Waits<'s>),
+    Settled(u32, Waits),
     /// The list an unknown held before it was woken.
     Woke(Unknown, Option<u32>),
     /// A step linked to an unknown, with the list the unknown held and
@@ -221,27 +219,8 @@ enum Undo<'s> {
 pub(crate) struct Mark {
     trail: usize,
     steps: usize,
-    claims: usize,
     at: Floor,
     around: Floor,
-}
-
-/// What a request that waits will take (`tokens/waiting.rs`): the token
-/// it chose, where it chose one, and the type of what it may take, which
-/// is that token's, or the request's own where its type waits; where its
-/// moves stand, the event of the mark of their part; and the unknown they
-/// fill, open while the claim holds.
-#[derive(Clone)]
-pub(crate) struct Claim {
-    pub(crate) token: Option<crate::asking::token_requests::Held>,
-    pub(crate) type_: Value,
-    pub(crate) at: Option<u32>,
-    pub(crate) until: Unknown,
-    /// What the request waits on, whose solution takes it up.
-    pub(crate) on: Unknown,
-    /// Whether its moves are reserved in front, so that what its path
-    /// leaves holds a name whose type is known only once they are written.
-    pub(crate) reserved: bool,
 }
 
 /// How many of the steps woken and of the unknowns and walks no end of a
@@ -258,9 +237,9 @@ struct Floor {
 }
 
 #[derive(Default)]
-pub(crate) struct Unknowns<'s> {
+pub(crate) struct Unknowns {
     entries: Vec<Entry>,
-    steps: Vec<Waiting<'s>>,
+    steps: Vec<Waiting>,
     /// The steps woken and not taken up yet, a queue for each layer that
     /// takes them up, each with when it woke (`woke`).
     ready: [Vec<(u32, u32)>; LAYERS],
@@ -271,9 +250,7 @@ pub(crate) struct Unknowns<'s> {
     /// at those made since it began, and takes them off.
     unsettled: Vec<u32>,
     unsettled_walks: Vec<u32>,
-    /// The tokens requests that wait will take, in the order claimed.
-    claims: Vec<Claim>,
-    trail: Vec<Undo<'s>>,
+    trail: Vec<Undo>,
     attempts: u32,
     floor: Floor,
     /// A statement ends, so what is woken is taken up even where the run
@@ -281,12 +258,11 @@ pub(crate) struct Unknowns<'s> {
     ending: bool,
 }
 
-impl<'s> Unknowns<'s> {
+impl Unknowns {
     /// Forgets what waited in the statement before.
     pub(crate) fn start(&mut self) {
         self.unsettled.clear();
         self.unsettled_walks.clear();
-        self.claims.clear();
         self.steps.clear();
         self.ready.iter_mut().for_each(Vec::clear);
         self.woke = 0;
@@ -395,7 +371,7 @@ impl<'s> Unknowns<'s> {
     }
 
     /// A new step that waits on an unknown; its number.
-    pub(crate) fn wait_new(&mut self, on: Unknown, step: Waiting<'s>) -> u32 {
+    pub(crate) fn wait_new(&mut self, on: Unknown, step: Waiting) -> u32 {
         self.steps.push(step);
         let kept = self.steps.len() as u32 - 1;
         self.wait(on, kept);
@@ -405,14 +381,14 @@ impl<'s> Unknowns<'s> {
     /// A new step woken from the start: a comparison handed back, asked
     /// again at the next drain. An attempt given up drops it with the
     /// steps and the woken made since its mark.
-    pub(crate) fn woken_new(&mut self, step: Waiting<'s>) {
+    pub(crate) fn woken_new(&mut self, step: Waiting) {
         self.steps.push(step);
         self.ready_push(self.steps.len() as u32 - 1);
     }
 
     /// A walk that waits on an unknown, which the end of its statement
     /// looks at; its number.
-    pub(crate) fn wait_walk(&mut self, on: Unknown, step: Waiting<'s>) -> u32 {
+    pub(crate) fn wait_walk(&mut self, on: Unknown, step: Waiting) -> u32 {
         let kept = self.wait_new(on, step);
         self.unsettled_walks.push(kept);
         kept
@@ -432,11 +408,11 @@ impl<'s> Unknowns<'s> {
         }
     }
 
-    pub(crate) fn step(&self, kept: u32) -> &Waiting<'s> {
+    pub(crate) fn step(&self, kept: u32) -> &Waiting {
         &self.steps[kept as usize]
     }
 
-    pub(crate) fn step_mut(&mut self, kept: u32) -> &mut Waiting<'s> {
+    pub(crate) fn step_mut(&mut self, kept: u32) -> &mut Waiting {
         &mut self.steps[kept as usize]
     }
 
@@ -514,7 +490,7 @@ impl<'s> Unknowns<'s> {
     /// An attempt given up makes it wait again, as it takes back what the
     /// answer solved: a step answered only inside the attempt is not
     /// lost.
-    pub(crate) fn settle(&mut self, kept: u32) -> Waits<'s> {
+    pub(crate) fn settle(&mut self, kept: u32) -> Waits {
         let what = std::mem::replace(&mut self.steps[kept as usize].what, Waits::Done);
         if self.attempts > 0 {
             // A walk taken up is consumed where it is taken up.
@@ -525,7 +501,7 @@ impl<'s> Unknowns<'s> {
                     unknown: *unknown,
                     ended: *ended,
                 }),
-                Waits::Walk(_) | Waits::Done => None,
+                Waits::Walk(_) | Waits::Tokens(_) | Waits::Done => None,
             };
             if let Some(again) = again {
                 self.trail.push(Undo::Settled(kept, again));
@@ -560,16 +536,6 @@ impl<'s> Unknowns<'s> {
             .truncate(since.max(self.floor.unsettled_walks));
     }
 
-    /// Claims a token for a request that waits.
-    pub(crate) fn claim(&mut self, claim: Claim) {
-        self.claims.push(claim);
-    }
-
-    /// The tokens claimed, in the order claimed.
-    pub(crate) fn claims(&self) -> &[Claim] {
-        &self.claims
-    }
-
     pub(crate) fn mark(&mut self) -> Mark {
         self.attempts += 1;
         let at = Floor {
@@ -580,7 +546,6 @@ impl<'s> Unknowns<'s> {
         Mark {
             trail: self.trail.len(),
             steps: self.steps.len(),
-            claims: self.claims.len(),
             at,
             around: std::mem::replace(&mut self.floor, at),
         }
@@ -614,7 +579,6 @@ impl<'s> Unknowns<'s> {
             }
         }
         self.steps.truncate(mark.steps);
-        self.claims.truncate(mark.claims);
         for (ready, &length) in self.ready.iter_mut().zip(&mark.at.ready) {
             ready.truncate(length);
         }

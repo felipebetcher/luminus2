@@ -831,13 +831,7 @@ pub(crate) fn compared<'s>(
                 proposition,
                 expected,
             };
-            return crate::tokens::waiting::postpone(
-                check,
-                step,
-                Some(expected),
-                on,
-                at_node(node),
-            );
+            return crate::walk::steps::postpone(check, step, Some(expected), on, at_node(node));
         }
     }
     let kinds = [

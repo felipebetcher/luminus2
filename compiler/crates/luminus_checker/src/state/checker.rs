@@ -168,7 +168,7 @@ impl<'s> crate::state::layer::Layer<'s> for Checker<'s> {
 /// stands, at the place the rules say. O(1) beside the entries made.
 pub(crate) fn unknowns<'c, 's, C: luminus_rules::Reads<'s>>(
     check: &'c mut Checker<'s, C>,
-) -> &'c mut Unknowns<'s> {
+) -> &'c mut Unknowns {
     for made in check.take_made() {
         let environment = check.writer().environment_now();
         let standing = standing_place(check);
@@ -213,7 +213,7 @@ pub(crate) fn standing_place<'s, C: luminus_rules::Reads<'s>>(check: &Checker<'s
 pub(crate) fn step<'c, 's>(
     check: &'c Checker<'s>,
     kept: u32,
-) -> &'c crate::state::unknowns::Waiting<'s> {
+) -> &'c crate::state::unknowns::Waiting {
     check.state.unknowns.step(kept)
 }
 
@@ -571,7 +571,7 @@ pub(crate) struct CheckerState<'s> {
     changes: Trail<Change>,
 
     /// Read through `unknowns`, the one door to it.
-    unknowns: Unknowns<'s>,
+    unknowns: Unknowns,
     /// What the block appends as it goes (`state/logs.rs`).
     pub(in crate::state) logs: Logs,
     /// The parts in work around the walk (`state/context.rs`).
