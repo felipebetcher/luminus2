@@ -628,7 +628,7 @@ impl<'s> Check<'s> {
             of,
             field,
         };
-        Ok(PartStep::asks(Box::new(rule), PartAt::Any))
+        Ok(PartStep::asks(self, Box::new(rule), PartAt::Any))
     }
 }
 
@@ -1291,6 +1291,7 @@ impl<'s> Check<'s> {
         let place = self.count.place;
         self.enter_type();
         PartStep::asks(
+            self,
             Box::new(Cut::Pieces {
                 node,
                 place,
@@ -1456,6 +1457,7 @@ impl<'s> Check<'s> {
         let place = self.count.place;
         self.enter_type();
         PartStep::asks(
+            self,
             Box::new(Mend::Type {
                 node,
                 place,
@@ -1717,7 +1719,7 @@ impl Parts for Cut {
                         pieces: part,
                         stated,
                     };
-                    return Ok(PartStep::asks(Box::new(next), PartAt::Any));
+                    return Ok(PartStep::asks(check, Box::new(next), PartAt::Any));
                 }
                 // The access is given as to a binder of its type, a token.
                 check.token_begins(stated)?;
@@ -1728,7 +1730,7 @@ impl Parts for Cut {
                     stated,
                     instance: None,
                 };
-                Ok(PartStep::asks(Box::new(next), PartAt::Any))
+                Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
             }
             Self::Instance {
                 node,
@@ -1750,7 +1752,7 @@ impl Parts for Cut {
                     stated,
                     instance: Some((part, through)),
                 };
-                Ok(PartStep::asks(Box::new(next), PartAt::Any))
+                Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
             }
             Self::Access {
                 node,
@@ -1930,7 +1932,7 @@ impl Parts for Mend {
                     access,
                     through,
                 };
-                Ok(PartStep::asks(Box::new(next), PartAt::Any))
+                Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
             }
             Self::Shell {
                 node,
@@ -2007,7 +2009,7 @@ impl<'s> Mend {
                 mending,
                 pieces,
             };
-            return Ok(PartStep::asks(Box::new(next), PartAt::Any));
+            return Ok(PartStep::asks(check, Box::new(next), PartAt::Any));
         }
         check.moved(place);
         let through = mending.through.is_some();
@@ -2083,7 +2085,7 @@ impl<'s> Check<'s> {
     /// `ListUnexpected` where the type is no `List`, and the unknown it
     /// waits on.
     pub fn list(&mut self, node: Fresh, expected: Expected, count: usize) -> Rule<PartStep<Items>> {
-        let type_ = expected.type_();
+        let type_ = self.asked_at(expected)?;
         let head = self.weak_head(type_)?;
         if let Some(unknown) = self.state.flexible(head) {
             return Err(Refusal::Stuck(unknown));
@@ -2143,7 +2145,7 @@ impl<'s> Check<'s> {
         count: usize,
         repeated: bool,
     ) -> Rule<PartStep<Items>> {
-        let type_ = expected.type_();
+        let type_ = self.asked_at(expected)?;
         let head = self.weak_head(type_)?;
         if let Some(unknown) = self.state.flexible(head) {
             return Err(Refusal::Stuck(unknown));
@@ -2195,7 +2197,7 @@ impl<'s> Check<'s> {
     /// beside the parts.
     pub fn sized(&mut self, node: Fresh) -> PartStep<Sized> {
         self.enter_type();
-        PartStep::asks(Box::new(Sized::Type { node }), PartAt::Any)
+        PartStep::asks(self, Box::new(Sized::Type { node }), PartAt::Any)
     }
 }
 
@@ -2269,7 +2271,7 @@ impl<'s> Items {
             check.given_starts(true);
             self.raised = Some(check.raised());
             let asked = check.expected(self.item);
-            return Ok(PartStep::asks(self, PartAt::Type(asked)));
+            return Ok(PartStep::asks(check, self, PartAt::Type(asked)));
         }
         let Self {
             node, ends, items, ..
@@ -2400,7 +2402,7 @@ impl Parts for Sized {
                 check.take(&part)?;
                 check.is_sort(part.type_())?;
                 let next = Self::Statement { node, type_: part };
-                Ok(PartStep::asks(Box::new(next), PartAt::Any))
+                Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
             }
             Self::Statement { node, type_ } => {
                 check.take(&part)?;
@@ -2436,7 +2438,7 @@ impl Parts for Sized {
                     array,
                     arguments: [held, count],
                 };
-                Ok(PartStep::asks(Box::new(next), PartAt::Fits(array)))
+                Ok(PartStep::asks(check, Box::new(next), PartAt::Fits(array)))
             }
             Self::Cells {
                 node,
@@ -2459,7 +2461,7 @@ impl Parts for Sized {
                     parts: [type_, part, statement],
                     array,
                 };
-                Ok(PartStep::asks(Box::new(next), PartAt::Type(asked)))
+                Ok(PartStep::asks(check, Box::new(next), PartAt::Type(asked)))
             }
             Self::Length { node, parts, array } => {
                 // Taken where it was asked, where nothing is counted.

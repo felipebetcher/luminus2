@@ -78,7 +78,7 @@ use crate::rules::value::{Environment, Local, Origin, Value};
 #[must_use]
 pub struct JoinBinding {
     local: Local,
-    type_: Value,
+    type_: crate::rules::typed::Expected,
     /// Where the statement stands, before its own name.
     at: StatementAt,
     /// The term of its type, where the statement stands.
@@ -88,12 +88,12 @@ pub struct JoinBinding {
 impl JoinBinding {
     /// The type its function is checked against.
     pub(crate) fn type_(&self) -> Value {
-        self.type_
+        self.type_.type_()
     }
 
     /// The type its function is asked at, which the rule found a type.
     pub fn expected(&self) -> crate::rules::typed::Expected {
-        crate::rules::typed::Expected(self.type_)
+        self.type_
     }
 
     /// Its name, in scope in its function and after the statement.
@@ -113,13 +113,13 @@ pub struct LabelBinding {
     parameters: u32,
     at: StatementAt,
     written: Option<luminus_terms::Term>,
-    result: Value,
+    result: crate::rules::typed::Expected,
 }
 
 impl LabelBinding {
     /// The type its entry is walked against: that of its sequence.
     pub(crate) fn expected(&self) -> crate::rules::typed::Expected {
-        crate::rules::typed::Expected(self.result)
+        self.result
     }
 
     /// Its name, in scope in its entry and after the statement.
@@ -211,7 +211,7 @@ impl DeclaringJoin {
         check.enter_held(type_, None, Given::name())?;
         let binding = JoinBinding {
             local,
-            type_,
+            type_: check.expected(type_),
             at,
             written,
         };
@@ -286,7 +286,7 @@ impl JoinBinding {
         check: &mut Check<'s>,
         function: Typed,
     ) -> Result<Next<JoinFunction>, Refusal> {
-        let type_ = self.type_;
+        let type_ = check.asked_at(self.type_)?;
         let walked = JoinFunction {
             binding: self,
             function,
@@ -441,7 +441,7 @@ impl LabelTyped {
             parameters,
             at,
             written,
-            result,
+            result: check.expected(result),
         })
     }
 }
@@ -476,7 +476,7 @@ impl LabelBinding {
         check: &mut Check<'s>,
         entry: Typed,
     ) -> Result<Next<LabelEntry>, Refusal> {
-        let result = self.result;
+        let result = check.asked_at(self.result)?;
         let walked = LabelEntry {
             binding: self,
             entry,
@@ -555,7 +555,7 @@ impl LabelEntry {
             check.named_in(sequence, name);
         }
         check.label_entered(&bound);
-        check.enter_result(binding.result);
+        check.enter_result(binding.result.type_());
         sequence
             .opened
             .push(Opened::Label(LabelFrame { kind, begun }));

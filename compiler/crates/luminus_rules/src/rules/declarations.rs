@@ -177,6 +177,7 @@ impl<'s> Check<'s> {
         };
         let expected = self.evaluate(type_, Environment::EMPTY)?;
         let begun = self.definition_begins(expected);
+        let expected = self.expected(expected);
         Ok(DefiningBody { expected, begun })
     }
 
@@ -475,7 +476,7 @@ impl DeclaringType {
 /// (`Check::body_of`): the position of its value is entered.
 #[must_use]
 pub struct DefiningBody {
-    expected: Value,
+    expected: Expected,
     begun: crate::rules::count::DefinitionBegun,
 }
 
@@ -483,7 +484,7 @@ impl DefiningBody {
     /// The type the body is asked at: the one the member declares.
     #[must_use]
     pub fn expected(&self) -> Expected {
-        Expected::of(self.expected)
+        self.expected
     }
 
     /// The body, walked at the type asked: taken in the position of the
@@ -491,8 +492,9 @@ impl DefiningBody {
     ///
     /// # Errors
     ///
-    /// `Misplaced`.
+    /// `Misplaced`, also where the step was made in an attempt given up.
     pub fn answer<'s>(self, check: &mut Check<'s>, body: Typed) -> Result<Typed, Refusal> {
+        check.asked_at(self.expected)?;
         check.definition_ends(self.begun, &body)?;
         Ok(body)
     }

@@ -400,8 +400,9 @@ impl<'s> Check<'s> {
     ///
     /// None yet: making an unknown refuses nothing.
     pub fn hole(&mut self, expected: Expected) -> Result<(Unknown, Typed), Refusal> {
-        let (unknown, term) = self.unknown_here(expected.type_())?;
-        Ok((unknown, self.written_here(term, expected.type_())))
+        let type_ = self.asked_at(expected)?;
+        let (unknown, term) = self.unknown_here(type_)?;
+        Ok((unknown, self.written_here(term, type_)))
     }
 
     /// The rule of the unknown that stands for a part whose walk waits
@@ -869,6 +870,7 @@ impl<'s> Check<'s> {
         value: Value,
         expected: Expected,
     ) -> Result<Fitted<Typed>, Refusal> {
+        self.asked_at(expected)?;
         let mut waits = Vec::new();
         self.fitted_by_its_type(value, expected.type_(), &mut waits)?;
         let mentions = self.recursion.own_written;

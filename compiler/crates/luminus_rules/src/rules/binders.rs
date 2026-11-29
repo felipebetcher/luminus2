@@ -187,7 +187,7 @@ pub struct AskingBinder<E> {
 pub struct AskingDefault<E> {
     binders: Box<Binders<E>>,
     part: BinderPart,
-    type_: Value,
+    type_: Expected,
 }
 
 /// The rule of a function type asks its result, under every binder.
@@ -268,7 +268,7 @@ impl<'s, E: Closing> AskingBinder<E> {
         Ok(AskingDefault {
             binders,
             part,
-            type_,
+            type_: check.expected(type_),
         })
     }
 }
@@ -283,7 +283,7 @@ impl<'s, E: Closing> AskingDefault<E> {
     /// The type a default given is asked at: the binder's.
     #[must_use]
     pub fn expected(&self) -> Expected {
-        Expected(self.type_)
+        self.type_
     }
 
     /// What the binder writes for a call that leaves it out. A default
@@ -293,6 +293,7 @@ impl<'s, E: Closing> AskingDefault<E> {
     ///
     /// `Misplaced`, `Mismatch`, and the unknown the comparison waits on.
     pub fn answer(self, check: &mut Check<'s>, default: DefaultPart) -> Rule<BindersStep<E>> {
+        let type_ = check.asked_at(self.type_)?;
         match default {
             DefaultPart::Written => self.finished(check, Default::Written),
             DefaultPart::Found => {
@@ -304,13 +305,13 @@ impl<'s, E: Closing> AskingDefault<E> {
                     asking
                         .binders
                         .defaults
-                        .push((position, asking.part.mark, asking.type_, false));
+                        .push((position, asking.part.mark, type_, false));
                 }
                 asking.finished(check, Default::Found)
             }
             DefaultPart::Given(given) => {
-                if given.type_() != self.type_ {
-                    let compared = check.has_type_or_waits(given.type_(), self.type_, |check| {
+                if given.type_() != type_ {
+                    let compared = check.has_type_or_waits(given.type_(), type_, |check| {
                         check.value(&given).map_err(Refusal::from)
                     })?;
                     if let Compared::Waits(blocked, comparison) = compared {
@@ -335,7 +336,7 @@ impl<'s, E: Closing> AskingDefault<E> {
             let position = self.binders.position;
             self.binders
                 .defaults
-                .push((position, self.part.mark, self.type_, true));
+                .push((position, self.part.mark, self.type_.type_(), true));
         }
         let default = Default::Given(check.here(&given));
         self.finished(check, default)
@@ -351,6 +352,7 @@ impl<'s, E: Closing> AskingDefault<E> {
         } = self;
         let position = binders.position;
         let mark = part.mark;
+        let type_ = type_.type_();
         let type_term = check.here(&part.type_);
         let local = check.state.region_mut().local(type_);
         check
@@ -686,14 +688,14 @@ pub struct AskingFunctionDefault {
     function: Box<Function>,
     binder: OfType,
     part: BinderPart,
-    found: Value,
+    found: Expected,
 }
 
 /// The rule asks the body of a function, under every binder.
 #[must_use]
 pub struct AskingBody {
     function: Box<Function>,
-    result: Value,
+    result: Expected,
 }
 
 /// Where the rule of a function stopped at a comparison that is blocked.
@@ -752,7 +754,7 @@ impl<'s> Function {
         }
         Ok(FunctionStep::Body(AskingBody {
             function: self,
-            result,
+            result: check.expected(result),
         }))
     }
 
@@ -876,7 +878,7 @@ impl<'s> AskingFunctionBinder {
             function,
             binder,
             part,
-            found,
+            found: check.expected(found),
         })
     }
 }
@@ -891,7 +893,7 @@ impl<'s> AskingFunctionDefault {
     /// The type a default given is asked at: the type written.
     #[must_use]
     pub(crate) fn expected(&self) -> Expected {
-        Expected(self.found)
+        self.found
     }
 
     /// What the binder writes for a call that leaves it out. A default
@@ -903,12 +905,13 @@ impl<'s> AskingFunctionDefault {
     /// `Misplaced`, `Mismatch`, `Mark`, and the unknown a comparison
     /// waits on.
     pub(crate) fn answer(self, check: &mut Check<'s>, default: DefaultPart) -> Rule<FunctionStep> {
+        let found = check.asked_at(self.found)?;
         match default {
             DefaultPart::Written => self.defaulted(check, Default::Written),
             DefaultPart::Found => self.defaulted(check, Default::Found),
             DefaultPart::Given(given) => {
-                if given.type_() != self.found {
-                    let compared = check.has_type_or_waits(given.type_(), self.found, |check| {
+                if given.type_() != found {
+                    let compared = check.has_type_or_waits(given.type_(), found, |check| {
                         check.value(&given).map_err(Refusal::from)
                     })?;
                     if let Compared::Waits(blocked, comparison) = compared {
@@ -933,7 +936,7 @@ impl<'s> AskingFunctionDefault {
     /// The default answered: the type written is compared with the type
     /// of the binder of the type.
     fn defaulted(self, check: &mut Check<'s>, default: Default) -> Rule<FunctionStep> {
-        match check.fit_or_waits(self.found, self.binder.asked)? {
+        match check.fit_or_waits(self.found.type_(), self.binder.asked)? {
             Compared::Holds => self.fitted(check, default),
             Compared::Waits(blocked, comparison) => {
                 let waits = FunctionWaits::Written(self, default);
@@ -953,7 +956,7 @@ impl<'s> AskingFunctionDefault {
             part,
             found,
         } = self;
-        if !check.marks_one(part.mark, binder.mark, found)? {
+        if !check.marks_one(part.mark, binder.mark, found.type_())? {
             return Err(Wrong::Mark.into());
         }
         let written = Binder {
@@ -978,7 +981,7 @@ impl<'s> AskingBody {
     /// The type the body is asked at: the result type.
     #[must_use]
     pub fn expected(&self) -> Expected {
-        Expected(self.result)
+        self.result
     }
 
     /// The binders entered since the step before, as
@@ -995,8 +998,9 @@ impl<'s> AskingBody {
     ///
     /// `Mismatch`, and the unknown the comparison waits on.
     pub fn answer(self, check: &mut Check<'s>, body: Typed) -> Rule<FunctionStep> {
-        if body.type_() != self.result {
-            let compared = check.has_type_or_waits(body.type_(), self.result, |check| {
+        let result = check.asked_at(self.result)?;
+        if body.type_() != result {
+            let compared = check.has_type_or_waits(body.type_(), result, |check| {
                 check.value(&body).map_err(Refusal::from)
             })?;
             if let Compared::Waits(blocked, comparison) = compared {
@@ -1023,7 +1027,7 @@ impl<'s> AskingBody {
             ..
         } = *function;
         check.take(&body)?;
-        check.value_ends_path(result);
+        check.value_ends_path(result.type_());
         check.leave();
         if kind == Kinded::Is(Kind::Erased) {
             check.leave();
@@ -1118,7 +1122,7 @@ impl<'s> Check<'s> {
         body: Option<AwaitedBody>,
     ) -> Rule<FunctionStep> {
         let environment = self.work.environment(node);
-        let telescope = self.telescope_or(expected.type_(), Wrong::FunctionUnexpected)?;
+        let telescope = self.telescope_or(self.asked_at(expected)?, Wrong::FunctionUnexpected)?;
         // A function that states a kind is of the kind of its type. One
         // that states none takes it, and where it is not found yet the
         // body is walked as one that runs, the kind is logged as it

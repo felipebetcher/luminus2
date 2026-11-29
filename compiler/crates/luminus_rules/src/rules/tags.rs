@@ -45,6 +45,7 @@ impl<'s> Check<'s> {
     pub fn tag(&mut self, node: Fresh) -> PartStep<Tag> {
         self.enter_type();
         PartStep::asks(
+            self,
             Box::new(Tag {
                 node,
                 stated: None,
@@ -149,7 +150,7 @@ impl Parts for Tag {
                 // The token is looked at, and nothing is counted of it
                 // where it is written: the look is one event, below.
                 check.enter_erased();
-                Ok(PartStep::asks(self, PartAt::Any))
+                Ok(PartStep::asks(check, self, PartAt::Any))
             }
             TagPart::Token => {
                 check.take(&part)?;
@@ -166,7 +167,7 @@ impl Parts for Tag {
                 let content = check.tag_content(part.type_(), stated)?;
                 self.token = Some((part, content));
                 check.enter_type();
-                Ok(PartStep::asks(self, PartAt::Any))
+                Ok(PartStep::asks(check, self, PartAt::Any))
             }
             TagPart::Value => {
                 check.take(&part)?;

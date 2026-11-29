@@ -2266,7 +2266,7 @@ impl<'s, K: SplitKind> AskingBranch<K> {
     /// `Misplaced`, `Mismatch`, and what comes after.
     pub fn answer(self, check: &mut Check<'s>, answered: BranchPart) -> Rule<SplitStep<K>> {
         let found = answered.body.type_();
-        let expected = self.offered.expected.type_();
+        let expected = check.asked_at(self.offered.expected)?;
         if found != expected {
             let compared = check.has_type_or_waits(found, expected, |check| {
                 check.value(&answered.body).map_err(Refusal::from)

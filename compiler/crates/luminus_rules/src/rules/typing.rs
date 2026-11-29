@@ -314,7 +314,7 @@ pub struct Binding {
     constant: bool,
     /// Where the position of the value was entered.
     entry: crate::rules::count::Entry,
-    declared: Option<Value>,
+    declared: Option<Expected>,
     /// The type the statement writes, typed.
     written: Option<Typed>,
     raised: Raised,
@@ -328,14 +328,14 @@ impl Binding {
     /// against.
     #[must_use]
     pub(crate) fn declared(&self) -> Option<Value> {
-        self.declared
+        self.declared.map(|declared| declared.type_())
     }
 
     /// The type the statement declares, as the type its value is asked
     /// at.
     #[must_use]
     pub fn expected(&self) -> Option<Expected> {
-        self.declared.map(Expected::of)
+        self.declared
     }
 }
 
@@ -354,6 +354,7 @@ impl Binding {
         let Some(declared) = valued.binding.declared else {
             return Ok(Next::Step(valued));
         };
+        let declared = check.asked_at(declared)?;
         if valued.value.type_() == declared {
             return Ok(Next::Step(valued));
         }
@@ -431,7 +432,7 @@ impl DeclaringBinding {
                     mark,
                     constant,
                     entry,
-                    declared,
+                    declared: declared.map(|declared| check.expected(declared)),
                     written,
                     raised,
                     untyped: None,
@@ -451,7 +452,7 @@ impl DeclaringBinding {
             mark,
             constant,
             entry,
-            declared,
+            declared: declared.map(|declared| check.expected(declared)),
             written,
             raised,
             untyped,
@@ -483,7 +484,9 @@ impl Valued {
         name: Option<Name>,
     ) -> Rule<Value> {
         let Self { binding, mut value } = self;
-        let type_ = binding.declared.unwrap_or(value.type_());
+        let type_ = binding
+            .declared
+            .map_or(value.type_(), |declared| declared.type_());
         let holding = check.holds_bound(&mut value);
         let taken = holding.and_then(|holding| {
             check.take(&value)?;
@@ -537,7 +540,10 @@ impl Valued {
     /// A refused comparison: the position of the name is left, and the
     /// refusal is the answer.
     fn refusing<'s>(self, check: &mut Check<'s>, refusal: Refusal) -> Refusal {
-        let type_ = self.binding.declared.unwrap_or(self.value.type_());
+        let type_ = self
+            .binding
+            .declared
+            .map_or(self.value.type_(), |declared| declared.type_());
         self.binding.left(check, type_);
         refusal
     }
@@ -1274,7 +1280,8 @@ impl<'s> Check<'s> {
     ///
     /// `ArgumentCount` where every binder has a value.
     pub fn parameter_expected(&mut self, telescope: &Telescope) -> Result<Expected, Wrong> {
-        Ok(Expected::of(self.parameter(telescope)?))
+        let parameter = self.parameter(telescope)?;
+        Ok(self.expected(parameter))
     }
 
     /// The type of the next binder, under the values given so far.
@@ -2131,6 +2138,7 @@ impl<'s> Check<'s> {
         let Some(expected) = ends.sequence.expected else {
             return ends.ended(self).map(Next::Step);
         };
+        self.asked_at(expected)?;
         if ends.result.type_() == expected.type_() {
             return ends.ended(self).map(Next::Step);
         }
@@ -3500,7 +3508,7 @@ impl<'s> Check<'s> {
         // found where a type is asked, which keeps the part whole. Reading
         // a term written back, a comparison left blocked is handed back
         // to whoever runs the rules, owed, and the part is at its type.
-        let checked = match self.checked(found, Expected(expected))? {
+        let checked = match self.checked(found, self.expected(expected))? {
             Next::Waits(waiting) if self.reading_back => waiting.handed_back(self)?,
             next => self.went_on(next)?,
         };

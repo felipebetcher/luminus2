@@ -1103,7 +1103,7 @@ impl<'s> Check<'s> {
     /// two sides, in either order, at whatever sort it states them.
     pub fn cast(&mut self, node: Fresh) -> PartStep<Cast> {
         self.enter_type();
-        PartStep::asks(Box::new(Cast::From { node }), PartAt::Any)
+        PartStep::asks(self, Box::new(Cast::From { node }), PartAt::Any)
     }
 
     /// Refuses unless a type is an `Equal` of two given sides, in either
@@ -1145,7 +1145,7 @@ impl<'s> Check<'s> {
     /// family (`Ap`, `parts.rs`).
     pub fn ap(&mut self, node: Fresh) -> PartStep<Ap> {
         self.enter_erased();
-        PartStep::asks(Box::new(Ap::Family { node }), PartAt::Any)
+        PartStep::asks(self, Box::new(Ap::Family { node }), PartAt::Any)
     }
 }
 
@@ -1218,7 +1218,7 @@ impl Parts for Cast {
                 check.take(&part)?;
                 check.is_sort(part.type_())?;
                 let next = Self::To { node, from: part };
-                Ok(PartStep::asks(Box::new(next), PartAt::Any))
+                Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
             }
             Self::To { node, from } => {
                 check.take(&part)?;
@@ -1228,7 +1228,7 @@ impl Parts for Cast {
                     from,
                     to: part,
                 };
-                Ok(PartStep::asks(Box::new(next), PartAt::Any))
+                Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
             }
             Self::Proof { node, from, to } => {
                 check.take(&part)?;
@@ -1241,7 +1241,7 @@ impl Parts for Cast {
                     parts: [from, to, part],
                     to_type: sides.1,
                 };
-                Ok(PartStep::asks(Box::new(next), PartAt::Type(asked)))
+                Ok(PartStep::asks(check, Box::new(next), PartAt::Type(asked)))
             }
             Self::Value {
                 node,
@@ -1344,7 +1344,7 @@ impl Parts for Ap {
                     family: part,
                     telescope,
                 };
-                Ok(PartStep::asks(Box::new(next), PartAt::Type(asked)))
+                Ok(PartStep::asks(check, Box::new(next), PartAt::Type(asked)))
             }
             Self::Left {
                 node,
@@ -1360,7 +1360,7 @@ impl Parts for Ap {
                     telescope,
                     left: part,
                 };
-                Ok(PartStep::asks(Box::new(next), PartAt::Type(asked)))
+                Ok(PartStep::asks(check, Box::new(next), PartAt::Type(asked)))
             }
             Self::Right {
                 node,
@@ -1379,7 +1379,7 @@ impl Parts for Ap {
                     sides: [one, other],
                     sort,
                 };
-                Ok(PartStep::asks(Box::new(next), PartAt::Any))
+                Ok(PartStep::asks(check, Box::new(next), PartAt::Any))
             }
             Self::Proof {
                 node,

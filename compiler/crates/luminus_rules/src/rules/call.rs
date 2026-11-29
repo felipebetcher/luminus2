@@ -359,6 +359,7 @@ impl<'s> Asking {
     /// class of the binder waits on.
     pub fn answer(self, check: &mut Check<'s>, part: Typed) -> Rule<CallStep> {
         let expected = self.parameter.expected;
+        check.asked_at(expected)?;
         if part.type_() != expected.type_() {
             let compared = check.has_type_or_waits(part.type_(), expected.type_(), |check| {
                 check.value(&part).map_err(Refusal::from)
@@ -481,6 +482,7 @@ impl<'s> AskingAgain {
     /// `Misplaced`, `Mismatch`, `NewValueInsideExpression`.
     pub fn answer(self, check: &mut Check<'s>, part: Typed) -> Rule<CallStep> {
         let expected = self.parameter.expected;
+        check.asked_at(expected)?;
         if part.type_() != expected.type_() {
             let compared = check.has_type_or_waits(part.type_(), expected.type_(), |check| {
                 check.value(&part).map_err(Refusal::from)
@@ -1081,7 +1083,7 @@ impl<'s> Check<'s> {
     /// `TupleUnexpected`, `FieldCount`, and the unknown the type waits
     /// on.
     pub fn tuple(&mut self, node: Fresh, expected: Expected, count: usize) -> Rule<CallStep> {
-        let telescope = match self.weak_head(expected.type_())? {
+        let telescope = match self.weak_head(self.asked_at(expected)?)? {
             Value::TupleType(closure) => self.telescope_of(closure)?,
             // A proof of an equality that stands for a tuple of them.
             other => match self.equality(other)? {

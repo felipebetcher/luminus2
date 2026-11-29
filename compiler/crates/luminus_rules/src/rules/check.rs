@@ -136,9 +136,12 @@ impl Identity {
 /// ranges. Checkpoints nest, so one given up takes every serial made
 /// since with it, and the serials given up are disjoint ranges in order.
 /// What a rule hands its driver (`Typed`, `Expected`, `Later`, `Began`,
-/// `Subject`, `WalkGave`, `Comparison`, `Owed`) holds the serial of the innermost
-/// attempt open where it was made, and a rule refuses it where that
-/// attempt was given up (`Check::outlived`): what it names, terms,
+/// `Subject`, `WalkGave`, `Comparison`, `Owed`, `Raised`) holds the
+/// serial of the innermost attempt open where it was made, and so does a
+/// step that asks a part, through the `Expected` it asks at
+/// (`Check::asked_at`) or, for a rule whose premises are parts, its own
+/// (`PartAsking`); a rule refuses it where that attempt was given up
+/// (`Check::outlived`): what it names, terms,
 /// values, refinements and records of the log, were taken back, and
 /// their numbers may name others since. No type can carry this: an
 /// attempt is a run of the driver's code, and what it answers is the

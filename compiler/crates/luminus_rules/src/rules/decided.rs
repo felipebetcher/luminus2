@@ -66,7 +66,7 @@ impl<'s> Check<'s> {
             locals,
             certificate,
         };
-        PartStep::asks(Box::new(rule), PartAt::Any)
+        PartStep::asks(self, Box::new(rule), PartAt::Any)
     }
 
     /// What the evidence of a decided term reads, checked: its goal

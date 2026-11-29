@@ -166,7 +166,7 @@ impl<'s> Check<'s> {
         negative: bool,
         magnitude: &[u32],
     ) -> Rule<Typed> {
-        let type_ = expected.type_();
+        let type_ = self.asked_at(expected)?;
         self.number_fits(type_, negative, magnitude)?;
         // The type of a `Natural` is written as the `type` itself, which
         // is what evaluation reads of it.

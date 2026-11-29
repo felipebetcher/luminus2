@@ -691,3 +691,23 @@ fn a_comparison_gone_on_past_is_owed_until_conversion_finds_it_equal() {
     // Given the value it is equal to, the end of the block finds it so.
     assert!(with_an_entry(0).end().comparisons.is_ok());
 }
+
+/// The type a rule asks a part at holds the attempt it was made in: one
+/// made in an attempt given up is refused where a rule takes it.
+#[test]
+fn a_type_asked_in_an_attempt_given_up_is_refused() {
+    let naturals = naturals();
+    let mut builder = TermBuilder::new();
+    let natural = naturals.type_(&mut builder);
+    let mut check = with_a_type(builder);
+    let natural = value_of(&mut check, natural);
+    let checkpoint = check.checkpoint();
+    let expected = check.as_type(natural).unwrap();
+    check.rollback(checkpoint);
+    assert!(matches!(
+        check.hole(expected),
+        Err(Refusal::Wrong(Wrong::Misplaced))
+    ));
+    let expected = check.as_type(natural).unwrap();
+    assert!(check.hole(expected).is_ok());
+}

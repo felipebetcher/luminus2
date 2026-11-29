@@ -122,6 +122,10 @@ pub trait Parts: crate::rules::undecided::sealed::Sealed + Sized {
 pub struct PartAsking<P: Parts> {
     rule: Box<P>,
     at: PartAt,
+    /// The attempt it was made in (`Attempts`): it is answered nowhere
+    /// where that attempt was given up, since what it holds was taken
+    /// back.
+    attempt: u32,
 }
 
 /// Where a rule whose premises are parts stopped at a blocked
@@ -144,8 +148,12 @@ pub struct PartRests<P: Parts> {
 
 impl<P: Parts> PartStep<P> {
     /// The step that asks the next part of a rule.
-    pub(crate) fn asks(rule: Box<P>, at: PartAt) -> Self {
-        Self::Asks(PartAsking { rule, at })
+    pub(crate) fn asks(check: &Check<'_>, rule: Box<P>, at: PartAt) -> Self {
+        Self::Asks(PartAsking {
+            rule,
+            at,
+            attempt: check.serials.now(),
+        })
     }
 }
 
@@ -171,6 +179,7 @@ impl<'s, P: Parts> PartAsking<P> {
     ///
     /// `Mismatch`, `Level`, and what the rule refuses of the part.
     pub fn answer(self, check: &mut Check<'s>, part: Typed) -> Rule<PartStep<P>> {
+        check.alive(self.attempt)?;
         let compared = match self.at {
             PartAt::Any => Compared::Holds,
             PartAt::Type(expected) if part.type_() == expected.type_() => Compared::Holds,

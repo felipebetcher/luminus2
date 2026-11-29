@@ -68,7 +68,7 @@ impl<'s> Check<'s> {
             count,
             values: Vec::with_capacity(count),
         };
-        Ok(PartStep::asks(Box::new(rule), PartAt::Any))
+        Ok(PartStep::asks(self, Box::new(rule), PartAt::Any))
     }
 
     /// The type of the binder of the some-type `some` after `values`: of
@@ -172,6 +172,7 @@ impl<'s> Check<'s> {
         let place = self.count.place;
         self.enter_type();
         PartStep::asks(
+            self,
             Box::new(Viewed {
                 node,
                 place,
@@ -241,7 +242,7 @@ impl Parts for View {
                 let value = check.value(&part)?;
                 self.values.push((part, value));
                 check.enter_type();
-                Ok(PartStep::asks(self, PartAt::Any))
+                Ok(PartStep::asks(check, self, PartAt::Any))
             }
             ViewPart::Type => {
                 check.take(&part)?;
@@ -321,7 +322,7 @@ impl Parts for Viewed {
                 // The token is given as to a binder of its type.
                 check.token_begins(stated)?;
                 self.stated = Some((part, stated));
-                Ok(PartStep::asks(self, PartAt::Any))
+                Ok(PartStep::asks(check, self, PartAt::Any))
             }
             Some((type_, stated)) => {
                 check.take(&part)?;

@@ -262,7 +262,7 @@ impl CheckedWaits {
         let Self { found, expected } = self;
         Typed {
             term: found.term,
-            type_: expected.0,
+            type_: expected.type_,
             made: Made {
                 refined: check.refinement(),
                 attempt: check.serials.now(),
@@ -285,7 +285,9 @@ impl GoesOn for CheckedWaits {
     /// back, as where they are apart at once.
     fn refused<'s>(self, _: &mut Check<'s>, refusal: Refusal) -> Result<Checked, Refusal> {
         match refusal {
-            refusal if refusal.is_mismatch() => Ok(Err(Mismatched(self.found, self.expected.0))),
+            refusal if refusal.is_mismatch() => {
+                Ok(Err(Mismatched(self.found, self.expected.type_)))
+            }
             refusal => Err(refusal),
         }
     }
@@ -294,19 +296,27 @@ impl GoesOn for CheckedWaits {
 impl crate::rules::undecided::sealed::Sealed for CheckedWaits {}
 
 /// The type a rule asks a part at. Only a rule makes one, so a driver
-/// hands down the type the rule wanted there and no other.
+/// hands down the type the rule wanted there and no other. It holds the
+/// attempt it was made in, as a part does: a rule that takes it reads
+/// its type through `Check::asked_at`, which refuses one made in an
+/// attempt given up, whose type was taken back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Expected(pub(crate) Value);
+pub struct Expected {
+    type_: Value,
+    attempt: u32,
+}
 
 impl Expected {
-    pub(crate) fn of(type_: Value) -> Self {
-        Self(type_)
+    /// The type a rule asks a part at, made in the attempt of that
+    /// serial (`Attempts`).
+    pub(crate) fn made(type_: Value, attempt: u32) -> Self {
+        Self { type_, attempt }
     }
 
     /// The type.
     #[must_use]
     pub fn type_(&self) -> Value {
-        self.0
+        self.type_
     }
 }
 
@@ -406,9 +416,19 @@ impl<'s> Check<'s> {
         Fresh::read(term, environment)
     }
 
-    /// The type a rule asks a part at.
+    /// The type a rule asks a part at, made here.
     pub(crate) fn expected(&self, type_: Value) -> Expected {
-        Expected(type_)
+        Expected::made(type_, self.serials.now())
+    }
+
+    /// The type a part is asked at, as a rule takes it from its driver.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where it was made in an attempt given up.
+    pub(crate) fn asked_at(&self, expected: Expected) -> Result<Value, Wrong> {
+        self.alive(expected.attempt)?;
+        Ok(expected.type_)
     }
 
     /// A typed term a rule answers: its node, written or read, of a type,
@@ -575,7 +595,8 @@ impl<'s> Check<'s> {
     /// `NotAType`, and the unknown its type waits on.
     pub fn as_expected(&mut self, type_: &Typed) -> Result<Expected, Refusal> {
         self.is_sort(type_.type_())?;
-        Ok(Expected(self.value(type_)?))
+        let type_ = self.value(type_)?;
+        Ok(self.expected(type_))
     }
 
     /// The rule of a term found where a type is asked: the two fit, and
@@ -592,11 +613,12 @@ impl<'s> Check<'s> {
     /// What the comparison refuses other than a mismatch.
     pub fn checked(&mut self, found: Typed, expected: Expected) -> Result<Checking<'s>, Refusal> {
         self.alive(found.made.attempt)?;
+        let asked = self.asked_at(expected)?;
         let waits = CheckedWaits { found, expected };
-        if waits.found.type_ == expected.0 {
+        if waits.found.type_ == asked {
             return Ok(Next::Step(Ok(waits.at_type(self))));
         }
-        let compared = self.has_type_or_waits(waits.found.type_, expected.0, |check| {
+        let compared = self.has_type_or_waits(waits.found.type_, asked, |check| {
             check.value(&waits.found).map_err(Refusal::from)
         });
         match compared {
@@ -605,7 +627,7 @@ impl<'s> Check<'s> {
                 waits, blocked, comparison,
             )))),
             Err(refusal) if refusal.is_mismatch() => {
-                let expected = waits.expected.0;
+                let expected = waits.expected.type_;
                 Ok(Next::Step(Err(Mismatched(waits.found, expected))))
             }
             Err(refusal) => Err(refusal),
