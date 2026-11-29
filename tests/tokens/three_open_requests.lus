@@ -1,0 +1,22 @@
+// tokens.md, What a request takes: several open requests that one token
+// answers in one call take, in the order of the callee's binders, each a
+// half of what the ones before it left, and the last all that is left:
+// three take 1/2, 1/4 and 1/4. The callee keeps the third, so 3/4 comes
+// back, and no more.
+(Pointer, Access, Part) = std.memory;
+external consume: function (T: Type = _, at: Pointer(T), content: ghost Content(T) = _, part: Part = _, access: Access(at, content, part = part) = _);
+keeps_third = function (
+    T: Type = _,
+    a: Pointer(T), b: Pointer(T), c: Pointer(T),
+    x: ghost Content(T) = _, y: ghost Content(T) = _, z: ghost Content(T) = _,
+    p: Part = _, q: Part = _, r: Part = _,
+    first: Access(a, x, part = p) = _, second: Access(b, y, part = q) = _, third: Access(c, z, part = r) = _,
+) -> (first, second) {
+    consume(at = c);
+};
+three_quarters = function (at: Pointer(u64), v: ghost u64, h: Access(at, v)) -> (h: Access(at, v, part = 3/4)) { //~ RULE tokens.md#the-search-for-tokens/what-a-request-takes
+    keeps_third(a = at, b = at, c = at);
+};
+seven_eighths = function (at: Pointer(u64), v: ghost u64, h: Access(at, v)) -> (h: Access(at, v, part = 7/8)) { //~ ERROR LUS4019
+    keeps_third(a = at, b = at, c = at);
+};

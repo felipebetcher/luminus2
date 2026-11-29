@@ -1,0 +1,4 @@
+// syntax.md, Tokens: a byte that is no UTF-8 is a character that starts no
+// token (LUS0002). The next line holds the byte 0xFF.
+fine = 1;
+bad = ÿ; //~ ERROR LUS0002

@@ -186,7 +186,7 @@ impl Program {
     pub fn new(name: &str, path: &Path) -> Result<Self, String> {
         let library = library();
         if !path.is_dir() {
-            let text = std::fs::read_to_string(path).map_err(|error| format!("  {error}\n"))?;
+            let text = read_text(path)?;
             return Ok(Self {
                 name: name.to_owned(),
                 roots: vec![(LIBRARY.to_owned(), library)],
@@ -212,7 +212,7 @@ impl Program {
             .collect();
         // The roots the program lists, or its folders.
         let main = path.join(MAIN);
-        let text = std::fs::read_to_string(&main).map_err(|error| format!("  {error}\n"))?;
+        let text = read_text(&main)?;
         let mut roots = Vec::new();
         let mut listed = Vec::new();
         for (index, line) in text.lines().enumerate() {
@@ -267,6 +267,14 @@ impl Program {
     }
 }
 
+/// The text of a file of a program, read as the compiler reads one: its
+/// bytes, a byte that is no UTF-8 standing as a character that starts no
+/// token (`language/syntax.md`, Tokens).
+pub fn read_text(path: &Path) -> Result<String, String> {
+    let bytes = std::fs::read(path).map_err(|error| format!("  {error}\n"))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 /// A path as the file system names it, so that one file is one key
 /// however it was reached.
 pub fn real(path: &Path) -> PathBuf {
@@ -290,7 +298,7 @@ impl<'program> Checked<'program> {
             let path = &program.paths[0];
             let text = match texts.get(&real(path)) {
                 Some(text) => text.clone(),
-                None => std::fs::read_to_string(path).map_err(|error| format!("  {error}\n"))?,
+                None => read_text(path)?,
             };
             let named = path.to_string_lossy().into_owned();
             let sources = Sources::from_texts(vec![(named, text)]).map_err(failed)?;

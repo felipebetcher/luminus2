@@ -278,7 +278,7 @@ impl Marks {
         for (name, path) in programs(&[]) {
             let program = Program::new(&name, &path)?;
             for file in &program.files {
-                let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
+                let text = runner::read_text(file)?;
                 marks.read_file(file, &text)?;
             }
         }

@@ -107,6 +107,15 @@ what the compiler says, and where the defect is judged to be. Run one with
   does not write the call as a cell, or `memory.lus`, whose declaration
   says otherwise.
 
+- `memory/padding_read.lus`. tokens.md, Bytes, and proofs.md, The bytes of
+  a value: the bytes of a `Packed` cell read whole and read back at its
+  type are its value again, `v` (accepted); the bytes of a `Padded` cell
+  hold padding, `.Uninitialized`, so reading them is LUS4005. The compiler
+  reads `whole` back as the record of the numbers of its bytes, not `v`
+  (LUS2001), and faults at `padded` (LUS9003, "a value whose argument is
+  not of the type of its binder": `Array(Byte, 8)` against
+  `List(Content(Byte))`).
+
 ## The library, and what stays unverified
 
 The library now says what the text says: `threads.lus` has `Level`,

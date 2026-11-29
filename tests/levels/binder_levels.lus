@@ -1,0 +1,10 @@
+// theory.md, Universes, Variance: a level only in the types of the leading
+// binders of a definition is a binder level, irrelevant in a call that
+// gives every argument and invariant elsewhere. So `Id` is called at two
+// levels, and given whole to another former where its binder takes `Type`.
+Id = function (T: Type) -> Type { T };
+at_a_sort: Id(Type) = u64; //~ RULE theory.md#universes/variance
+at_a_type: Id(u64) = 5;
+Twice = function (F: function (T: Type) -> Type, X: Type) -> Type { F(F(X)) };
+given_whole: Twice(Id, u64) = 7;
+sorts: Twice(Id, Type) = u64;
