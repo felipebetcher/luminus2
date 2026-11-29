@@ -17,7 +17,9 @@ what the compiler says, and where the defect is judged to be. Run one with
   binders of a call are checked in the order of the declaration, and one
   whose type reads a binder that failed is not): `once(T = Token, value =
   token)` is LUS2019 at `T`, and the compiler also says LUS4001 of
-  `value`, whose type reads `T`.
+  `value`, whose type reads `T`. And `kept_ahead`, a value used once
+  declared ahead of its definition, is marked LUS2031 at the definition;
+  the compiler says it at the declaration, line 63.
 - `tokens/opened_not_full.lus`. tokens.md, Cutting and mending: a step
   inside a cell whose content is a variable is opened where `Full` of it
   holds (`known`, accepted) and is LUS4005 where nothing says so
