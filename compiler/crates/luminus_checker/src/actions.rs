@@ -37,7 +37,7 @@ use luminus_terms::{Acts, Declaration, Member, Read};
 
 use luminus_rules::{Conversion, Wrong};
 
-use crate::elaboration::{Elaborator, Stop, blame, stand_under};
+use crate::elaboration::{Elaborator, Stop, blame};
 use crate::names::Place;
 
 /// States on each definition of the block whether it is an action, from
@@ -96,9 +96,10 @@ pub(crate) fn settle(check: &mut Elaborator<'_>) {
     }
     crate::unknowns::clear_ready(check);
     for kept in check.elaboration.logs.late_comparisons.take() {
-        let from = stand_under(check, kept.refined);
-        let compared = crate::unify::converted_at_last(check, kept.found, kept.expected);
-        stand_under(check, from);
+        let comparison = kept.comparison;
+        let compared = luminus_rules::Check::where_asked(check, &comparison, |check| {
+            crate::unify::converted_at_last(check, comparison.found(), comparison.expected())
+        });
         let wrong = match compared {
             Ok(Conversion::Equal) => continue,
             Ok(Conversion::Apart(_)) => Wrong::Mismatch.into(),

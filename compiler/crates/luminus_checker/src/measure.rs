@@ -107,14 +107,14 @@ enum Callee {
 }
 
 /// A call of a definition of the part in a body of the part. It stood
-/// where its fuel was made.
+/// where its fuel was made, under the refinement the rules keep with that
+/// unknown (`Check::in_scope_of`).
 struct Call {
     /// What it passes for the fuel, and that unknown as a value where the
     /// call stands.
     fuel: Unknown,
     passed: Value,
     at: At,
-    refined: Option<luminus_rules::Refinement>,
     /// The definition it calls, by its place in the part.
     callee: usize,
 }
@@ -740,13 +740,11 @@ fn inner_call(
     let (fuel, typed) =
         crate::expression::unknown_at(check, parameter.expected, at, Purpose::Made)?;
     let passed = check.value(&typed)?;
-    let refined = check.refinement();
     let run = &mut check.elaboration;
     let call = Call {
         fuel,
         passed,
         at,
-        refined,
         callee,
     };
     let part = run.context.get_mut::<Fuel>(inside);
@@ -1069,17 +1067,11 @@ fn goes_down(
     for measured in &part.members {
         let binder = measured.binder.ok_or(luminus_rules::Wrong::Malformed)?;
         for call in &measured.calls {
-            let there = crate::elaboration::Surroundings {
-                standing: crate::elaboration::standing_of(check, call.fuel),
-                depth: check.writer().unknown_depth(call.fuel),
-                parts: crate::elaboration::Parts::Apart,
-            };
-            let below = crate::elaboration::elsewhere(check, there, |check| {
-                let from = crate::elaboration::stand_under(check, call.refined);
-                let below = below(check, binder, call);
-                crate::elaboration::stand_under(check, from);
-                below
-            })?;
+            let below = crate::elaboration::where_entry_stands(
+                check,
+                (call.fuel, crate::elaboration::Parts::Apart),
+                |check| below(check, binder, call),
+            )??;
             match below {
                 Ok(()) => decided += 1,
                 Err(NotBelow::Fails(fails)) => return Ok(Down::Until { decided, fails }),
@@ -1306,17 +1298,11 @@ fn steps_at(
     let binder = measured.binder.ok_or(luminus_rules::Wrong::Malformed)?;
     let fuel_type = check.local_type(binder);
     let measure = measure_of(check, fuel_type)?;
-    let there = crate::elaboration::Surroundings {
-        standing: crate::elaboration::standing_of(check, call.fuel),
-        depth: check.writer().unknown_depth(call.fuel),
-        parts: crate::elaboration::Parts::Apart,
-    };
-    crate::elaboration::elsewhere(check, there, |check| {
-        let from = crate::elaboration::stand_under(check, call.refined);
-        let step = step_at(check, binder, call, measure);
-        crate::elaboration::stand_under(check, from);
-        step
-    })
+    crate::elaboration::where_entry_stands(
+        check,
+        (call.fuel, crate::elaboration::Parts::Apart),
+        |check| step_at(check, binder, call, measure),
+    )?
 }
 
 /// What the measure does at a call, where it stands: it stays where the
@@ -1380,14 +1366,11 @@ fn ordered(
         let Some((&last, before)) = values.split_last() else {
             return Ok(None);
         };
-        let there = crate::elaboration::Surroundings {
-            standing: crate::elaboration::standing_of(check, measured.scope),
-            depth: check.writer().unknown_depth(measured.scope),
-            parts: crate::elaboration::Parts::Apart,
-        };
-        let built = crate::elaboration::elsewhere(check, there, |check| {
-            nested_fuel(check, (every, every_type), last, before, place)
-        })?;
+        let built = crate::elaboration::where_entry_stands(
+            check,
+            (measured.scope, crate::elaboration::Parts::Apart),
+            |check| nested_fuel(check, (every, every_type), last, before, place),
+        )??;
         let Some((made, made_type, measure)) = built else {
             return Ok(None);
         };

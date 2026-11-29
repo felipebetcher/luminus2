@@ -993,14 +993,6 @@ const DECIDERS: &[Decider] = &[
         "luminus_checker/",
         &[
             (
-                "luminus_checker/src/unify.rs free fits_or_waits",
-                "a comparison that waits: the one place it is kept",
-            ),
-            (
-                "luminus_checker/src/unify.rs free compare",
-                "a comparison that waited, asked again",
-            ),
-            (
                 "luminus_checker/src/expression.rs free unapplied",
                 "a fit tried and given up: whether a name stands for the function expected",
             ),
@@ -1048,8 +1040,9 @@ const DECIDERS: &[Decider] = &[
         ".fits(",
         "luminus_checker/",
         &[(
-            "luminus_checker/src/unify.rs free fit",
-            "the one asker of the rules' fit, which goes on from what it left blocked",
+            "luminus_checker/src/unify.rs free fit_or_kept",
+            "the one asker of the rules' fit, which goes on from what it left blocked and \
+             hands on the comparison the rules made, for whoever keeps it",
         )],
     ),
     // Which parts the rules only check is `Check::inferable`.

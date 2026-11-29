@@ -143,7 +143,7 @@ use luminus_terms::Read as _;
 use luminus_terms::{Class, Known, Unknown};
 
 use crate::deciders::{Decision, When};
-use crate::elaboration::{Elab, Elaborator, Stop, blame, stand_under};
+use crate::elaboration::{Elab, Elaborator, Stop, blame};
 use crate::names::{At, Place};
 use crate::unknowns::{Purpose, Waiting, Waits};
 use crate::walk::take_up_chosen;
@@ -216,9 +216,9 @@ pub(crate) fn undecided(
         }
     }
     match (check.of_pairs(waiting), kept) {
-        (Conversion::Blocked(blocked), Some(Comparison { found, expected })) => {
+        (Conversion::Blocked(blocked), Some(comparison)) => {
             if let Some(on) = check.first_waits_on(blocked) {
-                comparison_waits(check, found, expected, on);
+                comparison_waits(check, comparison, on);
             }
             Ok(Conversion::Equal)
         }
@@ -308,8 +308,10 @@ pub(crate) fn fit(
     found: Value,
     expected: Value,
 ) -> Result<(), Refusal> {
-    let fitted = check.fits(found, expected)?;
-    answered_question(check, fitted, false)
+    match fit_or_kept(check, found, expected)? {
+        None => Ok(()),
+        Some((_, unknown)) => Err(Refusal::Stuck(unknown)),
+    }
 }
 
 /// Whether two values convert, by conversion alone and what it leaves
@@ -784,12 +786,35 @@ pub(crate) fn fits_or_waits(
     found: Value,
     expected: Value,
 ) -> Result<(), Refusal> {
-    match crate::unify::fit(check, found, expected) {
-        Err(Refusal::Stuck(unknown)) => {
-            comparison_waits(check, found, expected, unknown);
+    match fit_or_kept(check, found, expected)? {
+        Some((comparison, unknown)) => {
+            comparison_waits(check, comparison, unknown);
             Ok(())
         }
-        answer => answer,
+        None => Ok(()),
+    }
+}
+
+/// As `fit`, and where the comparison still waits, the comparison the
+/// rules made of it, which holds the refinement it was asked under, and
+/// what it waits on: whoever keeps it asks it again there
+/// (`Check::where_asked`).
+///
+/// # Errors
+///
+/// `Mismatch`, `Level`, and a comparison that waits where the rules
+/// handed none.
+fn fit_or_kept(
+    check: &mut Elaborator<'_>,
+    found: Value,
+    expected: Value,
+) -> Result<Option<(Comparison, Unknown)>, Refusal> {
+    let fitted = check.fits(found, expected)?;
+    let asked = fitted.waiting().first().map(|(_, comparison)| *comparison);
+    match (answered_question(check, fitted, false), asked) {
+        (Ok(()), _) => Ok(None),
+        (Err(Refusal::Stuck(unknown)), Some(comparison)) => Ok(Some((comparison, unknown))),
+        (Err(refusal), _) => Err(refusal),
     }
 }
 
@@ -797,16 +822,13 @@ pub(crate) fn fits_or_waits(
 /// to ask it again once the unknown is solved.
 pub(crate) fn comparison_waits(
     check: &mut Elaborator<'_>,
-    found: Value,
-    expected: Value,
+    comparison: Comparison,
     unknown: Unknown,
 ) {
     let run = &check.elaboration;
-    let (place, refined) = (run.place(run.standing_at), check.refinement());
-    crate::elaboration::unknowns(check).wait_new(
-        unknown,
-        Waiting::new(Waits::Comparison { found, expected }, place, refined),
-    );
+    let place = run.place(run.standing_at);
+    crate::elaboration::unknowns(check)
+        .wait_new(unknown, Waiting::new(Waits::Comparison(comparison), place));
 }
 
 fn compare(
@@ -816,23 +838,19 @@ fn compare(
     place: Place,
     kept: Option<u32>,
 ) -> Elab<()> {
-    match crate::unify::fit(check, found, expected) {
-        Ok(()) => {
+    match fit_or_kept(check, found, expected) {
+        Ok(None) => {
             if let Some(kept) = kept {
                 crate::elaboration::unknowns(check).settle(kept);
             }
             Ok(())
         }
-        Err(Refusal::Stuck(unknown)) => {
-            let refined = check.refinement();
+        Ok(Some((comparison, unknown))) => {
             let unknowns = crate::elaboration::unknowns(check);
             match kept {
                 Some(kept) => unknowns.wait(unknown, kept),
                 None => {
-                    unknowns.wait_new(
-                        unknown,
-                        Waiting::new(Waits::Comparison { found, expected }, place, refined),
-                    );
+                    unknowns.wait_new(unknown, Waiting::new(Waits::Comparison(comparison), place));
                 }
             }
             Ok(())
@@ -959,19 +977,17 @@ fn drain_since(check: &mut Elaborator<'_>, mark: usize) -> Elab<()> {
         let waiting = crate::elaboration::step(check, kept);
         match waiting.what {
             Waits::Done => {}
-            Waits::Comparison { found, expected } => {
-                let (place, refined) = (waiting.place, waiting.refined);
-                let from = stand_under(check, refined);
-                let compared = compare(check, found, expected, place, Some(kept));
-                stand_under(check, from);
-                compared?;
+            Waits::Comparison(comparison) => {
+                let place = waiting.place;
+                Check::where_asked(check, &comparison, |check| {
+                    let (found, expected) = (comparison.found(), comparison.expected());
+                    compare(check, found, expected, place, Some(kept))
+                })?;
             }
             Waits::Kind(ref question) => {
-                let (question, place, refined) = (question.clone(), waiting.place, waiting.refined);
+                let (question, place) = (question.clone(), waiting.place);
                 crate::elaboration::unknowns(check).settle(kept);
-                let from = stand_under(check, refined);
                 let asked = check.kind_asked(question);
-                stand_under(check, from);
                 asked.map_err(|refusal| blame(check, Stop::Refusal(refusal), place.at))?;
             }
             // A walk taken up may solve what wakes the next, which is
@@ -1211,7 +1227,6 @@ struct Open {
     type_: Value,
     at: At,
     role: Purpose,
-    refined: Option<luminus_rules::Refinement>,
 }
 
 /// An open unknown whose type is no token's: what a stage that builds a
@@ -1286,7 +1301,6 @@ impl Open {
             type_: check.entry_type(entry.unknown).ok_or(Wrong::Malformed)?,
             at: entry.place.at,
             role: entry.role.clone(),
-            refined: entry.refined,
         }))
     }
 }
@@ -1383,7 +1397,6 @@ fn stages(check: &mut Elaborator<'_>, over: Over, ending: Ending) -> Elab<()> {
                                         ended: ending.ended(),
                                     },
                                     place,
-                                    open.refined,
                                 ),
                             );
                         }
@@ -1444,13 +1457,15 @@ fn staged(check: &mut Elaborator<'_>, stage: Stage, open: &Open, ending: Ending)
         Stage::Hypothesis => in_own_scope(check, open.unknown, |check, own| {
             hypothesis(check, &by, own, open.type_, open.at)
         })
+        .map_err(Stop::from)
+        .and_then(|found| found)
         .map_err(|stop| blame(check, stop, open.at))?
         .into(),
         Stage::Deciders => {
             let when = ending.when();
             match in_own_scope(check, open.unknown, |check, own| {
-                crate::deciders::decide(check, &by, own, open.type_, open.at, open.refined, when)
-            })? {
+                crate::deciders::decide(check, &by, own, open.type_, open.at, when)
+            })?? {
                 Decision::Solved => Staged::Solved,
                 Decision::Waits(on) => Staged::Waits(on),
                 Decision::Open => Staged::NotMine,
@@ -1539,9 +1554,8 @@ fn token(check: &mut Elaborator<'_>, open: &Open, ending: Ending) -> Elab<Staged
         return Ok(Staged::NotMine);
     };
     let (unknown, type_, at) = (open.unknown, open.type_, open.at);
-    let from = stand_under(check, open.refined);
     // The token is found, and used where its binder stood, in the scope
-    // the unknown was made in.
+    // the unknown was made in, under the refinement it was made under.
     let found = in_own_scope(check, unknown, |check, _| {
         let crate::names::At::Node(node) = at else {
             return Ok::<_, crate::elaboration::Stop>(Staged::NotMine);
@@ -1632,23 +1646,27 @@ fn token(check: &mut Elaborator<'_>, open: &Open, ending: Ending) -> Elab<Staged
         let _used = used?;
         Ok(Staged::Solved)
     });
-    stand_under(check, from);
-    found.map_err(|stop| blame(check, stop, at))
+    found
+        .map_err(Stop::from)
+        .and_then(|found| found)
+        .map_err(|stop| blame(check, stop, at))
 }
 
 /// The stage of the one value of a type. The type is read under the
 /// refinement the unknown was made under: a branch that learned `a` is
 /// `.Zero` has ended by now, and `a <= b` has one value there alone.
 fn one_value(check: &mut Elaborator<'_>, open: ValueOpen<'_>) -> Elab<bool> {
-    let from = stand_under(check, open.refined);
-    let only = check.one_value(open.type_);
-    let solved = match only {
-        Ok(Some(only)) => check
-            .solve_to(open.unknown, only, None)
-            .map(|solved| solved.is_ok()),
-        _ => Ok(false),
-    };
-    stand_under(check, from);
+    let (only, solved) = Check::in_scope_of(check, open.unknown, |check| {
+        let only = check.one_value(open.type_);
+        let solved = match only {
+            Ok(Some(only)) => check
+                .solve_to(open.unknown, only, None)
+                .map(|solved| solved.is_ok()),
+            _ => Ok(false),
+        };
+        (only, solved)
+    })
+    .map_err(|wrong| blame(check, wrong.into(), open.at))?;
     match only {
         Ok(Some(_)) => Ok(solved?),
         Ok(None) | Err(Refusal::Stuck(_)) => Ok(false),
@@ -1662,12 +1680,13 @@ fn one_value(check: &mut Elaborator<'_>, open: ValueOpen<'_>) -> Elab<bool> {
 /// in the scope and under the refinement the unknown was made in, before
 /// any hypothesis or decider.
 fn from_table(check: &mut Elaborator<'_>, by: &ByStages, open: ValueOpen<'_>) -> Elab<bool> {
-    let from = stand_under(check, open.refined);
     let filled = in_own_scope(check, open.unknown, |check, _| {
         crate::operators::from_table(check, by, open.unknown, open.type_)
     });
-    stand_under(check, from);
-    filled.map_err(|stop| blame(check, stop, open.at))
+    filled
+        .map_err(Stop::from)
+        .and_then(|filled| filled)
+        .map_err(|stop| blame(check, stop, open.at))
 }
 
 /// The stage of a default: the equation of the binder with it, a
@@ -1688,12 +1707,14 @@ fn default(check: &mut Elaborator<'_>, open: ValueOpen<'_>) -> Elab<()> {
     };
     let (unknown, at) = (open.unknown, open.at);
     let place = crate::elaboration::unknowns(check).entry(unknown).place;
-    let binder = in_own_scope(check, unknown, |check, _| check.unknown_read_here(unknown))
-        .map_err(|wrong| blame(check, wrong.into(), at))?;
-    let from = stand_under(check, open.refined);
-    let compared = compare(check, default, binder, place, None);
-    stand_under(check, from);
-    compared
+    // Read and compared in the unknown's scope, under its refinement.
+    in_own_scope(check, unknown, |check, _| {
+        let binder = check.unknown_read_here(unknown)?;
+        compare(check, default, binder, place, None)
+    })
+    .map_err(Stop::from)
+    .and_then(|compared| compared)
+    .map_err(|stop| blame(check, stop, at))
 }
 
 /// That the walk stands where an unknown was made (`in_own_scope`). A
@@ -1717,14 +1738,16 @@ impl Own {
 /// scope, and a value found through it may read what the unknown cannot
 /// stand on: the result of a loop, bound in front of the statement the
 /// loop is the value of, taken as the proof of a hole inside the loop's
-/// own body is a call of the loop that does not go down. The only maker
-/// of an `Own`. O(the binders between the two scopes), none where the
-/// walk stands there already.
+/// own body is a call of the loop that does not go down. It runs under
+/// the refinement the unknown was made under, which the rules put in
+/// force (`Check::in_scope_of`). The only maker of an `Own`. O(the
+/// binders between the two scopes), none where the walk stands there
+/// already.
 pub(crate) fn in_own_scope<'s, T>(
     check: &mut Elaborator<'s>,
     unknown: Unknown,
     stage: impl FnOnce(&mut Elaborator<'s>, &Own) -> T,
-) -> T {
+) -> Result<T, Wrong> {
     let own = Own { unknown };
     let standing = crate::elaboration::standing_of(check, unknown);
     let here = check.elaboration.standing(check.writer().environment_now());
@@ -1732,14 +1755,15 @@ pub(crate) fn in_own_scope<'s, T>(
         && here.environment == standing.environment
         && (here.self_value, here.self_type) == (standing.self_value, standing.self_type)
     {
-        return stage(check, &own);
+        // The writer stands there already: the rules put the unknown's
+        // refinement in force, and the parts in work are its own.
+        return Check::in_scope_of(check, unknown, |check| stage(check, &own));
     }
-    let there = crate::elaboration::Surroundings {
-        standing,
-        depth: check.writer().unknown_depth(unknown),
-        parts: crate::elaboration::Parts::Apart,
-    };
-    crate::elaboration::elsewhere(check, there, |check| stage(check, &own))
+    crate::elaboration::where_entry_stands(
+        check,
+        (unknown, crate::elaboration::Parts::Apart),
+        |check| stage(check, &own),
+    )
 }
 
 /// Whether the decisions of proofs answer for an unknown of a role: a
@@ -2868,7 +2892,7 @@ fn propositions_with_unknowns(check: &mut Elaborator<'_>, since: usize) -> Elab<
         if in_own_scope(check, unknown, |check, _| {
             matches!(check.found_in_scope(type_), Ok(true))
                 && !matches!(crate::tokens::is_fact(check, type_), Ok(true))
-        }) {
+        })? {
             open.push((unknown, type_));
         }
     }
@@ -2911,7 +2935,7 @@ fn answer_all<'s>(check: &mut Elaborator<'s>, open: &[(Unknown, Value)]) -> Elab
             });
             continue;
         }
-        let found = in_own_scope(check, unknown, |check, own| candidates(check, own, type_))?;
+        let found = in_own_scope(check, unknown, |check, own| candidates(check, own, type_))??;
         choices.push(Choice {
             found,
             next: 0,
@@ -2939,7 +2963,7 @@ fn answer_all<'s>(check: &mut Elaborator<'s>, open: &[(Unknown, Value)]) -> Elab
                     crate::unify::fit(check, held, type_).is_ok()
                         && check.solve_to(unknown, value, None)?.is_ok(),
                 )
-            })?;
+            })??;
             if fits && drain(check).is_ok() {
                 choices.last_mut().ok_or(Wrong::Malformed)?.trial = Some(trial);
                 break;
@@ -3094,31 +3118,32 @@ pub(crate) fn answered_where_it_stands(check: &mut Elaborator<'_>, unknown: Unkn
 fn ask_at_last(check: &mut Elaborator<'_>, kept: Vec<usize>, blames: bool) -> Elab<()> {
     for kept in kept {
         let waiting = crate::elaboration::step(check, kept as u32);
-        let Waits::Comparison { found, expected } = &waiting.what else {
+        let Waits::Comparison(comparison) = waiting.what else {
             continue;
         };
-        let (found, expected, place, refined) = (*found, *expected, waiting.place, waiting.refined);
-        let from = stand_under(check, refined);
+        let place = waiting.place;
+        let (found, expected) = (comparison.found(), comparison.expected());
         // Kept where the two come out equal; what any other answer did is
         // taken back.
         // An answer given up leaves what it waits on, or that the two are
         // apart, and none of its values.
-        let tried = crate::elaboration::attempt(check, |check| {
-            Ok(
-                match crate::unify::converted_at_last(check, found, expected) {
-                    Ok(Conversion::Equal) => crate::elaboration::Tried::Kept(()),
-                    Ok(Conversion::Apart(apart)) => {
-                        crate::elaboration::Tried::GivenUp(Ok(Err(apart)))
-                    }
-                    Ok(Conversion::Blocked(blocked)) => match check.first_waits_on(blocked) {
-                        Some(on) => crate::elaboration::Tried::GivenUp(Ok(Ok(on))),
-                        None => crate::elaboration::Tried::GivenUp(Err(Wrong::Malformed)),
+        let tried = Check::where_asked(check, &comparison, |check| {
+            crate::elaboration::attempt(check, |check| {
+                Ok(
+                    match crate::unify::converted_at_last(check, found, expected) {
+                        Ok(Conversion::Equal) => crate::elaboration::Tried::Kept(()),
+                        Ok(Conversion::Apart(apart)) => {
+                            crate::elaboration::Tried::GivenUp(Ok(Err(apart)))
+                        }
+                        Ok(Conversion::Blocked(blocked)) => match check.first_waits_on(blocked) {
+                            Some(on) => crate::elaboration::Tried::GivenUp(Ok(Ok(on))),
+                            None => crate::elaboration::Tried::GivenUp(Err(Wrong::Malformed)),
+                        },
+                        Err(wrong) => crate::elaboration::Tried::GivenUp(Err(wrong)),
                     },
-                    Err(wrong) => crate::elaboration::Tried::GivenUp(Err(wrong)),
-                },
-            )
+                )
+            })
         });
-        stand_under(check, from);
         let compared = match tried? {
             crate::elaboration::Tried::Kept(()) => Ok(None),
             crate::elaboration::Tried::GivenUp(other) => other.map(Some),
@@ -3147,30 +3172,24 @@ fn ask_at_last(check: &mut Elaborator<'_>, kept: Vec<usize>, blames: bool) -> El
                         .any(|late| late.unknown() == on)
                 {
                     let unknowns = crate::elaboration::unknowns(check);
-                    let refined = unknowns.step(kept as u32).refined;
                     unknowns.settle(kept as u32);
                     let run = &mut check.elaboration;
                     run.logs
                         .late_comparisons
-                        .push(crate::elaboration::LateComparison {
-                            found,
-                            expected,
-                            place,
-                            refined,
-                        });
+                        .push(crate::elaboration::LateComparison { comparison, place });
                 }
             }
             Ok(Some(Err(_))) if !blames => {}
             Ok(Some(Err(_))) => {
-                let from = stand_under(check, refined);
-                let error = crate::printer::mismatch(
-                    check,
-                    found,
-                    expected,
-                    "theory.md#conversion-and-equality",
-                    place.at,
-                );
-                stand_under(check, from);
+                let error = Check::where_asked(check, &comparison, |check| {
+                    crate::printer::mismatch(
+                        check,
+                        found,
+                        expected,
+                        "theory.md#conversion-and-equality",
+                        place.at,
+                    )
+                });
                 return Err(error);
             }
             Err(wrong) => {

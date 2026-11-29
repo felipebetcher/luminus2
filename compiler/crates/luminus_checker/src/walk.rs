@@ -65,7 +65,7 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::Check;
-use luminus_rules::{Comparison, Conversion, Expected, Later, Subject, Typed, Value};
+use luminus_rules::{Conversion, Expected, Later, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::{Read as _, Unknown};
 
@@ -228,11 +228,8 @@ pub(crate) fn postpone<'s>(
             .map(|open| open.0),
         reservation,
     };
-    let refined = check.refinement();
-    crate::elaboration::unknowns(check).wait_walk(
-        on,
-        Waiting::new(Waits::Walk(Box::new(walk)), place, refined),
-    );
+    crate::elaboration::unknowns(check)
+        .wait_walk(on, Waiting::new(Waits::Walk(Box::new(walk)), place));
     Ok(typed)
 }
 
@@ -305,11 +302,8 @@ pub(crate) fn keep_moves<'s>(
             .map(|open| open.0),
         reservation: Some(reservation),
     };
-    let refined = check.refinement();
-    crate::elaboration::unknowns(check).wait_walk(
-        on,
-        Waiting::new(Waits::Walk(Box::new(walk)), place, refined),
-    );
+    crate::elaboration::unknowns(check)
+        .wait_walk(on, Waiting::new(Waits::Walk(Box::new(walk)), place));
     Ok(Some(MovesKept {
         names: [token, rest],
         until: placeholder,
@@ -359,8 +353,6 @@ pub(crate) fn take_up_woken(check: &mut Elaborator<'_>, kept: u32) -> Elab<()> {
 /// Takes up a walk: its step goes on where it stood, or what it chose at
 /// an end is walked, and its term solves the unknown that stood for it.
 fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) -> Elab<()> {
-    let standing_of =
-        |check: &mut Elaborator<'_>, unknown| crate::elaboration::standing_of(check, unknown);
     let waiting = crate::elaboration::unknowns(check).step_mut(kept);
     if !matches!(waiting.what, Waits::Walk(_)) {
         return Ok(());
@@ -370,24 +362,16 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
     };
     let walk = *walk;
     let at = waiting.place.at;
-    let refined = waiting.refined;
     // A call of a loop ends its path: no statement binds what it gives.
     let jump = matches!(walk.step, Step::Turn { .. });
 
-    let standing = standing_of(check, walk.placeholder);
-    let depth = check.writer().unknown_depth(walk.placeholder);
-    let there = crate::elaboration::Surroundings {
-        standing,
-        depth,
-        parts: crate::elaboration::Parts::Kept,
-    };
     // Terms were written around where the walk stood: nothing is bound
     // in front from it. What the branches around it learned is in force
-    // again.
-    let resumed = crate::elaboration::elsewhere(check, there, |check| {
-        let under = crate::elaboration::stand_under(check, refined);
+    // again, as the rules kept it with the placeholder and the walk.
+    let there = (walk.placeholder, crate::elaboration::Parts::Kept);
+    let resumed = crate::elaboration::where_entry_stands(check, there, |check| {
         let later = &walk.later;
-        let resumed = Check::resumed(check, later, walk.step, |check, step| {
+        Check::resumed(check, later, walk.step, |check, step| {
             // Moves are found where their request stood: the search
             // reads the path to there.
             let stood = matches!(step, Step::Moves(_))
@@ -401,11 +385,9 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
                 crate::tokens::index::stand_back(check, stood);
             }
             outcome
-        });
-        crate::elaboration::stand_under(check, under);
-        resumed
+        })
     });
-    let (outcome, gave) = match resumed {
+    let (outcome, gave) = match resumed.and_then(|resumed| resumed) {
         Ok(resumed) => resumed,
         Err(wrong) => return Err(blame(check, wrong.into(), at)),
     };
@@ -448,17 +430,17 @@ fn take_up_alone(check: &mut Elaborator<'_>, kept: u32, chosen: Option<Choice>) 
     // learned: a function or a tuple is bound with its type, written
     // there (`luminus_rules`, `fill_unknown`), and its type is fitted to
     // the placeholder's, as the step that waited would have.
-    let under = crate::elaboration::stand_under(check, refined);
-    let filled = if check.writer().solution(walk.placeholder).is_some() {
-        solved_meanwhile(check, walk.placeholder, typed, at)
-    } else {
-        check
-            .fill_unknown(walk.placeholder, typed)
-            .map_err(Stop::Refusal)
-            .and_then(|fitted| crate::unify::fitted_at(check, fitted, at))
-    };
-    crate::elaboration::stand_under(check, under);
-    filled
+    let filled = Check::in_scope_of(check, walk.placeholder, |check| {
+        if check.writer().solution(walk.placeholder).is_some() {
+            solved_meanwhile(check, walk.placeholder, typed, at)
+        } else {
+            check
+                .fill_unknown(walk.placeholder, typed)
+                .map_err(Stop::Refusal)
+                .and_then(|fitted| crate::unify::fitted_at(check, fitted, at))
+        }
+    });
+    filled.map_err(|wrong| blame(check, wrong.into(), at))?
 }
 
 /// The part a walk gave, where a comparison solved the unknown that
@@ -484,11 +466,11 @@ fn solved_meanwhile(
     let found = check.value(&typed)?;
     check.given_up(typed);
     let expected = check.evaluate(solution, environment)?;
-    let answer = match check.conversion_asked(found, expected)? {
-        Conversion::Blocked(blocked) => {
-            crate::unify::undecided(check, blocked, Some(Comparison { found, expected }))?
+    let answer = match check.conversion_kept(found, expected)? {
+        (Conversion::Blocked(blocked), comparison) => {
+            crate::unify::undecided(check, blocked, Some(comparison))?
         }
-        answer => answer,
+        (answer, _) => answer,
     };
     match answer {
         Conversion::Equal => Ok(()),

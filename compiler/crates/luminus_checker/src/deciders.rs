@@ -80,7 +80,7 @@ use luminus_rules::{
 };
 use luminus_terms::Unknown;
 
-use crate::elaboration::{Elab, Elaborator, Stop, blame, stand_under};
+use crate::elaboration::{Elab, Elaborator, Stop, blame};
 use crate::names::At;
 use crate::roles::Role;
 use crate::unify::{Fact, Own, in_own_scope};
@@ -900,15 +900,15 @@ pub(crate) enum Decision {
 }
 
 /// The hole of `own` decided where it stands, under the refinement it was
-/// made under, of its type `goal`. A failure is reported where `when`
-/// says so. Asked by the driver of stages alone (`ByStages`).
+/// made under, which standing there put in force (`in_own_scope`), of its
+/// type `goal`. A failure is reported where `when` says so. Asked by the
+/// driver of stages alone (`ByStages`).
 pub(crate) fn decide(
     check: &mut Elaborator<'_>,
     _: &crate::unify::ByStages,
     own: &Own,
     goal: Value,
     at: At,
-    refined: Option<luminus_rules::Refinement>,
     when: When,
 ) -> Elab<Decision> {
     let given = check
@@ -917,9 +917,7 @@ pub(crate) fn decide(
         .kept_decisions
         .get(&own.unknown())
         .map(|kept| kept.hypotheses.clone());
-    let from = stand_under(check, refined);
     let outcome = run(check, own, goal, at, when, given);
-    stand_under(check, from);
     // What the rules refused on the way is said where the hole stands.
     let outcome = outcome.map_err(|stop| blame(check, stop, at))?;
     Ok(match outcome {
@@ -982,7 +980,7 @@ pub(crate) fn hole_quietly(
     )?;
     let outcome = in_own_scope(check, hole, |check, own| {
         run(check, own, goal, at, When::Quietly, None)
-    })?;
+    })??;
     let answer = match outcome {
         Outcome::Solved => Quietly::Proved(()),
         Outcome::Failed(Failure::Refuted(refutation)) => Quietly::Refuted(refutation),
@@ -1026,7 +1024,7 @@ pub(crate) fn quietly<R: crate::elaboration::Leaves>(
             let at = at.unwrap_or_else(|| crate::elaboration::unknowns(check).entry(hole).place.at);
             let outcome = in_own_scope(check, hole, |check, own| {
                 run(check, own, goal, at, When::Quietly, given)
-            })?;
+            })??;
             Ok::<_, crate::elaboration::Stop>((outcome, typed))
         })();
         Ok(match made {
@@ -1097,7 +1095,7 @@ pub(crate) fn contradicted(
                 None => false,
             })
         })
-    })
+    })?
 }
 
 /// Asks the goal, writes its proof, and keeps a wait or reports a failure

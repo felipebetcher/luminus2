@@ -55,14 +55,16 @@
 //!
 //! **Walking elsewhere.** There is one way to walk elsewhere and come back
 //! (`elsewhere`): it enters the other scope and the parts in work there,
-//! and closes in the writer what the walk left open
-//! (`TermBuilder::attach`), whatever the walk answers.
+//! whatever the walk answers, inside the bracket of the rules that moves
+//! the writer and the refinement there and back: where an entry stands
+//! (`where_entry_stands`, `Check::in_scope_of`) or at the top of the block
+//! (`Check::at_top`).
 
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_rules::{
-    Budget, Check, Checkpoint, Environment, Local, MadeAs, Refinement, Refusal, Typed, Value, Wrong,
+    Budget, Check, Checkpoint, Environment, Local, MadeAs, Refusal, Typed, Value, Wrong,
 };
 use luminus_structures::PersistentMap;
 use luminus_syntax::{Node, Statement, Token};
@@ -235,9 +237,7 @@ pub(crate) fn step<'c, 's>(
 pub(crate) fn start<'s>(check: &mut Elaborator<'s>, statement: Statement<'s>, index: u32) {
     unknowns(check);
     // The binders a failed statement left open are given up.
-    let writer = &mut check.check;
-    drop(writer.detach(luminus_terms::Depth::OUTERMOST));
-    writer.stand_in(luminus_rules::Fresh::NEW, Environment::EMPTY);
+    check.check.statement_starts();
     check.elaboration.start(statement, index);
 }
 
@@ -332,14 +332,15 @@ pub(crate) fn position_of<T>(scope: &[T], level: luminus_terms::BinderLevel) -> 
 }
 
 /// Where a walk stands, besides the binders of its scope: where it
-/// stood, how many binders the writer stands under, and whether the
-/// parts in work around it (the frames of the context, `context.rs`)
-/// are its own or set aside. A walk taken up elsewhere and a
-/// member written at the top of a block go there through `elsewhere`
-/// alone, which brings all of it back on every path.
+/// stood, and whether the parts in work around it (the frames of the
+/// context, `context.rs`) are its own or set aside. A walk taken up
+/// elsewhere and a member written at the top of a block go there through
+/// `elsewhere` alone, which brings all of it back on every path. The
+/// writer and the refinement in force are the rules' to move, inside
+/// one of their brackets: where an entry stands (`Check::in_scope_of`)
+/// or at the top (`Check::at_top`).
 pub(crate) struct Surroundings {
     pub(crate) standing: Standing,
-    pub(crate) depth: luminus_terms::Depth,
     pub(crate) parts: Parts,
 }
 
@@ -352,22 +353,21 @@ pub(crate) enum Parts {
 }
 
 /// Walks in `to` and comes back where the walk was, whatever the walk
-/// answers: the binders it left open in the writer are closed there
-/// (`TermBuilder::attach`). O(the binders between the two scopes).
+/// answers. It moves what the checker holds of where it stands; it is
+/// run inside the bracket of the rules that moves the writer there
+/// (`Surroundings`). O(the binders between the two scopes).
 pub(crate) fn elsewhere<'s, T>(
     check: &mut Elaborator<'s>,
     to: Surroundings,
     walk: impl FnOnce(&mut Elaborator<'s>) -> T,
 ) -> T {
-    let (run, writer) = (&mut check.elaboration, &mut check.check);
+    let (run, writer) = (&mut check.elaboration, &check.check);
     let from = (
         run.standing(writer.writer().environment_now()),
         run.of_statement.result_parameters.take(),
     );
     let standing = to.standing;
     run.move_to(standing.scope);
-    let detached = writer.detach(to.depth);
-    writer.stand_in(luminus_rules::Fresh::NEW, standing.environment);
     (run.of_statement.self_value, run.of_statement.self_type) =
         (standing.self_value, standing.self_type);
     run.aliases = standing.aliases;
@@ -376,18 +376,31 @@ pub(crate) fn elsewhere<'s, T>(
         Parts::Apart => Some(std::mem::take(&mut run.context)),
     };
     let answer = walk(check);
-    let (run, writer) = (&mut check.elaboration, &mut check.check);
+    let run = &mut check.elaboration;
     if let Some(context) = parts {
         run.context = context;
     }
-    writer.attach(detached);
     run.move_to(from.0.scope);
-    writer.stand_in(luminus_rules::Fresh::NEW, from.0.environment);
     (run.of_statement.self_value, run.of_statement.self_type) =
         (from.0.self_value, from.0.self_type);
     run.aliases = from.0.aliases;
     run.of_statement.result_parameters = from.1;
     answer
+}
+
+/// Walks where an entry stands, and comes back: the writer, the
+/// refinement and the scope of the entry (`Check::in_scope_of`), and
+/// what the checker holds of where it stood (`elsewhere`), the parts in
+/// work as `parts` says.
+pub(crate) fn where_entry_stands<'s, T>(
+    check: &mut Elaborator<'s>,
+    (unknown, parts): (Unknown, Parts),
+    walk: impl FnOnce(&mut Elaborator<'s>) -> T,
+) -> Result<T, Wrong> {
+    let standing = standing_of(check, unknown);
+    Check::in_scope_of(check, unknown, |check| {
+        elsewhere(check, Surroundings { standing, parts }, walk)
+    })
 }
 
 /// Why a part of a definition is not elaborated.
@@ -453,10 +466,8 @@ pub(crate) struct BinderRecord<'s> {
 /// A comparison kept to the end of the block: it waited on the value of
 /// a binding decided there (`Elaboration::late`).
 pub(crate) struct LateComparison {
-    pub(crate) found: Value,
-    pub(crate) expected: Value,
+    pub(crate) comparison: luminus_rules::Comparison,
     pub(crate) place: Place,
-    pub(crate) refined: Option<Refinement>,
 }
 
 pub(crate) struct Attempt<'s> {
@@ -1289,17 +1300,6 @@ pub(crate) fn node(node: Node) -> At {
 
 pub(crate) fn token(token: Token) -> At {
     At::Token(token)
-}
-
-/// Stands under a refinement to take up work left there, and gives back
-/// the one to come back to.
-pub(crate) fn stand_under(
-    check: &mut Elaborator<'_>,
-    refined: Option<Refinement>,
-) -> Option<Refinement> {
-    let from = check.refinement();
-    check.refine_to(refined);
-    from
 }
 
 /// The message of a budget passed (LUS9002, `language/errors.md`,

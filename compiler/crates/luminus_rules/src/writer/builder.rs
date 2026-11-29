@@ -12,6 +12,7 @@ use luminus_terms::{
     Member, Name, Read, Site, Target, Term, TermBuilder, Unknown, Variable, Written,
 };
 
+use crate::rules::count::Driver;
 use crate::rules::run::Wrong;
 use crate::rules::typed::{Fresh, Typed};
 use crate::rules::value::Environment;
@@ -469,23 +470,82 @@ impl<'s> crate::rules::check::Check<'s> {
         self.work.import(block, member)
     }
 
-    /// Sets aside the binders the writer has open, and stands under
-    /// `depth` binders no variable names: a walk of the driver taken up
-    /// stands where it stood. O(1).
-    pub fn detach(&mut self, depth: Depth) -> luminus_terms::Detached {
-        self.work.detach(depth)
+    /// Stands where an entry was made, the driver's `inside`: the writer
+    /// in the entry's scope, under the binders open there and no other,
+    /// and the refinement it was made under in force; then everything as
+    /// it was, on every path. So work kept with an entry, a walk that
+    /// waited on it or a stage that fills it, is taken up where the
+    /// entry stands, and a driver puts no other scope and no other
+    /// refinement in force. O(the refinements between the two, both
+    /// ways) beside `inside`.
+    ///
+    /// # Errors
+    ///
+    /// `Given::NotOpen` where it is no entry of a type, and nothing is
+    /// run.
+    pub fn in_scope_of<D: Driver<'s>, T>(
+        driver: &mut D,
+        unknown: Unknown,
+        inside: impl FnOnce(&mut D) -> T,
+    ) -> Result<T, crate::rules::run::Wrong> {
+        let check = driver.check();
+        let (Some(environment), Some(refined)) = (
+            check.entries.environment(unknown),
+            check.entries.refinement(unknown),
+        ) else {
+            return Err(crate::rules::run::Wrong::Given(
+                crate::rules::run::Given::NotOpen,
+            ));
+        };
+        let depth = check.work.builder.unknown_depth(unknown);
+        Ok(Self::standing_in(
+            driver,
+            (depth, environment, refined),
+            inside,
+        ))
     }
 
-    /// Brings back the binders `detach` set aside, closing with no term
-    /// any opened since. O(1).
-    pub fn attach(&mut self, detached: luminus_terms::Detached) {
-        self.work.attach(detached);
+    /// Stands at the top of the block, the driver's `inside`: no binder
+    /// open, no local in scope and no refinement in force, as a member
+    /// written there; then everything as it was, on every path. O(the
+    /// refinements in force, both ways) beside `inside`.
+    pub fn at_top<D: Driver<'s>, T>(driver: &mut D, inside: impl FnOnce(&mut D) -> T) -> T {
+        Self::standing_in(driver, (Depth::OUTERMOST, Environment::EMPTY, None), inside)
     }
 
-    /// Stands, for the next node written, in the scope of `environment`:
-    /// where the driver walks from one scope to another.
-    pub fn stand_in(&mut self, node: Fresh, environment: Environment) {
-        self.work.stand_in(node, environment);
+    fn standing_in<D: Driver<'s>, T>(
+        driver: &mut D,
+        (depth, environment, refined): (
+            Depth,
+            Environment,
+            Option<crate::rules::value::Refinement>,
+        ),
+        inside: impl FnOnce(&mut D) -> T,
+    ) -> T {
+        let check = driver.check();
+        let from = (check.work.environment_now(), check.refinement());
+        let detached = check.work.detach(depth);
+        check.work.stand_in(Fresh::NEW, environment);
+        check.refine_to(refined);
+        let opened = check.bracket_opens();
+        let answer = inside(driver);
+        let check = driver.check();
+        check.bracket_closes(opened);
+        // The binders open around are brought back whatever an attempt
+        // inside took back, as the writer stood before.
+        check.work.attach(detached);
+        check.work.stand_in(Fresh::NEW, from.0);
+        check.refine_to(from.1);
+        answer
+    }
+
+    /// Starts a statement of the block: the binders a statement that
+    /// failed left open are given up, and the writer stands at the top,
+    /// with no refinement in force. O(the refinements in force).
+    pub fn statement_starts(&mut self) {
+        drop(self.work.detach(Depth::OUTERMOST));
+        self.work.stand_in(Fresh::NEW, Environment::EMPTY);
+        self.refine_to(None);
     }
 
     /// Declares a member reserved ahead of its body, of a type a rule
@@ -528,6 +588,10 @@ impl<'s> crate::rules::check::Check<'s> {
     fn is_type_of_member(&mut self, member: Member, type_: &Typed) -> Result<(), Wrong> {
         if self.work.declaration(member).is_some() {
             return Err(Wrong::Malformed);
+        }
+        // A type made under a refinement is a type there alone.
+        if !self.in_force(type_.made.refined) {
+            return Err(Wrong::Misplaced);
         }
         match self.weak_head(type_.type_())? {
             crate::rules::value::Value::Sort(..) => Ok(()),
@@ -684,6 +748,6 @@ impl<'s> crate::rules::check::Check<'s> {
         {
             return Err(crate::rules::run::Wrong::Malformed);
         }
-        self.entry_made(unknown, type_, Environment::EMPTY)
+        self.entry_made(unknown, type_, (Environment::EMPTY, None))
     }
 }

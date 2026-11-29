@@ -101,7 +101,7 @@ use luminus_syntax::Node;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 
-use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
+use crate::elaboration::{Elab, Elaborator, Parts, Stop, node as at_node};
 use crate::loops::Handed;
 use crate::writes::{Rebinding, WriterLevel};
 
@@ -656,9 +656,9 @@ fn rested_parts(check: &mut Elaborator<'_>, met: &[Unknown]) -> Elab<(Vec<Unknow
     }
     // Each comparison as the unknowns it joins.
     let mut joins: Vec<Vec<Unknown>> = Vec::new();
-    for (on, found, expected) in crate::elaboration::unknowns(check).comparisons_waiting(from) {
-        let mut held = check.unknowns_held(found)?;
-        held.extend(check.unknowns_held(expected)?);
+    for (on, comparison) in crate::elaboration::unknowns(check).comparisons_waiting(from) {
+        let mut held = check.unknowns_held(comparison.found())?;
+        held.extend(check.unknowns_held(comparison.expected())?);
         held.push(on);
         joins.push(held);
     }
@@ -820,19 +820,19 @@ fn failing(check: &mut Elaborator<'_>, head: usize, choices: &[Choice]) -> Elab<
             let Some(at) = check.elaboration.heads[head].paths[path].at else {
                 continue;
             };
-            let there = surroundings(check, at);
-            let failed = crate::elaboration::elsewhere(check, there, |check| {
-                let mut failed = Vec::new();
-                for (part, &choice) in choices.iter().enumerate() {
-                    if !matches!(choice, Choice::Kept | Choice::Follows(_)) {
-                        continue;
+            let failed =
+                crate::elaboration::where_entry_stands(check, (at, Parts::Kept), |check| {
+                    let mut failed = Vec::new();
+                    for (part, &choice) in choices.iter().enumerate() {
+                        if !matches!(choice, Choice::Kept | Choice::Follows(_)) {
+                            continue;
+                        }
+                        if !holds(check, head, (path, part), choice)? {
+                            failed.push(part);
+                        }
                     }
-                    if !holds(check, head, (path, part), choice)? {
-                        failed.push(part);
-                    }
-                }
-                Ok::<_, Stop>(failed)
-            })?;
+                    Ok::<_, Stop>(failed)
+                })??;
             failing.extend(failed);
         }
         failing.sort_unstable();
@@ -842,15 +842,6 @@ fn failing(check: &mut Elaborator<'_>, head: usize, choices: &[Choice]) -> Elab<
     match tried {
         Tried::GivenUp(failing) => Ok(failing),
         Tried::Kept(()) => Ok(Vec::new()),
-    }
-}
-
-/// Where a walk that `at` stands for stood.
-fn surroundings(check: &mut Elaborator<'_>, at: Unknown) -> crate::elaboration::Surroundings {
-    crate::elaboration::Surroundings {
-        standing: crate::elaboration::standing_of(check, at),
-        depth: check.writer().unknown_depth(at),
-        parts: crate::elaboration::Parts::Kept,
     }
 }
 
@@ -908,12 +899,11 @@ fn opens(check: &mut Elaborator<'_>, head: usize) -> Elab<()> {
     };
     let node = check.elaboration.heads[head].node;
     let type_ = check.local_type(binder);
-    let there = surroundings(check, gate);
-    crate::elaboration::elsewhere(check, there, |check| {
+    crate::elaboration::where_entry_stands(check, (gate, Parts::Kept), |check| {
         let typed = check.written_typed(type_)?;
         let fitted = check.fill_unknown(gate, typed)?;
         crate::unify::fitted_at(check, fitted, at_node(node))
-    })
+    })?
 }
 
 /// A part solved to what its choice makes it, a function of the binders

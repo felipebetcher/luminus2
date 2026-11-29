@@ -2067,6 +2067,23 @@ impl Region {
         })
     }
 
+    /// Whether `inner` is `outer` or was made under it: what holds under
+    /// `outer` holds under `inner`. None encloses every refinement.
+    /// O(the refinements between the two).
+    #[inline]
+    pub fn encloses(&self, outer: Option<Refinement>, inner: Option<Refinement>) -> bool {
+        let mut at = inner;
+        loop {
+            if at == outer {
+                return true;
+            }
+            match at.and_then(|refinement| self.refinements.get(refinement.0)) {
+                Some(node) => at = node.parent,
+                None => return false,
+            }
+        }
+    }
+
     /// The variables defined by the refinements in force that were made
     /// under `since` and after it, the innermost first.
     #[inline]

@@ -1561,18 +1561,15 @@ pub(crate) fn decide(check: &mut Elaborator<'_>, node: Node, meeting: usize) -> 
     // The result of each join point is that type read under its binders.
     let inner = std::mem::take(&mut check.elaboration.meetings[meeting].inner);
     for one in inner {
-        let standing = crate::elaboration::standing_of(check, one.unknown);
-        let depth = check.writer().unknown_depth(one.unknown);
-        let there = crate::elaboration::Surroundings {
-            standing,
-            depth,
-            parts: crate::elaboration::Parts::Kept,
-        };
-        crate::elaboration::elsewhere(check, there, |check| {
-            let typed = one.rebinding.written(check, decided, one.level, one.open)?;
-            let fitted = check.fill_unknown(one.unknown, typed)?;
-            crate::unify::fitted_at(check, fitted, at_node(node))
-        })?;
+        crate::elaboration::where_entry_stands(
+            check,
+            (one.unknown, crate::elaboration::Parts::Kept),
+            |check| {
+                let typed = one.rebinding.written(check, decided, one.level, one.open)?;
+                let fitted = check.fill_unknown(one.unknown, typed)?;
+                crate::unify::fitted_at(check, fitted, at_node(node))
+            },
+        )??;
     }
     // The result is that type, not one it fits: it is solved to it.
     match check.waits_on(result.type_())? {

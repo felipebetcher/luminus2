@@ -49,8 +49,10 @@ impl<'s> Check<'s> {
         let detached = builder.detach(depth);
         let (unknown, _) = builder.unknown();
         builder.attach(detached);
+        // It stands in the other's scope, under the other's refinement.
         let environment = self.entry_environment(other).unwrap_or(Environment::EMPTY);
-        self.entry_made(unknown, type_, environment)?;
+        let refined = self.entries.refinement(other).flatten();
+        self.entry_made(unknown, type_, (environment, refined))?;
         self.made_as(unknown, crate::rules::entries::MadeAs::Beside(other));
         Ok(unknown)
     }
@@ -295,7 +297,8 @@ impl<'s> Check<'s> {
         environment: Environment,
     ) -> Result<(Unknown, Term), Wrong> {
         let (unknown, term) = self.work.builder.unknown();
-        self.entry_made(unknown, type_, environment)?;
+        let refined = self.refinement();
+        self.entry_made(unknown, type_, (environment, refined))?;
         self.made_as(unknown, crate::rules::entries::MadeAs::Here);
         Ok((unknown, term))
     }
@@ -565,11 +568,24 @@ impl<'s> Check<'s> {
     /// # Errors
     ///
     /// `Misplaced` where the part was not written in the unknown's scope,
-    /// or where it holds events of a walk apart not placed; `Given` where
+    /// or under its refinement, where the refinement in force is not the
+    /// unknown's, or where the part holds events of a walk apart not
+    /// placed; `Given` where
     /// the unknown is no open entry or has a value; and what the fit
     /// refuses.
     pub fn fill_unknown(&mut self, unknown: Unknown, part: Typed) -> Result<Fitted<()>, Refusal> {
         if part.depth() != self.work.builder.unknown_depth(unknown) {
+            return Err(Wrong::Misplaced.into());
+        }
+        // The part was walked in the unknown's scope, under its
+        // refinement or one around it, and is fitted under that
+        // refinement alone (`Check::in_scope_of`): what a branch entered
+        // since learned shows nothing of the unknown.
+        let refined = self.entries.refinement(unknown).flatten();
+        if self.entry_environment(unknown) != Some(part.made.environment)
+            || self.refinement() != refined
+            || !self.state.region().encloses(part.made.refined, refined)
+        {
             return Err(Wrong::Misplaced.into());
         }
         // The walk that gives it placed its events where it stood

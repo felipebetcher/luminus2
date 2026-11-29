@@ -11,7 +11,7 @@
 //! language asks for: the rules run with unknowns, and a typed term is
 //! true where it was made, so it carries that place.
 //!
-//! **Where a typed term was made** (`Made`) is three things. The
+//! **Where a typed term was made** (`Made`) is four things. The
 //! environment it is read in: its value is found there, by
 //! `Check::value`, where it is read, so no driver evaluates a part in the
 //! wrong scope. The binders open in the writer: a name bound in front of
@@ -23,7 +23,11 @@
 //! the record where it stands, wherever and whenever the part was walked.
 //! A part a rule made with no walk of its own is taken only in the
 //! position it was made in, so a part made where nothing is counted
-//! cannot stand where its uses count, nor the other way round.
+//! cannot stand where its uses count, nor the other way round. And the
+//! refinement in force: what the branches around had learned is true of
+//! it, and of its type, there alone, so a rule takes it only where that
+//! refinement is in force, and an unknown is given it only where the
+//! unknown was made under that refinement or one inside it.
 //!
 //! **Who writes.** The block in work is the check's: the writer of a
 //! block with unknowns (`Writer`), which holds the builder of the block
@@ -48,8 +52,8 @@
 //! (`judgment.rs`). One flag is read for each part taken, O(1).
 //!
 //! Time and space: a typed term is a term, a value and its place, some
-//! forty bytes, held on the stack of the walk; taking a part is O(1), and
-//! raising it O(1).
+//! fifty bytes, held on the stack of the walk; taking a part is O(the
+//! refinements in force), and raising it O(1).
 
 use luminus_terms::{Form, Read, Site, Term, TermBuilder, Unknown};
 
@@ -135,6 +139,10 @@ pub(crate) struct Made {
     /// which only `end_cell` and the statement that opens what `cell`
     /// gave take (`Check::take`, LUS4031).
     pub(crate) frame: bool,
+    /// The refinement in force where it was made: what the branches
+    /// around had learned is true of it, so it is taken only where that
+    /// refinement is in force (`Check::take`).
+    pub(crate) refined: Option<crate::rules::value::Refinement>,
 }
 
 /// Whether a part was walked where nothing is counted, so that it has
@@ -238,13 +246,17 @@ pub struct CheckedWaits {
 }
 
 impl CheckedWaits {
-    /// The part, at the type asked.
-    fn at_type(self) -> Typed {
+    /// The part, at the type asked: true where the comparison held, so
+    /// made under the refinement in force there.
+    fn at_type(self, check: &Check<'_>) -> Typed {
         let Self { found, expected } = self;
         Typed {
             term: found.term,
             type_: expected.0,
-            made: found.made,
+            made: Made {
+                refined: check.refinement(),
+                ..found.made
+            },
             value: found.value,
             holding: found.holding,
         }
@@ -254,8 +266,8 @@ impl CheckedWaits {
 impl GoesOn for CheckedWaits {
     type Step = Checked;
 
-    fn go_on<'s>(self, _: &mut Check<'s>) -> Result<Checked, Refusal> {
-        Ok(Ok(self.at_type()))
+    fn go_on<'s>(self, check: &mut Check<'s>) -> Result<Checked, Refusal> {
+        Ok(Ok(self.at_type(check)))
     }
 
     /// Two types found apart once the driver answered: the part given
@@ -412,6 +424,7 @@ impl<'s> Check<'s> {
                 logged: None,
                 check: self.identity,
                 frame: false,
+                refined: self.refinement(),
             },
             value: std::cell::Cell::new(None),
             holding,
@@ -440,6 +453,11 @@ impl<'s> Check<'s> {
 
     pub(crate) fn take_place(&mut self, part: &Typed) -> Result<(), Wrong> {
         if part.made.check != self.identity {
+            return Err(Wrong::Misplaced);
+        }
+        // What a branch learned holds of a part made under it, and only
+        // where the branch's refinement is in force.
+        if !self.in_force(part.made.refined) {
             return Err(Wrong::Misplaced);
         }
         // The mark of a cell in the frame is taken where its cell ends, or
@@ -562,13 +580,13 @@ impl<'s> Check<'s> {
     pub fn checked(&mut self, found: Typed, expected: Expected) -> Result<Checking<'s>, Refusal> {
         let waits = CheckedWaits { found, expected };
         if waits.found.type_ == expected.0 {
-            return Ok(Next::Step(Ok(waits.at_type())));
+            return Ok(Next::Step(Ok(waits.at_type(self))));
         }
         let compared = self.has_type_or_waits(waits.found.type_, expected.0, |check| {
             check.value(&waits.found).map_err(Refusal::from)
         });
         match compared {
-            Ok(Compared::Holds) => Ok(Next::Step(Ok(waits.at_type()))),
+            Ok(Compared::Holds) => Ok(Next::Step(Ok(waits.at_type(self)))),
             Ok(Compared::Waits(blocked, comparison)) => Ok(Next::Waits(Box::new(Waiting::new(
                 waits, blocked, comparison,
             )))),
@@ -632,6 +650,7 @@ impl<'s> Check<'s> {
                 logged: None,
                 check: self.identity,
                 frame: false,
+                refined: self.refinement(),
             },
             value: std::cell::Cell::new(None),
             holding: None,

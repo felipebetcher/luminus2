@@ -534,7 +534,6 @@ fn over_locals<'s>(
             self_type: run.of_statement.self_type,
             aliases: run.aliases,
         },
-        depth: luminus_terms::Depth::OUTERMOST,
         parts: Parts::Apart,
     };
     // The labels of the `type`s around name them inside it too, though
@@ -570,11 +569,15 @@ fn over_locals<'s>(
             });
         }
     }
-    let written = elsewhere(check, top, |check| {
-        for label in labels.into_iter().rev() {
-            check.elaboration.context.push(label);
-        }
-        write(check, prefix)
+    // The writer stands at the top, under no refinement, as the rules
+    // put it (`Check::at_top`).
+    let written = Check::at_top(check, |check| {
+        elsewhere(check, top, |check| {
+            for label in labels.into_iter().rev() {
+                check.elaboration.context.push(label);
+            }
+            write(check, prefix)
+        })
     });
     let run = &mut check.elaboration;
     run.closed.truncate(first);

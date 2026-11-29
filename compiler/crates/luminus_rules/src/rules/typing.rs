@@ -1369,7 +1369,7 @@ impl<'s> Check<'s> {
     /// types, for whoever goes on from them (`fitted_after`).
     pub(crate) fn fit_or_waits(&mut self, found: Value, expected: Value) -> Rule<Compared> {
         self.level_refused = false;
-        let comparison = Comparison { found, expected };
+        let comparison = Comparison::new(self, found, expected);
         match self.conversion_fit(found, expected)? {
             Conversion::Blocked(blocked) => Ok(Compared::Waits(blocked, comparison)),
             answer => {
@@ -1386,11 +1386,8 @@ impl<'s> Check<'s> {
     ///
     /// `Mismatch`, `Level` where a fact about levels refused, and the
     /// unknown a blocked answer waits on.
-    pub(crate) fn fitted_after(
-        &mut self,
-        Comparison { found, expected }: Comparison,
-        answer: Conversion,
-    ) -> Rule<()> {
+    pub(crate) fn fitted_after(&mut self, comparison: Comparison, answer: Conversion) -> Rule<()> {
+        let (found, expected) = (comparison.found(), comparison.expected());
         match answer {
             Conversion::Equal => Ok(()),
             // A comparison that a fact about levels refused is refused

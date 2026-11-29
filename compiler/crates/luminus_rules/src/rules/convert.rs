@@ -633,6 +633,23 @@ impl<'s> Check<'s> {
         self.levels_asked(|check| check.conversion(left, right))
     }
 
+    /// `conversion_asked`, with the comparison of the two as the rules
+    /// keep one where the answer is blocked: whoever goes on from the
+    /// pairs keeps it to ask again under the refinement in force now
+    /// (`Check::where_asked`).
+    ///
+    /// # Errors
+    ///
+    /// As `conversion`.
+    pub fn conversion_kept(
+        &mut self,
+        found: Value,
+        expected: Value,
+    ) -> Result<(Conversion, crate::rules::undecided::Comparison), Wrong> {
+        let comparison = crate::rules::undecided::Comparison::new(self, found, expected);
+        Ok((self.conversion_asked(found, expected)?, comparison))
+    }
+
     /// Whether two values convert as they stand: an unknown one of them
     /// meets is not solved, and the two are then not known to be one.
     /// The rules' own question, where an unknown is the driver's and the

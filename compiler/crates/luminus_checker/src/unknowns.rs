@@ -8,10 +8,12 @@
 //! (`Check::entry_given_up`).
 //!
 //! **Scope and refinement.** An unknown belongs to the scope it was made
-//! in and is applied to nothing. It keeps the refinement it was made
-//! under: a branch entered since does not solve it with a variable the
-//! branch learned the value of, and a comparison or a walk that waits is
-//! taken up under the refinement it was left under. Making one, reading
+//! in and is applied to nothing. The rules keep the refinement it was
+//! made under: a branch entered since does not solve it with a variable
+//! the branch learned the value of, and a comparison or a walk that waits
+//! is taken up under the refinement it was left under, which the rules
+//! kept with it and put in force where it is taken up
+//! (`Check::where_asked`, `Check::in_scope_of`, `Check::resumed`). Making one, reading
 //! one and checking a variable against its scope do not cost in the size
 //! of the scope (`elaboration.rs`).
 //!
@@ -131,27 +133,24 @@ struct Entry {
 pub(crate) struct Waiting<'s> {
     pub(crate) what: Waits<'s>,
     pub(crate) place: Place,
-    /// The refinement in force where it was left: it is taken up under
-    /// it.
-    pub(crate) refined: Option<Refinement>,
     /// The next one waiting on the same unknown.
     next: Option<u32>,
 }
 
 impl<'s> Waiting<'s> {
-    pub(crate) fn new(what: Waits<'s>, place: Place, refined: Option<Refinement>) -> Self {
+    pub(crate) fn new(what: Waits<'s>, place: Place) -> Self {
         Self {
             what,
             place,
-            refined,
             next: None,
         }
     }
 }
 
 pub(crate) enum Waits<'s> {
-    /// A comparison of a type found with the type expected.
-    Comparison { found: Value, expected: Value },
+    /// A comparison of a type found with the type expected, asked again
+    /// under the refinement it holds (`Check::where_asked`).
+    Comparison(Comparison),
     /// A part of the source whose walk goes on once a type is known.
     Walk(Box<Walk<'s>>),
     /// The kind of a function type, asked again once a class it reads
@@ -376,14 +375,14 @@ impl<'s> Unknowns<'s> {
     /// Each comparison that waits on an unknown made from the one of
     /// number `from` on, with the unknown it waits on. O(those unknowns
     /// and the steps that wait on them).
-    pub(crate) fn comparisons_waiting(&self, from: usize) -> Vec<(Unknown, Value, Value)> {
+    pub(crate) fn comparisons_waiting(&self, from: usize) -> Vec<(Unknown, Comparison)> {
         let mut out = Vec::new();
         for entry in self.entries.iter().skip(from) {
             let mut next = entry.waiting;
             while let Some(step) = next {
                 let waiting = &self.steps[step as usize];
-                if let Waits::Comparison { found, expected } = waiting.what {
-                    out.push((entry.entry.unknown, found, expected));
+                if let Waits::Comparison(comparison) = waiting.what {
+                    out.push((entry.entry.unknown, comparison));
                 }
                 next = waiting.next;
             }
@@ -494,10 +493,7 @@ impl<'s> Unknowns<'s> {
         if self.attempts > 0 {
             // A walk taken up is consumed where it is taken up.
             let again = match &what {
-                Waits::Comparison { found, expected } => Some(Waits::Comparison {
-                    found: *found,
-                    expected: *expected,
-                }),
+                Waits::Comparison(comparison) => Some(Waits::Comparison(*comparison)),
                 Waits::Kind(question) => Some(Waits::Kind(question.clone())),
                 Waits::Stages { unknown, ended } => Some(Waits::Stages {
                     unknown: *unknown,
@@ -625,22 +621,19 @@ pub(crate) fn told(check: &mut Elaborator<'_>) {
     for waits in check.take_kinds_waiting() {
         let unknowns = &mut crate::elaboration::unknowns(check);
         let place = unknowns.entry(waits.question.unknown()).place;
-        let step = Waiting::new(Waits::Kind(waits.question), place, waits.refined);
+        let step = Waiting::new(Waits::Kind(waits.question), place);
         unknowns.wait_new(waits.on, step);
     }
     for waits in check.take_stated_waiting() {
         let unknowns = &mut crate::elaboration::unknowns(check);
         let place = unknowns.entry(waits.entry).place;
-        let what = Waits::Comparison {
-            found: waits.written,
-            expected: waits.value,
-        };
-        unknowns.wait_new(waits.on, Waiting::new(what, place, waits.refined));
+        let what = Waits::Comparison(waits.comparison);
+        unknowns.wait_new(waits.on, Waiting::new(what, place));
     }
-    for Comparison { found, expected } in check.take_handed_back() {
+    for comparison in check.take_handed_back() {
         let run = &check.elaboration;
-        let (place, refined) = (run.place(run.standing_at), check.refinement());
-        let step = Waiting::new(Waits::Comparison { found, expected }, place, refined);
+        let place = run.place(run.standing_at);
+        let step = Waiting::new(Waits::Comparison(comparison), place);
         crate::elaboration::unknowns(check).woken_new(step);
     }
     for unknown in check.take_given() {

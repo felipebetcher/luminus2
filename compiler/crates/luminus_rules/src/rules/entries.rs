@@ -54,7 +54,7 @@ use luminus_terms::{BinderLevel, Depth, Kind, Read as _, Term};
 use crate::rules::action::{Leaned, Verdict};
 use crate::rules::check::Check;
 use crate::rules::run::{Given, Refusal, Wrong};
-use crate::rules::value::{Environment, Value};
+use crate::rules::value::{Environment, Refinement, Value};
 use crate::writer::builder::Writer;
 
 /// What indexes the table: an unknown of the writer.
@@ -88,10 +88,13 @@ impl Numbered for luminus_terms::Never {
 /// A row of the table.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Entry {
-    /// An entry of a type, of the scope whose environment this is.
+    /// An entry of a type, of the scope whose environment this is,
+    /// under the refinement in force where it was made: what fills it
+    /// holds there, so it is checked under that refinement alone.
     Of {
         type_: Value,
         environment: Environment,
+        refined: Option<Refinement>,
     },
     /// The kind of a function type not found yet (`count.rs`, `kind_of`):
     /// the kind found so far is the builder's (`Work::kind_found`),
@@ -200,28 +203,27 @@ pub enum MadeAs {
 
 /// A question of the kind of a function type that waits on an open
 /// entry: asked again once that one is given its value
-/// (`Check::kind_asked`), under the refinement it was asked under.
+/// (`Check::kind_asked`), under the refinement it was asked under, which
+/// the question holds.
 #[derive(Clone, Debug)]
 pub struct KindWaits {
     pub question: crate::rules::run::KindQuestion,
     pub on: Unknown,
-    pub refined: Option<crate::rules::value::Refinement>,
 }
 
 /// A value a node states that could not be written yet, which waits on
 /// an open entry: the entry written in its place is to be the value,
 /// compared by the driver once that one is given its value
-/// (`Check::stated_value`), under the refinement it was kept under.
+/// (`Check::stated_value`), as a comparison kept is, under the
+/// refinement it was kept under (`Check::where_asked`).
 #[derive(Clone, Copy, Debug)]
 pub struct StatedWaits {
     /// The entry written in the value's place.
     pub entry: Unknown,
-    /// The value of the entry where it was written.
-    pub written: Value,
-    /// The value the node states.
-    pub value: Value,
+    /// The value of the entry where it was written, found, against the
+    /// value the node states, expected.
+    pub comparison: crate::rules::undecided::Comparison,
     pub on: Unknown,
-    pub refined: Option<crate::rules::value::Refinement>,
 }
 
 /// Where the table stood at a checkpoint.
@@ -288,6 +290,14 @@ impl Entries {
     pub(crate) fn environment(&self, unknown: Unknown) -> Option<Environment> {
         match self.row(unknown) {
             Entry::Of { environment, .. } => Some(environment),
+            Entry::Kind { .. } | Entry::GivenUp => None,
+        }
+    }
+
+    /// The refinement an entry of a type was made under. O(1).
+    pub(crate) fn refinement(&self, unknown: Unknown) -> Option<Option<Refinement>> {
+        match self.row(unknown) {
+            Entry::Of { refined, .. } => Some(refined),
             Entry::Kind { .. } | Entry::GivenUp => None,
         }
     }
@@ -372,12 +382,19 @@ impl<'s> Check<'s> {
         &mut self,
         unknown: Unknown,
         type_: Value,
-        environment: Environment,
+        (environment, refined): (Environment, Option<Refinement>),
     ) -> Result<(), Wrong> {
         if self.state.region().depth(environment) != self.work.unknown_depth(unknown) {
             return Err(Wrong::Malformed);
         }
-        self.entries.make(unknown, Entry::Of { type_, environment });
+        self.entries.make(
+            unknown,
+            Entry::Of {
+                type_,
+                environment,
+                refined,
+            },
+        );
         Ok(())
     }
 
@@ -432,12 +449,7 @@ impl<'s> Check<'s> {
     /// Keeps a question of a kind that waits on an open entry, for the
     /// driver to ask again once that one is given (`take_kinds_waiting`).
     pub(crate) fn kind_waits_on(&mut self, question: crate::rules::run::KindQuestion, on: Unknown) {
-        let refined = self.refinement();
-        self.entries.kinds_waiting.push(KindWaits {
-            question,
-            on,
-            refined,
-        });
+        self.entries.kinds_waiting.push(KindWaits { question, on });
     }
 
     /// Keeps a value a node states that waits on an open entry, with the
@@ -450,13 +462,11 @@ impl<'s> Check<'s> {
         value: Value,
         on: Unknown,
     ) {
-        let refined = self.refinement();
+        let comparison = crate::rules::undecided::Comparison::new(self, written, value);
         self.entries.stated_waiting.push(StatedWaits {
             entry,
-            written,
-            value,
+            comparison,
             on,
-            refined,
         });
     }
 
@@ -691,10 +701,20 @@ impl<'s> Check<'s> {
         value: Term,
         showing: Showing<'_>,
     ) -> Result<(), Refusal> {
-        let (type_, environment) = self.open_entry(unknown, value)?;
+        let (type_, environment, refined) = self.open_entry(unknown, value)?;
         let shown = match showing.0 {
-            Shows::Nothing => return self.checked_given(unknown, value, type_, environment),
-            Shows::Part(part) => part.made.environment == environment && part.type_ == type_,
+            Shows::Nothing => {
+                return self.refined_as(refined, |check| {
+                    check.checked_given(unknown, value, type_, environment)
+                });
+            }
+            // A part made under a refinement the entry was not made under
+            // may be of its type only where that refinement holds.
+            Shows::Part(part) => {
+                part.made.environment == environment
+                    && part.type_ == type_
+                    && self.state.region().encloses(part.made.refined, refined)
+            }
             Shows::Type(shown) => shown == type_,
         };
         if !shown {
@@ -752,11 +772,20 @@ impl<'s> Check<'s> {
         }
     }
 
-    /// The type and the environment of an open entry that `value` may
-    /// be given to: one of a type, with no value yet, whose scope the
+    /// The type, the environment and the refinement of an open entry
+    /// that `value` may be given to: one of a type, with no value yet, whose scope the
     /// value reads within. O(1).
-    fn open_entry(&mut self, unknown: Unknown, value: Term) -> Result<(Value, Environment), Wrong> {
-        let Entry::Of { type_, environment } = self.entries.row(unknown) else {
+    fn open_entry(
+        &mut self,
+        unknown: Unknown,
+        value: Term,
+    ) -> Result<(Value, Environment, Option<Refinement>), Wrong> {
+        let Entry::Of {
+            type_,
+            environment,
+            refined,
+        } = self.entries.row(unknown)
+        else {
             return Err(Wrong::Given(Given::NotOpen));
         };
         if self.work.solution(unknown).is_some() {
@@ -766,7 +795,7 @@ impl<'s> Check<'s> {
         if !depth.encloses(self.work.free_range(value)) {
             return Err(Wrong::Given(Given::OutOfScope));
         }
-        Ok((type_, environment))
+        Ok((type_, environment, refined))
     }
 
     /// Writes the value of an entry and notes it given, for a checkpoint
@@ -823,7 +852,15 @@ impl<'s> Check<'s> {
         // Given at once, so no solution is ever written over its depth:
         // its row is the part's, and `entry_made`'s check is for an entry
         // that stays open.
-        self.entries.make(unknown, Entry::Of { type_, environment });
+        let refined = self.refinement();
+        self.entries.make(
+            unknown,
+            Entry::Of {
+                type_,
+                environment,
+                refined,
+            },
+        );
         self.filled(unknown, term);
     }
 }

@@ -451,9 +451,15 @@ is forgotten when it ends. The rule is a value (`luminus_rules`,
 `matching.rs`): the step that asks a branch holds its refinement in
 force while the driver walks the branch, and the answer ends it, so a
 branch is given only under its own refinement and no refinement outlives
-its step; a driver that leaves work under a branch keeps the refinement
-and stands under it again to take the work up (`Check::refinement`,
-`refine_to`). A constructor that fits and has no branch is the step's
+its step. What is left under a branch to be taken up later holds the
+refinement the rules found in force where it was left: a walk taken up
+(`Later`), a comparison kept (`Comparison`), a question of a kind, an
+entry of an unknown, and a part (`Typed`), which a rule takes only where
+its refinement is in force. The function of the rules that takes the
+work up stands under that refinement again and comes back after
+(`Check::resumed`, `Check::where_asked`, `Check::in_scope_of`); a driver
+names no refinement to put in force, so no branch's facts hold outside
+it. A constructor that fits and has no branch is the step's
 refusal, which names it. Both runs of the rules take the same
 unification, so the checker writes no proof of it and the rules
 trust none. What the unification could not decide is a hypothesis: a

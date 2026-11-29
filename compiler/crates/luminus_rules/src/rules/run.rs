@@ -60,6 +60,9 @@ pub struct KindQuestion {
     pub(crate) unknown: Unknown,
     pub(crate) binders: Vec<(Option<luminus_terms::Class>, Value)>,
     pub(crate) result: Value,
+    /// The refinement in force where it was asked, under which it is
+    /// asked again (`Check::kind_asked`).
+    pub(crate) refined: Option<crate::rules::value::Refinement>,
 }
 
 impl KindQuestion {

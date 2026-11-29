@@ -1481,9 +1481,9 @@ impl<'s> Check<'s> {
     }
 
     /// The refinement in force, the innermost: what the branches around
-    /// what is checked now learned. A driver that leaves work for later
-    /// keeps it, and stands under it again when it takes the work up
-    /// (`refine_to`).
+    /// what is checked now learned. What is kept to be taken up later
+    /// keeps it, as the rules made it, and the one function of the rules
+    /// that takes it up stands under it again (`refined_as`).
     #[must_use]
     pub fn refinement(&self) -> Option<Refinement> {
         self.state.region().refined()
@@ -1496,9 +1496,31 @@ impl<'s> Check<'s> {
         self.state.region().in_force(refinement)
     }
 
-    /// Makes the refinements in force those a `refinement` named.
-    pub fn refine_to(&mut self, to: Option<Refinement>) {
+    /// Makes the refinements in force those a `refinement` named: the
+    /// rules' own, where a branch ends or where kept work is taken up
+    /// (`refined_as`). A driver names none, so no branch's facts hold outside
+    /// it.
+    pub(crate) fn refine_to(&mut self, to: Option<Refinement>) {
         self.state.region_mut().restore(to, &mut self.memos);
+    }
+
+    /// Runs `inside` under the refinement `to`, and comes back to the one
+    /// in force before: the refinement something kept was made under,
+    /// which the rules read off what they kept. O(the refinements between
+    /// the two, both ways) beside `inside`.
+    pub(crate) fn refined_as<T>(
+        &mut self,
+        to: Option<Refinement>,
+        inside: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let from = self.refinement();
+        if from == to {
+            return inside(self);
+        }
+        self.refine_to(to);
+        let answer = inside(self);
+        self.refine_to(from);
+        answer
     }
 
     /// Whether a value mentions a variable that a refinement in force,

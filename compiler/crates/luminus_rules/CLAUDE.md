@@ -816,9 +816,12 @@ written (`search.rs`). The block in work is the check's writer
   context. The refinements are a tree, of which those in force are one
   path; ending one forgets what read it, and a class found before one
   is not read under it (`answers.rs`). The count's log holds each, and its
-  replay defines the variable again where the branch stands. A driver
-  that leaves work for later keeps `Check::refinement` and stands under
-  it again with `refine_to`.
+  replay defines the variable again where the branch stands. What is
+  kept to be taken up later holds the refinement it was left under, as
+  the rules found it (`Later`, `Comparison`, `KindQuestion`, an entry's
+  row, a `Typed`'s `Made`), and the function that takes it up stands
+  under it again (`resumed`, `where_asked`, `in_scope_of`, `kind_asked`):
+  no driver names a refinement to put in force.
 - `open_statement` of a variable with no value gives names that are
   variables, each a piece of it (`Origin::Field`), and defines the
   variable as the constructor of them, or their tuple, to the end of

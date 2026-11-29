@@ -340,6 +340,7 @@ struct Resuming {
     around: Raised,
     splice: Option<(u32, u32)>,
     aside: crate::rules::termination::SetAside,
+    refined: Option<crate::rules::value::Refinement>,
     opened: Opened,
 }
 
@@ -463,9 +464,9 @@ pub(crate) enum Position {
 /// for one where a part waits on an unknown, and walks the part inside
 /// `Check::resumed` once it can. Where it stood is every state the rules
 /// log by: the positions around it, erased and tracked functions and
-/// those the checker runs, and the bodies and the entries of labels in
-/// work (`termination.rs`, `Stood`); the walk taken up stands there
-/// again, whatever stands where it is taken up.
+/// those the checker runs, the bodies and the entries of labels in work
+/// (`termination.rs`, `Stood`), and the refinement in force; the walk
+/// taken up stands there again, whatever stands where it is taken up.
 #[derive(Clone, Copy, Debug)]
 #[must_use]
 pub struct Later {
@@ -481,6 +482,9 @@ pub struct Later {
     standing: Standing,
     place: Spot,
     stood: crate::rules::termination::Stood,
+    /// What the branches around it had learned: the walk taken up learns
+    /// it again, and no more.
+    refined: Option<crate::rules::value::Refinement>,
 }
 
 impl Later {
@@ -2409,13 +2413,15 @@ impl<'s> Check<'s> {
             standing: self.standing(),
             place: self.count.place,
             stood: self.stood(),
+            refined: self.refinement(),
         }
     }
 
     /// Walks a part where `later` marked it, the driver's `walk`, given
     /// what was kept with it: the events of the walk are replayed there,
     /// and the walk stands as the part stood, in the bodies and the
-    /// entries of labels it stood in (`Check::stand_where`). What was
+    /// entries of labels it stood in (`Check::stand_where`) and under the
+    /// refinement in force there, which is in force again after. What was
     /// walked before and kept with `later` was made in the position this
     /// stands the walk in again. What the walk answered, and whether a
     /// call that is no term was typed in it, which is not told the
@@ -2438,6 +2444,8 @@ impl<'s> Check<'s> {
 
     fn resume_begins(&mut self, later: &Later) -> Result<Resuming, Wrong> {
         let aside = self.stand_where(later.stood)?;
+        let refined = self.refinement();
+        self.refine_to(later.refined);
         let erased = std::mem::replace(&mut self.count.erased, later.erased);
         let tracked = std::mem::replace(&mut self.count.tracked, later.tracked);
         let checked = std::mem::replace(&mut self.count.checked, later.checked);
@@ -2456,6 +2464,7 @@ impl<'s> Check<'s> {
             around,
             splice: later.splice,
             aside,
+            refined,
             opened: self.bracket_opens(),
         })
     }
@@ -2470,6 +2479,7 @@ impl<'s> Check<'s> {
             around,
             splice,
             aside,
+            refined,
             opened,
         } = resuming;
         if !self.bracket_closes(opened) {
@@ -2484,6 +2494,7 @@ impl<'s> Check<'s> {
             self.count.close(record);
         }
         self.stand_back(aside);
+        self.refine_to(refined);
         self.count.erased = erased;
         self.count.tracked = tracked;
         self.count.checked = checked;
@@ -3425,6 +3436,7 @@ impl<'s> Check<'s> {
             unknown,
             binders,
             result,
+            refined: self.refinement(),
         };
         self.kind_kept(question, found, unwhole)?;
         Ok(Kinded::Waits(unknown))
@@ -3460,14 +3472,17 @@ impl<'s> Check<'s> {
         Ok(())
     }
 
-    /// Asks a kind again, now that the unknown it waited on is solved.
+    /// Asks a kind again, now that the unknown it waited on is solved,
+    /// under the refinement it was asked under.
     ///
     /// # Errors
     ///
     /// What `kind_found` refuses.
     pub fn kind_asked(&mut self, question: KindQuestion) -> Rule<()> {
-        let (found, unwhole) = self.kind_judged(&question.binders, question.result);
-        self.kind_kept(question, found, unwhole)
+        self.refined_as(question.refined, |check| {
+            let (found, unwhole) = check.kind_judged(&question.binders, question.result);
+            check.kind_kept(question, found, unwhole)
+        })
     }
 
     /// The kind of a function or of a function type, as far as it is

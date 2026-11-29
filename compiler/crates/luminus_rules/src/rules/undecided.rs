@@ -216,11 +216,37 @@ pub(crate) enum BlockedNode {
 /// A comparison of a type found with a type expected, which a rule that
 /// asks a part at a type, or a question that compares one, answers with
 /// what conversion left blocked (`Waiting`, `Fitted`), so that whoever
-/// can wait keeps it.
+/// can wait keeps it. Only the rules make one: it holds the refinement
+/// in force where it was asked, where alone its answer holds, so it is
+/// answered only where that refinement is in force and asked again
+/// under it (`Check::where_asked`).
 #[derive(Clone, Copy, Debug)]
 pub struct Comparison {
-    pub found: Value,
-    pub expected: Value,
+    found: Value,
+    expected: Value,
+    refined: Option<crate::rules::value::Refinement>,
+}
+
+impl Comparison {
+    pub(crate) fn new(check: &Check<'_>, found: Value, expected: Value) -> Self {
+        Self {
+            found,
+            expected,
+            refined: check.refinement(),
+        }
+    }
+
+    /// The type found.
+    #[must_use]
+    pub fn found(&self) -> Value {
+        self.found
+    }
+
+    /// The type expected.
+    #[must_use]
+    pub fn expected(&self) -> Value {
+        self.expected
+    }
 }
 
 /// What a part asked at a type comes to, for a rule that is a value
@@ -279,6 +305,7 @@ impl<S> Waiting<S> {
     where
         S: GoesOn,
     {
+        check.answered_where_asked(&self.comparison)?;
         match check.fitted_after(self.comparison, answer) {
             Ok(()) => self.rule.go_on(check),
             Err(refusal) => self.rule.refused(check, refusal),
@@ -334,6 +361,7 @@ impl<T> Fitted<T> {
             return Err(Wrong::Malformed.into());
         }
         for ((_, comparison), answer) in self.waiting.into_iter().zip(answers) {
+            check.answered_where_asked(&comparison)?;
             match check.fitted_after(comparison, answer) {
                 Ok(()) => {}
                 Err(refusal) if self.of_values && refusal.is_mismatch() => {
@@ -408,6 +436,42 @@ impl<'s> Check<'s> {
             check.comparisons.at_last = around;
         }
         answer
+    }
+
+    /// Asks a comparison again, the driver's `inside`, under the
+    /// refinement it was asked under, and comes back to the one in force
+    /// before: a comparison kept is asked again where alone its answer
+    /// holds, whatever is in force where it is taken up. O(the
+    /// refinements between the two, both ways) beside `inside`.
+    pub fn where_asked<D: Driver<'s>, T>(
+        driver: &mut D,
+        comparison: &Comparison,
+        inside: impl FnOnce(&mut D) -> T,
+    ) -> T {
+        let check = driver.check();
+        let around = check.refinement();
+        check.refine_to(comparison.refined);
+        let opened = check.bracket_opens();
+        let answer = inside(driver);
+        let check = driver.check();
+        if check.bracket_closes(opened) {
+            check.refine_to(around);
+        }
+        answer
+    }
+
+    /// Refuses to answer a comparison where the refinement it was asked
+    /// under is not in force: what came of its pairs is known there
+    /// alone.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where it is not.
+    fn answered_where_asked(&self, comparison: &Comparison) -> Result<(), Wrong> {
+        match self.in_force(comparison.refined) {
+            true => Ok(()),
+            false => Err(Wrong::Misplaced),
+        }
     }
 
     /// A pair asked again as it was asked first, once what it waited on
