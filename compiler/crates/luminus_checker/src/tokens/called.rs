@@ -128,6 +128,37 @@ pub(crate) fn call_written<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
     fill_and_call(check, node, function, subject, signs, filled, entry)
 }
 
+/// The rule of a tuple whose entries are filled, against the tuple type
+/// expected, whose binders `telescope` opened where it is one: each binder
+/// its entry, walked by `entry`, or what a tuple that leaves it out gets,
+/// and each binder given last what the search gives it. A tuple of the
+/// source and the value of a tuple type with every entry left out
+/// (`built`) are this one driver. O(the entries) beside what each costs.
+pub(crate) fn fill_and_tuple<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
+    check: &mut L,
+    node: Node,
+    expected: Expected,
+    (telescope, signs): (Option<luminus_rules::Telescope>, &[Sign]),
+    fields: &[Option<Node>],
+    entry: WalkEntry<'_, L>,
+) -> Stopping<Typed> {
+    let last = match telescope {
+        Some(telescope) => {
+            let left_out = entries_left_out(check.tokens(), fields);
+            crate::tokens::given_last(check.tokens(), &telescope, &left_out)?
+        }
+        None => Vec::new(),
+    };
+    let step = check.tokens().tuple(Fresh::NEW, expected, signs.len())?;
+    crate::tokens::checked::driven(check, last, step, |check, parameter| {
+        let position = parameter.position;
+        match fields[position] {
+            Some(given) => entry(check, node, given, parameter, &signs[position]),
+            None => left_out(check.tokens(), node, parameter, &signs[position]),
+        }
+    })
+}
+
 /// The rule of a call whose entries are filled: each binder its operand,
 /// or what a call that leaves it out gets. An operand that is a part of
 /// the source is walked by `entry`.
@@ -689,12 +720,15 @@ pub(crate) fn built(
             }
             let telescope = check.open(weak)?;
             let signs = check.signature(&telescope)?;
-            let last = crate::tokens::given_last(check, &telescope, &vec![true; signs.len()])?;
-            let step = check.tuple(Fresh::NEW, expected, signs.len())?;
-            crate::tokens::checked::driven(check, last, step, |check, parameter| {
-                let position = parameter.position;
-                left_out(check, node, parameter, &signs[position])
-            })
+            let fields = vec![None; signs.len()];
+            fill_and_tuple(
+                check,
+                node,
+                expected,
+                (Some(telescope), &signs),
+                &fields,
+                &mut no_entry,
+            )
             .map(Some)
         }
         (Shape::Rigid(..), _) if alone(check, weak)?.is_some() => {

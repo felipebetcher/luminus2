@@ -629,7 +629,7 @@ pub(crate) fn admission_refused(
         Wrong::Bound(budget) => Diagnostic::new(
             Code::BudgetPassed,
             place,
-            crate::state::checker::passed("the kernel", budget),
+            crate::state::checker::passed("the admission of the block", budget),
         )
         .found_by("errors.md#limits"),
         Wrong::InstanceGrows(at) => Diagnostic::new(
@@ -643,7 +643,7 @@ pub(crate) fn admission_refused(
         reason => Diagnostic::new(
             Code::KernelRefuses,
             place,
-            Message::new("the kernel says: {reason}")
+            Message::new("the rules do not admit the block where it ends: {reason}")
                 .with("reason", Named::Text(format!("{reason:?}"))),
         )
         .found_by("README.md#what-is-trusted"),
@@ -1306,7 +1306,7 @@ fn state_instance(
         if check.rules.state_known(member, Some(known)).is_err() {
             return Err(does_not_fit(
                 check,
-                "this instance does not have the shape the kernel reads it by",
+                "this instance does not have the shape the rules read it by",
             ));
         }
     }
@@ -1757,7 +1757,7 @@ fn state_role(
         known.is_some()
             || name.expected().is_some()
             || crate::state::roles::reads_constructors(name),
-        "the role `{}` has neither a rule of the kernel, an expected type nor constructors read by place",
+        "the role `{}` has neither a rule that reads it, an expected type nor constructors read by place",
         name.name()
     );
     if known.is_some() && check.rules.state_known(member, known).is_err() {

@@ -236,8 +236,9 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 
 - `called`: a call the checker writes over operands (`call_written`),
   the one driver of the rule of a call whose entries are filled
-  (`fill_and_call`), an operand of the source walked by whoever writes
-  the call (`WalkEntry`); what a call passes for a binder it leaves out
+  (`fill_and_call`) and of a tuple so (`fill_and_tuple`), which a tuple
+  of the source and the value of a tuple type alike are, an operand of
+  the source walked by whoever writes the call (`WalkEntry`); what a call passes for a binder it leaves out
   (`left_out`, `answered_last`); and the value of a type with every
   entry left out (`built`, `constructed`).
 - `checked`: the drivers of a part found where a type is asked: the

@@ -16,7 +16,6 @@ use luminus_syntax::{Expression, Node};
 
 use crate::asking::function_drivers::of_signature;
 use crate::state::checker::{Stop, Stopping, escaped, node as at_node};
-use crate::tokens::called::entries_left_out;
 use crate::tokens::checked::checked;
 use crate::walk::call::{Entries, One, argument, read_entries};
 use crate::walk::expression::{builds, infer};
@@ -95,19 +94,16 @@ pub(crate) fn tuple<'s>(
         Entries::Values,
         One::Field,
     )?;
-    let count = signs.len();
-    let last = match opened {
-        Some(telescope) => {
-            let left_out = entries_left_out(check, &fields);
-            crate::tokens::given_last(check, &telescope, &left_out)?
-        }
-        None => Vec::new(),
-    };
-    let step = check.tuple(Fresh::NEW, expected, count)?;
-    crate::tokens::checked::driven(check, last, step, |check, parameter| {
-        let position = parameter.position;
-        argument(check, node, fields[position], parameter, &signs[position])
-    })
+    crate::tokens::called::fill_and_tuple(
+        check,
+        node,
+        expected,
+        (opened, &signs),
+        &fields,
+        &mut |check, call, entry, parameter, sign| {
+            argument(check, call, Some(entry), parameter, sign)
+        },
+    )
 }
 
 /// A tuple with no type to take: it makes its own from its fields, each
