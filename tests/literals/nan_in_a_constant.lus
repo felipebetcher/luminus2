@@ -1,5 +1,13 @@
 // memory.md, Floats: on literals an operation with the outcome `.Nan` is
-// stuck in a `constant` (LUS2029); one with a number computes.
+// stuck in a `constant` (LUS2029); one with a number computes. A prefix
+// binds tighter than an operator (syntax.md, A mark), so `constant 0.0 /
+// 0.0` is `{ constant 0.0 } / 0.0`: the constant is `0.0`, and the
+// division runs.
 (f64) = std.floats;
-half = function () -> f64 { constant 1.0 / 2.0 };
-not_a_number = function () -> f64 { constant 0.0 / 0.0 }; //~ ERROR LUS2029
+half = function () -> f64 { constant { 1.0 / 2.0 } };
+not_a_number = function () -> f64 { constant { 0.0 / 0.0 } }; //~ ERROR LUS2029
+runs = function () -> f64 { constant 0.0 / 0.0 };
+// The value of a definition at the top level is computed as a constant
+// is.
+at_the_top_level: f64 = 0.0 / 0.0; //~ ERROR LUS2029
+infinite: f64 = 1.0 / 0.0;

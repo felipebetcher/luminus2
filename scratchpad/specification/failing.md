@@ -22,20 +22,6 @@ what the compiler says, and where the defect is judged to be. Run one with
   `usage/class_errors.lus`, `l`, is the same: `once(T = Token, value =
   token)` is LUS2019 at `T`, and the compiler also says LUS4001 of `value`,
   whose type reads `T`.
-- `literals/nan_in_a_constant.lus`. memory.md, Floats: an operation on
-  literals whose outcome is `.Nan` is stuck in a `constant`, LUS2029. The
-  compiler says nothing. The replay is given the value of the `constant`
-  (`brackets.rs`, `computed`), and its weak head is the call
-  `float_quotient(p, 0.0, 0.0)`, which does not unfold, as the text asks.
-  `stuck_only_at_constants` (`luminus_count`, `constant.rs`) then excuses
-  it as computed in each copy, since every local it names is a constant:
-  it names one, the binding of the precision key the operator found, of
-  origin `Constant`, which the region holds as a variable with no value
-  (`opened_local` gives none). A constant bound to a value form in the
-  definition does not vary between copies; only a key or a binder chosen
-  at compile time does. Defect: the rules, which must read a constant
-  binding through its value (the sequence's `name_value` binds it as a
-  variable) and excuse a call only where it names what varies.
 - `modules/tokens`, `vault_spent`. tokens.md, Opening: a value that holds
   tokens is opened for a request only where its constructor is visible;
   elsewhere the request is LUS4022. The compiler says LUS4018
@@ -251,8 +237,7 @@ arrow; the text states the rule in the section before it.
 
 **The refusal is written, and the compiler does not give it** (each is an
 entry above): library.md#main LUS4006 and library.md#the-stack LUS4006
-(`static` and `alloca` are not built), memory.md#floats LUS2029 (`literals/nan_in_a_constant.lus`: the
-compiler computes `0.0 / 0.0` in a `constant`; `luminus_values`),
+(`static` and `alloca` are not built),
 tokens.md#the-search-for-tokens LUS4022 (`modules/tokens`, `vault_spent`:
 the compiler says LUS4018 where a request would open a value whose
 constructor it cannot see; `tokens/errors.rs`) and LUS4005
