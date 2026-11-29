@@ -73,19 +73,19 @@ pub(crate) struct Cycles {
     awaited: Set<Member>,
     /// Where the bodies of the open definitions hold what may not end
     /// (`language/syntax.md`, Termination, In a record), by definition.
-    pub(crate) not_ending: Map<Member, Vec<Holds>>,
+    pub(in crate::state) not_ending: Map<Member, Vec<Holds>>,
     /// What those bodies held of definitions whose places were not
     /// stated yet, by the definition that held it.
-    pub(crate) asked: Map<Member, Vec<HoldsQuestion>>,
+    pub(in crate::state) asked: Map<Member, Vec<HoldsQuestion>>,
     /// The function each definition is, where its statement wrote one
     /// with its body: what a second walk reads (`walk/measure.rs`, `again`).
-    pub(crate) sources: Map<Member, Source>,
+    pub(in crate::state) sources: Map<Member, Source>,
     /// The parts whose calls go down by no list, each owed a second
     /// walk, in the order found.
-    pub(crate) again: Vec<Vec<Member>>,
+    pub(in crate::state) again: Vec<Vec<Member>>,
     /// While a cycle is walked again, each of its definitions with the
     /// definition with a fuel that its name stands for there.
-    pub(crate) renamed: Vec<(Member, Member)>,
+    pub(in crate::state) renamed: Vec<(Member, Member)>,
 }
 
 /// Takes in the bodies a statement gave, with the mentions the rules

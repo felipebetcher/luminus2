@@ -212,6 +212,6 @@ fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
             format!("#[tag({width})]\n{}", written_in.token_text(first)),
         );
     }
-    check.state.logs_mut().diagnostics.push(diagnostic);
+    check.state.say(diagnostic);
     Ok(Stop::Reported)
 }

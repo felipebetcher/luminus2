@@ -366,7 +366,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
         let place = Place::of_spot(fault.place).unwrap_or(whole);
         if fault.kind == FaultKind::Stuck {
             let diagnostic = stuck(check, place, text(fault.kind), Stopped::At(fault.stuck));
-            check.state.logs_mut().diagnostics.push(diagnostic);
+            check.state.say(diagnostic);
             continue;
         }
         let name = named(check, &fault);
@@ -441,7 +441,7 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
             };
             diagnostic = diagnostic.with_edit(at, replacement);
         }
-        check.state.logs_mut().diagnostics.push(diagnostic);
+        check.state.say(diagnostic);
     }
 }
 

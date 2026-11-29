@@ -53,7 +53,7 @@ pub(crate) fn missing(
     if let Some(went) = went {
         diagnostic = diagnostic.with_note(went, Message::new("the token went here"));
     }
-    check.state.logs_mut().diagnostics.push(diagnostic);
+    check.state.say(diagnostic);
     Stop::Reported
 }
 

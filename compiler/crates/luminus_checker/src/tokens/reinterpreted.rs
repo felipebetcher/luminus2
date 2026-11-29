@@ -488,6 +488,6 @@ fn reported(check: &mut Tokens<'_>, node: Node, code: Code, message: Message) ->
     let diagnostic =
         luminus_diagnostics::Diagnostic::new(code, check.state.place(at_node(node)), message)
             .found_by("tokens.md#the-search-for-tokens");
-    check.state.logs_mut().diagnostics.push(diagnostic);
+    check.state.say(diagnostic);
     Stop::Reported
 }

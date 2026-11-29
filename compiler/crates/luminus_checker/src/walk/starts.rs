@@ -103,7 +103,7 @@ pub(crate) fn started(
         }
     }
     if !given_in_scope.is_empty() {
-        check.state.logs_mut().started.insert(shell, given_in_scope);
+        check.state.started(shell, given_in_scope);
     }
     Ok(true)
 }

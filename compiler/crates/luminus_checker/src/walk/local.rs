@@ -466,7 +466,7 @@ fn shaped<'s>(check: &mut Walking<'s>, former: Member) -> Stopping<Typed> {
             check.rules.sites_made(),
             &sites,
         );
-        check.state.logs_mut().diagnostics.extend(said);
+        check.state.say_all(said);
         return Err(Stop::Reported);
     }
     let block = shown.block;

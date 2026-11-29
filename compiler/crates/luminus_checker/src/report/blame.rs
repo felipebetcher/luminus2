@@ -259,9 +259,7 @@ pub(crate) fn blame<'s, C: crate::report::printer::Says<'s>>(
     {
         check
             .state
-            .logs_mut()
-            .diagnostics
-            .push(Diagnostic::new(code, place, Message::new(message)).found_by(section));
+            .say(Diagnostic::new(code, place, Message::new(message)).found_by(section));
         return Stop::Reported;
     }
     check

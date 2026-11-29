@@ -74,7 +74,7 @@ pub(crate) fn declared(
     };
     let run = &mut check.state;
     let place = run.place(at_token(symbol.unwrap_or(name)));
-    run.logs_mut().symbols.push(ExternalSymbol {
+    run.keep_symbol(ExternalSymbol {
         symbol: written,
         prototype: crossing.map(|crossing| crossing.prototype),
         member: Some(member),

@@ -275,7 +275,7 @@ fn unnamed(
             diagnostic =
                 diagnostic.with_edit(run.place(at_token(first)), format!("{name} = {text}"));
         }
-        run.logs_mut().diagnostics.push(diagnostic);
+        run.say(diagnostic);
         reported = true;
     }
     if reported {
@@ -326,7 +326,7 @@ fn out_of_order(
     if let Some(mut meant) = meant {
         meant.sort_unstable();
         if meant.windows(2).any(|pair| pair[0].0 == pair[1].0) {
-            run.logs_mut().diagnostics.push(diagnostic);
+            run.say(diagnostic);
             return crate::state::checker::Stop::Reported;
         }
         for (index, &(_, from)) in meant.iter().enumerate() {
@@ -336,7 +336,7 @@ fn out_of_order(
             }
         }
     }
-    run.logs_mut().diagnostics.push(diagnostic);
+    run.say(diagnostic);
     crate::state::checker::Stop::Reported
 }
 

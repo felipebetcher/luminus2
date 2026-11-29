@@ -47,8 +47,8 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   state side by side (`Checker`: `rules` and `state`), the attempt, the
   scope as a tree, and the walk from one scope to another. The fields
   of the state are private to this folder: the layers above read them
-  by a method each and change them by one method each, or through the
-  sub-structure that keeps its own invariant (`Logs`, `Cycles`).
+  by a method each and change them by one method each, the logs and
+  the cycles of calls too.
 - `dependents`: the locals of the scope by the locals their types
   name, entered when first asked for (`Dependents`).
 - `layer`: the layers: each folder a struct that holds the one below

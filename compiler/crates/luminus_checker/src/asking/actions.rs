@@ -122,7 +122,7 @@ pub(crate) fn settle(check: &mut Asking<'_>) {
             Place::of_spot(spot).unwrap_or_else(|| crate::state::checker::standing_place(check));
         let run = &mut check.state;
         if gives {
-            run.logs_mut().diagnostics.push(Diagnostic::new(
+            run.say(Diagnostic::new(
                 Code::CallIsNoTerm,
                 place,
                 Message::new(

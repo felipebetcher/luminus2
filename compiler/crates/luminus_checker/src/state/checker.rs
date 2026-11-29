@@ -1252,9 +1252,9 @@ impl CheckerState<'_> {
     }
 }
 
-/// What the layers above read of the state, and the sub-structures they
-/// change through the methods that keep each one's invariant: the logs
-/// (`Logs`), the cycles (`Cycles`) and the admissions of the run.
+/// What the layers above read of the state, and the one method that
+/// changes each thing the logs (`Logs`) and the cycles (`Cycles`) hold;
+/// and the admissions of the run.
 impl<'s> CheckerState<'s> {
     pub(crate) fn statement(&self) -> Statement<'s> {
         self.statement
@@ -1318,16 +1318,103 @@ impl<'s> CheckerState<'s> {
         &self.logs
     }
 
-    pub(crate) fn logs_mut(&mut self) -> &mut Logs {
-        &mut self.logs
+    /// Says a diagnostic.
+    pub(crate) fn say(&mut self, diagnostic: Diagnostic<Place>) {
+        self.logs.diagnostics.push(diagnostic);
     }
 
-    pub(crate) fn cycles(&self) -> &crate::state::termination::Cycles {
-        &self.cycles
+    /// Says each diagnostic, in order.
+    pub(crate) fn say_all(&mut self, said: impl IntoIterator<Item = Diagnostic<Place>>) {
+        self.logs.diagnostics.extend(said);
     }
 
-    pub(crate) fn cycles_mut(&mut self) -> &mut crate::state::termination::Cycles {
-        &mut self.cycles
+    /// Takes back what was said since the first `from` diagnostics.
+    pub(crate) fn take_said_since(&mut self, from: usize) -> Vec<Diagnostic<Place>> {
+        self.logs.diagnostics.split_off(from)
+    }
+
+    /// Keeps the symbol of an external for the table of the run.
+    pub(crate) fn keep_symbol(&mut self, symbol: luminus_names::names::ExternalSymbol) {
+        self.logs.symbols.push(symbol);
+    }
+
+    /// Keeps the reasons the rules logged for members of the block.
+    pub(crate) fn add_reasons(
+        &mut self,
+        reasons: impl IntoIterator<Item = (Member, luminus_rules::Reason)>,
+    ) {
+        self.logs.reasons.extend(reasons);
+    }
+
+    /// Forgets the reasons logged for `members`, which their walk again
+    /// logs anew.
+    pub(crate) fn forget_reasons_of(&mut self, members: &[Member]) {
+        self.logs.reasons.retain(|(of, _)| !members.contains(of));
+    }
+
+    /// How a local is written in a message.
+    pub(crate) fn write_as(&mut self, local: Local, text: String) {
+        self.logs.as_written.insert(local, text);
+    }
+
+    /// The fields a binding that starts a constructor gave, in the cells
+    /// of the shell `shell` (`walk/starts.rs`).
+    pub(crate) fn started(&mut self, shell: Local, given: Vec<(u32, Local)>) {
+        self.logs.started.insert(shell, given);
+    }
+
+    /// What the end of a statement found of the judgments its members
+    /// hold where they call one another (`state/termination.rs`).
+    pub(crate) fn holds_found(
+        &mut self,
+        not_ending: Vec<(Member, luminus_rules::terms::Holds)>,
+        asked: Vec<luminus_rules::HoldsQuestion>,
+    ) {
+        for (member, place) in not_ending {
+            self.cycles
+                .not_ending
+                .entry(member)
+                .or_default()
+                .push(place);
+        }
+        for ask in asked {
+            self.cycles.asked.entry(ask.member).or_default().push(ask);
+        }
+    }
+
+    /// Keeps the source of a definition, to walk it again with a fuel.
+    pub(crate) fn keep_source(
+        &mut self,
+        member: Member,
+        source: crate::state::termination::Source,
+    ) {
+        self.cycles.sources.insert(member, source);
+    }
+
+    /// The source of a definition, now walked again; none where none was
+    /// kept.
+    pub(crate) fn walk_source_again(
+        &mut self,
+        member: Member,
+    ) -> Option<crate::state::termination::Source> {
+        let source = self.cycles.sources.get_mut(&member)?;
+        source.walked = true;
+        Some(*source)
+    }
+
+    /// The first cycle to walk again with a fuel, taken off.
+    pub(crate) fn take_again(&mut self) -> Option<Vec<Member>> {
+        (!self.cycles.again.is_empty()).then(|| self.cycles.again.remove(0))
+    }
+
+    /// A member of a cycle walked again is `fueled` there.
+    pub(crate) fn renamed(&mut self, member: Member, fueled: Member) {
+        self.cycles.renamed.push((member, fueled));
+    }
+
+    /// No member of a cycle is walked again under another name.
+    pub(crate) fn clear_renamed(&mut self) {
+        self.cycles.renamed.clear();
     }
 
     pub(crate) fn admissions(&mut self) -> &mut luminus_rules::Admissions {

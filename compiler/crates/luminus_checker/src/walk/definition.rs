@@ -129,13 +129,7 @@ pub(crate) fn statement_ends(
     };
     let root = check.state.statement().root();
     crate::report::usage::said(check, ended.faults, at_node(root));
-    let cycles = check.state.cycles_mut();
-    for (member, place) in ended.not_ending {
-        cycles.not_ending.entry(member).or_default().push(place);
-    }
-    for ask in ended.asked {
-        cycles.asked.entry(ask.member).or_default().push(ask);
-    }
+    check.state.holds_found(ended.not_ending, ended.asked);
     let mentions = match ended.mentions {
         Ok(mentions) => mentions,
         Err(wrong) => {
@@ -143,7 +137,7 @@ pub(crate) fn statement_ends(
             Vec::new()
         }
     };
-    check.state.logs_mut().reasons.extend(ended.reasons);
+    check.state.add_reasons(ended.reasons);
     let written: Vec<Member> = bodies.iter().map(|(member, _)| *member).collect();
     // Each cycle of calls that is whole now is closed.
     crate::state::termination::bodies_written(check, &written, mentions);
@@ -690,7 +684,7 @@ fn undefined(check: &mut Walking<'_>) {
     for &(member, _) in &left {
         writer.failed(member);
         let place = run.places()[member.index()];
-        run.logs_mut().diagnostics.push(Diagnostic::new(
+        run.say(Diagnostic::new(
             Code::DeclarationWithoutDefinition,
             place,
             Message::new(""),
@@ -1942,7 +1936,7 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
     if let Some(source) =
         crate::walk::measure::source_of(run.statement(), run.statement_index(), value)
     {
-        run.cycles_mut().sources.insert(member, source);
+        run.keep_source(member, source);
     }
     Ok(())
 }
@@ -2060,7 +2054,7 @@ fn definition_of<'s>(
         if let Some(source) =
             crate::walk::measure::source_of(run.statement(), run.statement_index(), value)
         {
-            run.cycles_mut().sources.insert(reserved, source);
+            run.keep_source(reserved, source);
         }
         return top_level_class(check, type_, false, None, value);
     }
@@ -2527,7 +2521,7 @@ fn block_end_said<'s>(
                 None => "the type being defined stands in an index",
             };
             let place = field_place(check, &walked.fields, *constructor, *field);
-            check.state.logs_mut().diagnostics.push(Diagnostic::new(
+            check.state.say(Diagnostic::new(
                 Code::NotStrictlyPositive,
                 place,
                 Message::new(message),
@@ -2539,7 +2533,7 @@ fn block_end_said<'s>(
         Err(refusal) => stuck(check, refusal),
         Ok(Some((constructor, field))) => {
             let place = field_place(check, &walked.fields, *constructor, Some(*field));
-            check.state.logs_mut().diagnostics.push(Diagnostic::new(
+            check.state.say(Diagnostic::new(
                 Code::OfItsThreadStored,
                 place,
                 Message::new(

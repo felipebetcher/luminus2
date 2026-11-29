@@ -1257,8 +1257,7 @@ pub(crate) fn again_owed<'s>(
     check: &mut Walking<'s>,
     statements: &[luminus_syntax::Statement<'s>],
 ) {
-    while !check.state.cycles().again.is_empty() {
-        let part = check.state.cycles_mut().again.remove(0);
+    while let Some(part) = check.state.take_again() {
         again_part(check, statements, &part);
     }
 }
@@ -1268,21 +1267,23 @@ pub(crate) fn again_owed<'s>(
 /// error the first walk did not give is a fault of the compiler.
 fn verdicts_only(check: &mut Walking<'_>, diagnostics: usize) {
     let run = &mut check.below.state;
-    let said = run.logs_mut().diagnostics.split_off(diagnostics);
+    let said = run.take_said_since(diagnostics);
     for diagnostic in said {
         let measure = matches!(
             diagnostic.code,
             Code::CannotProveItEnds | Code::BudgetPassed
         );
         if measure {
-            run.logs_mut().diagnostics.push(diagnostic);
+            run.say(diagnostic);
         } else if diagnostic.code.severity() == luminus_diagnostics::Severity::Error {
             let place = diagnostic.place;
-            run.logs_mut().diagnostics.push(diagnostic);
-            run.logs_mut().diagnostics.push(luminus_diagnostics::Diagnostic::new(
+            run.say(diagnostic);
+            run.say(luminus_diagnostics::Diagnostic::new(
                 Code::CompilerFault,
                 place,
-                Message::new("a definition walked again with a fuel is refused where its first walk was not"),
+                Message::new(
+                    "a definition walked again with a fuel is refused where its first walk was not",
+                ),
             ));
         }
     }
@@ -1325,11 +1326,10 @@ fn again_part<'s>(
 ) {
     let mut sources = Vec::with_capacity(members.len());
     for member in members {
-        let Some(source) = check.state.cycles_mut().sources.get_mut(member) else {
+        let Some(source) = check.state.walk_source_again(*member) else {
             return;
         };
-        source.walked = true;
-        sources.push(*source);
+        sources.push(source);
     }
     let first = sources[0].statement;
     check.start(statements[first as usize], first);
@@ -1339,15 +1339,13 @@ fn again_part<'s>(
     let diagnostics = run.logs().diagnostics.len();
     let declared = run.places().len();
     // The reasons of the first walk stand for the first bodies alone.
-    run.logs_mut()
-        .reasons
-        .retain(|(of, _)| !members.contains(of));
+    run.forget_reasons_of(members);
     let walked = walk_part(check, statements, members, &sources);
     let (outcome, part) = match walked {
         Ok((part, maker)) => (Ok(()), Some((part, maker))),
         Err(stop) => (Err(stop), None),
     };
-    check.state.cycles_mut().renamed.clear();
+    check.state.clear_renamed();
     crate::walk::definition::statement_ends(check, outcome, diagnostics, declared);
     verdicts_only(check, diagnostics);
     let Some((part, maker)) = part else {
@@ -1383,7 +1381,7 @@ fn walk_part<'s>(
         check.rules.declare(fueled, &typed)?;
         let value = check.value(&typed)?;
         crate::walk::definition::decide_by_type(check, fueled, value);
-        check.state.cycles_mut().renamed.push((member, fueled));
+        check.state.renamed(member, fueled);
         measured.push(Measured::of(Callee::Member(fueled), position, made));
         part.push(Again {
             member,

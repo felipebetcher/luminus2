@@ -391,7 +391,7 @@ pub(crate) fn beyond_numbers(
     if let Some(fix) = fix {
         diagnostic = diagnostic.with_edit(place, fix);
     }
-    run.logs_mut().diagnostics.push(diagnostic);
+    run.say(diagnostic);
     Stop::Reported
 }
 

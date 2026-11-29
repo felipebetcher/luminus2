@@ -55,7 +55,7 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
         };
         // A C function crosses at the copy, or the call is refused there.
         let Some(prototype) = crossed.prototype else {
-            run.logs_mut().diagnostics.push(Diagnostic::new(
+            run.say(Diagnostic::new(
                 Code::NoLayout,
                 place,
                 Message::new(
@@ -77,21 +77,19 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
                     "the copy this call makes passes a vector of other than 8 or 16 bytes to a C function"
                 }
             };
-            run.logs_mut().diagnostics.push(Diagnostic::new(
+            run.say(Diagnostic::new(
                 crate::report::copies::refused_code(refused),
                 place,
                 Message::new(text),
             ));
             continue;
         }
-        run.logs_mut()
-            .symbols
-            .push(luminus_names::names::ExternalSymbol {
-                symbol,
-                prototype: Some(prototype),
-                member: None,
-                place,
-            });
+        run.keep_symbol(luminus_names::names::ExternalSymbol {
+            symbol,
+            prototype: Some(prototype),
+            member: None,
+            place,
+        });
     }
     for (fails, member, place) in stopped {
         let run = &mut check.state;
@@ -107,13 +105,11 @@ pub(crate) fn said<'s, C: crate::report::printer::Says<'s>>(
                 "the copy this call makes, at the values of its keys, computes a constant that is stuck there, at {name}",
                 crate::report::usage::Stopped::At(Some(at)),
             );
-            check.state.logs_mut().diagnostics.push(diagnostic);
+            check.state.say(diagnostic);
             continue;
         }
         let (code, section, text) = error_of(fails.stopped());
-        run.logs_mut()
-            .diagnostics
-            .push(Diagnostic::new(code, place, Message::new(text)).found_by(section));
+        run.say(Diagnostic::new(code, place, Message::new(text)).found_by(section));
     }
 }
 

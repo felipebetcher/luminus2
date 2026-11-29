@@ -357,7 +357,7 @@ pub(crate) fn bind<'s>(
     };
     // A message names a part bound with no name as it is written.
     if name.is_none() {
-        check.state.logs_mut().as_written.insert(local, text);
+        check.state.write_as(local, text);
     }
     decided_late(check, binding)?;
     Ok(local)

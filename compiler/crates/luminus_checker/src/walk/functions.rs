@@ -646,7 +646,7 @@ pub(crate) fn warn_defaults(check: &mut Walking<'_>, binders: &[Item], type_: Va
         )
         .with_edit(equals, "")
         .with_edit(place, "");
-        run.logs_mut().diagnostics.push(diagnostic);
+        run.say(diagnostic);
     }
 }
 

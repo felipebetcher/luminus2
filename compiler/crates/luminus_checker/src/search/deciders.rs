@@ -1955,7 +1955,7 @@ fn reported(
             "the checker computes this, and it is stuck at {name}: what the operation owes does not hold",
             crate::report::usage::Stopped::Operation(call),
         );
-        check.state.logs_mut().diagnostics.push(diagnostic);
+        check.state.say(diagnostic);
         return crate::state::checker::Stop::Reported;
     }
     check.state.error_found_by(code, section, at, message)
