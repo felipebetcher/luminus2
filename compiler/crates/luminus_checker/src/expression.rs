@@ -144,6 +144,21 @@ pub(crate) fn unknown_at(
     Ok((unknown, typed))
 }
 
+/// The unknown that stands for a part whose walk waits, at a node: it
+/// holds what the part will hold (`Check::walk_waits`).
+pub(crate) fn placeholder_at(
+    check: &mut Elaborator<'_>,
+    expected: Expected,
+    at: At,
+) -> Elab<(Unknown, Typed)> {
+    let (unknown, typed) = check.walk_waits(expected)?;
+    let computed = check.computed_here();
+    let place = check.elaboration.place(at);
+    let entry = crate::elaboration::unknowns(check).entry_mut(unknown);
+    (entry.role, entry.place, entry.computed) = (Purpose::Part, place, computed);
+    Ok((unknown, typed))
+}
+
 /// A type left to be found, at a node: an unknown that is some type.
 pub(crate) fn unknown_type(check: &mut Elaborator<'_>, at: At) -> Elab<Typed> {
     let (unknown, typed) = check.type_hole()?;

@@ -73,7 +73,7 @@ use crate::elaboration::{Elab, Elaborator, Stop, blame};
 use crate::expression::{call, check_against, checked, match_on, project};
 use crate::names::At;
 use crate::tuples::tuple_of_its_fields;
-use crate::unknowns::{Purpose, Waiting, Waits};
+use crate::unknowns::{Waiting, Waits};
 
 /// A step of the walk that reads the head of a type, with what it was
 /// given.
@@ -187,7 +187,7 @@ pub(crate) fn postpone<'s>(
             check.as_expected(&typed)?
         }
     };
-    let (placeholder, typed) = crate::expression::unknown_at(check, asked, at, Purpose::Part)?;
+    let (placeholder, typed) = crate::expression::placeholder_at(check, asked, at)?;
     // The walk goes on where its placeholder was made, without the name
     // reserved for it.
     // A call or a `match` may give a new value once it is walked: a
@@ -277,7 +277,7 @@ pub(crate) fn keep_moves<'s>(
     let mark = later.stands_at();
     let place = check.elaboration.place(at);
     let expected = moves.expected();
-    let (placeholder, typed) = crate::expression::unknown_at(check, expected, at, Purpose::Part)?;
+    let (placeholder, typed) = crate::expression::placeholder_at(check, expected, at)?;
     let text = format!(
         "the moves of {}",
         crate::front::as_written(check.elaboration.statement, moves.node())
@@ -464,7 +464,7 @@ fn solved_meanwhile(
     };
     crate::unify::fits(check, typed.type_(), type_, at)?;
     let found = check.value(&typed)?;
-    check.given_up(typed);
+    check.given_for_solved(placeholder, typed)?;
     let expected = check.evaluate(solution, environment)?;
     let answer = match check.conversion_kept(found, expected)? {
         (Conversion::Blocked(blocked), comparison) => {

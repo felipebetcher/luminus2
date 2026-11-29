@@ -271,6 +271,16 @@ pub(crate) struct Recursion {
     /// What the branches of the `match`es in work hold that may not end,
     /// innermost last: the value of a `match` holds what each holds.
     pub(crate) branch_held: Vec<crate::rules::holds::Holding>,
+    /// What parts walked later will hold, taken before the walks gave
+    /// them (`holds.rs`, `Pending`).
+    pub(crate) pending_taken: Vec<crate::rules::holds::PendingTaken>,
+    /// What each part a walk taken up later gave holds, by the unknown
+    /// that stood for it: a holding of that unknown taken later is taken
+    /// at once.
+    pub(crate) walks_gave: Vec<(
+        luminus_terms::Unknown,
+        Option<Box<crate::rules::holds::Holding>>,
+    )>,
     /// Each label whose entry is walked, innermost last.
     labels: Vec<LabelEntry>,
     /// How many mentions of members of the block in work a value
@@ -296,6 +306,8 @@ pub(crate) struct RecursionMark {
     not_ending: usize,
     asked: usize,
     branch_held: Vec<crate::rules::holds::Holding>,
+    pending_taken: Vec<crate::rules::holds::PendingTaken>,
+    walks_gave: usize,
     labels: Vec<LabelEntry>,
     own_written: u64,
     stands_for: Vec<(Local, Vec<Value>)>,
@@ -317,6 +329,8 @@ impl Recursion {
             not_ending: Vec::new(),
             asked: Vec::new(),
             branch_held: Vec::new(),
+            pending_taken: Vec::new(),
+            walks_gave: Vec::new(),
             labels: Vec::new(),
             own_written: 0,
             stands_for: Vec::new(),
@@ -343,6 +357,8 @@ where {
             not_ending,
             asked,
             branch_held,
+            pending_taken,
+            walks_gave,
             labels,
             own_written,
             stands_for,
@@ -357,6 +373,8 @@ where {
             not_ending: not_ending.len(),
             asked: asked.len(),
             branch_held: branch_held.clone(),
+            pending_taken: pending_taken.clone(),
+            walks_gave: walks_gave.len(),
             labels: labels.clone(),
             own_written: *own_written,
             stands_for: stands_for.clone(),
@@ -374,6 +392,8 @@ where {
             not_ending,
             asked,
             branch_held,
+            pending_taken,
+            walks_gave,
             labels,
             own_written,
             stands_for,
@@ -387,6 +407,8 @@ where {
         self.not_ending.truncate(not_ending);
         self.asked.truncate(asked);
         self.branch_held = branch_held;
+        self.pending_taken = pending_taken;
+        self.walks_gave.truncate(walks_gave);
         self.labels = labels;
         self.own_written = own_written;
         self.stands_for = stands_for;

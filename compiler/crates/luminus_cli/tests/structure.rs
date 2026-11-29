@@ -59,6 +59,36 @@ use std::path::{Path, PathBuf};
 /// and the file, and what bounds the depth of the recursion.
 const RECURSIONS: &[(&str, &str)] = &[
     (
+        "luminus_rules/src/rules/holds.rs call_holds_at",
+        "one level for each walk that waited inside a walk that waited, whose part held what the \
+         part of the inner walk holds: what a part holds is taken through the holdings of the \
+         unknowns it holds, each given before it, the nesting of the source",
+    ),
+    (
+        "luminus_rules/src/rules/holds.rs field_holds_at",
+        "one level for each walk that waited inside a walk that waited, whose part held what the \
+         part of the inner walk holds: what a part holds is taken through the holdings of the \
+         unknowns it holds, each given before it, the nesting of the source",
+    ),
+    (
+        "luminus_rules/src/rules/holds.rs holding_taken_at",
+        "one level for each walk that waited inside a walk that waited, whose part held what the \
+         part of the inner walk holds: what a part holds is taken through the holdings of the \
+         unknowns it holds, each given before it, the nesting of the source",
+    ),
+    (
+        "luminus_rules/src/rules/holds.rs pending_resolved",
+        "one level for each walk that waited inside a walk that waited, whose part held what the \
+         part of the inner walk holds: what a part holds is taken through the holdings of the \
+         unknowns it holds, each given before it, the nesting of the source",
+    ),
+    (
+        "luminus_rules/src/rules/holds.rs pending_taken",
+        "one level for each walk that waited inside a walk that waited, whose part held what the \
+         part of the inner walk holds: what a part holds is taken through the holdings of the \
+         unknowns it holds, each given before it, the nesting of the source",
+    ),
+    (
         "luminus_checker/src/tokens/divided.rs mended_through",
         "one level for each field of a record held in place in a cell, mended through an \
          instance of `Divisible` from the token at each field: the nesting of the cell type \

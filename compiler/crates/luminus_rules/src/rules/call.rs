@@ -811,11 +811,8 @@ impl<'s> Function {
         // What a binder the type calls through is given ends: the type
         // runs it (`language/theory.md`, rule 6 of Rules).
         for position in &self.called_through {
-            if parts
-                .get(*position as usize)
-                .is_some_and(|part| part.holding().is_some())
-            {
-                check.called_through_may_not_end();
+            if let Some(part) = parts.get(*position as usize) {
+                check.given_called_through(part)?;
             }
         }
         let instruction = check.instruction(function, telescope)?;

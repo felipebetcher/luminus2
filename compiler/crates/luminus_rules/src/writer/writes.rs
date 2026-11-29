@@ -404,6 +404,20 @@ impl<'s> Check<'s> {
         Ok((unknown, self.written_here(term, expected.type_())))
     }
 
+    /// The rule of the unknown that stands for a part whose walk waits
+    /// on another: a hole where a type is asked, whose term holds what
+    /// the part will hold once a walk taken up later gives it
+    /// (`fill_unknown`), as the part would where it is taken
+    /// (`holds.rs`, `Pending`). O(1).
+    ///
+    /// # Errors
+    ///
+    /// None yet: making an unknown refuses nothing.
+    pub fn walk_waits(&mut self, expected: Expected) -> Result<(Unknown, Typed), Refusal> {
+        let (unknown, typed) = self.hole(expected)?;
+        Ok((unknown, typed.standing_for_walk(unknown)))
+    }
+
     /// A new unknown of a value that is a type, in the scope where the
     /// writer stands: a hole the checker fills itself. The value is asked
     /// to be a type (`as_type`), so a goal no rule typed is no hole.
@@ -573,7 +587,11 @@ impl<'s> Check<'s> {
     /// placed; `Given` where
     /// the unknown is no open entry or has a value; and what the fit
     /// refuses.
-    pub fn fill_unknown(&mut self, unknown: Unknown, part: Typed) -> Result<Fitted<()>, Refusal> {
+    pub fn fill_unknown(
+        &mut self,
+        unknown: Unknown,
+        mut part: Typed,
+    ) -> Result<Fitted<()>, Refusal> {
         if part.depth() != self.work.builder.unknown_depth(unknown) {
             return Err(Wrong::Misplaced.into());
         }
@@ -616,7 +634,32 @@ impl<'s> Check<'s> {
         // the part fits.
         let term = self.with_its_type(unknown, part.term());
         self.give_entry(unknown, term, Showing::of_type(type_))?;
+        // What the part holds is taken where the unknown was.
+        let holding = part.holding_taken();
+        self.pending_given(unknown, holding)?;
         Ok(fitted)
+    }
+
+    /// Gives up the part a walk taken up gave for an unknown that a
+    /// comparison solved while the walk waited, its value compared with
+    /// the solution: what the part holds is taken where the unknown was,
+    /// as `fill_unknown` takes it. O(the holdings of the unknown taken).
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the unknown has no solution, or where the part
+    /// was not walked in its scope, or made in an attempt given up.
+    pub fn given_for_solved(&mut self, unknown: Unknown, mut part: Typed) -> Result<(), Wrong> {
+        self.alive(part.made.attempt)?;
+        if luminus_terms::Read::solution(&self.work, unknown).is_none()
+            || self.entry_environment(unknown) != Some(part.made.environment)
+        {
+            return Err(Wrong::Misplaced);
+        }
+        let holding = part.holding_taken();
+        self.pending_given(unknown, holding)?;
+        self.given_up(part);
+        Ok(())
     }
 
     /// A function or a tuple that solves an unknown, as the name of a
