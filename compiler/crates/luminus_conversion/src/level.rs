@@ -17,6 +17,15 @@
 //! from a term, and is one level; only the sort of a `type` is a `max`
 //! there, against the fields it is the `max` of.
 //!
+//! **Below a `max`.** A fact has one level above, so a level asked to be
+//! at most a `max` is kept at most the part of it that is the same sort,
+//! the level of one field of one `type` under another mention of it
+//! (`same_sort`): two mentions of one `type` stand at the `max` of the
+//! same fields, which are compared part by part, as Lean compares two
+//! `max` of one shape. Where no part is such a sort the fact is refused,
+//! which refuses more than the least levels would: one part of the
+//! `max` would do, and keeping a disjunction is a search.
+//!
 //! **A fact** is `lower + steps <= upper` between two levels, or the
 //! lowest level. A rule that needs one asks the check (`Check::fact`):
 //! a check that keeps facts keeps it (`luminus_levels`, `Keeping`), by
@@ -283,13 +292,43 @@ impl<'s> Converting<'s> {
             let upper = match expected.as_slice() {
                 [] => None,
                 [(Some(upper), 0)] => Some(*upper),
-                _ => return self.level_refused(),
+                // Below a `max`: below the part that is the same sort,
+                // the level of the same field of the same `type`, read
+                // under another mention.
+                parts => match self.same_sort(lower, parts) {
+                    Some(upper) => Some(upper),
+                    None => return self.level_refused(),
+                },
             };
             if !self.fact(lower, up, upper)? {
                 return self.level_refused();
             }
         }
         Ok(true)
+    }
+
+    /// The part of a `max`, read whole, that is the same sort as a level
+    /// under another mention: the sort written at the same site of the
+    /// same block, as the level of one field of one `type` read at two
+    /// mentions of it. Two mentions of a `type` at the same arguments
+    /// stand at the `max` of the same fields, and the levels of each
+    /// field are compared with each other, as Lean compares two `max`
+    /// of the same shape part by part (`Lean.Meta.isLevelDefEq`): this
+    /// is sufficient for the `max` to hold, and asks nothing a `max`
+    /// would not. None where no part, or more than one, is such a sort.
+    /// O(the parts).
+    fn same_sort(&self, lower: Option<Level>, parts: &[(Option<Level>, u32)]) -> Option<Level> {
+        let site = |level: Level| {
+            self.level_sites(level)
+                .and_then(|sites| sites.last().copied())
+        };
+        let sought = site(lower?)?;
+        let mut found = parts
+            .iter()
+            .filter_map(|&(part, steps)| part.filter(|_| steps == 0))
+            .filter(|part| site(*part) == Some(sought));
+        let one = found.next()?;
+        found.next().is_none().then_some(one)
     }
 
     /// The parts of a level with every `max` read: levels of their own,
