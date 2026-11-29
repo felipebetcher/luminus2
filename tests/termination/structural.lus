@@ -1,3 +1,4 @@
+//~ RULE syntax.md#termination
 // Recursion that ends with nothing written: every call of a cycle goes
 // down by a list of parameters and ranks that the checker finds.
 

@@ -1,3 +1,4 @@
+//~ RULE theory.md#conversion-and-equality
 // A type, a function that calls itself, and a type that depends on a
 // number, so that a definition is accepted only by computing.
 

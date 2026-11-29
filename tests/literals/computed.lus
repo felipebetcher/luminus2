@@ -1,3 +1,4 @@
+//~ RULE values.md#literals/natural
 // The functions of the prelude compute in binary on closed numbers, each
 // in one step whatever the numbers are.
 

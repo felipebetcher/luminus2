@@ -5,7 +5,7 @@
 (Name) = std.logical;
 (Invariant, Mask, ThreadId, Stake, open, close) = std.invariant;
 (View, In, At, Seen, SequentialCell, Cell, Phase, Write, Wrote, Acquired, ViewLessOrEqual, sequential_load, load, at_elimination) = std.atomic;
-load_inside = function (
+load_inside = function ( //~ RULE concurrency.md#invariants/a-sequential-invariant
     name: Name,
     P: tracked Type,
     thread: ThreadId,

@@ -42,8 +42,10 @@ moves = function (option: ghost Choice, token: Token) -> Token {
 // A branch that may not end runs: with the `match` erased, the code would
 // go on where the branch does not.
 Nothing = free type { };
+// It holds no `Obligations` of its thread, so the loop cannot be entered
+// (syntax.md, May not end): what follows reads only its type.
 never = function (start: u64) -> Nothing {
-    loop spin unbounded {
+    loop spin unbounded { //~ ERROR LUS4018
         spin()
     }
 };

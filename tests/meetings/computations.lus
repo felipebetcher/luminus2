@@ -1,0 +1,88 @@
+// A rule of computation, and the other features of the statements beside
+// it, where the table of meetings had no program (`pairs.txt`), with the
+// meetings of a hypothesis, a key, a write and an address it lacked.
+//~ RULE theory.md#conversion-and-equality/rules-of-computation
+(Pointer) = std.memory;
+external Alike: function (a: Natural, b: Natural) -> proposition Type;
+Coin = linear type { (n: u64) };
+Sized = ghost type (n: Natural) {
+    Zero: Self(.Zero),
+    More(k: Natural, rest: Self(k)): Self(.Successor(k)),
+};
+Box = type (T: Type, n: Natural) { (value: T) };
+
+external count: function (items: List(u64)) -> Natural;
+external count_nil: function () -> Equal(count(List(u64).Nil), 0);
+external tag: function (p: Pointer(u64)) -> Natural;
+external tag_zero: function (p: Pointer(u64)) -> Equal(tag(p), 0);
+external weight: function (n: Natural, s: Sized(n)) -> Natural;
+external weight_zero: function () -> Equal(weight(Natural.Zero, Sized.Zero), 0);
+external heft: function (b: Box(T = u64)) -> Natural;
+external heft_zero: function (b: Box(T = u64)) -> Equal(heft(b), 0);
+external pick: function (objective: Objective(Natural), q: Quotient(Alike)) -> Natural;
+external pick_zero: function (objective: Objective(Natural), q: Quotient(Alike)) -> Equal(pick(objective, q), 0);
+external worth: function (c: ghost Coin) -> Natural;
+external worth_zero: function (c: ghost Coin) -> Equal(worth(c), 0);
+external level: function (k: Natural) -> Natural;
+external level_zero: function (k: Natural) -> Equal(level(k), 0);
+external depth_of: function (n: Natural) -> Natural;
+external depth_zero: function (n: Natural) -> Equal(depth_of(n), 0);
+external mark: function (n: Natural) -> Natural;
+external mark_zero: function (n: Natural) -> Equal(mark(n), 0);
+
+// With a function written in place.
+count_of_nil = function () -> Computes(count(List(u64).Nil), 0) {
+    keep = function (h: Equal(count(List(u64).Nil), 0)) -> Equal(count(List(u64).Nil), 0) { h };
+    keep(count_nil())
+};
+// With another module and an address.
+tag_rule = function (p: Pointer(u64)) -> Computes(tag(p), 0) { tag_zero(p) };
+// With a type whose constructors write their indices.
+weight_rule = function () -> Computes(weight(Natural.Zero, Sized.Zero), 0) { weight_zero() };
+// With a some-type.
+heft_rule = function (b: Box(T = u64)) -> Computes(heft(b), 0) { heft_zero(b) };
+// With a quotient.
+pick_rule = function (objective: Objective(Natural), q: Quotient(Alike)) -> Computes(pick(objective, q), 0) { pick_zero(objective, q) };
+// With a value used once, held `ghost`.
+worth_rule = function (c: ghost Coin) -> Computes(worth(c), 0) { worth_zero(c) };
+// With a key.
+level_rule = function (k: constant Natural) -> Computes(level(k), 0) { level_zero(k) };
+// With a condition that is a proposition, and a hypothesis.
+depth_rule = function (n: Natural, same: Equal(n, n)) -> Computes(depth_of(n), 0) { depth_zero(n) };
+never_rule = function (n: Natural, no: Empty) -> Computes(mark(n), 0) { absurd() };
+// With a write.
+mark_rule = function (n: Natural) -> Computes(mark(n), 0) {
+    m = n;
+    mutable m = n;
+    mark_zero(m)
+};
+
+// A hypothesis in a cycle.
+first: ghost function (n: Natural, no: Empty) -> Natural;
+second: ghost function (n: Natural, no: Empty) -> Natural;
+first = ghost function (n: Natural, no: Empty) -> Natural {
+    match n { .Zero { absurd() } .Successor(k) { second(k, no) } }
+};
+second = ghost function (n: Natural, no: Empty) -> Natural {
+    match n { .Zero { .Zero } .Successor(k) { first(k, no) } }
+};
+
+// A key beside a some-type, a hypothesis and a quotient.
+keyed = function (k: constant u64, b: Box(T = u64)) -> u64 { k };
+keyed_absurd = ghost function (k: constant Natural, no: Empty) -> Natural { absurd() };
+keyed_class = ghost function (k: constant Natural, objective: Objective(Natural), class: Quotient(Alike)) -> Natural {
+    match class { .Class(value) { k } }
+};
+
+// A write beside a hypothesis, a sort, and an address beside a hypothesis.
+written_absurd = ghost function (n: Natural, no: Empty) -> Natural {
+    m = n;
+    mutable m = absurd();
+    m
+};
+written_sort = ghost function (n: Natural) -> Type {
+    T: Type = u64;
+    mutable T = u32;
+    T
+};
+addressed_absurd = ghost function (p: Pointer(u64), no: Empty) -> Pointer(u64) { absurd() };

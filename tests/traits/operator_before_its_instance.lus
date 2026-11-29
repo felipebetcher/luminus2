@@ -1,0 +1,11 @@
+// tokens.md, From where an instance counts: an instance is in the table
+// from its statement on, so a use of the operation before its instance
+// calls the operation by its name; an operator there, where nothing runs,
+// finds no instance (LUS2001).
+Fixed = free type { (value: u64) };
+external fixed_sum: function (a: Fixed, b: Fixed) -> Fixed;
+before = ghost function (a: Fixed, b: Fixed) -> Fixed { a + b }; //~ ERROR LUS2001
+by_name = ghost function (a: Fixed, b: Fixed) -> Fixed { fixed_sum(a, b) };
+#[instance]
+addition_of_fixed = Addition(Fixed).(sum = function (a, b) { fixed_sum(a, b) });
+after = ghost function (a: Fixed, b: Fixed) -> Fixed { a + b }; //~ RULE tokens.md#traits-and-instances/from-where-an-instance-counts

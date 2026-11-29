@@ -24,9 +24,9 @@
 //! order in which it stands after the blocks it mentions; when its
 //! blocks are done it is a `Module`, frozen, that the files above it
 //! read with no lock. A block that is whole is frozen and shown to the
-//! admissions where it was checked_block, before it is shared: the admissions's
+//! admissions where it was checked, before it is shared: the admissions'
 //! walk keeps what the block states of its levels, which the blocks
-//! after it read. The kernels of the threads of a run admit into one
+//! after it read. The threads of a run admit into one
 //! set of blocks, over the blocks of the base.
 //!
 //! What is shown is final: a frozen block does not change, the blocks

@@ -18,7 +18,8 @@ threads = std.threads;
 (Name) = std.logical;
 (Pointer, Access) = std.memory;
 logical = std.logical;
-(Event, Effects, Blocking, exit, Exited) = std.effects;
+(Event, Effects, exit, Exited) = std.effects;
+(Signal, Obligations) = std.threads;
 (ThreadId, Mask, Invariant, Stake) = std.invariant;
 (Seen) = std.atomic;
 
@@ -51,12 +52,12 @@ Back = function (state: Worker) -> Type {
 
 // A lock, a load, a checked add, a store and an unlock. A counter that is full
 // stays as it is.
-add_one = function (state: Worker, thread: ThreadId, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), may: Blocking)
-    -> (effects: Effects(append(_, done)) = _, root = _, may = _, result: Back(state) = _) {
+add_one = function (state: Worker, thread: ThreadId, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), end: Signal, obligations: Obligations(thread, [end]))
+    -> (effects: Effects(append(_, done)) = _, root = _, obligations = _, result: Back(state) = _) {
     (flag, counter, shared = fact) = state;
     // The ticket goes into the mutex, and the access to the counter and the
     // guard are in scope, with no name. The lock waits on the other thread, so
-    // it takes this thread's Blocking and gives it back.
+    // it takes this thread's `Obligations` and gives it back.
     mutex.lock(flag);
     old = counter.dereference;
     next: u64 = match checked_sum(a = old, b = 1) {
@@ -88,10 +89,12 @@ main = function (effects: Effects(.Nil)) -> Exited {
     );
     (running = first) = threads.start(
         state = (flag = flag.pointer, counter = counter.pointer, ticket = one),
+        level = .(first = 1, second = 0),
         run = add_one,
     );
     (running = second) = threads.start(
         state = (flag = flag.pointer, counter = counter.pointer, ticket = other),
+        level = .(first = 1, second = 0),
         run = add_one,
     );
     (ticket = one_back) = threads.finish(running = first).result;

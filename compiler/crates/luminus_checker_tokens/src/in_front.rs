@@ -602,7 +602,7 @@ pub(crate) fn alone(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<u32
 /// The statements of a block being written as one sequence, and the frame
 /// of the rules' sequence its names fill.
 pub struct Writing<'s> {
-    pub sequence: Sequence,
+    pub sequence: luminus_rules::InAttempt<Sequence>,
     /// The names the statement in work bound, to refuse one bound twice.
     pub in_statement: Vec<&'s str>,
     /// What the parts bound in front of its statements hold: where one

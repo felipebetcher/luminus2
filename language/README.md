@@ -7,7 +7,7 @@ repeating their code.
 
 | File | What it states |
 |---|---|
-| [theory.md](theory.md) | Classes, marks, the rules, universes, conversion and equality: what the kernel checks. |
+| [theory.md](theory.md) | Classes, marks, the rules, universes, conversion and equality: what the checker checks. |
 | [syntax.md](syntax.md) | The grammar, definitions, application, inductive types, functions, `match`, blocks, termination, modules, tuple types. |
 | [memory.md](memory.md) | Cells and paths: addresses, accesses, reads and writes. |
 | [values.md](values.md) | Literals, operators, `loop`, constants and keys. |
@@ -21,6 +21,15 @@ repeating their code.
 A code block marked `lus` is a whole file that checks, except that a line
 whose comment says `error:` gets the code given there. Any other code block is
 a piece of a file, where `..` or `...` stands for what is left out.
+
+A **rule** is a section, or a paragraph or an item of a list that opens with
+a bold lead-in ending in a period, as **Grounds.** below; the text of a
+section before its first lead-in is a rule of its own, and so is the text
+of a file under its title. It is named by its file,
+the anchor of its section and the words of its lead-in, as anchors are
+written: `syntax.md#match/a-match-on-an-address`. The programs of `tests/`
+name the rules they are for (`tests/CLAUDE.md`). A section `References`
+cites the sources a file rests on, and states no rule.
 
 A name of the library in these files, as `Equal`, `Natural`, `Access` or
 `Effects`, stands for the role it plays ([Roles](library.md#roles)): a rule
@@ -64,7 +73,7 @@ trusted parts are:
 
 - the operations of the number systems computed in binary on closed values,
   and a repeat of a closed count read by its count
-  ([Literals](values.md#literals)); the kernel checks each operation against
+  ([Literals](values.md#literals)); the rules check each operation against
   the definition that plays its role ([Roles](library.md#roles));
 - a declared function that reduces where its type names its value, as the
   externals of `fixed_integers.lus` and `floats.lus` on literals

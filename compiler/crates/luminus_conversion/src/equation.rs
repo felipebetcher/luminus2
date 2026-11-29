@@ -211,7 +211,9 @@ impl<'s> Converting<'s> {
             Some(Known::Layout) => return self.layout_call(member, runs),
             Some(Known::Rep { .. }) => return self.rep_call(member, runs),
             // In a run of the checker an allocation never fails.
-            Some(Known::Allocates) if self.checker => {
+            Some(Known::Allocates)
+                if self.rule_in_force(crate::value::RuleInForce::AllocationNeverFails) =>
+            {
                 return self.allocated_call(member, runs);
             }
             // Its result is the float literal itself.

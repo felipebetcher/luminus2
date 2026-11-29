@@ -1,3 +1,4 @@
+//~ RULE tokens.md#traits-and-instances/the-table-of-instances
 // The table of instances (`language/tokens.md`): a definition declared
 // `#[instance]`, in the module of its trait or of its former, fills a
 // binder of that trait at a type whose head is that former, left out.

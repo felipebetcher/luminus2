@@ -97,7 +97,7 @@ impl CopyFails {
 /// A declared function a copy calls, and how it crosses there: its C
 /// type, none where the layout of a part stays stuck. Whether it is a C
 /// function or an instruction of the backend's table, and so what does
-/// not cross, is the run's to say (`luminus_checker`, `report/copies.rs`).
+/// not cross, is the run's to say (`luminus_checker_report`, `copies.rs`).
 #[derive(Clone, Debug)]
 pub struct Crossed {
     /// The block of the declared function, none for the block in work.

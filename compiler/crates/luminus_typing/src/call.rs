@@ -154,6 +154,7 @@ use luminus_terms::{Binder, Class, Declaration, Kind, Known, Term};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::holds::Holding;
+use crate::in_attempt::InAttempt;
 use crate::layer::Typing;
 use crate::shape::DefaultShape;
 use crate::typed::{Expected, Typed};
@@ -201,12 +202,12 @@ pub struct Parameter {
 #[must_use]
 pub enum CallStep {
     /// The argument of a binder, in its turn.
-    Asks(Asking),
+    Asks(InAttempt<Asking>),
     /// Each argument given in its turn is walked; those given last are
     /// asked next.
-    OthersWalked(OthersWalked),
+    OthersWalked(InAttempt<OthersWalked>),
     /// A binder given last, asked again.
-    AsksAgain(AskingAgain),
+    AsksAgain(InAttempt<AskingAgain>),
     /// A comparison of the step is blocked: boxed, since it is rare and
     /// the other steps are moved at each step.
     Waits(Box<Waiting<CallWaits>>),
@@ -350,12 +351,14 @@ pub enum CallWaits {
     Again(Box<Call>),
 }
 
-impl<'s> Asking {
+impl Asking {
     /// The binder it asks for.
     pub fn parameter(&self) -> Parameter {
         self.parameter
     }
+}
 
+impl<'s> InAttempt<Asking> {
     /// The argument, walked in the position the rule entered for it. Its
     /// type is asked to be the binder's.
     ///
@@ -364,20 +367,21 @@ impl<'s> Asking {
     /// `Misplaced`, `Mismatch`, `NewValueInsideExpression`, and what the
     /// class of the binder waits on.
     pub fn answer(self, check: &mut Typing<'s>, part: Typed) -> Rule<CallStep> {
-        let expected = self.parameter.expected;
+        let asking = self.taken(check)?;
+        let expected = asking.parameter.expected;
         check.asked_at(expected)?;
         if part.type_() != expected.type_() {
             let compared = check.has_type_or_waits(part.type_(), expected.type_(), |check| {
                 check.value(&part).map_err(Refusal::from)
             })?;
             if let Compared::Waits(blocked, comparison) = compared {
-                let waits = CallWaits::Given(self, part);
+                let waits = CallWaits::Given(asking, part);
                 return Ok(CallStep::Waits(Box::new(Waiting::new(
                     waits, blocked, comparison,
                 ))));
             }
         }
-        self.taken(check, part)
+        asking.taken(check, part)
     }
 
     /// The binder is given last: the binders after it read the variable
@@ -389,13 +393,13 @@ impl<'s> Asking {
     /// `Malformed` for a binder the call computes, and what the class of
     /// the binder waits on.
     pub fn answer_last(self, check: &mut Typing<'s>) -> Rule<(CallStep, Value)> {
-        let Self {
+        let Asking {
             mut call,
             parameter,
             raised,
             computed,
             erased,
-        } = self;
+        } = self.taken(check)?;
         if computed.is_some() {
             return Err(Wrong::Malformed.into());
         }
@@ -412,7 +416,9 @@ impl<'s> Asking {
         call.at = At::InTurn(parameter.position + 1);
         Ok((call.next_in_turn(check)?, value))
     }
+}
 
+impl<'s> Asking {
     /// The part, once its type is the binder's: taken where it stands,
     /// and its value given to the binder.
     fn taken(self, check: &mut Typing<'s>, mut part: Typed) -> Rule<CallStep> {
@@ -450,7 +456,7 @@ impl<'s> Asking {
     }
 }
 
-impl<'s> OthersWalked {
+impl<'s> InAttempt<OthersWalked> {
     /// Goes on to the binders given last, once what must stand before
     /// them is done.
     ///
@@ -458,7 +464,7 @@ impl<'s> OthersWalked {
     ///
     /// What the class of a binder waits on, and a comparison refused.
     pub fn go_on(self, check: &mut Typing<'s>) -> Rule<CallStep> {
-        let mut call = self.call;
+        let mut call = self.taken(check)?.call;
         // The types are asked again under what is given last, over a
         // telescope given what the call's was given when it began.
         let real = check.telescope_from(&call.telescope, call.first as u32)?;
@@ -471,12 +477,14 @@ impl<'s> OthersWalked {
     }
 }
 
-impl<'s> AskingAgain {
+impl AskingAgain {
     /// The binder it asks for.
     pub fn parameter(&self) -> Parameter {
         self.parameter
     }
+}
 
+impl<'s> InAttempt<AskingAgain> {
     /// The argument of a binder given last, walked in the position the
     /// rule entered for it, at the type of the binder.
     ///
@@ -484,22 +492,25 @@ impl<'s> AskingAgain {
     ///
     /// `Misplaced`, `Mismatch`, `NewValueInsideExpression`.
     pub fn answer(self, check: &mut Typing<'s>, part: Typed) -> Rule<CallStep> {
-        let expected = self.parameter.expected;
+        let asking = self.taken(check)?;
+        let expected = asking.parameter.expected;
         check.asked_at(expected)?;
         if part.type_() != expected.type_() {
             let compared = check.has_type_or_waits(part.type_(), expected.type_(), |check| {
                 check.value(&part).map_err(Refusal::from)
             })?;
             if let Compared::Waits(blocked, comparison) = compared {
-                let waits = CallWaits::GivenAgain(self, part);
+                let waits = CallWaits::GivenAgain(asking, part);
                 return Ok(CallStep::Waits(Box::new(Waiting::new(
                     waits, blocked, comparison,
                 ))));
             }
         }
-        self.taken(check, part)
+        asking.taken(check, part)
     }
+}
 
+impl<'s> AskingAgain {
     fn taken(self, check: &mut Typing<'s>, part: Typed) -> Rule<CallStep> {
         let Self {
             mut call, raised, ..
@@ -602,18 +613,20 @@ impl<'s> Call {
             let erased = self.erased || self.first + position < self.parameters;
             let (parameter, raised, computed) =
                 check.argument_begins(&self.telescope, position, erased, self.to)?;
-            return Ok(CallStep::Asks(Asking {
+            let asking = Asking {
                 call: self,
                 parameter,
                 raised,
                 computed,
                 erased,
-            }));
+            };
+            return Ok(CallStep::Asks(InAttempt::made(check, asking)));
         }
         if self.last.is_empty() {
             return (*self).ends(check);
         }
-        Ok(CallStep::OthersWalked(OthersWalked { call: self }))
+        let walked = OthersWalked { call: self };
+        Ok(CallStep::OthersWalked(InAttempt::made(check, walked)))
     }
 
     /// Asks the binders again under what is given last, each given in
@@ -674,11 +687,12 @@ impl<'s> Call {
                 position,
                 asked: asked + 1,
             };
-            return Ok(CallStep::AsksAgain(AskingAgain {
+            let asking = AskingAgain {
                 call: self,
                 parameter,
                 raised,
-            }));
+            };
+            return Ok(CallStep::AsksAgain(InAttempt::made(check, asking)));
         }
         self.telescope = real;
         (*self).ends(check)
@@ -907,7 +921,9 @@ impl GivenLast {
             .map(|&position| (position, self.types[position]))
             .collect()
     }
+}
 
+impl InAttempt<GivenLast> {
     /// Which binders are given last, the driver searching for the type of
     /// each of `searched`, among those asked; none where no binder is.
     ///
@@ -920,14 +936,15 @@ impl GivenLast {
         check: &mut Typing<'s>,
         searched: &[usize],
     ) -> Result<Option<Vec<bool>>, Wrong> {
-        let mut last = self.last;
+        let this = self.taken(check)?;
+        let mut last = this.last;
         for &position in searched {
-            if !self.asked.contains(&position) {
+            if !this.asked.contains(&position) {
                 return Err(Wrong::Malformed);
             }
             last[position] = true;
         }
-        let (locals, types, computed) = (self.locals, self.types, self.computed);
+        let (locals, types, computed) = (this.locals, this.types, this.computed);
         if !last.contains(&true) {
             return Ok(None);
         }
@@ -950,7 +967,7 @@ impl GivenLast {
         for position in (0..types.len()).rev() {
             if last[position] {
                 for &read in &reads[position] {
-                    if self.left_out.get(read) == Some(&true)
+                    if this.left_out.get(read) == Some(&true)
                         && !last[read]
                         && !check.is_proposition(types[read])?
                     {
@@ -963,7 +980,7 @@ impl GivenLast {
         // after it.
         for position in 0..types.len() {
             if !last[position]
-                && self.left_out.get(position) == Some(&true)
+                && this.left_out.get(position) == Some(&true)
                 && reads[position].iter().any(|&read| last[read])
             {
                 last[position] = true;
@@ -1275,7 +1292,7 @@ impl<'s> Typing<'s> {
         &mut self,
         telescope: &Telescope,
         left_out: &[bool],
-    ) -> Result<GivenLast, Wrong> {
+    ) -> Result<InAttempt<GivenLast>, Wrong> {
         let mut walk = self.telescope_anew(telescope)?;
         let mut locals = Vec::new();
         let mut types = Vec::new();
@@ -1309,14 +1326,15 @@ impl<'s> Typing<'s> {
             };
             locals.push(local);
         }
-        Ok(GivenLast {
+        let given = GivenLast {
             left_out: left_out.to_vec(),
             locals,
             types,
             last,
             asked,
             computed,
-        })
+        };
+        Ok(InAttempt::made(self, given))
     }
 
     /// The next binder of a telescope as a parameter, and where its

@@ -1,0 +1,11 @@
+// tokens.md, Cutting and mending: a step inside a cell asks its content as
+// `.Initialized` of a value, and the checker opens it where it is full; a
+// content not known to be full is LUS4005.
+(Pointer, Access) = std.memory;
+Pair = type { (first: u64, second: u64) };
+known = function (at: Pointer(Pair), c: ghost Content(Pair), full: Full(c), h: Access(at, c)) -> (x: u64, h) {
+    (x = at.first)
+};
+unknown = function (at: Pointer(Pair), c: ghost Content(Pair), h: Access(at, c)) -> (x: u64, h) {
+    (x = at.first) //~ ERROR LUS4005
+};

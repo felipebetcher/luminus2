@@ -133,7 +133,13 @@ runs for an upper one, as a walk nested on the stack or a question
 under another refinement, takes the upper layer through a trait with
 a default method (`Nesting`, `Aside`). Each layer marks and takes back
 its own fields, and the checkpoint of the whole check is `Typing`'s:
-the layers above keep nothing an attempt takes back. A check holds
+the layers above keep nothing an attempt takes back. The check keeps
+the marks of each checkpoint open, and ending one ends those opened
+inside it with the same answer, as the end of a statement that fails
+ends those still open, so no driver can leave an attempt open by
+returning early; a statement that stands with one open is refused
+(`LeftOpen`), since a checkpoint keeps what its attempt did only where
+its driver commits it. A check holds
 the block in work: the writer of the block being written, whose
 unknowns are open entries of the check. Every rule writes through that
 writer, over one type of value, and a node it is given may exist
@@ -258,9 +264,10 @@ each step that asks a part carries what was bound since the step
 before. A driver that stops between two steps drops the rule: an
 attempt given up takes back the check, the unknowns, the logs and where
 the writer stood, and a statement that failed leaves nothing past
-itself; what a rule handed out inside it, a part, a walk kept, a
-subject, a comparison, is refused where it is taken
-(`luminus_rules`, `check.rs`, `Attempts`). A rule writes its own node, through the writer of its check,
+itself; what a rule handed out inside it, a part, a step, a sequence
+open, a walk kept, a subject, a comparison, is refused where it is
+taken (`luminus_work`, `layer.rs`, `Attempts`; a step and a sequence by
+the one wrapper that holds them, `luminus_typing`, `InAttempt`). A rule writes its own node, through the writer of its check,
 which holds the builder of the block and gives no one else a term of
 it: a node to write, or the term read where it exists (`Fresh`). So
 the checker writes no term and types none, and a rule has one
@@ -1254,6 +1261,15 @@ construction. The check writes a site on each sort and on each mention
 of a block that has a level. A fact that closes a cycle is LUS2006 at
 the place its site was written.
 
+A value a rule writes back (quote) is written at the levels it stands
+at: a mention at the site or the path of its reading, a sort at one
+level at that level. So the term asks of its levels what was asked of
+the value, and is not typed again for them. A sort at a `max`, or steps
+above a level, is written at a site of its own with each of those
+levels kept at most it (`luminus_conversion`, `Converting::sort_written`):
+it stands at least as high as the value, so what its place asks above
+it holds of each level of the value.
+
 A `type` that nothing binds is set apart in a block of its own (A
 block). Its block states what the facts kept so far give its sites, and
 from then on the check reads its sort as that block states it: what is
@@ -1261,11 +1277,21 @@ at most the sort is at most a part that names it as high, or its one
 part, and is refused under a `max` of several, as under the sort of any
 block read (`luminus_rules`, `level.rs`, `levels_at_most`), so a use of
 the shape that asks it to be greater than its fields allow is refused.
-The facts of the block that wrote the shape are stated by the sites that
-block keeps: a fact through a level of the shape is stated only as what
-it implies of the levels the block keeps, each level it no longer holds
-eliminated between the facts into it and those out of it
-(`luminus_levels`, `recorded.rs`).
+While the block in work is written, the shape's members are its own,
+and the levels of the shape are one instance of them, sites of the block
+in work. So when a block is frozen each site a shape it reaches wrote is
+named the path of that site under the one mention of the shape's block
+there, or under the mention of it inside another shape the block
+mentions, and every other path that reaches the shape is linked to that
+one (`luminus_terms`, `Reached`): the facts the check kept of the shape
+are stated under its mention, as what the writer's terms need of it. A
+level no term of the block reaches is eliminated between the facts into
+it and those out of it (`luminus_levels`, `recorded.rs`). The block of a
+shape states only what its own terms need: a fact with no end of its
+own, between levels of an earlier shape or the lowest, is what the
+writer did with that shape, and is dropped. A shape states no rule the
+check read: it is one object wherever it is written, and the block that
+wrote it states what its check read.
 
 ## Unknowns
 

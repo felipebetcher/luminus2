@@ -27,4 +27,4 @@ held = function (T: lowest tracked Type, k: Keep(T)) -> u64 { 0 };
 
 content = function (name: Name, i: Invariant(name, Holder, .Atomic, 0), x: u64) -> u64 { x }; //~ ERROR LUS2006
 content_deep = function (name: Name, i: Invariant(name, Deeper, .Atomic, 0), x: u64) -> u64 { x }; //~ ERROR LUS2006
-content_plain = function (name: Name, i: Invariant(name, Plain, .Atomic, 0), x: u64) -> u64 { x };
+content_plain = function (name: Name, i: Invariant(name, Plain, .Atomic, 0), x: u64) -> u64 { x }; //~ RULE concurrency.md#invariants

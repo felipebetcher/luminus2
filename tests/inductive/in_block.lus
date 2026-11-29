@@ -1,3 +1,4 @@
+//~ RULE syntax.md#inductive-types/a-type-inside-another-value
 // A `type` bound in a block: a former over the names in scope it
 // mentions, before its declared parameters; its name and `Self` are the
 // former at those names (`language/syntax.md`, A `type` in a block).

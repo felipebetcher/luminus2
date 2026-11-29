@@ -1,3 +1,5 @@
+//~ RULE syntax.md#definitions
+//~ RULE syntax.md#termination/when-a-definition-unfolds
 // A cycle of forward declarations is one block; a statement between a
 // declaration and its definition that mentions the cycle is of the block,
 // and one that does not is a block of its own.

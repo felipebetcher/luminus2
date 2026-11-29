@@ -7,7 +7,7 @@
 // some-type is viewed at the values the type asked names.
 Counted = type (n: Natural) { (value: u64) };
 at_three = function (q: Pointer(Counted(3))) -> u64 { 1 };
-viewed = function (p: Pointer(Counted)) -> u64 { at_three(q = p) };
+viewed = function (p: Pointer(Counted)) -> u64 { at_three(q = p) }; //~ RULE memory.md#views
 // A full cell is taken at its view at the values its content packs.
 packed = function (p: Pointer(Counted), c: ghost Counted(3), held: Access(p, c)) -> (got: u64, held = _) {
     q: Pointer(Counted(3)) = p;

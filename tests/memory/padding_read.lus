@@ -1,0 +1,17 @@
+// memory.md, Bytes, and tokens.md, Bytes: a byte of padding is
+// `.Uninitialized`, so reading it among the bytes of a cell is LUS4005, as
+// reading any empty cell is.
+(Pointer, Access, Aligned, read) = std.memory;
+(bytes_of) = std.bytes;
+Padded = type { (a: u8, b: u32) };
+Packed = type { (a: u32, b: u32) };
+whole = function (at: Pointer(Packed), aligned: Aligned(Packed, at), v: ghost Packed, access: Access(at, v)) -> (access: Access(at, v)) { //~ RULE memory.md#bytes
+    (got, same, access) = read(at = bytes_of(at = at));
+    (got, same, access) = read(at = at);
+    (access)
+};
+padded = function (at: Pointer(Padded), aligned: Aligned(Padded, at), v: ghost Padded, access: Access(at, v)) -> (access: Access(at, v)) {
+    (got, same, access) = read(at = bytes_of(at = at)); //~ ERROR LUS4005
+    (got, same, access) = read(at = at);
+    (access)
+};

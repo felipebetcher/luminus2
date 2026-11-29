@@ -1,3 +1,6 @@
+//~ RULE memory.md#addresses
+//~ RULE tokens.md#the-search-for-tokens/the-address
+//~ RULE tokens.md#the-search-for-tokens/frozen
 // memory.md, Addresses: two cells with a size, of two allocations, are at
 // two addresses; an allocation is of the frame, or a constant in read-only
 // data. tokens.md, The address: a candidate proved apart from the address

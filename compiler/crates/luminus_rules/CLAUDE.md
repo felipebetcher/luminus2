@@ -338,7 +338,7 @@ The block in work is the check's writer (`Check::work`).
   taken over by a variable, for a proof by cases on a value that is no
   variable, and `occurs_in` whether the value occurs in the type as the
   motive of a `match` abstracts it (`quote_abstracting`, which says
-  whether it wrote the binder). Decided equality writes its explanation so (`luminus_checker`, `search/equality.rs`); the
+  whether it wrote the binder). Decided equality writes its explanation so (`luminus_checker_search`, `equality.rs`); the
   rules type it as any term and trusts nothing of it. `head_type` is
   the type of the member at the head of a value as its mention reads it,
   and `quote_within` writes a value in the scope of the hole where the
@@ -658,12 +658,16 @@ The block in work is the check's writer (`Check::work`).
   holds some gives a part that carries it (`Typed::holding`); a call,
   a field, a constructor, a tuple, the branches of a `match`, the other
   branches of a statement that takes a value apart, to the end of its
-  sequence (`take_ends`), and the end of a sequence pass it on, a binding passes on what is under a field
+  sequence (`take_ends`), and the end of a sequence pass it on, a binding passes on all the value holds
   and takes what the value is whole as a mention, and whoever takes the part
   says where it stood: the value of the definition logs the places, an
   argument of a former stands, and anywhere else it is a mention, which
   an `unbounded` join point is too: the definition may not end there,
-  and where code has to end it is LUS5003 (`MayNotEndErased`).
+  and where code has to end it is LUS5003 (`MayNotEndErased`). Where
+  code runs, the type of an `unbounded` join point has a binder of the
+  known `Obligations` at `.Nil`, which its entry and each call of its
+  name take (`carries_obligations`, `join.rs`); one with none is
+  LUS4018 (`UnboundedOwes`).
   Admission checks each place logged is covered by one stated
   (`stated_holds`, `MayNotEnd`). A definition whose whole value holds
   what may not end never unfolds. A run that writes a block asks what a
@@ -884,7 +888,10 @@ The block in work is the check's writer (`Check::work`).
   table lays out or the rules of a cell read (`Former`),
   `layout` (`Layout`), `rep` (`Rep`) and the words of the library it
   gives (`RepWord`), a static address (`StaticAddress`, whose call at
-  value forms is one), a range of an array and an address at another
+  value forms is one), the static cell (`StaticCell`, whose mention in
+  the body of a function is LUS2029, `static_mentioned`), the
+  `Obligations` of a thread (`Obligations`, which an `unbounded` join
+  point carries), a range of an array and an address at another
   type (`AtOffset`, `Retype`, each checked of the count of binders the
   step of an address reads by place), `Divisible`, whose instance a cut
   by field takes in the place of the shell (`divided.rs`), `Shelled`,
@@ -1160,7 +1167,8 @@ The block in work is the check's writer (`Check::work`).
   (`Known::Frame`, `Known::EndCell`): a part that holds a mark (a
   `Frame`, or a type with one in a field, `Check::holds_frame`) is
   taken only where `end_cell` takes its mark or where a statement opens
-  it (`Made::frame`, `Check::take_place`, LUS4031), so the mark never
+  it (`Made::frame`, `Check::take_place`; elsewhere `Misplaced`, a fault
+  of the driver, since no program names a mark), so the mark never
   leaves the frame and the count ends each cell once. `held` and
   `held_bounded` (`Known::Held`) stand only on a value the program has in hand
   (`Check::in_hand_value`, `language/memory.md`, Forgetting): a name
@@ -1196,7 +1204,7 @@ The block in work is the check's writer (`Check::work`).
   a range of one cell to its element, that cell, a view, and any other
   `retype`, the first bytes of the cell seen at another type
   (`AddressStep::Retype`); the search reads an
-  address through it (`luminus_checker`, `asking/addresses.rs`), and a step
+  address through it (`luminus_checker_asking`, `addresses.rs`), and a step
   added is a variant of `AddressStep` there. A
   variant in a cell is the record of the constructor its content states:
   the frame of a cell type is read at a constructor
@@ -1208,7 +1216,8 @@ The block in work is the check's writer (`Check::work`).
   token at the cell, an access or a shell of the family of `Access`
   whose layout keeps the tag where no field is (`tag_bytes`), looked at
   and not taken where code runs (`looks.rs`), and the value, erased,
-  which is its value. The `match`
+  which is its value, and which is a name, a path or a constructor
+  (`UnnamedInCell`, LUS2013), since each branch refines it. The `match`
   binds its fields at `ghost` and looks at the tag in the cell
   (`SubjectKind::Taken`, `in_cell`). It trusts that the load of the tag
   gives the constructor of the content, which the model proves at the

@@ -2,7 +2,7 @@
 (Pointer) = std.memory;
 (Plain) = std.bytes;
 Choice = type { First(a: u8), Second(b: u8) };
-word = function () -> Plain(u32) { _ };
+word = function () -> Plain(u32) { _ }; //~ RULE proofs.md#valid/plain
 record = function () -> Plain((a: u8, b: u32)) { _ };
 array = function () -> Plain(Array(u16, 3)) { _ };
 byte = function () -> Plain(Byte) { _ };

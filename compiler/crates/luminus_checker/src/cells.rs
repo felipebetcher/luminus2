@@ -14,7 +14,7 @@
 //! is found by the search (`luminus_checker_tokens`), which forgets a content of class
 //! `free` where an empty cell is asked. At the end of the block, before
 //! its value is given, each cell it bound ends, the last first, by
-//! `end_cell` with its mark, which only `end_cell` takes (LUS4031); a cell
+//! `end_cell` with its mark, which only `end_cell` takes (`Check::take`); a cell
 //! of a statement ends after its statement.
 //!
 //! Every way a path leaves a block that bound a cell ends the cell on that

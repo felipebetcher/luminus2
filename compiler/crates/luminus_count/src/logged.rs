@@ -1,8 +1,8 @@
 //! The log of the count as whoever runs the rules reads it: a view that
 //! writes nothing. The rules keep the log for its own count and holds
 //! nothing of a search; a search that asks what a path used builds its
-//! own index of the log from this view (`luminus_checker`,
-//! `state/path_index.rs`).
+//! own index of the log from this view (`luminus_checker_state`,
+//! `path_index.rs`).
 //!
 //! The log grows at its end, and a checkpoint taken back cuts it
 //! (`Check::rollback`). Each event has a stamp, given once and never

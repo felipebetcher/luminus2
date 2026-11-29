@@ -24,7 +24,9 @@ only way to make one, and the block a finished one is frozen into.
   applied is frozen as the body under the arguments (`block.rs`,
   `redex`), so no frozen term holds a function a solution was written
   as. `detach` sets the open binders aside, to write a term at another
-  depth.
+  depth, and `detach_into` to stand in the scope of an unknown; each
+  binder keeps the one it was opened inside, so the binders set aside
+  are still known by their serials (`binder_serial`).
 - A sequence is one term: statements that each bind names for those
   after them, then a result. A statement binds one name to a value of a
   type, or one name for each field of a value, or one name for each
@@ -158,7 +160,10 @@ only way to make one, and the block a finished one is frozen into.
 - `freeze_apart` sets groups of members apart, each that mentions no
   other member of the builder in a block of its own, which the block
   then imports, and renumbers the members that stay; `freeze_group`
-  writes the block one group would be set apart in. A
+  writes the block one group would be set apart in, with none of the
+  rules the check read. Each names the sites a group it reaches wrote as
+  paths under the mention of the group's block, and gives the paths
+  that reach one group twice (`Reached`). A
   block numbers the positions of its clock from one, with no gap. `Block::shape` is what a
   block is written of, whole and owned, the key of a block that is its
   shape.

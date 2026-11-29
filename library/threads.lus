@@ -17,12 +17,60 @@
 // pthread_join. The block that holds the state and the result of a thread is
 // allocated by `spawn` with malloc and freed by `join` (lang.md section 5).
 
-(Event, Effects, Blocking) = std.effects;
+(Event, Effects) = std.effects;
 (ThreadId, Mask) = std.invariant;
+(Name) = std.logical;
+
+// ---- Waits -------------------------------------------------------------------
+// A thread that waits on another agent waits on a signal, and the checker
+// proves that every wait outside `unbounded` code returns (concurrency.md,
+// Waits). Signals, their levels and what a thread owes are erased: what runs
+// is the atomic cell a waiter reads beside them.
+
+// A level is a pair of naturals in lexicographic order: well founded, and
+// with no largest.
+public Level = ghost type { public (first: Natural, second: Natural) };
+public LevelBelow = function (a: Level, b: Level) -> proposition Type {
+    Or(a.first < b.first, (same: a.first == b.first, below: a.second < b.second))
+};
+
+// A signal, by its name, and its level.
+public Signal = ghost type { public (name: Name, level: Level) };
+
+// What a thread owes: the finite list of the signals it has to set. Each
+// thread holds one, which is of its thread: it has no instance of `NoMask`,
+// so no type that is stored holds it (concurrency.md, Masks). `main` holds
+// `Obligations(first, .Nil)` from its first statement (library.md, main),
+// `spawn` alone splits one, and an `unbounded` loop asks the one of its
+// thread with nothing owed (syntax.md, May not end).
+#[role(Obligations)]
+public external Obligations: function (thread: ThreadId, owed: List(Signal)) -> tracked Type;
+
+// A wait on a signal of level `level` asks that it is below every level the
+// waiting thread owes.
+public Below = function (level: Level, owed: List(Signal)) -> proposition Type {
+    match owed {
+        .Nil { Unit }
+        .Prepend(head, tail) { (above: LevelBelow(level, head.level), rest: self(level, tail)) }
+    }
+};
+
+// Adds a new signal, of the level given, in front of what the thread owes.
+public external make_signal: tracked function (level: Level, thread: ThreadId = _, owed: List(Signal) = _, obligations: Obligations(thread, owed) = _)
+    -> (signal: Signal, leveled: Equal(signal.level, level), obligations: Obligations(thread, .Prepend(signal, owed)));
+
+// Sets the signal in front of what the thread owes, and owes it no more: a
+// thread sets its signals the last made first. The cell a waiter reads is
+// written beside it, by an atomic instruction.
+public external set_signal: tracked function (signal: Signal, thread: ThreadId = _, rest: List(Signal) = _, obligations: Obligations(thread, .Prepend(signal, rest)) = _)
+    -> (obligations: Obligations(thread, rest));
 
 // The handle of a thread that gives an R when it ends.
 #[role(Thread)]
 public external Thread: function (R: Type) -> linear Type;
+
+// The level of the signal a thread sets where it ends, which `join` waits on.
+public external level_of: function (R: Type = _, thread: ghost Thread(R)) -> Level;
 
 // Makes a thread that runs `run` on `state`. It gives the handle, .Ok, or the
 // state back, .Error, when no thread could be made. The state comes back with
@@ -36,10 +84,9 @@ public external Thread: function (R: Type) -> linear Type;
 //
 // `run` is a plain function value: what it needs of the program is its
 // `state`. It takes the identity of its thread, with the `Effects`, the Mask
-// of that thread at .Top and its Blocking, and gives the three back: they end
-// with the thread. A thread is an agent that may wait on another, so it is
-// given a Blocking as it is given its Mask, and one is never stored. A thread that
-// allocates opens its own Heap from its `Effects`.
+// of that thread at .Top and its `Obligations`, and gives the three back:
+// they end with the thread. A thread that allocates opens its own Heap from
+// its `Effects`.
 //
 // A thread that may stop the program says so in its result: `R(state)` is a
 // Result of an Exited, and the joining thread passes its `.Error` up. On the
@@ -49,12 +96,17 @@ public external Thread: function (R: Type) -> linear Type;
 // The result type is a family over the state, `R(state)`, so a token that
 // comes back speaks of the address that went in: an access in the result is
 // `Access(state.values, ...)`. The type of the state mentions no Mask, Opened
-// or Blocking: `plain` says it, and the checker decides it by looking at `S`
+// or Obligations: `plain` says it, and the checker decides it by looking at `S`
 // (lang.md 4.8). A generic caller takes it as a parameter.
 //
 //   .Ok(value = worker) = threads.spawn(state = (values = left), run = count_half).made else {
 //       .Error(reason = (back, same = same)) { ... }
 //   };
+//
+// What the thread that spawns owes is split: the signals `given` go to the
+// child, which owes them and its own end, a signal of the level `level`,
+// and gives back only that end, which its end sets. The thread that spawns
+// keeps the rest.
 public external spawn: function (
     S: Type = _,
     R: function (state: S) -> Type = _,
@@ -62,19 +114,37 @@ public external spawn: function (
     plain: NoMask(S) = _,
     done: List(Event) = _,
     effects: Effects(done) = _,
-    run: function (state: S, thread: ThreadId, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), may: Blocking)
-        -> (effects: Effects(append(_, done)), root, may, result: R(state)),
-) -> (effects: Effects(.Prepend(.Spawned, done)), made: Result(Thread(R(state)), (back: S, same: back == state)));
+    level: Level,
+    parent: ThreadId = _,
+    given: List(Signal) = .Nil,
+    kept: List(Signal) = _,
+    obligations: Obligations(parent, append(given, kept)) = _,
+    run: function (state: S, thread: ThreadId, end: Signal, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), obligations: Obligations(thread, .Prepend(end, given)))
+        -> (effects: Effects(append(_, done)), root, obligations: Obligations(thread, [end]), result: R(state)),
+) -> (
+    effects: Effects(.Prepend(.Spawned, done)),
+    obligations: Obligations(parent, kept),
+    made: Result(Thread(R(state)), (back: S, same: back == state)),
+    leveled: function (made: ghost Thread(R(state))) -> Equal(level_of(made), level),
+);
 
 // Waits for the thread to end, and gives its result. What the result holds is
-// then the joining thread's, as the thread that ended held it. The thread may
-// never end, so the wait asks the Blocking of the thread that joins, and
-// gives it back. The `Effects` comes back with `.Joined(did)` in front: `did`
+// then the joining thread's, as the thread that ended held it. It waits on
+// the signal the thread sets where it ends, so that signal is below every
+// level the joining thread owes (concurrency.md, A wait). The `Effects` comes back with `.Joined(did)` in front: `did`
 // is what the thread did, which its handle does not say (lang.md 4.2). It is
 // the `join_effects` (effects.lus) of the `Effects` that `spawn` forked for
 // the thread.
-public external join: function (R: Type = _, thread: Thread(R), done: List(Event) = _, effects: Effects(done) = _, may: Blocking = _)
-    -> (may, did: List(Event), effects: Effects(.Prepend(.Joined(did), done)), result: R);
+public external join: function (
+    R: Type = _,
+    thread: Thread(R),
+    done: List(Event) = _,
+    effects: Effects(done) = _,
+    me: ThreadId = _,
+    owed: List(Signal) = _,
+    obligations: Obligations(me, owed) = _,
+    below: Below(level_of(thread), owed) = _,
+) -> (obligations, did: List(Event), effects: Effects(.Prepend(.Joined(did), done)), result: R);
 
 // A thread that runs, or what the work gave where no thread could be made.
 public Running = type (R: Type) {
@@ -84,7 +154,8 @@ public Running = type (R: Type) {
 
 // Makes a thread that runs `run` on `state`, or, where no thread could be
 // made, runs it here, on the thread that asks, with its own identity,
-// `Effects`, Mask at .Top and Blocking: the work is done either way. `spawn`
+// `Effects`, Mask at .Top and a signal of its own for the end, made and set
+// here: the work is done either way. It asks that the thread owes nothing. `spawn`
 // gives the state back with the fact that it is the one given, so what the
 // work gives here is what a thread on that state would give. `plain` is the
 // premise of `spawn`, and a call decides it at its `S`.
@@ -93,26 +164,30 @@ public start = function (
     R: function (state: S) -> Type = _,
     state: S,
     plain: NoMask(S) = _,
-    run: function (state: S, thread: ThreadId = _, done: List(Event) = _, effects: Effects(done) = _, root: Mask(thread, .Top) = _, may: Blocking = _)
-        -> (effects: Effects(append(_, done)), root, may, result: R(state)),
+    level: Level,
+    run: function (state: S, thread: ThreadId = _, end: Signal, done: List(Event) = _, effects: Effects(done) = _, root: Mask(thread, .Top) = _, obligations: Obligations(thread, [end]) = _)
+        -> (effects: Effects(append(_, done)), root, obligations: Obligations(thread, [end]), result: R(state)),
     thread: ThreadId = _,
     done: List(Event) = _,
     effects: Effects(done) = _,
     root: Mask(thread, .Top) = _,
-    may: Blocking = _,
-) -> (effects: Effects(append(_, done)) = _, root = _, may = _, running: Running(R(state))) {
-    match spawn(state, run).made {
+    obligations: Obligations(thread, .Nil) = _,
+) -> (effects: Effects(append(_, done)) = _, root = _, obligations = _, running: Running(R(state))) {
+    match spawn(state, level, run).made {
         .Ok(value = made) { (running = .Started(thread = made)) }
         .Error(reason = (back, same = given)) {
-            (result = here) = run(state = back);
+            (signal = end) = make_signal(level);
+            (result = here) = run(state = back, end);
+            set_signal(signal = end);
             (running = .Done(result = cast(Family = R, value = here)))
         }
     }
 };
 
 // What the work gave: the result of the thread, joined, or the one of here.
-public finish = function (R: Type = _, running: Running(R), done: List(Event) = _, effects: Effects(done) = _, may: Blocking = _)
-    -> (may = _, effects: Effects(append(_, done)) = _, result: R) {
+// It asks that the thread owes nothing, so the wait is below all it owes.
+public finish = function (R: Type = _, running: Running(R), done: List(Event) = _, effects: Effects(done) = _, me: ThreadId = _, obligations: Obligations(me, .Nil) = _)
+    -> (obligations = _, effects: Effects(append(_, done)) = _, result: R) {
     match running {
         .Started(thread = made) {
             (result = got) = join(thread = made);

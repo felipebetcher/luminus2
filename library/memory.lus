@@ -1744,6 +1744,7 @@ public close_checker_heap = function (heap: Heap = _) -> constant Unit {
 // The name is the address of the cell, which the linker resolves. The access
 // is not in the result: it is in scope in `main` from its first statement,
 // whole, with the content `value`, and `main` passes it on (lang.md 4.2).
+#[role(static)]
 public external static: function (T: linear Type, value: constant T) -> constant Pointer(T);
 
 // ---- The stack -------------------------------------------------------------

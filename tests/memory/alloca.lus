@@ -1,0 +1,31 @@
+// library.md, The stack: a call of `alloca` in code that runs is the cell
+// of a local with an address of type `Array(T, natural(count))`, which ends
+// at the `}` of the block, or at the end of each turn in a loop body, with
+// a content its end accepts (LUS4006).
+(alloca) = std.memory;
+Coin = linear type { (n: u64) };
+written = function (n: u64, big: 0 < n) -> u8 { //~ RULE library.md#the-stack
+    buffer = alloca(T = u8, count = n);
+    mutable buffer[0] = 1;
+    buffer[0]
+};
+each_turn = function (n: u64, big: 0 < n) -> u64 {
+    i: u64 = 0;
+    loop l {
+        .Yes = i < n else { .No { l.break(i) } };
+        buffer = alloca(T = u8, count = n);
+        mutable buffer[0] = 1;
+        mutable i = i + 1;
+        l()
+    }
+};
+left_full = function (n: u64, big: 0 < n) -> u64 {
+    i: u64 = 0;
+    loop l {
+        .Yes = i < n else { .No { l.break(i) } };
+        coins = alloca(T = Coin, count = n);
+        mutable coins[0] = Coin.(n = 1);
+        mutable i = i + 1;
+        l() //~ ERROR LUS4006
+    }
+};

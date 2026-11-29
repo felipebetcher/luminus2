@@ -274,7 +274,7 @@ at the value (LUS4005):
   `take`, `drop` and `update` of filled cells are filled;
 - a fact `Filled(v)` or `FilledCells(cells)`, or `function (value: T) ->
   Filled(value)`, answers for what is not written, and a value in hand is
-  filled by `held(value)`, which only the checker writes and the kernel takes
+  filled by `held(value)`, which only the checker writes and the rules take
   of a value in hand alone ([Forgetting](memory.md#forgetting));
 - a type whose layout is not known may hold an array, and needs such a fact.
 
@@ -436,8 +436,14 @@ differing arguments equal by a hypothesis in scope, in either order, by
 [Decided arithmetic](#decided-arithmetic) or by
 [Decided equality](#decided-equality), and inserts the `cast`. The function is
 any: a `type`, a declared former, a variable, a stuck call, at any depth of
-arguments of type `Type`. It does so once both types are fully known. On
-failure the error is the type mismatch, followed by the equation not proved.
+arguments of type `Type`. The head of an application is one more argument:
+`F(n)` where `G(n)` is expected, with `same: Equal(F, G)` in scope, is cast
+along `same`, by the family `function (h) { h(n) }`. A pair of heads, as a
+pair of arguments, is proved equal only at a type both have: two functions
+of two types are no pair, and the mismatch stands even where the hypotheses
+contradict. It does so once both types are fully known. On
+failure the error is the type mismatch, LUS2001, followed by the equation
+not proved.
 
 The place of a call meets its result before its entries are checked, except
 where the result names a binder whose entry is a name or a call: then after,
@@ -506,7 +512,7 @@ Two proofs of one list of bytes hold one value. A content
 `.Initialized(from_bytes(valid))` is full by `valid.filled`.
 
 **The hole.** A hole of type `Valid(T, bytes)` is filled by the checker with a
-term the kernel checks (LUS3005 when it fails). It reads the value off the
+term the rules check (LUS3005 when it fails). It reads the value off the
 bytes by the layout of `T`, then proves each field:
 
 - the value: `item` where the bytes are `to_bytes(item)` at its type;
@@ -627,7 +633,8 @@ variable takes it as a premise. `device.read` asks it.
 
 **The length.** The hole owes `Equal(length(bytes), size(T))` first, a goal of
 [Decided arithmetic](#decided-arithmetic), the length read off the form of the
-list by the rules of [Contents](#contents) (LUS3005, with what LUS3001 shows). A
+list by the rules of [Contents](#contents) (LUS3005, with the counterexample
+of Decided arithmetic). A
 type no bytes are a value of, or whose layout is not known, fails before.
 
 The bytes are then read as a written list. Bytes before the first stretch whose
@@ -667,20 +674,20 @@ parts gathered:
 In a goal or a hypothesis of [Decided arithmetic](#decided-arithmetic),
 `depth(P)` is the largest of the bounds `P` reaches, in the order of the type,
 read as nested maxima, and `0` where it reaches none; whoever checks the
-certificate computes the bounds again. So `NaturalLess(depth(P), level)`, what
+certificate computes the bounds again. So `depth(P) < level`, what
 the level of an invariant owes, holds where each bound is below the level, by
 one certificate. A bound that is a binder inside `P`, or a `Mask` at `.Top`,
 leaves `depth(P)` an atom.
 
 A part of `P` that nothing computes, a type variable, an application of a
 variable, a call that does not reduce, is one more bound, `depth` of that part,
-unless a fact in scope bounds it: `NaturalLessOrEqual(depth(P), depth(Q))`,
-`NaturalLess(depth(P), .Successor(depth(Q)))`, or a function type that ends in
+unless a fact in scope bounds it: `depth(P) <= depth(Q)`,
+`depth(P) < depth(Q) + 1`, or a function type that ends in
 one, which holds at each part its result matches, its parameters as unknowns.
 The part then reaches what `Q` reaches. The decided term holds each such fact.
 So the law `shallow` of an allocator bounds `A.Owned(…)` by its type
 ([Traits and instances](tokens.md#traits-and-instances)), and a generic
-declaration takes `deep: NaturalLess(depth(P), level)`. When it fails the error
+declaration takes `deep: depth(P) < level`. When it fails the error
 is LUS3006, with the `Mask` reached and where.
 
 ## `Splits`

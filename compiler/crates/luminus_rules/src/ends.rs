@@ -245,17 +245,29 @@ impl<'s> Check<'s> {
     /// The count of uses of what the statement walked is settled, and
     /// what it logged is kept for the end of the block, under the member
     /// the rules began first. Each member it declared that gives a proof
-    /// at any arguments is stated so.
+    /// at any arguments is stated so. A call bound nowhere that leans on
+    /// a member not decided yet is owed where the driver stands, and the
+    /// end of the block refuses it where that member is an action
+    /// (`take_leans`).
     ///
     /// # Errors
     ///
     /// `Malformed` where a body is of a member the statement did not
     /// reserve or declare ahead, `LeftOpen` where a bracket is open
-    /// (`ends_outside_brackets`) or a sequence that holds a call did not
-    /// end, and `NewValueInsideExpression` where a call that gives a new
-    /// value is bound nowhere; nothing of the statement is ended then.
+    /// (`ends_outside_brackets`), a checkpoint is open, or a sequence that
+    /// holds a call did not end, and `NewValueInsideExpression` where a
+    /// call that gives a new value is bound nowhere; nothing of the
+    /// statement is ended then.
     pub fn statement_ends(&mut self, bodies: &[(Member, Typed)]) -> Result<StatementEnded, Wrong> {
         self.ends_outside_brackets()?;
+        // A checkpoint keeps what an attempt did only where its driver
+        // commits it: one its driver left open at a statement that stands
+        // was neither chosen nor given up, a fault of the driver as a
+        // bracket left open is. What a statement keeps is of the paths its
+        // driver chose.
+        if self.checkpoint_open() {
+            return Err(Wrong::LeftOpen);
+        }
         // What a sequence holds is given where it ends: one that holds a
         // call and did not end leaves it nowhere.
         let (holding, new_values) = self.holding_and_new();
@@ -267,6 +279,11 @@ impl<'s> Check<'s> {
         if new_values {
             return Err(Wrong::NewValueInsideExpression);
         }
+        // A call that leans on a member not decided yet, bound nowhere,
+        // is owed where the statement stands: the end of the block
+        // refuses it where that member is an action.
+        let spot = self.driver_spot();
+        self.statement_leans(spot);
         // A `type` it declared ends whole and judged.
         if !self.state().former_whole_all() || self.judging().is_some() {
             return Err(Wrong::Malformed);
@@ -328,6 +345,8 @@ impl<'s> Check<'s> {
     /// nothing of the statement is ended.
     pub fn statement_fails(&mut self) -> Result<(), Wrong> {
         self.ends_outside_brackets()?;
+        // An attempt its driver left open fails with the statement.
+        self.checkpoints_given_up();
         // A `type` it left lacking constructors stays so.
         self.state_mut().forming(None);
         self.judging_ended();
@@ -508,7 +527,8 @@ impl<'s> Judged<'s> {
         let frozen = frozen.map(|(frozen, set_apart)| {
             let shown = match (refused, levels) {
                 (None, Some(levels)) => {
-                    admissions.admit_block(frozen.block, (rows, &asked), levels, &frozen.sites)
+                    let sites = (frozen.sites.as_slice(), &frozen.reached);
+                    admissions.admit_block(frozen.block, (rows, &asked), levels, sites)
                 }
                 (refused, _) => Shown {
                     block: Arc::new(frozen.block),
@@ -585,14 +605,16 @@ impl<'s> Check<'s> {
         extra: Vec<u8>,
         admissions: &mut Admissions,
     ) -> Option<(Shown, Vec<Option<Site>>)> {
-        let (block, sites) = self.work().freeze_group(group, before).ok()?;
+        let (block, sites, reached) = self.work().freeze_group(group, before).ok()?;
         let former = *group.first()?;
         let shown = match admissions.held_shape(&block, &extra) {
             Some(held) => held,
             None => {
                 let judged = self.shape_judged(former);
                 match (judged, self.levels_set_apart()) {
-                    (Ok(()), Some(levels)) => admissions.admit_shape(block, extra, levels, &sites),
+                    (Ok(()), Some(levels)) => {
+                        admissions.admit_shape(block, extra, levels, (&sites, &reached))
+                    }
                     (judged, _) => Shown {
                         block: Arc::new(block),
                         admitted: Err(Refused {

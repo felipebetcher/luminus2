@@ -590,7 +590,7 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
             }
             SplitStep::AsksBranch(mut asking) => {
                 let depth = check.tokens().state.scope().len();
-                let offer = asking.offer();
+                let offer = asking.offer(check.tokens())?;
                 let Arm::Constructor(number) = offer.arm else {
                     return Err(luminus_rules::Wrong::Malformed.into());
                 };

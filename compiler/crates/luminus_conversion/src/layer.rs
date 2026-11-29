@@ -2,8 +2,7 @@
 //! what conversion, the walk of a type and the facts about levels keep:
 //! their answers beside the region, what the comparisons in work stand
 //! inside of, what the walks are reading, the rules of computation in
-//! force, the facts about levels kept, and whether the checker runs what
-//! is computed.
+//! force and the facts about levels kept.
 //!
 //! A checkpoint marks the region here, since the answers that follow it
 //! are this layer's (`Follows`), and takes back what was kept since.
@@ -44,12 +43,13 @@ pub struct Converting<'s> {
     /// How many facts about levels were refused, counted by `level.rs`
     /// alone: whoever compares marks it, and asks after whether one was
     /// refused since (`levels_refused_since`). A rollback takes back
-    /// those counted since its checkpoint.
+    /// those counted since its checkpoint, as it takes back the facts
+    /// (`Keeping::back`): a refusal is counted on the path that stands
+    /// exactly where the fact it refused was asked on that path, so the
+    /// count never says a fact taken back was refused. What it decides is
+    /// which of two refusals blames a comparison apart (`Level` or a
+    /// mismatch), never whether it is apart.
     pub(crate) levels_refused: u32,
-    /// Whether the rules run what the checker computes, with its memory:
-    /// there an allocation never fails (`equation.rs`, `allocated_call`).
-    /// Set by `in_checker` alone (`checked.rs`), for what it runs.
-    pub(crate) checker: bool,
 }
 
 /// What a checkpoint holds of the layer of conversion.
@@ -61,7 +61,6 @@ pub struct ConvertingMark<'s> {
     comparing: Option<Comparing>,
     walking: Walking,
     levels_refused: u32,
-    checker: bool,
     facts: Option<luminus_levels::Mark>,
 }
 
@@ -76,7 +75,6 @@ impl<'s> Converting<'s> {
             in_force: InForce::default(),
             keeping,
             levels_refused: 0,
-            checker: false,
         }
     }
 
@@ -94,7 +92,6 @@ impl<'s> Converting<'s> {
             in_force: _,
             keeping,
             levels_refused,
-            checker,
         } = self;
         ConvertingMark {
             below,
@@ -104,7 +101,6 @@ impl<'s> Converting<'s> {
             comparing: *comparing,
             walking: walking.clone(),
             levels_refused: *levels_refused,
-            checker: *checker,
             facts: keeping.as_deref().map(Keeping::mark),
         }
     }
@@ -120,7 +116,6 @@ impl<'s> Converting<'s> {
             comparing,
             walking,
             levels_refused,
-            checker,
             facts,
         } = mark;
         self.below
@@ -132,7 +127,6 @@ impl<'s> Converting<'s> {
         self.comparing = comparing;
         self.walking = walking;
         self.levels_refused = levels_refused;
-        self.checker = checker;
         if let (Some(keeping), Some(facts), false) =
             (self.keeping.as_deref_mut(), facts, keep_levels)
         {
@@ -213,6 +207,24 @@ impl<'s> Converting<'s> {
             .state_mut()
             .values()
             .refine(local, value, &mut self.conversion_memos)
+    }
+
+    /// Puts a rule of computation in force, the answers that follow the
+    /// region told. O(1).
+    pub(crate) fn put_in_force(
+        &mut self,
+        rule: crate::value::RuleInForce,
+    ) -> crate::value::Refinement {
+        self.below
+            .state_mut()
+            .values()
+            .put_in_force(rule, &mut self.conversion_memos)
+    }
+
+    /// Whether a rule of computation is in force, read as a refinement is
+    /// (`Region::rule_in_force`). O(the refinements in force).
+    pub(crate) fn rule_in_force(&mut self, rule: crate::value::RuleInForce) -> bool {
+        self.below.state_mut().values().rule_in_force(rule)
     }
 
     /// Says that the position moved, the answers that read it told.
@@ -354,12 +366,17 @@ pub trait Aside<'s>: ConvertingLayer<'s> {
 
     /// Runs `run` as the checker runs what it computes, with its memory:
     /// there an allocation never fails (`equation.rs`, `allocated_call`).
-    /// The one place that says so, for what `run` computes and nothing
-    /// after.
+    /// The rule is put in force as a refinement of the region
+    /// (`RuleInForce`), so what is in force is part of every answer kept:
+    /// one that read the rule lives in it, and one found before that
+    /// waits is not read under it. O(1) beside `run`, and what ending the
+    /// refinement forgets.
     fn in_checker<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
-        let outer = std::mem::replace(&mut self.converting().checker, true);
+        let outer = self.converting().refinement();
+        self.converting()
+            .put_in_force(crate::value::RuleInForce::AllocationNeverFails);
         let ran = run(self);
-        self.converting().checker = outer;
+        self.converting().refine_to(outer);
         ran
     }
 

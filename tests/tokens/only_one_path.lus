@@ -1,0 +1,28 @@
+// syntax.md, Where paths meet, What only a path has: a token whose type
+// names what only one path has, where no part opens it, does not leave:
+// give it in the value (LUS4023).
+external Count: function (n: Natural) -> tracked Type;
+external make: function () -> (x: Natural, count: Count(x));
+external make_any: function () -> (P: tracked Type, token: P);
+external done: function (n: Natural = _, count: Count(n) = _);
+external done_any: function (P: tracked Type = _, token: P = _);
+Kind = free type { A, B };
+
+// A part that differs is opened: `Count` of an erased count leaves.
+opened = function (k: Kind) { //~ RULE syntax.md#where-paths-meet/what-only-a-path-has
+    match k {
+        .A { (x) = make(); }
+        .B { (x) = make(); }
+    };
+    done();
+};
+
+// The type of each token is a type bound on its own path: no former is
+// called on arguments, so no part opens it.
+apart = function (k: Kind) {
+    match k {
+        .A { (P = first) = make_any(); } //~ ERROR LUS4023
+        .B { (P = second) = make_any(); }
+    };
+    done_any();
+};

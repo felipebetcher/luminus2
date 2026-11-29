@@ -641,6 +641,19 @@ pub enum Known {
     /// the length of the cells of an array, which a list seen as an
     /// array proves (`Primitive::Sized`).
     ArrayLength,
+    /// `Obligations(thread, owed)` of `threads.lus`, a declared former of
+    /// two binders, the second a `List` of the companion, to a `tracked`
+    /// sort: what a thread owes (`language/concurrency.md`, Waits). An
+    /// `unbounded` loop carries one at `.Nil` of that `List`, which its
+    /// entry and each call of its name take (`language/syntax.md`, May
+    /// not end).
+    Obligations { list: Target },
+    /// `static(T, value)` of `memory.lus`, a declared function of a type
+    /// and a `constant` of it to a `constant Pointer` of it: a cell of
+    /// static memory, which stands only as the whole value of a
+    /// definition at the top level (`language/values.md`,
+    /// `memory.static`).
+    StaticCell,
     /// `Frame(T, at)`, a declared former of a type and an address to a
     /// `tracked` sort: the mark of a cell in the frame, which only the
     /// member stated `EndCell` takes.
@@ -812,6 +825,7 @@ impl Known {
             Self::Nodes { natural } => Self::Nodes {
                 natural: target(natural),
             },
+            Self::Obligations { list } => Self::Obligations { list: target(list) },
             Self::Integer { natural } => Self::Integer {
                 natural: target(natural),
             },
@@ -879,6 +893,7 @@ impl Known {
             | Self::Content
             | Self::ArrayLength
             | Self::Replicate
+            | Self::StaticCell
             | Self::Frame
             | Self::EndCell
             | Self::Held

@@ -1,3 +1,5 @@
+//~ RULE syntax.md#match/the-hypotheses-of-a-branch
+//~ RULE syntax.md#match/rows
 // A binding by a pattern on a type of several constructors, with the
 // other constructors after `else` or ruled out by the type.
 

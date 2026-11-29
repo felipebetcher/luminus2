@@ -308,7 +308,7 @@ fn tuned(program: &Program, report: &Report, run: Tunings, tuning: usize) -> Str
 fn written(program: &Program, checked: &Checked<'_>, tunings: Tunings) -> Result<String, String> {
     let mut marks = Vec::new();
     for file in &program.files {
-        let text = std::fs::read_to_string(file).map_err(|error| format!("  {error}\n"))?;
+        let text = runner::read_text(file)?;
         marks.extend(runner::marks(&real(file), &text)?);
     }
     let mut how = String::new();

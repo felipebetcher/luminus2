@@ -32,7 +32,7 @@ closed = function (n: Natural, wrong: n + 1 <= n) -> Natural { absurd() };
 // A product of numbers that are not closed is decided with the facts of
 // products: each fact that names a factor times each factor, and the
 // bounds of the factors multiplied.
-squared = function (a: Natural, b: Natural, less: a < b) -> a * a < b * b { _ };
+squared = function (a: Natural, b: Natural, less: a < b) -> a * a < b * b { _ }; //~ RULE proofs.md#decided-arithmetic/the-facts-of-products
 
 // A fact that names a factor is multiplied by each proper divisor of the
 // product, of two factors too.

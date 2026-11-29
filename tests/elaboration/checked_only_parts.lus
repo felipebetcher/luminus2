@@ -1,3 +1,4 @@
+//~ RULE syntax.md#blocks/patterns-in-a-binding
 // A part the kernel only checks against a type, and never has its type
 // found, is bound with its type where a pattern opens it, a `match`
 // looks at it: a block that ends in a tuple, or that takes a value

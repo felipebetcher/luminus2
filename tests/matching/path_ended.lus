@@ -1,3 +1,5 @@
+//~ RULE syntax.md#match/a-branch-that-contradicts
+//~ RULE syntax.md#match/a-path-that-has-ended
 // theory.md, rule 5: a path that holds a value of a type with no
 // constructor that can be built has ended.
 Never = type { };

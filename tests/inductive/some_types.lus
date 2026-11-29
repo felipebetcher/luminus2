@@ -1,3 +1,5 @@
+//~ RULE syntax.md#application/some-value-of-a-type
+//~ RULE syntax.md#inductive-types/parameters-left-out
 // Some value of a type: a `type` written with its value parameters left
 // out is the tuple of those parameters and the value.
 

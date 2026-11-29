@@ -5,7 +5,7 @@
 Seat = type { Empty, Taken(guest: u64, since: u64) };
 Header = type { (length: u64, kind: u64) };
 
-started = function (p: Pointer(Seat), held: Access(p, .Uninitialized)) -> (held: Access(p, Seat.Taken(guest = 1, since = 2))) {
+started = function (p: Pointer(Seat), held: Access(p, .Uninitialized)) -> (held: Access(p, Seat.Taken(guest = 1, since = 2))) { //~ RULE memory.md#what-is-built-in
     mutable p.dereference = .Taken(guest = 1, since = .Uninitialized);
     mutable p.since = 2;
     (held = _)

@@ -1,0 +1,16 @@
+// memory.md, A variant in a cell: the tag is written by a write of the
+// whole cell, which asks the whole access emptied or forgettable: a field
+// that still holds a content of class `linear` keeps the tag from being
+// written (LUS4006).
+(Pointer, Access) = std.memory;
+Coin = linear type { (n: u64) };
+Bag = linear type { Full(c: Coin), Empty };
+emptied = function (p: Pointer(Bag), c: ghost Coin, h: Access(p, Bag.Full(c = c))) -> (coin: Coin, h: Access(p, Bag.Empty)) { //~ RULE memory.md#a-variant-in-a-cell
+    coin = p.c;
+    mutable p.dereference = .Empty;
+    (coin = coin, h = _)
+};
+over_a_coin = function (p: Pointer(Bag), c: ghost Coin, h: Access(p, Bag.Full(c = c))) -> (h: Access(p, Bag.Empty)) {
+    mutable p.dereference = .Empty; //~ ERROR LUS4006
+    (h = _)
+};

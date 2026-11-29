@@ -1,3 +1,4 @@
+//~ RULE syntax.md#match/tokens
 // A body both sides of an or-pattern take is a join point, and a `match`
 // in it states its type under its own binder: an unknown made there
 // stands in that binder's scope, and is solved there. The meeting of the

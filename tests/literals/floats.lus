@@ -3,7 +3,7 @@
 
 (f32, f64, Float, bits_of, from_bits) = std.floats;
 
-tenth: f64 = 0.1;
+tenth: f64 = 0.1; //~ RULE memory.md#floats
 tenth_bits: Equal(bits_of(tenth), 4591870180066957722) = .Reflexivity;
 negative_zero: f64 = -0.0;
 negative_zero_bits: Equal(bits_of(negative_zero), 9223372036854775808) = .Reflexivity;
@@ -51,7 +51,7 @@ side = function (P: proposition Type = _, decision: Decision(P)) -> Natural {
         .No { 0 }
     }
 };
-smaller = quarter < half;
+smaller = quarter < half; //~ RULE values.md#operators/floats
 smaller_holds: Equal(side(smaller), 1) = .Reflexivity;
 larger = half < quarter;
 larger_fails: Equal(side(larger), 0) = .Reflexivity;

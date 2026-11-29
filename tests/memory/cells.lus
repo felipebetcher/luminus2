@@ -4,7 +4,7 @@
 (Pointer, Access, read_at, write_at) = std.memory;
 
 // Cells written out, each a value of a type that holds no array.
-second = function (at: Pointer(Array(u64, 3)), held: Access(at, [1, 2, 3]))
+second = function (at: Pointer(Array(u64, 3)), held: Access(at, [1, 2, 3])) //~ RULE tokens.md#the-search-for-tokens/by-part
     -> (got: u64, held: Access(at, [1, 2, 3])) {
     (got, same, access) = read_at(at = at, i = 1, access = held);
     (got = got, held = access)

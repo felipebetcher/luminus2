@@ -17,7 +17,7 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_diagnostics::{Diagnostic, Value as Named};
-use luminus_rules::{Fresh, Shape, TagBytes, TagPart, Typed, Value};
+use luminus_rules::{Fresh, TagBytes, TagPart, Typed, Value};
 use luminus_syntax::Node;
 use luminus_syntax::Token;
 
@@ -84,20 +84,6 @@ pub(crate) fn in_cell(
             Message::new("the cell holds no value here: a `match` on its address reads a value"),
         ));
     };
-    // No branch could say which constructor the cell holds of a value
-    // that is not a name, a path or a constructor.
-    let weak = check.weak_head(value)?;
-    if !matches!(
-        check.shape(weak)?.0,
-        Shape::Local(_) | Shape::Neutral(_) | Shape::Rigid(..)
-    ) {
-        return Err(check.state.error_found_by(
-            Code::MatchOnTypeWithoutConstructors,
-            "syntax.md#match",
-            at_node(node),
-            Message::new("the cell holds a value no branch can name"),
-        ));
-    }
     // A part of its own, which the rows place where the split takes it.
     let tag = luminus_rules::Typing::part_apart(check, |check| {
         let step = check.tag(Fresh::NEW);

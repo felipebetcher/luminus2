@@ -1,3 +1,6 @@
+//~ RULE proofs.md#decided-holes/the-term
+//~ RULE proofs.md#decided-equality
+//~ RULE proofs.md#decided-equality/constructors
 // A hole of `Equal` at any type is decided by the congruence closure of the
 // equations in scope, constructors taken apart and disjoint, numbers by the
 // arithmetic, and a value is not its own part.

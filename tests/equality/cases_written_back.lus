@@ -1,3 +1,4 @@
+//~ RULE proofs.md#equal-types
 // A proof by cases on a field of a call that a cast reads, in a branch of
 // a `match` on the field: the proof is written back where the cast
 // stands, as the `match` on the field whose branches take the hypotheses

@@ -1,3 +1,4 @@
+//~ RULE concurrency.md#invariants/masks
 // The kept part (`language/concurrency.md`; `language/syntax.md`, A lambda's
 // environment): a call of `make` that leaves `Kept` out keeps the tokens of
 // the scope that the lambda's body uses, and one that writes it builds the

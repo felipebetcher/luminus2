@@ -1,0 +1,5 @@
+// memory.md, Parts: a part is made of numbers by its operations; its
+// constructors are not exported (LUS1005 where one is written).
+(Part) = std.memory;
+half: Part = 1/2; //~ RULE memory.md#parts
+whole: Part = Part.Whole(n = 1); //~ ERROR LUS1005

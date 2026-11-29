@@ -65,10 +65,9 @@ impl<'s> Typing<'s> {
                 luminus_work::run::Given::NotOpen,
             ));
         };
-        let depth = check.work().builder.unknown_depth(unknown);
         Ok(Self::standing_in(
             driver,
-            (depth, environment, refined),
+            (Some(unknown), environment, refined),
             inside,
         ))
     }
@@ -78,17 +77,25 @@ impl<'s> Typing<'s> {
     /// written there; then everything as it was, on every path. O(the
     /// refinements in force, both ways) beside `inside`.
     pub fn at_top<D: Driver<'s>, T>(driver: &mut D, inside: impl FnOnce(&mut D) -> T) -> T {
-        Self::standing_in(driver, (Depth::OUTERMOST, Environment::EMPTY, None), inside)
+        Self::standing_in(driver, (None, Environment::EMPTY, None), inside)
     }
 
     fn standing_in<D: Driver<'s>, T>(
         driver: &mut D,
-        (depth, environment, refined): (Depth, Environment, Option<crate::value::Refinement>),
+        (unknown, environment, refined): (
+            Option<Unknown>,
+            Environment,
+            Option<crate::value::Refinement>,
+        ),
         inside: impl FnOnce(&mut D) -> T,
     ) -> T {
         let check = driver.check();
         let from = (check.work().environment_now(), check.refinement());
-        let detached = check.work_mut().detach(depth);
+        // The scope of the entry, or the top of the block.
+        let detached = match unknown {
+            Some(unknown) => check.work_mut().detach_into(unknown),
+            None => check.work_mut().detach(Depth::OUTERMOST),
+        };
         check.work_mut().stand_in(Fresh::NEW, environment);
         check.refine_to(refined);
         let opened = check.bracket_opens();
@@ -240,6 +247,13 @@ impl<'s> Typing<'s> {
         })
     }
 
+    /// The end of a walk taken up, in the reverse order of its beginning
+    /// (`resume_begins`): the record of the count, opened last, closes
+    /// first, while the bodies in work and the refinement of the walk
+    /// still stand, so the record closes where it was opened; then the
+    /// bodies around and the refinement around come back. Where the
+    /// bracket does not close, the check is refused where the statement
+    /// ends (`ends_outside_brackets`), and nothing is restored.
     fn resume_ends<T>(&mut self, resuming: Resuming, answer: T) -> (T, WalkGave) {
         let Resuming {
             count,
@@ -249,21 +263,14 @@ impl<'s> Typing<'s> {
             opened,
         } = resuming;
         if !self.bracket_closes(opened) {
-            let gave = WalkGave {
-                verdict: Verdict::Term,
-                members: Vec::new(),
-                attempt: self.attempt_now(),
-            };
+            let gave = self.walk_gave(Verdict::Term, Vec::new());
             return (answer, gave);
         }
         self.count_resumed(count);
         self.stand_back(aside);
         self.refine_to(refined);
-        let gave = WalkGave {
-            verdict: self.verdict_since(around),
-            members: self.undecided_since(around).to_vec(),
-            attempt: self.attempt_now(),
-        };
+        let members = self.undecided_since(around).to_vec();
+        let gave = self.walk_gave(self.verdict_since(around), members);
         self.bound_since(around);
         (answer, gave)
     }

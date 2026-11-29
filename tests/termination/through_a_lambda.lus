@@ -1,0 +1,9 @@
+// syntax.md, Termination, A measure: a descent through a lambda given to
+// another function is no call of the name, so no measure shows it
+// (LUS5005); two functions of one cycle write it.
+Rose = type { (children: List(Self)) };
+external sum: function (items: List(Natural)) -> Natural;
+external map: function (items: List(Rose), f: function (r: Rose) -> Natural) -> List(Natural);
+size = function (t: Rose) -> Natural { //~ ERROR LUS5005
+    1 + sum(map(t.children, function (child) { self(child) }))
+};

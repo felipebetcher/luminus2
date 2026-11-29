@@ -11,12 +11,12 @@ Choice = type { First(x: u8), Second(y: u8) };
 Ghostly = type { (x: u8, y: ghost u8) };
 
 // The bytes of a value at its own type.
-own = function (x: u32) -> Valid(u32, to_bytes(x)) { _ };
+own = function (x: u32) -> Valid(u32, to_bytes(x)) { _ }; //~ RULE proofs.md#valid
 // Closed numbers, the lowest first, padding free.
-word: Valid(u32, [.Initialized(number(n = 1)), .Initialized(number(n = 0)), .Initialized(number(n = 0)), .Initialized(number(n = 0))]) = _;
+word: Valid(u32, [.Initialized(number(n = 1)), .Initialized(number(n = 0)), .Initialized(number(n = 0)), .Initialized(number(n = 0))]) = _; //~ RULE proofs.md#valid/the-hole
 negative: Valid(i16, [.Initialized(number(n = 255)), .Initialized(number(n = 255))]) = _;
-pair: Valid(Pair, [.Initialized(number(n = 1)), .Uninitialized, .Initialized(number(n = 2)), .Initialized(number(n = 0))]) = _;
-cells: Valid(Array(u8, 2), [.Initialized(number(n = 1)), .Initialized(number(n = 2))]) = _;
+pair: Valid(Pair, [.Initialized(number(n = 1)), .Uninitialized, .Initialized(number(n = 2)), .Initialized(number(n = 0))]) = _; //~ RULE proofs.md#valid/the-bytes-of-a-value
+cells: Valid(Array(u8, 2), [.Initialized(number(n = 1)), .Initialized(number(n = 2))]) = _; //~ RULE proofs.md#valid/the-length
 second: Valid(Choice, [.Initialized(number(n = 1)), .Initialized(number(n = 7))]) = _;
 byte = function (b: Byte) -> Valid(Byte, [.Initialized(b)]) { _ };
 // The bytes of a value read at another type, by its layout.
@@ -66,7 +66,7 @@ far = function (at: Pointer(u64)) -> Valid(Pointer(u64), [
 // whose bytes are exactly those (`language/proofs.md`, `Kept`).
 alone: Kept(u32, [.Initialized(number(n = 1)), .Initialized(number(n = 0)), .Initialized(number(n = 0)), .Initialized(number(n = 0))], 1) = _;
 exact = function (x: u32) -> Kept(u32, to_bytes(x), 1/2) { _ };
-shared_word: Kept(u16, [.Initialized(number(n = 1)), .Initialized(number(n = 0))], 1/2) = _;
+shared_word: Kept(u16, [.Initialized(number(n = 1)), .Initialized(number(n = 0))], 1/2) = _; //~ RULE proofs.md#valid/kept
 // Below part 1 a byte the layout leaves free is the value's: empty.
 padded: Kept(Pair, [.Initialized(number(n = 1)), .Initialized(number(n = 9)), .Initialized(number(n = 2)), .Initialized(number(n = 0))], 1/2) = _; //~ ERROR LUS3005
 

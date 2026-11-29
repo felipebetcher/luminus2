@@ -5,7 +5,7 @@
 // values.md, Value forms: a vector literal whose items are all closed is
 // one constant vector.
 (Vector, Lanes, count, u32x4, i8x16, lane, splat, wrapping_sum) = std.simd;
-four: u32x4 = [1, 2, 3, 4];
+four: u32x4 = [1, 2, 3, 4]; //~ RULE memory.md#vectors
 zero: u32x4 = [0; 4];
 three: u32x4 = [1, 2, 3]; //~ ERROR LUS2001
 eight: u32x4 = [1, 2, 3, 4, 5, 6, 7, 8]; //~ ERROR LUS2001
@@ -32,7 +32,7 @@ not_closed = function (x: u32) -> u32x4 {
     v
 };
 // At lanes that are a key, `[e; count(lanes)]` is `splat(e)` at them.
-any = function (lanes: constant Lanes, x: u32) -> Vector(.Unsigned, .Bits32, lanes) {
+any = function (lanes: constant Lanes, x: u32) -> Vector(.Unsigned, .Bits32, lanes) { //~ RULE values.md#constants-and-keys/one-modality
     [x; count(lanes)]
 };
 any_four = function (lanes: constant Lanes, x: u32) -> Vector(.Unsigned, .Bits32, lanes) {

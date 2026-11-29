@@ -156,6 +156,41 @@ impl<'s> Converting<'s> {
         }
     }
 
+    /// Ties a sort a rule writes at a site of its own to the level found
+    /// it stands for: each level of `found` is kept at most the site, so
+    /// the term written stands at least as high as the value, and what its
+    /// place asks above it holds of each level of the value. A part with
+    /// no name is read under a mention that writes no site, of a block
+    /// with no level, whose every sort is the lowest level
+    /// (`luminus_terms`, `Levels::has_levels`), or of a block that did not
+    /// stand, which the block in work is admitted nowhere past: it is the
+    /// lowest level. O(the parts, and what keeping each fact costs).
+    ///
+    /// # Errors
+    ///
+    /// `Level` where a part cannot stand below the site, and what keeping
+    /// a fact refuses.
+    pub(crate) fn sort_written(&mut self, site: Site, found: Found) -> Result<(), Wrong> {
+        if !self.keeps_facts() {
+            return Ok(());
+        }
+        for (part, steps) in self.state().region().parts(found) {
+            let sites = part.and_then(|level| self.level_sites(level));
+            self.path_named(sites.as_deref().unwrap_or(&[]));
+            let holds = match self.kept() {
+                Some(kept) => kept
+                    .fact(sites.as_deref(), steps, Some(&[site]))
+                    .map_err(Wrong::of_levels)?,
+                None => true,
+            };
+            if !holds {
+                self.level_refused()?;
+                return Err(Wrong::Level);
+            }
+        }
+        Ok(())
+    }
+
     /// Whether the block in work mentions a block that states no level:
     /// one that did not stand. What is read through it has no level to
     /// compare, and the block in work rests on it and is admitted

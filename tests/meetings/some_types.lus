@@ -1,0 +1,26 @@
+// A some-type where it meets the other features of a statement: what the
+// table of meetings had no program for (`pairs.txt`).
+//~ RULE syntax.md#application/some-value-of-a-type
+Tagged = type (T: Type, n: Natural) { (value: T, count: u64) };
+
+// With recursion: a list of some values, peeled.
+summed = function (items: List(Tagged(T = u64))) -> Natural {
+    match items {
+        .Nil { .Zero }
+        .Prepend(head, tail) { .Successor(self(tail)) }
+    }
+};
+
+// With a function written in place.
+apply = function (f: function (t: Tagged(T = u64)) -> u64, t: Tagged(T = u64)) -> u64 { f(t) };
+read = function (t: Tagged(T = u64)) -> u64 { apply(f = function (t) { t.value }, t) };
+
+// With a number, an order of the table and a write.
+counted = function (t: Tagged(T = u64), small: t.count < 100) -> u64 {
+    total = t.count;
+    mutable total = total + 1;
+    minimum(a = total, b = t.value)
+};
+
+// With a hypothesis.
+never = ghost function (t: Tagged(T = u64), no: Empty) -> Tagged(T = u64) { absurd() };

@@ -1202,8 +1202,27 @@ impl InstanceNode {
 pub struct RefinementNode {
     /// The refinement this one was made under.
     parent: Option<Refinement>,
-    local: Local,
-    value: Value,
+    gives: Gives,
+}
+
+/// What a refinement puts in force: a variable defined, or a rule of
+/// computation the rules read where it is in force.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Gives {
+    Local(Local, Value),
+    Rule(RuleInForce),
+}
+
+/// A rule of computation a refinement puts in force for what is computed
+/// under it. An answer that read one lives in that refinement, and one
+/// found before it that waits is not read under it, as for a variable a
+/// refinement defines (`answers.rs`), so no answer depends on whether a
+/// rule was in force where it was found.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RuleInForce {
+    /// In a run of the checker an allocation never fails
+    /// (`language/values.md`, The checker's memory).
+    AllocationNeverFails,
 }
 
 /// A refinement in force, with where the trail stood when it came into
@@ -1640,6 +1659,21 @@ impl Values<'_> {
     #[inline]
     pub fn refine(&mut self, local: Local, value: Value, beside: &mut dyn Follows) -> Refinement {
         self.0.refine(local, value, beside)
+    }
+
+    /// Puts a rule of computation in force for what is computed from here
+    /// to the `restore` that ends it. O(1).
+    #[inline]
+    pub fn put_in_force(&mut self, rule: RuleInForce, beside: &mut dyn Follows) -> Refinement {
+        self.0.put_in_force(rule, beside)
+    }
+
+    /// Whether a rule of computation is in force; an answer that reads it
+    /// lives in the refinement that puts it in force. O(the refinements in
+    /// force).
+    #[inline]
+    pub fn rule_in_force(&mut self, rule: RuleInForce) -> bool {
+        self.0.rule_in_force(rule)
     }
 
     /// Keeps what a rule that compares opened a neutral to, found since
@@ -2149,7 +2183,10 @@ impl Region {
             .iter()
             .rev()
             .find(|in_force| {
-                by.is_none_or(|local| self.refinements[in_force.refinement.0].local == local)
+                by.is_none_or(|local| {
+                    matches!(self.refinements[in_force.refinement.0].gives,
+                        Gives::Local(defined, _) if defined == local)
+                })
             })
             .or(self.in_force.last())
             .map(|in_force| in_force.refinement);
@@ -2312,8 +2349,44 @@ impl Region {
             .iter()
             .rev()
             .take_while(|in_force| Some(in_force.refinement) != since)
-            .map(|in_force| self.refinements[in_force.refinement.0].local)
+            .filter_map(
+                |in_force| match self.refinements[in_force.refinement.0].gives {
+                    Gives::Local(local, _) => Some(local),
+                    Gives::Rule(_) => None,
+                },
+            )
             .collect()
+    }
+
+    /// Whether a rule of computation is in force, read as a variable a
+    /// refinement defines is: an answer that reads it lives in the
+    /// refinement that puts it in force. O(the refinements in force).
+    pub(crate) fn rule_in_force(&mut self, rule: RuleInForce) -> bool {
+        let found = self
+            .in_force
+            .iter()
+            .rev()
+            .map(|in_force| in_force.refinement)
+            .find(|refinement| self.refinements[refinement.0].gives == Gives::Rule(rule));
+        if let Some(refinement) = found {
+            self.read_refinement(refinement);
+        }
+        found.is_some()
+    }
+
+    /// Puts a rule of computation in force for what is computed from here
+    /// to the `restore` that ends it. O(1).
+    pub(crate) fn put_in_force(
+        &mut self,
+        rule: RuleInForce,
+        beside: &mut dyn Follows,
+    ) -> Refinement {
+        let refinement = Refinement(self.refinements.push(RefinementNode {
+            parent: self.refined(),
+            gives: Gives::Rule(rule),
+        }));
+        self.enforce(refinement, beside);
+        refinement
     }
 
     /// Defines a variable for what is checked from here to the `restore`
@@ -2327,17 +2400,17 @@ impl Region {
     ) -> Refinement {
         let refinement = Refinement(self.refinements.push(RefinementNode {
             parent: self.refined(),
-            local,
-            value,
+            gives: Gives::Local(local, value),
         }));
         self.enforce(refinement, beside);
         refinement
     }
 
     fn enforce(&mut self, refinement: Refinement, beside: &mut dyn Follows) {
-        let node = self.refinements[refinement.0];
-        self.locals[node.local.0].value = Some(node.value);
-        self.locals[node.local.0].refined = true;
+        if let Gives::Local(local, value) = self.refinements[refinement.0].gives {
+            self.locals[local.0].value = Some(value);
+            self.locals[local.0].refined = true;
+        }
         self.in_force.push(InForce {
             refinement,
             trail: self.trail.len(),
@@ -2354,9 +2427,10 @@ impl Region {
         let Some(in_force) = self.in_force.pop() else {
             return;
         };
-        let node = self.refinements[in_force.refinement.0];
-        self.locals[node.local.0].value = None;
-        self.locals[node.local.0].refined = false;
+        if let Gives::Local(local, _) = self.refinements[in_force.refinement.0].gives {
+            self.locals[local.0].value = None;
+            self.locals[local.0].refined = false;
+        }
         for cell in &self.trail[in_force.trail.min(self.trail.len())..] {
             // Only an unfolding through a variable reads what a variable
             // is defined as: evaluation opens no binding.
@@ -2711,6 +2785,28 @@ impl Region {
         match node.head {
             Head::Local(local) if node.plain && node.elimination.is_some() => Some(local),
             _ => None,
+        }
+    }
+
+    /// The variable a value is a path of: the variable itself, or
+    /// projections of it alone, a field of a field (`language/syntax.md`,
+    /// A `match` on an address). O(the projections).
+    pub fn path_of(&self, value: Value) -> Option<Local> {
+        let mut at = match value {
+            Value::Local(local) => return Some(local),
+            Value::Neutral(neutral) => neutral,
+            _ => return None,
+        };
+        loop {
+            let node = self.neutrals[at.0];
+            if !matches!(node.elimination, Some(Elimination::Project(_))) {
+                return None;
+            }
+            match (node.of, node.head) {
+                (Some(of), _) => at = of,
+                (None, Head::Local(local)) => return Some(local),
+                (None, _) => return None,
+            }
         }
     }
 

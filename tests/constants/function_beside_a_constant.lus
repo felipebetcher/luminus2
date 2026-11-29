@@ -4,7 +4,7 @@
 // layout (`language/values.md`, What runs). `Tree` has none: its inline
 // `Forest` holds itself.
 Tree = type { Leaf, Node(children: type Forest { Nil, Cons(head: u64, rest: Forest) }) };
-called: u64 = {
+called: u64 = { //~ RULE values.md#constants-and-keys/what-runs
     g = function (n: u64) -> u64 { t: Tree = .Leaf; n };
     g(n = 1)
 };

@@ -1,0 +1,26 @@
+// theory.md, Rules of a goal: a lemma to `Gives(G)` proves a goal that
+// matches `G` where the decider of its head does not; its binders `G`
+// does not name are conditions, decided where the rule is read. It stands
+// in the file of the head of `G`, and a judgment is stated by an instance,
+// never by such a rule (LUS2051).
+external Sorted: function (items: List(u64)) -> proposition Type;
+external merge: function (a: List(u64), b: List(u64)) -> List(u64);
+external merge_sorted: function (a: List(u64), b: List(u64), sa: Sorted(a), sb: Sorted(b)) -> Sorted(merge(a, b));
+
+sorted_merge = function (a: List(u64), b: List(u64), sa: Sorted(a), sb: Sorted(b)) -> Gives(Sorted(merge(a, b))) {
+    merge_sorted(a, b, sa, sb)
+};
+
+// The goal matches, its head a former of this file that no decider reads,
+// and its two conditions are hypotheses in scope.
+merged = function (x: List(u64), y: List(u64), sx: Sorted(x), sy: Sorted(y)) -> Sorted(merge(x, y)) { _ }; //~ RULE theory.md#conversion-and-equality/rules-of-a-goal
+
+// A judgment of a type is read off the type by its walk: a rule of it is
+// refused.
+Box = type (T: Type) { (value: T) };
+boxed = function (T: Type, objective: Objective(T)) -> Gives(Objective(Box(T))) { _ }; //~ ERROR LUS2051
+
+// `Full` is the prelude's: a rule of it stands in the prelude.
+external content_of: function (c: u64) -> Content(u64);
+external full_content: function (c: u64) -> Full(content_of(c));
+full_rule = function (c: u64) -> Gives(Full(content_of(c))) { full_content(c) }; //~ ERROR LUS2051

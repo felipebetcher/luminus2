@@ -1,3 +1,4 @@
+//~ RULE syntax.md#match/the-motive
 // What a branch learns of its scrutinee.
 
 // A branch states what its unification left as an `Equal`.

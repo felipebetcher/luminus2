@@ -4,7 +4,7 @@
 (Pointer) = std.memory;
 
 external port: Pointer(u64);
-copied = port;
+copied = port; //~ RULE syntax.md#definitions/declared-values //~ RULE library.md#system-library
 kept: Pointer(u64) = port;
 passed = function (at: Pointer(u64)) -> Pointer(u64) { at };
 given = passed(at = port);

@@ -1,0 +1,6 @@
+// theory.md, Where marks are written: a kind mark written on a function
+// asks for its kind, and where that is not the kind expected it is
+// LUS2001.
+Two = type (T: Type) { (sum: function (a: T, b: T) -> T) };
+runs: Two(u64) = .(sum = function (a: u64, b: u64) -> u64 { a });
+erased: Two(u64) = .(sum = ghost function (a: u64, b: u64) -> u64 { a }); //~ ERROR LUS2001

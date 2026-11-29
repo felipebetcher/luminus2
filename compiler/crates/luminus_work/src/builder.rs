@@ -165,6 +165,13 @@ impl<'s> Writer<'s> {
         self.builder.detach(depth)
     }
 
+    /// Sets the binders open aside and stands under those the scope of
+    /// an unknown was made under: a walk taken up where the unknown
+    /// stands. O(1).
+    pub fn detach_into(&mut self, unknown: luminus_terms::Unknown) -> luminus_terms::Detached {
+        self.builder.detach_into(unknown)
+    }
+
     /// Brings back the binders `detach` set aside, closing with no term
     /// any opened since. O(1).
     pub fn attach(&mut self, detached: luminus_terms::Detached) {
@@ -289,7 +296,7 @@ impl<'s> Writer<'s> {
         &self,
         group: &[Member],
         before: &[(&[Member], &std::sync::Arc<Block>)],
-    ) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
+    ) -> Result<(Block, Vec<Option<Site>>, luminus_terms::Reached), FreezeError> {
         self.builder.freeze_group(group, before)
     }
 }

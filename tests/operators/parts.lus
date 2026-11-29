@@ -5,8 +5,8 @@
 
 whole: Part = 1;
 three: Part = 3;
-half: Part = 1/2;
-two_thirds: Part = 4/6;
+half: Part = 1/2; //~ RULE memory.md#parts
+two_thirds: Part = 4/6; //~ RULE values.md#literals/parts-and-rationals
 
 sum = function (p: Part, q: Part) -> Part { p + q };
 product = function (p: Part, q: Part) -> Part { p * q };

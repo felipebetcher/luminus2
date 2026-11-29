@@ -926,8 +926,17 @@ impl<'s> Counting<'s> {
                     each_checked!(replay, self, used(events, &using))?;
                 }
             }
-            Event::Call { place, .. } => {
+            Event::Call { place, erased, .. } => {
                 self.count.place = place;
+                // What an erased function gives is out of the program: a
+                // subject it is, or whose field it is read of, is held
+                // at `ghost`, whatever the class of its type.
+                if erased && let At::Taken { event } | At::Opened { event } = replay.paths.flow() {
+                    replay
+                        .paths
+                        .subjects
+                        .insert(event, (Held::Ghost, Held::Ghost));
+                }
                 each_checked!(replay, self, called(events, index))?;
             }
             Event::Look {
@@ -1097,7 +1106,9 @@ impl<'s> Counting<'s> {
 
     /// How a subject taken apart or opened at the event `event` is held,
     /// where its position is left: as the local taken is, where the
-    /// subject is one, else by the class of its type; and, where nothing
+    /// subject is one, at `ghost` where an erased function gives it (or
+    /// the value a field is read of), else by the class of its type;
+    /// and, where nothing
     /// runs there, at `ghost`. Its fields are bound inside what the
     /// second says.
     fn subject_held(&mut self, paths: &mut Paths, events: &[Event], event: u32) -> Rule<()> {

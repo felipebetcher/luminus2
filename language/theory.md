@@ -316,8 +316,10 @@ an address: used as a value where code runs, either is LUS4002.
      function, a function type or a lambda, whose type takes and gives
      nothing used once, is a term where the type of its function calls
      through it: a later binder's type or the result holds a call whose
-     callee is that binder. Such a call stands in that type and in the body,
-     and binding it gives that call:
+     callee is that binder, or a field of it at any depth whose type takes
+     and gives nothing used once, as `ops.forge(n = x)` of a binder `ops` of
+     a record. Such a call stands in that type and in the body, and binding
+     it gives that call:
 
      ```
      apply = function (k: function (x: u64) -> u64, x: u64) -> (value: u64, same: value == k(x)) {
@@ -495,7 +497,7 @@ the tokens of the library in their declarations and
 
 The class of an applied type is computed after substitution:
 `Option(u64)` is `free`, `Option(Thread(R))` `linear`,
-`Option(NaturalLess(a, b))` `ghost`, and `Option(Access(at, value))`
+`Option(Equal(a, b))` `ghost`, and `Option(Access(at, value))`
 `linear`, since it is used once and its constructors need a tag. A field of
 a trait at an instance has the class of its type there: the `sum` of
 `Addition(Natural)` is erased and that of `Addition(u64)` runs. There are no
@@ -596,7 +598,9 @@ constructor, calls a lambda, reads a field written out, and reduces the
 externals of [Constants and keys](values.md#constants-and-keys) on literals.
 The names of binders, their defaults, which are implicit and whether an entry
 is named are not compared; a mark is part of a type. A comparison works
-within the budgets of [Limits](errors.md#limits).
+within the budgets of [Limits](errors.md#limits). A term whose type does
+not convert with the type asked of it, and is not cast to it
+([Equal types](proofs.md#equal-types)), is a type mismatch, LUS2001.
 
 A definition written `#[unfolds_only_when_closed]` unfolds only where its
 arguments are closed, mentioning no variable and no unknown, or where
@@ -664,7 +668,10 @@ injective ([Equal types](proofs.md#equal-types)).
 | `Type`: two different formers, or a former and a function type, neither a proposition | `Empty` |
 | `Type`: two applications of one former | a proposition whose projections give, for each constructor, the equality of the types of its fields |
 
-A field whose type mentions earlier fields is compared as CIC^obs compares a
+Each field of these tuples is named by the field it is the equality of, so
+`same.predecessor` of `same: Equal(.Successor(a), .Successor(b))` is
+`Equal(a, b)`; the tuple of two propositions names its fields `to` and
+`back`, as the row writes. A field whose type mentions earlier fields is compared as CIC^obs compares a
 dependent pair: the field of `a` is cast along `ap` of its type over the
 earlier fields, and is equal there to the field of `b`. Where a side is stuck
 the equality is stuck, but at a type of one constructor; there, where neither
@@ -761,7 +768,7 @@ its difference, its negation and its product
 those: the sum, the difference and the negation as such, and a product only
 where a factor is closed, so the forms stay linear. Two values that one linear
 form gives are equal by the laws of the system, which the role names as
-lemmas of the library and the kernel checks as it checks any lemma: so a
+lemmas of the library and the rules check as they check any lemma: so a
 conversion that reads them states nothing the library has not proved, at
 `Part` and `Rational` as at `Natural`. A literal is a constant,
 and so is a constructor of the system on constants: `.Zero` is 0,
@@ -781,7 +788,9 @@ types or calls on patterns, and literals, a `Natural` literal matching
 `.Zero` and `.Successor` and a list matching `.Prepend` of each item and
 then `.Nil`. A parameter that appears twice matches where its two values
 convert. A parameter `lhs` does not name is a condition, and its type is a
-proposition. A rule does not fire in evaluation.
+proposition. A lemma to `Computes` whose `lhs` is no such call, or with a
+parameter `lhs` does not name whose type is no proposition, states no rule
+(LUS2051). A rule does not fire in evaluation.
 
 A rule with no condition is read by conversion, by whoever reads the head of
 a value, as the rule of a call does of the type of what is called, and by the
@@ -847,15 +856,20 @@ too.
 
 **Rules of a goal.** A definition whose type is a function to `Gives(G)` of
 the prelude, `public Gives = function (P: Type) -> Type { P }`, is a lemma
-and a rule of the goal `G`: a goal ([Decided holes](proofs.md#decided-holes))
-that matches `G`, where the decider of its head does not prove it, is proved
-by the lemma. `G` is a member applied to patterns, as `lhs` is, a former
-among them: `Full(content_at(cells, at))`. A binder `G` does not name is a
+and a rule of the goal `G`: a hole ([Decided holes](proofs.md#decided-holes))
+whose type matches `G`, where no decider of its head proves it, is proved by
+the lemma. The head need have no decider: a former a program declares, as
+`external Sorted: function (items: List(u64)) -> proposition Type;`, takes
+rules of a goal in its file as `Full` takes them in the prelude, and a hole
+of it is proved by them alone; the rule is a lemma the rules checked, so
+what it proves holds. `G` is a member applied to patterns, as `lhs` is, a
+former among them: `Full(content_at(cells, at))`. A binder `G` does not name is a
 condition, a goal of class `ghost` or a proposition, decided where the rule
 is read; where it is neither decided nor refuted, the goal is checked under
 each case. Such a rule is read by the driver of goals alone, never by
 conversion, and is asked neither to end nor to join. It stands in the file of
-the head of `G` and computes where a rule of computation would. A goal is
+the head of `G`, and is refused elsewhere (LUS2051), and computes where a
+rule of computation would. A goal is
 stated one way: a judgment the rules read off a type by its walk
 ([What a type is made of](#what-a-type-is-made-of)), as `Objective`, is
 stated at a former by an instance, and a rule of it is refused (LUS2051); an

@@ -1,3 +1,4 @@
+//~ RULE tokens.md#the-search-for-tokens/an-address-that-is-a-match
 // A request whose address is stuck on the scrutinee of a `match` is
 // answered under each constructor of the scrutinee (`language/tokens.md`,
 // An address that is a `match`): through an equation in scope, through a

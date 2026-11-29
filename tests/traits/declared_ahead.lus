@@ -1,0 +1,28 @@
+// syntax.md, Attributes: an attribute before a forward declaration is one
+// of the definition it declares; `#[instance]` there puts the definition
+// in the table from the declaration on (tokens.md, From where an instance
+// counts).
+Shown = type (T: Type) { public (show: function (item: T) -> u64) };
+Fixed = free type { (value: u64) };
+display = function (T: Type = _, shown: constant Shown(T) = _, item: T) -> u64 { shown.show(item) };
+
+#[instance]
+shown_of_fixed: Shown(Fixed); //~ RULE syntax.md#definitions/attributes
+shown_of_fixed = Shown(Fixed).(show = function (item) { item.value });
+used = function (f: Fixed) -> u64 { display(item = f) };
+
+// A use before the body is written reads the instance from its
+// declaration: the two are one cycle.
+Other = free type { (count: u64) };
+#[instance]
+shown_of_other: Shown(Other);
+used_early = function (o: Other) -> u64 { display(item = o) };
+shown_of_other = Shown(Other).(show = function (item) { item.count });
+
+// One attribute written before the declaration and the definition is
+// written twice.
+Third = free type { (n: u64) };
+#[instance]
+shown_of_third: Shown(Third);
+#[instance] //~ ERROR LUS1015
+shown_of_third = Shown(Third).(show = function (item) { item.n });

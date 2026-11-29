@@ -1,3 +1,4 @@
+//~ RULE syntax.md#match/unification
 // A value read under a refinement is read by the rules as anywhere: a
 // step that read what the branch learned keeps nothing past the branch,
 // and the calls it opens are on the way all the same.

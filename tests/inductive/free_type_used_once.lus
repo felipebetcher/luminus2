@@ -1,0 +1,5 @@
+// syntax.md, Inductive types, The class of a `type`: `free type` is LUS2018
+// where a field is used once.
+Coin = linear type { (n: u64) };
+Words = free type { (n: u64) };
+Bag = free type { (c: Coin) }; //~ ERROR LUS2018

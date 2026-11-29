@@ -225,13 +225,22 @@ impl Began {
 /// by what the walk typed.
 #[derive(Clone, Debug)]
 pub struct WalkGave {
-    pub verdict: Verdict,
-    pub members: Vec<Leaned>,
+    verdict: Verdict,
+    members: Vec<Leaned>,
     /// The attempt it was made in (`Attempts`).
-    pub attempt: u32,
+    attempt: u32,
 }
 
 impl WalkGave {
+    /// What a walk taken up typed, made in the attempt open now.
+    pub(crate) fn new(verdict: Verdict, members: Vec<Leaned>, attempt: u32) -> Self {
+        Self {
+            verdict,
+            members,
+            attempt,
+        }
+    }
+
     /// Whether it holds a call that is no term.
     #[must_use]
     pub fn verdict(&self) -> Verdict {
@@ -1780,6 +1789,23 @@ impl<'s> Counting<'s> {
         Ok(())
     }
 
+    /// What a walk taken up typed and did not bind, made in the attempt
+    /// open now. O(1).
+    pub(crate) fn walk_gave(&self, verdict: Verdict, members: Vec<Leaned>) -> WalkGave {
+        WalkGave::new(verdict, members, self.attempt_now())
+    }
+
+    /// The calls typed in a statement that ends and bound nowhere that
+    /// lean on members not decided yet stand where the statement does:
+    /// each member is leaned on at `spot`, refused where the end of the
+    /// block finds it an action, as a call that is no term is refused
+    /// where the statement ends. O(those members).
+    pub(crate) fn statement_leans(&mut self, spot: Spot) {
+        for leaned in std::mem::take(&mut self.count.undecided) {
+            self.lean(leaned, spot);
+        }
+    }
+
     /// Refuses a subject that gives a new value: a value a rule looks at
     /// has a name (`language/syntax.md`, Blocks).
     pub(crate) fn names_its_value(&self, subject: &Subject) -> Result<(), Wrong> {
@@ -2681,6 +2707,27 @@ impl<'s> Counting<'s> {
             self.fault(FaultKind::MayNotEndErased, None, None);
         } else {
             self.log(Event::MayNotEnd { place });
+        }
+    }
+
+    /// The static cell mentioned here, refused but as the whole value of
+    /// a definition at the top level. In the body of a function nothing
+    /// computes it where it stands, and it is refused here; outside every
+    /// function the checker computes the value of the definition, which
+    /// is the cell where it is the whole value and is stuck at it
+    /// anywhere else, and says so (`constant.rs`). O(1).
+    pub(crate) fn static_mentioned(&mut self) {
+        if self.count.lambda.is_some() {
+            self.fault(FaultKind::StaticElsewhere, None, None);
+        }
+    }
+
+    /// An `unbounded` loop whose function carries no `Obligations` of its
+    /// thread with nothing owed, where code runs: one where nothing runs,
+    /// or in a tracked function, is refused as what may not end.
+    pub(crate) fn unbounded_owes(&mut self) {
+        if self.count.erased == 0 && self.count.tracked == 0 {
+            self.fault(FaultKind::UnboundedOwes, None, None);
         }
     }
 

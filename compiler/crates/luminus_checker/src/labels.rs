@@ -38,9 +38,9 @@ use luminus_checker_tokens::checked::{stand_at, unknown_type};
 /// entered (`luminus_rules`, `join.rs`).
 pub(crate) fn label_bound<'s>(
     check: &mut Walking<'s>,
-    sequence: &mut luminus_rules::Sequence,
+    sequence: &mut luminus_rules::InAttempt<luminus_rules::Sequence>,
     written: impl FnOnce(&mut Walking<'s>) -> Stopping<Typed>,
-) -> Stopping<luminus_rules::LabelBinding> {
+) -> Stopping<luminus_rules::InAttempt<luminus_rules::LabelBinding>> {
     let declaring = check.label_begins(Fresh::NEW, sequence, None)?;
     let written = written(check)?;
     let typed = declaring.answer(check, written)?;
@@ -54,8 +54,8 @@ pub(crate) fn label_bound<'s>(
 /// opened as its body. The answer is the parameters.
 pub(crate) fn label_ended(
     check: &mut Walking<'_>,
-    sequence: &mut luminus_rules::Sequence,
-    binding: luminus_rules::LabelBinding,
+    sequence: &mut luminus_rules::InAttempt<luminus_rules::Sequence>,
+    binding: luminus_rules::InAttempt<luminus_rules::LabelBinding>,
     entry: Typed,
     names: &[Option<&str>],
 ) -> Stopping<Vec<Value>> {

@@ -1,3 +1,4 @@
+//~ RULE syntax.md#blocks
 // A block of statements: each binds a name for the statements after it,
 // and the block is its last expression. A binding is transparent: the
 // checker reads through it.

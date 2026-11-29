@@ -1,0 +1,20 @@
+// proofs.md, The classical module: `choice` of `std.classical` is erased:
+// what it gives stands in erased positions only, a `match` on it in code
+// that runs is LUS4003, and it is stuck under `constant` (LUS2029).
+(choice, Nonempty, excluded_middle) = std.classical;
+Flag = free type { Up, Down };
+erased = function (n: Nonempty(Flag)) -> u64 { //~ RULE proofs.md#the-classical-module
+    chosen: ghost Flag = choice(nonempty = n);
+    0
+};
+decided = function (P: proposition Type) -> Or(P, Not(P)) { excluded_middle(P) };
+branches = function (n: Nonempty(Flag)) -> u64 {
+    match choice(nonempty = n) { //~ ERROR LUS4003
+        .Up { 0 }
+        .Down { 1 }
+    }
+};
+computed = function () -> u64 {
+    x: Flag = constant choice(nonempty = Nonempty(Flag).(value = .Up)); //~ ERROR LUS2029
+    0
+};

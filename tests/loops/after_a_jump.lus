@@ -1,3 +1,6 @@
+//~ RULE values.md#loop/where-a-call-stands
+//~ RULE values.md#loop/how-it-ends
+//~ RULE values.md#loop/the-translation
 // A part that jumps out of itself, with code after it: the code after it
 // is a label, the rest of its sequence, called at each end of the part
 // that does not jump (`language/values.md`, `loop`, The translation).

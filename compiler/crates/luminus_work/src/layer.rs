@@ -33,9 +33,6 @@ pub struct Work<'s> {
     limits: Limits,
     /// The open entries of the block in work (`entries.rs`).
     pub(crate) entries: Entries,
-    /// How many checkpoints are open: the engine of the replay runs only
-    /// where none is (`count_finished`), so none has to take it back.
-    attempts: u32,
     /// The attempts made and given up, by their serials (`Attempts`):
     /// what a rule handed out inside one given up is refused where it is
     /// taken.
@@ -81,14 +78,14 @@ impl Identity {
 /// since with it, and the serials given up are disjoint ranges in order.
 /// What a rule hands its driver (`Typed`, `Expected`, `Later`, `Began`,
 /// `Subject`, `WalkGave`, `Comparison`, `Owed`, `Raised`) holds the
-/// serial of the innermost attempt open where it was made, and so does a
-/// step that asks a part, through the `Expected` it asks at
-/// (`Check::asked_at`) or, for a rule whose premises are parts, its own
-/// (`PartAsking`); a rule refuses it where that attempt was given up
-/// (`Work::outlived`): what it names, terms, values, refinements and
-/// records of the log, were taken back, and their numbers may name
-/// others since. No type can carry this: an attempt is a run of the
-/// driver's code, and what it answers is the driver's. O(1) to open or
+/// serial of the innermost attempt open where it was made, and so does
+/// every step of a rule and every sequence open, by the one wrapper that
+/// holds a rule handed out (`luminus_typing`, `InAttempt`); a rule
+/// refuses it where that attempt was given up (`Work::outlived`): what it
+/// names, terms, values, refinements, positions and records of the log,
+/// were taken back, and their numbers may name others since. No type can
+/// say whether the attempt lives: an attempt is a run of the driver's
+/// code, and what it answers is the driver's. O(1) to open or
 /// keep an attempt, O(the ranges it covers) to give one up, and O(log of
 /// the ranges) to ask of a serial. Space: one range for each attempt
 /// given up that no later one covers.
@@ -163,7 +160,6 @@ impl<'s> Work<'s> {
             state: State::new(region, limits.bounds()),
             limits,
             entries: Entries::new(),
-            attempts: 0,
             serials: Attempts::default(),
             standing: Spot::default(),
             sites_made: Vec::new(),
@@ -185,7 +181,6 @@ impl<'s> Work<'s> {
             state: machine,
             limits,
             entries,
-            attempts,
             serials,
             // The driver says where it stands, and a site made stays in
             // the builder, given up or not.
@@ -198,7 +193,6 @@ impl<'s> Work<'s> {
             // A check is the one it is.
             identity: _,
         } = self;
-        *attempts += 1;
         WorkMark {
             serial: serials.opens(),
             stood: (work.depth(), work.environment_now()),
@@ -227,8 +221,7 @@ impl<'s> Work<'s> {
         self.state.back(state);
         self.entries.back(entries, &mut self.work);
         self.work.stand_back(stood.0, stood.1);
-        self.attempts -= 1;
-        if self.attempts == 0 {
+        if self.serials.open.is_empty() {
             self.entries.settled();
         }
     }
@@ -236,16 +229,17 @@ impl<'s> Work<'s> {
     /// Keeps what this layer did since a mark.
     pub(crate) fn commit(&mut self, mark: &WorkMark<'s>) {
         self.serials.kept(mark.serial);
-        self.attempts -= 1;
-        if self.attempts == 0 {
+        if self.serials.open.is_empty() {
             self.entries.settled();
         }
         self.state.values().commit();
     }
 
-    /// How many checkpoints are open. O(1).
+    /// How many checkpoints are open, the attempts open: the engine of
+    /// the replay runs only where none is (`count_finished`), so none has
+    /// to take it back. O(1).
     pub(crate) fn attempts(&self) -> u32 {
-        self.attempts
+        self.serials.open.len() as u32
     }
 
     /// The innermost attempt open; none is 0. O(1).

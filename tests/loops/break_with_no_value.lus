@@ -1,0 +1,9 @@
+// values.md, `loop`, Calls: `name.break()` leaves with a block of no value,
+// so where the loop gives a type of several constructors it is LUS2012.
+Pair = type { (first: u64, second: u64) };
+found = function (a: u64) -> Pair {
+    loop l { l.break(.(first = a, second = a)) }
+};
+nothing = function (a: u64) -> Option(u64) {
+    loop l { l.break() } //~ ERROR LUS2012
+};

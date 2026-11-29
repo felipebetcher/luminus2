@@ -6,7 +6,7 @@ Seat = type { Empty, Taken(guest: u64, since: u64) };
 // In the branch `.Taken` of a `match` on `p`, the cell is the record of
 // `.Taken`: `p.guest` reads its field through the access cut at `.Taken`,
 // and the access is mended where the result asks it whole.
-guest_of = function (p: Pointer(Seat), v: ghost Seat, held: Access(p, v, part = _)) -> (got: u64, held = _) {
+guest_of = function (p: Pointer(Seat), v: ghost Seat, held: Access(p, v, part = _)) -> (got: u64, held = _) { //~ RULE memory.md#a-variant-in-a-cell
     got = match p {
         .Empty { 0 }
         .Taken { p.guest }

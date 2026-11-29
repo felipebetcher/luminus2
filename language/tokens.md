@@ -12,7 +12,8 @@ declares such a type `linear type` or `tracked type` with a private constructor
 ([Inductive types](syntax.md#inductive-types)). Inside its module the
 constructor is written, or built by the search
 ([Building](#the-search-for-tokens)), as any other. Outside its module it is
-never written and never built (LUS1005 where it is written).
+never written and never built: written there, it is a constructor that is
+not exported ([Modules and visibility](syntax.md#modules-and-visibility)).
 
 What is copied, what is used once and what is erased is the class of a type
 ([Classes](theory.md#classes)). What a function gives back is its result
@@ -192,8 +193,10 @@ with no part is taken whole.
   is no rest without that proof. A write asks 1.
 - A request whose part is open, `part = _` or a binder only the token fixes,
   takes all that is held. Several open requests that one token answers in one
-  call take a half of what is left each, in the order of the callee's binders,
-  and the last takes the rest.
+  call take, in the order of the callee's binders, each a half of what the
+  ones before it left, and the last all that is left: two take 1/2 and 1/2
+  of what is held, three 1/2, 1/4 and 1/4, and `k` take `1/2`, ..., `1/2^(k-1)`
+  and `1/2^(k-1)`.
 - One access answers requests at its address and at steps below it. An open
   request at a field and one at the whole record take a half each: the
   record takes one half whole, and the field is cut from the other. A request
@@ -416,7 +419,7 @@ fact is not stated, and a program that holds it calls the function itself.
 | an access | 5. Its address is aligned for its type, is not null, and the cell ends below `2^64` ([Addresses](memory.md#addresses)). |
 
 The first four hold of a cell of nonzero size: each asks
-`sized: NaturalLess(0, size(T))`. Two accesses inside two fields of one record
+`sized: 0 < size(T)`. Two accesses inside two fields of one record
 are apart by their paths ([Decided equality](proofs.md#decided-equality)).
 
 **`Frozen`.** `Frozen(at, content)` of `memory.lus` is a fact
@@ -563,7 +566,8 @@ the whole module, that would be a mention the syntax does not show, and the
 blocks of a file could not be found before their types. So a use of the
 operation before its instance calls the operation by its name.
 
-**Coherence.** Modules form no cycle (LUS1003), and an `#[instance]` names
+**Coherence.** Modules form no cycle
+([Modules and visibility](syntax.md#modules-and-visibility)), and an `#[instance]` names
 both its trait and its former. So at most one module may write it: the one of
 the two that reaches the other. Two declarations of one trait at one former in
 that module are LUS1007, as two definitions of one name in one file are: the
@@ -585,7 +589,8 @@ value in the program, has none, and its decisions are the `ghost` fields of
 its `Order`, a `ghost type`. So each type has one decision of each
 comparison. An operator stands only where its operation is erased or is an
 instruction of the backend's table: elsewhere it would be a hidden call, and
-is LUS2016, whose fix writes the call, `instance.sum(a = a, b = b)`.
+is refused as [Operators](values.md#operators) says, with a fix that writes
+the call, `instance.sum(a = a, b = b)`.
 Where an operator stands, and at which type, is
 [Operators](values.md#operators). Each trait of arithmetic states what its
 operation owes, `Owes`, and the equation its result gives, `Gives`, an erased

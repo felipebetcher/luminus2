@@ -1,3 +1,8 @@
+//~ RULE proofs.md#objective
+//~ RULE proofs.md#capturable
+//~ RULE theory.md#what-a-type-is-made-of
+//~ RULE theory.md#what-a-type-is-made-of/parts
+//~ RULE theory.md#what-a-type-is-made-of/leaves
 // `Objective` decided by looking at the type (`proofs.md`, `Objective`).
 
 (View, In, At) = std.atomic;

@@ -1,0 +1,13 @@
+// memory.md, A cell and its content: `.Uninitialized` stands in types, in
+// `[.Uninitialized; n]` and for a field written into a cell, never as a
+// value in the program (LUS2024).
+empty = function () -> u64 { //~ RULE memory.md#a-cell-and-its-content
+    a: Array(u64, 2) = [.Uninitialized; 2];
+    mutable a[0] = 1;
+    mutable a[1] = 2;
+    a[0]
+};
+listed = function () -> u64 {
+    a: Array(u64, 2) = [.Uninitialized, 1]; //~ ERROR LUS2024
+    1
+};

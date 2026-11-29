@@ -1,0 +1,19 @@
+//~ BUILD
+// library.md, main, and values.md, `memory.static`: a cell of static
+// memory is the whole value of a definition at the top level, and its
+// access is in scope in `main` from its first statement, whole, with the
+// content the cell starts with. Anywhere else `static` is LUS2029.
+//~ RULE library.md#main
+(Effects) = std.effects;
+(Pointer, static) = std.memory;
+counter = static(T = u64, value = 0); //~ RULE values.md#constants-and-keys/the-checkers-memory
+table = static(T = Array(u8, 4), value = [0; 4]);
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_)) {
+    mutable counter.dereference = 1;
+    (effects = effects)
+};
+inside = function () -> u8 {
+    p = static(T = u8, value = 0); //~ ERROR LUS2029
+    0
+};
+in_a_block: Pointer(u8) = { static(T = u8, value = 0) }; //~ ERROR LUS2029

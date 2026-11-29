@@ -6,7 +6,7 @@
 file    ::= stmt*
 stmt    ::= [attrs] [public] name = expr ;               a definition (top level only)
           | [attrs] [public] name : expr = expr ;        a definition with a type (top level only)
-          | [public] name : expr ;                       a forward declaration (top level only)
+          | [attrs] [public] name : expr ;               a forward declaration (top level only)
           | [attrs] [public] external name : expr [= string] ;  a declaration (top level only), with its C symbol
           | ( field, ... ) = expr ;                   names from a module (top level with public; a block without)
           | pattern = expr ;                          a binding (blocks only)
@@ -56,8 +56,16 @@ separates the entries of a list, and one trailing `,` is allowed. `:`
 introduces a type, and `=` a value or a pattern. The grammar leaves these to
 rules:
 
-- **`#[`** opens a list of attributes, before a definition or a declaration
-  at the top level only.
+- **`#[`** opens a list of attributes, before a definition, a forward
+  declaration or an `external`, at the top level only.
+- **Where a statement stands.** A statement the grammar allows at the top
+  level only, standing in a block, and one it allows in blocks only,
+  standing at the top level, is LUS0005, "a statement that is not allowed
+  here": `public`, an attribute, an `external` or a forward declaration in a
+  block, and a write, a statement `e;` or a binding by a constructor pattern
+  at the top level. So is `public` before an entry of a pattern in a block,
+  and an entry of a pattern on a module that is no name
+  ([Modules and visibility](#modules-and-visibility)).
 - **A mark** is a mark wherever it stands, before any operand, a `match` or a
   block included; what it may stand on is
   [Where marks are written](theory.md#where-marks-are-written). **Prefixes**
@@ -65,16 +73,18 @@ rules:
   is `{ constant f(x) } + y`. `constant` before a type is the type of its
   computed values, and before any other expression computes it
   ([Constants and keys](values.md#constants-and-keys)).
-- **`(`.** The first entry decides, by its tokens: `name :` starts a tuple
-  type, whose entries are all binders; anything else starts a tuple value or a
-  pattern. Mixing the two is a syntax error. A value of one entry is
+- **Parentheses.** After `(` the first entry decides, by its tokens: `name :`
+  starts a tuple type, whose entries are all binders; anything else starts a
+  tuple value or a pattern. Mixing the two is a syntax error. A value of one entry is
   `name = expr` or `(name)`, the field `name` given the variable of that name
   ([Tuple types](#tuple-types)); any other `(e)` is LUS0001, since `{ e }`
   groups. A pattern of one entry is `(name)` or `(name = pattern)`. `()` does
   not exist.
 - **A result.** After `->` a parenthesized list is a tuple type that may hold
-  bare names of parameters ([The result](#functions)). Nothing continues the
-  list after it.
+  bare names of parameters ([The result](#functions)), one entry at least:
+  `-> ()` is LUS0001, and a result of no value is `-> Unit`, or no `->`
+  ([A function with no value](#functions)). Nothing continues the list
+  after it.
 - **`name =`** at the start of an entry is a label; `==` is another token.
 - **`.`** where an operand or a pattern is expected starts a constructor:
   `.Name`, or `.(` for the constructor with no name
@@ -117,24 +127,7 @@ rules:
   with no name in a signature ([Application](#application)).
 - **`as`** names the pattern on its left, in any pattern but the scrutinee.
 - **`public`** stands before a whole entry of a field list, at the top level
-  only; in a block it is LUS0005.
-
-**Messages.** A syntax error says "found `t`, expected ...", but these:
-
-| Written | Message |
-|---|---|
-| `(e)` | a list of one entry is not a value: write `{ e }` |
-| `name : e` in an argument list | an argument by name is `name = e` |
-| `[a, ..rest]` as a pattern | write `.Prepend(a, rest)` |
-| `x.f = e;`, alone or nested in a pattern | a path is not a pattern: a write is `mutable x.f = e` |
-| `mutable x.pointer = e;` | `.pointer` is no step of a write: a write goes to a place |
-| `as` after the scrutinee | put `as` on the branch |
-| `loop {` or `loop (` | a loop has a name: `loop name { ... }` |
-| `->` in the head of a `loop` | a loop has no result type: the binding does |
-| `break` alone | a loop is left by its name: `name.break(value)` |
-| `;` after a constructor | constructors are separated by `,` |
-| a constructor with no name beside another | a constructor with no name is the only one of its type: name each |
-| `public (a, b) = e;` | `public` goes before each name |
+  only.
 
 **Tokens.** A source file is UTF-8, and ASCII outside comments and strings.
 A byte that is no UTF-8 is a character that starts no token. White space only
@@ -204,8 +197,8 @@ says:
   ([Layout](compilation.md#layout)). It stands before a `type` that needs a tag
   ([No size](proofs.md#no-size)) and is not `ghost` or `tracked`, and `W` must
   hold the number of the last constructor.
-- `budget(n)`, of checking, `n` a number above zero: the checker and the
-  kernel may spend on the definition `n` times each budget of the run
+- `budget(n)`, of checking, `n` a number above zero: the checker may spend
+  on the definition `n` times each budget of the run
   ([Limits](errors.md#limits)). It stands before any definition.
 - `role(name)`: the definition or declaration plays the role `name`
   ([Roles](library.md#roles)). It stands before a definition or an `external` in a
@@ -248,6 +241,13 @@ a log are fields of its monoid.
 `rarely_called`, `instance` and `unfolds_only_when_closed` take no arguments.
 A name that is no attribute is LUS1014. An attribute anywhere but where its
 entry says, with other arguments, or written twice, is LUS1015.
+
+An attribute before a forward declaration is one of the definition it
+declares, and stands where that definition may have it: `#[instance]
+order: Order(Natural);` puts the definition in the table from the
+declaration on ([Traits and instances](tokens.md#traits-and-instances)). One
+attribute written before both the declaration and the definition is written
+twice.
 
 **Declarations.** `external name: T;` declares a name with a type and no
 body, which the checker assumes. `external name: T = "symbol";` names its C
@@ -418,7 +418,8 @@ Left out and left open by unification, it is answered:
   ([Facts](tokens.md#the-search-for-tokens)), which proves the same each
   argument the call fixes and takes the one fact that answers; where two
   that say different things answer, the call names one, since the choice
-  fixes what the call leaves open;
+  fixes what the call leaves open, and leaving it out is the error of two
+  facts that answer ([Facts](tokens.md#the-search-for-tokens));
 - where its type is a goal form of [Decided arithmetic](proofs.md#decided-arithmetic) with no unknown, by that
   section;
 - otherwise, by a **hypothesis in scope** whose type converts with it: an
@@ -434,8 +435,8 @@ Left out and left open by unification, it is answered:
 **Defaults.** A default `= e` or `= _` goes only on a binder that does not run,
 a key ([Constants and keys](values.md#constants-and-keys)), or any binder of an
 erased callee; on a binder that runs it is LUS2022, since it would be a hidden
-argument. A token takes `= _` alone. `e` is checked once, at the declaration,
-against the binder's type under the binders before it (LUS2001 there), and
+argument. A token takes `= _` alone, and `= e` on a token is LUS2022 too.
+`e` is checked once, at the declaration, against the binder's type under the binders before it (LUS2001 there), and
 each call that leaves the binder out reads it at the arguments of the call:
 `ArrayList` declares `A: Allocator = memory.malloc, instance: A.Instance =
 A.home(.())`, and the default of `instance` is read at the `A` of the call. A
@@ -560,10 +561,6 @@ elsewhere it is LUS2021, whose message gives the value unification would:
 hole decides by its type alone, as a type of one value or a function type
 into a goal, is in [Decided holes](proofs.md#decided-holes).
 
-**Messages.** A message prints a type as written, implicit arguments left
-out. Where the two sides of a mismatch print the same, it prints the first
-argument that differs, by name, on both sides (LUS2001).
-
 ## Inductive types
 
 `type (params) { constructors }` is a type, or a former when it has parameters.
@@ -630,7 +627,9 @@ constructors is LUS0005.
 in every constructor's result as written, or an *index*. Once one is an
 index the rest are. Inside the constructors only the parameters are names:
 a constructor binds its own erased field for an index, as `Step` binds `k`,
-and writes its result type.
+and writes its result type: one that does not is the former at its
+parameters alone, short of the indices, as a call with too few arguments
+is ([Application](#application)).
 
 **The class of a `type`** is read from its fields
 ([Classes](theory.md#classes)). A mark before `type` states the class
@@ -1066,7 +1065,8 @@ that falls through meet there. A `match` adds to that rule:
 
 **Patterns.** The entries of a pattern are read as the entries of a call to
 its constructor ([Application](#application)): in the order of the fields,
-each by its place. Of a type that runs each field stands under its name,
+each by its place, and an entry before one for a field declared earlier is
+LUS2058. Of a type that runs each field stands under its name,
 `name = pattern` or the bare `name` that binds a variable of that name:
 `.Some(value = x)` or `.Some(value)`, and `.Some(x)` is LUS2059. Of an erased
 type a field is read by its place, `.Prepend(head, tail)`, and may be named
@@ -1367,15 +1367,23 @@ log2 = function (n: Natural, fuel: Accessible(Less, n) = every_natural_is_access
 
 **May not end.** A definition **may not end** when it has an `unbounded` loop
 or mentions a definition that may not end; a mention is enough, a call is not
-needed, and a binding of it to a local is one. The checker works it out. Such a definition runs and code that runs
+needed, and a binding of it to a local is one. The checker works it out from
+what the definition writes, so it holds of a definition that failed too. Such a definition runs and code that runs
 calls it freely, but it is opaque to the checker: never unfolded, never erased,
 never in a type, never a proof, and a `constant` that reaches it is stuck
 ([Constants and keys](values.md#constants-and-keys)). A mention of it, or an
 `unbounded` loop, in an erased position, a binding written `ghost` included,
 or in a tracked function is LUS5003, which names the loop. A thread enters an
 `unbounded` loop, and calls its name, only while it owes nothing
-([Waits](concurrency.md#waits)). A binding not written `ghost` whose value may
-not end runs where it is written, whatever the class of its type:
+([Waits](concurrency.md#waits)): the entry of the loop asks the search for
+the `Obligations` of the thread with nothing owed, `Obligations(_, .Nil)`,
+and the loop carries it as a token it takes at its entry, so each call of
+its name asks it again as it was ([`loop`](values.md#loop), Tokens). A
+thread that owes a signal, and a function that holds no `Obligations`, has
+none to give: it is LUS4018. So a function that enters one takes the
+`Obligations` of its thread with nothing owed as a binder, `= _`, and a
+caller that owes has none to give it. A binding not
+written `ghost` whose value may not end runs where it is written, whatever the class of its type:
 `never: Empty = loop forever unbounded { forever() };` proves nothing to the
 lines after it, which are never reached.
 
@@ -1393,8 +1401,11 @@ what a call they give back holds.
   `make = function (x: u64) -> Ops { .Ops(forge = forge, size = x) }`,
   `make(x).size` stands there and `make(x).forge` does not.
 - Where it runs, a call through such a field is a call of what may not end.
-- A binding is transparent: a local bound to such a record holds what
-  the record holds, and is read as the record where it is mentioned.
+- A binding is transparent: a local bound to such a record, or to a
+  function that may not end, holds what the value holds, and is read as
+  the value where it is mentioned. So `f = wait;` is a mention where it
+  stands, and `f` given to a key or to a binder whose type calls through
+  it is LUS5003, as `wait` given there is.
 - A field declared of a function type that runs and takes or gives a value
   used once counts for none of this: a call through it is no term and never
   stands where code has to end. The type is read as the constructor
@@ -1430,7 +1441,11 @@ directory contains it, the deepest if several, and is one module by whichever
 path it is reached; a file under no root is checked but cannot be reached. A
 root that is not a directory, two roots with one name, one directory under
 two names, a name under a root that is both a file and a folder, and a root
-named as a `public` name bare in every file are LUS1013.
+named as a `public` name bare in every file are LUS1013. Each is an error
+of the roots, but a name that is both a file and a folder: only a path that
+names it finds it, since the run reads no folder of a root that no path
+reaches, and its error stands at that path
+([What a run reports](errors.md#what-a-run-reports)).
 
 `std.prelude` and `std.fixed_integers` are always in scope: their `public`
 names are bare in every file, below the file's own names. The prelude has no
@@ -1471,9 +1486,9 @@ it is opaque.
 **A pattern on a module.** A tuple pattern takes fields of a module by name,
 in any order: `(Pointer, Access, allocate) = std.memory;`,
 `(freeze = pin, leak) = std.memory;`. `name = other` binds `name` as
-`other`. An entry is `name` or `name = other`, and a name it binds twice, or
-that the file defines, is LUS1007. Fields not listed are not bound, which
-drops nothing. A name that is not a field is LUS2011, with the closest field;
+`other`. An entry is `name` or `name = other`, and any other pattern there is
+LUS0005; a name it binds twice, or that the file defines, is LUS1007.
+Fields not listed are not bound, which drops nothing. A name that is not a field is LUS2011, with the closest field;
 one that is not `public` is LUS1005. At the top level, `public` before an
 entry exports the name the file binds, and a tuple pattern whose value is no
 module is LUS0005: "bind a module, or take the value apart inside a body".
@@ -1511,7 +1526,7 @@ part = part))`. A bare entry stands only in a result
   tracked (at: Pointer(T), access: Access(at, .Uninitialized))`.
 - **Values and patterns** take their entries as a call does, in the order of
   the fields, under their names where the tuple type is not `ghost`
-  ([Application](#application)), and a pattern takes the fields as
+  (LUS2059 for an entry with no name, [Application](#application)), and a pattern takes the fields as
   [`match`](#match) says; `_` ignores a field. A tuple value takes its type
   from the expected type where there is one, and a block with no value where
   a tuple type is expected is that tuple with every field found

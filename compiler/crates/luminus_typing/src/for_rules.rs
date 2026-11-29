@@ -18,6 +18,7 @@ use crate::forms::Names;
 use crate::forms::Sequence;
 use crate::forms::StatementAt;
 use crate::holds::Holding;
+use crate::in_attempt::InAttempt;
 use crate::layer::Typing;
 use crate::owed::Unmet;
 use crate::parts::PartStep;
@@ -56,6 +57,20 @@ pub trait TypingForRules<'s> {
     fn layer_for_rules(&self) -> &Typing<'s>;
     /// The layer itself.
     fn layer_for_rules_mut(&mut self) -> &mut Typing<'s>;
+
+    // layer.rs
+    fn checkpoints_given_up(&mut self) {
+        TypingForRules::layer_for_rules_mut(self).checkpoints_given_up()
+    }
+    #[must_use]
+    fn checkpoint_open(&self) -> bool {
+        TypingForRules::layer_for_rules(self).checkpoint_open()
+    }
+
+    // in_attempt.rs
+    fn opened<'a, S>(&self, step: &'a mut InAttempt<S>) -> Result<&'a mut S, Wrong> {
+        step.open(TypingForRules::layer_for_rules(self))
+    }
 
     // brackets.rs
 

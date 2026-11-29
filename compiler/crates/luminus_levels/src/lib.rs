@@ -14,7 +14,7 @@ mod variance;
 
 pub use facts::{Facts, Keeping, Mark, Ranks};
 pub use ranks::LeastRanks;
-pub use recorded::LevelsKept;
+pub use recorded::{LevelsKept, Of};
 pub use table::Edge;
 
 /// Why the levels refuse.

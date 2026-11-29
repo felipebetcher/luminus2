@@ -3,7 +3,7 @@
 (Pointer, Access, Part, bounded, apart, agree, split_part) = std.memory;
 
 // A fact of a token in hand, written as a look.
-part_bounded = function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p))
+part_bounded = function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p)) //~ RULE tokens.md#a-look
     -> (h: Access(at, v, part = p), fact: p <= 1) {
     (h = h, fact = bounded(T = u64, at = at, content = _, part = p, sized = _, access = h).fact)
 };

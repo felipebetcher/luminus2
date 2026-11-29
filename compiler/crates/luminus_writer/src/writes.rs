@@ -18,6 +18,7 @@ use luminus_conversion::undecided::Conversion;
 use luminus_typing::entries::ReadAs;
 use luminus_typing::entries::Showing;
 use luminus_typing::forms::Sequence;
+use luminus_typing::in_attempt::InAttempt;
 use luminus_typing::quote::{
     ClosedBinder, Escape, Renaming, Target, quote, quote_closed, quote_over_locals, quote_renamed,
     quote_within,
@@ -649,7 +650,7 @@ impl<'s> Writing<'s> {
     /// what writing the type back refuses.
     pub fn bind_in_front(
         &mut self,
-        sequence: &mut Sequence,
+        sequence: &mut InAttempt<Sequence>,
         (mut part, began): (Typed, luminus_count::log::Began),
         name: Option<&str>,
         constant: bool,
@@ -667,6 +668,7 @@ impl<'s> Writing<'s> {
         let stated = self.stated_value(type_, Value::sort(None), &[])?;
         let value = self.value(&part)?;
         self.room(sequence, 1);
+        let sequence = self.opened(sequence)?;
         let binding = self.name_value(
             sequence.names_mut(),
             (None, constant, began.entry()),
@@ -710,7 +712,7 @@ impl<'s> Writing<'s> {
     /// and what writing the type back refuses.
     pub fn reserve(
         &mut self,
-        sequence: &mut Sequence,
+        sequence: &mut InAttempt<Sequence>,
         part: &Typed,
         began: luminus_count::log::Began,
         name: Option<&str>,
@@ -720,6 +722,7 @@ impl<'s> Writing<'s> {
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None), &[])?;
         self.room(sequence, 1);
+        let sequence = self.opened(sequence)?;
         let binding = self.state_mut().values().local(type_);
         self.give_value(sequence.names_mut(), binding)?;
         self.bound_to(binding, None, began.entry());
@@ -737,8 +740,10 @@ impl<'s> Writing<'s> {
         });
         let name = name.map(|name| self.work_mut().builder.name(name));
         self.named_in(sequence, name);
-        // The value of the name, until the part decides what it is.
+        // The value of the name, until the part decides what it is, which
+        // the sequence reads where it ends.
         let (value, term) = self.unknown_here(type_)?;
+        sequence.reserves(self, value);
         let environment = self.work().environment_now();
         let read = self.evaluate(term, environment)?;
         self.state_mut().values().set_value(local, Some(read));

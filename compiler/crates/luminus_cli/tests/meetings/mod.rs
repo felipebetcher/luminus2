@@ -565,7 +565,7 @@ impl Stage {
             {
                 continue;
             }
-            let text = std::fs::read_to_string(&path).map_err(|error| format!("  {error}\n"))?;
+            let text = crate::runner::read_text(&path)?;
             files.push(StageFile {
                 path,
                 origin: files.len(),

@@ -1,0 +1,22 @@
+// values.md, `loop`, Tokens: a value used once from outside a loop that
+// its body takes is carried; taken on a path that turns again, it is gone
+// at the next turn (LUS4001).
+Coin = linear type { Heads, Tails };
+eat = function (c: Coin) -> u64 { match c { .Heads { 0 } .Tails { 1 } } };
+once = function (c: Coin, n: u64) -> u64 { //~ RULE values.md#loop/tokens
+    i: u64 = 0;
+    loop l {
+        .Yes = i < n else { .No { l.break(eat(c)) } };
+        mutable i = i + 1;
+        l()
+    }
+};
+each_turn = function (c: Coin, n: u64) -> u64 {
+    i: u64 = 0;
+    loop l {
+        .Yes = i < n else { .No { l.break(eat(c)) } };
+        x = eat(c);
+        mutable i = i + 1; //~ ERROR LUS4001
+        l()
+    }
+};

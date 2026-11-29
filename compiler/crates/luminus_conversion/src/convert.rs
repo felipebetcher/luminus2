@@ -4121,8 +4121,8 @@ impl<'s> Converting<'s> {
     /// variable of each of its binders, to the weak head of its body,
     /// again while that is a function; any other value at its weak head.
     /// So a trait at `function (part: Part) { Access(at, content, part =
-    /// part) }` is at the former `Access` (`luminus_checker`,
-    /// `asking/instances.rs`, `slot_of`). O(the binders) beside the evaluation.
+    /// part) }` is at the former `Access` (`luminus_checker_asking`,
+    /// `instances.rs`, `slot_of`). O(the binders) beside the evaluation.
     ///
     /// # Errors
     ///

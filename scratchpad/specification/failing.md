@@ -1,0 +1,243 @@
+# Failing programs
+
+Each entry: the program, the passage of `language/`, the verdict it gives,
+what the compiler says, and where the defect is judged to be. Run one with
+`cargo test -p luminus_cli --test programs -- net=programs PATH`.
+
+## The checker, `luminus_checker`
+
+- `elaboration/errors_apart.lus`, `two` and `kept`. errors.md, What a run
+  reports: every error that rests on no other is reported; a binding
+  written with a type that failed keeps its type. Two wrong bindings of one
+  body are two LUS2001, and `b: u64 = a` after a failed `a: Word = n` is a
+  second LUS2001. The compiler stops at the first error of a definition
+  (`walk/definition.rs`: "a definition that fails gives one error"); usage and
+  action errors are already gathered, type errors are not.
+- `traits/errors.lus`, `smallest`. errors.md, What a run reports (the
+  binders of a call are checked in the order of the declaration, and one
+  whose type reads a binder that failed is not): `T = Natural` fails its
+  sort `free Type`, LUS2019; `decidable_order` reads `T` and is not asked.
+  The compiler says LUS2002 for `decidable_order` and nothing of `T`: the
+  class of a binder found is asked after the instances of later binders.
+  `usage/class_errors.lus`, `l`, is the same: `once(T = Token, value =
+  token)` is LUS2019 at `T`, and the compiler also says LUS4001 of `value`,
+  whose type reads `T`.
+- `literals/nan_in_a_constant.lus`. memory.md, Floats: an operation on
+  literals whose outcome is `.Nan` is stuck in a `constant`, LUS2029. The
+  compiler says nothing. The replay is given the value of the `constant`
+  (`brackets.rs`, `computed`), and its weak head is the call
+  `float_quotient(p, 0.0, 0.0)`, which does not unfold, as the text asks.
+  `stuck_only_at_constants` (`luminus_count`, `constant.rs`) then excuses
+  it as computed in each copy, since every local it names is a constant:
+  it names one, the binding of the precision key the operator found, of
+  origin `Constant`, which the region holds as a variable with no value
+  (`opened_local` gives none). A constant bound to a value form in the
+  definition does not vary between copies; only a key or a binder chosen
+  at compile time does. Defect: the rules, which must read a constant
+  binding through its value (the sequence's `name_value` binds it as a
+  variable) and excuse a call only where it names what varies.
+- `modules/tokens`, `vault_spent`. tokens.md, Opening: a value that holds
+  tokens is opened for a request only where its constructor is visible;
+  elsewhere the request is LUS4022. The compiler says LUS4018
+  (`tokens/errors.rs`).
+- `tokens/opened_not_full.lus`. tokens.md, Cutting and mending: a step
+  inside a cell whose content is a variable is opened where `Full` of it
+  holds (`known`, accepted) and is LUS4005 where nothing says so
+  (`unknown`). The compiler faults at both, LUS9003, "the checker wrote a
+  term its own rules refuse: Cut".
+- `propositions/under_parameters.lus`, `not_flips`. theory.md, Rules 4, and
+  syntax.md, The top level: a function type to a proposition is a
+  proposition, so the definition is erased and not computed; the hole is
+  decided under its parameters and fails, LUS3001. The compiler computes it
+  as a `constant` and says LUS2029: the top level computes a definition
+  whose class is `ghost`.
+- `actions/local_with_an_address.lus`, `in_a_type`. theory.md, Rules 6: a
+  definition whose body binds a local with an address is an action, and a
+  call of it in a type is LUS4021. The compiler takes `f(1)` as a term in
+  the type and says LUS3001 for the hole (`asking/actions.rs`; `twice`, two calls
+  are two values, passes).
+- `termination/record_given_to_a_binder.lus`, `use` and `called`. theory.md,
+  Rules 6, third kind (a call through a field of a binder whose type calls
+  through it): `v = ops.forge(n = x)` gives that call, so `same` holds, and
+  `waits` in the field given there is LUS5003. The compiler reads the call
+  in the type as an atom apart from `v` (LUS3001 in `use`) and says nothing
+  at `called`.
+- `elaboration/nothing_fixes.lus`, `inner`. syntax.md, Tuple types, A
+  loop's type: every exit names `k`, bound inside the loop, so LUS2002. The
+  compiler accepts.
+- `judgments/capture_by_path.lus`, `by_path`. syntax.md, What no lambda
+  captures: a capture is a path, so `pair.n` captures `n` alone and the
+  lambda is accepted. The compiler takes `pair` whole: LUS4028.
+- `inductive/self_under_a_stuck_match.lus`. syntax.md, Inductive types,
+  Positivity and Under a `match` that does not reduce: `Fine`, whose
+  scrutinee `pick(n)` holds no type of the cycle and whose branch is
+  `Pointer(Self)` (`unused`), is accepted; the compiler says LUS5004.
+  `Bad`, whose scrutinee holds `Self`, is LUS5004; the compiler says
+  LUS2019 at the branch `Self`.
+- `operators/unapplied_with_a_proposition.lus`, `summed`. values.md, A name
+  standing unapplied: a proposition among the binders that nothing fills is
+  LUS2001. The compiler asks `fits` as a hole at the lambda's binders and
+  says LUS3001.
+- `memory/uninitialized_as_a_value.lus`, `empty`. values.md, Lists and
+  arrays, and memory.md, A cell and its content: `[.Uninitialized; n]` is
+  allowed, and is nothing at run time (compilation.md, Values). The
+  compiler says LUS2024 at `.Uninitialized`.
+- `meetings/quotients.lus`, `ordered`. A `match` on a class in a function
+  with a binder `Less(...)`: accepted by syntax.md, A `match` on a
+  quotient. The compiler gives LUS9003, "the checker wrote a term its own
+  rules refuse: HypothesisType".
+- `traits/operator_before_its_instance.lus`. tokens.md, From where an
+  instance counts: `addition_of_fixed = Addition(Fixed).(sum = ...)` is an
+  instance, and `a + b` at `Fixed` after it is its `sum`. The compiler
+  gives LUS9003 ("Malformed") at the instance, and LUS2001 at `after`,
+  which an instance that failed should not change (it keeps its slot).
+- `computation/rules_of_a_goal.lus`, `merged`. theory.md, Rules of a goal:
+  a hole of `Sorted(merge(x, y))`, `Sorted` a former of the file with a
+  rule of a goal there, is proved by the rule, its conditions hypotheses
+  in scope. The compiler says LUS2002: the driver of goals reads rules only
+  at a head that has a decider.
+- `traits/declared_ahead.lus`. syntax.md, Attributes: `#[instance]`
+  before a forward declaration is the definition's, and counts from the
+  declaration; one written before both is LUS1015. The parser now keeps
+  the attributes of a declaration (`Statement::attributes`), and the
+  checker reads none of them (`walk/definition.rs`, the arm of
+  `StatementForm::Declaration`): `display` finds no instance (LUS2002).
+- An `unbounded` loop entered where an `Obligations(_, .Nil)` answers.
+  syntax.md, May not end: the loop carries the token, taken at its entry
+  and at each call of its name. The rules refuse a loop whose function
+  type carries none (`luminus_typing`, `join.rs`, `carries_obligations`,
+  LUS4018), and the checker never writes one: `concurrency/waits.lus`,
+  `spins`, is refused where the text accepts it, and so are the
+  `unbounded` loops of `library/system.lus` (`wait_ever`),
+  `library/mutex.lus` and `library/arc.lus`, which no program reaches.
+  Defect: the checker, `walk/loops.rs`, `loop_`: for an `unbounded` loop
+  the carried tokens must hold a request of `Obligations(_, .Nil)` (the
+  known name of the role `Obligations`, at the first constructor of its
+  `List`), answered by the search at the entry as a binder taken is, so
+  the join point's type has that binder and each call of its name passes
+  it again; where the search finds none it writes the type without it
+  and the rule's LUS4018 stands.
+- `memory/device_in_main`. library.md, `main`: the whole `Device` of each
+  declared `Pointer` is in scope in `main`, so `read(at = UART0)` finds it.
+  The compiler says LUS4018: `main` is given no `Device`.
+- `memory/static_cells` and `memory/static_linear`. values.md,
+  `memory.static`, and library.md, `main`: `static` as the whole value of a
+  top-level definition makes a cell, written through its address in `main`;
+  anywhere else it is LUS2029; a linear content left at `main`'s `}` is
+  LUS4006. The compiler is stuck at `static` at the top level (LUS2029),
+  refuses the write as one to a top-level definition (LUS2040). `static`
+  is not built. The rules refuse it in the body of a function
+  (`luminus_count`, `log.rs`, `static_mentioned`), but a binding with no
+  type of a name to it, `f = static;`, is an alias the checker binds
+  with no term (`walk/statements.rs`, `module_bound`), so no mention
+  reaches the rules: the checker must write such a binding of a member
+  as a mention, as May not end counts one.
+- `memory/alloca.lus`. library.md, The stack: a call of `alloca` is the
+  cell of a local with an address of type `Array(T, natural(count))`, so
+  `buffer[0]` indexes it, and the cell ends full of `Coin`s at the end of a
+  turn, LUS4006. The compiler binds the result tuple of the `external`
+  (`at`, `access`), and the index is LUS2011. Defect: the checker, which
+  does not write the call as a cell, or `memory.lus`, whose declaration
+  says otherwise.
+
+- `memory/padding_read.lus`. tokens.md, Bytes, and proofs.md, The bytes of
+  a value: the bytes of a `Packed` cell read whole and read back at its
+  type are its value again, `v` (accepted); the bytes of a `Padded` cell
+  hold padding, `.Uninitialized`, so reading them is LUS4005. The compiler
+  reads `whole` back as the record of the numbers of its bytes, not `v`
+  (LUS2001), and faults at `padded` (LUS9003, "a value whose argument is
+  not of the type of its binder": `Array(Byte, 8)` against
+  `List(Content(Byte))`).
+
+## The library, and what stays unverified
+
+The library now says what the text says: `threads.lus` has `Level`,
+`Signal`, `Obligations`, `Below`, `make_signal`, `set_signal` and
+`level_of`, `spawn` splits what the parent owes and gives the child its end
+to owe, `join` asks `Below` of the level of that end, and `Blocking` is
+gone from `effects.lus`, `threads.lus`, `system.lus`, `mutex.lus` and the
+examples, which hold the `Obligations` their `unbounded` loops and their
+waits on the outside world ask. `effects.lus` has `Observable`. What the
+checker does not ask yet, and so stays unverified:
+
+- No declaration carries `#[role(...)]` for `Signal`,
+  `Below`, `make_signal`, `set_signal`, `Observable` or the signals a loop
+  waits on: library.md lists them as roles, and a role the checker does
+  not know is LUS1015 (library.md, Roles). Defect: the checker's table of
+  roles (`luminus_names`, `role_table.rs`).
+- `main` is given no `Obligations(first, .Nil)` (library.md, `main`), so
+  the `unbounded` loop of `examples/flag.lus` cannot be entered from it.
+  Defect: the checker.
+- A turn that waits (values.md, How it ends, 3) and a server loop (4) are
+  not read: `loops/server.lus`, `serve`, is LUS5005 where the text accepts
+  it. Defect: the checker (`walk/loops.rs` and the measure).
+- `Below` at a wait is a hole the arithmetic decides as written; whether
+  `join` is the only wait that asks it is not checked of `mutex.lus`.
+- `examples/mutex_counter.lus`: a thread `spawn` makes owes its end until
+  it ends, so it cannot take a mutex whose loop is `unbounded`, and the
+  example is refused there (LUS4018). The text is sound here; `mutex.lus`
+  must wait on a signal of the thread that holds it, as a turn that waits,
+  rather than spin without a bound. Not written in this round.
+- The externals added (`Obligations`, `make_signal`, `set_signal`,
+  `level_of`) have no lemma in `model/` yet (README.md, What is trusted).
+
+## Codes the text gives no condition for
+
+LUS6011, LUS6014 and LUS9005 are deleted from the table
+(`luminus_diagnostics`): nothing gave them, and the text accepts the two
+crossings and makes every budget passed LUS9002.
+
+- LUS2016 for "no statement stands here to bind it in front"
+  (`luminus_checker`: `walk/operators.rs`, `walk/places.rs`,
+  `walk/records.rs`, `walk/cells.rs`): values.md names no such position,
+  since every expression that runs is in a statement (Hoisting). No
+  program reaching it was found.
+
+## Sections whose codes no program is refused by for that section
+
+`sections_have_refusals` lists 30 pairs of a section and a code it names.
+Each was read. Four the text restated from another section (LUS2006 in
+concurrency.md, LUS1005, LUS1003 and LUS2016 in tokens.md, LUS3001 in
+proofs.md, `Valid`): the text now refers to the section that states them,
+and the table no longer cites the section. Programs were written for the
+others that lacked one. What is left:
+
+**The refusal is written, and the diagnostic names another section.**
+Each is a maker in `luminus_checker` that names the section after the
+arrow; the text states the rule in the section before it.
+
+- concurrency.md#atomics LUS3001, `concurrency/orders.lus` → proofs.md#decided-arithmetic (`search/decided.rs`).
+- memory.md#a-variant-in-a-cell LUS3002, `memory/variant_mend.lus` → tokens.md#the-search-for-tokens (`tokens/`).
+- memory.md#the-length-of-a-content LUS3001, `memory/length_of_a_list.lus` → proofs.md#decided-arithmetic (`search/decided.rs`).
+- memory.md#a-cell-and-its-content LUS2024, `memory/uninitialized_as_a_value.lus`, `listed` → syntax.md#application (`walk/constructors.rs`).
+- proofs.md#valid LUS3002, `memory/bytes.lus`, `keep_empty` → proofs.md#decided-equality (`search/`).
+- proofs.md#the-classical-module LUS2029, `propositions/classical_module.lus` → values.md#constants-and-keys (`walk/expression.rs`).
+- syntax.md#definitions LUS2001, `elaboration/declared_type_converts.lus`; syntax.md#blocks LUS2001, `elaboration/rebound_local.lus`; theory.md#where-marks-are-written LUS2001, `usage/kind_marks.lus` → theory.md#conversion-and-equality (`walk/definition.rs`, `walk/expression.rs`, `report/blame.rs`).
+- values.md#loop LUS2001, `loops/kept_and_written.lus` → proofs.md#equal-types (`search/deciders.rs`), and `loops/telescope.lus` → theory.md#conversion-and-equality.
+- values.md#loop LUS2012, `loops/break_with_no_value.lus` → syntax.md#blocks (`walk/statements.rs`).
+- syntax.md#inductive-types LUS2018, `inductive/free_type_used_once.lus` → theory.md#where-marks-are-written (`report/usage.rs`, `section`).
+- theory.md#where-marks-are-written LUS2019, `usage/class_errors.lus` → theory.md#the-class (`report/usage.rs`, `section`).
+- syntax.md#functions LUS2014, `elaboration/lambda_patterns.lus` → syntax.md#match (`walk/rows.rs`).
+- syntax.md#tuple-types LUS2059, `elaboration/entries_of_tuples.lus` → syntax.md#application (`walk/call.rs`, `Entries::section`: a tuple value is read as `Values`).
+- tokens.md#the-search-for-tokens LUS2002, `tokens/a_request_waits.lus`, `never` → syntax.md#application (`walk/`).
+- LUS4001 of library.md#main (`memory/main_token_left`), syntax.md#functions and syntax.md#match (`usage/count_errors.lus`, `matching/default.lus`), syntax.md#where-paths-meet, theory.md#where-marks-are-written, values.md#literals (`literals/repeated.lus`) and values.md#loop (`loops/carried_on_a_turn.lus`) → theory.md#classes: `report/usage.rs`, `section`, names Classes for every count that fails, whatever rule the count was asked by.
+
+**The refusal is written, and the compiler does not give it** (each is an
+entry above): library.md#main LUS4006 and library.md#the-stack LUS4006
+(`static` and `alloca` are not built), memory.md#floats LUS2029 (`literals/nan_in_a_constant.lus`: the
+compiler computes `0.0 / 0.0` in a `constant`; `luminus_values`),
+tokens.md#the-search-for-tokens LUS4022 (`modules/tokens`, `vault_spent`:
+the compiler says LUS4018 where a request would open a value whose
+constructor it cannot see; `tokens/errors.rs`) and LUS4005
+(`tokens/opened_not_full.lus`: the compiler faults, LUS9003 "Cut", on the
+cut of an access whose content is a variable).
+
+**No program.** library.md#the-stack LUS4019, which needs `alloca` built.
+
+## Rules with no accepting program
+
+`rules_have_programs` lists nine: `compilation.md` (its intro, Values,
+Symbols, Atomics), which need a program that runs; `concurrency.md#waits`
+and its three lead-ins, and `syntax.md#termination/may-not-end`, which
+need the checker to give an `unbounded` loop the `Obligations` of its
+thread.

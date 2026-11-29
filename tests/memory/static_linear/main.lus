@@ -1,0 +1,8 @@
+//~ BUILD
+// library.md, main: at its `}` a cell of static memory holds
+// `.Uninitialized` or a content of class `free` (LUS4006).
+(Effects) = std.effects;
+(static) = std.memory;
+Coin = linear type { (n: u64) };
+purse = static(T = Coin, value = Coin.(n = 1));
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_)) { (effects = effects) }; //~ ERROR LUS4006

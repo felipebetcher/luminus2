@@ -1,3 +1,4 @@
+//~ RULE theory.md#universes/variance
 // What a block states it read beside its terms (`language/theory.md`,
 // Universes, with `compiler/architecture.md`, Universe levels): the lemma
 // of a rule of computation, `pack` and `unpack`, a word of `rep`,

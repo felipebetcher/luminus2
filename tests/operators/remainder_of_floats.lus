@@ -1,0 +1,7 @@
+// values.md, Floats: the table gives a float no instance of `Remainder`,
+// so `%` on a float is a type error, LUS2001, where code runs as where
+// nothing does: a float operator is one instruction where it has one.
+(f64) = std.floats;
+halved = function (x: f64) -> f64 { x / 2.0 }; //~ RULE values.md#operators/floats
+runs = function (x: f64, y: f64) -> f64 { x % y }; //~ ERROR LUS2001
+erased = ghost function (x: f64, y: f64) -> f64 { x % y }; //~ ERROR LUS2001

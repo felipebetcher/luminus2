@@ -1,3 +1,4 @@
+//~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
 // A binder left out whose type waits on a default is a request once its
 // type is known (`language/tokens.md`, Where the search runs): `make`'s
 // `state` is `A.State(instance)` until the default of `A` comes in, and is

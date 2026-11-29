@@ -1,0 +1,33 @@
+//~ RULE theory.md#universes
+// A `type` that nothing binds is a block of its own, and the block that
+// writes it reads it under its mention. What the typing of the writer
+// asks of the levels of the `type` holds under that mention: `u` is a
+// type whose field holds a `Type`, so `u` is one level above that
+// `Type`, and a reader that puts `u` in its own field closes a cycle,
+// as the same statements in one body do.
+u: Type = { type { (T: Type) } };
+held = function () -> Type {
+    v: Type = u;
+    b: v = .(T = v); //~ ERROR LUS2006
+    v
+};
+in_one_body = function () -> Type {
+    w: Type = { type { (T: Type) } };
+    v: Type = w;
+    b: v = .(T = v); //~ ERROR LUS2006
+    v
+};
+
+// The same through a `type` inside a field of another.
+nested: Type = { type { (p: type { (T: Type) }) } };
+held_nested = function () -> Type {
+    v: Type = nested;
+    b: v = .(p = .(T = v)); //~ ERROR LUS2006
+    v
+};
+
+// Two readings of `u` are two levels, and one holds the other.
+apart = function () -> Type {
+    b: u = .(T = u);
+    u
+};

@@ -1,3 +1,6 @@
+//~ RULE syntax.md#grammar
+//~ RULE syntax.md#grammar/a-result
+//~ RULE syntax.md#grammar/parentheses
 a = b + c * d - e / f % g < h;
 b = ghost { 0 < n };
 c = constant f(y) + z;

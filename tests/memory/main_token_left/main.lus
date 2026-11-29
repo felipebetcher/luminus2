@@ -1,0 +1,10 @@
+//~ BUILD
+// library.md, main: a token made in `main` and left at its `}` is LUS4001;
+// the tokens the checker put in scope may be left.
+(Effects) = std.effects;
+external Token: tracked Type;
+external make: function () -> (token: Token);
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_)) {
+    make(); //~ ERROR LUS4001
+    (effects = effects)
+};

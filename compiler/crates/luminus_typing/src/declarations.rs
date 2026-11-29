@@ -2,13 +2,14 @@
 //! body of a definition, of a former and of a constructor, and what the
 //! class of its type asks of a declared member (`language/syntax.md`,
 //! Definitions, Inductive types). The checker drives each as it writes
-//! the declaration (`luminus_checker`, `walk/definition.rs`).
+//! the declaration (`luminus_checker`, `definition.rs`).
 //!
 //! Time: the typing of the type or the body each rule is given; for a
 //! constructor, O(its binders) beside what conversion of the types of
 //! its parameters costs; for the class of a declared type, O(its
 //! binders). Space: what the check holds while the rule runs.
 
+use crate::in_attempt::InAttempt;
 use crate::layer::Typing;
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
@@ -28,9 +29,9 @@ impl<'s> Typing<'s> {
     /// is counted, and it is a type. Its first step: the erased position
     /// is entered, and the driver walks the type there and keeps it
     /// (`DeclaringType::answer`).
-    pub fn declared_type(&mut self) -> DeclaringType {
+    pub fn declared_type(&mut self) -> InAttempt<DeclaringType> {
         self.enter_erased();
-        DeclaringType { entered: () }
+        InAttempt::made(self, DeclaringType { entered: () })
     }
 
     /// What the class of its type asks of a declared member or of a
@@ -176,7 +177,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Undeclared`.
-    pub fn body_of(&mut self, member: Member) -> Result<DefiningBody, Refusal> {
+    pub fn body_of(&mut self, member: Member) -> Result<InAttempt<DefiningBody>, Refusal> {
         let type_ = match self.work().declaration(member) {
             Some(Declaration::Declared { type_ } | Declaration::Definition { type_, .. }) => type_,
             _ => return Err(Wrong::Undeclared.into()),
@@ -184,7 +185,7 @@ impl<'s> Typing<'s> {
         let expected = self.evaluate(type_, Environment::EMPTY)?;
         let begun = self.definition_begins(expected);
         let expected = self.expected(expected);
-        Ok(DefiningBody { expected, begun })
+        Ok(InAttempt::made(self, DefiningBody { expected, begun }))
     }
 
     /// Whether a definition of a type is an action by that type alone: it
@@ -226,12 +227,12 @@ impl<'s> Typing<'s> {
         type_: &Typed,
         parameters: u32,
         tag: Option<luminus_terms::TagWidth>,
-    ) -> Result<Forming, Refusal> {
+    ) -> Result<InAttempt<Forming>, Refusal> {
         self.write_former(member, type_, parameters, tag);
         self.former(type_.term, parameters)?;
         self.declares(true);
         self.state_mut().forming(Some(member));
-        Ok(Forming { former: member })
+        Ok(InAttempt::made(self, Forming { former: member }))
     }
 
     /// The rule of a former: its type ends in a sort, under binders of
@@ -377,7 +378,9 @@ impl Forming {
     pub fn former(&self) -> Member {
         self.former
     }
+}
 
+impl InAttempt<Forming> {
     /// Declares a constructor of the former, of a type a rule typed, by
     /// the rule of a constructor.
     ///
@@ -390,9 +393,10 @@ impl Forming {
         member: Member,
         type_: &Typed,
     ) -> Result<(), Refusal> {
-        check.write_constructor(member, self.former, type_);
+        let former = self.read(check)?.former;
+        check.write_constructor(member, former, type_);
         let levels = check.field_levels_of(type_.term);
-        check.constructor(type_.term, self.former, &levels)
+        check.constructor(type_.term, former, &levels)
     }
 
     /// The former has its last constructor: its class is final, and the
@@ -404,13 +408,12 @@ impl Forming {
     /// # Errors
     ///
     /// What finding the kinds refuses.
-    pub fn ends<'s>(self, check: &mut Typing<'s>) -> Result<Formed, Refusal> {
+    pub fn ends<'s>(self, check: &mut Typing<'s>) -> Result<InAttempt<Formed>, Refusal> {
+        let former = self.taken(check)?.former;
         check.state_mut().forming(None);
-        check.judging = Some(self.former);
+        check.judging = Some(former);
         check.kinds_owed()?;
-        Ok(Formed {
-            former: self.former,
-        })
+        Ok(InAttempt::made(check, Formed { former }))
     }
 }
 
@@ -422,7 +425,7 @@ pub struct Formed {
     former: Member,
 }
 
-impl Formed {
+impl InAttempt<Formed> {
     /// Asks what its stated class and the `proposition` it states ask of
     /// its fields (`Check::former_ends`).
     ///
@@ -430,8 +433,9 @@ impl Formed {
     ///
     /// `MarkDoesNotFit`, `FieldNotObjective`, and what the classes refuse.
     pub fn judged<'s>(self, check: &mut Typing<'s>) -> Result<(), Refusal> {
+        let former = self.taken(check)?.former;
         check.judging = None;
-        check.former_ends(self.former)
+        check.former_ends(former)
     }
 }
 
@@ -459,7 +463,7 @@ pub struct DeclaringType {
     entered: (),
 }
 
-impl DeclaringType {
+impl InAttempt<DeclaringType> {
     /// The type, walked in the position entered: it is a type, taken
     /// there, and handed back for the driver to keep.
     ///
@@ -467,7 +471,7 @@ impl DeclaringType {
     ///
     /// `NotAType`, and the unknown its type waits on.
     pub fn answer<'s>(self, check: &mut Typing<'s>, type_: Typed) -> Result<Typed, Refusal> {
-        let Self { entered: () } = self;
+        let DeclaringType { entered: () } = self.taken(check)?;
         check.take(&type_)?;
         check.leave();
         check.is_sort(type_.type_())?;
@@ -489,7 +493,9 @@ impl DefiningBody {
     pub fn expected(&self) -> Expected {
         self.expected
     }
+}
 
+impl InAttempt<DefiningBody> {
     /// The body, walked at the type asked: taken in the position of the
     /// value, and computed where the definition is of class `free`.
     ///
@@ -497,8 +503,9 @@ impl DefiningBody {
     ///
     /// `Misplaced`, also where the step was made in an attempt given up.
     pub fn answer<'s>(self, check: &mut Typing<'s>, body: Typed) -> Result<Typed, Refusal> {
-        check.asked_at(self.expected)?;
-        check.definition_ends(self.begun, &body)?;
+        let defining = self.taken(check)?;
+        check.asked_at(defining.expected)?;
+        check.definition_ends(defining.begun, &body)?;
         Ok(body)
     }
 }

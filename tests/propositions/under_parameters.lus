@@ -4,10 +4,12 @@
 // a function to a function.
 Below = function (a: Natural, b: Natural) -> proposition Type { a < b };
 AtMost = function (a: Natural, b: Natural) -> proposition Type { a <= b };
-flips: function (a: Natural, b: Natural, at_most: AtMost(a, b)) -> Not(Below(b, a)) = _;
+flips: function (a: Natural, b: Natural, at_most: AtMost(a, b)) -> Not(Below(b, a)) = _; //~ RULE proofs.md#decided-holes/under-parameters
 in_a_body = function (n: Natural) -> Natural {
     never: function (m: Natural, h: m < n) -> Not(n <= m) = _;
     0
 };
-// What the checker computes and does not hold is stuck there.
-not_flips: function (a: Natural, b: Natural) -> Not(Below(b, a)) = _; //~ ERROR LUS2029
+// The type is a function into a proposition, so the definition is erased
+// and not computed: the hole is decided under its parameters and fails, at
+// `a = 1, b = 0` (proofs.md, Decided arithmetic, Outcomes).
+not_flips: function (a: Natural, b: Natural) -> Not(Below(b, a)) = _; //~ ERROR LUS3001

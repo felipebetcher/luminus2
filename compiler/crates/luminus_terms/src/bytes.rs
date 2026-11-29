@@ -43,7 +43,7 @@ use crate::store::{Entry, Node, Store, Tag, pack_target, unpack_target};
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
-pub const FORMAT: u32 = 6;
+pub const FORMAT: u32 = 7;
 
 /// Bytes that are no block of this format.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -450,6 +450,10 @@ impl Out<'_> {
                 self.word(8);
                 self.target(natural);
             }
+            Known::Obligations { list } => {
+                self.word(49);
+                self.target(list);
+            }
             Known::Former {
                 table,
                 memory,
@@ -524,6 +528,7 @@ impl Out<'_> {
             Known::Fractional => self.word(45),
             Known::Divisible => self.word(47),
             Known::Shelled => self.word(48),
+            Known::StaticCell => self.word(50),
             Known::Frame => self.word(27),
             Known::EndCell => self.word(28),
             Known::Held => self.word(29),
@@ -930,6 +935,9 @@ impl In<'_> {
             8 => Known::Nodes {
                 natural: self.target()?,
             },
+            49 => Known::Obligations {
+                list: self.target()?,
+            },
             9 => {
                 let table = match self.word()? {
                     0 => None,
@@ -1056,6 +1064,7 @@ impl In<'_> {
             46 => Known::Retype,
             47 => Known::Divisible,
             48 => Known::Shelled,
+            50 => Known::StaticCell,
             _ => return Err(Unreadable),
         })
     }

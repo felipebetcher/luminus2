@@ -1,3 +1,4 @@
+//~ RULE tokens.md#the-search-for-tokens/what-a-request-takes
 // tokens.md, What a request takes: an open request at a field and one at
 // the whole record take a half each.
 (Pointer, Access) = std.memory;

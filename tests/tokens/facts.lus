@@ -8,7 +8,7 @@ external needs_frozen: function (at: Pointer(u64), v: ghost u64 = _, f: Frozen(a
 
 // In a field of a record in scope, and by name.
 Pinned = ghost type (at: Pointer(u64)) { (v: u64, frozen: Frozen(at, v)) };
-in_field = function (at: Pointer(u64), p: ghost Pinned(at)) -> u64 { needs_frozen(at = at) };
+in_field = function (at: Pointer(u64), p: ghost Pinned(at)) -> u64 { needs_frozen(at = at) }; //~ RULE tokens.md#the-search-for-tokens/facts
 named = function (at: Pointer(u64), v: ghost u64, f: Frozen(at, v)) -> u64 { needs_frozen(at = at) };
 
 // Copied: one fact answers twice.

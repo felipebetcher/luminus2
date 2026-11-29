@@ -1,0 +1,4 @@
+// values.md, What it owes: no operator stands for an operation of bits;
+// `and` and the others are called by name, and find their keys as an
+// operator does, from the type of an operand.
+masked = function (x: u32, y: u32) -> u32 { and(a = x, b = y).result }; //~ RULE values.md#operators/what-it-owes

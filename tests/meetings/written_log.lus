@@ -4,7 +4,7 @@
 (Effects, Event) = std.effects;
 external put: function (done: List(Event) = _, effects: Effects(done) = _, n: u64) -> (effects: Effects(.Prepend(.Spawned, done)));
 Doer = function (done: List(Event) = _, effects: Effects(done) = _, n: u64) -> (effects: Effects(append(_, done)));
-doer: Doer = put;
+doer: Doer = put; //~ RULE syntax.md#application/a-written-log-where-one-is-found
 // The reverse: the entries a body finds are no part of its type.
 Spawner = function (done: List(Event) = _, effects: Effects(done) = _, n: u64) -> (effects: Effects(.Prepend(.Spawned, done)));
 external found: function (done: List(Event) = _, effects: Effects(done) = _, n: u64) -> (effects: Effects(append(_, done)));

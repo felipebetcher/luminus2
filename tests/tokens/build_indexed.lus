@@ -1,3 +1,4 @@
+//~ RULE tokens.md#the-search-for-tokens/building
 // tokens.md, Building: a request is built where its type leaves one
 // constructor by its indices and that constructor is visible.
 external Key: tracked Type;

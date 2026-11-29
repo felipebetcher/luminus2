@@ -1,0 +1,5 @@
+// syntax.md, Grammar: a step is `.` and a name; a number right after a `.`
+// is never a fraction (values.md, Floats), and is no step.
+t = (a = 1, b = 2);
+x = t.a; //~ RULE syntax.md#grammar
+y = t.1; //~ ERROR LUS0001

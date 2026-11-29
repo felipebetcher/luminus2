@@ -1,3 +1,4 @@
+//~ RULE values.md#literals/floats
 // values.md, Literals, Floats: at `Float(precision)` with the precision a
 // key, one literal for each value of the key.
 (f64, f32, Float, Precision, bits_of) = std.floats;

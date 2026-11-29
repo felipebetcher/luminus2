@@ -18,7 +18,7 @@ IsPair = type (p: (a: Natural, b: Natural)) { Is };
 Holds = type (f: function (n: Natural) -> Natural) { Held };
 Gives = type (f: function (n: Natural) -> Unit) { Given };
 
-of_function = function (f: function (n: Natural) -> Natural) -> Holds(f) {
+of_function = function (f: function (n: Natural) -> Natural) -> Holds(f) { //~ RULE theory.md#conversion-and-equality/eta
     Holds(function (n) { f(n) }).Held
 };
 

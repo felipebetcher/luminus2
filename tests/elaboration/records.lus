@@ -1,3 +1,8 @@
+//~ RULE memory.md#records
+//~ RULE syntax.md#inductive-types
+//~ RULE syntax.md#inductive-types/a-records-constructor-with-no-name
+//~ RULE syntax.md#match/patterns
+//~ RULE syntax.md#match/as
 // A `type` of one constructor is a record: it is built by its
 // constructor, read by its fields, and taken apart by a pattern.
 

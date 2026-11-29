@@ -1,0 +1,10 @@
+// syntax.md, Blocks, Writes: a write to a local with no address rebinds it
+// for the rest of the block, to a value of the type of the local it hides
+// (LUS2001 otherwise).
+Flag = free type { Up, Down };
+again = function (x: u64) -> u64 { y = x; mutable y = 3; y };
+other_type = function (x: u64) -> u64 {
+    y = x;
+    mutable y = Flag.Up; //~ ERROR LUS2001
+    y
+};

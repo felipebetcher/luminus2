@@ -1,3 +1,4 @@
+//~ RULE values.md#literals/lists-and-arrays
 // A list is one literal whatever its length, at the `List` expected.
 
 empty: List(Natural) = [];

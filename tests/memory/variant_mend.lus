@@ -1,0 +1,13 @@
+// memory.md, A variant in a cell: where the access states `.C`, the cell is
+// the record of `.C`, cut and mended with a shell that keeps the tag; the
+// mend gives `.C` and no other (LUS3002).
+(Pointer, Access) = std.memory;
+Seat = type { Empty, Taken(guest: u64, since: u64) };
+same = function (p: Pointer(Seat), g: ghost u64, s: ghost u64, held: Access(p, Seat.Taken(guest = g, since = s))) -> (held: Access(p, Seat.Taken(guest = 5, since = s))) {
+    mutable p.guest = 5;
+    (held = _)
+};
+other = function (p: Pointer(Seat), g: ghost u64, s: ghost u64, held: Access(p, Seat.Taken(guest = g, since = s))) -> (held: Access(p, Seat.Empty)) {
+    mutable p.guest = 5;
+    (held = _) //~ ERROR LUS3002
+};

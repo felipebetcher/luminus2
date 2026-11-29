@@ -1,3 +1,5 @@
+//~ RULE memory.md#the-length-of-a-content
+//~ RULE proofs.md#contents/filled
 // A hole of arithmetic decided in a signature (proofs.md, The `decided`
 // term): `take(4, drop(i, cells))` is an `Array(u32, 4)` by a length the
 // checker decides over the binders of `f`, through the rules the library

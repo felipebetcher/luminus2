@@ -5,6 +5,12 @@
 //! table, whose changes it names; `TrailedMap` is a map over one, and
 //! `TrailedRows` a list of rows each changed in place.
 //!
+//! **What it guarantees.** After `back(mark)` a table holds what it held
+//! at `mark`, and after `commit` what it holds now, at any nesting of
+//! marks, each ended once, the innermost first. A `TrailedMap` is
+//! changed only through what trails and lends no value to change in
+//! place, so no change escapes the trail (`tests/trailed.rs`).
+//!
 //! Time: O(1) to record a change, to mark and to commit; going back
 //! O(the changes made since its mark). Space: one entry on the trail for
 //! each change made under a checkpoint; none once the outermost commits.

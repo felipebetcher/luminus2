@@ -3,7 +3,7 @@
 // a call that gives it another value does not fit.
 (Pointer, Access) = std.memory;
 
-total = function (at: Pointer(u64), v: ghost u64, h: Access(at, v), n: u64)
+total = function (at: Pointer(u64), v: ghost u64, h: Access(at, v), n: u64) //~ RULE syntax.md#where-paths-meet/cycles
     -> (h: Access(at, v), last: u64) {
     i: u64 = 0;
     last: u64 = 0;

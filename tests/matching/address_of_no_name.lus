@@ -1,0 +1,12 @@
+// syntax.md, A `match` on an address: the scrutinee is `v`, the value the
+// access states, and a `v` that is not a name, a path or a constructor is
+// LUS2013: no branch could say which constructor the cell holds.
+(Pointer, Access) = std.memory;
+Box = type { Empty, Full(n: u64) };
+external made: function (x: u64) -> Box;
+named = function (p: Pointer(Box), v: ghost Box, h: Access(p, v)) -> (r: u64, h) { //~ RULE syntax.md#match/a-match-on-an-address
+    (r = match p { .Empty { 0 } .Full { 1 } })
+};
+called = function (p: Pointer(Box), x: u64, h: Access(p, made(x))) -> (r: u64, h) {
+    (r = match p { .Empty { 0 } .Full { 1 } }) //~ ERROR LUS2013
+};

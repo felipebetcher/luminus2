@@ -92,6 +92,7 @@ use crate::equality::ApPart;
 use crate::equality::CastPart;
 use crate::evaluate::Arm;
 use crate::holds::Holding;
+use crate::in_attempt::InAttempt;
 use crate::layer::Typing;
 use crate::matching::{
     BranchPart, Hypothesis, MatchEnds, Motive, Offer, RestStep, SplitKind, SplitStep, Taking,
@@ -173,17 +174,30 @@ pub struct Sequence {
     /// opened it: what a statement that took a value apart learned, and
     /// the rest of the sequence a label made its body.
     pub(crate) opened: Vec<Opened>,
-    /// What the calls bound in front of its statements hold: the rules
-    /// join each where they bind it (`bind_in_front`, `held_by_sequence`),
-    /// and the sequence gives it where it ends (`sequence_ends`).
+    /// What it gives where it ends (`SequenceHeld`); none where it holds no call
+    /// that is no term, leans on no member not decided yet and has no
+    /// statement reserved, as most sequences. One that holds some is
+    /// counted by the check until it ends (`Count::sequences_holding`).
+    held: Option<Box<SequenceHeld>>,
+    /// How many calls were typed and members leaned on, not bound, where
+    /// it was opened: a driver's mark moves into it only those since
+    /// (`held_by_sequence`). The attempt it was opened in is the one its
+    /// `InAttempt` holds.
+    opened_at: (u32, u32),
+}
+
+/// What a sequence gives where it ends: what the calls bound in front of
+/// its statements hold, which the rules join where they bind each
+/// (`bind_in_front`, `held_by_sequence`), and each statement reserved in
+/// it (`Check::reserve`), whose part gives its verdict once walked
+/// (`Check::settle_reserved`). The sequence reads that verdict where it
+/// ends, or leans on the statement where its part is not walked yet, so
+/// what a walk taken up typed is held by the rules alone, whoever drops
+/// what the walk answered.
+#[derive(Debug, Default)]
+struct SequenceHeld {
     holds: luminus_count::log::Holds,
-    /// Whether it holds a call that is no term or leans on a member not
-    /// decided yet, counted by the check until it ends
-    /// (`Count::sequences_holding`).
-    holding: bool,
-    /// The calls typed and not bound where it was opened: a driver's mark
-    /// moves into it only calls typed since (`held_by_sequence`).
-    pub(crate) opened_at: luminus_count::log::Raised,
+    reserved: Vec<Unknown>,
 }
 
 /// Where a sequence stood (`Sequence::mark`): only the sequence makes
@@ -196,8 +210,10 @@ pub struct SequenceMark {
     statements: usize,
     bound: usize,
     opened: usize,
-    holds: luminus_count::log::HoldsMark,
-    holding: bool,
+    /// What it held and how many statements it had reserved; none where
+    /// it held nothing, and the check's count of sequences that hold is
+    /// taken back by the check's own checkpoint.
+    held: Option<(luminus_count::log::HoldsMark, usize)>,
 }
 
 /// What a statement of a sequence leaves open to the end of the sequence.
@@ -210,21 +226,29 @@ pub enum Opened {
     Refined(Option<crate::value::Refinement>),
 }
 
-impl Sequence {
+impl InAttempt<Sequence> {
     /// Says that the sequence holds what a walk taken up typed in a
-    /// statement reserved in it (`Check::settle_reserved`), settled after
-    /// the statement it stood in ended.
+    /// statement reserved in it (`Check::settle_reserved`): what it holds
+    /// already where it ends (`SequenceHeld`). A sequence of an attempt given up
+    /// holds nothing more: every rule that reads it refuses it.
     pub fn holds_walk(&mut self, check: &mut Typing<'_>, gave: &luminus_count::log::WalkGave) {
-        self.hold(check, gave.verdict(), gave.members());
+        if let Ok(sequence) = self.open(check) {
+            sequence.hold(check, gave.verdict(), gave.members());
+        }
     }
 
     /// Says that the sequence leans on what may be a call that is no
     /// term, not decided yet: it holds more than it may, which only
-    /// refuses more.
+    /// refuses more. A sequence of an attempt given up holds nothing
+    /// more: every rule that reads it refuses it.
     pub fn leans_on(&mut self, check: &mut Typing<'_>, leaned: luminus_work::entries::Leaned) {
-        self.hold(check, luminus_work::entries::Verdict::Undecided, &[leaned]);
+        if let Ok(sequence) = self.open(check) {
+            sequence.hold(check, luminus_work::entries::Verdict::Undecided, &[leaned]);
+        }
     }
+}
 
+impl Sequence {
     /// Joins what one more part bound in front holds; one that is not a
     /// term is counted by the check until the sequence ends, so a
     /// sequence dropped with calls in it leaves its statement unable to
@@ -235,11 +259,25 @@ impl Sequence {
         verdict: luminus_work::entries::Verdict,
         members: &[luminus_work::entries::Leaned],
     ) {
-        if verdict != luminus_work::entries::Verdict::Term && !self.holding {
-            self.holding = true;
+        if verdict == luminus_work::entries::Verdict::Term {
+            return;
+        }
+        self.held(check).holds.join(verdict, members);
+    }
+
+    /// Keeps a statement reserved in the sequence (`Check::reserve`),
+    /// whose verdict it reads where it ends (`SequenceHeld`). O(1).
+    pub fn reserves(&mut self, check: &mut Typing<'_>, reserved: Unknown) {
+        self.held(check).reserved.push(reserved);
+    }
+
+    /// What the sequence gives where it ends, made where it first holds
+    /// something, and counted by the check from then on. O(1).
+    fn held(&mut self, check: &mut Typing<'_>) -> &mut SequenceHeld {
+        if self.held.is_none() {
             check.sequence_holds(true);
         }
-        self.holds.join(verdict, members);
+        self.held.get_or_insert_with(Box::default)
     }
 
     /// Where the sequence stands, for an attempt of its driver that may
@@ -253,8 +291,10 @@ impl Sequence {
             statements: self.written.statements.len(),
             bound: self.written.names.len(),
             opened: self.opened.len(),
-            holds: self.holds.mark(),
-            holding: self.holding,
+            held: self
+                .held
+                .as_ref()
+                .map(|held| (held.holds.mark(), held.reserved.len())),
         }
     }
 
@@ -262,7 +302,7 @@ impl Sequence {
     /// written since, the names they bound, what they opened and what
     /// they hold are gone, as the check they were written in is taken
     /// back by its checkpoint. O(what was added since).
-    pub fn back(&mut self, mark: SequenceMark) {
+    pub(crate) fn back(&mut self, mark: SequenceMark) {
         let SequenceMark {
             names,
             expected,
@@ -270,8 +310,7 @@ impl Sequence {
             statements,
             bound,
             opened,
-            holds,
-            holding,
+            held,
         } = mark;
         self.names = names;
         self.expected = expected;
@@ -279,8 +318,14 @@ impl Sequence {
         self.written.statements.truncate(statements);
         self.written.names.truncate(bound);
         self.opened.truncate(opened);
-        self.holds.back(holds);
-        self.holding = holding;
+        match (held, &mut self.held) {
+            (Some((holds, reserved)), Some(now)) => {
+                now.holds.back(holds);
+                now.reserved.truncate(reserved);
+            }
+            (None, now) => *now = None,
+            (Some(_), None) => unreachable!("a sequence drops what it holds only where it ends"),
+        }
     }
 
     /// The environment of the names bound so far.
@@ -367,37 +412,39 @@ impl Binding {
     }
 }
 
-impl Binding {
+impl InAttempt<Binding> {
     /// The value, walked in the position of the name: compared with the
     /// type the statement declares, before anything of it is taken.
     ///
     /// # Errors
     ///
-    /// `Mismatch`, and the unknown the comparison waits on.
+    /// `Misplaced`, `Mismatch`, and the unknown the comparison waits on.
     pub fn answer<'s>(self, check: &mut Typing<'s>, value: Typed) -> Rule<Next<Valued>> {
         let valued = Valued {
-            binding: self,
+            binding: self.taken(check)?,
             value,
         };
         let Some(declared) = valued.binding.declared else {
-            return Ok(Next::Step(valued));
+            return Ok(Next::Step(InAttempt::made(check, valued)));
         };
         let declared = check.asked_at(declared)?;
         if valued.value.type_() == declared {
-            return Ok(Next::Step(valued));
+            return Ok(Next::Step(InAttempt::made(check, valued)));
         }
         let compared = check.has_type_or_waits(valued.value.type_(), declared, |check| {
             check.value(&valued.value).map_err(Refusal::from)
         });
         match compared {
-            Ok(Compared::Holds) => Ok(Next::Step(valued)),
+            Ok(Compared::Holds) => Ok(Next::Step(InAttempt::made(check, valued))),
             Ok(Compared::Waits(blocked, comparison)) => Ok(Next::Waits(Box::new(Waiting::new(
                 valued, blocked, comparison,
             )))),
             Err(refusal) => Err(valued.refusing(check, refusal)),
         }
     }
+}
 
+impl Binding {
     /// The position of the name, left.
     fn left<'s>(&self, check: &mut Typing<'s>, type_: Value) {
         match &self.untyped {
@@ -427,7 +474,9 @@ impl DeclaringBinding {
     pub fn inside(&self) -> Environment {
         self.inside
     }
+}
 
+impl InAttempt<DeclaringBinding> {
     /// The type the statement writes, walked in the position entered,
     /// or none: the position of the value is entered, at that type.
     ///
@@ -435,8 +484,12 @@ impl DeclaringBinding {
     ///
     /// `Misplaced`, `NotAType`, and what the class of the type refuses
     /// of the mark.
-    pub fn answer<'s>(self, check: &mut Typing<'s>, written: Option<Typed>) -> Rule<Binding> {
-        let Self { mark, constant, .. } = self;
+    pub fn answer<'s>(
+        self,
+        check: &mut Typing<'s>,
+        written: Option<Typed>,
+    ) -> Rule<InAttempt<Binding>> {
+        let DeclaringBinding { mark, constant, .. } = self.taken(check)?;
         let taken = match &written {
             Some(written) => check.take(written),
             None => Ok(()),
@@ -456,7 +509,7 @@ impl DeclaringBinding {
             (true, type_) => {
                 let type_ = type_.unwrap_or(Value::sort(None));
                 let entry = check.enter_constant(type_, luminus_count::log::Computes::Always);
-                return Ok(Binding {
+                let binding = Binding {
                     mark,
                     constant,
                     entry,
@@ -464,7 +517,8 @@ impl DeclaringBinding {
                     written,
                     raised,
                     untyped: None,
-                });
+                };
+                return Ok(InAttempt::made(check, binding));
             }
             (false, Some(type_)) => {
                 check.enter_held(type_, mark, Given::name())?;
@@ -476,7 +530,7 @@ impl DeclaringBinding {
                 Some((subject, check.enter_untyped()))
             }
         };
-        Ok(Binding {
+        let binding = Binding {
             mark,
             constant,
             entry,
@@ -484,7 +538,8 @@ impl DeclaringBinding {
             written,
             raised,
             untyped,
-        })
+        };
+        Ok(InAttempt::made(check, binding))
     }
 }
 
@@ -496,7 +551,7 @@ pub struct Valued {
     value: Typed,
 }
 
-impl Valued {
+impl InAttempt<Valued> {
     /// The value, taken in the position of the name, and the name bound
     /// from the next statement on, named `name`: the answer is the
     /// binding. The name's binder is open in the writer, and the writer
@@ -508,10 +563,11 @@ impl Valued {
     pub fn bound<'s>(
         self,
         check: &mut Typing<'s>,
-        sequence: &mut Sequence,
+        sequence: &mut InAttempt<Sequence>,
         name: Option<Name>,
     ) -> Rule<Value> {
-        let Self { binding, mut value } = self;
+        let Valued { binding, mut value } = self.taken(check)?;
+        let sequence = sequence.open(check)?;
         let type_ = binding
             .declared
             .map_or(value.type_(), |declared| declared.type_());
@@ -564,7 +620,9 @@ impl Valued {
         }
         Ok(named)
     }
+}
 
+impl Valued {
     /// A refused comparison: the position of the name is left, and the
     /// refusal is the answer.
     fn refusing<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Refusal {
@@ -578,13 +636,13 @@ impl Valued {
 }
 
 impl GoesOn for Valued {
-    type Step = Self;
+    type Step = InAttempt<Self>;
 
-    fn go_on<'s>(self, _: &mut Typing<'s>) -> Rule<Self> {
-        Ok(self)
+    fn go_on<'s>(self, check: &mut Typing<'s>) -> Rule<InAttempt<Self>> {
+        Ok(InAttempt::made(check, self))
     }
 
-    fn refused<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Rule<Self> {
+    fn refused<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Rule<InAttempt<Self>> {
         Err(self.refusing(check, refusal))
     }
 }
@@ -598,14 +656,14 @@ pub struct ReadingType {
     entered: (),
 }
 
-impl ReadingType {
+impl InAttempt<ReadingType> {
     /// The type, walked in the position entered: its value.
     ///
     /// # Errors
     ///
     /// `Misplaced`, `NotAType`, and the unknown its type waits on.
     pub fn answer<'s>(self, check: &mut Typing<'s>, typed: Typed) -> Rule<Value> {
-        let Self { entered: () } = self;
+        let ReadingType { entered: () } = self.taken(check)?;
         let taken = check.take(&typed);
         check.leave();
         taken?;
@@ -1049,6 +1107,11 @@ impl<'s> Typing<'s> {
         {
             self.erased_mention();
         }
+        // The static cell stands only as the whole value of a definition
+        // at the top level, called or not.
+        if self.known_name(global) == Some(luminus_terms::Known::StaticCell) {
+            self.static_mentioned();
+        }
         match self.mention_runs(global) {
             Ok(()) | Err(Refusal::Stuck(_)) => {}
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
@@ -1131,8 +1194,12 @@ impl<'s> Typing<'s> {
     /// written: where it takes fewer, a frame at least twice as large
     /// goes on inside it, so n names cost O(n) slots. A sequence read
     /// from a finished term states its names and is never given room.
-    pub fn room(&mut self, sequence: &mut Sequence, names: usize) {
-        self.room_in(&mut sequence.names, names);
+    /// A sequence opened in an attempt given up is given none: every rule
+    /// that reads it refuses it.
+    pub fn room(&mut self, sequence: &mut InAttempt<Sequence>, names: usize) {
+        if let Ok(sequence) = sequence.open(self) {
+            self.room_in(&mut sequence.names, names);
+        }
     }
 
     pub(crate) fn room_in(&mut self, sequence: &mut Names, names: usize) {
@@ -1158,9 +1225,14 @@ impl<'s> Typing<'s> {
     /// here, and what the sequence owes is asked when it ends
     /// (`sequence_ends`). O(1) in time, and one slot of the region for
     /// each name.
-    pub fn sequence(&mut self, node: Fresh, expected: Option<Expected>, slots: usize) -> Sequence {
+    pub fn sequence(
+        &mut self,
+        node: Fresh,
+        expected: Option<Expected>,
+        slots: usize,
+    ) -> InAttempt<Sequence> {
         let environment = self.work().environment(node);
-        Sequence {
+        let sequence = Sequence {
             outside: environment,
             names: self.names(environment, slots),
             expected,
@@ -1169,10 +1241,13 @@ impl<'s> Typing<'s> {
             written: Statements::default(),
             opened: Vec::new(),
             depth: self.work().depth(),
-            holds: luminus_count::log::Holds::default(),
-            holding: false,
-            opened_at: self.raised(),
-        }
+            held: None,
+            opened_at: {
+                let raised = self.raised();
+                (raised.new, raised.undecided)
+            },
+        };
+        InAttempt::made(self, sequence)
     }
 
     /// The rule of a type a driver reads for its value alone, as
@@ -1182,9 +1257,9 @@ impl<'s> Typing<'s> {
     /// writes what it finds from the value, and the rules check that.
     /// Its first step: the position is entered, and the driver walks the
     /// type there and answers it (`ReadingType::answer`).
-    pub fn read_type(&mut self) -> ReadingType {
+    pub fn read_type(&mut self) -> InAttempt<ReadingType> {
         self.enter_type();
-        ReadingType { entered: () }
+        InAttempt::made(self, ReadingType { entered: () })
     }
 
     /// The rule of a statement that binds one name: its type, where it
@@ -1209,15 +1284,16 @@ impl<'s> Typing<'s> {
         node: Fresh,
         mark: Option<Class>,
         constant: bool,
-    ) -> DeclaringBinding {
+    ) -> InAttempt<DeclaringBinding> {
         let inside = self.work().environment(node);
         self.enter_type();
-        DeclaringBinding {
+        let declaring = DeclaringBinding {
             inside,
             mark,
             constant,
             of: std::marker::PhantomData,
-        }
+        };
+        InAttempt::made(self, declaring)
     }
 
     /// The term of a part of a statement, as it stands where the statement
@@ -1356,11 +1432,12 @@ impl<'s> Typing<'s> {
     /// type waits on.
     pub fn open_statement(
         &mut self,
-        sequence: &mut Sequence,
+        sequence: &mut InAttempt<Sequence>,
         value: Typed,
         subject: &Subject,
         names: &[Option<Name>],
     ) -> Rule<Vec<Value>> {
+        let sequence = sequence.open(self)?;
         let count = names.len();
         // A statement that opens a value takes what holds a frame mark:
         // its names are the mark and what goes with it.
@@ -1387,7 +1464,7 @@ impl<'s> Typing<'s> {
                 Some(expected) => !self.is_proposition(expected)?,
                 None => false,
             };
-        self.room(sequence, count);
+        self.room_in(&mut sequence.names, count);
         if sequence.writes {
             let value = self.statement_part(sequence.next_at(), 0, &value)?;
             sequence.push_written(luminus_terms::Bound::Open {
@@ -1478,14 +1555,30 @@ impl<'s> Typing<'s> {
     pub fn sequence_ends(
         &mut self,
         node: Fresh,
-        sequence: Sequence,
+        sequence: InAttempt<Sequence>,
         result: Typed,
     ) -> Rule<Next<SequenceEnds>> {
+        let mut sequence = sequence.taken(self)?;
         // A part bound in front was counted as bound for the statement it
         // stood in; the sequence, as a part of what holds it, gives what
         // those parts hold.
-        self.gives(&sequence.holds);
-        if sequence.holding {
+        if let Some(held) = sequence.held.take() {
+            let SequenceHeld {
+                mut holds,
+                reserved,
+            } = *held;
+            // A statement reserved holds what its part gave, or leans on
+            // the statement where its part is not walked yet.
+            for unknown in reserved {
+                match self.entries().verdicts.get(&unknown) {
+                    Some((verdict, members)) => holds.join(*verdict, members),
+                    None => holds.join(
+                        Verdict::Undecided,
+                        &[luminus_work::entries::Leaned::Reserved(unknown)],
+                    ),
+                }
+            }
+            self.gives(&holds);
             self.sequence_holds(false);
         }
         let ends = SequenceEnds {
@@ -2337,7 +2430,8 @@ impl<'s> Typing<'s> {
                     asking.answer(self, stated)?
                 }
                 SplitStep::AsksBranch(mut asking) => {
-                    let branch = self.branch(term, statement, &asking.offer())?;
+                    let offer = asking.offer(self)?;
+                    let branch = self.branch(term, statement, &offer)?;
                     asking.answer(self, branch)?
                 }
                 SplitStep::Waits(waiting) => self.waited(*waiting)?,
@@ -2604,7 +2698,7 @@ impl<'s> Typing<'s> {
         term: Term,
         environment: Environment,
         expected: Option<Expected>,
-    ) -> Rule<(Sequence, Term)> {
+    ) -> Rule<(InAttempt<Sequence>, Term)> {
         let Form::Sequence { statements, result } = self.work().form(term) else {
             return Err(Wrong::Malformed.into());
         };
@@ -2951,7 +3045,7 @@ impl<'s> Typing<'s> {
         let result = match checked {
             Ok(result) => result,
             Err(refused) => {
-                let mut sequence = sequence;
+                let mut sequence = sequence.taken(self)?;
                 for opened in sequence.opened.drain(..).rev() {
                     match opened {
                         Opened::Taking(taking) => {
@@ -3023,12 +3117,13 @@ impl<'s> Typing<'s> {
     /// typed in the sequence.
     pub fn held_by_sequence(
         &mut self,
-        sequence: &mut crate::forms::Sequence,
+        sequence: &mut InAttempt<Sequence>,
         mark: Raised,
     ) -> Result<(), Wrong> {
         self.alive(mark.attempt)?;
-        let opened = sequence.opened_at;
-        if mark.new < opened.new || mark.undecided < opened.undecided {
+        let sequence = sequence.open(self)?;
+        let (new, undecided) = sequence.opened_at;
+        if mark.new < new || mark.undecided < undecided {
             return Err(Wrong::Misplaced);
         }
         let verdict = self.verdict_since(mark);

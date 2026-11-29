@@ -1,3 +1,6 @@
+//~ RULE proofs.md#decided-holes/when
+//~ RULE syntax.md#tuple-types/one-field
+//~ RULE values.md#loop/exits
 // A hole inside a `loop` is decided from the hypotheses of its own scope.
 // The result of the loop is bound in front of the statement the loop is
 // the value of, and a proof found through it would be a call of the loop

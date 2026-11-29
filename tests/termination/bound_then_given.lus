@@ -1,0 +1,29 @@
+// syntax.md, In a record, and theory.md, Rules 6: a binding is
+// transparent, so a local bound to a function that may not end is read as
+// that function: given to a key, or to a binder whose type calls through
+// it, it is LUS5003, as the function itself is, from a nested block too.
+waits = function (n: u64) -> u64 {
+    loop forever unbounded { forever() } //~ ERROR LUS4018
+};
+ends = function (n: u64) -> u64 { n };
+keyed = function (k: constant function (n: u64) -> u64, x: u64) -> u64 { k(n = x) };
+apply = function (k: function (x: u64) -> u64, x: u64) -> (value: u64, same: value == k(x)) {
+    value = k(x);
+    (value)
+};
+to_a_key = function (x: u64) -> u64 {
+    f = waits;
+    keyed(k = f, x) //~ ERROR LUS5003
+};
+called_through = function (x: u64) -> u64 {
+    f = waits;
+    r = {
+        g = f;
+        apply(k = g, x) //~ ERROR LUS5003
+    };
+    r.value
+};
+ending = function (x: u64) -> u64 { //~ RULE syntax.md#termination/in-a-record
+    f = ends;
+    keyed(k = f, x)
+};

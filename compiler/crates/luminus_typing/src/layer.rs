@@ -6,6 +6,17 @@
 //! a term written back. A checkpoint of the whole check is made here:
 //! the layers above keep nothing an attempt takes back.
 //!
+//! **The end of a checkpoint cannot be forgotten.** The marks of a
+//! checkpoint are kept by the check, innermost last, and its driver holds
+//! a token of it. Ending one ends every checkpoint opened inside it that
+//! its driver did not end, with the same answer, innermost first: a
+//! rollback takes them back with it and a commit keeps them, so a driver
+//! that returns early past one, as by `?`, leaves no layer counting an
+//! attempt open. A statement that fails takes back each one still open;
+//! one that stands refuses one still open (`Check::statement_ends`), since
+//! a checkpoint keeps what its attempt did only where its driver commits
+//! it. A token whose checkpoint an enclosing end ended ends nothing.
+//!
 //! Time: a checkpoint costs the depth of the walk and the region's
 //! checkpoint, a rollback O(1) for each cell, answer and value made
 //! since, and a commit O(1). Space: what the layers keep.
@@ -52,10 +63,22 @@ pub struct Typing<'s> {
     /// had its last constructor: they are asked where the block ends
     /// (`former_ends`), which no attempt takes back.
     pub(crate) formers_owed: Vec<luminus_terms::Member>,
+    /// The marks of each checkpoint open, innermost last.
+    checkpoints: Vec<Marks<'s>>,
 }
 
-/// The state of a check to come back to (`Typing::checkpoint`).
+/// A checkpoint of a check, to end with `rollback` or `commit` (the top
+/// of this module): the attempt it opened, by its serial.
+#[must_use]
 pub struct Checkpoint<'s> {
+    serial: u32,
+    of: std::marker::PhantomData<&'s ()>,
+}
+
+/// The state of a check to come back to, kept by the check for each
+/// checkpoint open (`Typing::checkpoint`).
+struct Marks<'s> {
+    serial: u32,
     below: CountingMark<'s>,
     memos: TypingMemosMark,
     recursion: RecursionMark,
@@ -73,6 +96,7 @@ impl<'s> Typing<'s> {
             reading_back: false,
             judging: None,
             formers_owed: Vec::new(),
+            checkpoints: Vec::new(),
         }
     }
 
@@ -83,6 +107,7 @@ impl<'s> Typing<'s> {
     /// walk), and what the region's checkpoint costs.
     pub fn checkpoint(&mut self) -> Checkpoint<'s> {
         let below = self.below.mark();
+        let serial = self.attempt_now();
         let Self {
             below: _,
             typing_memos,
@@ -96,13 +121,51 @@ impl<'s> Typing<'s> {
             // Read where the statement ends, which no attempt cuts.
             judging: _,
             formers_owed: _,
+            checkpoints,
         } = self;
-        Checkpoint {
+        checkpoints.push(Marks {
+            serial,
             below,
             memos: typing_memos.mark(),
             recursion: recursion.mark(),
             owing: owing.mark(),
+        });
+        Checkpoint {
+            serial,
+            of: std::marker::PhantomData,
         }
+    }
+
+    /// The marks of a checkpoint, with those of each checkpoint opened
+    /// inside it that is still open, innermost first; none where an
+    /// enclosing end ended it. O(those).
+    fn ended(&mut self, checkpoint: Checkpoint<'s>) -> Vec<Marks<'s>> {
+        match self
+            .checkpoints
+            .iter()
+            .rposition(|marks| marks.serial == checkpoint.serial)
+        {
+            Some(at) => self.checkpoints.drain(at..).rev().collect(),
+            None => Vec::new(),
+        }
+    }
+
+    /// Whether a checkpoint is open. O(1).
+    pub(crate) fn checkpoint_open(&self) -> bool {
+        !self.checkpoints.is_empty()
+    }
+
+    /// Takes back each checkpoint still open where a statement fails (the
+    /// top of this module).
+    pub(crate) fn checkpoints_given_up(&mut self) {
+        let Some(outermost) = self.checkpoints.first() else {
+            return;
+        };
+        let checkpoint = Checkpoint {
+            serial: outermost.serial,
+            of: std::marker::PhantomData,
+        };
+        self.rollback(checkpoint);
     }
 
     /// Gives up what was done since a checkpoint, whatever ended it, a
@@ -114,7 +177,9 @@ impl<'s> Typing<'s> {
     /// since are closed with no term and it stands where it stood, and
     /// the rest of the check is as it was. The steps spent stay spent.
     pub fn rollback(&mut self, checkpoint: Checkpoint<'s>) {
-        self.back(checkpoint, false);
+        for marks in self.ended(checkpoint) {
+            self.back(marks, false);
+        }
     }
 
     /// Gives up what was done since a checkpoint as `rollback` does, but
@@ -122,16 +187,19 @@ impl<'s> Typing<'s> {
     /// aside that stands in the block, whose levels are those its reading
     /// asked (`Check::shown`).
     pub(crate) fn rollback_keeping_levels(&mut self, checkpoint: Checkpoint<'s>) {
-        self.back(checkpoint, true);
+        for marks in self.ended(checkpoint) {
+            self.back(marks, true);
+        }
     }
 
-    fn back(&mut self, checkpoint: Checkpoint<'s>, keep_levels: bool) {
-        let Checkpoint {
+    fn back(&mut self, marks: Marks<'s>, keep_levels: bool) {
+        let Marks {
+            serial: _,
             below,
             memos,
             recursion,
             owing,
-        } = checkpoint;
+        } = marks;
         self.typing_memos.back(memos);
         self.recursion.back(recursion);
         self.owing.back(owing);
@@ -143,10 +211,12 @@ impl<'s> Typing<'s> {
 
     /// Keeps what was done since a checkpoint.
     pub fn commit(&mut self, checkpoint: Checkpoint<'s>) {
-        self.below.commit(&checkpoint.below);
-        self.typing_memos.commit();
-        if self.attempts() == 0 {
-            self.owing.settled();
+        for marks in self.ended(checkpoint) {
+            self.below.commit(&marks.below);
+            self.typing_memos.commit();
+            if self.attempts() == 0 {
+                self.owing.settled();
+            }
         }
     }
 

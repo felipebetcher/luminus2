@@ -1,0 +1,18 @@
+// syntax.md, May not end: an `unbounded` loop takes the `Obligations` of
+// its thread with nothing owed at its entry, in a lambda and under a
+// `match` as at the top of a body; a function that holds none has none to
+// give (LUS4018).
+Choice = free type { Left, Right };
+spins = function (choice: Choice, start: u64) -> u64 {
+    turn = function (c: Choice, n: u64) -> u64 {
+        match c {
+            .Left { n }
+            .Right {
+                loop spin unbounded { //~ ERROR LUS4018
+                    spin()
+                }
+            }
+        }
+    };
+    turn(c = choice, n = start)
+};

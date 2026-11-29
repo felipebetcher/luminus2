@@ -1,3 +1,5 @@
+//~ RULE syntax.md#modules-and-visibility/a-pattern-on-a-module
+//~ RULE syntax.md#modules-and-visibility/the-graph
 // Paths from a root, a module bound to a name, a pattern on a module, a
 // field exported again, and a module that is a field of a module.
 

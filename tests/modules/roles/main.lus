@@ -1,3 +1,4 @@
+//~ RULE syntax.md#definitions/attributes
 // Each form reads the declaration that plays its role, whatever it is
 // named and whatever this file binds the role's name to
 // (library.md, Roles).

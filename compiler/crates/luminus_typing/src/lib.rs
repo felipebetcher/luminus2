@@ -24,6 +24,7 @@ pub mod equality;
 pub mod for_rules;
 pub mod forms;
 pub mod holds;
+pub mod in_attempt;
 pub mod join;
 pub mod keys;
 pub mod known;

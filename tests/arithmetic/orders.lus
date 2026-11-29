@@ -1,7 +1,7 @@
 // The orders of the `Natural` decided from the hypotheses in scope
 // (proofs.md, Decided arithmetic).
 
-below_is_at_most = function (a: Natural, b: Natural, less: a < b) -> a <= b { _ };
+below_is_at_most = function (a: Natural, b: Natural, less: a < b) -> a <= b { _ }; //~ RULE proofs.md#decided-arithmetic/goals
 
 chained = function (a: Natural, b: Natural, c: Natural, one: a <= b, two: b < c) -> a < c { _ };
 

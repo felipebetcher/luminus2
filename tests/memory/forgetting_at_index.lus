@@ -1,3 +1,4 @@
+//~ RULE tokens.md#the-search-for-tokens/where-the-hypotheses-contradict
 // A cell asked empty by `content_at(cells, i) == .Uninitialized`, holding
 // a `free` content, is forgotten first: the array is cut at the cell, the
 // cell forgotten and the pieces mended to `update(cells, i,

@@ -1,0 +1,4 @@
+//~ RULE syntax.md#grammar/tokens
+// syntax.md, Tokens: a `-` right before digits after an operand is the
+// difference, so `x -1` is `x - 1`.
+less = function (x: u64, big: 1 <= x) -> u64 { x -1 };

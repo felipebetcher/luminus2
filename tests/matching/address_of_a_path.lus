@@ -1,0 +1,12 @@
+// syntax.md, A `match` on an address: the value the access states may be
+// a path, a field of a binder, which each branch refines; a call through
+// a binder is no path, and no branch could name what it gives: LUS2013.
+(Pointer, Access) = std.memory;
+Box = type { Empty, Full(n: u64) };
+Pair = type { (left: Box, right: Box) };
+path = function (p: Pointer(Box), pair: ghost Pair, h: Access(p, pair.right)) -> (r: u64, h) { //~ RULE syntax.md#match/a-match-on-an-address
+    (r = match p { .Empty { 0 } .Full { 1 } })
+};
+applied = function (p: Pointer(Box), k: ghost function (x: u64) -> Box, x: u64, h: Access(p, k(x))) -> (r: u64, h) {
+    (r = match p { .Empty { 0 } .Full { 1 } }) //~ ERROR LUS2013
+};

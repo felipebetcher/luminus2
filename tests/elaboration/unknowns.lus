@@ -18,7 +18,7 @@ two: Natural = .Successor(.Successor(.Zero));
 Sized = type (size: Natural) { Make };
 
 // The type is found from the argument, and the type of `same` from the call.
-same = identity(T = _, value = two);
+same = identity(T = _, value = two); //~ RULE syntax.md#application/holes
 again: Natural = same;
 
 // The parameter of `Option` is found from the field.

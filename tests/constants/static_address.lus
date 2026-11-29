@@ -1,3 +1,6 @@
+//~ RULE values.md#literals/strings
+//~ RULE values.md#constants-and-keys/value-forms
+//~ RULE values.md#constants-and-keys/the-address-of-a-constant
 // A string and `.pointer` of a constant are value forms: the address of
 // their value in read-only static data, a symbol the linker resolves. A
 // value at the top level may be one.

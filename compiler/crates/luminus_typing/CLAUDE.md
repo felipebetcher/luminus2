@@ -34,8 +34,10 @@ that make nothing (`Typed::term`, `type_`, `attempt`, `refined`,
   `Typing` is one a driver may call: a rule it runs, or a read that
   makes nothing. A method only the layers above call is private to
   this crate and offered through the trait.
-- `typed.rs`, `waiting.rs`, `brackets.rs`: `Typed` and `Expected`, a
-  step that waits on a comparison, and the brackets with `Driver`.
+- `typed.rs`, `in_attempt.rs`, `waiting.rs`, `brackets.rs`: `Typed`
+  and `Expected`, a step of a rule and a sequence open as the driver
+  holds them, with the attempt they were made in (`InAttempt`), a step
+  that waits on a comparison, and the brackets with `Driver`.
 - The rules of each form: `forms.rs` (a sequence, a projection, a
   mention, and the driver of a finished term), `binders.rs`, `call.rs`,
   `parts.rs`, `matching.rs`, `join.rs`, `equality.rs` (`cast`, `ap`),

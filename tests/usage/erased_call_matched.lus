@@ -1,0 +1,22 @@
+// theory.md, Rules 5: what an erased function gives is not in the program,
+// so a `match` that runs on it, or on a field of it, is allowed only where
+// one constructor fits; with two it is LUS4003, in a lambda as anywhere.
+Flag = free type { Up, Down };
+Shown = free type { (flag: Flag, count: u64) };
+Only = free type { One };
+external picked: ghost function (n: u64) -> Shown;
+alone = ghost function (n: u64) -> Only { .One };
+field = function (n: u64) -> u64 {
+    apply = function (k: u64) -> u64 {
+        match picked(n = k).flag { //~ ERROR LUS4003
+            .Up { 0 }
+            .Down { 1 }
+        }
+    };
+    apply(k = n)
+};
+one = function (n: u64) -> u64 { //~ RULE theory.md#rules
+    match alone(n) {
+        .One { n }
+    }
+};

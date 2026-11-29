@@ -2,7 +2,7 @@
 // `Effects(append(_, done))`, the `_` what its body did, found where it
 // ends by taking `done` off the trace there (syntax.md, Where paths meet).
 (Effects, Event, puts) = std.effects;
-greet = function (done: List(Event) = _, effects: Effects(done) = _, x: u64) -> (effects: Effects(append(_, done)) = _, x: u64) {
+greet = function (done: List(Event) = _, effects: Effects(done) = _, x: u64) -> (effects: Effects(append(_, done)) = _, x: u64) { //~ RULE library.md#the-trace
     puts(text = "a");
     puts(text = "b");
     (x = x)
@@ -12,7 +12,7 @@ idle = function (done: List(Event) = _, effects: Effects(done) = _, x: u64) -> (
     (x = x)
 };
 // What a callee did stands in front, joined with what was done before.
-twice = function (done: List(Event) = _, effects: Effects(done) = _, x: u64) -> (effects: Effects(append(_, done)) = _, x: u64) {
+twice = function (done: List(Event) = _, effects: Effects(done) = _, x: u64) -> (effects: Effects(append(_, done)) = _, x: u64) { //~ RULE syntax.md#where-paths-meet/the-trace
     greet(x);
     greet(x);
     (x = x)

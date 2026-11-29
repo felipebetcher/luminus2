@@ -147,6 +147,10 @@ pub enum Wrong {
     InstanceGrows(Spot),
     /// The scrutinee of a `match` is not of a `type`.
     NotAnInductive,
+    /// The value in a cell a `match` on its address reads is not a name,
+    /// a path or a constructor: no branch could say which constructor
+    /// the cell holds.
+    UnnamedInCell,
     /// The branches of a `match` are not in the order of the
     /// constructors of the type, or name none of them.
     BranchCount,
@@ -373,11 +377,11 @@ pub struct Limits {
     pub operations: u64,
     /// The merges the closure of decided equality makes for one goal
     /// (`luminus_decide`, `closure.rs`), and the instances of the rules
-    /// with a condition one search of it tries (`luminus_checker`,
-    /// `search/conditional.rs`).
+    /// with a condition one search of it tries (`luminus_checker_search`,
+    /// `conditional.rs`).
     pub merges: u64,
     /// The branches a proof by cases of decided equality makes for one
-    /// goal, at every depth (`luminus_checker`, `search/equality.rs`).
+    /// goal, at every depth (`luminus_checker_search`, `equality.rs`).
     pub splits: u32,
     /// How the check runs. It is no bound: no answer depends on it.
     pub tuning: Tuning,
@@ -736,11 +740,14 @@ pub enum FaultKind {
     /// definition that may not end, stands where nothing runs or in a
     /// tracked function (`language/syntax.md`, Termination).
     MayNotEndErased,
-    /// A value that holds the mark of a cell in the frame is taken where
-    /// it is no mark of `end_cell` and no value a statement opens: the
-    /// mark would leave the frame (`language/memory.md`, A local with an
-    /// address).
-    FrameMarkOutOfPlace,
+    /// An `unbounded` loop whose function carries no `Obligations` of its
+    /// thread with nothing owed, which its entry and each call of its
+    /// name take (`language/syntax.md`, May not end).
+    UnboundedOwes,
+    /// The static cell mentioned anywhere but as the whole value of a
+    /// definition at the top level (`language/values.md`,
+    /// `memory.static`).
+    StaticElsewhere,
     /// `held` or `held_bounded` stands on a value that is not in hand: the
     /// value is not known filled, nor its addresses bounded
     /// (`language/memory.md`, Arrays, in hand).

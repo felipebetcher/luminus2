@@ -1,0 +1,18 @@
+// syntax.md, Blocks, Writes: a write in an erased position changes nothing
+// after it, so a write there to a local bound outside it is LUS4030; one
+// to a local bound inside it is a write as any.
+keep = function (n: ghost u64) -> u64 { 0 };
+inside = function (x: u64) -> u64 { //~ RULE syntax.md#blocks/writes
+    g: ghost u64 = { z = x; mutable z = 3; z };
+    x
+};
+in_a_binding = function (x: u64) -> u64 {
+    y = x;
+    g: ghost u64 = { mutable y = 3; y }; //~ ERROR LUS4030
+    y
+};
+in_an_argument = function (x: u64) -> u64 {
+    y = x;
+    k = keep(n = { mutable y = 4; y }); //~ ERROR LUS4030
+    y
+};

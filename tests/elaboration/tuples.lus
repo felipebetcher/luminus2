@@ -1,3 +1,7 @@
+//~ RULE syntax.md#tuple-types
+//~ RULE syntax.md#tuple-types/fields
+//~ RULE syntax.md#tuple-types/class
+//~ RULE syntax.md#tuple-types/one-entry
 // A tuple type is a list of binders, and its values are tuples.
 
 Natural = type {

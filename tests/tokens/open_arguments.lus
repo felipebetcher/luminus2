@@ -1,3 +1,6 @@
+//~ RULE theory.md#conversion-and-equality/declared-formers
+//~ RULE tokens.md#the-search-for-tokens/a-request
+//~ RULE tokens.md#the-search-for-tokens/the-search
 // tokens.md, The search: the arguments a request leaves open, wholly or in
 // part, are found by unification with the one candidate that answers.
 (Algebra, Own, Name, update) = std.logical;

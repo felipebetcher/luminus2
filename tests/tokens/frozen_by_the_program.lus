@@ -1,0 +1,13 @@
+// tokens.md, `Frozen`: `freeze` takes any part of an access and gives the
+// `Frozen`; that part never comes back, so a read is answered by the
+// `Frozen` where no access answers, and a write is not (LUS4018).
+(Pointer, Access, freeze) = std.memory;
+read_after = function (at: Pointer(u64), v: ghost u64, h: Access(at, v)) -> u64 { //~ RULE tokens.md#the-search-for-tokens/frozen
+    pinned = freeze(at = at);
+    at.dereference
+};
+write_after = function (at: Pointer(u64), v: ghost u64, h: Access(at, v)) -> u64 {
+    pinned = freeze(at = at);
+    mutable at.dereference = 1; //~ ERROR LUS4018
+    0
+};

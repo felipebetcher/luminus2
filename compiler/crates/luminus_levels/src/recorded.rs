@@ -10,12 +10,25 @@
 //! Motzkin). The table stated is then checked against the ranks found
 //! (`check.rs`, `check_table`): nothing stated here is trusted.
 //!
+//! **A group set apart.** A level of a `type` set apart in a block of its
+//! own is a level of the block in work while it is written: its members
+//! are members of that block, one instance. The block frozen names each
+//! such site as the path of the site that copies it under the mention of
+//! the group's block (`luminus_terms`, `Reached`), so the facts the check
+//! kept of it are stated there, under the mention, and two paths of
+//! mentions that reach one group are stated one. The sort of such a
+//! `type` is defined in its own block, so no block states it again. The
+//! block of the group states only what its own terms need: a fact whose
+//! two ends are levels of an earlier group, or the lowest, is what the
+//! block in work did with that group, and is no part of a shape that
+//! every block shares (`Of::Shape`).
+//!
 //! Time: O(what is recorded) to renumber and to state, with O(the facts
 //! into a level times those out of it) for each level eliminated, what
 //! the walk of the places costs (`variance.rs`, `places`), and the check
 //! of the table. Space: what is recorded.
 
-use luminus_terms::{Atom, Block, Edge as StatedEdge, Levels, Member, One, OneKind, Site};
+use luminus_terms::{Atom, Block, Edge as StatedEdge, Levels, Member, One, OneKind, Reached, Site};
 
 use crate::Wrong;
 use crate::check::check_table;
@@ -32,6 +45,14 @@ pub(crate) struct Recorded {
     pub(crate) defined: Vec<(Site, Vec<(Path, u32)>)>,
 }
 
+/// What a table is stated of: the block in work, or the block of a group
+/// set apart, which states only what its own terms need.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Of {
+    Block,
+    Shape,
+}
+
 /// What the facts kept give when a walk ends (`Keeping::end`) or a
 /// `type` is set apart (`Keeping::so_far`): what the block states of its
 /// levels, by the sites of the block as it was written, or why they
@@ -44,7 +65,8 @@ pub struct LevelsKept {
 impl LevelsKept {
     /// States in a frozen block what was kept of its levels, `sites`
     /// giving for each site of the block as it was written the site that
-    /// copies it, and checks the ranks against every fact and link
+    /// copies it, and `reached` what the block reaches of the groups set
+    /// apart before it, and checks the ranks against every fact and link
     /// (`check_table`). So a table is stated only where it is checked.
     ///
     /// # Errors
@@ -57,12 +79,16 @@ impl LevelsKept {
         self,
         block: &mut Block,
         sites: &[Option<Site>],
+        reached: &Reached,
+        of: Of,
     ) -> Result<(), (Wrong, Option<Site>)> {
         let frozen = |site: Site| sites.get(site.index()).copied().flatten();
         let blamed = self.blamed.and_then(frozen);
         match self.recorded {
             Ok(recorded) => {
-                recorded.renumbered(sites).state(block);
+                let mut recorded = recorded.renumbered(sites);
+                recorded.reached(block, reached, of);
+                recorded.state(block);
                 check_table(block).map_err(|wrong| (wrong, blamed))
             }
             Err((wrong, site)) => Err((wrong, site.and_then(frozen).or(blamed))),
@@ -149,6 +175,34 @@ impl Recorded {
         }
     }
 
+    /// What a block reaches of the groups set apart: two paths of
+    /// mentions of one group are one, and, for the block of a group, a
+    /// fact or a link with no end of its own is dropped (the top of the
+    /// module). O(what is recorded times the depth of a path).
+    fn reached(&mut self, block: &Block, reached: &Reached, of: Of) {
+        for &(left, right, member) in &reached.links {
+            let path = |site| crate::table::sites_of(block, site).ok();
+            if let (Some(left), Some(right)) = (path(left), path(right)) {
+                self.ones.push((left, right, OneKind::Mentions, member));
+            }
+        }
+        if of == Of::Block {
+            return;
+        }
+        // Whether an end is the lowest level or a level of a group read
+        // under the mention of its block.
+        let outside = |end: &Path| match end {
+            None => true,
+            Some(sites) => crate::table::sites_of(block, sites[0])
+                .is_ok_and(|path| reached.apart.contains(&path[0])),
+        };
+        self.edges
+            .retain(|(lower, _, upper)| !(outside(lower) && outside(upper)));
+        self.ones.retain(|(left, right, _, _)| {
+            !(outside(&Some(left.clone())) && outside(&Some(right.clone())))
+        });
+    }
+
     /// States in a block what its walk kept and the ranks found: the
     /// edges, the ranks above what the blocks read give, the mentions
     /// made one, the `max` of each sort of a `type`, and the place of
@@ -186,7 +240,11 @@ impl Recorded {
             })
             .collect();
         let mut defined = Vec::with_capacity(recorded.defined.len());
+        // The sort of a `type` set apart is defined in its own block.
         for (site, parts) in recorded.defined {
+            if luminus_terms::Read::of_site(&*block, site).path.is_some() {
+                continue;
+            }
             let atoms = parts
                 .into_iter()
                 .map(|(level, steps)| Atom {

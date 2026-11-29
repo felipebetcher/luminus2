@@ -1,0 +1,43 @@
+// concurrency.md, Invariants and Masks: the content of an invariant is
+// never of its thread (LUS4025), and what `create` owes of the level,
+// `depth(P(name)) < level`, is decided by Depth (LUS3006).
+(Name) = std.logical;
+(Invariant, Mask, ThreadId, Stake, create) = std.invariant;
+#[depth(n)]
+external Ticket: function (n: Natural) -> tracked Type;
+#[instance]
+external no_mask_of_ticket: function (n: Natural) -> NoMask(Ticket(n));
+#[instance]
+external objective_of_ticket: function (n: Natural) -> Objective(Ticket(n));
+
+shallow = tracked function (t: ThreadId, ticket: Ticket(3), mask: Mask(t, .Top)) //~ RULE concurrency.md#invariants
+    -> (name: Name, handle: Invariant(name, Ticket(3), .Atomic, 4), left: Stake(name, 1), mask: Mask(t, .Top)) {
+    create(
+        P = function (name) { Ticket(3) },
+        Left = function (name) { Stake(name, 1) },
+        kind = .Atomic,
+        level = 4,
+        fill = function () { (inside = ticket) },
+    )
+};
+deep = tracked function (t: ThreadId, ticket: Ticket(3), mask: Mask(t, .Top))
+    -> (name: Name, handle: Invariant(name, Ticket(3), .Atomic, 1), left: Stake(name, 1), mask: Mask(t, .Top)) {
+    create( //~ ERROR LUS3006
+        P = function (name) { Ticket(3) },
+        Left = function (name) { Stake(name, 1) },
+        kind = .Atomic,
+        level = 1,
+        fill = function () { (inside = ticket) },
+    )
+};
+of_its_thread = tracked function (t: ThreadId, inner: Mask(t, .At(1)), mask: Mask(t, .Top))
+    -> (name: Name, handle: Invariant(name, Mask(t, .At(1)), .Atomic, 4), left: Stake(name, 1), mask: Mask(t, .Top)) {
+    create( //~ ERROR LUS4025
+        P = function (name) { Mask(t, .At(1)) },
+        Left = function (name) { Stake(name, 1) },
+        kind = .Atomic,
+        level = 4,
+        fill = function () { (inside = inner) },
+        mask = mask,
+    )
+};

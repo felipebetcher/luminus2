@@ -1,0 +1,8 @@
+// syntax.md, Declared values: a declared function that runs and gives
+// `Empty` never returns, and the end of a path that holds its value is an
+// end control never reaches: a token there is excused.
+external die: function (code: i32) -> Empty;
+external Token: tracked Type;
+leaves = function (t: Token) -> u64 { //~ RULE syntax.md#definitions/declared-values
+    match die(code = 1) { }
+};

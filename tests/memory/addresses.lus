@@ -3,7 +3,7 @@
 
 (Pointer, address) = std.memory;
 
-same = function (a: Pointer(u64), b: Pointer(u64)) -> Decision(a == b) { a == b };
+same = function (a: Pointer(u64), b: Pointer(u64)) -> Decision(a == b) { a == b }; //~ RULE values.md#operators/addresses
 apart = function (a: Pointer(u64), b: Pointer(u64)) -> Decision(a != b) { a != b };
 numbers = function (a: Pointer(u64), b: Pointer(u64), equal: a == b) -> Equal(address(at = a), address(at = b)) { equal };
 not_equal = function (a: Pointer(u64), b: Pointer(u64), equal: a == b) -> Equal(a, b) { equal }; //~ ERROR LUS2001

@@ -1,3 +1,4 @@
+//~ RULE syntax.md#termination/structural
 // A branch under a contradiction where it meets recursion, a pattern
 // that binds, a function written in a body, and a cycle of two
 // definitions with an or-pattern.

@@ -1,0 +1,13 @@
+// concurrency.md, Waits, and syntax.md, May not end: each thread holds one
+// token `Obligations(thread, owed)`; `make_signal` adds a signal to what it
+// owes, and a thread enters an `unbounded` loop only while it owes nothing
+// (LUS4018 otherwise). Its `Obligations` is the search's to find.
+(ThreadId) = std.invariant;
+(Obligations, make_signal) = std.threads;
+spins = function (n: u64, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> u64 { //~ RULE concurrency.md#waits/obligations
+    loop forever unbounded { forever() }
+};
+owing = function (n: u64, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> u64 {
+    signal = make_signal(level = .(first = 1, second = 0));
+    loop forever unbounded { forever() } //~ ERROR LUS4018
+};

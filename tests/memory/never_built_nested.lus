@@ -1,3 +1,4 @@
+//~ RULE compilation.md#layout
 // compilation.md, Layout: which constructors can be built is rule 5, so a
 // field of a type none of whose constructors can be built is never built.
 (size) = std.memory;

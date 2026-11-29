@@ -16,7 +16,11 @@
 //! written for a mention of the block in work, and for a mention read
 //! inside another block the path of that reading and the site; none
 //! where the reading stands under a mention with no site, which is of a
-//! block with no level.
+//! block with no level. A sort keeps its level the same way, and a sort
+//! at a `max` is written at a site at least as high as each of its
+//! levels (`Converting::sort_written`), so a term written back asks of
+//! its levels what was asked of the value and is not typed again for
+//! them.
 //!
 //! A binding in scope is written as its name, and one out of scope as its
 //! value. The body of a function, a motive and a branch that are a
@@ -40,7 +44,7 @@
 //! A variable is written by the level of its binder, which the scope
 //! keeps. Where the term is for the solution of an unknown, the builder
 //! stands at the depth of the unknown's scope and each variable is checked
-//! against that scope in O(1) (`luminus_checker`, `state/checker.rs`).
+//! against that scope in O(1) (`luminus_checker_state`, `checker.rs`).
 //!
 //! Time: O(the size of the value as a tree), and for each variable and
 //! each unknown O(1); a `match` written over its variable again adds the
@@ -85,7 +89,7 @@ pub enum Restricts {
     Deeper,
     /// It escapes: the unknown solved is one whose solution may hold no
     /// unknown made after it, as a part of a loop's head
-    /// (`luminus_checker`, `asking/heads.rs`).
+    /// (`luminus_checker_asking`, `heads.rs`).
     Nothing,
 }
 
@@ -555,10 +559,10 @@ impl Quote {
             Shape::Sort(class, level) => {
                 // A sort at one level is written at that level: the site
                 // of the sort where it is of the block in work, its path
-                // where it is read under a mention. A sort at a `max`
-                // gets a new site, and the rule of its place says what
-                // the new level is above. A sort at the lowest level has
-                // no site.
+                // where it is read under a mention. A sort at a `max`, or
+                // steps above a level, gets a new site at least as high
+                // as each of its levels (`Converting::sort_written`). A
+                // sort at the lowest level has no site.
                 if level == luminus_conversion::level::Found::LOWEST {
                     return Ok(Self::builder(check).sort(class, None));
                 }
@@ -571,7 +575,11 @@ impl Quote {
                         rest.iter()
                             .fold(*first, |parent, inner| builder.path(parent, *inner))
                     }
-                    _ => check.new_site()?,
+                    _ => {
+                        let site = check.new_site()?;
+                        check.sort_written(site, level)?;
+                        site
+                    }
                 };
                 Ok(Self::builder(check).sort(class, Some(site)))
             }

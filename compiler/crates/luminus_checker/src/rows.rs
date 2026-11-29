@@ -1005,7 +1005,7 @@ impl Rows {
                     asking.answer(check, stated)
                 }
                 SplitStep::AsksBranch(mut asking) => {
-                    let offer = asking.offer();
+                    let offer = asking.offer(check)?;
                     // The rows of the branch of a `match` know which
                     // constructor took the place apart.
                     let named = arms.names_taken.then_some(offer.arm);

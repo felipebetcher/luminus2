@@ -159,7 +159,7 @@ of a place by `.pointer`.
 - `.dereference` names the whole cell; on what is not a `Pointer` it is
   LUS2011. A `Pointer` where a `T` is expected is a type error, never a
   coercion.
-- `x[i]` and `x[i].pointer` owe `NaturalLess(natural(i), n)`
+- `x[i]` and `x[i].pointer` owe `natural(i) < n`
   ([Decided arithmetic](proofs.md#decided-arithmetic)).
 - In an erased position a path goes through no `Pointer`, and `x[i]` reads
   nothing (LUS2011): a content is named through its access (`held.count`,
@@ -193,6 +193,12 @@ no value. Nothing else gives a binder a cell.
   the scope ([`loop`](values.md#loop)). Its whole access must be there
   (LUS4019) with a content its end accepts (LUS4006). So an address may
   leave, but an access to it cannot: it is LUS4018.
+- Beside its access, the cell comes with its frame mark, `Frame(at)`, a
+  token that is of its thread
+  ([Masks](concurrency.md#invariants)) and that only the end of the cell
+  takes. The checker makes it and ends it, and no program can name it or
+  take it, so the cell ends once on every path and never outlives its
+  frame.
 - A loop that writes it carries its cell ([`loop`](values.md#loop)).
 
 Any other local has no address, and `mutable x = e;` rebinds it
@@ -393,8 +399,10 @@ of one constructor, at the offsets of [Layout](compilation.md#layout).
 - The tag is read by a `match` on the address
   ([`match`](syntax.md#match), A match on an address) and written by a write
   of the whole cell, `mutable p.dereference = .D(...);`, which asks the whole
-  access emptied or forgettable: a field moved out or lent keeps the tag
-  from being written (LUS4006, LUS4018).
+  access emptied or forgettable, as any write does: a field whose access is
+  not in scope, lent or moved away by a cut, keeps the tag from being
+  written (LUS4018), and so does a field that still holds a content of
+  class `linear`, which the write would overwrite (LUS4006).
 - In that write a field may be `.Uninitialized` at any depth. The write
   **starts** `.D`: it stores the tag where the layout has one (nothing at
   the niche shape or for a record), and leaves the cell cut at `.D`, with a
@@ -709,8 +717,8 @@ rounded to the nearest, ties to even, with the signs of zero as IEEE-754
 gives them; the payload and the sign of a NaN are not said. On literals each
 test and comparison computes to `.Yes` or `.No` with its proof, and an
 operation with outcome `.Bits(n)` computes to the literal of `n`; one with
-outcome `.Nan` is stuck in a `constant` (LUS2029). The checker and the kernel
-read these from `floats.lus` alike. A comparison with a NaN is
+outcome `.Nan` is stuck in a `constant` (LUS2029). The checker reads these
+from `floats.lus`. A comparison with a NaN is
 [Operators](values.md#operators). What each operation states, and the
 definitions over bits it is stated with, are in `floats.lus`.
 

@@ -1,0 +1,4 @@
+// syntax.md, Functions: to give a function whose result is a function type
+// a body, its result type goes in a block.
+adder = function (x: u64) -> { function (y: u64) -> u64 } { function (y) { y } }; //~ RULE syntax.md#functions
+used = function (x: u64) -> u64 { adder(x)(y = x) };

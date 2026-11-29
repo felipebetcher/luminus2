@@ -1,3 +1,6 @@
+//~ RULE syntax.md#blocks/writes
+//~ RULE syntax.md#where-paths-meet
+//~ RULE values.md#loop
 // Loops in code that runs, over machine words.
 
 Flag = free type { Yes, No };

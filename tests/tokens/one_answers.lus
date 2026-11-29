@@ -1,3 +1,4 @@
+//~ RULE tokens.md#the-search-for-tokens/where-the-search-runs
 // tokens.md, The search: exactly one candidate answers, so it is taken,
 // and nothing is mended to make another. `left` holds the part asked
 // of the first request and `right` that of the second.

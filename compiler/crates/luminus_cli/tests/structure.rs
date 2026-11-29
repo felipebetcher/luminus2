@@ -78,18 +78,6 @@ const RULES: &[&str] = &[
 /// and the file, and what bounds the depth of the recursion.
 const RECURSIONS: &[(&str, &str)] = &[
     (
-        "luminus_typing/src/holds.rs call_holds_at",
-        "one level for each walk that waited inside a walk that waited, whose part held what the \
-         part of the inner walk holds: what a part holds is taken through the holdings of the \
-         unknowns it holds, each given before it, the nesting of the source",
-    ),
-    (
-        "luminus_typing/src/holds.rs field_holds_at",
-        "one level for each walk that waited inside a walk that waited, whose part held what the \
-         part of the inner walk holds: what a part holds is taken through the holdings of the \
-         unknowns it holds, each given before it, the nesting of the source",
-    ),
-    (
         "luminus_typing/src/holds.rs holding_taken_at",
         "one level for each walk that waited inside a walk that waited, whose part held what the \
          part of the inner walk holds: what a part holds is taken through the holdings of the \
@@ -268,6 +256,10 @@ const DECIDERS: &[Decider] = &[
         "= of,",
         "luminus_",
         &[
+            (
+                "luminus_values/src/value.rs method path_of",
+                "the one answer: a variable under projections alone, the value a match on an address refines",
+            ),
             (
                 "luminus_count/src/action.rs method field_held_ghost",
                 "whether a field on the way is held ghost, at each node",
@@ -1749,10 +1741,6 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker_tokens/src/called.rs free built",
                 "the value of a tuple type or of a `type` of one constructor with every entry left out",
-            ),
-            (
-                "luminus_checker/src/tags.rs free in_cell",
-                "a value in a cell a branch can name: a variable, a path or a constructor",
             ),
             (
                 "luminus_checker_tokens/src/lib.rs free refuted_arguments",

@@ -22,7 +22,7 @@ walked = function (limit: u64, start: Pointer(u64), access: Access(start, 0)) ->
 // A part a call halves each turn opens, and the exit gives it.
 external halve: function (at: ghost Pointer(u64) = _, p: ghost Part = _, access: Access(at, 0, part = p) = _)
     -> (access: Access(at, 0, part = part_half(p)));
-halved = function (limit: u64, at: Pointer(u64), access: Access(at, 0))
+halved = function (limit: u64, at: Pointer(u64), access: Access(at, 0)) //~ RULE syntax.md#where-paths-meet/parts-that-differ
     -> (p: ghost Part = _, access: Access(at, 0, part = p) = _) {
     i: u64 = 0;
     loop again {

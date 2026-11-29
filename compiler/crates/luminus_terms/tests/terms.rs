@@ -650,3 +650,28 @@ fn a_term_under_more_binders_than_a_block_holds_is_refused_at_freeze() {
     builder.external(member, sort);
     assert!(matches!(builder.freeze(), Err(FreezeError::TooLarge)));
 }
+
+/// The binder at a level is the one of the scope the writer stands in,
+/// set aside or open: a walk taken up into the scope of an unknown reads
+/// each level as that scope had it, and a binder opened at that level
+/// elsewhere since is another (`TermBuilder::binder_serial`).
+#[test]
+fn the_binders_of_an_unknown_are_read_set_aside() {
+    let mut builder = TermBuilder::new();
+    // The builder numbers binders from 1, in the order opened.
+    let (outer, other, inner) = (Some(1), Some(2), Some(3));
+    builder.bind();
+    let (unknown, _) = builder.unknown();
+    builder.abandon(depth(0));
+    builder.bind();
+    assert_eq!(builder.binder_serial(level(0)), other);
+    let detached = builder.detach_into(unknown);
+    assert_eq!(builder.binder_serial(level(0)), outer);
+    builder.bind();
+    assert_eq!(builder.binder_serial(level(1)), inner);
+    assert_eq!(builder.binder_serial(level(0)), outer);
+    assert_eq!(builder.binder_serial(level(2)), None);
+    builder.attach(detached);
+    assert_eq!(builder.binder_serial(level(0)), other);
+    assert_eq!(builder.binder_serial(level(1)), None);
+}

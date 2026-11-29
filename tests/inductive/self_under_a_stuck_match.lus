@@ -1,0 +1,9 @@
+// syntax.md, Inductive types, Under a `match` that does not reduce: `Self`
+// may stand in its branches only where no type of the cycle occurs in the
+// scrutinee (LUS5004).
+(Pointer) = std.memory;
+Kind = type { A, B };
+external choose: function (U: Type) -> Kind;
+external pick: function (n: u64) -> Kind;
+Fine = type { (n: u64, x: match pick(n) { .A { u64 } .B { Pointer(Self) } }) }; //~ RULE syntax.md#inductive-types/positivity
+Bad = type { (x: match choose(Self) { .A { Unit } .B { Self } }) }; //~ ERROR LUS5004

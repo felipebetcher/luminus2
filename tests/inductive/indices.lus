@@ -1,3 +1,4 @@
+//~ RULE syntax.md#inductive-types/parameters-and-indices
 // A `type` with an index: each constructor says what the index is, and a
 // branch of a `match` learns it.
 

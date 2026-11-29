@@ -16,7 +16,9 @@
 // branch. Both machines are little endian, so a number in the order of the
 // network is the number with its bytes swapped.
 
-(Event, Effects, Text, Blocking) = std.effects;
+(Event, Effects, Text) = std.effects;
+(ThreadId) = std.invariant;
+(Obligations) = std.threads;
 (Pointer, Access, Part, Frozen, alloca) = std.memory;
 (Target, target) = std.target;
 
@@ -195,22 +197,24 @@ public Open = tracked type (file: Descriptor, waits: Waits) { () };
 // mode the call set.
 public Opened = type (waits: Waits) { public (file: Descriptor, open: Open(file, waits) = _) };
 
-// What a call on a descriptor of mode `waits` asks beside its Open: the
-// Blocking of effects.lus where it may wait on a peer, and nothing otherwise.
-// It comes back.
-public May = function (waits: Waits) -> tracked Type {
+// What a call on a descriptor of mode `waits` asks beside its Open: where it
+// may wait on a peer, which no program controls, the `Obligations` of its
+// thread with nothing owed, since a thread waits on the outside world only
+// while it owes nothing (README.md, Waits); nothing otherwise. It comes
+// back.
+public May = function (waits: Waits, thread: ThreadId) -> tracked Type {
     match waits {
         .Never { Unit }
-        .Blocking { Blocking }
+        .Blocking { Obligations(thread, .Nil) }
         .NonBlocking { Unit }
     }
 };
 
 // What a wait of `milliseconds` asks: a wait with no bound, -1, may last as
 // long as the peer does nothing; a bounded one ends with the clock.
-public Forever = function (milliseconds: i32) -> tracked Type {
+public Forever = function (milliseconds: i32, thread: ThreadId) -> tracked Type {
     match milliseconds < 0 {
-        .Yes { Blocking }
+        .Yes { Obligations(thread, .Nil) }
         .No { Unit }
     }
 };
@@ -340,7 +344,8 @@ external open: function (
 public open_file = function (
     done: List(Event) = _,
     effects: Effects(done) = _,
-    may: Blocking = _,
+    thread: ThreadId = _,
+    may: Obligations(thread, .Nil) = _,
     path: Pointer(Text),
     bytes: ghost Text = _,
     part: Part = _,
@@ -445,7 +450,8 @@ public read_bytes = function (
     file: Descriptor,
     waits: Waits = _,
     open: Open(file, waits) = _,
-    may: May(waits) = _,
+    thread: ThreadId = _,
+    may: May(waits, thread) = _,
     n: Natural = _,
     buffer: Pointer(Array(u8, n)),
     before: ghost Array(u8, n) = _,
@@ -490,7 +496,8 @@ public read_into = function (
     file: Descriptor,
     waits: Waits = _,
     open: Open(file, waits) = _,
-    may: May(waits) = _,
+    thread: ThreadId = _,
+    may: May(waits, thread) = _,
     n: Natural = _,
     buffer: Pointer(Array(u8, n)),
     before: ghost Array(u8, n) = _,
@@ -527,7 +534,8 @@ public write_bytes = function (
     file: Descriptor,
     waits: Waits = _,
     open: Open(file, waits) = _,
-    may: May(waits) = _,
+    thread: ThreadId = _,
+    may: May(waits, thread) = _,
     n: Natural = _,
     buffer: Pointer(Array(u8, n)),
     cells: ghost Array(u8, n) = _,
@@ -1233,7 +1241,7 @@ fail_closing = function (done: List(Event) = _, effects: Effects(done) = _, file
 };
 
 // A TCP connection to `to`. `connect` waits for the peer to answer.
-public connect_tcp = function (done: List(Event) = _, effects: Effects(done) = _, may: Blocking = _, to: Endpoint)
+public connect_tcp = function (done: List(Event) = _, effects: Effects(done) = _, thread: ThreadId = _, may: Obligations(thread, .Nil) = _, to: Endpoint)
     -> (effects: Effects(append(_, done)) = _, may = _, result: Result(Opened(.Blocking), Error)) {
     .Ok(value = .(file)) = new_socket(mode = .Blocking).result else {
         .Error(reason) { (result = .Error(reason)) }
@@ -1451,7 +1459,8 @@ public accept_connection = function (
     listener: Descriptor,
     waits: Waits = _,
     open: Open(listener, waits) = _,
-    may: May(waits) = _,
+    thread: ThreadId = _,
+    may: May(waits, thread) = _,
     mode: constant Waits,
     peer: OnPeer(mode) = _,
 ) -> (effects: Effects(append(_, done)) = _, open = _, may = _, result: Result(Accepted(mode), Error)) {
@@ -1501,7 +1510,8 @@ public receive_bytes = function (
     file: Descriptor,
     waits: Waits = _,
     open: Open(file, waits) = _,
-    may: May(waits) = _,
+    thread: ThreadId = _,
+    may: May(waits, thread) = _,
     n: Natural = _,
     buffer: Pointer(Array(u8, n)),
     before: ghost Array(u8, n) = _,
@@ -1543,7 +1553,8 @@ public send_bytes = function (
     file: Descriptor,
     waits: Waits = _,
     open: Open(file, waits) = _,
-    may: May(waits) = _,
+    thread: ThreadId = _,
+    may: May(waits, thread) = _,
     n: Natural = _,
     buffer: Pointer(Array(u8, n)),
     cells: ghost Array(u8, n) = _,
@@ -1657,8 +1668,8 @@ timeout_to = function (start: Instant, until: Instant) -> i32 {
 
 // Waits on `file` with no deadline. `poll` at -1 does not time out, and a
 // turn that finds it did all the same waits again.
-wait_ever = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits, open: Open(file, waits) = _, events: i16)
-    -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Readiness, Error)) {
+wait_ever = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits, open: Open(file, waits) = _, events: i16, thread: ThreadId = _, may: Obligations(thread, .Nil) = _)
+    -> (effects: Effects(append(_, done)) = _, open = _, may = _, result: Result(Readiness, Error)) {
     loop poll (open: Open(file, waits)) unbounded {
         (result = found) = wait_for(file, events, milliseconds = -1);
         .Ok(value = readiness) = found else { .Error(reason) { (result = .Error(reason)) } };
@@ -1681,7 +1692,8 @@ public wait_until = function (
     open: Open(file, waits) = _,
     interest: Interest,
     until: Instant,
-    may: Blocking = _,
+    thread: ThreadId = _,
+    may: Obligations(thread, .Nil) = _,
 ) -> (effects: Effects(append(_, done)) = _, open = _, may = _, result: Result(Readiness, Error)) {
     .No = until == never else { 
         .Yes {
@@ -1713,7 +1725,8 @@ public wait_readable = function (
     waits: Waits = _,
     open: Open(file, waits) = _,
     milliseconds: i32,
-    may: Forever(milliseconds) = _,
+    thread: ThreadId = _,
+    may: Forever(milliseconds, thread) = _,
 ) -> (effects: Effects(append(_, done)), open, may, result: Result(Readiness, Error)) {
     (result) = wait_for(file, events = 1, milliseconds);
     (result)
@@ -1727,7 +1740,8 @@ public wait_writable = function (
     waits: Waits,
     open: Open(file, waits),
     milliseconds: i32,
-    may: Forever(milliseconds),
+    thread: ThreadId,
+    may: Forever(milliseconds, thread),
 ) -> (effects: Effects(append(_, done)), open, may, result: Result(Readiness, Error)) {
     (result) = wait_for(file, events = 4, milliseconds);
     (result)

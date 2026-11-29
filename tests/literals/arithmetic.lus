@@ -1,3 +1,5 @@
+//~ RULE syntax.md#grammar/tokens
+//~ RULE theory.md#conversion-and-equality/arithmetic
 // Two numbers convert where they are one linear form: a constant plus
 // atoms with coefficients. No hypothesis is read.
 

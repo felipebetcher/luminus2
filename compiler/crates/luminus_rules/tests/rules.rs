@@ -713,3 +713,43 @@ fn a_type_asked_in_an_attempt_given_up_is_refused() {
     let expected = check.as_type(natural).unwrap();
     assert!(check.hole(expected).is_ok());
 }
+
+/// A step a rule hands its driver holds the attempt it was made in
+/// (`luminus_typing`, `in_attempt.rs`): a binding whose type is not
+/// written, a step asked of no type, made in an attempt given up, is
+/// refused before it leaves a position the count no longer holds; and
+/// so is a sequence opened there.
+#[test]
+fn a_step_of_an_attempt_given_up_is_refused() {
+    let mut check = checked(TermBuilder::new());
+    let checkpoint = check.checkpoint();
+    let declaring = check.bind_type(Fresh::NEW, None, false);
+    let sequence = check.sequence(Fresh::NEW, None, 1);
+    check.rollback(checkpoint);
+    assert!(matches!(
+        declaring.answer(&mut check, None),
+        Err(Refusal::Wrong(Wrong::Misplaced))
+    ));
+    let result = check.sort(Fresh::NEW, None, false).unwrap();
+    assert!(matches!(
+        check.sequence_ends(Fresh::NEW, sequence, result),
+        Err(Refusal::Wrong(Wrong::Misplaced))
+    ));
+}
+
+/// The end of a checkpoint cannot be forgotten (`luminus_typing`,
+/// `layer.rs`): one its driver drops, as an early return by `?` does, is
+/// ended by the end of the checkpoint around it, and one with none around
+/// it by the end of the statement, so no layer counts an attempt open.
+#[test]
+fn a_checkpoint_dropped_is_ended_by_the_end_around_it() {
+    let mut check = checked(TermBuilder::new());
+    let outer = check.checkpoint();
+    drop(check.checkpoint());
+    check.rollback(outer);
+    assert_eq!(check.attempts(), 0);
+    drop(check.checkpoint());
+    assert_eq!(check.attempts(), 1);
+    settled(&mut check).unwrap();
+    assert_eq!(check.attempts(), 0);
+}

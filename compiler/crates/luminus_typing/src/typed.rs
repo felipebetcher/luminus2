@@ -19,7 +19,11 @@
 //! raises the part over it (`Check::here`), so nobody has to remember to;
 //! and the serial the builder gave the innermost of them, so a part made
 //! in another scope at the same depth, whose variables name other
-//! binders, is refused where it is taken (`in_its_scope`), in O(1).
+//! binders, or under a binder closed since, is refused where it is taken
+//! (`in_its_scope`). The binders a walk taken up stands under are set
+//! aside and still known by their serials (`TermBuilder::binder_serial`),
+//! so the check holds there too: O(1), and O(the levels between) for a
+//! binder set aside.
 //! And what the count of uses holds of its walk: a part a driver walks
 //! inside `Check::part`, as each driver walks every part, carries the
 //! record of the events of its walk, and the rule that takes it places
@@ -47,10 +51,12 @@
 //! cell of the frame, a `Frame` or a tuple with one in a field
 //! (`known.rs`, `holds_frame`), is a `Typed` made with `Made::frame`. A
 //! rule takes one only where its cell ends (`end_cell`) or where the
-//! statement that opens what `cell` gave stands, and any other place is
-//! LUS4031 (`Check::take`). So a mark never leaves the frame, and each
-//! path ends the cell once, and the search for tokens never offers one
-//! elsewhere, as it offers a `Mask`. `Frame` has no instance of `NoMask`
+//! statement that opens what `cell` gave stands (`Check::take`). No
+//! program can name a mark (`language/memory.md`, A local with an
+//! address), so one given anywhere else is a part given in the wrong
+//! place, a fault of whoever drives the rules (`Misplaced`). So a mark
+//! never leaves the frame, and each path ends the cell once, and the
+//! search for tokens never offers one elsewhere, as it offers a `Mask`. `Frame` has no instance of `NoMask`
 //! too, so a value that holds a mark is no field and crosses to no thread
 //! (`judgment.rs`). One flag is read for each part taken, O(1).
 //!
@@ -58,7 +64,6 @@
 //! fifty bytes, held on the stack of the walk; taking a part is O(the
 //! refinements in force), and raising it O(1).
 
-use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Form, Read, Term, TermBuilder, Unknown};
 use luminus_work::for_rules::WorkForRules;
@@ -128,7 +133,7 @@ pub struct Made {
     pub(crate) check: luminus_work::layer::Identity,
     /// Whether it is a local that holds the mark of a cell in the frame,
     /// which only `end_cell` and the statement that opens what `cell`
-    /// gave take (`Check::take`, LUS4031).
+    /// gave take (`Check::take`).
     pub(crate) frame: bool,
     /// The refinement in force where it was made: what the branches
     /// around had learned is true of it, so it is taken only where that
@@ -137,10 +142,11 @@ pub struct Made {
     /// The attempt it was made in (`Attempts`): what it names was taken
     /// back where that attempt was given up, so no rule takes it then.
     pub(crate) attempt: u32,
-    /// The serial of the innermost binder open in the writer, 0 at the
-    /// outermost or under binders set aside, since the builder numbers
+    /// The serial of the innermost binder of the scope it was made in,
+    /// open or set aside, 0 at the outermost, since the builder numbers
     /// binders from 1: the scope its term is written in, which a rule
-    /// takes it in only where that binder is open (`Check::take`).
+    /// takes it in only where that binder is at its level
+    /// (`Check::take`).
     pub(crate) binder: u32,
 }
 
@@ -207,7 +213,7 @@ impl Typed {
 
     /// The term of a walk that waits, which stands for a part: it holds
     /// what may not end as the part does, which the walk taken up gives
-    /// as its solution (`luminus_checker`, `walk/meetings.rs`).
+    /// as its solution (`luminus_checker`, `meetings.rs`).
     pub fn holding_as(mut self, holds: HoldsWhat) -> Self {
         // What it held stays: a holding is joined, never dropped.
         let held = [self.holding.take(), holds.0].into_iter().flatten();
@@ -387,35 +393,7 @@ impl<'s> Typing<'s> {
         type_: Value,
         naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Term, Refusal> {
-        let term = self.stated_value(value, type_, naming)?;
-        self.levels_of_written(term, naming);
-        Ok(term)
-    }
-
-    /// Reads a term a rule wrote back for the facts about levels its
-    /// typing asks, where the check keeps them: the rule computed the
-    /// value and typed no term, and the mentions quote wrote are read at
-    /// sites of their own, whose levels are what the typing of the term
-    /// asks of them. Read aside: what the reading made and logged is
-    /// taken back, and the facts stay. A term whose reading waits or is
-    /// refused keeps none. O(the term).
-    fn levels_of_written(
-        &mut self,
-        term: Term,
-        naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
-    ) {
-        if !self.keeps_facts() {
-            return;
-        }
-        let Ok(environment) = self.environment_naming(naming) else {
-            return;
-        };
-        let trial = self.checkpoint();
-        let read = self.read_at(term, environment, crate::entries::ReadAs::Inferred, false);
-        match read {
-            Ok(_) => self.rollback_keeping_levels(trial),
-            Err(_) => self.rollback(trial),
-        }
+        self.stated_value(value, type_, naming)
     }
 
     /// The node of a term the driver of a finished term reads.
@@ -487,8 +465,8 @@ impl<'s> Typing<'s> {
     ///
     /// # Errors
     ///
-    /// As `take`, and `FrameMarkOutOfPlace` for a part that holds a mark
-    /// taken by a rule that takes none.
+    /// As `take`, and `Misplaced` for a part that holds a mark taken by
+    /// a rule that takes none.
     pub(crate) fn take_frame(&mut self, part: &Typed, takes_frame: bool) -> Result<(), Wrong> {
         self.take_place_frame(part, takes_frame)?;
         // What may not end it holds stands where it is taken.
@@ -519,15 +497,14 @@ impl<'s> Typing<'s> {
         }
         // A part is written in the scope it was made in, and only there
         // do its variables name the binders they named.
-        if !self.in_its_scope(&part.made) {
+        if !self.in_its_scope(part) {
             return Err(Wrong::Misplaced);
         }
         // The mark of a cell in the frame is taken where its cell ends, or
-        // where what `cell` gave is opened: nothing else holds one.
+        // where what `cell` gave is opened: nothing else holds one, and no
+        // program names one.
         if part.made.frame && !takes_frame {
-            return Err(Wrong::Fault(
-                luminus_work::run::FaultKind::FrameMarkOutOfPlace,
-            ));
+            return Err(Wrong::Misplaced);
         }
         match part.made.logged {
             Some(logged) => self.stands(logged),
@@ -700,8 +677,9 @@ impl<'s> Typing<'s> {
         part
     }
 
-    /// The serial of the innermost binder open in the writer, where it
-    /// is one a `Variable` names; 0 where none is. O(1).
+    /// The serial of the innermost binder of the scope the writer stands
+    /// in, open or set aside (`TermBuilder::binder_serial`); 0 at the
+    /// outermost. O(1) beside the levels set aside it walks.
     pub(crate) fn innermost_binder(&self) -> u32 {
         self.work()
             .depth()
@@ -710,18 +688,20 @@ impl<'s> Typing<'s> {
             .unwrap_or(0)
     }
 
-    /// Whether a part stands in the scope it was made in: the binder that
-    /// was innermost where it was made is open at its level. Binders
-    /// nest, so the ones outside it are those of the part's scope too.
-    /// O(1).
-    pub(crate) fn in_its_scope(&self, made: &Made) -> bool {
-        let Some(level) = made.depth.innermost() else {
+    /// Whether a part stands in the scope it was made in: its term names
+    /// no binder, or the binder that was innermost where it was made is
+    /// at its level in the scope now, open or set aside. Binders nest, so
+    /// the ones outside it are those of the part's scope too. A part made
+    /// under a binder closed since, or at a level past the scope now, is
+    /// not. O(1) beside the levels set aside it walks.
+    pub(crate) fn in_its_scope(&self, part: &Typed) -> bool {
+        if self.work().is_closed(part.term) {
+            return true;
+        }
+        let Some(level) = part.made.depth.innermost() else {
             return true;
         };
-        match self.work().binder_serial(level) {
-            Some(now) if made.binder != 0 => made.binder == now,
-            _ => true,
-        }
+        self.work().binder_serial(level) == Some(part.made.binder)
     }
 
     /// A part of a term a rule wrote under the binders open now, read in

@@ -19,9 +19,11 @@
 use std::sync::{Arc, Mutex};
 
 use luminus_structures::Map;
-use luminus_terms::{Block, Form, Known, Member, Read, Shape, Site, Stating, Target, Term};
+use luminus_terms::{
+    Block, Form, Known, Member, Reached, Read, Shape, Site, Stating, Target, Term,
+};
 
-use luminus_levels::LevelsKept;
+use luminus_levels::{LevelsKept, Of};
 use luminus_work::rules_in_force::{Rule, Symbol};
 use luminus_work::run::{Limits, Wrong};
 use luminus_work::stated::{RowsInForce, StatedRow};
@@ -263,14 +265,15 @@ impl Admissions {
     /// the rows of its scope (`rows`) answer, for every row its rules
     /// asked (`asked`); it states what the check kept of its levels,
     /// `sites` giving for each site it was written with the site it has,
-    /// and the ranks stand with every fact. It is admitted from here on.
-    /// Nothing is walked again.
+    /// and what it reaches of the groups set apart, and the ranks stand
+    /// with every fact. It is admitted from here on. Nothing is walked
+    /// again.
     pub(crate) fn admit_block(
         &mut self,
         block: Block,
         (rows, asked): (RowsInForce<'_>, &[StatedRow]),
         levels: LevelsKept,
-        sites: &[Option<Site>],
+        sites: (&[Option<Site>], &Reached),
     ) -> Shown {
         // What the block states it read in a role is as the rows
         // answered.
@@ -281,7 +284,7 @@ impl Admissions {
                 reason,
             }),
         };
-        self.admit_checked(block, read, levels, sites)
+        self.admit_checked(block, read, levels, sites, Of::Block)
     }
 
     /// The block of a shape (a `type` that nothing binds,
@@ -312,24 +315,19 @@ impl Admissions {
     /// meanwhile: the first kept is the shape's, and is the answer. A
     /// refused block is not kept, so each that is shown again is refused
     /// again: the same words get the same answer, whoever shows them
-    /// first. O(the words of the block), and the check of the table.
+    /// first. A shape states no read: the rows its rules asked are the
+    /// block's that wrote it, held against what that block states
+    /// (`luminus_terms`, `freeze_group`). O(the words of the block), and
+    /// the check of the table.
     pub(crate) fn admit_shape(
         &mut self,
         block: Block,
         extra: Vec<u8>,
         levels: LevelsKept,
-        sites: &[Option<Site>],
+        sites: (&[Option<Site>], &Reached),
     ) -> Shown {
         let key = (block.shape(), extra);
-        // A shape states no role: the rows its rules asked are the block's
-        // that wrote it, held against what that block states.
-        let read = |block: &Block| {
-            Stated::of(block).map(|_| ()).map_err(|reason| Refused {
-                member: None,
-                reason,
-            })
-        };
-        let shown = self.admit_checked(block, read, levels, sites);
+        let shown = self.admit_checked(block, |_| Ok(()), levels, sites, Of::Shape);
         if shown.admitted.is_err() {
             return shown;
         }
@@ -356,7 +354,8 @@ impl Admissions {
         mut block: Block,
         read: impl FnOnce(&Block) -> Result<(), Refused>,
         levels: LevelsKept,
-        sites: &[Option<Site>],
+        (sites, reached): (&[Option<Site>], &Reached),
+        of: Of,
     ) -> Shown {
         let known = |block: &Arc<Block>| Arc::as_ptr(block) as usize;
         let refused = |reason| Refused {
@@ -382,10 +381,12 @@ impl Admissions {
             };
         }
         let mut blamed = None;
-        let stated = levels.state(&mut block, sites).map_err(|(reason, site)| {
-            blamed = site;
-            refused(Wrong::of_levels(reason))
-        });
+        let stated = levels
+            .state(&mut block, sites, reached, of)
+            .map_err(|(reason, site)| {
+                blamed = site;
+                refused(Wrong::of_levels(reason))
+            });
         let block = Arc::new(block);
         let admitted = stated.map(|()| {
             let mut admitted = self.admitted.lock().expect("no admission panics");

@@ -1,0 +1,38 @@
+// syntax.md, Attributes: `tag(W)` stands before a `type` that needs a tag
+// and is not `ghost` or `tracked`, and `W` holds the number of its last
+// constructor (LUS1015 otherwise).
+#[tag(u8)]
+Small = free type { A(x: u8), B(y: u8) }; //~ RULE syntax.md#definitions/attributes
+
+#[tag(u8)] //~ ERROR LUS1015
+Erased = ghost type { First, Second };
+
+#[tag(u8)] //~ ERROR LUS1015
+Wide = free type {
+    C0(x: u8), C1(x: u8), C2(x: u8), C3(x: u8), C4(x: u8), C5(x: u8), C6(x: u8), C7(x: u8), C8(x: u8), C9(x: u8),
+    C10(x: u8), C11(x: u8), C12(x: u8), C13(x: u8), C14(x: u8), C15(x: u8), C16(x: u8), C17(x: u8), C18(x: u8), C19(x: u8),
+    C20(x: u8), C21(x: u8), C22(x: u8), C23(x: u8), C24(x: u8), C25(x: u8), C26(x: u8), C27(x: u8), C28(x: u8), C29(x: u8),
+    C30(x: u8), C31(x: u8), C32(x: u8), C33(x: u8), C34(x: u8), C35(x: u8), C36(x: u8), C37(x: u8), C38(x: u8), C39(x: u8),
+    C40(x: u8), C41(x: u8), C42(x: u8), C43(x: u8), C44(x: u8), C45(x: u8), C46(x: u8), C47(x: u8), C48(x: u8), C49(x: u8),
+    C50(x: u8), C51(x: u8), C52(x: u8), C53(x: u8), C54(x: u8), C55(x: u8), C56(x: u8), C57(x: u8), C58(x: u8), C59(x: u8),
+    C60(x: u8), C61(x: u8), C62(x: u8), C63(x: u8), C64(x: u8), C65(x: u8), C66(x: u8), C67(x: u8), C68(x: u8), C69(x: u8),
+    C70(x: u8), C71(x: u8), C72(x: u8), C73(x: u8), C74(x: u8), C75(x: u8), C76(x: u8), C77(x: u8), C78(x: u8), C79(x: u8),
+    C80(x: u8), C81(x: u8), C82(x: u8), C83(x: u8), C84(x: u8), C85(x: u8), C86(x: u8), C87(x: u8), C88(x: u8), C89(x: u8),
+    C90(x: u8), C91(x: u8), C92(x: u8), C93(x: u8), C94(x: u8), C95(x: u8), C96(x: u8), C97(x: u8), C98(x: u8), C99(x: u8),
+    C100(x: u8), C101(x: u8), C102(x: u8), C103(x: u8), C104(x: u8), C105(x: u8), C106(x: u8), C107(x: u8), C108(x: u8), C109(x: u8),
+    C110(x: u8), C111(x: u8), C112(x: u8), C113(x: u8), C114(x: u8), C115(x: u8), C116(x: u8), C117(x: u8), C118(x: u8), C119(x: u8),
+    C120(x: u8), C121(x: u8), C122(x: u8), C123(x: u8), C124(x: u8), C125(x: u8), C126(x: u8), C127(x: u8), C128(x: u8), C129(x: u8),
+    C130(x: u8), C131(x: u8), C132(x: u8), C133(x: u8), C134(x: u8), C135(x: u8), C136(x: u8), C137(x: u8), C138(x: u8), C139(x: u8),
+    C140(x: u8), C141(x: u8), C142(x: u8), C143(x: u8), C144(x: u8), C145(x: u8), C146(x: u8), C147(x: u8), C148(x: u8), C149(x: u8),
+    C150(x: u8), C151(x: u8), C152(x: u8), C153(x: u8), C154(x: u8), C155(x: u8), C156(x: u8), C157(x: u8), C158(x: u8), C159(x: u8),
+    C160(x: u8), C161(x: u8), C162(x: u8), C163(x: u8), C164(x: u8), C165(x: u8), C166(x: u8), C167(x: u8), C168(x: u8), C169(x: u8),
+    C170(x: u8), C171(x: u8), C172(x: u8), C173(x: u8), C174(x: u8), C175(x: u8), C176(x: u8), C177(x: u8), C178(x: u8), C179(x: u8),
+    C180(x: u8), C181(x: u8), C182(x: u8), C183(x: u8), C184(x: u8), C185(x: u8), C186(x: u8), C187(x: u8), C188(x: u8), C189(x: u8),
+    C190(x: u8), C191(x: u8), C192(x: u8), C193(x: u8), C194(x: u8), C195(x: u8), C196(x: u8), C197(x: u8), C198(x: u8), C199(x: u8),
+    C200(x: u8), C201(x: u8), C202(x: u8), C203(x: u8), C204(x: u8), C205(x: u8), C206(x: u8), C207(x: u8), C208(x: u8), C209(x: u8),
+    C210(x: u8), C211(x: u8), C212(x: u8), C213(x: u8), C214(x: u8), C215(x: u8), C216(x: u8), C217(x: u8), C218(x: u8), C219(x: u8),
+    C220(x: u8), C221(x: u8), C222(x: u8), C223(x: u8), C224(x: u8), C225(x: u8), C226(x: u8), C227(x: u8), C228(x: u8), C229(x: u8),
+    C230(x: u8), C231(x: u8), C232(x: u8), C233(x: u8), C234(x: u8), C235(x: u8), C236(x: u8), C237(x: u8), C238(x: u8), C239(x: u8),
+    C240(x: u8), C241(x: u8), C242(x: u8), C243(x: u8), C244(x: u8), C245(x: u8), C246(x: u8), C247(x: u8), C248(x: u8), C249(x: u8),
+    C250(x: u8), C251(x: u8), C252(x: u8), C253(x: u8), C254(x: u8), C255(x: u8), C256(x: u8),
+};

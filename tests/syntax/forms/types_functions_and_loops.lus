@@ -1,3 +1,4 @@
+//~ RULE syntax.md#functions
 Natural = type { public Zero, public Successor(predecessor: Self), };
 Reach = proposition type R (from: Natural) { Stay: Self(from), Step(k: Natural = _): Self(k) };
 Point = type { public (x: u64, y: u64) };

@@ -1,3 +1,4 @@
+//~ RULE proofs.md#decided-holes/cases
 // A proof by cases on a value that is no variable takes it over by a
 // variable (`language/proofs.md`, Decided holes, Cases), and each branch
 // of the `match` on the value binds what the rule of a `match` binds

@@ -1,3 +1,5 @@
+//~ RULE memory.md#the-mend
+//~ RULE theory.md#conversion-and-equality/tokens
 // memory.md, The mend: a token of the library whose former states one value
 // (`Access`, `Allocation`, `Stake`) holds what the shell's content has at its
 // field whichever token it is, so a record whose token was given up and made

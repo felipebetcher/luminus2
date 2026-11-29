@@ -24,7 +24,10 @@ function's type calls through it are the rules' tables.
 - `value.rs` is the values and the region of one check that holds them:
   the nodes by kind, environments and frames, instances of blocks, the
   locals with their bindings and refinements, the trail and the
-  readings. What whoever reads values keeps beside the region and must
+  readings. A refinement defines a variable or puts a rule of
+  computation in force (`RuleInForce`, as "an allocation never fails"
+  in a run of the checker), and an answer that read either lives in it,
+  so no answer depends on what was in force where it was found. What whoever reads values keeps beside the region and must
   follow its refinements and the position is told each change through
   `Follows`, three methods the rules implement for their memos
   (`luminus_rules`, `conversion/memos.rs`): a refinement came into force, the
@@ -189,11 +192,11 @@ listed beside it in its header, but `evaluate.rs` and the reading
   of `Operation` (`luminus_terms`), its operands in `computed_operands`,
   its equations in `stated_computed` (`luminus_rules`, `known.rs`), its step in
   `operate`, and its role in `state_role` (`luminus_checker`,
-  `walk/definition.rs`).
+  `definition.rs`).
 - `enumerations.rs` is the types of the library whose constructors no
   shape tells apart and a rule reads by their place: `Sign`, `Width`,
   `Precision`, `Bool`, the `Integer` and `Result`, each an enum of one
   table that numbers and names them, which every rule reads through. The
   role of each type checks the library lists those names in that order
-  (`luminus_checker`, `state/roles.rs`, `constructor_names`), and the
+  (`luminus_checker_state`, `roles.rs`, `constructor_names`), and the
   structure test that each table is checked there.

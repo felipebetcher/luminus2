@@ -70,6 +70,7 @@ use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Name, Read, Vari
 use luminus_work::for_rules::WorkForRules;
 
 use crate::forms::{BinderPart, DefaultPart};
+use crate::in_attempt::InAttempt;
 use crate::layer::Typing;
 use crate::termination::{AwaitedBody, AwaitedSignature};
 use crate::typed::{Expected, Typed};
@@ -169,7 +170,7 @@ pub struct Binders<E> {
 #[must_use]
 pub enum BindersStep<E: Closing> {
     /// A binder, whose answer asks its default (`AskingDefault`).
-    Binder(AskingBinder<E>),
+    Binder(InAttempt<AskingBinder<E>>),
     /// Boxed, since it is rare and the other steps are moved at each step.
     Waits(Box<Waiting<BindersWaits<E>>>),
     Closed(E::Closed),
@@ -223,7 +224,8 @@ impl<'s, E: Closing> Binders<E> {
             check
                 .work_mut()
                 .stand_in(self.node, self.inside(self.position));
-            return Ok(BindersStep::Binder(AskingBinder { binders: self }));
+            let asking = AskingBinder { binders: self };
+            return Ok(BindersStep::Binder(InAttempt::made(check, asking)));
         }
         check
             .work_mut()
@@ -232,7 +234,7 @@ impl<'s, E: Closing> Binders<E> {
     }
 }
 
-impl<'s, E: Closing> AskingBinder<E> {
+impl<E: Closing> AskingBinder<E> {
     /// The number of the binder asked.
     #[must_use]
     pub fn position(&self) -> usize {
@@ -251,7 +253,9 @@ impl<'s, E: Closing> AskingBinder<E> {
     pub fn bound(&self) -> Option<(usize, Value)> {
         self.binders.bound
     }
+}
 
+impl<'s, E: Closing> InAttempt<AskingBinder<E>> {
     /// The binder, its type walked: a type, of a mark it can have. The
     /// rule asks its default next.
     ///
@@ -259,8 +263,12 @@ impl<'s, E: Closing> AskingBinder<E> {
     ///
     /// `Misplaced`, `NotAType`, `KeyOutOfPlace`, and what the class of
     /// the type refuses of the mark.
-    pub fn answer(self, check: &mut Typing<'s>, part: BinderPart) -> Rule<AskingDefault<E>> {
-        let mut binders = self.binders;
+    pub fn answer(
+        self,
+        check: &mut Typing<'s>,
+        part: BinderPart,
+    ) -> Rule<InAttempt<AskingDefault<E>>> {
+        let mut binders = self.taken(check)?.binders;
         binders.bound = None;
         check.take(&part.type_)?;
         binders.levels.push(check.is_sort(part.type_.type_())?);
@@ -275,15 +283,16 @@ impl<'s, E: Closing> AskingBinder<E> {
             None => Ok(()),
         }?;
         binders.typed.push((mark, type_));
-        Ok(AskingDefault {
+        let asking = AskingDefault {
             binders,
             part,
             type_: check.expected(type_),
-        })
+        };
+        Ok(InAttempt::made(check, asking))
     }
 }
 
-impl<'s, E: Closing> AskingDefault<E> {
+impl<E: Closing> AskingDefault<E> {
     /// The environment the default is walked in: that of the binder.
     #[must_use]
     pub fn inside(&self) -> Environment {
@@ -295,7 +304,9 @@ impl<'s, E: Closing> AskingDefault<E> {
     pub fn expected(&self) -> Expected {
         self.type_
     }
+}
 
+impl<'s, E: Closing> InAttempt<AskingDefault<E>> {
     /// What the binder writes for a call that leaves it out. A default
     /// given is compared with the type of the binder before it is taken.
     ///
@@ -303,11 +314,12 @@ impl<'s, E: Closing> AskingDefault<E> {
     ///
     /// `Misplaced`, `Mismatch`, and the unknown the comparison waits on.
     pub fn answer(self, check: &mut Typing<'s>, default: DefaultPart) -> Rule<BindersStep<E>> {
-        let type_ = check.asked_at(self.type_)?;
+        let asking = self.taken(check)?;
+        let type_ = check.asked_at(asking.type_)?;
         match default {
-            DefaultPart::Written => self.finished(check, Default::Written),
+            DefaultPart::Written => asking.finished(check, Default::Written),
             DefaultPart::Found => {
-                let mut asking = self;
+                let mut asking = asking;
                 // A key is erased at the call, so it may write a default
                 // (`language/values.md`, Keys).
                 if !asking.part.constant {
@@ -325,20 +337,19 @@ impl<'s, E: Closing> AskingDefault<E> {
                         check.value(&given).map_err(Refusal::from)
                     })?;
                     if let Compared::Waits(blocked, comparison) = compared {
-                        let waits = BindersWaits {
-                            asking: self,
-                            given,
-                        };
+                        let waits = BindersWaits { asking, given };
                         return Ok(BindersStep::Waits(Box::new(Waiting::new(
                             waits, blocked, comparison,
                         ))));
                     }
                 }
-                self.given(check, given)
+                asking.given(check, given)
             }
         }
     }
+}
 
+impl<'s, E: Closing> AskingDefault<E> {
     /// A default given, at the type of its binder: taken.
     fn given(mut self, check: &mut Typing<'s>, given: Typed) -> Rule<BindersStep<E>> {
         check.take(&given)?;
@@ -410,10 +421,13 @@ impl crate::waiting::sealed::Sealed for OfFunctionType {}
 impl crate::waiting::sealed::Sealed for OfTupleType {}
 
 impl Closing for OfFunctionType {
-    type Closed = AskingResult;
+    type Closed = InAttempt<AskingResult>;
 
-    fn closed<'s>(binders: Box<Binders<Self>>, _: &mut Typing<'s>) -> Rule<AskingResult> {
-        Ok(AskingResult { binders })
+    fn closed<'s>(
+        binders: Box<Binders<Self>>,
+        check: &mut Typing<'s>,
+    ) -> Rule<InAttempt<AskingResult>> {
+        Ok(InAttempt::made(check, AskingResult { binders }))
     }
 
     fn bound<'s>(&self, check: &mut Typing<'s>, local: Value) {
@@ -449,7 +463,7 @@ impl Closing for OfTupleType {
     fn bound<'s>(&self, _: &mut Typing<'s>, _: Value) {}
 }
 
-impl<'s> AskingResult {
+impl AskingResult {
     /// The environment the result is walked in: under every binder.
     #[must_use]
     pub fn inside(&self) -> Environment {
@@ -461,7 +475,9 @@ impl<'s> AskingResult {
     pub fn bound(&self) -> Option<(usize, Value)> {
         self.binders.bound
     }
+}
 
+impl<'s> InAttempt<AskingResult> {
     /// The result, walked under every binder: a type. The answer is the
     /// function type typed, its kind, and the level of the sort of each
     /// binder.
@@ -479,7 +495,7 @@ impl<'s> AskingResult {
             written,
             of,
             ..
-        } = *self.binders;
+        } = *self.taken(check)?.binders;
         let taken = check.take(&result);
         check.leave();
         check.work_mut().stand_in(node, environment);
@@ -676,8 +692,8 @@ struct OfType {
 /// What the rule of a function answers to a step.
 #[must_use]
 pub enum FunctionStep {
-    Binder(AskingFunctionBinder),
-    Body(AskingBody),
+    Binder(InAttempt<AskingFunctionBinder>),
+    Body(InAttempt<AskingBody>),
     /// Boxed, since it is rare and the other steps are moved at each step.
     Waits(Box<Waiting<FunctionWaits>>),
     Typed(Typed),
@@ -743,10 +759,11 @@ impl<'s> Function {
                 local,
             };
             let Some(written) = &self.of_type else {
-                return Ok(FunctionStep::Binder(AskingFunctionBinder {
+                let asking = AskingFunctionBinder {
                     function: self,
                     binder,
-                }));
+                };
+                return Ok(FunctionStep::Binder(InAttempt::made(check, asking)));
             };
             let written = *written.get(self.position).ok_or(Wrong::BinderCount)?;
             if written.mark != binder.mark {
@@ -766,10 +783,11 @@ impl<'s> Function {
         if self.whole_value {
             check.hold_here(mark);
         }
-        Ok(FunctionStep::Body(AskingBody {
+        let asking = AskingBody {
             function: self,
             result: check.expected(result),
-        }))
+        };
+        Ok(FunctionStep::Body(InAttempt::made(check, asking)))
     }
 
     /// A binder, as written or stated: its position is left, it is
@@ -831,7 +849,7 @@ impl<'s> Function {
     }
 }
 
-impl<'s> AskingFunctionBinder {
+impl AskingFunctionBinder {
     /// The number of the binder asked.
     #[must_use]
     pub fn position(&self) -> usize {
@@ -850,17 +868,19 @@ impl<'s> AskingFunctionBinder {
     pub fn entered(&self) -> &[Entered] {
         &self.function.entered
     }
+}
 
+impl<'s> InAttempt<AskingFunctionBinder> {
     /// The binder writes no type, and takes the type's, named `name`.
     ///
     /// # Errors
     ///
     /// `KeyOutOfPlace`, and what writing the type back refuses.
     pub fn answer_stated(self, check: &mut Typing<'s>, name: Option<Name>) -> Rule<FunctionStep> {
-        let Self {
+        let AskingFunctionBinder {
             mut function,
             binder,
-        } = self;
+        } = self.taken(check)?;
         function.entered.clear();
         let type_ = check.stated(function.node, binder.asked, Value::sort(None), |_| None)?;
         let written = Binder {
@@ -884,25 +904,26 @@ impl<'s> AskingFunctionBinder {
         self,
         check: &mut Typing<'s>,
         part: BinderPart,
-    ) -> Rule<AskingFunctionDefault> {
-        let Self {
+    ) -> Rule<InAttempt<AskingFunctionDefault>> {
+        let AskingFunctionBinder {
             mut function,
             binder,
-        } = self;
+        } = self.taken(check)?;
         function.entered.clear();
         check.take(&part.type_)?;
         check.is_sort(part.type_.type_())?;
         let found = check.value(&part.type_)?;
-        Ok(AskingFunctionDefault {
+        let asking = AskingFunctionDefault {
             function,
             binder,
             part,
             found: check.expected(found),
-        })
+        };
+        Ok(InAttempt::made(check, asking))
     }
 }
 
-impl<'s> AskingFunctionDefault {
+impl AskingFunctionDefault {
     /// The environment the default is walked in: that of the binder.
     #[must_use]
     pub fn inside(&self) -> Environment {
@@ -914,7 +935,9 @@ impl<'s> AskingFunctionDefault {
     pub(crate) fn expected(&self) -> Expected {
         self.found
     }
+}
 
+impl<'s> InAttempt<AskingFunctionDefault> {
     /// What the binder writes for a call that leaves it out. A default
     /// given is compared with the type written before it is taken, and
     /// the type written with the type of the binder of the type.
@@ -924,27 +947,30 @@ impl<'s> AskingFunctionDefault {
     /// `Misplaced`, `Mismatch`, `Mark`, and the unknown a comparison
     /// waits on.
     pub fn answer(self, check: &mut Typing<'s>, default: DefaultPart) -> Rule<FunctionStep> {
-        let found = check.asked_at(self.found)?;
+        let asking = self.taken(check)?;
+        let found = check.asked_at(asking.found)?;
         match default {
-            DefaultPart::Written => self.defaulted(check, Default::Written),
-            DefaultPart::Found => self.defaulted(check, Default::Found),
+            DefaultPart::Written => asking.defaulted(check, Default::Written),
+            DefaultPart::Found => asking.defaulted(check, Default::Found),
             DefaultPart::Given(given) => {
                 if given.type_() != found {
                     let compared = check.has_type_or_waits(given.type_(), found, |check| {
                         check.value(&given).map_err(Refusal::from)
                     })?;
                     if let Compared::Waits(blocked, comparison) = compared {
-                        let waits = FunctionWaits::Default(self, given);
+                        let waits = FunctionWaits::Default(asking, given);
                         return Ok(FunctionStep::Waits(Box::new(Waiting::new(
                             waits, blocked, comparison,
                         ))));
                     }
                 }
-                self.given(check, given)
+                asking.given(check, given)
             }
         }
     }
+}
 
+impl<'s> AskingFunctionDefault {
     /// A default given, at the type written: taken.
     fn given(self, check: &mut Typing<'s>, given: Typed) -> Rule<FunctionStep> {
         check.take(&given)?;
@@ -990,7 +1016,7 @@ impl<'s> AskingFunctionDefault {
     }
 }
 
-impl<'s> AskingBody {
+impl AskingBody {
     /// The environment the body is walked in: under every binder.
     #[must_use]
     pub fn inside(&self) -> Environment {
@@ -1009,7 +1035,9 @@ impl<'s> AskingBody {
     pub fn entered(&self) -> &[Entered] {
         &self.function.entered
     }
+}
 
+impl<'s> InAttempt<AskingBody> {
     /// The body, walked under every binder: compared with the result
     /// type before it is taken.
     ///
@@ -1017,21 +1045,24 @@ impl<'s> AskingBody {
     ///
     /// `Mismatch`, and the unknown the comparison waits on.
     pub fn answer(self, check: &mut Typing<'s>, body: Typed) -> Rule<FunctionStep> {
-        let result = check.asked_at(self.result)?;
+        let asking = self.taken(check)?;
+        let result = check.asked_at(asking.result)?;
         if body.type_() != result {
             let compared = check.has_type_or_waits(body.type_(), result, |check| {
                 check.value(&body).map_err(Refusal::from)
             })?;
             if let Compared::Waits(blocked, comparison) = compared {
-                let waits = FunctionWaits::Body(self, body);
+                let waits = FunctionWaits::Body(asking, body);
                 return Ok(FunctionStep::Waits(Box::new(Waiting::new(
                     waits, blocked, comparison,
                 ))));
             }
         }
-        self.ended(check, body)
+        asking.ended(check, body)
     }
+}
 
+impl<'s> AskingBody {
     /// The body, at the result type: taken, and the function ends and
     /// writes its node, stating what it ran.
     fn ended(self, check: &mut Typing<'s>, body: Typed) -> Rule<FunctionStep> {

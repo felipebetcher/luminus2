@@ -1,3 +1,6 @@
+//~ RULE syntax.md#definitions/declared-types
+//~ RULE theory.md#classes
+//~ RULE theory.md#where-marks-are-written
 // The class of a type, and where a mark is written.
 
 Word = free type { Of(bits: u64) };

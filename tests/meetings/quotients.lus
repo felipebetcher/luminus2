@@ -1,0 +1,71 @@
+// A quotient where it meets the other features of a statement: what the
+// table of meetings had no program for (`pairs.txt`). Each branch on a
+// class reads nothing of its value, so related values give one value by
+// `.Reflexivity` (syntax.md, A `match` on a quotient).
+//~ RULE syntax.md#match/a-match-on-a-quotient
+(Pointer) = std.memory;
+external Alike: function (a: Natural, b: Natural) -> proposition Type;
+Coin = linear type { (n: u64) };
+Sized = ghost type (n: Natural) {
+    Zero: Self(.Zero),
+    More(k: Natural, rest: Self(k)): Self(.Successor(k)),
+};
+Box = type (T: Type, n: Natural) { (value: T) };
+
+// With recursion: a list of classes, counted.
+counted = ghost function (objective: Objective(Natural), classes: List(Quotient(Alike))) -> Natural {
+    match classes {
+        .Nil { .Zero }
+        .Prepend(head, tail) {
+            match head { .Class(value) { .Successor(self(objective, tail)) } }
+        }
+    }
+};
+
+// With a function written in place.
+lifted = ghost function (objective: Objective(Natural), class: Quotient(Alike)) -> { function (n: Natural) -> Natural } {
+    function (n) { match class { .Class(value) { n } } }
+};
+
+// With a cycle of forward declarations.
+evens: ghost function (objective: Objective(Natural), classes: List(Quotient(Alike))) -> Natural;
+odds: ghost function (objective: Objective(Natural), classes: List(Quotient(Alike))) -> Natural;
+evens = ghost function (objective: Objective(Natural), classes: List(Quotient(Alike))) -> Natural {
+    match classes {
+        .Nil { .Zero }
+        .Prepend(head, tail) { match head { .Class(value) { odds(objective, tail) } } }
+    }
+};
+odds = ghost function (objective: Objective(Natural), classes: List(Quotient(Alike))) -> Natural {
+    match classes {
+        .Nil { .Zero }
+        .Prepend(head, tail) { match head { .Class(value) { .Successor(evens(objective, tail)) } } }
+    }
+};
+
+// With a type whose constructors write their indices, and a some-type.
+indexed = ghost function (objective: Objective(Natural), class: Quotient(Alike), s: Sized(.Zero)) -> Sized(.Zero) {
+    match class { .Class(value) { s } }
+};
+some = ghost function (objective: Objective(Natural), class: Quotient(Alike), b: Box(T = u64)) -> Box(T = u64) {
+    match class { .Class(value) { b } }
+};
+
+// With a hypothesis: the branch contradicts, and `absurd` gives its value.
+never = ghost function (objective: Objective(Natural), class: Quotient(Alike), no: Empty) -> Natural {
+    match class { .Class(value) { absurd() } }
+};
+
+// With a value used once, a write, an address and an order, where code
+// runs: a class is erased, and has one constructor.
+kept = function (objective: Objective(Natural), class: Quotient(Alike), c: Coin) -> Coin {
+    match class { .Class(value) { c } }
+};
+written = function (objective: Objective(Natural), class: Quotient(Alike), n: u64, small: n < 100, at: Pointer(u64)) -> u64 {
+    total = n;
+    match class { .Class(value) { mutable total = total + 1; } };
+    total
+};
+ordered = ghost function (objective: Objective(Natural), class: Quotient(Alike), below: Less(Natural.Zero, Natural.Successor(Natural.Zero))) -> Natural {
+    match class { .Class(value) { .Zero } }
+};

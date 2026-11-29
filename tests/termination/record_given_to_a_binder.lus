@@ -1,0 +1,14 @@
+// theory.md, Rules 6: a binder whose type calls through it is given only
+// what may stand in a type, and so is a code address in a field of a
+// record given there; one that may not end is LUS5003.
+waits = function (n: u64) -> u64 {
+    loop forever unbounded { forever() } //~ ERROR LUS4018
+};
+Ops = free type { (forge: function (n: u64) -> u64, size: u64) };
+use = function (ops: Ops, x: u64) -> (v: u64, same: Equal(v, ops.forge(n = x))) {
+    v = ops.forge(n = x);
+    (v)
+};
+called = function (x: u64) -> u64 {
+    use(ops = Ops.(forge = waits, size = 1), x).v //~ ERROR LUS5003
+};

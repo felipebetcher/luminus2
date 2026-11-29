@@ -95,16 +95,21 @@ public close_heap = tracked function (done: List(Event) = _, effects: Effects(do
     .() = heap;
 };
 
-// ---- Waiting on another --------------------------------------------------
-// Blocking is the right to wait on another agent: a call that holds it may
-// return only when a peer, a lock holder or a thread acts, and that one may
-// never act. A wait that the clock or the hardware ends, `sleep` or the read of
-// a regular file, does not ask it. It is a token with no bytes. `main` holds
-// one from its first statement, with no name, as it holds the Mask of the
-// first thread, and may leave it (lang.md 4.2). A function that does not take
-// one waits on nobody.
-
-public external Blocking: tracked Type;
+// ---- What a loop that never ends observes ---------------------------------
+// An event is observable where this says so: a read, a write and a put are,
+// and the start and the end of a thread are not. A read that fails with
+// `.WouldBlock` leaves no event. A loop with no measure whose every turn
+// does an observable event ends as a server loop does (values.md, How it
+// ends, and library.md, The trace).
+public Observable = function (event: Event) -> proposition Type {
+    match event {
+        .Read { Unit }
+        .Wrote { Unit }
+        .Put { Unit }
+        .Spawned { Empty }
+        .Joined { Empty }
+    }
+};
 
 // ---- Stopping --------------------------------------------------------------
 // `exit` ends the process with a status, and never returns. It gives an

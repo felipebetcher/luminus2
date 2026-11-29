@@ -1,3 +1,4 @@
+//~ RULE tokens.md#traits-and-instances
 // A default whose value reads a binder of an earlier field that only the
 // end of the definition fixes (`language/syntax.md`, Defaults). The
 // `irreflexive` law leaves out `a` of `pick_irreflexive`, which the type

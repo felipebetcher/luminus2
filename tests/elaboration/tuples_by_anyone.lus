@@ -1,0 +1,6 @@
+// syntax.md, Tuple types, Not a resource: anyone can build a tuple, and a
+// tuple type is equal to another of the same types in the same order, up
+// to the names of the fields.
+Pair = (first: u64, second: u64);
+made: Pair = (first = 1, second = 2); //~ RULE syntax.md#tuple-types/not-a-resource
+renamed: (left: u64, right: u64) = made;
