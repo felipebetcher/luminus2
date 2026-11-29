@@ -11,7 +11,7 @@ what the compiler says, and where the defect is judged to be. Run one with
   written with a type that failed keeps its type. Two wrong bindings of one
   body are two LUS2001, and `b: u64 = a` after a failed `a: Word = n` is a
   second LUS2001. The compiler stops at the first error of a definition
-  (`definition.rs`: "a definition that fails gives one error"); usage and
+  (`walk/definition.rs`: "a definition that fails gives one error"); usage and
   action errors are already gathered, type errors are not.
 - `traits/errors.lus`, `smallest`. errors.md, What a run reports (the
   binders of a call are checked in the order of the declaration, and one
@@ -28,7 +28,7 @@ what the compiler says, and where the defect is judged to be. Run one with
 - `actions/local_with_an_address.lus`, `in_a_type`. theory.md, Rules 6: a
   definition whose body binds a local with an address is an action, and a
   call of it in a type is LUS4021. The compiler takes `f(1)` as a term in
-  the type and says LUS3001 for the hole (`actions.rs`; `twice`, two calls
+  the type and says LUS3001 for the hole (`asking/actions.rs`; `twice`, two calls
   are two values, passes).
 - `termination/record_given_to_a_binder.lus`, `use` and `called`. theory.md,
   Rules 6, third kind (a call through a field of a binder whose type calls
@@ -134,11 +134,11 @@ The coverage test fails on each (a code of the table no program expects).
   taken by the checker alone, and no program can name or take it, so no
   program can break the rule; a breach is a fault of the compiler
   (LUS9003). Given by `luminus_typing` (`typed.rs`, `take_place_frame`)
-  through `luminus_checker` (`usage.rs`). Defect: those two and
+  through `luminus_checker` (`report/usage.rs`). Defect: those two and
   `luminus_diagnostics`.
 - LUS2016 for "no statement stands here to bind it in front"
-  (`luminus_checker`: `operators.rs`, `places.rs`, `records.rs`,
-  `cells.rs`): values.md no longer names such a position, since every
+  (`luminus_checker`: `walk/operators.rs`, `walk/places.rs`,
+  `walk/records.rs`, `walk/cells.rs`): values.md no longer names such a position, since every
   expression that runs is in a statement (Hoisting). No program reaching
   it was found.
 
