@@ -20,6 +20,7 @@ use crate::value::RigidNode;
 use crate::value::Value;
 use luminus_terms::Class;
 use luminus_terms::Declaration;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
 use luminus_work::run::Wrong;
 use luminus_work::run::refusal;
@@ -39,16 +40,16 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let former = self.state.region()[rigid];
+        let former = self.state().region()[rigid];
         if !matches!(
-            self.state.declaration(&self.work, former.global()),
+            self.state().declaration(self.work(), former.global()),
             Some(Declaration::Former { .. })
         ) {
             return Ok(None);
         }
         let constructors = self
-            .state
-            .constructor_mentions(&self.work, former.mention());
+            .state()
+            .constructor_mentions(self.work(), former.mention());
         if let [constructor] = constructors[..] {
             let built = self.constructor_built(former, 0, constructor)?;
             return Ok((built != crate::built::Built::Never).then_some(0));
@@ -59,8 +60,8 @@ impl<'s> Converting<'s> {
             if self.constructor_built(former, number, constructor)? == crate::built::Built::Never {
                 continue;
             }
-            let before = self.state.region().refined();
-            let scrutinee = self.state.values().local(type_);
+            let before = self.state().region().refined();
+            let scrutinee = self.state_mut().values().local(type_);
             let fits =
                 self.fit::<Refusal>(former, constructor, type_, scrutinee, Environment::EMPTY);
             self.refine_to(before);
@@ -77,7 +78,7 @@ impl<'s> Converting<'s> {
     /// Whether a constructor fits the type of a scrutinee. None where it
     /// does not; otherwise what its branch is checked with, the variables
     /// defined being in force.
-    pub fn fit<E: From<Refusal>>(
+    pub(crate) fn fit<E: From<Refusal>>(
         &mut self,
         former: RigidNode,
         constructor: Mention,
@@ -85,7 +86,7 @@ impl<'s> Converting<'s> {
         scrutinee: Value,
         environment: Environment,
     ) -> Result<Option<Fitted>, E> {
-        let before = self.state.region().refined();
+        let before = self.state().region().refined();
         let constructed = self
             .constructed(former, constructor, environment)
             .map_err(refusal)?;
@@ -132,12 +133,12 @@ impl<'s> Converting<'s> {
     /// The equations of the indices of a `type` applied, the type of a
     /// scrutinee, with those of the type a constructor gives: each at the
     /// type its index has under the indices before it, on its own side.
-    pub fn index_equations(
+    pub(crate) fn index_equations(
         &mut self,
         former: RigidNode,
         constructed_type: Value,
     ) -> Result<Vec<Equation>, Wrong> {
-        let parameters = self.state.parameters(&self.work, former.global())?;
+        let parameters = self.state().parameters(self.work(), former.global())?;
         let given = former.arguments().unwrap_or(Arguments::NONE);
         if given.count() == parameters {
             return Ok(Vec::new());
@@ -145,7 +146,7 @@ impl<'s> Converting<'s> {
         let Value::Rigid(other) = self.weak_head(constructed_type)? else {
             return Err(Wrong::ConstructorResult);
         };
-        let other = self.state.region()[other]
+        let other = self.state().region()[other]
             .arguments()
             .unwrap_or(Arguments::NONE);
         if other.count() != given.count() {
@@ -160,8 +161,8 @@ impl<'s> Converting<'s> {
             (self.telescope_of(closure)?, self.telescope_of(closure)?);
         let mut equations = Vec::with_capacity((given.count() - parameters) as usize);
         for position in 0..given.count() {
-            let left = self.state.region().value(given.start() + position);
-            let right = self.state.region().value(other.start() + position);
+            let left = self.state().region().value(given.start() + position);
+            let right = self.state().region().value(other.start() + position);
             let (left, right) = (
                 left.ok_or(Wrong::Malformed)?,
                 right.ok_or(Wrong::Malformed)?,
@@ -191,8 +192,8 @@ impl<'s> Converting<'s> {
     /// for a family whose constructors never meet. A table of the
     /// constructors by the head of their first index would ask only the
     /// pairs that share one. Kept for each former of a check.
-    pub fn needs_tag(&mut self, former: Global) -> Result<bool, Refusal> {
-        if self.state.constructors(&self.work, former).len() < 2 {
+    pub(crate) fn needs_tag(&mut self, former: Global) -> Result<bool, Refusal> {
+        if self.state().constructors(self.work(), former).len() < 2 {
             return Ok(false);
         }
         let key = (former.source(), former.member());
@@ -201,8 +202,8 @@ impl<'s> Converting<'s> {
         {
             return Ok(*known);
         }
-        let mention = self.state.by_rule(former)?;
-        let parameters = self.state.parameters(&self.work, former)?;
+        let mention = self.state_mut().by_rule(former)?;
+        let parameters = self.state().parameters(self.work(), former)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let indexed = match self.weak_head(declared)? {
             Value::FunctionType(closure) => {
@@ -220,17 +221,17 @@ impl<'s> Converting<'s> {
             return Ok(true);
         };
         let node = RigidNode::new(mention, Some(arguments));
-        let constructors = self.state.constructor_mentions(&self.work, mention);
+        let constructors = self.state().constructor_mentions(self.work(), mention);
         let mut meet = false;
         'pairs: for (number, &one) in constructors.iter().enumerate() {
             for &other in &constructors[number + 1..] {
-                let before = self.state.region().refined();
+                let before = self.state().region().refined();
                 let one = self.constructed(node, one, crate::value::Environment::EMPTY)?;
                 let other = self.constructed(node, other, crate::value::Environment::EMPTY)?;
                 let Value::Rigid(left) = self.weak_head(one.type_)? else {
                     return Err(Wrong::ConstructorResult.into());
                 };
-                let left = node.at(self.state.region()[left].arguments());
+                let left = node.at(self.state().region()[left].arguments());
                 let equations = self.index_equations(left, other.type_)?;
                 let fit = self.unify_indices(equations, |_, _, _| {})?;
                 self.refine_to(before);
@@ -247,12 +248,12 @@ impl<'s> Converting<'s> {
     /// The binders of a constructor of a `type` applied, the parameters
     /// of the type given: its fields are those left. None for a
     /// constructor with no binder.
-    pub fn fields_of(
+    pub(crate) fn fields_of(
         &mut self,
         former: RigidNode,
         constructor: Mention,
     ) -> Result<(Option<Telescope>, Value), Wrong> {
-        let parameters = self.state.parameters(&self.work, former.global())?;
+        let parameters = self.state().parameters(self.work(), former.global())?;
         let given = former.arguments().unwrap_or(Arguments::NONE);
         if given.count() < parameters {
             return Err(Wrong::FieldCount);
@@ -262,7 +263,7 @@ impl<'s> Converting<'s> {
             Value::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 for position in 0..parameters {
-                    let value = self.state.region().value(given.start() + position);
+                    let value = self.state().region().value(given.start() + position);
                     self.give(&mut telescope, value.ok_or(Wrong::Malformed)?)
                         .map_err(|_| Wrong::FieldCount)?;
                 }
@@ -276,28 +277,31 @@ impl<'s> Converting<'s> {
 
     /// A constructor of the type of a scrutinee over new variables for
     /// its fields, inside an environment.
-    pub fn constructed(
+    pub(crate) fn constructed(
         &mut self,
         former: RigidNode,
         constructor: Mention,
         environment: Environment,
     ) -> Result<Constructed, Wrong> {
-        let parameters = self.state.parameters(&self.work, former.global())?;
+        let parameters = self.state().parameters(self.work(), former.global())?;
         let of_type = former.arguments().unwrap_or(Arguments::NONE);
         let (mut telescope, declared) = self.fields_of(former, constructor)?;
         let fields = telescope
             .as_ref()
             .map_or(0, |telescope| telescope.count() - parameters);
-        let given = self.state.values().reserve((parameters + fields) as usize);
+        let given = self
+            .state_mut()
+            .values()
+            .reserve((parameters + fields) as usize);
         let frame = self
-            .state
+            .state_mut()
             .values()
             .frame_over(environment, given.start() + parameters);
         let inside = Environment::of(environment, frame, fields);
         let mut bound = Vec::with_capacity(fields as usize);
         for position in 0..given.count() {
             let value = if position < parameters {
-                let value = self.state.region().value(of_type.start() + position);
+                let value = self.state().region().value(of_type.start() + position);
                 value.ok_or(Wrong::Malformed)?
             } else {
                 let Some(telescope) = &mut telescope else {
@@ -308,13 +312,15 @@ impl<'s> Converting<'s> {
                 bound.push((variable, mark));
                 variable
             };
-            self.state.values().give(given.start() + position, value);
+            self.state_mut()
+                .values()
+                .give(given.start() + position, value);
         }
         let type_ = match &telescope {
             Some(telescope) => self.result(telescope)?,
             None => declared,
         };
-        let value = self.state.values().rigid(RigidNode::new(
+        let value = self.state_mut().values().rigid(RigidNode::new(
             constructor,
             (given.count() > 0).then_some(given),
         ));
@@ -332,14 +338,14 @@ impl<'s> Converting<'s> {
     /// that takes it up stands under it again (`refined_as`).
     #[must_use]
     pub fn refinement(&self) -> Option<Refinement> {
-        self.state.region().refined()
+        self.state().region().refined()
     }
 
     /// Whether what was learned under a refinement still holds: it is
     /// among those in force, or is none. O(the refinements in force).
     #[must_use]
     pub fn in_force(&self, refinement: Option<Refinement>) -> bool {
-        self.state.region().in_force(refinement)
+        self.state().region().in_force(refinement)
     }
 }
 

@@ -1,0 +1,520 @@
+//! The roles the compiler reads (`language/library.md`, Roles), and the
+//! run's table of the declaration that plays each.
+//!
+//! A form of the language that stands for a definition of the library
+//! reads it through a role. The roles are one closed list, `Role`, as
+//! rustc's lang items and Agda's builtins are; each has the name
+//! `#[role(name)]` writes, which is the name of the declaration that plays
+//! it in the library. That name is read by the attribute alone: no scope is
+//! searched by it, so a file that binds the name to something else changes
+//! no role.
+//!
+//! The run's table (`Roles`, in `Program`) holds the module and the
+//! statement of the one declaration of each role, made from the syntax
+//! when the run loads (`declared`): a second declaration is LUS1007 where
+//! it is read (`luminus_checker`, `state/attributes.rs`), and plays nothing. A role the checker
+//! writes into terms has the type it is read at, written beside its
+//! variant as source text (`Expected`), which the checker checks
+//! (`luminus_checker`, `state/roles.rs`).
+//!
+//! Time: O(1) for a lookup. `declared` is O(the attributes of a file).
+
+use luminus_structures::Map;
+use luminus_syntax::{Expression, Statement, StatementForm};
+
+macro_rules! roles {
+    (@expected) => {
+        None
+    };
+    (@expected $type_:literal) => {
+        Some(Expected {
+            type_: $type_,
+            constructors: &[],
+        })
+    };
+    (@expected $type_:literal { $($number:literal : $constructor:literal),* $(,)? }) => {
+        Some(Expected {
+            type_: $type_,
+            constructors: &[$(($number, $constructor)),*],
+        })
+    };
+    ($($variant:ident = $name:literal
+        $(: $type_:literal $({ $($number:literal : $constructor:literal),* $(,)? })?)?,)*) => {
+        /// A role the compiler reads.
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+        pub enum Role {
+            $($variant,)*
+        }
+
+        impl Role {
+            /// Every role, in the order of the table.
+            pub const ALL: &[Role] = &[$(Self::$variant,)*];
+
+            /// The name `#[role(name)]` writes.
+            #[must_use]
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name,)*
+                }
+            }
+
+            /// The role a name of `#[role(name)]` is, where it is one.
+            #[must_use]
+            pub fn of_name(text: &str) -> Option<Self> {
+                match text {
+                    $($name => Some(Self::$variant),)*
+                    _ => None,
+                }
+            }
+
+            /// The type a declaration that plays the role has, where no
+            /// rule checks it (`fits_expected`).
+            #[must_use]
+            pub fn expected(self) -> Option<Expected> {
+                match self {
+                    $(Self::$variant => roles!(@expected $($type_ $({ $($number : $constructor),* })?)?),)*
+                }
+            }
+        }
+    };
+}
+
+roles! {
+    // The names the rules know (`luminus_rules`, `known.rs`).
+    Unit = "Unit",
+    Empty = "Empty",
+    Equal = "Equal",
+    Equivalent = "Equivalent",
+    Quotient = "Quotient",
+    // A judgment read off a type holds for good and is no data: its proof is
+    // a proposition, so a lambda captures it and two holes of it convert
+    // (`language/proofs.md`). `Plain` is a function type, objective as one.
+    Objective = "Objective": "function (P: Type) -> proposition Type",
+    Splits = "Splits": "function (T: Type) -> proposition Type",
+    Capturable = "Capturable": "function (P: Type) -> proposition Type",
+    NoSize = "NoSize": "function (T: Type) -> proposition Type",
+    Plain = "Plain",
+    NoMask = "NoMask": "function (S: Type) -> proposition Type",
+    OneValue = "OneValue": "function (T: Type) -> proposition Type",
+    Depth = "depth",
+    Nodes = "nodes",
+    Computes = "Computes",
+    Gives = "Gives",
+    Natural = "Natural",
+    Integer = "Integer",
+    Bool = "Bool",
+    List = "List",
+    Sign = "Sign",
+    Width = "Width",
+    FixedInteger = "FixedInteger",
+    Part = "Part",
+    Rational = "Rational",
+    NaturalSum = "natural_sum",
+    TruncatedDifference = "truncated_difference",
+    Half = "half",
+    QuotientCount = "quotient_count",
+    RemainderCount = "remainder_count",
+    NaturalProduct = "natural_product",
+    PowerOfTwo = "power_of_two",
+    NaturalLessOrEqual = "NaturalLessOrEqual",
+    SignedDifference = "signed_difference",
+    NaturalOf = "natural",
+    IntegerOf = "integer",
+    NaturalTotalQuotient = "natural_total_quotient",
+    NaturalTotalRemainder = "natural_total_remainder",
+    IntegerTotalQuotient = "integer_total_quotient",
+    IntegerTotalRemainder = "integer_total_remainder",
+    FlooredQuotient = "floored_quotient",
+    Modulo = "modulo",
+    IntegerMinimum = "integer_minimum",
+    IntegerMaximum = "integer_maximum",
+    // The declared formers the backend's table lays out, or the rules of
+    // a record in a cell read (`luminus_rules`, `layout.rs`, `cells.rs`),
+    // and `Frozen`, which the search for tokens thaws (`luminus_checker`, `tokens/frozen.rs`).
+    Frozen = "Frozen": "function (T: Type = _, at: Pointer(T), content: Content(T)) -> ghost Type",
+    Thread = "Thread",
+    Array = "Array",
+    Shell = "Shell",
+    NamedPiece = "Piece": "ghost Type" { 0: "function (T: tracked Type = _, token: ghost T) -> Piece" },
+    Option = "Option": "ghost function (T: Type) -> Type" { 0: "function (T: Type) -> Option(T)" },
+    // What `main` is (`language/library.md`, `main`).
+    Effects = "Effects": "function (done: List(Event)) -> tracked Type",
+    Event = "Event": "ghost Type",
+    Exited = "Exited": "tracked Type",
+    Result = "Result": "ghost function (T: Type, E: Type) -> Type",
+    Access = "Access",
+    // The traits of the moves of a token (`language/tokens.md`, The
+    // moves), whose instances the search writes its moves through.
+    Fractional = "Fractional": "ghost function (Token: function (part: Part) -> tracked Type) -> free Type" { 0: "function (Token: function (part: Part) -> tracked Type, split: tracked function (p: Part, q: Part, whole: Token(part_sum(p, q))) -> (left: Token(p), right: Token(q)), join: tracked function (p: Part, q: Part, left: Token(p), right: Token(q)) -> (whole: Token(part_sum(p, q)))) -> Fractional(Token)" },
+    Freezable = "Freezable": "ghost function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type, Fact: function (T: Type, at: Pointer(T), content: Content(T)) -> ghost Type) -> free Type" { 0: "function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type, Fact: function (T: Type, at: Pointer(T), content: Content(T)) -> ghost Type, freeze: tracked function (T: Type = _, at: Pointer(T), content: ghost Content(T) = _, part: Part = _, token: Token(T, at, content, part) = _) -> Fact(T, at, content), thaw: tracked function (T: Type, at: Pointer(T), content: ghost Content(T), splits: Splits(T) = _, fact: Fact(T, at, content)) -> (part: Part, token: Token(T, at, content, part))) -> Freezable(Token, Fact)" },
+    Divisible = "Divisible": "ghost function (Token: function (T: Type, at: Pointer(T), part: Part) -> tracked Type) -> ghost Type" { 0: "function (Token: function (T: Type, at: Pointer(T), part: Part) -> tracked Type) -> Divisible(Token)" },
+    Shelled = "Shelled": "ghost function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type) -> ghost Type" { 0: "function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type) -> Shelled(Token)" },
+    Forgettable = "Forgettable": "ghost function (Token: function (T: free Type, at: Pointer(T), content: Content(T)) -> tracked Type) -> free Type" { 0: "function (Token: function (T: free Type, at: Pointer(T), content: Content(T)) -> tracked Type, forget: tracked function (T: free Type, at: Pointer(T), content: ghost Content(T), token: Token(T, at, content)) -> (token: Token(T, at, .Uninitialized))) -> Forgettable(Token)" },
+    Sliceable = "Sliceable": "ghost function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type) -> free Type" { 0: "function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type, cut: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), cells: ghost Array(T, n), part: Part, k: Natural, within: k <= n = _, access: Token(Array(T, n), at, cells, part)) -> (left: Token(Array(T, k), at_offset(at, 0, count = k), take(k, cells), part), right: Token(Array(T, truncated_difference(n, k)), at_offset(at, k, count = truncated_difference(n, k)), drop(k, cells), part)), mend: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), cells: ghost Array(T, n), part: Part, k: Natural, within: k <= n = _, left: Token(Array(T, k), at_offset(at, 0, count = k), take(k, cells), part), right: Token(Array(T, truncated_difference(n, k)), at_offset(at, k, count = truncated_difference(n, k)), drop(k, cells), part)) -> (access: Token(Array(T, n), at, cells, part)), as_cell: tracked function (T: linear Type, at: Pointer(Array(T, 1)), cells: ghost Array(T, 1), part: Part, access: Token(Array(T, 1), at, cells, part)) -> (cell: Token(T, at_cell(at, 0), content_at(cells, 0), part)), as_array: tracked function (T: linear Type, at: Pointer(Array(T, 1)), cells: ghost Array(T, 1), part: Part, cell: Token(T, at_cell(at, 0), content_at(cells, 0), part)) -> (access: Token(Array(T, 1), at, cells, part)), spread: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), access: Token(Array(T, n), at, .Uninitialized, 1)) -> (access: Token(Array(T, n), at, [.Uninitialized; n], 1)), gather: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), access: Token(Array(T, n), at, [.Uninitialized; n], 1)) -> (access: Token(Array(T, n), at, .Uninitialized, 1))) -> Sliceable(Token)" },
+    Reinterpretable = "Reinterpretable": "ghost function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type) -> free Type" { 0: "function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type, as_bytes: tracked function (T: Type = _, at: Pointer(T), content: Content(T) = _, access: Token(T, at, content, 1) = _) -> _, as_full_bytes: tracked function (T: Type = _, at: Pointer(T), item: ghost T = _, part: Part, filled: Filled(item) = _, access: Token(T, at, .Initialized(item), part)) -> _, as_value: tracked function (T: Type, raw: Pointer(Array(Byte, size_of(layout(T)))), bytes: ghost Array(Byte, size_of(layout(T))) = _, part: Part = _, valid: Valid(T, bytes) = _, kept: Kept(T, bytes, part) = _, aligned: _ = _, access: Token(Array(Byte, size_of(layout(T))), raw, bytes, part)) -> _, as_uninitialized: tracked function (T: Type = _, raw: Pointer(Array(Byte, size_of(layout(T)))), whole: whole(layout(T)) == .Yes = _, aligned: _ = _, access: Token(Array(Byte, size_of(layout(T))), raw, [.Uninitialized; size_of(layout(T))], 1) = _) -> _) -> Reinterpretable(Token)" },
+    EqualContentsGiveEqualArrays = "equal_contents_give_equal_arrays": "function (T: linear Type = _, n: Natural = _, a: ghost Array(T, n) = _, b: ghost Array(T, n) = _, same: Equal(T = List(Content(T)), a, b)) -> a == b",
+    // The token of an invariant that is open, and the instructions of the
+    // target an atomic region admits (`luminus_rules`, `replay/region.rs`).
+    Opened = "Opened",
+    Fence = "fence",
+    Load = "load",
+    Store = "store",
+    CompareExchange = "compare_exchange",
+    ReadModifyWrite = "read_modify_write",
+    RiseLoad = "rise_load",
+    RiseStore = "rise_store",
+    SequentialLoad = "sequential_load",
+    SequentialStore = "sequential_store",
+    SequentialCompareExchange = "sequential_compare_exchange",
+    SequentialReadModifyWrite = "sequential_read_modify_write",
+    // The formers of the backend's table, which `layout` reads
+    // (`language/compilation.md`, Layout), and `layout` itself.
+    Pointer = "Pointer",
+    Byte = "Byte",
+    Unaligned = "Unaligned",
+    Pack = "pack",
+    Unpack = "unpack",
+    Float = "Float": "function (precision: Precision) -> free Type",
+    Precision = "Precision",
+    LayoutOf = "layout": "function (T: Type) -> Layout",
+    Layout = "Layout": "ghost Type" { 0: "function (kind: Scalar, size: Natural, align: Natural) -> Layout" },
+    Scalar = "Scalar": "ghost Type" { 0: "function (signed: Bool) -> Scalar" },
+    // A read and a write of a cell (`language/memory.md`).
+    Allocate = "allocate",
+    Read = "read": "function (T: free Type = _, at: Pointer(T), content: Content(T) = _, part: Part = _, full: Full(content) = _, access: Access(at, content, part = part) = _) -> (got: T, same: .Initialized(got) == content, access: Access(at, content, part = part))",
+    MoveOut = "move_out": "function (T: linear Type = _, at: Pointer(T), content: Content(T) = _, full: Full(content) = _, access: Access(at, content) = _) -> (got: T, same: .Initialized(got) == content, access: Access(at, .Uninitialized))",
+    Write = "write": "function (T: linear Type = _, at: Pointer(T), access: Access(at, .Uninitialized) = _, value: T) -> (access: Access(at, value))",
+    // The number of an address, and `==` and `!=` on two.
+    AddressOf = "address": "function (T: Type = _, at: Pointer(T)) -> FixedInteger(.Unsigned, .Bits64)",
+    DecideAddressEqual = "decide_address_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) == address(at = b))",
+    DecideAddressNotEqual = "decide_address_not_equal": "function (T: Type, a: Pointer(T), b: Pointer(T)) -> Decision(address(at = a) != address(at = b))",
+    // What the checker knows of the tokens it holds (`luminus_checker`, `search/token_facts.rs`),
+    // each a look at the tokens it takes (`luminus_rules`, `looks.rs`).
+    TokenBounded = "bounded": "tracked function (T: Type, at: Pointer(T), content: ghost Content(T), part: Part, sized: _, access: Access(at, content, part = part)) -> (access, fact: _)",
+    TokensApart = "apart": "tracked function (T: Type = _, a: Pointer(T), b: Pointer(T), x: ghost Content(T) = _, y: ghost Content(T) = _, p: Part = _, q: Part = _, above: _ = _, sized: _ = _, left: Access(a, x, part = p), right: Access(b, y, part = q)) -> (left, right, fact: Not(Equal(a, b)))",
+    TokensAgree = "agree": "tracked function (T: Type = _, at: Pointer(T), x: ghost Content(T) = _, y: ghost Content(T) = _, p: Part = _, q: Part = _, sized: _ = _, left: Access(at, x, part = p), right: Access(at, y, part = q)) -> (left, right, fact: Equal(x, y))",
+    BelowFrozen = "below_frozen": "tracked function (T: Type, at: Pointer(T), x: Content(T), y: Content(T), part: Part, sized: _, access: Access(at, x, part = part), frozen: Frozen(at, y)) -> (access, fact: _, same: Equal(x, y))",
+    Placed = "placed": "tracked function (T: Type = _, at: Pointer(T), content: ghost Content(T) = _, part: Part = _, access: Access(at, content, part = part) = _) -> (access, aligned: _, not_null: _, inside: _)",
+    // A view of a type into a number system, and the facts the checker
+    // makes through one (`luminus_checker`, `asking/views.rs`).
+    View = "View": "ghost function (T: Type, N: Type) -> ghost Type",
+    ViewEqual = "equal_have_equal_numbers": "function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, same: a == b) -> view.number(a) == view.number(b)",
+    ViewDiffer = "differing_have_differing_numbers": "function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, differ: a != b) -> view.number(a) != view.number(b)",
+    ViewNotDiffer = "not_differing_have_numbers_not_differing": "function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, same: Not(a != b)) -> Not(view.number(a) != view.number(b))",
+    ViewInRange = "number_in_range": "function (T: Type = _, N: Type = _, view: View(T, N), x: T) -> view.Range(view.number(x))",
+    ViewInjective = "equal_numbers_give_equal_values": "function (T: Type = _, N: Type = _, view: View(T, N), a: T, b: T, same: view.number(a) == view.number(b)) -> a == b",
+    // The lemmas a proof of decided equality is written with.
+    Symmetry = "symmetry": "function (T: Type = _, a: T = _, b: T = _, equal: a == b) -> b == a",
+    Transitivity = "transitivity": "function (T: Type = _, a: T = _, b: T = _, c: T = _, ab: a == b, bc: b == c) -> a == c",
+    Congruence = "congruence": "function (A: Type = _, B: Type = _, f: ghost function (x: A) -> B, a: A = _, b: A = _, equal: a == b) -> f(a) == f(b)",
+    // What the checker writes for a form of the language.
+    Not = "Not": "function (P: Type) -> proposition Type",
+    Decision = "Decision": "ghost function (P: ghost Type) -> free Type",
+    // What a cell holds, and its full form (`language/memory.md`).
+    Content = "Content",
+    ArrayLength = "array_length",
+    // The cell of a local with an address (`language/memory.md`).
+    Frame = "Frame",
+    FrameCell = "cell": "function (T: linear Type) -> (at: Pointer(T), access: Access(at, .Uninitialized), mark: Frame(at))",
+    Held = "held",
+    EndCell = "end_cell",
+    Text = "Text": "free Type",
+    TextOf = "text_of": "ghost function (bytes: List(FixedInteger(.Unsigned, .Bits8))) -> Text",
+    TextAddress = "text_address",
+    TextFrozen = "text_frozen": "function (bytes: constant List(FixedInteger(.Unsigned, .Bits8))) -> Frozen(text_address(bytes), text_of(bytes))",
+    ConstantAddress = "constant_address",
+    ConstantFrozen = "constant_frozen": "function (T: Type = _, value: constant T) -> Frozen(constant_address(value), value)",
+    ReadAt = "read_at": "function (T: free Type = _, n: Natural = _, at: Pointer(Array(T, n)), cells: ghost Array(T, n) = _, part: Part = _, i: FixedInteger(.Unsigned, .Bits64), inside: i < n = _, full: Full(content_at(cells, i)) = _, access: Access(at, cells, part = part)) -> (got: T, same: .Initialized(got) == content_at(cells, i), access: Access(at, cells, part = part))",
+    MoveOutAt = "move_out_at": "function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), cells: ghost Array(T, n) = _, i: FixedInteger(.Unsigned, .Bits64), inside: i < n, full: Full(content_at(cells, i)), access: Access(at, cells)) -> (got: T, same: .Initialized(got) == content_at(cells, i), access: Access(at, update(cells, i, .Uninitialized)))",
+    WriteAt = "write_at": "function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), cells: ghost Array(T, n) = _, i: FixedInteger(.Unsigned, .Bits64), inside: i < n = _, empty: content_at(cells, i) == .Uninitialized = _, access: Access(at, cells) = _, value: T) -> (access: Access(at, update(cells, i, value)))",
+    IndexOf = "index": "function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: FixedInteger(.Unsigned, .Bits64), inside: i < n = _) -> (cell: Pointer(T), same: Equal(cell, at_cell(at, i)))",
+    AtCell = "at_cell": "ghost function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: Natural) -> Pointer(T)",
+    AtOffset = "at_offset",
+    Outer = "outer",
+    Retype = "retype",
+    Full = "Full": "ghost function (T: Type = _, content: Content(T)) -> ghost Type",
+    Filled = "Filled": "function (T: Type = _, value: T) -> ghost Type",
+    DecideNot = "decide_not": "function (P: ghost Type, decided: Decision(P), objective: Objective(P)) -> Decision(Not(P))",
+    Accessible = "Accessible": "ghost function (T: Type = _, less: function (small: T, big: T) -> ghost Type, x: T) -> ghost Type",
+    EveryNaturalIsAccessible = "every_natural_is_accessible": "function (n: Natural = _) -> Accessible(Less, n)",
+    NaturalFirstPairsAreAccessible = "natural_first_pairs_are_accessible": "function (B: Type = _, less_b: function (small: B, big: B) -> ghost Type = _, all_b: function (b: B = _) -> Accessible(less_b, b), objective_b: Objective(B)) -> function (pair: (first: Natural, second: B) = _) -> Accessible(function (small, big) { Lexicographic(Less, less_b, small, big) }, pair)",
+    Length = "length": "function (T: Type = _, items: List(T)) -> Natural",
+    // The lists of the cells of an array (`language/proofs.md`,
+    // Contents).
+    Append = "append": "function (T: Type = _, left: List(T), right: List(T)) -> List(T)",
+    Take = "take": "function (T: Type = _, count: Natural, items: List(T)) -> List(T)",
+    Drop = "drop": "function (T: Type = _, count: Natural, items: List(T)) -> List(T)",
+    Update = "update": "function (T: Type = _, c: List(Content(T)), i: Natural, value: Content(T)) -> List(Content(T))",
+    Contents = "contents": "function (T: Type = _, items: List(T)) -> List(Content(T))",
+    ContentAt = "content_at": "function (T: Type = _, c: List(Content(T)), i: Natural) -> Content(T)",
+    // What `Full` and `Filled` are shown by (`language/proofs.md`, `Filled`).
+    FilledCells = "FilledCells": "function (T: Type = _, cells: List(Content(T))) -> ghost Type",
+    Solid = "Solid": "function (T: Type) -> ghost Type",
+    ValueWithoutArrayIsFilled = "value_without_array_is_filled": "ghost function (T: Type = _, value: T, none: _) -> Filled(value)",
+    PrependKeepsCellsFilled = "prepend_keeps_cells_filled": "function (T: Type = _, value: T, rest: List(Content(T)), here: Filled(value), others: FilledCells(rest)) -> FilledCells(.Prepend(.Initialized(value), rest))",
+    Lexicographic = "Lexicographic": "ghost function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B)) -> ghost Type" { 0: "function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B), smaller: less_a(small.first, big.first)) -> Lexicographic(less_a, less_b, small, big)", 1: "function (A: Type = _, B: Type = _, less_a: function (small: A, big: A) -> ghost Type, less_b: function (small: B, big: B) -> ghost Type, small: (first: A, second: B), big: (first: A, second: B), same: small.first == big.first, smaller: less_b(small.second, big.second)) -> Lexicographic(less_a, less_b, small, big)" },
+    Replicate = "replicate": "function (T: Type = _, count: Natural, item: T) -> List(T)",
+    // The operations at each number (`luminus_checker`, `walk/operators.rs`).
+    NaturalDifference = "natural_difference": "function (a: Natural, b: Natural, fits: NaturalLessOrEqual(b, a)) -> Natural",
+    NaturalQuotient = "natural_quotient": "function (a: Natural, b: Natural, nonzero: b != 0) -> Natural",
+    NaturalRemainder = "natural_remainder": "function (a: Natural, b: Natural, nonzero: b != 0) -> Natural",
+    NaturalLess = "NaturalLess": "function (m: Natural, n: Natural) -> proposition Type",
+    IntegerSum = "integer_sum",
+    IntegerNegation = "integer_negation",
+    IntegerDifference = "integer_difference": "function (x: Integer, y: Integer) -> Integer",
+    IntegerProduct = "integer_product",
+    IntegerQuotient = "integer_quotient": "function (x: Integer, y: Integer, nonzero: y != 0) -> Integer",
+    IntegerRemainder = "integer_remainder": "function (x: Integer, y: Integer, nonzero: y != 0) -> Integer",
+    IntegerLess = "IntegerLess": "function (x: Integer, y: Integer) -> proposition Type",
+    IntegerLessOrEqual = "IntegerLessOrEqual",
+    Absurd = "absurd": "function (T: Type = _, e: Empty = _) -> T",
+    Convert = "convert": "function (from_sign: constant Sign = _, from_width: constant Width = _, sign: constant Sign = _, width: constant Width = _, x: FixedInteger(from_sign, from_width), fits: _, under: _) -> (to: FixedInteger(sign, width), same: _)",
+    FixedIntegerSum = "fixed_integer_sum": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), fits: _, under: _) -> (sum: FixedInteger(sign, width), same: _)",
+    FixedIntegerDifference = "fixed_integer_difference": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), fits: _, under: _) -> (difference: FixedInteger(sign, width), same: _)",
+    FixedIntegerProduct = "fixed_integer_product": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), fits: _, under: _) -> (product: FixedInteger(sign, width), same: _)",
+    FixedIntegerQuotient = "fixed_integer_quotient": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), not_zero: _, divides: _) -> (quotient: FixedInteger(sign, width), same: _)",
+    FixedIntegerRemainder = "fixed_integer_remainder": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width), not_zero: _, divides: _) -> (remainder: FixedInteger(sign, width), same: _)",
+    FixedIntegerMinimum = "fixed_integer_minimum": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (minimum: FixedInteger(sign, width), same: _)",
+    FixedIntegerMaximum = "fixed_integer_maximum": "function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> (maximum: FixedInteger(sign, width), same: _)",
+    FixedIntegerLess = "FixedIntegerLess": "function (sign: Sign = _, width: Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> proposition Type",
+    FixedIntegerLessOrEqual = "FixedIntegerLessOrEqual": "function (sign: Sign = _, width: Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> proposition Type",
+    PartFraction = "part_fraction",
+    PartQuotient = "part_quotient",
+    PartInverse = "part_inverse",
+    PartSum = "part_sum",
+    PartProduct = "part_product",
+    PartLess = "PartLess",
+    PartLessOrEqual = "PartLessOrEqual",
+    // What decided arithmetic reads of a part and of a rational
+    // (`luminus_rules`, `reading.rs`, fractions).
+    PartTop = "part_top": "function (p: Part) -> Natural",
+    PartBottom = "part_bottom": "function (p: Part) -> Natural",
+    PartHalf = "part_half",
+    PartRest = "part_rest",
+    PartTopIsPositive = "part_top_is_positive",
+    PartBottomIsPositive = "part_bottom_is_positive",
+    PartFractionKeepsRatio = "part_fraction_keeps_ratio",
+    PartsOfEqualCrossProductsAreEqual = "parts_of_equal_cross_products_are_equal",
+    RationalTop = "rational_top": "function (x: Rational) -> Integer",
+    RationalBottom = "rational_bottom": "function (x: Rational) -> Natural",
+    RationalFraction = "rational_fraction",
+    RationalSum = "rational_sum",
+    RationalProduct = "rational_product",
+    RationalNegation = "rational_negation",
+    RationalDivided = "rational_divided",
+    RationalInverse = "rational_inverse",
+    RationalDifference = "rational_difference",
+    RationalLess = "RationalLess",
+    RationalLessOrEqual = "RationalLessOrEqual",
+    RationalBottomIsPositive = "rational_bottom_is_positive",
+    RationalFractionKeepsRatio = "rational_fraction_keeps_ratio",
+    RationalsOfEqualCrossProductsAreEqual = "rationals_of_equal_cross_products_are_equal",
+    // The decisions of the comparisons.
+    DecideNaturalLess = "decide_natural_less": "ghost function (a: Natural, b: Natural) -> Decision(NaturalLess(a, b))",
+    DecideNaturalLessOrEqual = "decide_natural_less_or_equal": "ghost function (a: Natural, b: Natural) -> Decision(NaturalLessOrEqual(a, b))",
+    DecideNaturalEqual = "decide_natural_equal": "ghost function (a: Natural = _, b: Natural = _) -> Decision(a == b)",
+    DecideIntegerLess = "decide_integer_less": "ghost function (a: Integer, b: Integer) -> Decision(IntegerLess(a, b))",
+    DecideIntegerLessOrEqual = "decide_integer_less_or_equal": "ghost function (a: Integer, b: Integer) -> Decision(IntegerLessOrEqual(a, b))",
+    DecideIntegerEqual = "decide_integer_equal": "ghost function (a: Integer = _, b: Integer = _) -> Decision(a == b)",
+    DecideFixedIntegerLess = "decide_fixed_integer_less": "function (sign: constant Sign, width: constant Width, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> Decision(FixedIntegerLess(a, b))",
+    DecideFixedIntegerLessOrEqual = "decide_fixed_integer_less_or_equal": "function (sign: constant Sign, width: constant Width, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> Decision(FixedIntegerLessOrEqual(a, b))",
+    DecideFixedIntegerEqual = "decide_fixed_integer_equal": "function (sign: constant Sign, width: constant Width, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> Decision(a == b)",
+    DecideFixedIntegerNotEqual = "decide_fixed_integer_not_equal": "function (sign: constant Sign, width: constant Width, a: FixedInteger(sign, width), b: FixedInteger(sign, width)) -> Decision(a != b)",
+    DecidePartLess = "decide_part_less": "ghost function (a: Part, b: Part) -> Decision(PartLess(a, b))",
+    DecidePartLessOrEqual = "decide_part_less_or_equal": "ghost function (a: Part, b: Part) -> Decision(PartLessOrEqual(a, b))",
+    DecidePartEqual = "decide_part_equal": "ghost function (a: Part = _, b: Part = _) -> Decision(a == b)",
+    // The floats of `floats.lus`: a literal, its bits, the operators, the
+    // propositions and the decisions of a comparison.
+    FromBits = "from_bits",
+    FloatLiteral = "float_literal": "function (precision: constant _, single: FixedInteger(.Unsigned, .Bits32), double: FixedInteger(.Unsigned, .Bits64)) -> Float(precision)",
+    // The vectors of `simd.lus`: the former and the count of its lanes,
+    // which `layout` reads, the lanes a vector is known by, and what a
+    // vector literal is written with.
+    Vector = "Vector",
+    LaneCount = "count": "function (lanes: _) -> Natural",
+    Lane = "lane",
+    Splat = "splat": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _, x: FixedInteger(sign, width)) -> (v: Vector(sign, width, lanes), same: _)",
+    Insert = "insert": "function (sign: constant Sign = _, width: constant Width = _, lanes: constant _ = _, v: Vector(sign, width, lanes), i: FixedInteger(.Unsigned, .Bits64), x: FixedInteger(sign, width), inside: _ = _) -> (result: Vector(sign, width, lanes), at: lane(result, _) == _, others: ghost function (j: Natural, below: j < count(lanes), other: _) -> lane(result, j) == lane(v, j))",
+    // A value seen through its layout (the prelude, `rep`) and the words
+    // of `bytes.lus` it gives.
+    Rep = "rep",
+    RepCells = "rep_cells",
+    FixedIntegerBytes = "fixed_integer_bytes",
+    AddressRep = "address_rep",
+    // What the hole of `Valid` reads and writes (`luminus_checker`, `search/valid.rs`).
+    Valid = "Valid": "ghost function (T: Type, bytes: List(Content(Byte))) -> ghost Type",
+    Kept = "Kept": "ghost function (T: Type, bytes: List(Content(Byte)), part: Part) -> ghost Type",
+    ToBytes = "to_bytes": "function (T: Type = _, item: T) -> List(Content(Byte))",
+    CellsAsArray = "cells_as_array": "ghost function (T: linear Type = _, n: Natural = _, cells: List(Content(T)), long: length(cells) == n) -> Array(T, n)",
+    Bounded = "Bounded": "function (T: Type = _, value: T) -> ghost Type",
+    HeldBounded = "held_bounded": "function (T: Type = _, value: T) -> Bounded(value)",
+    BytesOf = "bytes_of": "function (T: Type = _, at: Pointer(T)) -> Pointer(Array(Byte, size_of(layout(T))))",
+    Number = "number": "function (n: FixedInteger(.Unsigned, .Bits8)) -> Byte",
+    Piece = "piece": "ghost function (T: Type = _, of: Pointer(T), k: Natural) -> Byte",
+    AddressAs = "address_as": "ghost function (U: Type = _, T: Type, of: Pointer(U)) -> Pointer(T)",
+    FromNumbers = "from_numbers": "ghost function (sign: Sign, width: Width = _, values: List(FixedInteger(.Unsigned, .Bits8))) -> FixedInteger(sign, width)",
+    Numbers = "numbers": "function (values: List(FixedInteger(.Unsigned, .Bits8))) -> List(Byte)",
+    NumbersAtReadAsInteger = "numbers_at_read_as_integer": "function (sign: Sign, width: Width, values: List(FixedInteger(.Unsigned, .Bits8)), at: Natural, inside: _) -> take(_, _) == contents(_)",
+    NumberAt = "number_at": "ghost function (values: List(FixedInteger(.Unsigned, .Bits8)), at: Natural) -> Byte",
+    NumberAtReadsAsByte = "number_at_reads_as_byte": "function (values: List(FixedInteger(.Unsigned, .Bits8)), at: Natural, inside: at < length(numbers(values))) -> take(1, drop(at, contents(numbers(values)))) == contents(.Prepend(number_at(values, at), .Nil))",
+    Whole = "whole": "function (layout: Layout) -> Bool",
+    SizeOf = "size_of": "function (layout: _) -> Natural",
+    BitsOf = "bits_of",
+    FloatSum = "float_sum": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (sum: Float(precision), same: _)",
+    FloatDifference = "float_difference": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (difference: Float(precision), same: _)",
+    FloatProduct = "float_product": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (product: Float(precision), same: _)",
+    FloatQuotient = "float_quotient": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> (quotient: Float(precision), same: _)",
+    Before = "Before": "function (precision: _ = _, a: Float(precision), b: Float(precision)) -> ghost Type",
+    BeforeOrSame = "BeforeOrSame": "function (precision: _ = _, a: Float(precision), b: Float(precision)) -> ghost Type",
+    Same = "Same": "function (precision: _ = _, a: Float(precision), b: Float(precision)) -> ghost Type",
+    DecideBefore = "decide_before": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> Decision(a < b)",
+    DecideBeforeOrSame = "decide_before_or_same": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> Decision(a <= b)",
+    DecideSame = "decide_same": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> Decision(a == b)",
+    DecideNotSame = "decide_not_same": "function (precision: constant _, a: Float(precision), b: Float(precision)) -> Decision(a != b)",
+    // The traits of the table of instances (`language/tokens.md`).
+    Order = "Order": "ghost function (T: Type) -> ghost Type",
+    DecidableOrder = "DecidableOrder": "ghost function (T: free Type) -> free Type",
+    DecidableEquality = "DecidableEquality": "ghost function (T: free Type) -> free Type",
+    Addition = "Addition": "ghost function (T: Type) -> Type",
+    // The monoid a log grows by (`language/syntax.md`, Where paths meet),
+    // read by the places of the fields of its record.
+    Monoid = "Monoid": "ghost function (T: Type) -> ghost Type" { 0: "function (T: Type, unit: T, join: ghost function (left: T, right: T) -> T, unit_left: function (item: T) -> Equal(join(left = unit, right = item), item), unit_right: function (item: T) -> Equal(join(left = item, right = unit), item), associative: function (a: T, b: T, c: T) -> Equal(join(left = join(left = a, right = b), right = c), join(left = a, right = join(left = b, right = c)))) -> Monoid(T)" },
+    Subtraction = "Subtraction": "ghost function (T: Type) -> Type",
+    Multiplication = "Multiplication": "ghost function (T: Type) -> Type",
+    Division = "Division": "ghost function (T: Type) -> Type",
+    Remainder = "Remainder": "ghost function (T: Type) -> Type",
+    // The instances the table gives.
+    // The function of each operation, which reads an instance of its
+    // trait.
+    Less = "Less": "function (T: Type = _, order: constant Order(T) = _, a: T, b: T) -> proposition Type",
+    LessOrEqual = "LessOrEqual": "function (T: Type = _, order: constant Order(T) = _, a: T, b: T) -> proposition Type",
+    Minimum = "minimum": "function (T: free Type = _, decidable_order: constant DecidableOrder(T) = _, a: T, b: T) -> T",
+    Maximum = "maximum": "function (T: free Type = _, decidable_order: constant DecidableOrder(T) = _, a: T, b: T) -> T",
+    SumOf = "sum": "function (T: Type, addition: constant Addition(T), a: T, b: T, owes: addition.Owes(a, b)) -> T",
+    DifferenceOf = "difference": "function (T: Type, subtraction: constant Subtraction(T), a: T, b: T, owes: subtraction.Owes(a, b)) -> T",
+    ProductOf = "product": "function (T: Type, multiplication: constant Multiplication(T), a: T, b: T, owes: multiplication.Owes(a, b)) -> T",
+    QuotientOf = "quotient": "function (T: Type, division: constant Division(T), a: T, b: T, owes: division.Owes(a, b)) -> T",
+    RemainderOf = "remainder": "function (T: Type, remainder: constant Remainder(T), a: T, b: T, owes: remainder.Owes(a, b)) -> T",
+}
+
+/// The declarations of the roles of a run: the one declaration of each,
+/// by the module of roles it is in and its statement. Whoever orders the
+/// run makes it before any file is checked, from the syntax of the
+/// modules of roles, and gives it the first declaration of each role in
+/// the order of the modules, then of the statements.
+#[derive(Clone, Default, Debug)]
+pub struct Roles {
+    /// The file and the name of each module of roles, by its number
+    /// among them.
+    modules: Vec<(u32, String)>,
+    declared: Map<Role, (u32, u32)>,
+}
+
+impl Roles {
+    /// The table of the modules of roles, each the file of the run it is,
+    /// its name and the roles its statements declare, in the order the
+    /// first declaration of a role is taken in.
+    #[must_use]
+    pub fn new(modules: impl IntoIterator<Item = (u32, String, Vec<(Role, u32)>)>) -> Self {
+        let mut roles = Self::default();
+        for (file, name, declared) in modules {
+            let number = roles.modules.len() as u32;
+            roles.modules.push((file, name));
+            for (role, statement) in declared {
+                roles.declared.entry(role).or_insert((number, statement));
+            }
+        }
+        roles
+    }
+
+    /// The module of roles, by its number, and the statement that
+    /// declare a role.
+    #[must_use]
+    pub fn declaration(&self, role: Role) -> Option<(u32, u32)> {
+        self.declared.get(&role).copied()
+    }
+
+    /// The file of a module of roles, by its number among them.
+    #[must_use]
+    pub fn file(&self, module: u32) -> u32 {
+        self.modules[module as usize].0
+    }
+
+    /// The name of a module of roles, by its number among them.
+    pub fn name(&self, module: u32) -> &str {
+        &self.modules[module as usize].1
+    }
+}
+
+/// The roles the statements of a file declare, each with its statement:
+/// a top-level `#[role(name)]` whose name is a role. Read from the
+/// syntax alone, so the run knows its modules of roles before it checks
+/// one. O(the attributes).
+#[must_use]
+pub fn declared(statements: &[Statement<'_>]) -> Vec<(Role, u32)> {
+    let mut roles = Vec::new();
+    for (index, statement) in statements.iter().enumerate() {
+        let attributes = match statement.statement(statement.root()) {
+            StatementForm::Definition { attributes, .. }
+            | StatementForm::External { attributes, .. } => attributes,
+            _ => None,
+        };
+        for node in attributes.into_iter().flatten() {
+            let attribute = statement.attribute(node);
+            if statement.token_text(attribute.name) != "role" {
+                continue;
+            }
+            let mut arguments = attribute.arguments;
+            let (Some(argument), None) = (arguments.next(), arguments.next()) else {
+                continue;
+            };
+            let entry = statement.entry(argument);
+            if let (None, Expression::Name(name)) = (entry.name, statement.expression(entry.value))
+                && let Some(role) = Role::of_name(statement.token_text(name))
+            {
+                roles.push((role, index as u32));
+            }
+        }
+    }
+    roles
+}
+
+/// The type a declaration that plays a role has where no rule checks it, as source text: its names are roles and binders of
+/// the text, and `_` stands where the compiler reads nothing, which the
+/// declaration fills. A `type` writes the type of its former, and the
+/// type of each constructor the compiler reads, by its number.
+#[derive(Clone, Copy, Debug)]
+pub struct Expected {
+    pub type_: &'static str,
+    pub constructors: &'static [(u32, &'static str)],
+}
+
+impl Role {
+    /// The role of the trait whose instance at a former is the instance of
+    /// a judgment there: the judgment's former, and `Fractional` for
+    /// `Splits` (`language/proofs.md`, `Splits`).
+    #[must_use]
+    pub fn instancing(judgment: luminus_rules::terms::Judgment) -> Option<Self> {
+        match judgment {
+            luminus_rules::terms::Judgment::Splits => Some(Self::Fractional),
+            judgment => Self::of_judgment(judgment),
+        }
+    }
+
+    /// The role of the former of a judgment read off a type; none for
+    /// `Depth`, which is no goal.
+    #[must_use]
+    pub fn of_judgment(judgment: luminus_rules::terms::Judgment) -> Option<Self> {
+        use luminus_rules::terms::Judgment;
+        Some(match judgment {
+            Judgment::Objective => Self::Objective,
+            Judgment::Splits => Self::Splits,
+            Judgment::Capturable => Self::Capturable,
+            Judgment::NoSize => Self::NoSize,
+            Judgment::Plain => Self::Plain,
+            Judgment::NoMask => Self::NoMask,
+            Judgment::OneValue => Self::OneValue,
+            Judgment::Depth => return None,
+        })
+    }
+}

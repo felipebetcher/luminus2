@@ -10,6 +10,7 @@
 pub mod builder;
 pub mod certificate;
 pub mod entries;
+pub mod for_rules;
 pub mod layer;
 pub mod rules_in_force;
 pub mod run;

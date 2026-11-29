@@ -74,6 +74,7 @@
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 use luminus_terms::{Class, Declaration, Polarities, Polarity};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::class::TypeClass;
 use crate::evaluate::Arm;
@@ -363,9 +364,9 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// `NotAType` for what is no type.
-    pub fn shape_of(&mut self, type_: Value) -> Rule<Shaped> {
+    pub(crate) fn shape_of(&mut self, type_: Value) -> Rule<Shaped> {
         let type_ = self.weak_head(type_)?;
-        if let Some(unknown) = self.state.flexible(type_) {
+        if let Some(unknown) = self.state().flexible(type_) {
             return Ok((type_, Shape::Unknown(unknown)));
         }
         let shape = match type_ {
@@ -374,8 +375,8 @@ impl<'s> Converting<'s> {
             Value::Over(_) => Shape::Row,
             Value::TupleType(closure) => Shape::Tuple(closure),
             Value::Rigid(rigid) => {
-                let node = self.state.region()[rigid];
-                match self.state.declaration(&self.work, node.global()) {
+                let node = self.state().region()[rigid];
+                match self.state().declaration(self.work(), node.global()) {
                     Some(Declaration::Former { .. }) => Shape::Former(node),
                     Some(Declaration::External { polarities, .. }) => {
                         Shape::Declared(node, polarities)
@@ -387,7 +388,7 @@ impl<'s> Converting<'s> {
             }
             Value::Neutral(neutral)
                 if matches!(
-                    self.state.region()[neutral].elimination(),
+                    self.state().region()[neutral].elimination(),
                     Some(Elimination::Match(_))
                 ) =>
             {
@@ -407,14 +408,14 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// What `each` refuses, and the bound of the check.
-    pub fn each_part(&mut self, shape: Shape, each: &mut EachPart<'_, 's>) -> Rule<bool> {
+    pub(crate) fn each_part(&mut self, shape: Shape, each: &mut EachPart<'_, 's>) -> Rule<bool> {
         match shape {
             Shape::Function(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 while telescope.given() < telescope.count() {
                     let mark = self.next_binder(&telescope)?.mark;
                     let type_ = self.parameter(&telescope)?;
-                    let variable = self.state.values().local(type_);
+                    let variable = self.state_mut().values().local(type_);
                     let part = Part {
                         type_,
                         polarity: Polarity::Negative,
@@ -444,7 +445,9 @@ impl<'s> Converting<'s> {
                 self.each_field(telescope, None, each)
             }
             Shape::Former(node) => {
-                let constructors = self.state.constructor_mentions(&self.work, node.mention());
+                let constructors = self
+                    .state()
+                    .constructor_mentions(self.work(), node.mention());
                 for (number, constructor) in constructors.into_iter().enumerate() {
                     let of = Some((node.global(), number as u32));
                     if let (Some(telescope), _) = self.fields_of(node, constructor)?
@@ -466,7 +469,7 @@ impl<'s> Converting<'s> {
                 for position in 0..given.count() {
                     let binder = self.parameter(&telescope)?;
                     let value = self
-                        .state
+                        .state()
                         .region()
                         .value(given.start() + position)
                         .ok_or(Wrong::Malformed)?;
@@ -503,7 +506,7 @@ impl<'s> Converting<'s> {
     /// Each field a telescope has left, `Contained` with its mark, each under
     /// a new variable for those before it; of a constructor `of`, with
     /// its place.
-    pub fn each_field(
+    pub(crate) fn each_field(
         &mut self,
         telescope: crate::telescope::Telescope,
         of: Option<(Global, u32)>,
@@ -526,7 +529,7 @@ impl<'s> Converting<'s> {
         while telescope.given() < telescope.count() {
             let mark = self.next_binder(&telescope)?.mark;
             let type_ = self.parameter(&telescope)?;
-            let variable = self.state.values().local(type_);
+            let variable = self.state_mut().values().local(type_);
             self.walking.chosen.push(variable);
             let part = Part {
                 type_,
@@ -551,7 +554,11 @@ impl<'s> Converting<'s> {
     ///
     /// The unknown the type waits on, `NotAType` for what is no type,
     /// what the property refuses, and the bound of the check.
-    pub fn walk<P: Property<'s>>(&mut self, property: &mut P, type_: Value) -> Rule<P::Answer> {
+    pub(crate) fn walk<P: Property<'s>>(
+        &mut self,
+        property: &mut P,
+        type_: Value,
+    ) -> Rule<P::Answer> {
         self.walk_from(property, type_)
     }
 
@@ -573,7 +580,7 @@ impl<'s> Converting<'s> {
         // A local with a value is read through it.
         let (mut chosen, mut other) = (false, unknown);
         for local in met {
-            if self.state.region()[local].value().is_some() {
+            if self.state().region()[local].value().is_some() {
                 continue;
             }
             if self.walking.chosen.contains(&Value::Local(local)) {
@@ -593,7 +600,7 @@ impl<'s> Converting<'s> {
 
     /// Whether a value names fields a walk in work bound, or pieces of
     /// them, and no other variable and no unknown.
-    pub fn names_only_chosen(&mut self, value: Value) -> Result<bool, Wrong> {
+    pub(crate) fn names_only_chosen(&mut self, value: Value) -> Result<bool, Wrong> {
         Ok(self.names_of_walk(value)? == (true, false))
     }
 
@@ -613,7 +620,7 @@ impl<'s> Converting<'s> {
             }
             && let Some(answer) = property.unkept(kept.answer(), type_)
         {
-            self.state.values().answer(kept);
+            self.state_mut().values().answer(kept);
             return Ok(answer);
         }
         let depth = self.walking.inside.len();
@@ -656,20 +663,20 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// What the property refuses, and the bound of the check.
-    pub fn walk_former<P: Property<'s>>(
+    pub(crate) fn walk_former<P: Property<'s>>(
         &mut self,
         property: &mut P,
         node: RigidNode,
     ) -> Rule<P::Answer> {
-        let own = self.state.own(node.global());
-        self.walking.unwhole |= own && !self.state.former_whole(node.global().member());
+        let own = self.state().own(node.global());
+        self.walking.unwhole |= own && !self.state().former_whole(node.global().member());
         let asked = property.asked();
         for at in 0..self.walking.inside.len() {
             let (met, Inside::Former(global, arguments, made)) = self.walking.inside[at] else {
                 continue;
             };
             if met == asked
-                && self.state.same_global(global, node.global())
+                && self.state().same_global(global, node.global())
                 && self.walked_again(property, arguments, made, node)?
             {
                 self.walking.leaned = self.walking.leaned.min(at);
@@ -702,7 +709,9 @@ impl<'s> Converting<'s> {
             })?;
             return Ok(whole);
         };
-        let constructors = self.state.constructor_mentions(&self.work, node.mention());
+        let constructors = self
+            .state()
+            .constructor_mentions(self.work(), node.mention());
         let read = property.constructors_read(self, node)?;
         let mut sum: Option<P::Answer> = None;
         for (number, constructor) in constructors.into_iter().enumerate() {
@@ -759,20 +768,20 @@ impl<'s> Converting<'s> {
         type_: Value,
         neutral: Neutral,
     ) -> Rule<P::Answer> {
-        let node = self.state.region()[neutral];
+        let node = self.state().region()[neutral];
         let Some(Elimination::Match(closure)) = node.elimination() else {
             return Err(Wrong::Malformed.into());
         };
-        let closure = self.state.region()[closure];
+        let closure = self.state().region()[closure];
         let asked = property.asked();
         let again = self.walking.inside.iter().any(|&(met, inside)| {
             met == asked
-                && matches!(inside, Inside::Match(other) if self.state.same_term(other, closure))
+                && matches!(inside, Inside::Match(other) if self.state().same_term(other, closure))
         });
         let former = match node.eliminated() {
             Some(scrutinee) => match self.matched_type(scrutinee)? {
                 Some(scrutinee_type) => match self.weak_head(scrutinee_type)? {
-                    Value::Rigid(former) => Some((scrutinee, self.state.region()[former])),
+                    Value::Rigid(former) => Some((scrutinee, self.state().region()[former])),
                     _ => None,
                 },
                 None => None,
@@ -794,9 +803,9 @@ impl<'s> Converting<'s> {
         // constructors of a `type` are.
         let chosen = self.names_chosen(scrutinee)?;
         let constructors = self
-            .state
-            .constructor_mentions(&self.work, former.mention());
-        let (written, default) = self.state.match_branches(&self.work, closure)?;
+            .state()
+            .constructor_mentions(self.work(), former.mention());
+        let (written, default) = self.state().match_branches(self.work(), closure)?;
         type Branch = (Arm, Vec<Value>, Option<Value>);
         let mut arms: Vec<Branch> = Vec::new();
         for (number, _) in written {
@@ -821,7 +830,7 @@ impl<'s> Converting<'s> {
         let mut whole: Option<P::Answer> = None;
         let mut outcome = Ok(());
         for (arm, bound, value) in arms {
-            let before = self.state.region().refined();
+            let before = self.state().region().refined();
             if let (Some(local), Some(value)) = (variable, value) {
                 self.refine_local(local, value);
             }
@@ -888,10 +897,10 @@ impl<'s> Converting<'s> {
             self.evaluating(|machine, work| machine.enter_branch(work, closure, arm, bound))?;
         let branch = self.weak_head(branch)?;
         if let Value::Neutral(neutral) = branch
-            && let Some(Elimination::Match(inner)) = self.state.region()[neutral].elimination()
+            && let Some(Elimination::Match(inner)) = self.state().region()[neutral].elimination()
         {
-            let inner = self.state.region()[inner];
-            if self.state.same_term(inner, closure) {
+            let inner = self.state().region()[inner];
+            if self.state().same_term(inner, closure) {
                 return Ok(None);
             }
         }
@@ -913,7 +922,7 @@ impl<'s> Converting<'s> {
         if property.records() && self.renamed_alike(before, node, made)? {
             return Ok(true);
         }
-        let parameters = self.state.parameters(&self.work, node.global())?;
+        let parameters = self.state().parameters(self.work(), node.global())?;
         let (before, now) = (
             before.unwrap_or(Arguments::NONE),
             node.arguments().unwrap_or(Arguments::NONE),
@@ -924,7 +933,7 @@ impl<'s> Converting<'s> {
         }
         let argument = |check: &Self, arguments: Arguments, position: u32| {
             check
-                .state
+                .state()
                 .region()
                 .value(arguments.start() + position)
                 .ok_or(Wrong::Malformed)
@@ -979,11 +988,11 @@ impl<'s> Converting<'s> {
         node: RigidNode,
         opened: usize,
     ) -> Rule<bool> {
-        let parameters = self.state.parameters(&self.work, node.global())?;
+        let parameters = self.state().parameters(self.work(), node.global())?;
         let now = node.arguments().unwrap_or(Arguments::NONE);
         let mut arguments = Vec::with_capacity(now.count().min(parameters) as usize);
         for position in 0..now.count().min(parameters) {
-            let argument = self.state.region().value(now.start() + position);
+            let argument = self.state().region().value(now.start() + position);
             arguments.push(argument.ok_or(Wrong::Malformed)?);
         }
         let opened = opened.min(self.walking.made.len());
@@ -1005,7 +1014,7 @@ impl<'s> Converting<'s> {
             let earlier = self.walking.made[..opened].iter().rev().find(|(_, at)| {
                 at.is_some_and(|(former, constructor, field)| {
                     (constructor, field) == (place.1, place.2)
-                        && self.state.same_global(former, place.0)
+                        && self.state().same_global(former, place.0)
                 })
             });
             let Some(&(earlier, _)) = earlier else {
@@ -1031,17 +1040,17 @@ impl<'s> Converting<'s> {
                 }
             }
         }
-        let outer = self.state.region().refined();
+        let outer = self.state().region().refined();
         for &(local, earlier) in &renamed {
             self.refine_local(local, earlier);
         }
         let alike = (|| {
             for &(local, earlier) in &renamed {
-                let type_ = self.state.region()[local].type_();
+                let type_ = self.state().region()[local].type_();
                 let Value::Local(earlier) = earlier else {
                     return Ok(false);
                 };
-                let earlier_type = self.state.region()[earlier].type_();
+                let earlier_type = self.state().region()[earlier].type_();
                 if !self.conversion(type_, earlier_type)?.is_equal() {
                     return Ok(false);
                 }
@@ -1081,20 +1090,20 @@ impl<'s> Converting<'s> {
     /// argument of a former, or the type of a field of a tuple type, at
     /// any depth. O(the nodes of `whole`, each a conversion), on a stack
     /// of its own.
-    pub fn occurs_within(&mut self, part: Value, whole: Value) -> Rule<bool> {
+    pub(crate) fn occurs_within(&mut self, part: Value, whole: Value) -> Rule<bool> {
         let mut work = vec![whole];
         while let Some(at) = work.pop() {
-            self.state.step()?;
+            self.state_mut().step()?;
             if self.conversion(part, at)?.is_equal() {
                 return Ok(true);
             }
             match self.weak_head(at)? {
                 Value::Rigid(rigid) => {
-                    let given = self.state.region()[rigid]
+                    let given = self.state().region()[rigid]
                         .arguments()
                         .unwrap_or(Arguments::NONE);
                     for position in 0..given.count() {
-                        let argument = self.state.region().value(given.start() + position);
+                        let argument = self.state().region().value(given.start() + position);
                         work.push(argument.ok_or(Wrong::Malformed)?);
                     }
                 }
@@ -1134,7 +1143,7 @@ impl<'s> Property<'s> for HoldsCode {
     fn leaf(&mut self, check: &mut Converting<'s>, _: Value, shape: Shape) -> Rule<Option<bool>> {
         Ok(match shape {
             Shape::Function(closure) => {
-                let node = check.state.region()[closure];
+                let node = check.state().region()[closure];
                 Some(check.kind_read(node)? == luminus_terms::Kind::Runs)
             }
             Shape::Tuple(_) | Shape::Former(_) | Shape::Declared(..) => None,
@@ -1271,7 +1280,7 @@ impl<'s> Property<'s> for HoldsChosen {
     fn leaf(&mut self, check: &mut Converting<'s>, _: Value, shape: Shape) -> Rule<Option<bool>> {
         Ok(match shape {
             Shape::Function(closure) => {
-                let node = check.state.region()[closure];
+                let node = check.state().region()[closure];
                 Some(
                     check.kind_read(node)? == luminus_terms::Kind::Runs
                         && check.chooses_at_compile_time(closure)?,

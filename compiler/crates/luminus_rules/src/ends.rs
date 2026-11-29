@@ -39,6 +39,10 @@
 //! and those stated (`stated_holds`); and what each judgment costs, once
 //! for the block. Space: the logs of the block.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
+use luminus_typing::for_rules::TypingForRules;
+use luminus_work::for_rules::WorkForRules;
 use std::sync::Arc;
 
 use luminus_structures::Set;
@@ -264,7 +268,7 @@ impl<'s> Check<'s> {
             return Err(Wrong::NewValueInsideExpression);
         }
         // A `type` it declared ends whole and judged.
-        if !self.state.former_whole_all() || self.judging().is_some() {
+        if !self.state().former_whole_all() || self.judging().is_some() {
             return Err(Wrong::Malformed);
         }
         let typing = self.first_body();
@@ -272,7 +276,7 @@ impl<'s> Check<'s> {
         let mut rewritten = Vec::new();
         for (member, _) in bodies {
             let own = Some(*member) == typing || member.index() >= before;
-            match self.work.declaration(*member) {
+            match self.work().declaration(*member) {
                 Some(Declaration::Declared { .. }) if own => {}
                 Some(Declaration::Definition { .. }) if own => rewritten.push(*member),
                 _ => return Err(Wrong::Malformed),
@@ -325,7 +329,7 @@ impl<'s> Check<'s> {
     pub fn statement_fails(&mut self) -> Result<(), Wrong> {
         self.ends_outside_brackets()?;
         // A `type` it left lacking constructors stays so.
-        self.state.forming(None);
+        self.state_mut().forming(None);
         self.judging_ended();
         self.discard_count();
         self.take_reasons();
@@ -333,18 +337,18 @@ impl<'s> Check<'s> {
         self.take_asked();
         let _ = self.take_mentions();
         let left: Vec<Member> = self
-            .work
+            .work()
             .members()
             .skip(self.ended.members_before)
             .filter(|&member| {
                 matches!(
-                    self.work.declaration(member),
+                    self.work().declaration(member),
                     None | Some(Declaration::Declared { .. })
                 )
             })
             .collect();
         for member in left {
-            self.work.fail(member, true);
+            self.work_mut().fail(member, true);
         }
         self.statement_closes();
         Ok(())
@@ -374,19 +378,19 @@ impl<'s> Check<'s> {
     /// stated to give a proof at any arguments, which the rules read.
     fn statement_closes(&mut self) {
         let members: Vec<Member> = self
-            .work
+            .work()
             .members()
             .skip(self.ended.members_before)
             .collect();
         for &member in &members {
-            let Some(declaration) = self.work.declaration(member) else {
+            let Some(declaration) = self.work().declaration(member) else {
                 continue;
             };
             let Ok(type_) = self.evaluate(declaration.type_(), Environment::EMPTY) else {
                 continue;
             };
             if matches!(self.class_of(type_), Ok(class) if class.proposition) {
-                self.work.state_gives_proof(member, true);
+                self.work_mut().state_gives_proof(member, true);
             }
         }
         self.ended.members_before += members.len();
@@ -412,11 +416,11 @@ impl<'s> Check<'s> {
             }
         }
         let own: Vec<Member> = self
-            .work
+            .work()
             .members()
             .filter(|&member| {
                 matches!(
-                    self.work.declaration(member),
+                    self.work().declaration(member),
                     Some(Declaration::Former { .. })
                 )
             })
@@ -581,7 +585,7 @@ impl<'s> Check<'s> {
         extra: Vec<u8>,
         admissions: &mut Admissions,
     ) -> Option<(Shown, Vec<Option<Site>>)> {
-        let (block, sites) = self.work.freeze_group(group, before).ok()?;
+        let (block, sites) = self.work().freeze_group(group, before).ok()?;
         let former = *group.first()?;
         let shown = match admissions.held_shape(&block, &extra) {
             Some(held) => held,
@@ -633,7 +637,7 @@ impl<'s> Check<'s> {
     /// grows around a cycle (`grows`); and that no statement that failed
     /// left a member.
     fn block_stated(&mut self, ended: &Ended, grows: bool) -> Result<(), Refused> {
-        let members: Vec<Member> = self.work.members().collect();
+        let members: Vec<Member> = self.work().members().collect();
         let refused = |member| {
             move |reason| Refused {
                 member: Some(member),
@@ -641,10 +645,11 @@ impl<'s> Check<'s> {
             }
         };
         for member in members {
-            if self.work.failed().contains(&member) {
+            if self.work().failed().contains(&member) {
                 return Err(refused(member)(Wrong::Failed));
             }
-            let Some(Declaration::Definition { type_, .. }) = self.work.declaration(member) else {
+            let Some(Declaration::Definition { type_, .. }) = self.work().declaration(member)
+            else {
                 continue;
             };
             self.stated_termination(member, &ended.mentions)

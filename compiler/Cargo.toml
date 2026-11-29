@@ -25,6 +25,7 @@ luminus_rules = { path = "crates/luminus_rules" }
 luminus_syntax = { path = "crates/luminus_syntax" }
 luminus_diagnostics = { path = "crates/luminus_diagnostics" }
 luminus_decide = { path = "crates/luminus_decide" }
+luminus_names = { path = "crates/luminus_names" }
 luminus_checker = { path = "crates/luminus_checker" }
 
 # The tests run the checker, and unoptimized it is several times slower

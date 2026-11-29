@@ -5,7 +5,12 @@
 //!
 //! Time: a check is made in O(1). Space: what its layers keep.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
 use luminus_levels::{Keeping, LevelsKept, Ranks};
+use luminus_typing::for_rules::TypingForRules;
+use luminus_work::for_rules::WorkForRules;
+use luminus_writer::for_rules::WritingForRules;
 
 use crate::value::Region;
 use luminus_conversion::layer::Converting;
@@ -33,25 +38,18 @@ impl<'s> Check<'s> {
     /// region, emptied first. It keeps each fact about levels the rules
     /// ask, with whoever finds the ranks, and the block states the
     /// levels it kept where it is admitted (`ends.rs`, `Judged::admit`).
-    pub fn new(
-        work: Writer<'s>,
-        region: Region,
-        limits: Limits,
-        ranks: impl Ranks + 'static,
-    ) -> Self {
-        let stack = luminus_structures::GrowingStack::new(limits.stack, limits.tuning.stacks);
-        let keeping = Keeping::new(limits.steps, stack, Box::new(ranks));
-        Self::with(work, region, limits, Some(Box::new(keeping)))
+    pub fn new(region: Region, limits: Limits, ranks: impl Ranks + 'static) -> Self {
+        Self::over(Work::new(region, limits), ranks)
     }
 
-    fn with(
-        work: Writer<'s>,
-        region: Region,
-        limits: Limits,
-        keeping: Option<Box<Keeping<'s>>>,
-    ) -> Self {
+    /// A check of a block in work that only the rules make
+    /// (`WorkForRules`), as their tests write one by hand.
+    pub fn over(work: Work<'s>, ranks: impl Ranks + 'static) -> Self {
+        let limits = work.limits();
+        let stack = luminus_structures::GrowingStack::new(limits.stack, limits.tuning.stacks);
+        let keeping = Keeping::new(limits.steps, stack, Box::new(ranks));
         Self {
-            below: Writing::with(work, region, limits, keeping),
+            below: Writing::with(work, Some(Box::new(keeping))),
             ended: crate::ends::Ended::default(),
         }
     }

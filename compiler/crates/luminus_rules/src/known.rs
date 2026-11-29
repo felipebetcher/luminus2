@@ -17,6 +17,9 @@
 //! shape, once for each block; O(1) to ask what a member is.
 
 use crate::enumerations::IntegerForm;
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_typing::for_rules::TypingForRules;
+use luminus_work::for_rules::WorkForRules;
 use std::sync::Arc;
 
 use luminus_terms::{
@@ -53,10 +56,10 @@ impl<'s> Check<'s> {
     pub fn is_the_unit(&mut self, type_: Value) -> Result<bool, Refusal> {
         match self.weak_head(type_)? {
             Value::Rigid(rigid) => {
-                let node = self.state.region()[rigid];
+                let node = self.state().region()[rigid];
                 Ok(self.known_name(node.global()) == Some(Known::Unit))
             }
-            other => match self.state.flexible(other) {
+            other => match self.state().flexible(other) {
                 Some(unknown) => Err(Refusal::Stuck(unknown)),
                 None => Ok(false),
             },
@@ -175,9 +178,9 @@ impl<'s> Check<'s> {
         let Value::Rigid(head) = self.weak_head(at_former)? else {
             return Ok(false);
         };
-        let node = self.state.region()[head];
+        let node = self.state().region()[head];
         let head = node.global();
-        let same_block = match (self.state.block_of(head), self.state.block_of(former)) {
+        let same_block = match (self.state().block_of(head), self.state().block_of(former)) {
             (Some(one), Some(other)) => Arc::ptr_eq(one, other),
             (None, None) => true,
             _ => false,
@@ -208,7 +211,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         if self.known_name(node.global()) != Some(Known::Fractional) {
             return Ok(None);
         }
@@ -222,7 +225,7 @@ impl<'s> Check<'s> {
     /// Whether a member is `Fractional(Token)`: a `type` of one parameter,
     /// a family of tokens over one binder of the known `Part`. What its
     /// fields are, `split` and `join`, its role's type says where it is
-    /// declared (`luminus_checker`, `roles.rs`). O(1).
+    /// declared (`luminus_names`, `role_table.rs`). O(1).
     fn is_fractional(&mut self, global: Global) -> Rule<bool> {
         let Some((type_, 1)) = self.former_type(global)? else {
             return Ok(false);
@@ -364,17 +367,17 @@ impl<'s> Check<'s> {
         let Value::Rigid(trait_) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let trait_ = self.state.region()[trait_];
+        let trait_ = self.state().region()[trait_];
         let given = trait_.arguments().unwrap_or(crate::value::Arguments::NONE);
-        if !self.state.same_global(trait_.global(), view) || given.count() != 2 {
+        if !self.state().same_global(trait_.global(), view) || given.count() != 2 {
             return Ok(false);
         }
         let of = self.argument_at(given, 0)?;
         let Value::Rigid(head) = self.weak_head(of)? else {
             return Ok(false);
         };
-        let node = self.state.region()[head];
-        if !self.state.same_global(node.global(), former) {
+        let node = self.state().region()[head];
+        if !self.state().same_global(node.global(), former) {
             return Ok(false);
         }
         let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
@@ -402,10 +405,10 @@ impl<'s> Check<'s> {
     /// `KnownShape` where the shape is another, and what the rules
     /// refuse.
     pub(crate) fn stated_known(&mut self, member: Member) -> Rule<()> {
-        let Some(known) = self.work.known(member) else {
+        let Some(known) = self.work().known(member) else {
             return Ok(());
         };
-        let root = self.state.root();
+        let root = self.state().root();
         let global =
             self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(member)));
         let holds = self.levels_aside(|check| check.known_holds(global, known))?;
@@ -542,7 +545,7 @@ impl<'s> Check<'s> {
             Known::Frame => self.is_frame(global)?,
             Known::EndCell => self.is_end_cell(global)?,
             Known::Held => matches!(
-                self.state.declaration(&self.work, global),
+                self.state().declaration(self.work(), global),
                 Some(Declaration::External { .. })
             ),
             Known::Opened => self.is_opened(global)?,
@@ -597,9 +600,9 @@ impl<'s> Check<'s> {
                 if luminus_values::numbers::computed_operands(operation).is_some() =>
             {
                 // The definition alone answers for its equations.
-                let computing = self.state.compute(false);
+                let computing = self.state_mut().compute(false);
                 let holds = self.stated_computed(global, operation, of);
-                self.state.compute(computing);
+                self.state_mut().compute(computing);
                 holds?
             }
             Some(Known::Natural | Known::Integer { .. }) => {
@@ -639,7 +642,7 @@ impl<'s> Check<'s> {
             if !(of
                 && self.is_known(fixed, |known| matches!(known, Known::FixedInteger { .. }))
                 && matches!(
-                    self.state.declaration(&self.work, global),
+                    self.state().declaration(self.work(), global),
                     Some(Declaration::External { .. })
                 ))
             {
@@ -670,11 +673,15 @@ impl<'s> Check<'s> {
                         return Ok(false);
                     }
                     // The first constructor of the sign, with no argument.
-                    let sign = self.state.by_rule(sign)?;
-                    let Some(unsigned) = self.state.constructor_mention(&self.work, sign, 0) else {
+                    let sign = self.state_mut().by_rule(sign)?;
+                    let Some(unsigned) = self.state().constructor_mention(self.work(), sign, 0)
+                    else {
                         return Ok(false);
                     };
-                    let unsigned = self.state.values().rigid(RigidNode::new(unsigned, None));
+                    let unsigned = self
+                        .state_mut()
+                        .values()
+                        .rigid(RigidNode::new(unsigned, None));
                     let Value::Rigid(unsigned) = unsigned else {
                         return Err(Wrong::Malformed.into());
                     };
@@ -699,7 +706,7 @@ impl<'s> Check<'s> {
     ) -> Rule<bool> {
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::Definition { .. })
         ) {
             return Ok(false);
@@ -727,22 +734,22 @@ impl<'s> Check<'s> {
                 return Ok(None);
             };
             let of = check.companion(sum, of)?;
-            Ok(check.state.same_global(of, natural).then_some(sum))
+            Ok(check.state().same_global(of, natural).then_some(sum))
         };
-        let of = self.state.bare(natural)?;
+        let of = self.state_mut().bare(natural)?;
         let type_ = Value::Rigid(of);
-        let function = self.state.defined(global)?;
+        let function = self.state_mut().defined(global)?;
         let zero =
             self.evaluating(|machine, work| machine.constructed(work, of, 0, Arguments::NONE))?;
         let next = |check: &mut Self, value| {
-            let arguments = check.state.run_of(&[value]);
+            let arguments = check.state_mut().run_of(&[value]);
             check.evaluating(|machine, work| machine.constructed(work, of, 1, arguments))
         };
         let at = |check: &mut Self, function, values: &[Value]| {
-            let arguments = check.state.run_of(values);
+            let arguments = check.state_mut().run_of(values);
             check.evaluating(|machine, work| machine.applied(work, function, arguments))
         };
-        let [a, b, c, d] = [(); 4].map(|()| self.state.values().local(type_));
+        let [a, b, c, d] = [(); 4].map(|()| self.state_mut().values().local(type_));
         let (after_a, after_b) = (next(self, a)?, next(self, b)?);
         // Each equation is a pair of values that must convert.
         let mut equations = Vec::new();
@@ -784,7 +791,7 @@ impl<'s> Check<'s> {
                 if !self.is_bare(result, natural)? {
                     return Ok(false);
                 }
-                let sum = self.state.defined(sum)?;
+                let sum = self.state_mut().defined(sum)?;
                 equations.push((at(self, function, &[zero, b])?, zero));
                 let inner = at(self, function, &[a, b])?;
                 equations.push((
@@ -799,7 +806,7 @@ impl<'s> Check<'s> {
                 if !self.is_bare(result, natural)? {
                     return Ok(false);
                 }
-                let sum = self.state.defined(sum)?;
+                let sum = self.state_mut().defined(sum)?;
                 equations.push((at(self, function, &[zero])?, next(self, zero)?));
                 let inner = at(self, function, &[a])?;
                 equations.push((
@@ -867,14 +874,14 @@ impl<'s> Check<'s> {
                     return Ok(false);
                 };
                 let of_integer = self.companion(integer, of_integer)?;
-                if !(self.state.same_global(of_integer, natural)
+                if !(self.state().same_global(of_integer, natural)
                     && self.is_bare(result, integer)?)
                 {
                     return Ok(false);
                 }
-                let integer = self.state.bare(integer)?;
+                let integer = self.state_mut().bare(integer)?;
                 let signed = |check: &mut Self, constructor, value| {
-                    let arguments = check.state.run_of(&[value]);
+                    let arguments = check.state_mut().run_of(&[value]);
                     check.evaluating(|machine, work| {
                         machine.constructed(work, integer, constructor, arguments)
                     })
@@ -914,7 +921,7 @@ impl<'s> Check<'s> {
 
     /// A `type` of no binder as a value, mentioned by a rule.
     fn bare_type(&mut self, global: Global) -> Result<Value, Wrong> {
-        let root = self.state.root();
+        let root = self.state().root();
         self.known_value(global, root)
     }
 
@@ -1083,7 +1090,7 @@ impl<'s> Check<'s> {
     /// side is the second binder.
     fn is_array_length(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1127,7 +1134,7 @@ impl<'s> Check<'s> {
     /// one.
     fn is_replicate(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::Definition { .. })
         ) {
             return Ok(false);
@@ -1154,14 +1161,14 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let (element, item) = (own[0], own[2]);
-        let count = self.state.values().local(types[1]);
-        let function = self.state.defined(global)?;
+        let count = self.state_mut().values().local(types[1]);
+        let function = self.state_mut().defined(global)?;
         let at = |check: &mut Self, values: &[Value]| {
-            let arguments = check.state.run_of(values);
+            let arguments = check.state_mut().run_of(values);
             check.evaluating(|machine, work| machine.applied(work, function, arguments))
         };
         let built = |check: &mut Self, of, number, values: &[Value]| {
-            let arguments = check.state.run_of(values);
+            let arguments = check.state_mut().run_of(values);
             check.evaluating(|machine, work| machine.constructed(work, of, number, arguments))
         };
         let zero = built(self, natural, 0, &[])?;
@@ -1178,7 +1185,7 @@ impl<'s> Check<'s> {
     /// `tracked` sort.
     fn is_frame(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1204,7 +1211,7 @@ impl<'s> Check<'s> {
     /// `Frame`.
     fn is_end_cell(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1247,7 +1254,7 @@ impl<'s> Check<'s> {
     /// `.Sequential(cells)` of an invariant.
     fn is_opened(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1272,7 +1279,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(types[1])? else {
             return Ok(false);
         };
-        let kind = self.state.region()[rigid].global();
+        let kind = self.state().region()[rigid].global();
         let Some((_, 0)) = self.former_type(kind)? else {
             return Ok(false);
         };
@@ -1303,7 +1310,7 @@ impl<'s> Check<'s> {
     /// address at its binder `at`.
     fn is_instruction(&mut self, global: Global, instruction: Instruction) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1312,7 +1319,7 @@ impl<'s> Check<'s> {
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let node = self.state.region()[closure];
+        let node = self.state().region()[closure];
         if self.kind_read(node)? != luminus_terms::Kind::Runs {
             return Ok(false);
         }
@@ -1357,7 +1364,7 @@ impl<'s> Check<'s> {
     /// A declared former of a `sign` and a `width`.
     fn is_fixed_integer(&mut self, global: Global, sign: Global, width: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1373,7 +1380,7 @@ impl<'s> Check<'s> {
 
     fn former_type(&mut self, global: Global) -> Rule<Option<(Value, u32)>> {
         let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.work, global)
+            self.state().declaration(self.work(), global)
         else {
             return Ok(None);
         };
@@ -1394,7 +1401,7 @@ impl<'s> Check<'s> {
 
     fn constructor_types(&mut self, former: Global) -> Rule<Vec<Value>> {
         let mut types = Vec::new();
-        for constructor in self.state.constructor_globals(&self.work, former) {
+        for constructor in self.state().constructor_globals(self.work(), former) {
             types.push(self.evaluating(|machine, work| machine.type_by_rule(work, constructor))?);
         }
         Ok(types)
@@ -1426,7 +1433,8 @@ impl<'s> Check<'s> {
     /// equal, which is what a rule of computation reads
     /// (`computation.rs`).
     fn is_computes(&mut self, global: Global, equal: Global) -> Rule<bool> {
-        let Some(Declaration::Definition { body, .. }) = self.state.declaration(&self.work, global)
+        let Some(Declaration::Definition { body, .. }) =
+            self.state().declaration(self.work(), global)
         else {
             return Ok(false);
         };
@@ -1441,9 +1449,9 @@ impl<'s> Check<'s> {
         if !matches!(function, Value::Function(_)) {
             return Ok(false);
         }
-        let given = self.state.values().reserve(variables.len());
+        let given = self.state_mut().values().reserve(variables.len());
         for (position, variable) in variables.iter().enumerate() {
-            self.state
+            self.state_mut()
                 .values()
                 .give(given.start() + position as u32, *variable);
         }
@@ -1453,7 +1461,8 @@ impl<'s> Check<'s> {
 
     /// `(P: Type) -> Type`, a definition whose body is its binder.
     fn is_gives(&mut self, global: Global) -> Rule<bool> {
-        let Some(Declaration::Definition { body, .. }) = self.state.declaration(&self.work, global)
+        let Some(Declaration::Definition { body, .. }) =
+            self.state().declaration(self.work(), global)
         else {
             return Ok(false);
         };
@@ -1470,8 +1479,8 @@ impl<'s> Check<'s> {
         if !matches!(function, Value::Function(_)) {
             return Ok(false);
         }
-        let given = self.state.values().reserve(1);
-        self.state.values().give(given.start(), variables[0]);
+        let given = self.state_mut().values().reserve(1);
+        self.state_mut().values().give(given.start(), variables[0]);
         let at = self.evaluating(|machine, work| machine.applied(work, function, given))?;
         Ok(self.same(at, variables[0])?)
     }
@@ -1513,15 +1522,15 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let rigid = self.state.region()[rigid];
+        let rigid = self.state().region()[rigid];
         let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
-        if !self.state.same_global(rigid.global(), former)
+        if !self.state().same_global(rigid.global(), former)
             || given.count() as usize != arguments.len()
         {
             return Ok(false);
         }
         for (position, argument) in arguments.iter().enumerate() {
-            let found = self.state.region().value(given.start() + position as u32);
+            let found = self.state().region().value(given.start() + position as u32);
             if !self.same(found.ok_or(Wrong::Malformed)?, *argument)? {
                 return Ok(false);
             }
@@ -1615,9 +1624,11 @@ impl<'s> Check<'s> {
             for (proof, &(left, right)) in proofs.iter().enumerate() {
                 let type_ = types[3 + values as usize + proof];
                 let holds = if related {
-                    let given = self.state.values().reserve(2);
-                    self.state.values().give(given.start(), field(left));
-                    self.state.values().give(given.start() + 1, field(right));
+                    let given = self.state_mut().values().reserve(2);
+                    self.state_mut().values().give(given.start(), field(left));
+                    self.state_mut()
+                        .values()
+                        .give(given.start() + 1, field(right));
                     let applied =
                         self.evaluating(|machine, work| machine.applied(work, own[1], given))?;
                     self.same(type_, applied)?
@@ -1737,7 +1748,7 @@ impl<'s> Check<'s> {
     /// shape its row of the backend's table reads. O(the binders).
     fn is_table_former(&mut self, global: Global, table: Option<Table>) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1765,7 +1776,7 @@ impl<'s> Check<'s> {
     /// it to `natural`. O(1).
     fn is_nodes(&mut self, global: Global, natural: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1781,8 +1792,8 @@ impl<'s> Check<'s> {
         }
         Ok(match self.weak_head(result)? {
             Value::Rigid(rigid) => {
-                let node = self.state.region()[rigid];
-                node.arguments().is_none() && self.state.same_global(node.global(), natural)
+                let node = self.state().region()[rigid];
+                node.arguments().is_none() && self.state().same_global(node.global(), natural)
             }
             _ => false,
         })
@@ -1792,7 +1803,7 @@ impl<'s> Check<'s> {
     /// O(1).
     fn is_depth(&mut self, global: Global, natural: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1806,8 +1817,8 @@ impl<'s> Check<'s> {
         }
         Ok(match self.weak_head(result)? {
             Value::Rigid(rigid) => {
-                let node = self.state.region()[rigid];
-                node.arguments().is_none() && self.state.same_global(node.global(), natural)
+                let node = self.state().region()[rigid];
+                node.arguments().is_none() && self.state().same_global(node.global(), natural)
             }
             _ => false,
         })
@@ -1823,7 +1834,7 @@ impl<'s> Check<'s> {
         // names that only the judgment proves.
         let defined = matches!(judgment, Judgment::NoSize | Judgment::Plain);
         let external = matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         );
         if judgment == Judgment::Depth || external == defined {
@@ -1854,7 +1865,7 @@ impl<'s> Check<'s> {
             }
             (Table::Float, [precision]) => match self.weak_head(*precision)? {
                 Value::Rigid(rigid) => {
-                    let former = self.state.region()[rigid].global();
+                    let former = self.state().region()[rigid].global();
                     self.has_fields(former, &[0, 0])?
                 }
                 _ => false,
@@ -1875,7 +1886,7 @@ impl<'s> Check<'s> {
     /// a count. O(1).
     fn is_lane_count(&mut self, count: Global, lanes: Value) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, count),
+            self.state().declaration(self.work(), count),
             Some(Declaration::Definition { .. })
         ) {
             return Ok(false);
@@ -1891,7 +1902,7 @@ impl<'s> Check<'s> {
     /// a `Natural`, to a `Natural`. O(the binders).
     fn is_lane(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1919,7 +1930,7 @@ impl<'s> Check<'s> {
     /// result is a tuple whose first field is a vector. O(the binders).
     fn is_vector_literal(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1965,7 +1976,7 @@ impl<'s> Check<'s> {
     /// the type `rep` states (`rep.rs`).
     fn is_rep(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -1984,7 +1995,7 @@ impl<'s> Check<'s> {
     /// the type `rep` states where it is given (`rep.rs`).
     fn is_rep_word(&mut self, global: Global, word: luminus_terms::RepWord) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::Definition { .. })
         ) {
             return Ok(false);
@@ -2003,7 +2014,7 @@ impl<'s> Check<'s> {
     /// four constructors, the first holding a flag of two of no field.
     fn is_layout(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2018,7 +2029,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(result)? else {
             return Ok(false);
         };
-        let layout = self.state.region()[rigid];
+        let layout = self.state().region()[rigid];
         if layout.arguments().is_some() {
             return Ok(false);
         }
@@ -2066,7 +2077,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         if node.arguments().is_some() {
             return Ok(false);
         }
@@ -2084,7 +2095,7 @@ impl<'s> Check<'s> {
         };
         match self.weak_head(fields[0])? {
             Value::Rigid(flag) => {
-                let flag = self.state.region()[flag];
+                let flag = self.state().region()[flag];
                 Ok(flag.arguments().is_none() && self.has_fields(flag.global(), &[0, 0])?)
             }
             _ => Ok(false),
@@ -2133,7 +2144,7 @@ impl<'s> Check<'s> {
     /// type to a tuple of a float and a proof.
     fn is_from_bits(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2160,7 +2171,7 @@ impl<'s> Check<'s> {
     /// `Natural`.
     fn is_bits_of(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2181,7 +2192,7 @@ impl<'s> Check<'s> {
     /// O(the binders).
     fn is_static_address(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2190,7 +2201,7 @@ impl<'s> Check<'s> {
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let node = self.state.region()[closure];
+        let node = self.state().region()[closure];
         if self.kind_read(node)? != luminus_terms::Kind::Runs {
             return Ok(false);
         }
@@ -2216,7 +2227,7 @@ impl<'s> Check<'s> {
     /// `address_step`).
     fn is_address_at_offset(&mut self, global: Global, binders: u32) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2246,7 +2257,7 @@ impl<'s> Check<'s> {
     /// `F`, two `Pointer(F)` and one more binder, to a `Pointer(F)`.
     fn is_outer(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2259,13 +2270,13 @@ impl<'s> Check<'s> {
             let Value::Rigid(rigid) = check.weak_head(type_)? else {
                 return Ok(false);
             };
-            let node = check.state.region()[rigid];
+            let node = check.state().region()[rigid];
             let Some(arguments) = node.arguments().filter(|arguments| arguments.count() == 1)
             else {
                 return Ok(false);
             };
             let pointed = check
-                .state
+                .state()
                 .region()
                 .value(arguments.start())
                 .ok_or(Wrong::Malformed)?;
@@ -2285,7 +2296,7 @@ impl<'s> Check<'s> {
     /// `T` to `Unaligned(T)`, or of `Unaligned(T)` to `T`.
     fn is_packing(&mut self, global: Global, unaligned: Global, packs: bool) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2302,23 +2313,23 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(aligned_one)? else {
             return Ok(false);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         let Some(arguments) = node.arguments().filter(|arguments| arguments.count() == 1) else {
             return Ok(false);
         };
         let of = self
-            .state
+            .state()
             .region()
             .value(arguments.start())
             .ok_or(Wrong::Malformed)?;
-        Ok(self.state.same_global(node.global(), unaligned)
+        Ok(self.state().same_global(node.global(), unaligned)
             && self.same(of, variables[0])?
             && self.same(plain, variables[0])?)
     }
 
     fn is_allocator(&mut self, global: Global) -> Rule<bool> {
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::External { .. })
         ) {
             return Ok(false);
@@ -2345,7 +2356,7 @@ impl<'s> Check<'s> {
         let Value::Rigid(rigid) = self.weak_head(made)? else {
             return Ok(false);
         };
-        let former = self.state.region()[rigid].global();
+        let former = self.state().region()[rigid].global();
         let Some((_, 1)) = self.former_type(former)? else {
             return Ok(false);
         };

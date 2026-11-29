@@ -144,22 +144,13 @@ impl<'s> Writer<'s> {
     }
 }
 
-impl Default for Writer<'_> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl<'s> Writer<'s> {
-    #[must_use]
-    pub fn new() -> Self {
-        Self::over(TermBuilder::new())
-    }
-
     /// The writer of a block written by hand, as the rules' tests
-    /// write one.
+    /// write one (`Work::over`); a check makes its own over a new
+    /// builder (`Work::new`), so whoever drives the rules has no writer
+    /// but the one a check lends it to read.
     #[must_use]
-    pub fn over(builder: TermBuilder<'s>) -> Self {
+    pub(crate) fn over(builder: TermBuilder<'s>) -> Self {
         Self {
             builder,
             environment: Environment::EMPTY,

@@ -72,7 +72,7 @@
 //! equal where their items are (`convert.rs`). Where nothing runs it is
 //! the call `replicate(n, e)` of the library, kept as a call, whose
 //! `length` the checker brings one step to a number
-//! (`luminus_checker`, `contents.rs`). So `[0; 100000]` costs the
+//! (`luminus_checker`, `search/contents.rs`). So `[0; 100000]` costs the
 //! checker what `[0; 4]` does.
 //!
 //! Time: each step costs the words of its numbers, O(n), but a product,

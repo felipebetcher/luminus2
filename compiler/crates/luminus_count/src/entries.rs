@@ -5,6 +5,7 @@
 //! Time: O(1) for each entry. Space: one row for each.
 
 use crate::layer::Counting;
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Kind;
 use luminus_terms::Unknown;
 use luminus_work::entries::Entry;
@@ -14,61 +15,65 @@ use luminus_work::entries::Made;
 use luminus_work::entries::MadeAs;
 use luminus_work::entries::Numbered;
 use luminus_work::entries::Verdict;
+use luminus_work::for_rules::WorkForRules;
 
 impl<'s> Counting<'s> {
     /// Makes the row of an entry that stands for the kind of a function
     /// type not found yet. O(1).
-    pub fn kind_entry_made(&mut self, unknown: Unknown) {
-        self.entries.make(unknown, Entry::Kind { last: false });
+    pub(crate) fn kind_entry_made(&mut self, unknown: Unknown) {
+        self.entries_mut()
+            .make(unknown, Entry::Kind { last: false });
         self.made_as(unknown, MadeAs::Kind);
     }
 
     /// Tells the driver of an entry made, with where it stands and the
     /// refinement in force. O(1).
-    pub fn made_as(&mut self, unknown: Unknown, as_: MadeAs) {
+    pub(crate) fn made_as(&mut self, unknown: Unknown, as_: MadeAs) {
         let made = Made {
             unknown,
             as_,
             spot: self.driver_spot(),
             refined: self.refinement(),
         };
-        self.entries.made.push(made);
+        self.entries_mut().made.push(made);
     }
 
     /// Says the kind an entry stands for, the least so far or the last:
     /// what waits on it is told, as for an entry given a value
     /// (`take_given`), where it changed. A checkpoint given up writes
     /// back what it stood for. O(1).
-    pub fn kind_stands(&mut self, unknown: Unknown, kind: Kind, last: bool) {
+    pub(crate) fn kind_stands(&mut self, unknown: Unknown, kind: Kind, last: bool) {
         let before = self.kind_standing(unknown);
         if before == Some((kind, last)) {
             return;
         }
-        let row = self.entries.row(unknown);
+        let row = self.entries().row(unknown);
         if before.is_none() && matches!(row, Entry::Kind { .. }) {
-            self.entries.kinds_open -= 1;
+            self.entries_mut().kinds_open -= 1;
         }
-        self.work.find_kind(unknown, Some(kind));
-        if let Some(Entry::Kind { last: row }) = self.entries.rows.get_mut(unknown.number()) {
+        self.work_mut().find_kind(unknown, Some(kind));
+        if let Some(Entry::Kind { last: row }) = self.entries_mut().rows.get_mut(unknown.number()) {
             *row = last;
         }
         if self.attempts() > 0 {
-            self.entries.kinds_found.push((unknown, before));
+            self.entries_mut().kinds_found.push((unknown, before));
         }
-        self.entries.told.push(unknown);
+        self.entries_mut().told.push(unknown);
     }
 
     /// Keeps a question of a kind that waits on an open entry, for the
     /// driver to ask again once that one is given (`take_kinds_waiting`).
-    pub fn kind_waits_on(&mut self, question: luminus_work::run::KindQuestion, on: Unknown) {
-        self.entries.kinds_waiting.push(KindWaits { question, on });
+    pub(crate) fn kind_waits_on(&mut self, question: luminus_work::run::KindQuestion, on: Unknown) {
+        self.entries_mut()
+            .kinds_waiting
+            .push(KindWaits { question, on });
     }
 
     /// Whether what a verdict leaned on makes the call a new value, where
     /// each member is as `acts` says: none where something is not decided
     /// yet. A statement reserved in front is what its part gave, which may
     /// lean on others in turn: a walk of those, O(what it reaches).
-    pub fn leaned_decided(
+    pub(crate) fn leaned_decided(
         &self,
         leaned: Leaned,
         acts: impl Fn(luminus_terms::Member) -> Option<bool>,
@@ -82,7 +87,7 @@ impl<'s> Counting<'s> {
                     Some(false) => {}
                     None => open = true,
                 },
-                Leaned::Reserved(unknown) => match self.entries.verdicts.get(&unknown) {
+                Leaned::Reserved(unknown) => match self.entries().verdicts.get(&unknown) {
                     Some((Verdict::NoTerm, _)) => return Some(true),
                     Some((Verdict::Term, _)) => {}
                     Some((Verdict::Undecided, members)) => next.extend_from_slice(members),
@@ -95,7 +100,7 @@ impl<'s> Counting<'s> {
 
     /// Whether every entry made so far is given a value, or its kind
     /// found, or given up. O(1).
-    pub fn all_found(&self) -> bool {
-        self.entries.open == 0 && self.entries.kinds_open == 0
+    pub(crate) fn all_found(&self) -> bool {
+        self.entries().open == 0 && self.entries().kinds_open == 0
     }
 }

@@ -7,6 +7,7 @@
 //! rule held.
 
 use crate::layer::Typing;
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::undecided::Blocked;
 use luminus_conversion::undecided::Comparison;
 use luminus_conversion::undecided::Conversion;
@@ -354,7 +355,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn pairs_again(&mut self, blocked: Blocked) -> Result<Conversion, Wrong> {
+    pub(crate) fn pairs_again(&mut self, blocked: Blocked) -> Result<Conversion, Wrong> {
         let mut answer = Conversion::Equal;
         for pair in self.blocked_pairs(blocked) {
             let again = self.asked_again(&pair)?;

@@ -16,8 +16,10 @@ use crate::termination::Body;
 use crate::typed::Typed;
 use crate::value::Environment;
 use crate::value::Value;
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::undecided::Comparison;
 use luminus_conversion::undecided::Undecided;
+use luminus_count::for_rules::CountingForRules;
 use luminus_count::log::Apart;
 use luminus_count::log::Computes;
 use luminus_count::log::DefinitionBegun;
@@ -32,6 +34,7 @@ use luminus_terms::Member;
 use luminus_terms::Unknown;
 use luminus_work::builder::Fresh;
 use luminus_work::entries::Verdict;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Wrong;
 
 impl<'s> Typing<'s> {
@@ -55,14 +58,14 @@ impl<'s> Typing<'s> {
     ) -> Result<T, luminus_work::run::Wrong> {
         let check = driver.check();
         let (Some(environment), Some(refined)) = (
-            check.entries.environment(unknown),
-            check.entries.refinement(unknown),
+            check.entries().environment(unknown),
+            check.entries().refinement(unknown),
         ) else {
             return Err(luminus_work::run::Wrong::Given(
                 luminus_work::run::Given::NotOpen,
             ));
         };
-        let depth = check.work.builder.unknown_depth(unknown);
+        let depth = check.work().builder.unknown_depth(unknown);
         Ok(Self::standing_in(
             driver,
             (depth, environment, refined),
@@ -84,9 +87,9 @@ impl<'s> Typing<'s> {
         inside: impl FnOnce(&mut D) -> T,
     ) -> T {
         let check = driver.check();
-        let from = (check.work.environment_now(), check.refinement());
-        let detached = check.work.detach(depth);
-        check.work.stand_in(Fresh::NEW, environment);
+        let from = (check.work().environment_now(), check.refinement());
+        let detached = check.work_mut().detach(depth);
+        check.work_mut().stand_in(Fresh::NEW, environment);
         check.refine_to(refined);
         let opened = check.bracket_opens();
         let answer = inside(driver);
@@ -94,8 +97,8 @@ impl<'s> Typing<'s> {
         check.bracket_closes(opened);
         // The binders open around are brought back whatever an attempt
         // inside took back, as the writer stood before.
-        check.work.attach(detached);
-        check.work.stand_in(Fresh::NEW, from.0);
+        check.work_mut().attach(detached);
+        check.work_mut().stand_in(Fresh::NEW, from.0);
         check.refine_to(from.1);
         answer
     }
@@ -111,7 +114,11 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Misplaced`.
-    pub fn definition_ends(&mut self, begun: DefinitionBegun, value: &Typed) -> Result<(), Wrong> {
+    pub(crate) fn definition_ends(
+        &mut self,
+        begun: DefinitionBegun,
+        value: &Typed,
+    ) -> Result<(), Wrong> {
         let DefinitionBegun {
             entry,
             mark,
@@ -541,7 +548,11 @@ impl Later {
 impl<'s> Typing<'s> {
     /// Closes the record of a part, with what its walk answered: the
     /// part carries the record (`Check::part`).
-    pub fn part_ends<E>(&mut self, apart: Apart, walked: Result<Typed, E>) -> Result<Typed, E> {
+    pub(crate) fn part_ends<E>(
+        &mut self,
+        apart: Apart,
+        walked: Result<Typed, E>,
+    ) -> Result<Typed, E> {
         let walked = walked.map(|mut typed| {
             if let Some(inner) = typed.made.logged.take() {
                 self.stands(inner);

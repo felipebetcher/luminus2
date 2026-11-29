@@ -28,6 +28,12 @@ that make nothing (`Typed::term`, `type_`, `attempt`, `refined`,
   (`owed.rs`), the levels of the fields of a constructor typed, the
   `type` whose class waits and the formers owed to the end of the
   block; the checkpoint of the whole check.
+- `for_rules.rs` is what this layer offers the layers above it and no
+  one else (`TypingForRules`): a trait that `luminus_rules` does not re-export,
+  so whoever drives the rules cannot name it. A public method of
+  `Typing` is one a driver may call: a rule it runs, or a read that
+  makes nothing. A method only the layers above call is private to
+  this crate and offered through the trait.
 - `typed.rs`, `waiting.rs`, `brackets.rs`: `Typed` and `Expected`, a
   step that waits on a comparison, and the brackets with `Driver`.
 - The rules of each form: `forms.rs` (a sequence, a projection, a

@@ -63,8 +63,11 @@
 //! with the type's. Space: the binders written, one slot each, in one box
 //! that each step moves.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Name, Read, Variable};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::forms::{BinderPart, DefaultPart};
 use crate::layer::Typing;
@@ -217,10 +220,14 @@ impl<'s, E: Closing> Binders<E> {
     /// The next binder, or the step after the last.
     fn next(self: Box<Self>, check: &mut Typing<'s>) -> Rule<BindersStep<E>> {
         if self.position < self.count {
-            check.work.stand_in(self.node, self.inside(self.position));
+            check
+                .work_mut()
+                .stand_in(self.node, self.inside(self.position));
             return Ok(BindersStep::Binder(AskingBinder { binders: self }));
         }
-        check.work.stand_in(self.node, self.inside(self.count));
+        check
+            .work_mut()
+            .stand_in(self.node, self.inside(self.count));
         E::closed(self, check).map(BindersStep::Closed)
     }
 }
@@ -357,9 +364,9 @@ impl<'s, E: Closing> AskingDefault<E> {
         let mark = part.mark;
         let type_ = type_.type_();
         let type_term = check.here(&part.type_);
-        let local = check.state.values().local(type_);
+        let local = check.state_mut().values().local(type_);
         check
-            .state
+            .state_mut()
             .values()
             .give(binders.start + position as u32, local);
         if let Value::Local(local) = local
@@ -428,10 +435,10 @@ impl Closing for OfTupleType {
             ..
         } = *binders;
         check.leave();
-        check.work.stand_in(node, environment);
+        check.work_mut().stand_in(node, environment);
         // A tuple type stands at the `max` of the levels of its fields,
         // the lowest level for none.
-        let level = check.state.values().highest(&levels);
+        let level = check.state_mut().values().highest(&levels);
         Ok(
             check.typed(node, Value::Sort(None, level), None, |builder| {
                 builder.tuple_type(&written_binders(&written))
@@ -475,7 +482,7 @@ impl<'s> AskingResult {
         } = *self.binders;
         let taken = check.take(&result);
         check.leave();
-        check.work.stand_in(node, environment);
+        check.work_mut().stand_in(node, environment);
         taken?;
         let result_level = check.is_sort(result.type_())?;
         let result_value = check.value(&result)?;
@@ -520,7 +527,7 @@ impl<'s> AskingResult {
         // A function type stands at the `max` of the levels of its parts.
         let mut parts = levels.clone();
         parts.push(result_level);
-        let level = check.state.values().highest(&parts);
+        let level = check.state_mut().values().highest(&parts);
         let result = check.here(&result);
         let written_kind = kind;
         let typed = check.typed(node, Value::Sort(None, level), None, |builder| {
@@ -546,9 +553,9 @@ impl<'s> Typing<'s> {
         (ghost, keys): (bool, bool),
         of: E,
     ) -> Rule<BindersStep<E>> {
-        let environment = self.work.environment(node);
-        let frame = self.state.values().frame(environment, count);
-        let start = self.state.region()[frame].start();
+        let environment = self.work().environment(node);
+        let frame = self.state_mut().values().frame(environment, count);
+        let start = self.state().region()[frame].start();
         let binders = Box::new(Binders {
             node,
             environment,
@@ -723,9 +730,11 @@ impl<'s> Function {
         while self.position < self.count {
             let of = check.next_binder(&self.telescope)?;
             let asked = check.parameter(&self.telescope)?;
-            let local = check.state.values().local(asked);
+            let local = check.state_mut().values().local(asked);
             check.give(&mut self.telescope, local)?;
-            check.work.stand_in(self.node, self.inside(self.position));
+            check
+                .work_mut()
+                .stand_in(self.node, self.inside(self.position));
             check.enter_type();
             let binder = OfType {
                 mark: of.mark,
@@ -745,7 +754,9 @@ impl<'s> Function {
             }
             self.entered_with(check, binder, written)?;
         }
-        check.work.stand_in(self.node, self.inside(self.count));
+        check
+            .work_mut()
+            .stand_in(self.node, self.inside(self.count));
         let result = check.result(&self.telescope)?;
         check.lambda_result(result);
         let mark = check.positions_entered();
@@ -796,7 +807,7 @@ impl<'s> Function {
         self.written
             .push((check.bind_local(self.node, Some(local)), written));
         check
-            .state
+            .state_mut()
             .values()
             .give(self.start + position as u32, local);
         // A binder of a function the checker runs is a constant.
@@ -1040,7 +1051,7 @@ impl<'s> AskingBody {
         if kind == Kinded::Is(Kind::Erased) {
             check.leave();
         }
-        check.work.stand_in(node, environment);
+        check.work_mut().stand_in(node, environment);
         let ran = check.function_ends(kind, begun);
         let body = check.here(&body);
         let written_kind = kind;
@@ -1106,11 +1117,11 @@ impl<'s> Typing<'s> {
         count: usize,
         body: Option<AwaitedBody>,
     ) -> Rule<FunctionStep> {
-        if type_.depth() != self.work.depth() {
+        if type_.depth() != self.work().depth() {
             return Err(Wrong::Misplaced.into());
         }
         self.take_place(type_)?;
-        let Form::FunctionType { binders, .. } = self.work.form(type_.term()) else {
+        let Form::FunctionType { binders, .. } = self.work().form(type_.term()) else {
             return Err(Wrong::Malformed.into());
         };
         let written: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
@@ -1129,7 +1140,7 @@ impl<'s> Typing<'s> {
         of_type: Option<Vec<Binder>>,
         body: Option<AwaitedBody>,
     ) -> Rule<FunctionStep> {
-        let environment = self.work.environment(node);
+        let environment = self.work().environment(node);
         let asked = self.asked_at(expected)?;
         let telescope = self.telescope_or(asked, Wrong::FunctionUnexpected)?;
         // A function that states a kind is of the kind of its type. One
@@ -1146,7 +1157,7 @@ impl<'s> Typing<'s> {
             }
             (None, Some(kind)) => Kinded::Is(kind),
             (None, None) => {
-                let closure = self.state.region()[telescope.closure()];
+                let closure = self.state().region()[telescope.closure()];
                 // The rule logs the kind as it stands: the replay reads
                 // one that waits.
                 match self.kind_read(closure) {
@@ -1161,8 +1172,8 @@ impl<'s> Typing<'s> {
         if (telescope.count() - telescope.given()) as usize != count {
             return Err(Wrong::BinderCount.into());
         }
-        let frame = self.state.values().frame(environment, count);
-        let start = self.state.region()[frame].start();
+        let frame = self.state_mut().values().frame(environment, count);
+        let start = self.state().region()[frame].start();
         // A function with a key is the whole value of a definition, which
         // is compiled once for each value of its keys.
         let whole_value = self.at_value_of_definition();

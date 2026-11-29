@@ -40,7 +40,9 @@
 //! comparison of types for each token given back, and the fields read
 //! for each token's place. Space: the binders.
 
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::{Class, Kind};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Counting;
 use crate::value::{Elimination, Head, Holding, Local, Origin, Value};
@@ -60,7 +62,11 @@ impl Counting<'_> {
     /// other. The binders are read at the arguments, so that a binder of
     /// a type that a parameter makes counted or not is read as the call
     /// makes it.
-    pub fn looks(&mut self, function_type: Value, arguments: &[Value]) -> Rule<Option<Vec<usize>>> {
+    pub(crate) fn looks(
+        &mut self,
+        function_type: Value,
+        arguments: &[Value],
+    ) -> Rule<Option<Vec<usize>>> {
         let mut telescope = self.telescope(function_type)?;
         if self.telescope_kind(&telescope)? != Kind::Tracked
             || arguments.len() != (telescope.count() - telescope.given()) as usize
@@ -88,7 +94,7 @@ impl Counting<'_> {
                     if self.counted_in_tracked(mark, type_)? {
                         given.push(type_);
                     }
-                    let variable = self.state.values().local(type_);
+                    let variable = self.state_mut().values().local(type_);
                     self.give(&mut fields, variable)?;
                 }
             }
@@ -141,7 +147,7 @@ impl Counting<'_> {
         let Some((local, parts)) = self.looked_place(token)? else {
             return Ok(false);
         };
-        let node = self.state.region()[local];
+        let node = self.state().region()[local];
         let (Origin::Bound(Holding::Held { mark, tracked })
         | Origin::Field {
             holding: Holding::Held { mark, tracked },
@@ -164,14 +170,14 @@ impl Counting<'_> {
 
     /// The place of a token a look takes: a variable, or a field at any
     /// depth of one. None for any other value. O(the fields).
-    pub fn looked_place(&mut self, value: Value) -> Rule<Option<Place>> {
+    pub(crate) fn looked_place(&mut self, value: Value) -> Rule<Option<Place>> {
         let mut read = Vec::new();
         let mut at = self.evaluating(|machine, work| machine.force(work, value))?;
         let local = loop {
             match at {
                 Value::Local(local) => break local,
                 Value::Neutral(neutral) => {
-                    let node = self.state.region()[neutral];
+                    let node = self.state().region()[neutral];
                     let Some(Elimination::Project(field)) = node.elimination() else {
                         return Ok(None);
                     };
@@ -187,7 +193,7 @@ impl Counting<'_> {
         };
         read.reverse();
         let mut whole = Value::Local(local);
-        let mut whole_type = self.state.region()[local].type_();
+        let mut whole_type = self.state().region()[local].type_();
         let mut parts = Vec::with_capacity(read.len());
         for (value, field) in read {
             let (mark, type_) = self.field_type(whole_type, whole, field)?;

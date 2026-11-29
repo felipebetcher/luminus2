@@ -20,11 +20,14 @@ use crate::value::LiteralNode;
 use crate::value::Value;
 use crate::waiting::Compared;
 use crate::waiting::Fitted;
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::undecided::Blocked;
 use luminus_conversion::undecided::Comparison;
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Target as Import;
 use luminus_terms::Term;
 use luminus_terms::Unknown;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
 use luminus_work::run::Wrong;
 
@@ -32,12 +35,12 @@ impl<'s> Typing<'s> {
     /// A new unknown of a type where the writer stands, whose scope is
     /// `environment`: a value at each level the writer has a binder
     /// (`Check::entry_made`). O(1).
-    pub fn unknown_in(
+    pub(crate) fn unknown_in(
         &mut self,
         type_: Value,
         environment: Environment,
     ) -> Result<(Unknown, Term), Wrong> {
-        let (unknown, term) = self.work.builder.unknown();
+        let (unknown, term) = self.work_mut().builder.unknown();
         let refined = self.refinement();
         self.entry_made(unknown, type_, (environment, refined))?;
         self.made_as(unknown, luminus_work::entries::MadeAs::Here);
@@ -55,27 +58,27 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Malformed` where `naming` gives no local for such a level.
-    pub fn environment_naming(
+    pub(crate) fn environment_naming(
         &mut self,
         naming: &[(crate::value::Local, luminus_terms::BinderLevel)],
     ) -> Result<Environment, Wrong> {
-        let now = self.work.environment_now();
-        let (outside, depth) = (self.state.region().depth(now), self.work.depth());
+        let now = self.work().environment_now();
+        let (outside, depth) = (self.state().region().depth(now), self.work().depth());
         let Some(count) = depth.binders_since(outside).filter(|count| *count > 0) else {
             return Ok(now);
         };
-        let start = self.state.values().reserve(count as usize).start();
+        let start = self.state_mut().values().reserve(count as usize).start();
         let opened = depth.binders().filter(|level| !outside.sees(*level));
         for (position, level) in opened.enumerate() {
             let &(local, _) = naming
                 .iter()
                 .find(|&&(_, at)| at == level)
                 .ok_or(Wrong::Malformed)?;
-            self.state
+            self.state_mut()
                 .values()
                 .give(start + position as u32, Value::Local(local));
         }
-        let frame = self.state.values().frame_over(now, start);
+        let frame = self.state_mut().values().frame_over(now, start);
         Ok(Environment::of(now, frame, count))
     }
 
@@ -89,7 +92,7 @@ impl<'s> Typing<'s> {
     ///
     /// What writing the value back refuses.
     #[doc(hidden)]
-    pub fn stated_value(
+    pub(crate) fn stated_value(
         &mut self,
         value: Value,
         type_: Value,
@@ -127,9 +130,9 @@ impl<'s> Typing<'s> {
     /// some type not known yet, which the type found raises. A level no
     /// term writes is eliminated where the block states its levels
     /// (`luminus_levels`, `recorded.rs`). O(1).
-    pub fn some_sort(&mut self) -> Result<Value, Wrong> {
+    pub(crate) fn some_sort(&mut self) -> Result<Value, Wrong> {
         let site = self.new_site()?;
-        let root = self.state.root();
+        let root = self.state().root();
         let level = self.evaluating(|machine, work| machine.sort_level(work, root, site))?;
         Ok(Value::Sort(None, level))
     }
@@ -157,9 +160,12 @@ impl<'s> Typing<'s> {
             return Ok(Some(type_));
         }
         Ok(match forced {
-            Value::Sort(_, level) => Some(Value::Sort(None, self.state.values().raised(level, 1)?)),
+            Value::Sort(_, level) => Some(Value::Sort(
+                None,
+                self.state_mut().values().raised(level, 1)?,
+            )),
             Value::Rigid(rigid) => {
-                let node = self.state.region()[rigid];
+                let node = self.state().region()[rigid];
                 let declared =
                     self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
                 match node.arguments() {
@@ -171,7 +177,7 @@ impl<'s> Typing<'s> {
                         let mut telescope = self.telescope_of(closure)?;
                         for position in 0..given.count() {
                             let argument = self
-                                .state
+                                .state()
                                 .region()
                                 .value(given.start() + position)
                                 .ok_or(Wrong::Malformed)?;
@@ -182,20 +188,20 @@ impl<'s> Typing<'s> {
                 }
             }
             Value::Unknown(flexible) => {
-                let unknown = self.state.region()[flexible].unknown();
-                self.entries.type_of(unknown)
+                let unknown = self.state().region()[flexible].unknown();
+                self.entries().type_of(unknown)
             }
             // An unknown applied to values: the result of its type, a
             // function type, at them.
             Value::Neutral(neutral) => {
-                let node = self.state.region()[neutral];
+                let node = self.state().region()[neutral];
                 let (Head::Unknown(flexible), None, Some(Elimination::Apply(given))) =
                     (node.head(), node.of(), node.elimination())
                 else {
                     return Ok(None);
                 };
-                let unknown = self.state.region()[flexible].unknown();
-                let Some(type_) = self.entries.type_of(unknown) else {
+                let unknown = self.state().region()[flexible].unknown();
+                let Some(type_) = self.entries().type_of(unknown) else {
                     return Ok(None);
                 };
                 let Value::FunctionType(closure) = self.weak_head(type_)? else {
@@ -204,7 +210,7 @@ impl<'s> Typing<'s> {
                 let mut telescope = self.telescope_of(closure)?;
                 for position in 0..given.count() {
                     let argument = self
-                        .state
+                        .state()
                         .region()
                         .value(given.start() + position)
                         .ok_or(Wrong::Malformed)?;
@@ -212,7 +218,7 @@ impl<'s> Typing<'s> {
                 }
                 Some(self.result(&telescope)?)
             }
-            Value::Literal(literal) => Some(match self.state.region()[literal] {
+            Value::Literal(literal) => Some(match self.state().region()[literal] {
                 LiteralNode::Natural { of, .. }
                 | LiteralNode::Offset { of, .. }
                 | LiteralNode::List { of, .. } => Value::Rigid(of),
@@ -226,15 +232,19 @@ impl<'s> Typing<'s> {
     }
 
     /// A new unknown of the scope of another, of a type. O(1).
-    pub fn unknown_beside(&mut self, other: Unknown, type_: Value) -> Result<Unknown, Wrong> {
-        let builder = &mut self.work.builder;
+    pub(crate) fn unknown_beside(
+        &mut self,
+        other: Unknown,
+        type_: Value,
+    ) -> Result<Unknown, Wrong> {
+        let builder = &mut self.work_mut().builder;
         let depth = builder.unknown_depth(other);
         let detached = builder.detach(depth);
         let (unknown, _) = builder.unknown();
         builder.attach(detached);
         // It stands in the other's scope, under the other's refinement.
         let environment = self.entry_environment(other).unwrap_or(Environment::EMPTY);
-        let refined = self.entries.refinement(other).flatten();
+        let refined = self.entries().refinement(other).flatten();
         self.entry_made(unknown, type_, (environment, refined))?;
         self.made_as(unknown, luminus_work::entries::MadeAs::Beside(other));
         Ok(unknown)
@@ -244,16 +254,19 @@ impl<'s> Typing<'s> {
     /// its block has levels: no term is written for the mention, so the
     /// block is told what its site mentions, and a value read through it
     /// is written back by the path of the site.
-    pub fn member_site(&mut self, target: Import) -> Result<Option<luminus_terms::Site>, Wrong> {
+    pub(crate) fn member_site(
+        &mut self,
+        target: Import,
+    ) -> Result<Option<luminus_terms::Site>, Wrong> {
         let Import::Imported(import) = target else {
             return Ok(None);
         };
-        let (block, _) = luminus_terms::Imports::imported(&self.work, import);
+        let (block, _) = luminus_terms::Imports::imported(self.work(), import);
         if !block.has_levels() {
             return Ok(None);
         }
         let site = self.new_site()?;
-        self.work.builder.mention_read_at(site, import);
+        self.work_mut().builder.mention_read_at(site, import);
         Ok(Some(site))
     }
 }
@@ -261,8 +274,8 @@ impl<'s> Typing<'s> {
 impl<'s> Typing<'s> {
     /// A term a rule of the writer wrote at the scope now, at the type
     /// the rule gives it: an unknown, a value written back.
-    pub fn written_here(&mut self, term: Term, type_: Value) -> Typed {
-        let environment = self.work.environment_now();
+    pub(crate) fn written_here(&mut self, term: Term, type_: Value) -> Typed {
+        let environment = self.work().environment_now();
         self.part_now(term, type_, environment)
     }
 
@@ -304,7 +317,7 @@ impl<'s> Typing<'s> {
             return Ok(expected);
         }
         let (_, term) = self.unknown_here(Value::sort(None))?;
-        let environment = self.work.environment_now();
+        let environment = self.work().environment_now();
         let type_ = self.evaluate(term, environment)?;
         let expected = self.expected(type_);
         sequence.set_expected(expected);
@@ -337,7 +350,7 @@ impl<'s> Typing<'s> {
         // this, as no rule walked it. Where code runs, the value is one a
         // rule walked where it stood.
         if self.own_written() != mentions && self.in_erased() {
-            let environment = self.work.environment_now();
+            let environment = self.work().environment_now();
             self.written_read(term, environment)?;
         }
         let typed = self.written_here(term, expected.type_());
@@ -346,7 +359,7 @@ impl<'s> Typing<'s> {
         // stands elsewhere, and not one evaluated again from the term.
         typed
             .value
-            .set(Some((value, self.state.region().dropped())));
+            .set(Some((value, self.state().region().dropped())));
         Ok(Fitted::new(typed, waits, true))
     }
 }
@@ -355,7 +368,7 @@ impl<'s> Typing<'s> {
     /// That a value is of the type `binder` where its type is read off it;
     /// a value whose type is not on its head is left to whoever walks the
     /// term it is written as (`written_back`).
-    pub fn fitted_by_its_type(
+    pub(crate) fn fitted_by_its_type(
         &mut self,
         value: Value,
         binder: Value,
@@ -369,8 +382,8 @@ impl<'s> Typing<'s> {
 
     /// A new unknown of a type in the scope now, as a term and its value;
     /// whoever runs the rules says what fills it.
-    pub fn unknown_here(&mut self, type_: Value) -> Result<(Unknown, Term), Wrong> {
-        let environment = self.work.environment_now();
+    pub(crate) fn unknown_here(&mut self, type_: Value) -> Result<(Unknown, Term), Wrong> {
+        let environment = self.work().environment_now();
         self.unknown_in(type_, environment)
     }
 
@@ -379,7 +392,11 @@ impl<'s> Typing<'s> {
     /// and the calls it holds of members of the block in work whose cycle
     /// is not whole are logged so (`termination.rs`), as a rule logs
     /// them. O(the term).
-    pub fn written_read(&mut self, term: Term, environment: Environment) -> Result<(), Wrong> {
+    pub(crate) fn written_read(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Result<(), Wrong> {
         let read = self.read_at(term, environment, ReadAs::Inferred, false);
         match read {
             Ok(_) | Err(Refusal::Stuck(_)) => Ok(()),
@@ -392,7 +409,7 @@ impl<'s> Typing<'s> {
     /// A value of a type found where a type is asked, as a part a rule
     /// takes (`Check::checked`): a type belongs to a marked sort by its
     /// class, and a comparison that meets an unknown is added to `waits`.
-    pub fn type_fitted(
+    pub(crate) fn type_fitted(
         &mut self,
         value: Value,
         found: Value,

@@ -5,11 +5,13 @@
 //! Time: O(the mentions logged). Space: what is taken of the log.
 
 use crate::check::Check;
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Declaration;
 use luminus_terms::Member;
 use luminus_terms::Read;
 use luminus_typing::termination::CycleMention;
 use luminus_typing::termination::goes_down;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Wrong;
 
 impl<'s> Check<'s> {
@@ -37,7 +39,7 @@ impl<'s> Check<'s> {
         member: Member,
         mentions: &[CycleMention],
     ) -> Result<(), Wrong> {
-        let root = &self.work;
+        let root = &self.work();
         let Some(Declaration::Definition { .. }) = root.declaration(member) else {
             return Ok(());
         };

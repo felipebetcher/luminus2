@@ -73,6 +73,7 @@ use crate::layer::Converting;
 use crate::value::Value;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Differ;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
@@ -288,7 +289,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// `Misplaced` where it is not.
-    pub fn answered_where_asked(&self, comparison: &Comparison) -> Result<(), Wrong> {
+    pub(crate) fn answered_where_asked(&self, comparison: &Comparison) -> Result<(), Wrong> {
         self.alive(comparison.attempt)?;
         match self.in_force(comparison.refined) {
             true => Ok(()),
@@ -304,7 +305,7 @@ impl<'s> Converting<'s> {
     /// head: it is asked again.
     #[must_use]
     pub fn waiting_on(&self, pair: Undecided, on: Unknown) -> Undecided {
-        if self.work.solution(on).is_some() || on == pair.on {
+        if self.work().solution(on).is_some() || on == pair.on {
             return pair;
         }
         Undecided {
@@ -315,7 +316,7 @@ impl<'s> Converting<'s> {
     }
 
     /// A pair as a blocked answer.
-    pub fn blocked<A>(&mut self, pair: Undecided) -> Conversion<A> {
+    pub(crate) fn blocked<A>(&mut self, pair: Undecided) -> Conversion<A> {
         Conversion::Blocked(self.node(BlockedNode::Pair(pair)))
     }
 
@@ -415,7 +416,7 @@ impl<'s> Converting<'s> {
 
     /// A blocked answer as the refusal of a rule that cannot go on: it
     /// waits on the unknown of its first pair.
-    pub fn refusal_of(&self, blocked: Blocked) -> luminus_work::run::Refusal {
+    pub(crate) fn refusal_of(&self, blocked: Blocked) -> luminus_work::run::Refusal {
         match self.first_waits_on(blocked) {
             Some(unknown) => luminus_work::run::Refusal::Stuck(unknown),
             None => Wrong::Malformed.into(),
@@ -431,7 +432,7 @@ impl<'s> Converting<'s> {
     ///
     /// `Mismatch`, `Level` where a fact about levels refused, and the
     /// unknown a blocked answer waits on.
-    pub fn fitted_after(
+    pub(crate) fn fitted_after(
         &mut self,
         comparison: Comparison,
         answer: Conversion,

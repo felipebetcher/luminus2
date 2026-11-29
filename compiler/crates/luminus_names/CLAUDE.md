@@ -1,0 +1,32 @@
+# The names
+
+What a block is read from, below the checker: the statements of a file
+grouped into blocks and the paths a file writes from a root, the names
+of a file, the module a file is once checked and the modules of a run,
+what a block asks of what is outside it, what the prefixes at the head
+of a node say, and the roles the compiler reads with the run's table of
+their declarations. Nothing here takes the checker's state: the checker
+and the command read it, and a run builds its `Program` and `Roles`
+from it before any block is checked. Terms are read through
+`luminus_rules::terms`, which builds none.
+
+## Modules
+
+- `blocks`: the statements of a file grouped into blocks, and the paths a
+  file writes from a root.
+- `marks`: what the prefixes at the head of a node say, read in one
+  place.
+- `names`: the names of a file, the module a file is once checked, and
+  the modules of a run; what a block gives them (`Elaborated`), which
+  holds the `Admitted` of the block where it stood, and its block bare
+  where it did not.
+- `outside`: what a block asks of what is outside it beside the parts
+  the rules read and the names of other modules: a name of the file, a
+  path, a root, a role, an instance at a slot the checker asks the
+  table, the constructors of a `type` of another block, the symbol of a
+  declared function, and whether the block of a shape it writes is held
+  by an earlier block of the file or a module below it (`shape`, never a
+  module it does not reach); and the one function that answers each.
+- `role_table`: the roles the compiler reads (`Role`, one closed list
+  written by `roles!` with the type each is read at), and the run's
+  table of their declarations (`Roles`, `declared`).

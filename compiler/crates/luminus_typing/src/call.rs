@@ -148,7 +148,10 @@
 //! a telescope again, each type asked again. Space: the parts and the
 //! values given, one slot for each binder.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Binder, Class, Declaration, Kind, Known, Term};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::holds::Holding;
 use crate::layer::Typing;
@@ -716,7 +719,7 @@ impl<'s> Call {
         // statement fills, is asked where it is known.
         if through {
             let forced = check.evaluating(|machine, work| machine.force(work, value))?;
-            if check.state.flexible(forced).is_some() {
+            if check.state().flexible(forced).is_some() {
                 check.oblige(Obligation::CalledThrough { value })?;
                 return Ok(());
             }
@@ -832,7 +835,7 @@ impl<'s> Function {
         if self.looks {
             let given = check.given(telescope);
             let arguments: Vec<Value> = (0..given.count())
-                .map(|position| check.state.region().value(given.start() + position))
+                .map(|position| check.state().region().value(given.start() + position))
                 .collect::<Option<_>>()
                 .ok_or(Wrong::Malformed)?;
             match check.looks(function_type, &arguments)? {
@@ -870,7 +873,7 @@ impl<'s> Function {
         let arguments = check.given(telescope);
         check.join_called(callee, arguments)?;
         if let Value::Local(local) = callee
-            && let crate::value::Origin::Join { .. } = check.state.region()[local].origin()
+            && let crate::value::Origin::Join { .. } = check.state().region()[local].origin()
         {
             check.join_point_called(local);
         }
@@ -1154,7 +1157,7 @@ impl<'s> Typing<'s> {
                 break;
             }
             let value = self
-                .state
+                .state()
                 .region()
                 .value(arguments.start() + position)
                 .ok_or(Wrong::Malformed)?;
@@ -1176,13 +1179,13 @@ impl<'s> Typing<'s> {
         else {
             return Ok(None);
         };
-        let global = self.state.region()[rigid].global();
-        Ok(match self.state.declaration(&self.work, global) {
+        let global = self.state().region()[rigid].global();
+        Ok(match self.state().declaration(self.work(), global) {
             Some(Declaration::Constructor { .. }) => {
                 let former = self
                     .evaluating(|machine, work| machine.former_of(work, global))
                     .ok_or(Wrong::Malformed)?;
-                let parameters = self.state.parameters(&self.work, former)?;
+                let parameters = self.state().parameters(self.work(), former)?;
                 Some(Builds::Constructor { parameters })
             }
             Some(Declaration::Former { .. }) => Some(Builds::Former),
@@ -1199,18 +1202,18 @@ impl<'s> Typing<'s> {
         else {
             return Ok(());
         };
-        let global = self.state.region()[rigid].global();
+        let global = self.state().region()[rigid].global();
         if self.known_name(global) != Some(Known::Held) {
             return Ok(());
         }
         let given = self.given(telescope);
         let value = self
-            .state
+            .state()
             .region()
             .value(given.start() + given.count() - 1)
             .ok_or(Wrong::Malformed)?;
         let held = self
-            .state
+            .state()
             .region()
             .value(given.start())
             .ok_or(Wrong::Malformed)?;
@@ -1235,7 +1238,7 @@ impl<'s> Typing<'s> {
         else {
             return Ok(None);
         };
-        let global = self.state.region()[rigid].global();
+        let global = self.state().region()[rigid].global();
         if self.known_name(global) != Some(Known::EndCell) {
             return Ok(None);
         }
@@ -1370,7 +1373,7 @@ impl<'s> Typing<'s> {
 
     /// The end of an argument. What a call that is no term gives has a
     /// name: it is no part of a value given to a binder.
-    pub fn argument_ends(&mut self, raised: Raised) -> Result<(), Wrong> {
+    pub(crate) fn argument_ends(&mut self, raised: Raised) -> Result<(), Wrong> {
         self.given_starts(false);
         self.leave();
         if self.verdict_since(raised) == Verdict::NoTerm {

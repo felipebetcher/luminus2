@@ -21,6 +21,12 @@ typing's, and the count holds only where the part stood
   the methods through which the layers above log and ask: where the
   count stands, a statement in front, a member written inside another,
   a slot for what may not end, the value of a definition.
+- `for_rules.rs` is what this layer offers the layers above it and no
+  one else (`CountingForRules`): a trait that `luminus_rules` does not re-export,
+  so whoever drives the rules cannot name it. A public method of
+  `Counting` is one a driver may call: a rule it runs, or a read that
+  makes nothing. A method only the layers above call is private to
+  this crate and offered through the trait.
 - `log.rs` is the log and the events the rules log, and where the count
   stood at a part walked later (`CountStood`, `count_resumes`).
 - `replay.rs` and `replay/` are the one engine that replays the log and

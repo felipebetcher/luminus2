@@ -8,6 +8,7 @@ use crate::layer::Converting;
 use crate::telescope::Telescope;
 use crate::value::Value;
 use luminus_terms::Known;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
@@ -20,7 +21,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// `NotAFieldAddress` where `outer` is given no address of a field.
-    pub fn call_result(&mut self, function: Value, telescope: &Telescope) -> Rule<Value> {
+    pub(crate) fn call_result(&mut self, function: Value, telescope: &Telescope) -> Rule<Value> {
         match self.outer_result(function, telescope)? {
             Some(result) => Ok(result),
             None => Ok(self.result(telescope)?),
@@ -41,13 +42,13 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        let global = self.state.region()[rigid].global();
+        let global = self.state().region()[rigid].global();
         if self.known_name(global) != Some(Known::Outer) {
             return Ok(None);
         }
         let given = self.given(telescope);
         let field = self
-            .state
+            .state()
             .region()
             .value(given.start() + 2)
             .ok_or(Wrong::Malformed)?;

@@ -9,7 +9,7 @@ The program `luminus`, and the library it is made of.
   clash of roots or of a file with a folder (LUS1013). The modules bare
   in every file are read before any other, and a root named as one of
   their `public` names is refused (LUS1013) before a path is followed
-  through it (`luminus_checker::exported`). Every module of roles, a
+  through it (`luminus_names::exported`). Every module of roles, a
   file under `std` that declares one, is loaded in every run, and a file
   that no module of roles reaches waits on each (`waits_on_roles`); the
   one declaration of each role is read from their syntax (`Sources::roles`).

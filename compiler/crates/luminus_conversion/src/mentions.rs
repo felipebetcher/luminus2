@@ -27,6 +27,7 @@
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
 use luminus_terms::{Declaration, Form, Inside, Term};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
 use crate::value::Mention;
@@ -264,7 +265,11 @@ impl<'s> Converting<'s> {
     }
 
     /// Every member a value mentions, as written, once for each place.
-    pub fn mentioned_globals(&mut self, value: Value, met: &mut Vec<Global>) -> Result<(), Wrong> {
+    pub(crate) fn mentioned_globals(
+        &mut self,
+        value: Value,
+        met: &mut Vec<Global>,
+    ) -> Result<(), Wrong> {
         let mut sought = |found: Met| {
             if let Met::Global(global) = found {
                 met.push(global);
@@ -278,7 +283,7 @@ impl<'s> Converting<'s> {
 
     /// How a value mentions what a walk looks for. `under_constructors`
     /// says the value stands under constructors and tuples only.
-    pub fn mentions(
+    pub(crate) fn mentions(
         &mut self,
         walk: &mut Walk<'_>,
         value: Value,
@@ -299,12 +304,12 @@ impl<'s> Converting<'s> {
             Value::Sort(..) | Value::Suspended(_) => Ok(Mentions::No),
             Value::Local(local) => check.mentions_local(walk, local, under_constructors),
             Value::Unknown(flexible) => {
-                let unknown = check.state.region()[flexible].unknown();
+                let unknown = check.state().region()[flexible].unknown();
                 (walk.sought)(Met::Unknown(unknown));
                 Ok(Mentions::Waits(unknown))
             }
             Value::Rigid(rigid) => {
-                let rigid = check.state.region()[rigid];
+                let rigid = check.state().region()[rigid];
                 if (walk.sought)(Met::Global(rigid.global())) {
                     return Ok(found(under_constructors));
                 }
@@ -313,26 +318,26 @@ impl<'s> Converting<'s> {
                 };
                 // The fields of a constructor are data; its parameters,
                 // and the arguments of a former, are not.
-                let (from, fields_from) = match check.state.declaration(&check.work, rigid.global())
-                {
-                    Some(Declaration::Constructor { .. }) => {
-                        let former = check
-                            .evaluating(|machine, work| machine.former_of(work, rigid.global()))
-                            .ok_or(Wrong::Malformed)?;
-                        let parameters = check.state.parameters(&check.work, former)?;
-                        (if walk.values_only { parameters } else { 0 }, parameters)
-                    }
-                    _ => (0, arguments.count()),
-                };
+                let (from, fields_from) =
+                    match check.state().declaration(check.work(), rigid.global()) {
+                        Some(Declaration::Constructor { .. }) => {
+                            let former = check
+                                .evaluating(|machine, work| machine.former_of(work, rigid.global()))
+                                .ok_or(Wrong::Malformed)?;
+                            let parameters = check.state().parameters(check.work(), former)?;
+                            (if walk.values_only { parameters } else { 0 }, parameters)
+                        }
+                        _ => (0, arguments.count()),
+                    };
                 check.mentions_arguments(walk, arguments, from, fields_from, under_constructors)
             }
             Value::Tuple(tuple) => {
-                let fields = check.state.region()[tuple].fields();
+                let fields = check.state().region()[tuple].fields();
                 check.mentions_arguments(walk, fields, 0, 0, under_constructors)
             }
             // A literal mentions its type, and what it holds stands
             // under the constructors it is read as.
-            Value::Literal(literal) => match check.state.region()[literal] {
+            Value::Literal(literal) => match check.state().region()[literal] {
                 LiteralNode::Natural { of, .. } => check.mentions(walk, Value::Rigid(of), false),
                 LiteralNode::Word { of, .. } => check.mentions(walk, of, false),
                 LiteralNode::Offset { of, rest, .. } => {
@@ -352,7 +357,7 @@ impl<'s> Converting<'s> {
             },
             // A row type mentions what its two types mention.
             Value::Over(over) => {
-                let crate::value::RowNode::Over { left, right, .. } = check.state.region()[over]
+                let crate::value::RowNode::Over { left, right, .. } = check.state().region()[over]
                 else {
                     return Err(Wrong::Malformed);
                 };
@@ -366,17 +371,17 @@ impl<'s> Converting<'s> {
                 Ok(mentions)
             }
             Value::FunctionType(closure) | Value::Function(closure) | Value::TupleType(closure) => {
-                let node = check.state.region()[closure];
+                let node = check.state().region()[closure];
                 check.mentions_term(walk, node)
             }
             Value::Neutral(neutral) => {
-                let node = check.state.region()[neutral];
+                let node = check.state().region()[neutral];
                 let mut mentions = match node.of() {
                     Some(of) => check.mentions(walk, Value::Neutral(of), false)?,
                     None => match node.head() {
                         Head::Local(local) => check.mentions_local(walk, local, false)?,
                         Head::Unknown(flexible) => {
-                            let unknown = check.state.region()[flexible].unknown();
+                            let unknown = check.state().region()[flexible].unknown();
                             (walk.sought)(Met::Unknown(unknown));
                             Mentions::Waits(unknown)
                         }
@@ -388,7 +393,7 @@ impl<'s> Converting<'s> {
                             }
                         }
                         Head::Cast(cast) => {
-                            let cast = check.state.region()[cast];
+                            let cast = check.state().region()[cast];
                             let mut mentions = Mentions::No;
                             for part in [
                                 Some(cast.from()),
@@ -416,11 +421,11 @@ impl<'s> Converting<'s> {
                         Head::Join(closure, _)
                         | Head::Decided(closure)
                         | Head::Unopened(closure) => {
-                            let node = check.state.region()[closure];
+                            let node = check.state().region()[closure];
                             check.mentions_term(walk, node)?
                         }
                         Head::Ap(ap) => {
-                            let ap = check.state.region()[ap];
+                            let ap = check.state().region()[ap];
                             let mut mentions = Mentions::No;
                             for part in [ap.family(), ap.left(), ap.right(), ap.proof()] {
                                 mentions = mentions.and(check.mentions(walk, part, false)?);
@@ -438,11 +443,11 @@ impl<'s> Converting<'s> {
                         | Elimination::Take(closure, _)
                         | Elimination::Address(closure, _),
                     ) => {
-                        let node = check.state.region()[closure];
+                        let node = check.state().region()[closure];
                         check.mentions_term(walk, node)?
                     }
                     Some(Elimination::View(closure, values)) => {
-                        let node = check.state.region()[closure];
+                        let node = check.state().region()[closure];
                         check
                             .mentions_term(walk, node)?
                             .and(check.mentions_arguments(
@@ -475,7 +480,7 @@ impl<'s> Converting<'s> {
                 Mentions::Somewhere
             });
         }
-        let node = self.state.region()[local];
+        let node = self.state().region()[local];
         match node.value() {
             Some(_) if walk.opaque.contains(&local) => Ok(Mentions::No),
             Some(value) => self.mentions(walk, value, under_constructors),
@@ -505,7 +510,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Mentions, Wrong> {
         let mut mentions = Mentions::No;
         for position in from..arguments.count() {
-            let Some(value) = self.state.region().value(arguments.start() + position) else {
+            let Some(value) = self.state().region().value(arguments.start() + position) else {
                 continue;
             };
             let under = under_constructors && position >= fields_from;
@@ -516,7 +521,7 @@ impl<'s> Converting<'s> {
 
     /// A term read in an environment, as written: each member it
     /// mentions, and each value of the environment it reads.
-    pub fn mentions_term(
+    pub(crate) fn mentions_term(
         &mut self,
         walk: &mut Walk<'_>,
         closure: ClosureNode,
@@ -528,13 +533,13 @@ impl<'s> Converting<'s> {
         // unknown was made.
         let mut work = vec![(closure.term(), Inside::ROOT)];
         while let Some((term, inside)) = work.pop() {
-            self.state.step()?;
+            self.state_mut().step()?;
             if !walk.terms.insert((instance, term, environment, inside)) {
                 continue;
             }
             // What is read of the environment, or of another block, is
             // walked with nothing of the term held.
-            let leaf = match self.state.form(&self.work, instance, term) {
+            let leaf = match self.state().form(self.work(), instance, term) {
                 Form::Variable(index) => Some(Ok(index)),
                 Form::Mention(target, _) => Some(Err(target)),
                 _ => None,
@@ -544,7 +549,7 @@ impl<'s> Converting<'s> {
                     let Some(outside) = inside.outside(index) else {
                         continue;
                     };
-                    if let Ok(value) = self.state.lookup(environment, outside) {
+                    if let Ok(value) = self.state().lookup(environment, outside) {
                         mentions = mentions.and(match self.mentions(walk, value, false)? {
                             Mentions::UnderConstructors => Mentions::Somewhere,
                             other => other,
@@ -562,14 +567,14 @@ impl<'s> Converting<'s> {
                 }
                 None => {}
             }
-            match self.state.form(&self.work, instance, term) {
-                Form::Unknown { unknown, under } => match self.work.solution(unknown) {
+            match self.state().form(self.work(), instance, term) {
+                Form::Unknown { unknown, under } => match self.work().solution(unknown) {
                     Some(solution) => work.push((solution, inside.solution(under))),
                     None => mentions = mentions.and(Mentions::Waits(unknown)),
                 },
                 _ => self
-                    .state
-                    .parts(&self.work, instance, term, &mut |part, binders| {
+                    .state()
+                    .parts(self.work(), instance, term, &mut |part, binders| {
                         work.push((part, inside.under(binders)));
                     }),
             }
@@ -580,8 +585,8 @@ impl<'s> Converting<'s> {
 
 impl<'s> Converting<'s> {
     /// A former at new variables for its parameters, and the variables.
-    pub fn at_variables(&mut self, former: Mention) -> Rule<(RigidNode, Vec<Local>)> {
-        let parameters = self.state.parameters(&self.work, former.global())?;
+    pub(crate) fn at_variables(&mut self, former: Mention) -> Rule<(RigidNode, Vec<Local>)> {
+        let parameters = self.state().parameters(self.work(), former.global())?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, former))?;
         let mut variables = Vec::with_capacity(parameters as usize);
         let arguments = match self.weak_head(declared)? {

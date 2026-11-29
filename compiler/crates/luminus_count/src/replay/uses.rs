@@ -56,7 +56,9 @@ use crate::layer::Counting;
 use crate::log::{Event, Fault, SubjectKind};
 use crate::value::{Local, Origin, Value};
 use luminus_conversion::class::Held;
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_structures::Map;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::layer::Nesting;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;
@@ -392,7 +394,7 @@ impl<'s> Analysis<'s> for Uses {
             fault(check, FaultKind::JoinCaptured, None);
             return Ok(());
         }
-        if matches!(check.state.region()[local].origin(), Origin::Join { .. })
+        if matches!(check.state().region()[local].origin(), Origin::Join { .. })
             && !matches!(base, At::Callee)
         {
             fault(check, FaultKind::JoinNotCalled, None);
@@ -748,7 +750,7 @@ impl Uses {
         for root in roots {
             let binder = &paths.binders[self.nodes[root as usize].binder as usize];
             let (local, held) = (binder.local, binder.held);
-            let type_ = check.state.region()[local].type_();
+            let type_ = check.state().region()[local].type_();
             if self
                 .unused(check, root, type_, Value::Local(local), held)?
                 .is_none()
@@ -804,7 +806,7 @@ impl Uses {
                 continue;
             }
             let node = self.slots[binder as usize];
-            let type_ = check.state.region()[local].type_();
+            let type_ = check.state().region()[local].type_();
             if let Some(path) = self.unused(check, node, type_, Value::Local(local), held)? {
                 check.count.faults.push(Fault {
                     kind: FaultKind::NeverUsed,
@@ -880,7 +882,7 @@ impl<'s> Counting<'s> {
             };
             let mark = self.next_binder(telescope)?.mark;
             let type_ = self.parameter(telescope)?;
-            let variable = self.state.values().local(type_);
+            let variable = self.state_mut().values().local(type_);
             self.give(telescope, variable)?;
             if field != read && self.held(mark, type_, Held::Linear)?.once() {
                 return Ok(true);

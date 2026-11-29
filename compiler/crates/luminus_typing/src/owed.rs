@@ -27,7 +27,7 @@
 //! Which unknown a row waits on, and when to ask it again, is the
 //! driver's search: it holds a handle (`Owed`) on the list of the unknown
 //! it waits on, and asks the row again when that one is solved
-//! (`luminus_checker`, `unify.rs`). A driver that never asks a row again
+//! (`luminus_checker`, `asking/unify.rs`). A driver that never asks a row again
 //! leaves it owed, and the block is refused where it ends. This is the
 //! constraint store of Agda (`Agda.TypeChecking.Constraints`): a
 //! constraint postponed stays in the state until it is solved, and a
@@ -40,7 +40,9 @@
 //! for each comparison owed in the block, and one entry for each
 //! discharge while an attempt is open.
 
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Unknown;
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
 use crate::value::Value;
@@ -161,7 +163,7 @@ pub struct Unmet {
 impl<'s> Typing<'s> {
     /// Owes a comparison, whose pairs left blocked first wait on
     /// `waits_on`. O(1).
-    pub fn owe(&mut self, comparison: Comparison, waits_on: Option<Unknown>) -> Owed {
+    pub(crate) fn owe(&mut self, comparison: Comparison, waits_on: Option<Unknown>) -> Owed {
         let spot = self.driver_spot();
         let owing = &mut self.owing;
         let index = u32::try_from(owing.rows.len()).unwrap_or(u32::MAX);
@@ -179,7 +181,7 @@ impl<'s> Typing<'s> {
 
     /// Owes a comparison the rules keep for themselves, and tells the
     /// driver to ask it again once `on` is given (`take_owed`). O(1).
-    pub fn owe_told(
+    pub(crate) fn owe_told(
         &mut self,
         comparison: Comparison,
         on: Option<Unknown>,
@@ -190,7 +192,7 @@ impl<'s> Typing<'s> {
     }
 
     /// Discharges a row: conversion found the comparison equal. O(1).
-    pub fn discharge(&mut self, index: u32) {
+    pub(crate) fn discharge(&mut self, index: u32) {
         let attempts = self.attempts();
         let owing = &mut self.owing;
         if let Some(row) = owing.rows.get_mut(index as usize)
@@ -209,7 +211,7 @@ impl<'s> Typing<'s> {
     ///
     /// `Misplaced` where it was made in an attempt given up, or names no
     /// row of this check.
-    pub fn owed_row(&self, owed: &Owed) -> Result<u32, Wrong> {
+    pub(crate) fn owed_row(&self, owed: &Owed) -> Result<u32, Wrong> {
         self.alive(owed.comparison.attempt())?;
         match self.owing.rows.get(owed.index as usize) {
             Some(row) if row.comparison == owed.comparison => Ok(owed.index),
@@ -219,7 +221,7 @@ impl<'s> Typing<'s> {
 
     /// The handle on a row, its first pair left blocked waiting on
     /// `waits_on`.
-    pub fn owed_handle(&self, index: u32, waits_on: Option<Unknown>) -> Option<Owed> {
+    pub(crate) fn owed_handle(&self, index: u32, waits_on: Option<Unknown>) -> Option<Owed> {
         let row = self.owing.rows.get(index as usize)?;
         Some(Owed {
             index,
@@ -295,7 +297,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// The first row not equal.
-    pub fn owed_at_end(&mut self) -> Result<(), Unmet> {
+    pub(crate) fn owed_at_end(&mut self) -> Result<(), Unmet> {
         for index in 0..self.owing.rows.len() {
             let row = &self.owing.rows[index];
             if !row.owed {

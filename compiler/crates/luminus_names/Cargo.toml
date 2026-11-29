@@ -1,0 +1,15 @@
+[package]
+name = "luminus_names"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+luminus_syntax = { workspace = true }
+luminus_rules = { workspace = true }
+luminus_diagnostics = { workspace = true }
+luminus_structures = { workspace = true }

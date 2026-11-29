@@ -6,11 +6,11 @@
 //! address of each token of the former in scope, and the other side of
 //! each equation in scope one of those is a side of; the first value a
 //! `match` among them waits on whose type has constructors is split, a
-//! variable with no value first (`cases.rs`, `waited`, the walk proof by
+//! variable with no value first (`search/cases.rs`, `waited`, the walk proof by
 //! cases makes). A scrutinee that is no variable, as a field of a local or
 //! of what a call gives, is first bound with no name: a new variable
 //! stands for it in the cases (`Scrutinee::read`), as proof by cases takes
-//! a value over (`cases.rs`, `generalized`).
+//! a value over (`search/cases.rs`, `generalized`).
 //!
 //! **The cases.** Under each constructor that fits, asked of the rules'
 //! probe as proof by cases asks it (`Check::probe`), a token answers where
@@ -30,7 +30,7 @@
 //! case chose, the one its case chose first, checked at the type asked
 //! (cast along what the case proves where the two do not convert), then
 //! the others in order. It is the `match` the program would write on that
-//! scrutinee (`rows.rs`, `motive_read_off`): a value that is no variable
+//! scrutinee (`tokens/motives.rs`, `motive_read_off`): a value that is no variable
 //! is read in the type asked as the variable of the rule, and each branch
 //! has its equation with the constructor, `Equal(e, .C(fields))`, which
 //! the cast reads (`language/syntax.md`, The hypotheses of a branch). Each
@@ -87,7 +87,7 @@ struct Scrutinee {
 impl Scrutinee {
     /// A value as a case reads it: over the variable that stands for the
     /// scrutinee, so that the probe of a constructor computes it (as
-    /// `cases.rs`, `generalized`, reads a hypothesis); as it is where the
+    /// `search/cases.rs`, `generalized`, reads a hypothesis); as it is where the
     /// scrutinee is that variable, or where it does not occur. O(the
     /// value).
     fn read(&self, check: &mut Elaborator<'_>, value: Value) -> Value {
@@ -125,11 +125,12 @@ pub(super) fn under_each_case(
     // the door of a loop's head, which keeps a part it rests on. A probe
     // that meets a part not decided refuses as stuck; inside the door
     // that is an answer, so the door keeps the part and reads again.
-    let found =
-        crate::heads::where_it_stands(check, |check| match scrutinee(check, address, &live, at) {
+    let found = crate::asking::heads::where_it_stands(check, |check| {
+        match scrutinee(check, address, &live, at) {
             Err(Stop::Refusal(luminus_rules::Refusal::Stuck(on))) => Ok(Err(on)),
             found => found.map(Ok),
-        })?;
+        }
+    })?;
     let scrutinee = match found {
         Ok(Some(scrutinee)) => scrutinee,
         Ok(None) => return Ok(Cased::Not),
@@ -253,7 +254,7 @@ pub(super) fn under_each_case(
 }
 
 /// The first scrutinee of a `match` among the values read whose type has
-/// constructors, a variable first (`cases.rs`, `waited`): the address
+/// constructors, a variable first (`search/cases.rs`, `waited`): the address
 /// asked, the address of each token and the other side of each equation
 /// in scope with one of those as a side. None where there is none.
 fn scrutinee(
@@ -267,16 +268,16 @@ fn scrutinee(
         let theirs = argument_of(check, held.type_, at)?;
         read.extend(sides(check, theirs)?);
     }
-    for waits in crate::cases::waited(check, &read)? {
+    for waits in crate::search::cases::waited(check, &read)? {
         let (value, variable, type_) = match waits {
-            crate::cases::Waited::Variable(variable) => {
+            crate::search::cases::Waited::Variable(variable) => {
                 let type_ = check.local_type(variable);
                 (Value::Local(variable), variable, type_)
             }
             // A scrutinee that is no variable is first bound with no name
             // (`language/tokens.md`, An address that is a `match`): a new
             // variable stands for it in the cases.
-            crate::cases::Waited::Value(value) => match check.matched_type(value)? {
+            crate::search::cases::Waited::Value(value) => match check.matched_type(value)? {
                 Some(type_) => (value, check.proof_binder(type_), type_),
                 None => continue,
             },
@@ -343,7 +344,7 @@ fn in_case(check: &mut Elaborator<'_>, scrutinee: &Scrutinee, value: Value) -> E
 /// of. O(the equations with a side at its head).
 fn sides(check: &mut Elaborator<'_>, value: Value) -> Elab<Vec<Value>> {
     let mut read = vec![value];
-    for (_, type_) in crate::unify::equations_of_sides(check, (value, value))? {
+    for (_, type_) in crate::asking::unify::equations_of_sides(check, (value, value))? {
         let Some([_, left, right]) = check.equal_sides(type_)? else {
             continue;
         };
@@ -402,7 +403,8 @@ fn one_value(
 ) -> Elab<Value> {
     // Whether it is one value reads the values where the step stands,
     // through the door of a loop's head.
-    let one = crate::heads::where_it_stands(check, |check| alike(check, scrutinee, values))?;
+    let one =
+        crate::asking::heads::where_it_stands(check, |check| alike(check, scrutinee, values))?;
     if let Some(one) = one {
         return Ok(one);
     }
@@ -417,7 +419,11 @@ fn one_value(
                 scrutinee,
                 motive,
                 &mut |check, case, expected| {
-                    Ok(crate::unify::written_back(check, values[case], expected)?)
+                    Ok(crate::asking::unify::written_back(
+                        check,
+                        values[case],
+                        expected,
+                    )?)
                 },
             )
         })?;
@@ -476,16 +482,16 @@ fn written_in_front(
     (live, fields): (&[Held], &[Vec<usize>]),
     types: &[Value],
 ) -> Elab<Held> {
-    let Some(statement) = crate::front::statement_began(check) else {
+    let Some(statement) = crate::tokens::in_front::statement_began(check) else {
         return Err(no_room(check, node));
     };
     let count = types.len();
-    let made = crate::front::write_in_front(check, statement, (), |check, ()| {
+    let made = crate::tokens::in_front::write_in_front(check, statement, (), |check, ()| {
         let began = check.began();
         let motive = if count == 1 {
             check.written_typed(types[0])?
         } else {
-            crate::signatures::tuple_type_driven(
+            crate::asking::function_drivers::tuple_type_driven(
                 check,
                 count,
                 |check, position, _| {
@@ -512,19 +518,29 @@ fn written_in_front(
                         let tokens = &fields[case];
                         if count == 1 {
                             let token = written(check, &live[tokens[0]])?;
-                            return crate::expression::checked(check, node, token, expected);
+                            return crate::tokens::checked::checked(check, node, token, expected);
                         }
-                        crate::call::tupled(check, expected, count, |check, parameter| {
-                            let token = written(check, &live[tokens[parameter.position]])?;
-                            crate::expression::checked(check, node, token, parameter.expected)
-                        })
+                        crate::tokens::checked::tupled(
+                            check,
+                            expected,
+                            count,
+                            |check, parameter| {
+                                let token = written(check, &live[tokens[parameter.position]])?;
+                                crate::tokens::checked::checked(
+                                    check,
+                                    node,
+                                    token,
+                                    parameter.expected,
+                                )
+                            },
+                        )
                     },
                 )
             })
             .map_err(Stop::from)
             .and_then(|typed| typed)
         })?;
-        crate::front::opened(check, node, began, typed, count)
+        crate::tokens::in_front::opened(check, node, began, typed, count)
     })?;
     match made.as_deref() {
         Some([first, ..]) => held_local(check, *first),
@@ -549,7 +565,7 @@ fn matched(
         value => {
             let of = check.written_typed(scrutinee.type_)?;
             let of = check.as_expected(&of)?;
-            crate::unify::written_back(check, value, of)?
+            crate::asking::unify::written_back(check, value, of)?
         }
     };
     let asking = check.eliminate(
@@ -563,14 +579,19 @@ fn matched(
     // have: a value that is no variable is read in the type asked as the
     // variable of the rule, so each branch has the type at its
     // constructor, and its hypothesis `Equal(e, .C(fields))` beside.
-    let abstracted = crate::rows::abstracts(check, scrutinee.value, scrutinee.type_)?;
-    let motive =
-        crate::rows::motive_read_off(check, motive, scrutinee.value, asking.inside(), abstracted)?;
+    let abstracted = crate::tokens::motives::abstracts(check, scrutinee.value, scrutinee.type_)?;
+    let motive = crate::tokens::motives::motive_read_off(
+        check,
+        motive,
+        scrutinee.value,
+        asking.inside(),
+        abstracted,
+    )?;
     let mut step: SplitStep<OfMatch> = asking.answer(check, motive)?;
     loop {
         let next = match step {
             SplitStep::AsksHypothesis(asking) => {
-                let stated = crate::rows::stated(check, node, &asking.hypothesis())?;
+                let stated = crate::tokens::motives::stated(check, node, &asking.hypothesis())?;
                 asking.answer(check, stated)
             }
             SplitStep::AsksBranch(mut asking) => {
@@ -599,7 +620,7 @@ fn matched(
                 check.elaboration.leave(depth);
                 asking.answer(check, BranchPart { names, body: body? })
             }
-            SplitStep::Waits(waiting) => crate::unify::answered(check, *waiting)?,
+            SplitStep::Waits(waiting) => crate::asking::unify::answered(check, *waiting)?,
             SplitStep::Ends(ends) => {
                 return match ends {
                     MatchEnds::Typed(typed) => Ok(typed),

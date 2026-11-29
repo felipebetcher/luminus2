@@ -65,6 +65,7 @@
 use luminus_structures::{Integer, natural};
 use luminus_terms::arithmetic::Form;
 use luminus_terms::{Class, Declaration, Kind, Known, Table};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::built::Built;
 use crate::class::Answer;
@@ -315,7 +316,7 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) = self.force(call)? else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         let Some(given) = node.arguments() else {
             return Ok(None);
         };
@@ -323,7 +324,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let type_ = self
-            .state
+            .state()
             .region()
             .value(given.start())
             .ok_or(Wrong::Malformed)?;
@@ -339,7 +340,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn layout_call(
+    pub(crate) fn layout_call(
         &mut self,
         member: RigidNode,
         runs: &[Arguments],
@@ -351,7 +352,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let type_ = self
-            .state
+            .state()
             .region()
             .value(run.start())
             .ok_or(Wrong::Malformed)?;
@@ -360,7 +361,7 @@ impl<'s> Converting<'s> {
         };
         // An array and `Unaligned` hold the call at what they hold.
         if let Value::Rigid(rigid) = self.weak_head(type_)? {
-            let node = self.state.region()[rigid];
+            let node = self.state().region()[rigid];
             let given = node.arguments().unwrap_or(Arguments::NONE);
             let table = match self.known_name(node.global()) {
                 Some(Known::Former { table, .. }) => table,
@@ -368,7 +369,7 @@ impl<'s> Converting<'s> {
             };
             let argument = |check: &Self, at: u32| {
                 check
-                    .state
+                    .state()
                     .region()
                     .value(given.start() + at)
                     .ok_or(Wrong::Malformed)
@@ -425,7 +426,7 @@ impl<'s> Converting<'s> {
 
     /// Whether a value of a type is in the program; none where its class
     /// waits on an unknown, which a comparison that asked waits on.
-    pub fn in_program(&mut self, type_: Value) -> Result<Option<Answer>, Wrong> {
+    pub(crate) fn in_program(&mut self, type_: Value) -> Result<Option<Answer>, Wrong> {
         match self.class_of(type_) {
             Ok(class) => Ok(Some(class.in_program)),
             Err(Refusal::Stuck(_)) => Ok(None),
@@ -435,8 +436,8 @@ impl<'s> Converting<'s> {
 
     /// The call of `layout` at a type, as a value.
     fn layout_at(&mut self, words: Words, type_: Value) -> Result<Value, Wrong> {
-        let function = Value::Rigid(self.state.rigid_member(words.call.mention()));
-        let arguments = self.state.run_of(&[type_]);
+        let function = Value::Rigid(self.state_mut().rigid_member(words.call.mention()));
+        let arguments = self.state_mut().run_of(&[type_]);
         Ok(self.evaluating(|machine, work| {
             machine.eliminate_value(work, function, Elimination::Apply(arguments))
         })?)
@@ -445,7 +446,7 @@ impl<'s> Converting<'s> {
     /// `Layout`, the kind of a scalar, its flag and the `Natural`, read
     /// off the type of `layout` and the fields of `.Scalar`, which
     /// `known.rs` checked.
-    pub fn layout_words(&mut self, call: RigidNode) -> Result<Option<Words>, Wrong> {
+    pub(crate) fn layout_words(&mut self, call: RigidNode) -> Result<Option<Words>, Wrong> {
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, call.mention()))?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
@@ -487,8 +488,10 @@ impl<'s> Converting<'s> {
         let Some((constructor, field)) = place else {
             return Ok(None);
         };
-        let node = self.state.region()[former];
-        let mentions = self.state.constructor_mentions(&self.work, node.mention());
+        let node = self.state().region()[former];
+        let mentions = self
+            .state()
+            .constructor_mentions(self.work(), node.mention());
         let mention = *mentions.get(constructor).ok_or(Wrong::Malformed)?;
         let (Some(mut telescope), _) = self.fields_of(node, mention)? else {
             return Ok(None);
@@ -524,7 +527,7 @@ impl<'s> Converting<'s> {
                 &natural::shifted_left(&natural::from_word(high), 64),
             );
         }
-        Ok(self.state.number(words.natural, &digits)?)
+        Ok(self.state_mut().number(words.natural, &digits)?)
     }
 
     /// `.Scalar(kind, size, size)`, the kind with whether a number is
@@ -600,7 +603,7 @@ impl<'s> Converting<'s> {
     /// The layout of a type, with its size, alignment and niche; none
     /// where it is stuck. `laying` holds the `type`s whose layout asks
     /// this one, and what it stopped at where that is kept.
-    pub fn laid(
+    pub(crate) fn laid(
         &mut self,
         words: Words,
         type_: Value,
@@ -615,7 +618,7 @@ impl<'s> Converting<'s> {
         type_: Value,
         laying: &mut Laying,
     ) -> Result<Option<Laid>, Wrong> {
-        self.state.step()?;
+        self.state_mut().step()?;
         let type_ = self.weak_head(type_)?;
         if matches!(type_, Value::Sort(..)) {
             return self.laid_empty(words, true).map(Some);
@@ -691,8 +694,11 @@ impl<'s> Converting<'s> {
         let Value::Rigid(lanes) = self.weak_head(lanes_type)? else {
             return Ok(None);
         };
-        let mention = self.state.region()[lanes].mention();
-        let constructors = self.state.constructor_mentions(&self.work, mention).len();
+        let mention = self.state().region()[lanes].mention();
+        let constructors = self
+            .state()
+            .constructor_mentions(self.work(), mention)
+            .len();
         for number in 0..constructors {
             let value = self.evaluating(|machine, work| {
                 machine.constructed(work, lanes, number, Arguments::NONE)
@@ -713,7 +719,7 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         Ok(match self.known_name(node.global()) {
             Some(Known::Former {
                 table: Some(Table::Vector { count }),
@@ -737,7 +743,7 @@ impl<'s> Converting<'s> {
         count: luminus_terms::Target,
     ) -> Result<Value, Wrong> {
         let count = self.companion(node.global(), count)?;
-        let mention = self.state.unsited(count, node.mention().reading())?;
+        let mention = self.state_mut().unsited(count, node.mention().reading())?;
         Ok(self.evaluating(|machine, work| machine.member(work, mention))?)
     }
 
@@ -746,7 +752,7 @@ impl<'s> Converting<'s> {
         let Value::Neutral(neutral) = count else {
             return Err(Wrong::Malformed);
         };
-        let crate::value::Head::Definition(mention) = self.state.region()[neutral].head() else {
+        let crate::value::Head::Definition(mention) = self.state().region()[neutral].head() else {
             return Err(Wrong::Malformed);
         };
         Ok(self.evaluating(|machine, work| machine.declared_type(work, mention))?)
@@ -815,12 +821,12 @@ impl<'s> Converting<'s> {
         rigid: Rigid,
         laying: &mut Laying,
     ) -> Result<Option<Laid>, Wrong> {
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         let global = node.global();
         let given = node.arguments().unwrap_or(Arguments::NONE);
         let argument = |check: &Self, at: u32| {
             check
-                .state
+                .state()
                 .region()
                 .value(given.start() + at)
                 .ok_or(Wrong::Malformed)
@@ -969,7 +975,7 @@ impl<'s> Converting<'s> {
             _ => {}
         }
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::Former { .. })
         ) {
             // A declared type the table does not hold.
@@ -989,7 +995,9 @@ impl<'s> Converting<'s> {
         laying: &mut Laying,
     ) -> Result<Option<Laid>, Wrong> {
         let global = node.global();
-        let constructors = self.state.constructor_mentions(&self.work, node.mention());
+        let constructors = self
+            .state()
+            .constructor_mentions(self.work(), node.mention());
         let declared = self.declared_former(global)?;
         match constructors[..] {
             [] => return self.laid_empty(words, false).map(Some),
@@ -1022,7 +1030,7 @@ impl<'s> Converting<'s> {
             (2.., _) => {}
             _ => {
                 if laying.stuck.is_some() {
-                    let type_ = self.state.values().rigid(node);
+                    let type_ = self.state_mut().values().rigid(node);
                     Self::stuck_on(laying, type_);
                 }
                 return Ok(None);
@@ -1042,7 +1050,7 @@ impl<'s> Converting<'s> {
             }
             Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
         };
-        let tag = match self.state.declaration(&self.work, global) {
+        let tag = match self.state().declaration(self.work(), global) {
             Some(Declaration::Former { tag, .. }) => tag.map(luminus_terms::TagWidth::bytes),
             _ => None,
         };
@@ -1190,14 +1198,14 @@ impl<'s> Converting<'s> {
     fn holds_in_work(&mut self, type_: Value, in_work: &[Global]) -> Result<bool, Wrong> {
         let mut work = vec![type_];
         while let Some(at) = work.pop() {
-            self.state.step()?;
+            self.state_mut().step()?;
             match self.weak_head(at)? {
                 Value::Rigid(rigid) => {
-                    let node = self.state.region()[rigid];
+                    let node = self.state().region()[rigid];
                     let global = node.global();
                     if in_work
                         .iter()
-                        .any(|&outer| self.state.same_global(outer, global))
+                        .any(|&outer| self.state().same_global(outer, global))
                     {
                         return Ok(true);
                     }
@@ -1213,7 +1221,7 @@ impl<'s> Converting<'s> {
                     let given = node.arguments().unwrap_or(Arguments::NONE);
                     for position in 0..given.count() {
                         work.push(
-                            self.state
+                            self.state()
                                 .region()
                                 .value(given.start() + position)
                                 .ok_or(Wrong::Malformed)?,
@@ -1333,18 +1341,18 @@ impl<'s> Converting<'s> {
             negative: false,
             magnitude,
             ..
-        } = self.state.region()[literal]
+        } = self.state().region()[literal]
         else {
             return Ok(None);
         };
-        let words = self.state.region().words(magnitude).to_vec();
+        let words = self.state().region().words(magnitude).to_vec();
         Ok(Some(saturated(&Integer::from_natural(&words))))
     }
 
     /// The `type` of a former with each binder of its type a variable:
     /// its fields read as they are declared.
     fn declared_former(&mut self, global: Global) -> Result<RigidNode, Wrong> {
-        let mention = self.state.by_rule(global)?;
+        let mention = self.state_mut().by_rule(global)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let arguments = match self.weak_head(declared)? {
             Value::FunctionType(closure) => {
@@ -1369,14 +1377,16 @@ impl<'s> Converting<'s> {
         number: usize,
         laying: &mut Laying,
     ) -> Result<Option<Laid>, Wrong> {
-        let constructors = self.state.constructor_mentions(&self.work, node.mention());
+        let constructors = self
+            .state()
+            .constructor_mentions(self.work(), node.mention());
         let constructor = *constructors.get(number).ok_or(Wrong::Malformed)?;
         let (Some(telescope), _) = self.fields_of(node, constructor)? else {
             return self.laid_empty(words, false).map(Some);
         };
         let generic = self
-            .state
-            .constructor_mentions(&self.work, declared.mention());
+            .state()
+            .constructor_mentions(self.work(), declared.mention());
         let generic = *generic.get(number).ok_or(Wrong::Malformed)?;
         let (declared, _) = self.fields_of(declared, generic)?;
         self.laid_record(words, telescope, declared, laying)
@@ -1584,12 +1594,14 @@ impl<'s> Converting<'s> {
     ///
     /// `NoRule` where what is stated is no `layout`, and the bound of the
     /// check.
-    pub fn layout_member(&mut self) -> Result<Option<RigidNode>, Wrong> {
+    pub(crate) fn layout_member(&mut self) -> Result<Option<RigidNode>, Wrong> {
         let Some((_, value)) = self.stated_mention(luminus_terms::Stating::Layout, None)? else {
             return Ok(None);
         };
         Ok(match self.weak_head(value)? {
-            Value::Rigid(rigid) => Some(RigidNode::new(self.state.region()[rigid].mention(), None)),
+            Value::Rigid(rigid) => {
+                Some(RigidNode::new(self.state().region()[rigid].mention(), None))
+            }
             _ => None,
         })
     }

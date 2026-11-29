@@ -42,6 +42,7 @@ use crate::value::Value;
 use crate::value::{Holding, Origin};
 use luminus_conversion::class::Held;
 use luminus_structures::Map;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;
 use luminus_work::run::Wrong;
@@ -181,7 +182,7 @@ impl<'s> Analysis<'s> for Closed {
         // Whether it is a variable of the program: a binding is closed
         // where its value is, a field where what it is taken out of is
         // (`language/values.md`, What is closed).
-        let origin = check.state.region()[local].origin();
+        let origin = check.state().region()[local].origin();
         let part_closed = |event: Option<u32>| event.is_some_and(|event| self.closed(event));
         let closed = binder.held == Held::Ghost
             || match closed_by_origin(origin) {

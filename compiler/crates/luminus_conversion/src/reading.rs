@@ -113,6 +113,7 @@
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{FractionLaw, Known, LawKind, Operation, Stating};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::goals::GoalHead;
 use crate::judgment::Bound;
@@ -655,7 +656,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn linear_one(
+    pub(crate) fn linear_one(
         &mut self,
         left: Value,
         right: Value,
@@ -707,7 +708,7 @@ impl<'s> Converting<'s> {
     /// Whether a value, as it stands, has a head the reading reads
     /// linearly: a number, a constructor of a number, or a call of an
     /// operation conversion reads (`linear_one`). O(1).
-    pub fn is_arithmetic(&mut self, value: Value) -> bool {
+    pub(crate) fn is_arithmetic(&mut self, value: Value) -> bool {
         match value {
             Value::Literal(_) => self.is_natural_literal(value),
             Value::Rigid(_) => {
@@ -766,19 +767,19 @@ impl<'s> Converting<'s> {
         let Value::Neutral(neutral) = self.force(value)? else {
             return Ok(false);
         };
-        let node = self.state.region()[neutral];
+        let node = self.state().region()[neutral];
         let Some(Elimination::Apply(_)) = node.elimination() else {
             return Ok(false);
         };
         let global = match (node.head(), node.of()) {
             (Head::Definition(mention), Some(of)) => {
-                let below = self.state.region()[of];
+                let below = self.state().region()[of];
                 if below.of().is_some() || below.elimination().is_some() {
                     return Ok(false);
                 }
                 mention.global()
             }
-            (Head::Member(rigid), None) => self.state.region()[rigid].global(),
+            (Head::Member(rigid), None) => self.state().region()[rigid].global(),
             _ => return Ok(false),
         };
         Ok(matches!(
@@ -793,7 +794,7 @@ impl<'s> Converting<'s> {
     /// alone answers, at the sort of its type, so what a term is to the
     /// arithmetic is said in this module alone. Decided equality shares
     /// such a node with the arithmetic, as it does an atom the arithmetic
-    /// read (`luminus_checker`, `equality.rs`, the shared terms of
+    /// read (`luminus_checker`, `search/equality.rs`, the shared terms of
     /// Nelson and Oppen). No for a value of a type that is no number, and
     /// for one that meets an unknown. O(what the reading reads of it).
     ///
@@ -803,7 +804,7 @@ impl<'s> Converting<'s> {
     pub fn read_as_more_than_an_atom(&mut self, of: Value, value: Value) -> Result<bool, Wrong> {
         let mut reader = Reader::new(None);
         let of = self.weak_head(of)?;
-        if self.state.flexible(of).is_some() {
+        if self.state().flexible(of).is_some() {
             return Ok(false);
         }
         let sort = match self.known_head(of)? {
@@ -844,13 +845,13 @@ impl<'s> Converting<'s> {
                 _ => None,
             });
         }
-        let node = self.state.region()[neutral];
+        let node = self.state().region()[neutral];
         let Some(Elimination::Apply(arguments)) = node.elimination() else {
             return Ok(None);
         };
         let global = match (node.head(), node.of()) {
             (Head::Definition(mention), Some(of)) => {
-                let below = self.state.region()[of];
+                let below = self.state().region()[of];
                 if below.of().is_some() || below.elimination().is_some() {
                     return Ok(None);
                 }
@@ -886,7 +887,10 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn closed_integer(&mut self, value: Value) -> Result<Option<(bool, Vec<u32>)>, Wrong> {
+    pub(crate) fn closed_integer(
+        &mut self,
+        value: Value,
+    ) -> Result<Option<(bool, Vec<u32>)>, Wrong> {
         let mut reader = Reader::new(None);
         reader.extent = Extent::Linear { opens: true };
         let Ok(read) = self.read_number(&mut reader, value, Sort::Integer)? else {
@@ -1032,7 +1036,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn read_fact(&mut self, proposition: Value) -> Result<Option<Reading>, Wrong> {
+    pub(crate) fn read_fact(&mut self, proposition: Value) -> Result<Option<Reading>, Wrong> {
         let mut reader = Reader::new(None);
         reader.source = Source::Hypothesis(0);
         match self.proposition(&mut reader, proposition)? {
@@ -1098,7 +1102,7 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) = self.weak_head(result)? else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         Ok(matches!(self.known_name(node.global()), Some(Known::Empty)).then_some(binder))
     }
 
@@ -1144,7 +1148,7 @@ impl<'s> Converting<'s> {
             ));
         }
         if let Value::Rigid(rigid) = value {
-            let node = self.state.region()[rigid];
+            let node = self.state().region()[rigid];
             return Ok(matches!(
                 self.known_name(node.global()),
                 Some(Known::Equal { .. } | Known::Empty)
@@ -1160,7 +1164,7 @@ impl<'s> Converting<'s> {
         type_: Value,
     ) -> Result<Result<Said, Unread>, Wrong> {
         let read = self.goal_head(type_, &mut |_, _| Ok(None), &mut |check, value| {
-            check.state.step()?;
+            check.state_mut().step()?;
             check.said_at(reader, value)
         })?;
         Ok(match read {
@@ -1190,8 +1194,10 @@ impl<'s> Converting<'s> {
                         Computed::Operation(Operation::LessOrEqual { .. })
                     )
                 {
-                    let (low, high) =
-                        (self.state.operand(&call, 0)?, self.state.operand(&call, 1)?);
+                    let (low, high) = (
+                        self.state().operand(&call, 0)?,
+                        self.state().operand(&call, 1)?,
+                    );
                     let low = match self.read_number(reader, low, Sort::Natural)? {
                         Ok(low) => low,
                         Err(unread) => return Ok(Some(Err(unread))),
@@ -1219,7 +1225,7 @@ impl<'s> Converting<'s> {
                 }
             }
             Value::Rigid(rigid) => {
-                let node = self.state.region()[rigid];
+                let node = self.state().region()[rigid];
                 match self.known_name(node.global()) {
                     Some(Known::Empty) => return Ok(Some(Ok(Said::Empty))),
                     Some(Known::Unit) => return Ok(Some(Ok(Said::Holds))),
@@ -1269,7 +1275,7 @@ impl<'s> Converting<'s> {
             return Ok(Ok(Said::Nothing));
         };
         let of = self.weak_head(equality.of)?;
-        if self.state.flexible(of).is_some() {
+        if self.state().flexible(of).is_some() {
             return Ok(Err(Unread));
         }
         let sort = match self.known_head(of)? {
@@ -1421,13 +1427,13 @@ impl<'s> Converting<'s> {
         reader: &Reader,
         neutral: crate::value::Neutral,
     ) -> Result<Option<(Global, Vec<Value>)>, Wrong> {
-        let node = self.state.region()[neutral];
+        let node = self.state().region()[neutral];
         let Some(Elimination::Apply(arguments)) = node.elimination() else {
             return Ok(None);
         };
         let global = match (node.head(), node.of()) {
             (Head::Definition(mention), Some(of)) => {
-                let below = self.state.region()[of];
+                let below = self.state().region()[of];
                 if below.of().is_some() || below.elimination().is_some() {
                     return Ok(None);
                 }
@@ -1437,13 +1443,13 @@ impl<'s> Converting<'s> {
         };
         if reader
             .excluded
-            .is_some_and(|excluded| self.state.same_global(excluded, global))
+            .is_some_and(|excluded| self.state().same_global(excluded, global))
         {
             return Ok(None);
         }
         let operands = (0..arguments.count())
             .map(|position| {
-                self.state
+                self.state()
                     .region()
                     .value(arguments.start() + position)
                     .ok_or(Wrong::Malformed)
@@ -1459,7 +1465,7 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         self.fraction_sort_of(reader, node.global())
     }
 
@@ -1470,13 +1476,13 @@ impl<'s> Converting<'s> {
         former: Global,
     ) -> Result<Option<u32>, Wrong> {
         for (place, met) in reader.fractions.iter().enumerate() {
-            if self.state.same_global(met.former, former) {
+            if self.state().same_global(met.former, former) {
                 return Ok(Some(place as u32));
             }
         }
         // The member stated `Fraction` of it that the block states it
         // read.
-        let Some(block) = self.state.block_of(former) else {
+        let Some(block) = self.state().block_of(former) else {
             return Ok(None);
         };
         let Some((fraction, _)) =
@@ -1487,7 +1493,7 @@ impl<'s> Converting<'s> {
         let Some((_, top, bottom, signed)) = self.fraction_parts(fraction)? else {
             return Ok(None);
         };
-        let block = self.state.block_of(fraction);
+        let block = self.state().block_of(fraction);
         let law = |check: &mut Self, kind| -> Result<Option<FractionLaw>, Wrong> {
             let Some(block) = block else {
                 return Ok(None);
@@ -1552,12 +1558,12 @@ impl<'s> Converting<'s> {
         let Some((former, ..)) = self.fraction_parts(of)? else {
             return Ok(None);
         };
-        let type_ = Value::Rigid(self.state.bare(former)?);
+        let type_ = Value::Rigid(self.state_mut().bare(former)?);
         let Some(sort) = self.fraction_sort(reader, type_)? else {
             return Ok(None);
         };
         if !self
-            .state
+            .state()
             .same_global(reader.fractions[sort as usize].fraction, of)
         {
             return Ok(None);
@@ -1607,10 +1613,10 @@ impl<'s> Converting<'s> {
         value: Value,
         sort: u32,
     ) -> Result<Result<Polynomial, Unread>, Wrong> {
-        self.state.step()?;
+        self.state_mut().step()?;
         let fraction = reader.fractions[sort as usize];
         let met = self.evaluating(|machine, work| machine.force(work, value))?;
-        if self.state.flexible(met).is_some() {
+        if self.state().flexible(met).is_some() {
             return Ok(Err(Unread));
         }
         if let Value::Neutral(neutral) = met
@@ -1620,7 +1626,7 @@ impl<'s> Converting<'s> {
                 of,
             }) = self.known_name(global)
             && let of = self.companion(global, of)?
-            && self.state.same_global(of, fraction.fraction)
+            && self.state().same_global(of, fraction.fraction)
             && arity(function, fraction.signed) == Some(operands.len())
             // A negation keeps the bottom, and reads no ratio `fraction`
             // keeps; every other function does.
@@ -1782,8 +1788,8 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        let former = self.state.bare(fraction.former)?;
-        let former = self.state.region()[former];
+        let former = self.state_mut().bare(fraction.former)?;
+        let former = self.state().region()[former];
         let (Some(mut telescope), _) = self.fields_of(former, written.mention())? else {
             return Ok(None);
         };
@@ -1792,7 +1798,7 @@ impl<'s> Converting<'s> {
         for position in telescope.given()..given.count() {
             let field_type = self.parameter(&telescope)?;
             let field = self
-                .state
+                .state()
                 .region()
                 .value(given.start() + position)
                 .ok_or(Wrong::Malformed)?;
@@ -1803,7 +1809,7 @@ impl<'s> Converting<'s> {
                 continue;
             };
             let other_sort = reader.fractions[other as usize];
-            if self.state.same_global(other_sort.former, fraction.former)
+            if self.state().same_global(other_sort.former, fraction.former)
                 || !other_sort.bottom_positive
             {
                 continue;
@@ -1848,8 +1854,8 @@ impl<'s> Converting<'s> {
 
     /// A member called at values.
     fn member_called(&mut self, member: Global, values: &[Value]) -> Result<Value, Wrong> {
-        let function = self.state.defined(member)?;
-        let arguments = self.state.run_of(values);
+        let function = self.state_mut().defined(member)?;
+        let arguments = self.state_mut().run_of(values);
         Ok(self.evaluating(|machine, work| machine.applied(work, function, arguments))?)
     }
 
@@ -1866,7 +1872,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn stated_by_reading(
+    pub(crate) fn stated_by_reading(
         &mut self,
         global: Global,
         operation: Operation,
@@ -1884,8 +1890,8 @@ impl<'s> Converting<'s> {
         let Some(sorts) = sorts(operation, system) else {
             return Ok(false);
         };
-        let integer = self.state.bare(integer)?;
-        let natural = self.state.bare(natural)?;
+        let integer = self.state_mut().bare(integer)?;
+        let natural = self.state_mut().bare(natural)?;
         for case in 0..1u32 << sorts.len() {
             let mut reader = Reader::new(Some(global));
             let mut values = Vec::with_capacity(sorts.len());
@@ -1893,15 +1899,15 @@ impl<'s> Converting<'s> {
             for (position, sort) in sorts.iter().enumerate() {
                 let constructor = ((case >> position) & 1) as usize;
                 let (former, arguments) = match (sort, constructor) {
-                    (Sort::Natural, 0) => (natural, self.state.run_of(&[])),
+                    (Sort::Natural, 0) => (natural, self.state_mut().run_of(&[])),
                     _ => {
-                        let variable = self.state.values().local(Value::Rigid(natural));
+                        let variable = self.state_mut().values().local(Value::Rigid(natural));
                         let former = if *sort == Sort::Natural {
                             natural
                         } else {
                             integer
                         };
-                        (former, self.state.run_of(&[variable]))
+                        (former, self.state_mut().run_of(&[variable]))
                     }
                 };
                 let value = self.evaluating(|machine, work| {
@@ -1913,8 +1919,8 @@ impl<'s> Converting<'s> {
                 }
                 values.push(value);
             }
-            let member = self.state.defined(global)?;
-            let arguments = self.state.run_of(&values);
+            let member = self.state_mut().defined(global)?;
+            let arguments = self.state_mut().run_of(&values);
             let call = self.evaluating(|machine, work| machine.applied(work, member, arguments))?;
             let holds = match operation {
                 Operation::LessOrEqual { .. } => {
@@ -1978,7 +1984,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn stated_law(
+    pub(crate) fn stated_law(
         &mut self,
         global: Global,
         law: FractionLaw,
@@ -1989,7 +1995,7 @@ impl<'s> Converting<'s> {
             return Ok(false);
         };
         let number = if signed { Sort::Integer } else { Sort::Natural };
-        let of_type = Value::Rigid(self.state.bare(former)?);
+        let of_type = Value::Rigid(self.state_mut().bare(former)?);
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(false);
@@ -2137,7 +2143,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let number = if signed { Sort::Integer } else { Sort::Natural };
-        let of_type = Value::Rigid(self.state.bare(former)?);
+        let of_type = Value::Rigid(self.state_mut().bare(former)?);
         let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
@@ -2188,7 +2194,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn stated_fraction_function(
+    pub(crate) fn stated_fraction_function(
         &mut self,
         global: Global,
         function: Operation,
@@ -2234,7 +2240,7 @@ impl<'s> Converting<'s> {
         let [made_top, made_bottom] = operands[..] else {
             return Ok(false);
         };
-        if !self.state.same_global(called, fraction) {
+        if !self.state().same_global(called, fraction) {
             return Ok(false);
         }
         let (Ok(made_top), Ok(made_bottom)) = (
@@ -2328,11 +2334,11 @@ impl<'s> Converting<'s> {
         {
             return Ok(false);
         }
-        let former = self.state.bare(former)?;
-        let former = self.state.region()[former];
+        let former = self.state_mut().bare(former)?;
+        let former = self.state().region()[former];
         for constructor in self
-            .state
-            .constructor_mentions(&self.work, former.mention())
+            .state()
+            .constructor_mentions(self.work(), former.mention())
         {
             let (telescope, _) = self.fields_of(former, constructor)?;
             let mut fields = Vec::new();
@@ -2341,9 +2347,9 @@ impl<'s> Converting<'s> {
                     fields.push(self.bind(&mut telescope)?);
                 }
             }
-            let arguments = (!fields.is_empty()).then(|| self.state.run_of(&fields));
+            let arguments = (!fields.is_empty()).then(|| self.state_mut().run_of(&fields));
             let value = self
-                .state
+                .state_mut()
                 .values()
                 .rigid(crate::value::RigidNode::new(constructor, arguments));
             let negated = self.member_called(global, &[value])?;
@@ -2426,7 +2432,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let stated = self.companion(called, stated)?;
-        Ok((is(found) && self.state.same_global(stated, of)).then_some(operands))
+        Ok((is(found) && self.state().same_global(stated, of)).then_some(operands))
     }
 
     /// Whether a member is the quotient of a fraction type with a sign: of
@@ -2478,11 +2484,11 @@ impl<'s> Converting<'s> {
         {
             return Ok(false);
         }
-        let former = self.state.bare(former)?;
-        let former = self.state.region()[former];
+        let former = self.state_mut().bare(former)?;
+        let former = self.state().region()[former];
         for constructor in self
-            .state
-            .constructor_mentions(&self.work, former.mention())
+            .state()
+            .constructor_mentions(self.work(), former.mention())
         {
             let (telescope, _) = self.fields_of(former, constructor)?;
             let mut types = Vec::new();
@@ -2493,9 +2499,9 @@ impl<'s> Converting<'s> {
                     fields.push(self.bind(&mut telescope)?);
                 }
             }
-            let arguments = (!fields.is_empty()).then(|| self.state.run_of(&fields));
+            let arguments = (!fields.is_empty()).then(|| self.state_mut().run_of(&fields));
             let value = self
-                .state
+                .state_mut()
                 .values()
                 .rigid(crate::value::RigidNode::new(constructor, arguments));
             let mut reader = Reader::new(Some(global));
@@ -2516,9 +2522,9 @@ impl<'s> Converting<'s> {
             let Value::Rigid(result) = self.weak_head(inverted)? else {
                 return Ok(false);
             };
-            let result = self.state.region()[result];
+            let result = self.state().region()[result];
             if !self
-                .state
+                .state()
                 .same_global(result.global(), constructor.global())
             {
                 return Ok(false);
@@ -2528,7 +2534,7 @@ impl<'s> Converting<'s> {
                 return Ok(false);
             }
             let inner = self
-                .state
+                .state()
                 .region()
                 .value(given.start())
                 .ok_or(Wrong::Malformed)?;
@@ -2553,7 +2559,7 @@ impl<'s> Converting<'s> {
             else {
                 return Ok(false);
             };
-            let inner_type = Value::Rigid(self.state.bare(inner_former)?);
+            let inner_type = Value::Rigid(self.state_mut().bare(inner_former)?);
             let [argument] = operands[..] else {
                 return Ok(false);
             };
@@ -2597,7 +2603,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn stated_fraction_order(
+    pub(crate) fn stated_fraction_order(
         &mut self,
         global: Global,
         strict: bool,
@@ -2635,9 +2641,9 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         if !matches!(
-            self.state.declaration(&self.work, node.global()),
+            self.state().declaration(self.work(), node.global()),
             Some(luminus_terms::Declaration::Former { .. })
         ) || matches!(self.known_name(node.global()), Some(Known::Quotient { .. }))
         {
@@ -2664,7 +2670,7 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) = value else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         let (Some(Known::Nodes { .. }), Some(arguments)) =
             (self.known_name(node.global()), node.arguments())
         else {
@@ -2672,7 +2678,7 @@ impl<'s> Converting<'s> {
         };
         let at = |check: &mut Self, position: u32| {
             check
-                .state
+                .state()
                 .region()
                 .value(arguments.start() + position)
                 .ok_or(Wrong::Malformed)
@@ -2685,12 +2691,12 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let counted = self.weak_head(counted)?;
-        if self.state.flexible(counted).is_some() {
+        if self.state().flexible(counted).is_some() {
             return Ok(Some(Err(Unread)));
         }
         let nodes_of = |check: &mut Self, type_, value| {
             let run = check.values(&[type_, value]);
-            check.state.values().rigid(node.at(Some(run)))
+            check.state_mut().values().rigid(node.at(Some(run)))
         };
         // A closed number, or one more than a value, read in one step.
         let layer = self.evaluating(|machine, work| machine.layer(work, counted));
@@ -2717,17 +2723,17 @@ impl<'s> Converting<'s> {
         let Value::Rigid(former) = self.weak_head(of)? else {
             return Ok(None);
         };
-        let former = self.state.region()[former];
+        let former = self.state().region()[former];
         let constructors = self
-            .state
-            .constructor_mentions(&self.work, former.mention());
+            .state()
+            .constructor_mentions(self.work(), former.mention());
         let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
         let mut read = constant(Integer::ONE);
         if let (Some(mut telescope), _) = self.fields_of(former, constructor)? {
             for position in 0..fields.count() {
                 let field_type = self.parameter(&telescope)?;
                 let field = self
-                    .state
+                    .state()
                     .region()
                     .value(fields.start() + position)
                     .ok_or(Wrong::Malformed)?;
@@ -2756,7 +2762,7 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) = value else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         let (Some(Known::Depth { .. }), Some(arguments)) =
             (self.known_name(node.global()), node.arguments())
         else {
@@ -2766,7 +2772,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let of = self
-            .state
+            .state()
             .region()
             .value(arguments.start())
             .ok_or(Wrong::Malformed)?;
@@ -2792,12 +2798,12 @@ impl<'s> Converting<'s> {
                     self.nested(|check| check.read_number(reader, number, Sort::Natural))?
                 }
                 Bound::Part(part) => {
-                    let one = self.state.region().value(arguments.start());
+                    let one = self.state().region().value(arguments.start());
                     if bounds_itself(self, one, part)? {
                         return Ok(None);
                     }
                     let run = self.values(&[part]);
-                    let part_depth = self.state.values().rigid(node.at(Some(run)));
+                    let part_depth = self.state_mut().values().rigid(node.at(Some(run)));
                     self.nested(|check| check.read_number(reader, part_depth, Sort::Natural))?
                 }
             };
@@ -2856,8 +2862,8 @@ impl<'s> Converting<'s> {
             }
         }
         loop {
-            self.state.step()?;
-            if self.state.flexible(value).is_some() {
+            self.state_mut().step()?;
+            if self.state().flexible(value).is_some() {
                 return Ok(Err(Unread));
             }
             // A number of the `Natural`, or one more than a value.
@@ -2895,7 +2901,7 @@ impl<'s> Converting<'s> {
                     self.evaluating(|machine, work| machine.computed_call(work, neutral))
             {
                 let operands: Vec<Value> = (0..call.operands())
-                    .map(|position| self.state.operand(&call, position))
+                    .map(|position| self.state().operand(&call, position))
                     .collect::<Result<_, _>>()?;
                 let mut read = Vec::with_capacity(operands.len());
                 // Conversion reads what keeps a form linear; the rest of

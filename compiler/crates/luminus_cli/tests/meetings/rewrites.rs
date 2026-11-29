@@ -143,7 +143,7 @@ impl Equality {
     /// The `Equal` of a run, where a declaration plays it and is a `type`
     /// whose first constructor has a name.
     pub fn of(sources: &luminus_cli::Sources) -> Option<Self> {
-        let (module, statement) = sources.role_declaration(luminus_checker::Role::Equal)?;
+        let (module, statement) = sources.role_declaration(luminus_names::Role::Equal)?;
         let StatementForm::Definition { name, value, .. } = statement.statement(statement.root())
         else {
             return None;

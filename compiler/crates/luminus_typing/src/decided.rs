@@ -31,7 +31,10 @@
 //! Time: the goal, the reading and the check of the certificate. Space:
 //! the problem read.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::arithmetic::Certificate;
+use luminus_work::for_rules::WorkForRules;
 
 use crate::asked::Asked;
 use crate::layer::Typing;
@@ -55,7 +58,7 @@ impl<'s> Typing<'s> {
     /// type whose first `locals` binders are locals and whose others are
     /// the hypotheses, typed where no local is visible and nothing runs
     /// (`Decided`, `parts.rs`).
-    pub fn decided(
+    pub(crate) fn decided(
         &mut self,
         node: Fresh,
         locals: u32,
@@ -81,7 +84,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// As `decided`.
-    pub fn decided_reads(
+    pub(crate) fn decided_reads(
         &mut self,
         goal: Value,
         locals: u32,

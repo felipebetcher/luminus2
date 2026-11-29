@@ -4,6 +4,9 @@
 //!
 //! Cost: none; each method of the writer states its own.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
+use luminus_typing::for_rules::TypingForRules;
 use luminus_typing::layer::Typing;
 use luminus_work::layer::{Layer, Work};
 
@@ -13,37 +16,27 @@ pub struct Writing<'s> {
 }
 
 impl<'s> Writing<'s> {
-    pub fn new(below: Typing<'s>) -> Self {
+    pub(crate) fn new(below: Typing<'s>) -> Self {
         Self { below }
     }
 
     /// A check up to the writer that keeps no fact about levels: each it
     /// is asked holds. It writes no block that is admitted, and asks of
     /// blocks that stood (`rule_stands.rs`).
-    pub fn asking(
-        work: luminus_work::builder::Writer<'s>,
-        region: crate::value::Region,
-        limits: luminus_work::run::Limits,
-    ) -> Self {
-        Self::with(work, region, limits, None)
+    pub(crate) fn asking(work: Work<'s>) -> Self {
+        Self::with(work, None)
     }
 
     /// The layers up to the writer over the block in work, keeping the
     /// facts about levels where `keeping` is some.
-    pub fn with(
-        work: luminus_work::builder::Writer<'s>,
-        region: crate::value::Region,
-        limits: luminus_work::run::Limits,
-        keeping: Option<Box<luminus_levels::Keeping<'s>>>,
-    ) -> Self {
-        let work = Work::new(work, region, limits);
+    pub(crate) fn with(work: Work<'s>, keeping: Option<Box<luminus_levels::Keeping<'s>>>) -> Self {
         let converting = luminus_conversion::layer::Converting::new(work, keeping);
         let counting = luminus_count::layer::Counting::new(converting);
         Self::new(Typing::new(counting))
     }
 
     /// Ends the check and gives back the layer of typing.
-    pub fn finish(self) -> Typing<'s> {
+    pub(crate) fn finish(self) -> Typing<'s> {
         self.below
     }
 }

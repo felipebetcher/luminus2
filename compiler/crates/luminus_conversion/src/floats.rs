@@ -5,6 +5,7 @@
 //! Time: O(1) to read a literal, beside the steps that open it.
 
 use luminus_terms::{Declaration, Known, NumberOf, Stating};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
 use crate::value::{Elimination, Global, Head, LiteralNode, RigidNode, Value};
@@ -14,7 +15,7 @@ impl<'s> Converting<'s> {
     /// The float literal a value is, read at its weak head: `from_bits`
     /// at a precision and a closed word, projected to its float. None for
     /// any other value.
-    pub fn float_literal(&mut self, value: Value) -> Result<Option<Vec<u32>>, Wrong> {
+    pub(crate) fn float_literal(&mut self, value: Value) -> Result<Option<Vec<u32>>, Wrong> {
         let value = self.weak_head(value)?;
         Ok(self.evaluating(|machine, work| machine.float_bits(work, value)))
     }
@@ -22,7 +23,7 @@ impl<'s> Converting<'s> {
     /// Whether a value is `bits_of` of a variable: the member stated
     /// `BitsOf`, at the variable last. The member stated `FromBits` of it,
     /// which the block in work states it read (`Check::stated_mention`).
-    pub fn reads_bits_of(
+    pub(crate) fn reads_bits_of(
         &mut self,
         value: Value,
         variable: Value,
@@ -32,13 +33,13 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        let node = self.state.region()[neutral];
+        let node = self.state().region()[neutral];
         let (None, Some(Elimination::Apply(arguments)), Head::Member(rigid)) =
             (node.of(), node.elimination(), node.head())
         else {
             return Ok(None);
         };
-        let global = self.state.region()[rigid].global();
+        let global = self.state().region()[rigid].global();
         if !matches!(
             self.known_name(global),
             Some(Known::NumberOf {
@@ -52,14 +53,14 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let read = self
-            .state
+            .state()
             .region()
             .value(arguments.start() + arguments.count() - 1)
             .ok_or(Wrong::Malformed)?;
         if self.evaluating(|machine, work| machine.force(work, read))? != variable {
             return Ok(None);
         }
-        let Some(of) = self.state.block_of(global) else {
+        let Some(of) = self.state().block_of(global) else {
             return Ok(None);
         };
         let from_bits = self.stated_mention(Stating::FromBits, Some((of, global.member())))?;
@@ -69,19 +70,19 @@ impl<'s> Converting<'s> {
     /// The float literal of `from_bits` at a precision and the bits a
     /// closed number spells; none where the number does not fit the
     /// width of the precision.
-    pub fn float_of_bits(
+    pub(crate) fn float_of_bits(
         &mut self,
         from_bits: Global,
         precision: Value,
         bits: &[u32],
     ) -> Result<Option<Value>, Wrong> {
         if !matches!(
-            self.state.declaration(&self.work, from_bits),
+            self.state().declaration(self.work(), from_bits),
             Some(Declaration::External { .. })
         ) {
             return Ok(None);
         }
-        let mention = self.state.by_rule(from_bits)?;
+        let mention = self.state_mut().by_rule(from_bits)?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(None);
@@ -104,14 +105,17 @@ impl<'s> Converting<'s> {
         if !fits {
             return Ok(None);
         }
-        let magnitude = self.state.magnitude(bits)?;
-        let word = self.state.values().literal(LiteralNode::Word {
+        let magnitude = self.state_mut().magnitude(bits)?;
+        let word = self.state_mut().values().literal(LiteralNode::Word {
             of: word_type,
             negative: false,
             magnitude,
         });
-        let function = self.state.values().rigid(RigidNode::new(mention, None));
-        let arguments = self.state.run_of(&[precision, word]);
+        let function = self
+            .state_mut()
+            .values()
+            .rigid(RigidNode::new(mention, None));
+        let arguments = self.state_mut().run_of(&[precision, word]);
         let call = self.evaluating(|machine, work| {
             machine.eliminate_value(work, function, Elimination::Apply(arguments))
         })?;
@@ -122,7 +126,7 @@ impl<'s> Converting<'s> {
 
     /// Whether two float literals are one value: their bits are. None
     /// where either is no literal.
-    pub fn same_float(&mut self, left: Value, right: Value) -> Result<Option<bool>, Wrong> {
+    pub(crate) fn same_float(&mut self, left: Value, right: Value) -> Result<Option<bool>, Wrong> {
         let (Some(left), Some(right)) = (self.float_literal(left)?, self.float_literal(right)?)
         else {
             return Ok(None);

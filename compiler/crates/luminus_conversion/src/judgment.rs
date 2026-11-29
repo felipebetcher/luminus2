@@ -132,6 +132,7 @@
 //! end, and what was read.
 
 use luminus_terms::{AtDeclared, Class, Declaration, Kind, Known, Member, Polarity, Target};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::built::Built;
 use crate::class::Answer;
@@ -262,17 +263,17 @@ impl<'s> Converting<'s> {
     pub fn judgment_at(&mut self, head: Value) -> Result<Option<Asked>, Wrong> {
         match head {
             Value::Rigid(rigid) => {
-                let node = self.state.region()[rigid];
+                let node = self.state().region()[rigid];
                 match self.known_name(node.global()).and_then(Judgment::of) {
                     Some(judgment) => self.judgment_of(judgment, node.arguments()),
                     None => Ok(None),
                 }
             }
             Value::Neutral(neutral) => {
-                let node = self.state.region()[neutral];
+                let node = self.state().region()[neutral];
                 if let (Head::Definition(mention), Some(of), Some(Elimination::Apply(arguments))) =
                     (node.head(), node.of(), node.elimination())
-                    && self.state.region()[of].elimination().is_none()
+                    && self.state().region()[of].elimination().is_none()
                     && let Some(judgment) = self.known_name(mention.global()).and_then(Judgment::of)
                 {
                     return self.judgment_of(judgment, Some(arguments));
@@ -293,7 +294,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let part = self
-            .state
+            .state()
             .region()
             .value(arguments.start())
             .ok_or(Wrong::Malformed)?;
@@ -357,7 +358,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// What the walk refuses.
-    pub fn one_value_walk(&mut self, type_: Value) -> Rule<bool> {
+    pub(crate) fn one_value_walk(&mut self, type_: Value) -> Rule<bool> {
         let mut read = Vec::new();
         let mut judging = Judging {
             judgment: Judgment::OneValue,
@@ -382,7 +383,7 @@ impl<'s> Converting<'s> {
     ///
     /// The unknown a part waits on, `NotAType` for what is no type, and
     /// the bound of the check.
-    pub fn reach(&mut self, type_: Value) -> Rule<Option<Vec<Bound>>> {
+    pub(crate) fn reach(&mut self, type_: Value) -> Rule<Option<Vec<Bound>>> {
         let mut read = Vec::new();
         let mut judging = Judging {
             judgment: Judgment::Depth,
@@ -483,12 +484,12 @@ impl<'s> Converting<'s> {
     fn facts_among(&mut self, mut environment: Environment) -> Rule<Vec<Fact>> {
         let mut facts = Vec::new();
         while let Some(frame) = environment.frame() {
-            let node = self.state.region()[frame];
+            let node = self.state().region()[frame];
             for position in node.start()..node.start() + environment.visible() {
-                let Some(Value::Local(local)) = self.state.region().value(position) else {
+                let Some(Value::Local(local)) = self.state().region().value(position) else {
                     continue;
                 };
-                let type_ = self.state.region()[local].type_();
+                let type_ = self.state().region()[local].type_();
                 if self.judgment_goal(type_)?.is_some()
                     || matches!(self.class_of(type_), Ok(class) if class.proposition)
                 {
@@ -521,7 +522,7 @@ impl<'s> Converting<'s> {
         let mut binders = Vec::new();
         while telescope.given() < telescope.count() {
             let type_ = self.parameter(&telescope)?;
-            let variable = self.state.values().local(type_);
+            let variable = self.state_mut().values().local(type_);
             let Value::Local(local) = variable else {
                 return Err(Wrong::Malformed.into());
             };
@@ -585,8 +586,8 @@ impl<'s> Converting<'s> {
             let target = check.weak_head(target)?;
             match (pattern, target) {
                 (Value::Rigid(one), Value::Rigid(other)) => {
-                    let (one, other) = (check.state.region()[one], check.state.region()[other]);
-                    if check.state.same_global(one.global(), other.global()) {
+                    let (one, other) = (check.state().region()[one], check.state().region()[other]);
+                    if check.state().same_global(one.global(), other.global()) {
                         let none = Arguments::NONE;
                         let (one, other) = (
                             one.arguments().unwrap_or(none),
@@ -619,8 +620,8 @@ impl<'s> Converting<'s> {
         }
         for position in 0..pattern.count() {
             let (Some(one), Some(other)) = (
-                self.state.region().value(pattern.start() + position),
-                self.state.region().value(target.start() + position),
+                self.state().region().value(pattern.start() + position),
+                self.state().region().value(target.start() + position),
             ) else {
                 return Err(Wrong::Malformed.into());
             };
@@ -641,7 +642,10 @@ impl<'s> Converting<'s> {
         binders: &[Local],
         found: &mut [Option<Value>],
     ) -> Rule<Option<bool>> {
-        let (one, other) = (self.state.region()[pattern], self.state.region()[target]);
+        let (one, other) = (
+            self.state().region()[pattern],
+            self.state().region()[target],
+        );
         let (Head::Local(head), Head::Local(other_head)) = (one.head(), other.head()) else {
             return Ok(None);
         };
@@ -682,7 +686,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// The unknown a part waits on, and the bound of the check.
-    pub fn mentions_of_its_thread(&mut self, type_: Value) -> Rule<Option<Value>> {
+    pub(crate) fn mentions_of_its_thread(&mut self, type_: Value) -> Rule<Option<Value>> {
         let mut read = Vec::new();
         let mut judging = Judging {
             judgment: Judgment::NoMask,
@@ -709,14 +713,17 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// The unknown a field waits on, and the bound of the check.
-    pub fn stored_of_its_thread(&mut self, formers: &[Member]) -> Rule<Option<(Member, u32)>> {
-        let root = self.state.root();
+    pub(crate) fn stored_of_its_thread(
+        &mut self,
+        formers: &[Member],
+    ) -> Rule<Option<(Member, u32)>> {
+        let root = self.state().root();
         for &former in formers {
             let mention = self.evaluating(|machine, work| {
                 machine.mention_of(work, root, Target::Own(former), None)
             })?;
             let (node, parameters) = self.at_variables(mention)?;
-            for of in self.state.constructor_mentions(&self.work, mention) {
+            for of in self.state().constructor_mentions(self.work(), mention) {
                 let (Some(mut telescope), _) = self.fields_of(node, of)? else {
                     continue;
                 };
@@ -806,7 +813,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
             // A function type that runs holds no token; an erased or a
             // tracked one reaches what its binders and its result reach.
             Shape::Function(closure) if judgment == Judgment::Depth => {
-                let node = check.state.region()[closure];
+                let node = check.state().region()[closure];
                 if check.kind_read(node)? == Kind::Runs {
                     holds
                 } else {
@@ -897,11 +904,11 @@ impl<'s> Property<'s> for Judging<'_, '_> {
                     .collect(),
             )),
             Judgment::Plain => {
-                let type_ = check.state.values().rigid(node);
+                let type_ = check.state_mut().values().rigid(node);
                 let alone = check.alone(type_)?;
                 let count = check
-                    .state
-                    .constructor_mentions(&check.work, node.mention())
+                    .state()
+                    .constructor_mentions(check.work(), node.mention())
                     .len();
                 Ok(Some(
                     (0..count)
@@ -937,7 +944,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
     // A record met again inside its own fields has no value, and so not
     // one; every other judgment holds there, coinductively.
     fn cycle(&self, check: &mut Converting<'s>, node: RigidNode) -> Judged {
-        (self.judgment == Judgment::OneValue).then(|| check.state.values().rigid(node))
+        (self.judgment == Judgment::OneValue).then(|| check.state_mut().values().rigid(node))
     }
 
     // A reach is read again at other parameters: what it found is its
@@ -1126,13 +1133,13 @@ impl<'s> Judging<'_, '_> {
         let Some(Declaration::External {
             depth: Some(position),
             ..
-        }) = check.state.declaration(&check.work, node.global())
+        }) = check.state().declaration(check.work(), node.global())
         else {
             return Ok(enters);
         };
         let arguments = node.arguments().unwrap_or(Arguments::NONE);
         let values: Vec<Value> = (0..arguments.count())
-            .map(|position| check.state.region().value(arguments.start() + position))
+            .map(|position| check.state().region().value(arguments.start() + position))
             .collect::<Option<_>>()
             .ok_or(Wrong::Malformed)?;
         let declared =
@@ -1146,7 +1153,7 @@ impl<'s> Judging<'_, '_> {
                     Some((0, _)) => self.bounds.push(Bound::Top),
                     Some((_, fields)) if fields.count() == 1 => {
                         let at = check
-                            .state
+                            .state()
                             .region()
                             .value(fields.start())
                             .ok_or(Wrong::Malformed)?;
@@ -1154,7 +1161,7 @@ impl<'s> Judging<'_, '_> {
                     }
                     Some(_) => return Err(Wrong::Malformed.into()),
                     None => {
-                        let whole = check.state.values().rigid(node);
+                        let whole = check.state_mut().values().rigid(node);
                         self.bounds.push(Bound::Part(whole));
                     }
                 }

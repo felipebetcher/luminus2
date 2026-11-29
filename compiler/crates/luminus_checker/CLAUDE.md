@@ -28,6 +28,54 @@ it is for, the rule it runs, its cost and what it does not read yet.
 
 ## Modules
 
+What a block is read from, its names, roles and blocks, is the crate
+`luminus_names`, below the checker. The modules are filed in folders by
+layer, lowest first; a module calls only modules of its folder and of the folders below it (`compiler/architecture.md`, The checker).
+
+### `state/`: the checker's state over one block and its lookups
+
+- `attributes`: the attributes of a top-level statement, read against
+  one table of their arguments and places.
+- `context`: the parts in work around the walk (blocks, ends, loops,
+  functions that call themselves, fuels, calls, fronts) as one stack of
+  frames, each kind found in O(1).
+- `elaboration`: the check and the elaboration side by side (`Elaborator`),
+  with the brackets of the rules the checker runs its code inside,
+  the scope as a tree, and the walk from one scope to another.
+- `kept`: what an answer kept across steps of the walk read, the
+  deepest refinement its reading read (`Stamp`), and where it still
+  holds; nothing kept is read again where the run takes no shortcut.
+- `logs`: what the elaboration of a block appends, held in one value so
+  that an attempt given up drops all of it.
+- `path_index`: what the path to where the search stands used, read
+  from an index of the rules' log of its own.
+- `resolve`: what a name and a path of the source stand for, and the
+  instance the table holds at a slot (`Elaboration::instance`).
+- `roles`: who plays each role, the one lookup, `Elaboration::role`, the
+  check of a declaration against its role's expected type, and the one
+  finder of a call of the member that plays a role (`library_call`),
+  read through bindings, rigid or waiting.
+- `termination`: which cycles of calls of a block are whole, and the list
+  each definition goes down by.
+- `unknowns`: the unknowns of the block in work, what waits on each, what
+  requests that wait claimed (`Claim`), and the trail an attempt is given
+  up by.
+
+### `report/`: what the checker says
+
+- `blame`: a refusal said as an error, its code, section and message at
+  the place blamed, and what LUS2002 says of an unknown nothing fixed.
+- `copies`: what stops a copy the block demands, which the rules walk
+  where it ends, said at the call that chose its values.
+- `printer`: a core term written as the source writes it, resolved where
+  the error stands, for messages and `luminus dump core`; and LUS2001,
+  both sides of a mismatch. A value of a message is written as it
+  computes (`quote_settled` of the rules).
+- `usage`: what the classes and the count of uses refuse of a statement,
+  as diagnostics.
+
+### `asking/`: the readers and askers of the rules
+
 - `actions`: which definitions of a block are actions, found once for the
   block from the reasons the rules logged, and stated for the rules to
   hold where the block ends.
@@ -37,15 +85,73 @@ it is for, the rule it runs, its cost and what it does not read yet.
   two addresses apart: two steps by number or by decided arithmetic, the
   same, inside, covering, apart, overlapping or in doubt; and where each
   kind of step is cut and mended.
-- `arrays`: a list written where an array is expected, and a list of
-  cells seen as an array.
-- `attributes`: the attributes of a top-level statement, read against
-  one table of their arguments and places.
-- `blocks`: the statements of a file grouped into blocks, and the paths a
-  file writes from a root.
-- `call`: the entries of a call, a constructor, a tuple, a lambda and a
-  pattern read against the binders of the callee, and the one driver of
-  the rule of a call and of a tuple (`driven`), which answers each step.
+- `crossing`: an `external` at the C boundary, what does not cross
+  (LUS6010, LUS6013, LUS6015), and its symbol kept for the table of the run.
+- `function_drivers`: the drivers of a telescope of binders, of a
+  function type, of a tuple type and of a function, each of which
+  leaves the scope as it found it on every path, so no caller leaves the
+  binders it entered open; and the binders of a signature as the source
+  writes them, with the holes in the place of their arguments.
+- `heads`: the head of a loop, where its entry and its calls meet: a
+  part of the type of each value carried with parts is an unknown, at a
+  log what the turns add to the index at the entry (`Part::log`), the
+  body is walked once, each call is a path that waits (`walk/steps.rs`,
+  `Step::Turn`), and once the body is walked each part is decided over
+  the paths, kept, following a written variable or opened, and the calls
+  are made; a step that cannot wait reads through one door
+  (`where_it_stands`), which keeps each part the reading rests on; a
+  comparison as it stands is that door (`Elaborator::converts_as_it_stands`,
+  over the rules' three answers, `AsItStands`), and one where a part
+  that differs opens is `converts_with_parts_open`; a reading that
+  refused for an unknown rested on it (`refusing_where_it_stands`), and
+  a rule that rests on what it read of a part is kept for
+  by its driver (`kept_where_read`, `asking/parts.rs`); and whether a part is
+  the whole (`is_whole`), and
+  the readers of a content, of the constructor a content holds or a shell
+  keeps, of a cut and of a cut by `Divisible` where a step stands are its
+  (`content_value`, `content_constructor`, `kept_constructor`,
+  `cut_pieces`, `divided_pieces`).
+- `instances`: the table of instances: the slot of a declaration, its
+  lookup and the stage that solves an unknown at a slot (`from_table`).
+- `library`: a member of the library read and applied by its role,
+  the types the search writes of them (an array, an equation), and the
+  one finder of a call of the member that plays a role
+  (`library_call`), read through bindings, rigid or waiting.
+- `log_entries`: logs (`#[log(binder = monoid)]`): the one reader of
+  the logs of a token's former (`stated`, read by `logs_of` and
+  `declares_log`); and the taking off of the start of a log from an
+  index (`taken_off`), which the search reads where a type asks entries
+  to be found (`answers`), where the step stands, and a meeting where an
+  index differs and a loop's head at each call, as it stands.
+- `parts`: the one driver of a rule whose premises are parts
+  (`luminus_rules`, `parts.rs`): `cast`, `ap`, the address of a field,
+  the cut, the mend, a list, an array, a list of cells seen as an
+  array, the address of a view and a move of one; a step whose reading
+  of a part rests on a part of a loop's head keeps it and is asked
+  again.
+- `shapes`: the readers that take a value apart by its shape, one for
+  each question (the member at its head, the member it is a call of, the
+  kind of a type, the neutral it is, a literal), each told where it
+  reads: as it stands, or where the step stands, which keeps a part of a
+  loop's head the reading rests on (`heads::where_it_stands`); the
+  structure test lists who else reads the rules' `shape` (`DECIDERS`).
+- `token_requests`: what a request of the search for tokens reads: the
+  head of the type asked, whether it is open, whether a token matches
+  it, and the address it names.
+- `unify`: going on from what conversion left blocked (an unknown
+  alone, applied to variables, or inverted, and the pairs asked again),
+  the one answer every driver gives a rule that waits (`went_on`,
+  `answered`), the askers of the rules' questions that go on from what
+  they left blocked (`fit`, `converted`, `applied`, `give_fitted`,
+  `tuple_at`, `constructor_fields`, `written_back`), and the
+  hypotheses of the scope kept by head (`Hypotheses`).
+- `views`: the view of a type into a number system, an instance of
+  `View` the table holds at its former, and the facts the checker makes
+  through it: ranges, equations and differences of numbers, and a goal
+  `a == b` read as one of numbers.
+
+### `search/`: the search for proofs
+
 - `cases`: proof by cases, the stage of the driver where no decider
   proved a goal that waits on a `match`: what it waits on split, each
   case asked of the driver again, a value that is no variable taken over
@@ -55,15 +161,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   (`deciders::Split`), whether a call is inverted (`inverse`), and the
   walk for what a value waits on by a `match` (`waited`), which the
   search for tokens reads too.
-- `casts`: casts and equal types: a value cast along the proofs in
-  scope, once the unknowns the two types fix beside where they differ
-  are solved, and a `match` on a proof written as a `cast` along an `ap`.
-- `cells`: a binder with an address, and a value in no place that is
-  indexed, as a cell in the frame.
 - `conditional`: the rules of computation with a condition, read by the
   two decided procedures: matched by the rules' tree modulo the
   classes of a congruence closure, at the calls it reads and at those
-  the goal and the equations write (`equality.rs`, `written_calls`), each
+  the goal and the equations write (`search/equality.rs`, `written_calls`), each
   match tried once for its rule and the classes it binds, none made
   where the closure holds its right side already, each condition a part
   of the goal, each instance an equation given to the closure and never
@@ -72,21 +173,10 @@ it is for, the rule it runs, its cost and what it does not read yet.
   (`Gives`), each proving a goal of its head under its conditions
   (`by_rules`), which the driver asks where the decider of the head does
   not prove it.
-- `constructors`: a constructor applied to its fields, with or without
-  its type before the dot, and a record from its fields.
 - `contents`: the deciders of `Full(content)`, which a read asks, of
   `Filled` and of `FilledCells`, by the type then the value, each
   question a part of the goal; and the length of a list that is an
   array.
-- `context`: the parts in work around the walk (blocks, ends, loops,
-  functions that call themselves, fuels, calls, fronts) as one stack of
-  frames, each kind found in O(1).
-- `copies`: what stops a copy the block demands, which the rules walk
-  where it ends, said at the call that chose its values.
-- `crossing`: an `external` at the C boundary, what does not cross
-  (LUS6010, LUS6013, LUS6015), and its symbol kept for the table of the run.
-- `decide`: `decide(P)`, the decision the table gives for the head of
-  `P`, read a step at a time, which a disjunction matches on too.
 - `decided`: the decider of a goal of arithmetic.
 - `deciders`: the interface every decider answers through, the table of
   deciders by the role of a goal's head, and the one driver: the
@@ -104,175 +194,56 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the goal (`budget`); a goal asked quietly reads the scope where the
   walk stands, so no decider asks one. A hole a part leaves to the
   stages says the part's error where it fails (`Failing`).
-- `definition`: `elaborate`, the statements of a block into a frozen
-  block that is admitted by what its check kept, and the drivers of the rules of a
-  declared type and of the body of a definition (`declared_driven`,
-  `body_driven`).
+- `decisions`: an operation as the field of an instance (`held`), and
+  the decision the table gives for the head of a goal
+  (`decision_by_head`, `decision_value`).
 - `disjunction`: the decider of a goal whose constructors hold only
   goals, as `Or` and `Lexicographic`.
-- `elaboration`: the check and the elaboration side by side (`Elaborator`),
-  with the brackets of the rules the checker runs its code inside,
-  the scope as a tree, and the walk from one scope to another.
-- `environment`: the environment of a lambda (1.15): a binder of the
-  type expected whose type is an unknown of a `tracked` sort left open
-  when its statement ends, through which the body reads each token of
-  the scope around, a name reserved in front at its first use on a path
-  whose part is the field (`walk.rs`, `Step::Kept`); the type solved to
-  the tuple of those tokens where the body ends. A callee declares the
-  shape (`Kept: tracked Type = _`, `kept: Kept = _`, a function binder
-  that takes a `Kept`); no name is read.
 - `equality`: decided equality, and its explanation written as a proof;
   the equalities of the terms it and the arithmetic share, until
   nothing is new (`Exchange`).
-- `expression`: the walk over an expression, each form asking the
-  rule for it, and the one driver of the rule of a part found
-  where a type is asked (`by_rule`); the forms of a module of their own
-  are walked there.
-- `front`: a part that gives a new value, bound in front of its
-  statement, and a local opened in front into names for its fields
-  (`opened_local`).
-- `functions`: a function and a lambda, the one reading of a signature
-  (`Signature`), which serves a function in a body and a member of its
-  own alike, and the one driver of the rule of a function (`driven`).
-- `heads`: the head of a loop, where its entry and its calls meet: a
-  part of the type of each value carried with parts is an unknown, at a
-  log what the turns add to the index at the entry (`Part::log`), the
-  body is walked once, each call is a path that waits (`walk.rs`,
-  `Step::Turn`), and once the body is walked each part is decided over
-  the paths, kept, following a written variable or opened, and the calls
-  are made; a step that cannot wait reads through one door
-  (`where_it_stands`), which keeps each part the reading rests on; a
-  comparison as it stands is that door (`Elaborator::converts_as_it_stands`,
-  over the rules' three answers, `AsItStands`), and one where a part
-  that differs opens is `converts_with_parts_open`; a reading that
-  refused for an unknown rested on it (`refusing_where_it_stands`), and
-  a rule that rests on what it read of a part is kept for
-  by its driver (`kept_where_read`, `parts.rs`); and whether a part is
-  the whole (`is_whole`), and
-  the readers of a content, of the constructor a content holds or a shell
-  keeps, of a cut and of a cut by `Divisible` where a step stands are its
-  (`content_value`, `content_constructor`, `kept_constructor`,
-  `cut_pieces`, `divided_pieces`).
 - `judgment`: the decider of the judgments read off a type, `Objective`,
   `Splits`, `Capturable`, `NoSize`, `Plain`, `NoMask` and `OneValue`: the walk
   of a finished term with the facts of the scope as data, and each premise of an
   instance that is no judgment it hands back searched, in its order, as a
   part of the goal (`Goal::named_part`).
-- `kept`: what an answer kept across steps of the walk read, the
-  deepest refinement its reading read (`Stamp`), and where it still
-  holds; nothing kept is read again where the run takes no shortcut.
-- `labels`: the code after a part that jumps out of itself, a label
-  bound in front of its statement whose entry is the part, with the
-  drivers of a label (`label_bound`, `label_ended`).
-- `literals`: numbers, floats, lists, a value repeated, vectors, strings
-  and the address of a constant.
-- `local`: a member a block binds by name, written over the locals it
-  mentions, a `type` that nothing binds as the block of its shape, and
-  the label of a `type`.
-- `log_entries`: logs (`#[log(binder = monoid)]`): the monoid of each
-  written as a member of its own over the former's binders up to its
-  index, and stated on the former (`Stated::logs`); the one reader of
-  the logs of a token's former (`stated`, read by `logs_of` and
-  `declares_log`); and the taking off of the start of a log from an
-  index (`taken_off`), which the search reads where a type asks entries
-  to be found (`answers`), where the step stands, and a meeting where an
-  index differs and a loop's head at each call, as it stands.
-- `logs`: what the elaboration of a block appends, held in one value so
-  that an attempt given up drops all of it.
-- `loops`: a `loop`, a function in a body that calls itself, the
-  jumps to them and what a join point is handed, with the driver of the
-  end of a join point (`join_ended`).
-- `marks`: what the prefixes at the head of a node say, read in one
-  place.
-- `measure`: the measure the checker finds where a part calls itself
-  and no list of its binders goes down: a loop, a function in a body, or
-  the definitions of the block of a cycle, walked again with a fuel.
-- `meetings`: where the paths of a block, a `match` and a loop meet,
-  and the tokens their ends leave; an index at a log that differs is
-  its start joined with what each end added (`Opening::Entries`).
-- `names`: the names of a file, the module a file is once checked, and
-  the modules of a run; what a block gives them (`Elaborated`), which
-  holds the `Admitted` of the block where it stood, and its block bare
-  where it did not.
-- `operators`: an operation as the field of an instance, and the table
-  of instances: its slots, its lookup and its stage.
-- `parts`: the one driver of a rule whose premises are parts
-  (`luminus_rules`, `parts.rs`): `cast`, `ap`, the address of a field,
-  the cut, the mend, a list, an array, a list of cells seen as an
-  array, the address of a view and a move of one; a step whose reading
-  of a part rests on a part of a loop's head keeps it and is asked
-  again.
-- `outside`: what a block asks of what is outside it beside the parts
-  the rules read and the names of other modules: a name of the file, a
-  path, a root, a role, an instance at a slot the checker asks the
-  table, the constructors of a `type` of another block, the symbol of a
-  declared function, and whether the block of a shape it writes is held
-  by an earlier block of the file or a module below it (`shape`, never a
-  module it does not reach); and the one function that answers each.
-- `paths`: the one point where a path leaves a block.
-- `places`: a path of the source as one place, a root and its steps,
-  read, written and addressed; and which binders have a cell.
+- `token_facts`: what the checker knows of the tokens it holds, the five
+  facts of `memory.lus`, each a look the checker writes where a decided
+  procedure reads a term an access holds, found by one lookup in the
+  index of the scope (`asking/unify.rs`, `by_root` and `by_term`): the
+  arithmetic at its atoms (`of_atoms`), the closure at its nodes in the
+  rounds of the rules with a condition (`instances`).
+- `valid`: the deciders of `Valid(T, bytes)` and `Kept`.
+
+### `tokens/`: the search for tokens and the stages that fill what a statement left open
+
+- `checked`: the drivers of a part found where a type is asked: the
+  rule `checked` (`checked`, `by_rule`), where a part stands, and the
+  one driver of the rule of a call and of a tuple (`driven`), which
+  answers each step.
+- `in_front`: writing in front of the statement in work: a statement
+  bound or reserved in front, a local opened in front into names for its
+  fields (`opened_local`), the front a body is, and the names of a
+  lambda's environment reserved in front.
+- `motives`: the one reading of the motive of a `match` off the type
+  expected, its scrutinee abstracted where it is no variable
+  (`motive_read_off`), which the rows and the search for tokens write
+  their `match` with, and the exclusions of a default branch.
 - `pieces`: the cut and the mend of an access to a record by field, and
   of a token of another former through its instance of `Shelled`, each
   of a family: the access's, read off the default of `Shell`, or the
   instance's; the mend derives its pieces in the rules' order and asks
   for each by the piece, which names its field (`Piece::field`).
-- `printer`: a core term written as the source writes it, resolved where
-  the error stands, for messages and `luminus dump core`; and LUS2001,
-  both sides of a mismatch. A value of a message is written as it
-  computes (`quote_settled` of the rules).
-- `records`: a write to a field of a local with no address, at any
-  depth, and the local used whole after it.
-- `resolve`: what a name and a path of the source stand for.
-- `roles`: the roles the compiler reads, the run's table of their
-  declarations, the one lookup, `Elaboration::role`, and the one finder
-  of a call of the member that plays a role (`library_call`), read
-  through bindings, rigid or waiting.
-- `root_module`: `main` of the root module of a build, its type and
-  where it may be named.
-- `rows`: the rows of a `match` and of a binding by a pattern, written as
-  the one level of constructors the core sees, the driver of the
-  rule of each split they write (`split_driven`), and the one
-  reading of the motive of a `match` off the type expected, its
-  scrutinee abstracted where it is no variable (`motive_read_off`), which
-  the search for tokens writes its `match` with too.
-- `shapes`: the readers that take a value apart by its shape, one for
-  each question (the member at its head, the member it is a call of, the
-  kind of a type, the neutral it is, a literal), each told where it
-  reads: as it stands, or where the step stands, which keeps a part of a
-  loop's head the reading rests on (`heads::where_it_stands`); the
-  structure test lists who else reads the rules' `shape` (`DECIDERS`).
-- `signatures`: the binders of a function type as the source writes
-  them, the holes in the place of their arguments, and the one driver
-  of a telescope of binders, of a function type and of a tuple type
-  (`function_type_driven`, `tuple_type_driven`), each of which, as
-  `functions::function_driven`, leaves the scope as it found it on every
-  path, so no caller leaves the binders it entered open.
-- `some`: some value of a type, which is a tuple type to the rules,
-  told by its shape (`Check::some_type`): where one is formed, packed,
-  gone through and viewed (`viewed`), and the some-type a local's cell is
-  at (`of_cell`).
-- `starts`: a write or a binding that starts a constructor, a value with
-  an entry `.Uninitialized` at any depth: the cell cut at the constructor
-  with its shell keeping it, each field given written in its cell, an
-  erased or `tracked` one bound with no name for the mend of the shell
-  (`Logs::started`), and a local bound so given a cell made empty.
-- `statements`: a block and its statements, written as one sequence.
-- `tags`: a `match` on an address: the scrutinee is the value in the
-  cell read for its tag through the access or the shell at the cell, and
-  a catch-all name names the address.
-- `termination`: which cycles of calls of a block are whole, and the list
-  each definition goes down by.
-- `token_facts`: what the checker knows of the tokens it holds, the five
-  facts of `memory.lus`, each a look the checker writes where a decided
-  procedure reads a term an access holds, found by one lookup in the
-  index of the scope (`unify.rs`, `by_root` and `by_term`): the
-  arithmetic at its atoms (`of_atoms`), the closure at its nodes in the
-  rounds of the rules with a condition (`instances`).
-- `tokens`: the search for tokens, a folder: the requests of a call and
-  the order they are answered in (`mod.rs`), what a request is and which
-  candidates answer it (`request.rs`), what the path used, read from
-  an index of the rules' log of its own (`index.rs`), the answer by an address
+- `proof_casts`: a value cast along the proofs in scope, once the
+  unknowns the two types fix beside where they differ are solved, and
+  along the proofs a search found (`cast_along`).
+- `stages`: the one driver of the stages that fill what a statement
+  left open, each in its order (`Stage`): the search for tokens, the
+  value of a type of one value, the table of instances, a hypothesis,
+  the decisions of proofs and the default; and the drain of what woke.
+- `mod.rs`: the search for tokens: the requests of a call and
+  the order they are answered in, what a request is and which
+  candidates answer it (`request.rs`), the answer by an address
   and the one reader of the tokens at an address, through the class of
   its root (`address.rs`, `at_address`), a request whose address waits on a `match` answered
   under each constructor of its scrutinee, one that is no variable read
@@ -294,79 +265,153 @@ it is for, the rule it runs, its cost and what it does not read yet.
   a meeting reads what it takes (`waiting.rs`),
   the moves written, each a call through the instance of a trait of
   `memory.lus` at the token's former (`moves.rs`: `split`, `joined`,
-  `forgotten`, `moved_through`), and the errors (`report.rs`).
-- `tuples`: a tuple type and a tuple value.
-- `unify`: going on from what conversion left blocked (an unknown
-  alone, applied to variables, or inverted, and the pairs asked again),
-  the one answer every driver gives a rule that waits (`went_on`,
-  `answered`), the askers of the rules' questions that go on from what
-  they left blocked (`fit`, `converted`, `applied`, `give_fitted`,
-  `tuple_at`, `constructor_fields`, `written_back`), the end of a
-  statement and the end of a definition.
-- `unknowns`: the unknowns of the block in work, what waits on each, what
-  requests that wait claimed (`Claim`), and the trail an attempt is given
-  up by.
-- `usage`: what the classes and the count of uses refuse of a statement,
-  as diagnostics.
-- `valid`: the deciders of `Valid(T, bytes)` and `Kept`.
-- `views`: the view of a type into a number system, an instance of
-  `View` the table holds at its former, and the facts the checker makes
-  through it: ranges, equations and differences of numbers, and a goal
-  `a == b` read as one of numbers.
-- `walk`: a step of the walk that reads a type not known yet, kept on the
+  `forgotten`, `moved_through`), and the errors (`errors.rs`).
+
+### `walk/`: the walk over the source, the top
+
+- `arrays`: a list written where an array is expected, and a list of
+  cells seen as an array.
+- `call`: the entries of a call, a constructor, a tuple, a lambda and a
+  pattern read against the binders of the callee.
+- `casts`: a `match` on a proof written as a `cast` along an `ap`.
+- `cells`: a binder with an address, and a value in no place that is
+  indexed, as a cell in the frame.
+- `constructors`: a constructor applied to its fields, with or without
+  its type before the dot, and a record from its fields.
+- `decide`: `decide(P)`, the decision the table gives for the head of
+  `P`, read a step at a time, which a disjunction matches on too.
+- `definition`: `elaborate`, the statements of a block into a frozen
+  block that is admitted by what its check kept, and the drivers of the rules of a
+  declared type and of the body of a definition (`declared_driven`,
+  `body_driven`).
+- `ends`: the end of a statement and of a definition: what woke asked
+  again, the stages run, a walk that chooses for itself, and what is
+  still owed asked once more.
+- `environment`: the environment of a lambda (1.15): a binder of the
+  type expected whose type is an unknown of a `tracked` sort left open
+  when its statement ends, through which the body reads each token of
+  the scope around, a name reserved in front at its first use on a path
+  whose part is the field (`walk/steps.rs`, `Step::Kept`); the type solved to
+  the tuple of those tokens where the body ends. A callee declares the
+  shape (`Kept: tracked Type = _`, `kept: Kept = _`, a function binder
+  that takes a `Kept`); no name is read.
+- `expected_types`: a declaration that plays a role checked against the
+  role's expected type (`fits_expected`).
+- `expression`: the walk over an expression, each form asking the
+  rule for it; the forms of a module of their own are walked there.
+- `front`: a part that gives a new value, bound in front of its
+  statement.
+- `functions`: a function and a lambda, and the one reading of a
+  signature (`Signature`), which serves a function in a body and a
+  member of its own alike.
+- `labels`: the code after a part that jumps out of itself, a label
+  bound in front of its statement whose entry is the part, with the
+  drivers of a label (`label_bound`, `label_ended`).
+- `literals`: numbers, floats, lists, a value repeated, vectors, strings
+  and the address of a constant.
+- `local`: a member a block binds by name, written over the locals it
+  mentions, a `type` that nothing binds as the block of its shape, and
+  the label of a `type`.
+- `logs_declared`: the monoid of each log a former declares, written as
+  a member of its own over the former's binders up to its index, and
+  stated on the former (`Stated::logs`).
+- `loop_heads`: the decision of the parts of a loop's head over the
+  paths, each call of the loop a path (`path`, `decide`), and what a
+  step that fails at a call says (`failing`).
+- `loops`: a `loop`, a function in a body that calls itself, the
+  jumps to them and what a join point is handed, with the driver of the
+  end of a join point (`join_ended`).
+- `measure`: the measure the checker finds where a part calls itself
+  and no list of its binders goes down: a loop, a function in a body, or
+  the definitions of the block of a cycle, walked again with a fuel.
+- `meetings`: where the paths of a block, a `match` and a loop meet,
+  and the tokens their ends leave; an index at a log that differs is
+  its start joined with what each end added (`Opening::Entries`).
+- `operators`: an operator and a function of an operation, each the
+  operation at the number of its operands, the machine's and the
+  float's.
+- `paths`: the one point where a path leaves a block.
+- `places`: a path of the source as one place, a root and its steps,
+  read, written and addressed; and which binders have a cell.
+- `records`: a write to a field of a local with no address, at any
+  depth, and the local used whole after it.
+- `refreezing`: a fact thawed frozen again where its statement ends.
+- `root_module`: `main` of the root module of a build, its type and
+  where it may be named.
+- `rows`: the rows of a `match` and of a binding by a pattern, written as
+  the one level of constructors the core sees, the driver of the
+  rule of each split they write (`split_driven`).
+- `signatures`: the binders of a function type as the source writes
+  them, walked by the drivers of `function_drivers`.
+- `some`: some value of a type, which is a tuple type to the rules,
+  told by its shape (`Check::some_type`): where one is formed, packed,
+  gone through and viewed (`viewed`), and the some-type a local's cell is
+  at (`of_cell`).
+- `starts`: a write or a binding that starts a constructor, a value with
+  an entry `.Uninitialized` at any depth: the cell cut at the constructor
+  with its shell keeping it, each field given written in its cell, an
+  erased or `tracked` one bound with no name for the mend of the shell
+  (`Logs::started`), and a local bound so given a cell made empty.
+- `statements`: a block and its statements, written as one sequence.
+- `steps`: a step of the walk that reads a type not known yet, kept on the
   unknown it waits on, and what one chooses for itself where its
   statement or its definition ends (`Chosen`), walked by the rule of its
   form, which cannot wait again; and the moves of a request that waits,
   in the statement reserved for them (`Step::Moves`, `keep_moves`).
+- `tags`: a `match` on an address: the scrutinee is the value in the
+  cell read for its tag through the access or the shell at the cell, and
+  a catch-all name names the address.
+- `tuples`: a tuple type and a tuple value.
 - `writes`: a write to a local, a part that writes, the ends of a part
   (`Ends`, `exit`, `hand_on`) and the rebinding of the scope over the
   binders of a loop (`Rebinding`).
 
 ## Across modules
 
-**Unknowns and the end of a statement.** `unknowns.rs` holds the unknowns
-and what waits on them, `unify.rs` solves them and fills what a statement
-left open, one stage after another: the value of a type of one value
+**Unknowns and the end of a statement.** `state/unknowns.rs` holds the unknowns
+and what waits on them, `asking/unify.rs` solves them and `tokens/stages.rs` fills what
+a statement left open, one stage after another: the value of a type of one value
 (never a token, which only the search builds, where no candidate answers
 and its constructor is visible: what a value stage may fill is read from
 the class of the unknown's type, `ValueOpen`, never from the role it was
 made with), the search (`tokens`), which a request whose type waited is
 offered once its type is known, as where its statement ended, the table of instances (`operators`), a
-hypothesis, and the deciders of goals, which `deciders.rs` asks through
+hypothesis, and the deciders of goals, which `search/deciders.rs` asks through
 one driver, each decider in the module of what it decides (`decided`,
 `equality`, `judgment`, `contents`, `valid`, `disjunction`), with a
 contradiction and cases (`cases`) asked after any of them. The arithmetic
 and the closure read the rules with a condition through one matcher
 (`conditional`). A stage
 decides an unknown only in the scope it was made in. An attempt takes no step woken and no
-unknown left open below its mark (`unknowns.rs`, `Floor`). An attempt that is given up takes back the
+unknown left open below its mark (`state/unknowns.rs`, `Floor`). An attempt that is given up takes back the
 rules' checkpoint, the unknowns, the logs and where the writer stood
-together (`elaboration.rs`), so a rule a driver dropped between two
+together (`state/elaboration.rs`), so a rule a driver dropped between two
 steps leaves nothing open past it. An attempt is a closure (`attempt`, `Tried`): what
 it keeps comes out as it is, and of one given up only what is `Leaves`,
 a type that holds no value of the region, so nothing the attempt made is
 read after it is gone.
 
 **Visibility** is two lookups and nothing else. A name of another module
-is read through `Module::field` (`names.rs`), which answers LUS1005 for
+is read through `Module::field` (`luminus_names`, `names.rs`), which answers LUS1005 for
 one that is not `public` and LUS2011 for one the module has not. A
 constructor is written through `Elaboration::may_write`: where a value is
-built (`constructors.rs`, `constructing`), a branch is written (`rows.rs`,
-`arms`) and a pattern opens a record (`rows.rs`, `opens`). A field path
+built (`walk/constructors.rs`, `constructing`), a branch is written (`walk/rows.rs`,
+`arms`) and a pattern opens a record (`walk/rows.rs`, `opens`). A field path
 reads through any constructor a field that is copied, and is LUS4022 for
-one used once (`expression.rs`, `taken_out`).
+one used once (`walk/expression.rs`, `taken_out`).
 
 **Roles.** A member of the library the rules or the checker read plays
-a role (`roles.rs`), a variant of `Role`, read by one lookup. A
-declaration under `std` plays one by `#[role(name)]` (`attributes.rs`):
+a role, a variant of `Role` (`luminus_names`, `role_table.rs`), read by one lookup
+(`state/roles.rs`). A
+declaration under `std` plays one by `#[role(name)]` (`state/attributes.rs`):
 a second declaration is LUS1007, a shape the rule does not read LUS1015
-(`definition.rs`, `state_role`), and a form whose role the run lacks is
+(`walk/definition.rs`, `state_role`), and a form whose role the run lacks is
 LUS1004, naming the form. A role the checker writes into terms carries
 the type it is read at, as source text beside its variant, and a
-declaration of another type is LUS1015 at its attribute (`roles.rs`,
+declaration of another type is LUS1015 at its attribute (`walk/expected_types.rs`,
 `fits_expected`). A call the checker writes fills a written binder by
 its place and a binder with a default by its name
-(`expression.rs`, `call_with_defaults`), so the names of a role's
+(`walk/expression.rs`, `call_with_defaults`), so the names of a role's
 binders with a default are compared there and those of its written
 binders are the declaration's. A rule that asks for a member
 by the member its role names, an instance it reads, or `Content` and
@@ -375,7 +420,7 @@ by the member its role names, an instance it reads, or `Content` and
 (`Names::rows`), of the module of each block (`Program::rows`) and of
 the modules of roles below (`Below::rows`). The rows it asked are told
 back, and what each rests on, a role read or an instance whose
-declaration failed, is read where the statement ends (`roles.rs`,
+declaration failed, is read where the statement ends (`state/roles.rs`,
 `rows_told`).
 
 ## Tests

@@ -4,7 +4,11 @@
 //!
 //! Time: each is O(1) beside the quote of the value it writes back.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
+use luminus_typing::for_rules::TypingForRules;
 use luminus_work::entries::Leaned;
+use luminus_work::for_rules::WorkForRules;
 
 use luminus_terms::{Bound, Term, Unknown};
 
@@ -140,7 +144,7 @@ impl<'s> Writing<'s> {
     /// yet is a name reserved in front of a statement still walked, as the
     /// one that binds this very hole: the term would be read through
     /// itself (`Escape::Occurs`). O(the locals and the terms written).
-    pub fn closed_decided(
+    pub(crate) fn closed_decided(
         &mut self,
         unknown: Unknown,
         decided: &crate::proof::DecidedPart,
@@ -156,7 +160,7 @@ impl<'s> Writing<'s> {
         for local in locals {
             if let Some(value) = self.local_value(*local) {
                 let value = self.evaluating(|machine, work| machine.force(work, value))?;
-                if self.state.flexible(value).is_some() {
+                if self.state().flexible(value).is_some() {
                     return Err(Escape::Occurs);
                 }
             }
@@ -175,9 +179,9 @@ impl<'s> Writing<'s> {
         let mut naming = Vec::with_capacity(locals.len());
         let mut binders = Vec::with_capacity(locals.len() + stated.len());
         for local in locals {
-            let type_ = self.state.region()[*local].type_();
+            let type_ = self.state().region()[*local].type_();
             let type_ = quote_closed(self, type_, &naming)?;
-            let at = self.work.builder.bind();
+            let at = self.work_mut().builder.bind();
             binders.push((at, binder(type_)));
             let level = at.level();
             naming.push((*local, level));
@@ -194,11 +198,11 @@ impl<'s> Writing<'s> {
         }
         for type_ in stated {
             let type_ = quote_closed(self, *type_, &naming)?;
-            let at = self.work.builder.bind();
+            let at = self.work_mut().builder.bind();
             binders.push((at, binder(type_)));
         }
         let proved = quote_closed(self, *goal, &naming)?;
-        let builder = &mut self.work.builder;
+        let builder = &mut self.work_mut().builder;
         let closed = builder.function_type(luminus_terms::Kind::Erased, &binders, proved);
         let count = u32::try_from(locals.len()).map_err(|_| Escape::Wrong(Wrong::Malformed))?;
         let callee = builder.decided(closed, count, certificate);
@@ -210,7 +214,7 @@ impl<'s> Writing<'s> {
         {
             arguments.push(quote_within(self, value, unknown, outer)?);
         }
-        Ok(self.work.builder.application(callee, &arguments))
+        Ok(self.work_mut().builder.application(callee, &arguments))
     }
 
     /// A term the driver of a finished term only checks (`Check::inferable`) that
@@ -221,7 +225,7 @@ impl<'s> Writing<'s> {
         if self.inferable_term(term) {
             return term;
         }
-        let Some(type_) = self.entries.type_of(unknown) else {
+        let Some(type_) = self.entries().type_of(unknown) else {
             return term;
         };
         let trial = self.checkpoint();
@@ -246,8 +250,8 @@ impl<'s> Writing<'s> {
     ///
     /// None yet: reading an unknown refuses nothing.
     pub fn unknown_read_here(&mut self, unknown: Unknown) -> Result<Value, Wrong> {
-        let term = self.work.builder.unknown_mention(unknown);
-        let environment = self.work.environment_now();
+        let term = self.work_mut().builder.unknown_mention(unknown);
+        let environment = self.work().environment_now();
         self.evaluate(term, environment)
     }
 
@@ -311,22 +315,24 @@ impl<'s> Writing<'s> {
         let Value::Rigid(rigid) = self.weak_head(of)? else {
             return Ok(None);
         };
-        let former = self.state.region()[rigid];
+        let former = self.state().region()[rigid];
         let Some(constructor) =
-            self.state
-                .constructor_mention(&self.work, former.mention(), number)
+            self.state()
+                .constructor_mention(self.work(), former.mention(), number)
         else {
             return Ok(None);
         };
-        let parameters = self.state.parameters(&self.work, former.global())?;
+        let parameters = self.state().parameters(self.work(), former.global())?;
         let (Some(mut telescope), _) = self.fields_of(former, constructor)? else {
             // A constructor with no binder is its value.
             let given = former.arguments().unwrap_or(crate::value::Arguments::NONE);
             let value = fields.is_empty().then(|| {
-                self.state.values().rigid(crate::value::RigidNode::new(
-                    constructor,
-                    (given.count() > 0).then_some(given),
-                ))
+                self.state_mut()
+                    .values()
+                    .rigid(crate::value::RigidNode::new(
+                        constructor,
+                        (given.count() > 0).then_some(given),
+                    ))
             });
             return Ok(Some(ConstructorAt {
                 fields: Vec::new(),
@@ -348,14 +354,14 @@ impl<'s> Writing<'s> {
                 let mut arguments = Vec::with_capacity((parameters + count) as usize);
                 for position in 0..parameters {
                     arguments.push(
-                        self.state
+                        self.state()
                             .region()
                             .value(given.start() + position)
                             .ok_or(Wrong::Malformed)?,
                     );
                 }
                 arguments.extend_from_slice(fields);
-                let arguments = self.state.run_of(&arguments);
+                let arguments = self.state_mut().run_of(&arguments);
                 Some(self.evaluating(|machine, work| {
                     machine.constructed(work, rigid, number, arguments)
                 })?)
@@ -392,7 +398,7 @@ impl<'s> Writing<'s> {
         unknown: Unknown,
         mut part: Typed,
     ) -> Result<Fitted<()>, Refusal> {
-        if part.depth() != self.work.builder.unknown_depth(unknown) {
+        if part.depth() != self.work().builder.unknown_depth(unknown) {
             return Err(Wrong::Misplaced.into());
         }
         // The part was walked in the unknown's scope, under its
@@ -400,10 +406,10 @@ impl<'s> Writing<'s> {
         // refinement alone (`Check::in_scope_of`): what a branch entered
         // since learned shows nothing of the unknown.
         self.alive(part.attempt())?;
-        let refined = self.entries.refinement(unknown).flatten();
+        let refined = self.entries().refinement(unknown).flatten();
         if self.entry_environment(unknown) != Some(part.environment())
             || self.refinement() != refined
-            || !self.state.region().encloses(part.refined(), refined)
+            || !self.state().region().encloses(part.refined(), refined)
         {
             return Err(Wrong::Misplaced.into());
         }
@@ -459,7 +465,7 @@ impl<'s> Writing<'s> {
         mut part: Typed,
     ) -> Result<Fitted<()>, Refusal> {
         self.alive(part.attempt())?;
-        let solution = luminus_terms::Read::solution(&self.work, unknown);
+        let solution = luminus_terms::Read::solution(&self.work(), unknown);
         let environment = self.entry_environment(unknown);
         let (Some(solution), Some(environment)) = (solution, environment) else {
             return Err(Wrong::Misplaced.into());
@@ -492,8 +498,13 @@ impl<'s> Writing<'s> {
     /// written by quote in that scope; where it cannot be, the term is
     /// as it was. O(the type) for a function or a tuple, and nothing
     /// otherwise.
-    pub fn bound_with_type(&mut self, unknown: Unknown, term: Term, type_term: Term) -> Term {
-        let builder = &mut self.work.builder;
+    pub(crate) fn bound_with_type(
+        &mut self,
+        unknown: Unknown,
+        term: Term,
+        type_term: Term,
+    ) -> Term {
+        let builder = &mut self.work_mut().builder;
         let depth = builder.unknown_depth(unknown);
         let detached = builder.detach(depth);
         let variable = builder.bind();
@@ -544,7 +555,7 @@ impl<'s> Writing<'s> {
         expected: Option<Value>,
     ) -> Result<Typed, Refusal> {
         let term = self.stated_value(value, Value::sort(None), &[])?;
-        let environment = self.work.environment_now();
+        let environment = self.work().environment_now();
         let typed = self.operand_read(term, environment, expected)?;
         self.stands_inside(&typed);
         Ok(typed)
@@ -571,7 +582,7 @@ impl<'s> Writing<'s> {
     /// made by rules that compared their parts, so what stays blocked is
     /// handed back (`Check::read_at`).
     fn written_read_back(&mut self, term: Term, read: ReadAs) -> Result<Typed, Refusal> {
-        let environment = self.work.environment_now();
+        let environment = self.work().environment_now();
         self.read_at(term, environment, read, true)
     }
 
@@ -674,7 +685,7 @@ impl<'s> Writing<'s> {
             constant,
             value,
         });
-        let name = name.map(|name| self.work.builder.name(name));
+        let name = name.map(|name| self.work_mut().builder.name(name));
         self.named_in(sequence, name);
         sequence.hold(self, verdict, members);
         self.bound_since(mark);
@@ -709,7 +720,7 @@ impl<'s> Writing<'s> {
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None), &[])?;
         self.room(sequence, 1);
-        let binding = self.state.values().local(type_);
+        let binding = self.state_mut().values().local(type_);
         self.give_value(sequence.names_mut(), binding)?;
         self.bound_to(binding, None, began.entry());
         let Value::Local(local) = binding else {
@@ -724,13 +735,13 @@ impl<'s> Writing<'s> {
             constant: false,
             value,
         });
-        let name = name.map(|name| self.work.builder.name(name));
+        let name = name.map(|name| self.work_mut().builder.name(name));
         self.named_in(sequence, name);
         // The value of the name, until the part decides what it is.
         let (value, term) = self.unknown_here(type_)?;
-        let environment = self.work.environment_now();
+        let environment = self.work().environment_now();
         let read = self.evaluate(term, environment)?;
-        self.state.values().set_value(local, Some(read));
+        self.state_mut().values().set_value(local, Some(read));
         // A function whose body holds the statement leans on it until it
         // is settled: a call through the function asks then whether the
         // part gave a new value (`Check::leaned_decided`).
@@ -762,35 +773,35 @@ impl<'s> Writing<'s> {
         self.alive(gave.attempt())?;
         let (verdict, members) = (gave.verdict(), gave.members());
         let local = reserved.local;
-        let depth = self.work.builder.unknown_depth(reserved.value);
+        let depth = self.work().builder.unknown_depth(reserved.value);
         // The binder of the name, the innermost of the scope of the value.
         let name = depth.innermost().ok_or(Wrong::Misplaced)?;
-        let detached = self.work.builder.detach(depth);
+        let detached = self.work_mut().builder.detach(depth);
         let term = match verdict {
             // A new value: nothing read the value of the name, which had
             // none, and the value of the name is the name itself.
             Verdict::NoTerm => {
-                self.state.values().set_value(local, None);
-                Some(self.work.builder.at(name))
+                self.state_mut().values().set_value(local, None);
+                Some(self.work_mut().builder.at(name))
             }
             Verdict::Term | Verdict::Undecided => {
-                let (term, made) = self.work.raise(reserved.part, name.outside());
+                let (term, made) = self.work_mut().raise(reserved.part, name.outside());
                 if let Some(made) = made {
-                    let type_ = self.state.region()[local].type_();
+                    let type_ = self.state().region()[local].type_();
                     self.give_part(made, reserved.part, type_, reserved.environment);
                     self.made_as(made, luminus_work::entries::MadeAs::Raised);
                 }
                 Some(term)
             }
         };
-        self.work.builder.attach(detached);
+        self.work_mut().builder.attach(detached);
         let term = term.ok_or(Wrong::Misplaced)?;
         if verdict == Verdict::Undecided {
             self.lean_binding(local, members);
         }
         // The name and the part are each of the type of the name, at
         // which `reserve` made the entry: the statement shows it.
-        let shown = self.state.region()[local].type_();
+        let shown = self.state().region()[local].type_();
         self.give_entry(reserved.value, term, Showing::of_type(shown))?;
         self.reserved_gave(reserved.value, verdict, members);
         Ok(())
@@ -813,7 +824,7 @@ impl<'s> Writing<'s> {
         let Value::Local(local) = binding else {
             return Ok(None);
         };
-        let node = self.state.region()[local];
+        let node = self.state().region()[local];
         let Some(value) = node.value() else {
             return Ok(None);
         };
@@ -823,12 +834,12 @@ impl<'s> Writing<'s> {
         // The value as a term, and the name, of the scope inside it, where
         // the unknown stands.
         let term = self.stated_value(value, node.type_(), &[])?;
-        let builder = &mut self.work.builder;
+        let builder = &mut self.work_mut().builder;
         let name = builder.at(builder.depth().innermost().expect("a binder is open"));
         let (unknown, mention) = self.unknown_here(node.type_())?;
-        let environment = self.work.environment_now();
+        let environment = self.work().environment_now();
         let read = self.evaluate(mention, environment)?;
-        self.state.values().set_value(local, Some(read));
+        self.state_mut().values().set_value(local, Some(read));
         Ok(Some(Late {
             local,
             members,
@@ -856,14 +867,14 @@ impl<'s> Writing<'s> {
             .any(|leaned| self.leaned_decided_as(*leaned, acts));
         let term = match new_value {
             true => {
-                self.state.values().set_value(late.local, None);
+                self.state_mut().values().set_value(late.local, None);
                 late.name
             }
             false => late.value,
         };
         // The name and its value are each of the type of the binding, at
         // which `decide_late` made the entry: the binding shows it.
-        let shown = self.state.region()[late.local].type_();
+        let shown = self.state().region()[late.local].type_();
         self.give_entry(late.unknown, term, Showing::of_type(shown))
     }
 }

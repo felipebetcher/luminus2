@@ -1,7 +1,7 @@
 //! A fact left out (`language/tokens.md`, Facts): a binder whose type is
 //! a declared `external` former of class `ghost` (`Check::is_fact`) is a
 //! request of the search, given last as a token is, and answered by the
-//! facts of its former in scope (`unify.rs`, `facts_here`): each argument
+//! facts of its former in scope (`asking/unify.rs`, `facts_here`): each argument
 //! the request fixes is proved the same (`same_argument`), and those it
 //! leaves open are matched (`matching`), as a token's are. A fact is copied,
 //! so one that answers is taken, or one of several that all convert;
@@ -16,13 +16,6 @@
 //! answer.
 
 use super::*;
-
-/// Whether a type is a fact the search answers: a fact of the kernel
-/// (`Check::is_fact`) whose head no decider answers, as the judgments
-/// `Objective` and `Splits` are answered (`deciders.rs`).
-pub(crate) fn is_fact(check: &mut Elaborator<'_>, type_: Value) -> Elab<bool> {
-    Ok(check.is_fact(type_)? && !crate::deciders::answers(check, type_, false)?)
-}
 
 /// A fact that answers a request: its value, its type, and the
 /// request's type with each argument proved the same written as asked.
@@ -44,7 +37,9 @@ pub(super) fn facts_answering(
     let Head::Former((block, member)) = asked.head else {
         return Ok(Vec::new());
     };
-    'facts: for (value, held) in crate::unify::facts_here(check, (block, member.index() as u32))? {
+    'facts: for (value, held) in
+        crate::asking::unify::facts_here(check, (block, member.index() as u32))?
+    {
         let mut target = held;
         let mut bound = Bound::new();
         for (position, &argument) in asked.arguments.iter().enumerate() {
@@ -142,11 +137,11 @@ pub(super) fn fact_found(
 /// statement: whether it is solved.
 pub(crate) fn fact(
     check: &mut Elaborator<'_>,
-    own: &crate::unify::Own,
+    own: &crate::asking::unify::Own,
     type_: Value,
-    at: crate::names::At,
+    at: luminus_names::names::At,
 ) -> Elab<bool> {
-    let crate::names::At::Node(node) = at else {
+    let luminus_names::names::At::Node(node) = at else {
         return Ok(false);
     };
     let Some(asked) = read(check, type_)? else {
@@ -158,15 +153,15 @@ pub(crate) fn fact(
     if !check.converts_as_it_stands(held, target)? {
         return Ok(false);
     }
-    let tried = crate::elaboration::attempt(check, |check| {
+    let tried = crate::state::elaboration::attempt(check, |check| {
         Ok(
-            match crate::unify::fit(check, held, type_).is_ok()
+            match crate::asking::unify::fit(check, held, type_).is_ok()
                 && check.solve_to(own.unknown(), value, None)?.is_ok()
             {
-                true => crate::elaboration::Tried::Kept(()),
-                false => crate::elaboration::Tried::GivenUp(()),
+                true => crate::state::elaboration::Tried::Kept(()),
+                false => crate::state::elaboration::Tried::GivenUp(()),
             },
         )
     })?;
-    Ok(matches!(tried, crate::elaboration::Tried::Kept(())))
+    Ok(matches!(tried, crate::state::elaboration::Tried::Kept(())))
 }

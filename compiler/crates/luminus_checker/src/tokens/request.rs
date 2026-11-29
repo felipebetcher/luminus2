@@ -20,215 +20,15 @@
 //! an address, only the candidates the address chose compare the rest.
 
 use super::*;
+use crate::asking::token_requests::{computed, headed, is_open, matching};
 
 /// A token type read at its weak head: its head, the value of the head
 /// where it is no former, and the arguments of its last call.
 pub(crate) struct Headed {
     pub(crate) head: Head,
     pub(crate) function: Option<Value>,
-    arguments: Option<luminus_rules::Arguments>,
-    forced: Value,
-}
-
-/// Reads the head of a token type (`Head`): a former called, a variable,
-/// or a spine of projections and calls that does not reduce, its last
-/// call taken off as the arguments. None for a type with no head: an
-/// unknown, which the request waits on; a `match` or a statement that
-/// waits, which the program names the token of; and a type that may
-/// convert with one of another head (`unify.rs`, `head_of`). O(the
-/// spine).
-pub(crate) fn headed(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Headed>> {
-    use luminus_rules::{EliminationShape, HeadShape};
-    if matches!(
-        check.known_head(type_)?,
-        Some(
-            luminus_terms::Known::Equal { .. }
-                | luminus_terms::Known::Unit
-                | luminus_terms::Known::Empty
-        )
-    ) {
-        return Ok(None);
-    }
-    let weak = check.weak_head(type_)?;
-    let (shape, forced) = check.shape(weak)?;
-    let neutral = match shape {
-        Shape::Rigid(of, arguments) => {
-            return Ok(Some(Headed {
-                head: Head::former(of.block, of.member),
-                function: None,
-                arguments,
-                forced,
-            }));
-        }
-        Shape::Local(local) => {
-            return Ok(Some(Headed {
-                head: Head::Spine {
-                    root: Rooted::Local(local),
-                    fields: Vec::new(),
-                },
-                function: Some(forced),
-                arguments: None,
-                forced,
-            }));
-        }
-        Shape::Neutral(neutral) => neutral,
-        _ => return Ok(None),
-    };
-    let shape = check.neutral(neutral);
-    // A call of a definition that does not unfold is the former of a type.
-    if let (HeadShape::Definition(of), Some(EliminationShape::Apply(arguments)), None) =
-        (shape.head, shape.elimination, shape.of)
-    {
-        return Ok(Some(Headed {
-            head: Head::former(of.block, of.member),
-            function: None,
-            arguments: Some(arguments),
-            forced,
-        }));
-    }
-    let root = match shape.head {
-        HeadShape::Local(local) => Rooted::Local(local),
-        HeadShape::Definition(of) => Rooted::member(of.block, of.member),
-        HeadShape::Member(member) => match check.shape(member)? {
-            (Shape::Rigid(of, _), _) => Rooted::member(of.block, of.member),
-            _ => return Ok(None),
-        },
-        _ => return Ok(None),
-    };
-    // The value under the last call, and the spine below it.
-    let (function, arguments, mut below) = match shape.elimination {
-        Some(EliminationShape::Apply(arguments)) => {
-            let function = match (shape.of, shape.head) {
-                (Some(of), _) => Value::Neutral(of),
-                (None, HeadShape::Local(local)) => Value::Local(local),
-                (None, HeadShape::Member(member)) => member,
-                _ => return Ok(None),
-            };
-            (function, Some(arguments), shape.of)
-        }
-        _ => (forced, None, Some(neutral)),
-    };
-    let mut fields = Vec::new();
-    while let Some(at) = below {
-        let step = check.neutral(at);
-        match step.elimination {
-            Some(EliminationShape::Project(field)) => fields.push(field),
-            Some(EliminationShape::Apply(_)) | None => {}
-            Some(_) => return Ok(None),
-        }
-        below = step.of;
-    }
-    fields.reverse();
-    Ok(Some(Headed {
-        head: Head::Spine { root, fields },
-        function: Some(function),
-        arguments,
-        forced,
-    }))
-}
-
-/// The head of a token type, as the search reads it.
-pub(crate) fn token_head(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Head>> {
-    Ok(headed(check, type_)?.map(|headed| headed.head))
-}
-
-/// A token type read by its head and its arguments, with the role of each
-/// the search reads; none where the type is not known yet to have a head.
-/// The roles are read off the type of the head: a former's declared type,
-/// or the type of the value of a spine, `A.Owned`, whose binders say the
-/// same as a former's.
-pub(super) fn read(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Asked>> {
-    let Some(Headed {
-        head,
-        function,
-        arguments,
-        forced,
-    }) = headed(check, type_)?
-    else {
-        return Ok(None);
-    };
-    let mut values = Vec::new();
-    if let Some(arguments) = arguments {
-        for position in 0..arguments.count() {
-            values.push(check.argument_at(arguments, position)?);
-        }
-    }
-    let mut roles = Roles::default();
-    let mut types = Vec::with_capacity(values.len());
-    if values.is_empty() {
-        return Ok(Some(Asked {
-            head,
-            function,
-            arguments: values,
-            roles,
-            types,
-        }));
-    }
-    let declared = match function {
-        None => check.head_type(forced)?,
-        Some(function) => check.type_of_waiting(function)?,
-    };
-    let Some(declared) = declared else {
-        return Ok(None);
-    };
-    let mut telescope = check.telescope(declared)?;
-    for (position, &value) in values.iter().enumerate() {
-        if telescope.given() >= telescope.count() {
-            return Ok(None);
-        }
-        let binder = check.parameter(&telescope)?;
-        // Each read by what the rules know the binder's type to be.
-        use luminus_terms::{Known, Memory};
-        match check.known_head(binder)? {
-            Some(Known::Former {
-                memory: Some(Memory::Pointer),
-                ..
-            }) if roles.address.is_none() => roles.address = Some(position),
-            Some(Known::Part) if roles.part.is_none() => roles.part = Some(position),
-            Some(Known::Content) if roles.content.is_none() => roles.content = Some(position),
-            _ => {}
-        }
-        types.push(binder);
-        crate::unify::give_fitted(check, &mut telescope, value)?;
-    }
-    Ok(Some(Asked {
-        head,
-        function,
-        arguments: values,
-        roles,
-        types,
-    }))
-}
-
-/// Whether an argument of a request is open, wholly or in part: it holds
-/// an unknown that is no proof, or a binder of its call given last stands
-/// in it, as `.Initialized(v)` with `v` given last, which the token found
-/// fixes. A proof left open, as the `fits` of `retype(U = u16, at = a)`,
-/// fixes nothing: two proofs of one proposition are one. The binders
-/// given last are those `given_last_in` finds. O(the unknowns held, and
-/// the nodes of the argument down to what stands for a binder).
-pub(crate) fn is_open(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
-    if holds_unknown(check, value)? {
-        return Ok(true);
-    }
-    let mut last = Vec::new();
-    super::given_last_in(check, value, &mut last)?;
-    Ok(!last.is_empty())
-}
-
-/// Whether a value holds an unknown that is no proof: an argument open
-/// otherwise than by a binder its call gives last. O(the unknowns held).
-pub(crate) fn holds_unknown(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
-    for unknown in check.unknowns_held(value)? {
-        let proof = match check.entry_type(unknown) {
-            Some(type_) => check.is_proposition(type_)?,
-            None => false,
-        };
-        if !proof {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    pub(crate) arguments: Option<luminus_rules::Arguments>,
+    pub(crate) forced: Value,
 }
 
 /// How an argument a request leaves open matches a candidate's.
@@ -254,157 +54,6 @@ pub(crate) enum Variable {
 /// What each variable of the pattern met so far was matched with.
 pub(crate) type Bound = Vec<(Variable, Value)>;
 
-/// Matches an argument a request leaves open, wholly or in part, with the
-/// candidate's (`language/tokens.md`, The search): the argument is a
-/// pattern whose variables are the binders its call gives last and the
-/// unknowns in it. A variable met first matches anything, and met again
-/// what converts with what it matched first; a former or a constructor is
-/// matched argument by argument, and two of them that differ do not
-/// match; a tuple field by field; a part that holds nothing open is
-/// compared by conversion, and two closed values that differ do not
-/// match. Anything else is in doubt: a call that does not reduce met with
-/// another head, or an unknown that a later solution may open.
-///
-/// This is first-order matching modulo conversion, VeriFast's matching of
-/// a `?x` against a heap chunk, which is decidable and has one answer: the
-/// unknowns are those of Miller's patterns applied to nothing, and the
-/// candidate holds none of the request's. The search only chooses by it:
-/// the unifier fixes the values where the token found is written at its
-/// binder (`unify.rs`). An equation in doubt waits for its unknown, as
-/// Agda postpones one; first-order approximation, which Lean and Rocq try
-/// beyond the pattern, may pick a solution that is not the only one, and
-/// the search never guesses. The search chooses where it stands, so the
-/// candidate is read there (`heads::where_it_stands`). O(the nodes of the
-/// argument).
-pub(crate) fn matching(
-    check: &mut Elaborator<'_>,
-    asked: Value,
-    theirs: Value,
-    bound: &mut Bound,
-) -> Elab<Matched> {
-    let before = bound.len();
-    crate::heads::where_it_stands(check, |check| {
-        bound.truncate(before);
-        matched(check, asked, theirs, bound)
-    })
-}
-
-/// `matching`, read as it stands.
-fn matched(
-    check: &mut Elaborator<'_>,
-    asked: Value,
-    theirs: Value,
-    bound: &mut Bound,
-) -> Elab<Matched> {
-    let asked = check.force(asked)?;
-    let variable = match check.shape(asked)? {
-        (Shape::Unknown { unknown, .. }, _) => Some(Variable::Unknown(unknown)),
-        (Shape::Local(local), _) if super::stands_for_last(check, asked) => {
-            Some(Variable::Last(local))
-        }
-        _ => None,
-    };
-    if let Some(variable) = variable {
-        let Some(&(_, first)) = bound.iter().find(|(met, _)| *met == variable) else {
-            bound.push((variable, theirs));
-            return Ok(Matched::Yes);
-        };
-        return compared(check, first, theirs);
-    }
-    if !is_open(check, asked)? {
-        return compared(check, asked, theirs);
-    }
-    let theirs = check.weak_head(theirs)?;
-    match (check.shape(asked)?, check.shape(theirs)?) {
-        ((Shape::Rigid(one, ones), _), (Shape::Rigid(other, others), _)) => {
-            let same = crate::shapes::same_member(&one, &other);
-            if !same {
-                return Ok(
-                    if data_member(check, one.block, one.member)
-                        && data_member(check, other.block, other.member)
-                    {
-                        Matched::No
-                    } else {
-                        Matched::Doubt
-                    },
-                );
-            }
-            match (ones, others) {
-                (Some(ones), Some(others)) if ones.count() == others.count() => {
-                    matched_all(check, ones, others, bound)
-                }
-                _ => Ok(Matched::Doubt),
-            }
-        }
-        ((Shape::Tuple(ones), _), (Shape::Tuple(others), _)) if ones.count() == others.count() => {
-            matched_all(check, ones, others, bound)
-        }
-        _ => Ok(Matched::Doubt),
-    }
-}
-
-/// The arguments of two calls of one member, or the fields of two tuples,
-/// matched in order: no where one is no, else in doubt where one is.
-fn matched_all(
-    check: &mut Elaborator<'_>,
-    ones: luminus_rules::Arguments,
-    others: luminus_rules::Arguments,
-    bound: &mut Bound,
-) -> Elab<Matched> {
-    let mut answer = Matched::Yes;
-    for position in 0..ones.count() {
-        let one = check.argument_at(ones, position)?;
-        let other = check.argument_at(others, position)?;
-        match check.nested(|check| matched(check, one, other, bound))? {
-            Matched::No => return Ok(Matched::No),
-            Matched::Doubt => answer = Matched::Doubt,
-            Matched::Yes => {}
-        }
-    }
-    Ok(answer)
-}
-
-/// Two values a pattern compares, by conversion: two closed values that
-/// compute to a form and differ cannot be one.
-fn compared(check: &mut Elaborator<'_>, one: Value, other: Value) -> Elab<Matched> {
-    Ok(if check.converts_as_it_stands(one, other)? {
-        Matched::Yes
-    } else if computed(check, one)? && computed(check, other)? {
-        Matched::No
-    } else {
-        Matched::Doubt
-    })
-}
-
-/// Whether a member is a former or a constructor: two calls of two such
-/// are never one.
-fn data_member(
-    check: &mut Elaborator<'_>,
-    block: Option<&std::sync::Arc<luminus_terms::Block>>,
-    member: luminus_terms::Member,
-) -> bool {
-    use luminus_terms::Read as _;
-    let declaration = match block {
-        Some(block) => block.declaration(member),
-        None => check.writer().declaration(member),
-    };
-    matches!(
-        declaration,
-        Some(
-            luminus_terms::Declaration::Former { .. }
-                | luminus_terms::Declaration::Constructor { .. }
-        )
-    )
-}
-
-/// The address of a token type, where its former has one.
-pub(crate) fn address_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Value>> {
-    let Some(asked) = read(check, type_)? else {
-        return Ok(None);
-    };
-    Ok(asked.roles.address.map(|at| asked.arguments[at]))
-}
-
 /// The tokens of a head in scope, innermost first: those no use on the
 /// path to here spent, and those spent with where. `function`, the value
 /// of a head that is no former, is what each candidate's converts with.
@@ -412,20 +61,20 @@ pub(super) fn candidates(
     check: &mut Elaborator<'_>,
     (head, function): (&Head, Option<Value>),
 ) -> Elab<(Vec<Held>, Vec<Spent>)> {
-    let tokens = crate::unify::tokens_here(check, head)?;
+    let tokens = crate::asking::unify::tokens_here(check, head)?;
     let tokens = same_head(check, function, tokens)?;
     sorted(check, tokens)
 }
 
 /// The tokens of a head in scope at the roots of the class of an
-/// address (`addresses.rs`), innermost first by root: those no use on the
+/// address (`asking/addresses.rs`), innermost first by root: those no use on the
 /// path to here spent, and those spent with where.
 pub(super) fn at_class(
     check: &mut Elaborator<'_>,
     (head, function): (&Head, Option<Value>),
     address: Value,
 ) -> Elab<(Vec<Held>, Vec<Spent>)> {
-    let key = crate::addresses::key(check, head, Some(address))?;
+    let key = crate::asking::addresses::key(check, head, Some(address))?;
     let tokens = of_class(check, key)?
         .into_iter()
         .filter(|token| &token.head == head)
@@ -435,25 +84,27 @@ pub(super) fn at_class(
 }
 
 /// The tokens in scope at the roots of the class of a key
-/// (`addresses.rs`, The class), innermost first by root: the one reader
+/// (`asking/addresses.rs`, The class), innermost first by root: the one reader
 /// of the tokens kept by the root of their address, so a name bound in
 /// front to an address, as `index` binds one, is read through its
 /// equation by whoever asks. O(the links of the class and the tokens of
 /// its roots).
 pub(super) fn of_class(
     check: &mut Elaborator<'_>,
-    key: crate::addresses::Root,
-) -> Elab<Vec<crate::unify::Token>> {
-    let roots: Vec<crate::addresses::Root> = match key {
-        crate::addresses::Root::Local(root) => crate::addresses::class(check, root)?
-            .into_iter()
-            .map(crate::addresses::Root::Local)
-            .collect(),
+    key: crate::asking::addresses::Root,
+) -> Elab<Vec<crate::asking::unify::Token>> {
+    let roots: Vec<crate::asking::addresses::Root> = match key {
+        crate::asking::addresses::Root::Local(root) => {
+            crate::asking::addresses::class(check, root)?
+                .into_iter()
+                .map(crate::asking::addresses::Root::Local)
+                .collect()
+        }
         other => vec![other],
     };
     // A token whose address starts from a part of a loop's head may be at
     // any address: `tokens_at` reads it too, and the search compares it.
-    crate::unify::tokens_at(check, &roots)
+    crate::asking::unify::tokens_at(check, &roots)
 }
 
 /// The tokens of one key whose head is the one asked: for a head that is
@@ -462,8 +113,8 @@ pub(super) fn of_class(
 fn same_head(
     check: &mut Elaborator<'_>,
     function: Option<Value>,
-    tokens: Vec<crate::unify::Token>,
-) -> Elab<Vec<crate::unify::Token>> {
+    tokens: Vec<crate::asking::unify::Token>,
+) -> Elab<Vec<crate::asking::unify::Token>> {
     let Some(function) = function else {
         return Ok(tokens);
     };
@@ -483,7 +134,7 @@ fn same_head(
 /// spent, and those spent with where.
 pub(super) fn sorted(
     check: &mut Elaborator<'_>,
-    tokens: Vec<crate::unify::Token>,
+    tokens: Vec<crate::asking::unify::Token>,
 ) -> Elab<(Vec<Held>, Vec<Spent>)> {
     let (mut live, mut spent) = (Vec::new(), Vec::new());
     let mut by_path = Vec::new();
@@ -495,9 +146,9 @@ pub(super) fn sorted(
         }
         // A lambda uses no token of the scope around it: it would capture
         // it (`language/syntax.md`, Lambdas). Its environment reads one
-        // (`environment.rs`).
+        // (`walk/environment.rs`).
         if check.made_outside_lambda(token.local)
-            && !crate::environment::offers(check, token.local, &token.path)
+            && !crate::tokens::in_front::offers(check, token.local, &token.path)
         {
             continue;
         }
@@ -513,9 +164,9 @@ pub(super) fn sorted(
         }
         // A field of a record a statement opened is the name the
         // statement gave it, used by that name or by the path.
-        if let Some(field) = crate::unify::named_field(check, token.local, &token.path)? {
+        if let Some(field) = crate::asking::unify::named_field(check, token.local, &token.path)? {
             if let Some(place) =
-                crate::tokens::index::spent_through_field(check, token.local, &token.path)
+                crate::state::path_index::spent_through_field(check, token.local, &token.path)
             {
                 by_path.push((field, place));
             }
@@ -523,7 +174,8 @@ pub(super) fn sorted(
         }
         // A record opened into names that its value does not name is
         // read through those names.
-        if !token.path.is_empty() && crate::tokens::index::opened_into_names(check, token.local) {
+        if !token.path.is_empty() && crate::state::path_index::opened_into_names(check, token.local)
+        {
             continue;
         }
         let held = Held {
@@ -531,7 +183,7 @@ pub(super) fn sorted(
             path: token.path,
             type_: token.type_,
         };
-        match crate::unify::spent_whole(check, held.local, &held.path, held.type_)? {
+        match crate::asking::unify::spent_whole(check, held.local, &held.path, held.type_)? {
             Some(place) => spent.push((held, place)),
             None => live.push(held),
         }
@@ -542,7 +194,7 @@ pub(super) fn sorted(
             .iter()
             .position(|held| held.local == field && held.path.is_empty())
         {
-            spent.push((live.remove(at), crate::names::Place::of_spot(place)));
+            spent.push((live.remove(at), luminus_names::names::Place::of_spot(place)));
         }
     }
     Ok((live, spent))
@@ -570,7 +222,11 @@ pub(super) fn by_arguments(
     if fitting.is_empty()
         && let Some(not_held) = not_held
     {
-        return Err(crate::log_entries::not_held(check, at_node(node), not_held));
+        return Err(crate::asking::log_entries::not_held(
+            check,
+            at_node(node),
+            not_held,
+        ));
     }
     // Where the address is open, the candidates that answer are the
     // pieces of one token only where they stand at one address: tokens at
@@ -627,7 +283,7 @@ pub(super) fn by_arguments(
 pub(super) struct Fit {
     pub(super) held: Held,
     pub(super) proved: Vec<usize>,
-    pub(super) logged: Vec<(usize, Value, Value, crate::log_entries::Taken)>,
+    pub(super) logged: Vec<(usize, Value, Value, crate::asking::log_entries::Taken)>,
 }
 
 /// A candidate's index at a log, and the start the request asks it to
@@ -660,7 +316,7 @@ pub(super) fn answering(
         // argument open, which a log may answer.
         let logs = match fixed.iter().all(|fixed| *fixed) {
             true => Vec::new(),
-            false => crate::log_entries::logs_of(check, held.type_)?,
+            false => crate::asking::log_entries::logs_of(check, held.type_)?,
         };
         for (position, &argument) in asked.arguments.iter().enumerate() {
             // The part chooses no candidate: a token is taken by part.
@@ -670,8 +326,13 @@ pub(super) fn answering(
             let theirs = argument_of(check, held.type_, position)?;
             if !fixed[position] {
                 if let Some(log) = logs.iter().find(|log| log.position == position) {
-                    use crate::log_entries::Answers;
-                    match crate::log_entries::answers(check, log, (argument, theirs), &mut bound)? {
+                    use crate::asking::log_entries::Answers;
+                    match crate::asking::log_entries::answers(
+                        check,
+                        log,
+                        (argument, theirs),
+                        &mut bound,
+                    )? {
                         Answers::Apart => continue 'candidates,
                         Answers::NotHeld(start) => {
                             held_not = Some((theirs, start));
@@ -762,7 +423,7 @@ pub(super) fn same_argument(
     asked: Value,
     apart: bool,
 ) -> Elab<Same> {
-    crate::heads::where_it_stands(check, |check| {
+    crate::asking::heads::where_it_stands(check, |check| {
         compared_same(check, node, of, theirs, asked, (apart, true))
     })
 }
@@ -787,7 +448,7 @@ fn compared_same(
     // begins, has no proof there: refused here, where it is asked, and
     // not answered as not proved.
     if in_front && super::names_given_last(check, asked)? {
-        return Err(super::report::no_room(check, node));
+        return Err(crate::tokens::errors::no_room(check, node));
     }
     // Two closed values that compute to a form, as two literals, are
     // values: conversion has told them apart, and no hypothesis, nor a
@@ -815,15 +476,10 @@ pub(crate) fn same_part(
 ) -> Elab<bool> {
     match compared_same(check, node, of, one, other, (false, false))? {
         Same::Converts | Same::Proved(_) => Ok(true),
-        // A comparison that waits fails: the part opens (`heads.rs`).
+        // A comparison that waits fails: the part opens (`asking/heads.rs`).
         Same::Apart | Same::Doubt(_) | Same::Waits(_) => Ok(false),
         Same::Stopped(spent) => Err(budget(check, node, spent)),
     }
-}
-
-/// Whether a value is closed and computes to a form at its head.
-fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
-    Ok(check.is_closed(value)? && !matches!(check.weak_head(value)?, Value::Neutral(_)))
 }
 
 /// Two arguments that do not convert, compared by decided equality.
@@ -835,8 +491,11 @@ fn decided(
     asked: Value,
     apart: bool,
 ) -> Elab<Same> {
-    let Some(goal) =
-        crate::casts::equation_goal(check, crate::elaboration::node(node), [of, theirs, asked])?
+    let Some(goal) = crate::asking::library::equation_goal(
+        check,
+        crate::state::elaboration::node(node),
+        [of, theirs, asked],
+    )?
     else {
         return Ok(Same::Doubt(
             "the two are not of one type, and no equation of them can be stated".to_string(),
@@ -852,7 +511,7 @@ fn decided(
     if !apart {
         return Ok(Same::Doubt(why));
     }
-    let Some(not) = crate::contents::library_value(check, Role::Not, &[goal])? else {
+    let Some(not) = crate::asking::library::library_value(check, Role::Not, &[goal])? else {
         return Ok(Same::Doubt(why));
     };
     Ok(match prove(check, node, not)? {
@@ -877,12 +536,12 @@ pub(crate) enum Proved {
 /// Decides a goal quietly, from the hypotheses where the search stands:
 /// its proof, or what was found against it.
 pub(crate) fn prove(check: &mut Elaborator<'_>, node: Node, goal: Value) -> Elab<Proved> {
-    use crate::deciders::Quietly;
-    let values = |check: &mut Elaborator<'_>, refutation: crate::deciders::Refutation| {
+    use crate::search::deciders::Quietly;
+    let values = |check: &mut Elaborator<'_>, refutation: crate::search::deciders::Refutation| {
         refutation.values(check)
     };
     Ok(
-        match crate::deciders::quietly(check, goal, Some(at_node(node)), None, values)? {
+        match crate::search::deciders::quietly(check, goal, Some(at_node(node)), None, values)? {
             Quietly::Proved(proof) => Proved::Yes(proof),
             Quietly::Stopped(budget) => Proved::Stopped(budget),
             Quietly::Refuted(values) => Proved::No(values),

@@ -5,18 +5,20 @@
 
 use crate::layer::Typing;
 use crate::value::Value;
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Instruction;
 use luminus_terms::Known;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Wrong;
 
 impl<'s> Typing<'s> {
     /// The family of a type `Divisible(family)`, where its head is stated
     /// `Known::Divisible`. O(1) past its weak head.
-    pub fn divisible_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
+    pub(crate) fn divisible_family(&mut self, type_: Value) -> Result<Option<Value>, Wrong> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         if self.known_name(node.global()) != Some(Known::Divisible) {
             return Ok(None);
         }
@@ -37,7 +39,7 @@ impl<'s> Typing<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         if self.known_name(node.global()) != Some(Known::Shelled) {
             return Ok(None);
         }
@@ -50,7 +52,7 @@ impl<'s> Typing<'s> {
 
     /// The instruction of the target a callee is, where it is one, with
     /// the address a sequential one is given (`Known::Instruction`). O(1).
-    pub fn instruction(
+    pub(crate) fn instruction(
         &mut self,
         function: Value,
         telescope: &luminus_conversion::telescope::Telescope,
@@ -59,7 +61,7 @@ impl<'s> Typing<'s> {
         else {
             return Ok(None);
         };
-        let global = self.state.region()[rigid].global();
+        let global = self.state().region()[rigid].global();
         let Some(Known::Instruction(instruction)) = self.known_name(global) else {
             return Ok(None);
         };
@@ -67,7 +69,7 @@ impl<'s> Typing<'s> {
             Instruction::Sequential { at } => {
                 let given = self.given(telescope);
                 (u32::from(at) < given.count())
-                    .then(|| self.state.region().value(given.start() + u32::from(at)))
+                    .then(|| self.state().region().value(given.start() + u32::from(at)))
                     .flatten()
             }
             Instruction::Value | Instruction::Atomic => None,

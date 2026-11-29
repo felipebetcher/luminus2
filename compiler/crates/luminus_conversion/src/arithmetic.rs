@@ -12,6 +12,7 @@
 
 use luminus_structures::natural;
 use luminus_terms::{Declaration, Known};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
 use crate::value::{LiteralNode, Value};
@@ -33,10 +34,10 @@ pub struct Cancelled {
 impl<'s> Converting<'s> {
     /// Whether a value is a number of the `Natural`: a closed one, or a
     /// closed number more than a value. O(1).
-    pub fn is_natural_literal(&self, value: Value) -> bool {
+    pub(crate) fn is_natural_literal(&self, value: Value) -> bool {
         match value {
             Value::Literal(literal) => matches!(
-                self.state.region()[literal],
+                self.state().region()[literal],
                 LiteralNode::Natural { .. } | LiteralNode::Offset { .. }
             ),
             _ => false,
@@ -48,7 +49,7 @@ impl<'s> Converting<'s> {
     /// numbers that are not one or zero against more than a value. None
     /// too, as `Ok(None)` of the outer answer, where neither side says
     /// what `Natural` it is of. O(the words of the numbers).
-    pub fn cancelled(
+    pub(crate) fn cancelled(
         &mut self,
         left: Value,
         right: Value,
@@ -75,8 +76,8 @@ impl<'s> Converting<'s> {
             return Ok(Some(None));
         }
         let mut side = |form: &Layer| match form.rest() {
-            Some(rest) => self.state.more(of, form.closed(), rest),
-            None => self.state.number(of, form.closed()),
+            Some(rest) => self.state_mut().more(of, form.closed(), rest),
+            None => self.state_mut().number(of, form.closed()),
         };
         let (left, right) = (side(&one)?, side(&other)?);
         Ok(Some(Some(Cancelled {
@@ -107,11 +108,11 @@ impl<'s> Converting<'s> {
     /// was met, not opened: what a message writes of a number, the same
     /// whether the machine computed it in binary or by its definition.
     /// O(the layers, each costing the words of its closed part).
-    pub fn natural_as_met(&mut self, value: Value) -> Result<Layer, Wrong> {
+    pub(crate) fn natural_as_met(&mut self, value: Value) -> Result<Layer, Wrong> {
         self.layers(value, true)
     }
 
-    pub fn natural_form(&mut self, value: Value) -> Result<Layer, Wrong> {
+    pub(crate) fn natural_form(&mut self, value: Value) -> Result<Layer, Wrong> {
         self.layers(value, false)
     }
 
@@ -119,7 +120,7 @@ impl<'s> Converting<'s> {
     fn layers(&mut self, mut value: Value, as_met: bool) -> Result<Layer, Wrong> {
         let (mut closed, mut of) = (Vec::new(), None);
         loop {
-            self.state.step()?;
+            self.state_mut().step()?;
             let head = self.weak_head(value)?;
             let layer = self.evaluating(|machine, work| machine.layer(work, head));
             of = of.or(layer.of());
@@ -143,13 +144,13 @@ impl<'s> Converting<'s> {
 
     /// The constructor of an `Integer` a value is written with, and its
     /// field.
-    pub fn integer_constructor(&mut self, value: Value) -> Option<(u32, Value)> {
+    pub(crate) fn integer_constructor(&mut self, value: Value) -> Option<(u32, Value)> {
         let Value::Rigid(rigid) = value else {
             return None;
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         let Declaration::Constructor { number, .. } =
-            self.state.declaration(&self.work, node.global())?
+            self.state().declaration(self.work(), node.global())?
         else {
             return None;
         };
@@ -160,6 +161,6 @@ impl<'s> Converting<'s> {
         let arguments = node
             .arguments()
             .filter(|arguments| arguments.count() == 1)?;
-        Some((number, self.state.region().value(arguments.start())?))
+        Some((number, self.state().region().value(arguments.start())?))
     }
 }

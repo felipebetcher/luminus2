@@ -7,6 +7,8 @@
 //! Space: what is stated, once.
 
 use crate::value::Environment;
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Block;
 use luminus_terms::Depth;
 use luminus_terms::Known;
@@ -15,10 +17,12 @@ use luminus_terms::Name;
 use luminus_terms::Read;
 use luminus_terms::Target;
 use luminus_terms::Unknown;
+use luminus_typing::for_rules::TypingForRules;
 use luminus_typing::typed::Typed;
 use luminus_work::builder::Fresh;
 use luminus_work::builder::NotFrozen;
 use luminus_work::builder::Writer;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Wrong;
 use std::sync::Arc;
 
@@ -27,27 +31,27 @@ impl<'s> crate::check::Check<'s> {
     /// states, and where it stands. Whoever runs the rules writes
     /// through them alone.
     pub fn writer(&self) -> &Writer<'s> {
-        &self.work
+        self.work()
     }
 
     /// A name of the block in work, which the terms its rules write
     /// read: no statement of the theory.
     pub fn name(&mut self, text: &str) -> Name {
-        self.work.name(text)
+        self.work_mut().name(text)
     }
 
     /// A new member of the block in work, with no declaration: no
     /// statement until a rule declares it, and the block freezes only
     /// with each member declared.
     pub fn reserve_member(&mut self) -> Member {
-        self.work.reserve()
+        self.work_mut().reserve()
     }
 
     /// A mention of a member of another block, through the table of
     /// imports of the block in work: whether that block stood is held
     /// where the block is admitted (`Admissions`).
     pub fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
-        self.work.import(block, member)
+        self.work_mut().import(block, member)
     }
 
     /// Starts a statement of the block: the binders a statement that
@@ -63,8 +67,8 @@ impl<'s> crate::check::Check<'s> {
         }
         // What a statement that failed left open is given up with it.
         self.forget_begun();
-        drop(self.work.detach(Depth::OUTERMOST));
-        self.work.stand_in(Fresh::NEW, Environment::EMPTY);
+        drop(self.work_mut().detach(Depth::OUTERMOST));
+        self.work_mut().stand_in(Fresh::NEW, Environment::EMPTY);
         self.refine_to(None);
     }
 
@@ -105,7 +109,7 @@ impl<'s> crate::check::Check<'s> {
     /// Whether a part can be the type of a member declared now: the
     /// member has no declaration, and the part is of a sort. O(1).
     fn is_type_of_member(&mut self, member: Member, type_: &Typed) -> Result<(), Wrong> {
-        if self.work.declaration(member).is_some() {
+        if self.work().declaration(member).is_some() {
             return Err(Wrong::Malformed);
         }
         self.alive(type_.attempt())?;
@@ -123,14 +127,14 @@ impl<'s> crate::check::Check<'s> {
     /// with its type, or of a closed type, so that what mentions it is
     /// still checked, and the block is not admitted.
     pub fn failed(&mut self, member: Member) {
-        self.work.fail(member, false);
+        self.work_mut().fail(member, false);
     }
 
     /// States whether a definition is an action, as the driver found it
     /// from the reasons the rules logged: held, where the block ends,
     /// against those reasons (`ends.rs`, `stated_action`).
     pub fn state_acts(&mut self, member: Member, acts: luminus_terms::Acts) {
-        self.work.set_acts(member, acts);
+        self.work_mut().set_acts(member, acts);
     }
 
     /// States that a cycle of calls is whole and how each of its
@@ -141,28 +145,28 @@ impl<'s> crate::check::Check<'s> {
     /// unfold may be found otherwise now: the rules stand at another
     /// position (`position_moved`).
     pub fn close_cycle(&mut self, cycle: &[luminus_terms::Ending<'_>]) {
-        self.work.close_cycle(cycle);
+        self.work_mut().close_cycle(cycle);
         self.position_moved();
     }
 
     /// States the `n` of `budget(n)` a member is checked within: a
     /// limit, which only refuses.
     pub fn state_budget(&mut self, member: Member, budget: std::num::NonZeroU64) {
-        self.work.state_budget(member, budget);
+        self.work_mut().state_budget(member, budget);
     }
 
     /// States that a definition unfolds only where its arguments are
     /// closed (`#[unfolds_only_when_closed]`): it unfolds in fewer places,
     /// and conversion decides less, never otherwise.
     pub fn state_only_when_closed(&mut self, member: Member) {
-        self.work.state_only_when_closed(member);
+        self.work_mut().state_only_when_closed(member);
     }
 
     /// States that a former declares a log at a binder
     /// (`TermBuilder::state_log`), which whoever searches for a proof
     /// reads: no statement a rule reads.
     pub fn state_log(&mut self, former: Member, log: luminus_terms::Log) {
-        self.work.state_log(former, log);
+        self.work_mut().state_log(former, log);
     }
 
     /// States that a member is a name the rules know, or none, and holds
@@ -176,10 +180,10 @@ impl<'s> crate::check::Check<'s> {
         member: Member,
         known: Option<Known>,
     ) -> Result<(), luminus_work::run::Refusal> {
-        self.work.state_known(member, known);
+        self.work_mut().state_known(member, known);
         let held = self.stated_known(member);
         if held.is_err() {
-            self.work.state_known(member, None);
+            self.work_mut().state_known(member, None);
         }
         held
     }
@@ -189,18 +193,18 @@ impl<'s> crate::check::Check<'s> {
     /// the block freezes (`freeze`). O(the unknowns of the block).
     pub(crate) fn give_up_open(&mut self) {
         let open: Vec<Unknown> = self
-            .work
+            .work()
             .builder
             .unsolved()
             .filter(|&unknown| {
                 matches!(
-                    self.entries.row(unknown),
+                    self.entries().row(unknown),
                     luminus_work::entries::Entry::Of { .. }
                 )
             })
             .collect();
         for unknown in open {
-            self.entries.give_up(unknown);
+            self.entries_mut().give_up(unknown);
         }
     }
 
@@ -261,10 +265,10 @@ impl<'s> crate::check::Check<'s> {
         unknown: Unknown,
         type_: crate::value::Value,
     ) -> Result<(), luminus_work::run::Wrong> {
-        let made = self.entries.row(unknown);
+        let made = self.entries().row(unknown);
         if !matches!(made, luminus_work::entries::Entry::GivenUp)
-            || self.work.builder.unknown_depth(unknown) != Depth::OUTERMOST
-            || unknown.index() < self.entries.made()
+            || self.work().builder.unknown_depth(unknown) != Depth::OUTERMOST
+            || unknown.index() < self.entries().made()
         {
             return Err(luminus_work::run::Wrong::Malformed);
         }

@@ -8,6 +8,7 @@
 //! the candidates compared.
 
 use super::*;
+use crate::asking::token_requests::holds_unknown;
 
 /// The answer of a former with an address.
 pub(super) fn by_address(
@@ -73,7 +74,7 @@ pub(super) fn by_address(
     } else if moves
         && !covered.is_empty()
         && let content = asked_content(check, asked)?
-        && let target = crate::addresses::read(check, address)?
+        && let target = crate::asking::addresses::read(check, address)?
         && let Some(mended) =
             super::sliced::mended(check, node, (asked, content), at, &target, covered)?
     {
@@ -83,7 +84,7 @@ pub(super) fn by_address(
     } else if moves
         && asked.roles.content.is_some()
         && let content = asked_content(check, asked)?
-        && let target = crate::addresses::read(check, address)?
+        && let target = crate::asking::addresses::read(check, address)?
         && let Some(mended) = mended_at(check, node, (content, &asked.head), &target)?
     {
         same.push((mended, None, true));
@@ -95,7 +96,7 @@ pub(super) fn by_address(
         same.push((back, None, true));
     } else if moves
         && asks_access(check, asked)
-        && let target = crate::addresses::read(check, address)?
+        && let target = crate::asking::addresses::read(check, address)?
         && let Some(back) = viewed_back(check, node, &target)?
     {
         // A cell of a some-type held at a view of it is taken back.
@@ -316,7 +317,7 @@ pub(super) fn mended_below(
     if covered.is_empty() {
         return Ok(None);
     }
-    let target = crate::addresses::read(check, asked.arguments[at])?;
+    let target = crate::asking::addresses::read(check, asked.arguments[at])?;
     super::sliced::mended(check, node, (asked, None), at, &target, covered)
 }
 
@@ -410,7 +411,7 @@ fn is_access(check: &mut Elaborator<'_>, held: &Held) -> Elab<bool> {
 pub(super) type AtAddress = (Held, Option<Value>, bool);
 
 /// A token above the address asked, with the steps down to it.
-pub(super) type Above = (Held, Vec<crate::addresses::Step>);
+pub(super) type Above = (Held, Vec<crate::asking::addresses::Step>);
 
 /// A token compared with the address asked: kept among those proved the
 /// same, with the proof where its address does not convert and whether it
@@ -434,11 +435,11 @@ pub(super) fn compare(
     ),
     doubt: &mut Option<String>,
 ) -> Elab<()> {
-    use crate::addresses::Relation;
+    use crate::asking::addresses::Relation;
     let theirs = argument_of(check, held.type_, at)?;
-    let asked_address = crate::addresses::read(check, address)?;
-    let held_address = crate::addresses::read(check, theirs)?;
-    match crate::addresses::relation(check, node, &asked_address, &held_address)? {
+    let asked_address = crate::asking::addresses::read(check, address)?;
+    let held_address = crate::asking::addresses::read(check, theirs)?;
+    match crate::asking::addresses::relation(check, node, &asked_address, &held_address)? {
         Relation::Same => {
             same.push((held, None, true));
             return Ok(());
@@ -490,15 +491,15 @@ pub(super) fn compare(
 }
 
 /// A token cut down to the address a request asks, one step at a time,
-/// each by the cut of its kind (`addresses.rs`, The steps): a field step
+/// each by the cut of its kind (`asking/addresses.rs`, The steps): a field step
 /// by the cut of the record, the piece at the cell of the field.
 pub(super) fn cut_down(
     check: &mut Elaborator<'_>,
     node: Node,
     held: Held,
-    steps: &[crate::addresses::Step],
+    steps: &[crate::asking::addresses::Step],
 ) -> Elab<Held> {
-    use crate::addresses::Step;
+    use crate::asking::addresses::Step;
     let mut held = held;
     for &step in steps {
         let asked = match step {
@@ -512,7 +513,7 @@ pub(super) fn cut_down(
                 let values = (0..values.count())
                     .map(|position| check.argument_at(values, position))
                     .collect::<Result<Vec<_>, _>>()?;
-                let view = crate::pieces::view_address(check, at, some, &values)?;
+                let view = crate::tokens::pieces::view_address(check, at, some, &values)?;
                 held = match into_view(check, node, &held, view)? {
                     Some(viewed) => viewed,
                     None => return Err(missing(check, node, None, None)),
@@ -538,7 +539,7 @@ pub(super) fn cut_down(
         // its shell through its instance of `Shelled`, or with none
         // through its instance of `Divisible`.
         let shelled = match is_access(check, &held)? {
-            true => Some(crate::pieces::cut(check, node, &held)?),
+            true => Some(crate::tokens::pieces::cut(check, node, &held)?),
             false => super::divided::cut_shelled(check, node, &held)?,
         };
         let pieces: Vec<(luminus_rules::FieldAt, Held)> = match shelled {
@@ -634,7 +635,7 @@ pub(super) fn cast_fit(
         node,
         &move |check| {
             let token = written(check, &held)?;
-            crate::casts::cast_along(check, node, token, &steps)
+            crate::tokens::proof_casts::cast_along(check, node, token, &steps)
         },
         expected,
     )?;
@@ -652,17 +653,17 @@ pub(super) fn cast_in_front(
     walk: &(dyn Fn(&mut Elaborator<'_>) -> Elab<Typed> + Sync),
     expected: Value,
 ) -> Elab<Local> {
-    let Some(statement) = crate::front::statement_began(check) else {
+    let Some(statement) = crate::tokens::in_front::statement_began(check) else {
         return Err(no_room(check, node));
     };
-    let made = crate::front::write_in_front(check, statement, (), |check, ()| {
+    let made = crate::tokens::in_front::write_in_front(check, statement, (), |check, ()| {
         let began = check.began();
         // Walked apart, as the value of the name, which stands where the
         // statement in front takes it.
         let cast = luminus_rules::Typing::part_apart(check, |check| {
             luminus_rules::Typing::given_to_name(check, expected, |check| {
                 let part = walk(check)?;
-                match crate::casts::cast_where_equal(check, node, part, expected)? {
+                match crate::tokens::proof_casts::cast_where_equal(check, node, part, expected)? {
                     Ok(cast) => Ok(cast),
                     Err(_) => Err(Stop::from(luminus_rules::Wrong::Malformed)),
                 }
@@ -670,7 +671,7 @@ pub(super) fn cast_in_front(
             .map_err(Stop::from)
             .and_then(|cast| cast)
         })?;
-        crate::front::opened(check, node, began, cast, 1)
+        crate::tokens::in_front::opened(check, node, began, cast, 1)
     })?;
     match made.as_deref() {
         Some(&[local]) => Ok(local),
@@ -689,18 +690,18 @@ pub(crate) fn token_of_field(
     address: Value,
     field: u32,
 ) -> Elab<Option<Held>> {
-    use crate::addresses::Relation;
+    use crate::asking::addresses::Relation;
     let Some(access) = role_head(check, Role::Access) else {
         return Ok(None);
     };
-    let asked = crate::addresses::read(check, address)?;
+    let asked = crate::asking::addresses::read(check, address)?;
     let (live, _) = candidates(check, (&access, None))?;
     for held in live {
         let Some([_, theirs, _, _]) = check.access_parts(held.type_)? else {
             continue;
         };
-        let theirs = crate::addresses::read(check, theirs)?;
-        let held = match crate::addresses::relation(check, node, &asked, &theirs)? {
+        let theirs = crate::asking::addresses::read(check, theirs)?;
+        let held = match crate::asking::addresses::relation(check, node, &asked, &theirs)? {
             Relation::Same => held,
             Relation::Inside(steps) => cut_down(check, node, held, &steps)?,
             Relation::Stopped(spent) => return Err(budget(check, node, spent)),
@@ -711,7 +712,7 @@ pub(crate) fn token_of_field(
             | Relation::Doubt(_)
             | Relation::Other => continue,
         };
-        for (piece, piece_held) in crate::pieces::cut(check, node, &held)? {
+        for (piece, piece_held) in crate::tokens::pieces::cut(check, node, &held)? {
             if let luminus_rules::Piece::Token { field: taken, .. } = piece
                 && taken == field
             {
@@ -728,7 +729,7 @@ pub(crate) fn token_of_field(
 /// reader of what is at an address by its root: the tokens of the roots
 /// of its class (`request.rs`, `of_class`), each address read through
 /// what its root is bound to and compared by the relation of two
-/// addresses (`addresses.rs`), so a token kept under one name an
+/// addresses (`asking/addresses.rs`), so a token kept under one name an
 /// equation binds to an address is found under another bound to the
 /// same. A token above is found only where `above` asks it. O(the
 /// tokens of the class), each one relation.
@@ -738,21 +739,21 @@ pub(crate) fn at_address(
     address: Value,
     above: bool,
 ) -> Elab<(Vec<Held>, Vec<Held>)> {
-    use crate::addresses::Relation;
-    let Value::Local(root) = crate::addresses::root(check, address)? else {
+    use crate::asking::addresses::Relation;
+    let Value::Local(root) = crate::asking::addresses::root(check, address)? else {
         return Ok((Vec::new(), Vec::new()));
     };
-    let tokens = of_class(check, crate::addresses::Root::Local(root))?;
+    let tokens = of_class(check, crate::asking::addresses::Root::Local(root))?;
     let (live, spent) = sorted(check, tokens)?;
-    let asked = crate::addresses::read(check, address)?;
+    let asked = crate::asking::addresses::read(check, address)?;
     let placed = |check: &mut Elaborator<'_>, tokens: Vec<Held>| -> Elab<Vec<Held>> {
         let mut found = Vec::new();
         for held in tokens {
             let Some(theirs) = address_of(check, held.type_)? else {
                 continue;
             };
-            let theirs = crate::addresses::read(check, theirs)?;
-            match crate::addresses::relation(check, node, &asked, &theirs)? {
+            let theirs = crate::asking::addresses::read(check, theirs)?;
+            match crate::asking::addresses::relation(check, node, &asked, &theirs)? {
                 Relation::Same => found.push(held),
                 Relation::Inside(_) if above => found.push(held),
                 Relation::Stopped(spent) => return Err(budget(check, node, spent)),
@@ -812,12 +813,12 @@ pub(crate) fn stated_constructor(
     let (live, _) = at_address(check, node, address, false)?;
     for held in live {
         if let Some([_, _, content, _]) = check.access_parts(held.type_)? {
-            return crate::heads::content_constructor(check, of, content);
+            return crate::asking::heads::content_constructor(check, of, content);
         }
         if let Some([_, _, content, _, _, kept, _]) = check.shell_parts(held.type_)? {
-            return Ok(match crate::heads::kept_constructor(check, kept)? {
+            return Ok(match crate::asking::heads::kept_constructor(check, kept)? {
                 Some(kept) => Some(kept),
-                None => crate::heads::content_constructor(check, of, content)?,
+                None => crate::asking::heads::content_constructor(check, of, content)?,
             });
         }
     }
@@ -836,8 +837,11 @@ pub(crate) fn access_holding(
     if access_parts(check, type_)?.is_none() {
         return Ok(None);
     }
-    let Some((_, Some(arguments))) =
-        crate::shapes::called(check, crate::shapes::Stands::WhereTheStepStands, type_)?
+    let Some((_, Some(arguments))) = crate::asking::shapes::called(
+        check,
+        crate::asking::shapes::Stands::WhereTheStepStands,
+        type_,
+    )?
     else {
         return Ok(None);
     };
@@ -857,8 +861,12 @@ pub(crate) fn access_holding(
         return Ok(None);
     };
     let target = check.check.import(block, initialized);
-    values[2] =
-        crate::unify::applied(check, luminus_rules::Callee::Member(target), &[held, value])?.0;
+    values[2] = crate::asking::unify::applied(
+        check,
+        luminus_rules::Callee::Member(target),
+        &[held, value],
+    )?
+    .0;
     memory_value(check, Role::Access, &values)
 }
 

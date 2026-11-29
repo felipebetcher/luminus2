@@ -1,0 +1,269 @@
+//! A part that gives a new value, bound in front of its statement
+//! (`language/syntax.md`, Blocks).
+//!
+//! A call that is no term gives a new value, and what it gives has a name:
+//! the rules refuse one inside a part they look at or give to a
+//! binder (`luminus_rules`, `action.rs`). So where the walk of an
+//! argument, of a callee, of the value a field is read of, of a scrutinee
+//! or of a value a pattern opens raised one, `named` writes the part as a
+//! statement of the sequence around it, in front of the statement in work,
+//! and the part is the name of that statement. It asks after the part is
+//! walked, where it stands and against the type expected of it, so nothing
+//! is walked twice. A block or a `match` that gives a new value is bound
+//! the same way, since the rule asks of the part and not of its form.
+//!
+//! **Where it is bound.** A front is a sequence a name can be added to: a
+//! block with statements, and the body of a function or of a branch,
+//! which becomes a sequence when its first name is bound. A block with no
+//! statement only groups, and has none. Nothing is bound at the top level,
+//! where nothing runs, nor from a part whose walk is taken up after other
+//! terms were written around where it stood (`walk/steps.rs`).
+//!
+//! **The terms written before.** The name opens a binder under terms of
+//! the statement that are written already, as the arguments before the
+//! part. Such a term is raised by the writer where it is used
+//! (`luminus_rules`, `Writing::raise`), which costs O(1) and nothing
+//! where no name was bound since the term was written.
+//!
+//! A new form that walks a part and then gives it to a rule asks `named`
+//! after the walk. A new body that is a block of its own is walked inside
+//! `body`.
+//!
+//! **A part that waits.** A call or a `match` whose walk waits on an
+//! unknown has its statement reserved in front when it is kept, and is
+//! the name of that statement; the walk taken up settles it (`reserved`,
+//! `settle`). Where the sequence it stands in ended before, what holds
+//! the sequence was written as a term: a new value is then refused as
+//! where none was reserved, since the function the sequence is the body
+//! of may have been given to a call whose verdict read it.
+//!
+//! **A member not decided yet.** A call of a member of the cycle in work
+//! whose answer is not known is bound the same way, as a binding that
+//! keeps the call for its value and the members it leans on: that is a
+//! valid term whichever way the members are decided, and the end of the
+//! block reads whether a rule opened the value (`asking/actions.rs`).
+//!
+//! Time: O(1) for each part asked, and for one that is bound its type
+//! written back. Space: one statement for each part bound.
+
+use luminus_diagnostics::{Code, Message};
+use luminus_rules::{Began, Expected, Fresh, Standing, StatementDepth, Typed, Value, Verdict};
+use luminus_syntax::Node;
+
+use crate::state::elaboration::{Elab, Elaborator, node as at_node};
+use crate::tokens::checked::stand_at;
+use crate::tokens::in_front::{Writing, bind, decided_late, put, take};
+
+/// Where a part that gives a new value is bound.
+pub(crate) enum Front<'s> {
+    /// A sequence being written.
+    Writing(Writing<'s>),
+    /// The body of a function or of a branch, which has bound no name
+    /// yet, the type expected of it, where it began, the part in work
+    /// whose end it is (`walk/writes.rs`, `hand_on`), and whether it is lent to
+    /// a block with no statement of its own (`Writing::lent`).
+    Body(Expected, StatementDepth, Option<usize>, bool),
+    /// Nothing is bound here: the sequence is in the hands of the
+    /// statement that is being added to it, or the part is one whose walk
+    /// was taken up late.
+    Closed,
+}
+
+/// Walks a part with no front around it: one whose walk is taken up
+/// late.
+pub(crate) fn closed<'s, T>(
+    check: &mut Elaborator<'s>,
+    walk: impl FnOnce(&mut Elaborator<'s>) -> T,
+) -> T {
+    check.elaboration.context.push(Front::Closed);
+    let answer = walk(check);
+    check.elaboration.context.pop::<Front>();
+    answer
+}
+
+/// The term of a part a rule looks at or gives to a binder, walked since
+/// it `began`: the part itself where it is a term, and otherwise
+/// the name of a statement that binds it in front of the statement in
+/// work.
+pub(crate) fn named(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    began: Began,
+    typed: Typed,
+) -> Elab<Typed> {
+    named_in_front(check, node, began, typed).map(|(typed, _)| typed)
+}
+
+/// As `named`, and whether the part was bound in front: its name is then
+/// a part of its own, which a rule takes in a subject of its own.
+pub(crate) fn named_in_front(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    began: Began,
+    typed: Typed,
+) -> Elab<(Typed, bool)> {
+    match named_or_kept(check, node, began, typed)? {
+        (typed, Some(began)) => {
+            check.began_unused(began)?;
+            Ok((typed, false))
+        }
+        (name, None) => Ok((name, true)),
+    }
+}
+
+/// As `named`, the part then bound with its type where the rules only
+/// check its form (`checked::with_its_type`): from where it began
+/// where it was not bound in front, and its name where it was.
+pub(crate) fn named_with_its_type(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    began: Began,
+    typed: Typed,
+) -> Elab<Typed> {
+    let (typed, began) = match named_or_kept(check, node, began, typed)? {
+        (typed, Some(began)) => (typed, began),
+        (name, None) => (name, check.began()),
+    };
+    crate::tokens::checked::with_its_type(check, typed, began)
+}
+
+/// As `named`: the name of the statement that binds the part in front,
+/// or the part itself with what it began at, which nothing took.
+fn named_or_kept(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    began: Began,
+    typed: Typed,
+) -> Elab<(Typed, Option<Began>)> {
+    let mark = began.raised();
+    let verdict = check.verdict_since(mark);
+    if verdict == Verdict::Term || matches!(check.standing(), Standing::Erased) {
+        return Ok((typed, Some(began)));
+    }
+    let top_level = !check.elaboration.context.any::<Front>();
+    let Some(mut writing) = take(check) else {
+        if verdict == Verdict::Undecided {
+            // It stands where it is: refused where a member it leans on
+            // is an action.
+            let spot = check.elaboration.place(at_node(node)).spot();
+            check.stands_leaning(mark, spot)?;
+            return Ok((typed, Some(began)));
+        }
+        return Err(if top_level {
+            check.elaboration.error_found_by(
+                Code::CallIsNoTerm,
+                "theory.md#rules",
+                at_node(node),
+                Message::new(
+                    "this gives a new value each time it runs, and nothing runs at the top level: a module hands it out through a function",
+                ),
+            )
+        } else {
+            check.elaboration.error_found_by(
+                Code::CannotInfer,
+                "syntax.md#application",
+                at_node(node),
+                Message::new(
+                    "the type of what is called here was not known when its statement was read, and the call gives a new value: write the type",
+                ),
+            )
+        });
+    };
+    let bound = bind(check, &mut writing, (node, began, None), typed, false);
+    put(check, writing);
+    let local = bound?;
+    stand_at(check, at_node(node));
+    // The name stands as the part did: apart, where a rule takes it.
+    let name = luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
+    Ok((name, None))
+}
+
+/// Binds a part in front of the statement in work under a name of the
+/// source, which stands for it from there, and answers its local: none
+/// where no sequence stands to take the statement.
+pub(crate) fn bound_named<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    began: Began,
+    typed: Typed,
+    name: &'s str,
+) -> Elab<Option<luminus_rules::Local>> {
+    let Some(mut writing) = take(check) else {
+        check.began_unused(began)?;
+        return Ok(None);
+    };
+    let bound = bind(check, &mut writing, (node, began, Some(name)), typed, false);
+    put(check, writing);
+    let local = bound?;
+    stand_at(check, at_node(node));
+    Ok(Some(local))
+}
+
+/// Binds a part the checker computed in front of the statement in work,
+/// as a constant (`language/values.md`, Constants and keys), and answers
+/// its name; the part itself where no sequence stands to take the
+/// statement.
+pub(crate) fn constant(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    began: Began,
+    typed: Typed,
+) -> Elab<Result<Typed, Typed>> {
+    let Some(mut writing) = take(check) else {
+        check.began_unused(began)?;
+        return Ok(Err(typed));
+    };
+    let bound = bind(check, &mut writing, (node, began, None), typed, true);
+    put(check, writing);
+    let local = bound?;
+    stand_at(check, at_node(node));
+    Ok(Ok(check.variable(Fresh::NEW, local)?))
+}
+
+/// Binds a part the checker computes in front of the statement in work,
+/// as a constant entered under `name`, and answers its local: none where
+/// no sequence stands to take the statement.
+pub(crate) fn bound_constant<'s>(
+    check: &mut Elaborator<'s>,
+    (node, name): (Node, &'s str),
+    began: Began,
+    typed: Typed,
+) -> Elab<Option<luminus_rules::Local>> {
+    let Some(mut writing) = take(check) else {
+        check.began_unused(began)?;
+        return Ok(None);
+    };
+    let bound = bind(check, &mut writing, (node, began, Some(name)), typed, true);
+    put(check, writing);
+    Ok(Some(bound?))
+}
+
+/// A statement reserved in front, and the sequence it was reserved in.
+pub(crate) struct Reservation {
+    pub(crate) reserved: luminus_rules::Reserved,
+    pub(crate) serial: u32,
+}
+
+/// Decides what a statement reserved in front binds, once its part was
+/// walked, by the verdict of what was typed in it, and keeps that
+/// verdict for whatever leaned on the statement (`Leaned::Reserved`).
+/// The sequence it stands in holds the verdict when it ends; where it
+/// ended first, it leaned on the statement there (`Writing::finish`),
+/// and so did each function whose body holds it.
+pub(crate) fn settle(
+    check: &mut Elaborator<'_>,
+    reservation: Reservation,
+    gave: &luminus_rules::WalkGave,
+) -> Elab<()> {
+    let verdict = gave.verdict();
+    let local = reservation.reserved.local();
+    let unknown = reservation.reserved.unknown();
+    check.settle_reserved(reservation.reserved, gave)?;
+    decided_late(check, Value::Local(local))?;
+    let run = &mut check.elaboration;
+    run.reservations_open.retain(|(_, open)| *open != unknown);
+    if !run.sequences_ended[reservation.serial as usize] && verdict != Verdict::Term {
+        run.logs.held_late.push((reservation.serial, gave.clone()));
+    }
+    Ok(())
+}

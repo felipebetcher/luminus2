@@ -6,7 +6,7 @@
 //! reads a constructor through it and never by a bare number.
 //!
 //! The role that declares each type checks that its constructors are
-//! these names in this order (`luminus_checker`, `roles.rs`,
+//! these names in this order (`luminus_checker`, `state/roles.rs`,
 //! `constructor_names`): a library that reorders them, renames one or
 //! adds one is refused where it declares them (LUS1015), and no answer
 //! follows the order in which it lists them. `layout_node.rs` names the

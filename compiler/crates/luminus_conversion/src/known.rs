@@ -21,14 +21,15 @@ use luminus_terms::Read;
 use luminus_terms::Stating;
 use luminus_terms::Target;
 use luminus_terms::Term;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 use std::sync::Arc;
 
 impl<'s> Converting<'s> {
     /// The known name a member is stated to be. O(1).
-    pub fn known_name(&self, global: Global) -> Option<Known> {
-        self.state.known(&self.work, global)
+    pub(crate) fn known_name(&self, global: Global) -> Option<Known> {
+        self.state().known(self.work(), global)
     }
 
     /// The name the rules know that the former at the head of a type is
@@ -40,7 +41,7 @@ impl<'s> Converting<'s> {
     pub fn known_head(&mut self, type_: Value) -> Result<Option<Known>, Wrong> {
         Ok(match self.weak_head(type_)? {
             Value::Rigid(rigid) => {
-                let node = self.state.region()[rigid];
+                let node = self.state().region()[rigid];
                 self.known_name(node.global())
             }
             _ => None,
@@ -54,7 +55,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// The bound of the check.
-    pub fn part_binder(&mut self, declared: Value) -> Rule<Option<(u32, Value)>> {
+    pub(crate) fn part_binder(&mut self, declared: Value) -> Rule<Option<(u32, Value)>> {
         if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
             return Ok(None);
         }
@@ -82,13 +83,13 @@ impl<'s> Converting<'s> {
     ///
     /// `NoRule` where the block states another member, `Malformed` where
     /// the instance is not of that shape, and the bound of the check.
-    pub fn instance_premises(
+    pub(crate) fn instance_premises(
         &mut self,
         judgment: Judgment,
         node: RigidNode,
     ) -> Rule<Option<Premises>> {
         let former = node.global();
-        let Some(block) = self.state.block_of(former) else {
+        let Some(block) = self.state().block_of(former) else {
             return Ok(None);
         };
         let Some((_, instance)) =
@@ -98,9 +99,9 @@ impl<'s> Converting<'s> {
         };
         // Its type at the reading the block states it read it under.
         let mention = match instance {
-            Value::Rigid(rigid) => self.state.region()[rigid].mention(),
-            Value::Neutral(neutral) => match self.state.region()[neutral].head() {
-                Head::Member(rigid) => self.state.region()[rigid].mention(),
+            Value::Rigid(rigid) => self.state().region()[rigid].mention(),
+            Value::Neutral(neutral) => match self.state().region()[neutral].head() {
+                Head::Member(rigid) => self.state().region()[rigid].mention(),
                 Head::Definition(mention) => mention,
                 _ => return Err(Wrong::Malformed.into()),
             },
@@ -146,7 +147,7 @@ impl<'s> Converting<'s> {
     }
 
     /// Whether a member is stated to be `known`, companions aside.
-    pub fn is_known(&self, global: Global, known: fn(Known) -> bool) -> bool {
+    pub(crate) fn is_known(&self, global: Global, known: fn(Known) -> bool) -> bool {
         self.known_name(global).is_some_and(known)
     }
 
@@ -156,7 +157,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// Where the block names its system wrongly.
-    pub fn operation_of(
+    pub(crate) fn operation_of(
         &mut self,
         global: Global,
     ) -> Result<Option<(Operation, Option<Known>)>, Wrong> {
@@ -169,7 +170,7 @@ impl<'s> Converting<'s> {
 
     /// The member a known name names beside itself: `target` is written
     /// in the block of `of`.
-    pub fn companion(&mut self, of: Global, target: Target) -> Result<Global, Wrong> {
+    pub(crate) fn companion(&mut self, of: Global, target: Target) -> Result<Global, Wrong> {
         Ok(self.evaluating(|machine, work| machine.companion(work, of, target))?)
     }
 
@@ -184,7 +185,7 @@ impl<'s> Converting<'s> {
     ///
     /// `NoRule` where the mention is of a member of another role or that
     /// names another member, and the bound of the check.
-    pub fn stated_mention(
+    pub(crate) fn stated_mention(
         &mut self,
         stating: Stating,
         named: Option<(&'s Arc<Block>, Member)>,
@@ -195,11 +196,11 @@ impl<'s> Converting<'s> {
         };
         // A member alone: a definition waits as its head until opened.
         let found = match value {
-            Value::Rigid(rigid) => self.state.region()[rigid].global(),
+            Value::Rigid(rigid) => self.state().region()[rigid].global(),
             Value::Neutral(neutral) => {
-                let node = self.state.region()[neutral];
+                let node = self.state().region()[neutral];
                 match (node.head(), node.elimination(), node.of()) {
-                    (Head::Member(rigid), None, _) => self.state.region()[rigid].global(),
+                    (Head::Member(rigid), None, _) => self.state().region()[rigid].global(),
                     (Head::Definition(mention), None, None) => mention.global(),
                     _ => return Err(Wrong::NoRule),
                 }
@@ -218,7 +219,7 @@ impl<'s> Converting<'s> {
         };
         let same = match (names, named) {
             (Some(names), Some((block, member))) => {
-                self.state
+                self.state()
                     .block_of(names)
                     .is_some_and(|of| Arc::ptr_eq(of, block))
                     && names.member() == member
@@ -251,14 +252,14 @@ impl<'s> Converting<'s> {
         let Some((block, member)) = member else {
             return Ok(None);
         };
-        if let Some(mention) = self.work.stated_read(block, member) {
+        if let Some(mention) = self.work().stated_read(block, member) {
             return Ok(Some(mention));
         }
         let site = match block.has_levels() {
             true => Some(self.new_site()?),
             false => None,
         };
-        Ok(Some(self.work.state_read(block, member, site)))
+        Ok(Some(self.work_mut().state_read(block, member, site)))
     }
 
     /// The member a row answers, a known name alone, applied to values,
@@ -274,7 +275,7 @@ impl<'s> Converting<'s> {
     ///
     /// `NoRule` where the member answers the row and is not stated
     /// `known`, and the bound of the check.
-    pub fn library_applied(
+    pub(crate) fn library_applied(
         &mut self,
         row: luminus_work::stated::StatedRow,
         known: Known,
@@ -290,17 +291,17 @@ impl<'s> Converting<'s> {
             true => Some(self.new_site()?),
             false => None,
         };
-        let target = self.work.import_at(block, member, site);
-        let root = self.state.root();
+        let target = self.work_mut().import_at(block, member, site);
+        let root = self.state().root();
         let mention = self.evaluating(|machine, work| machine.mention(work, root, target, site))?;
         Ok(Some(self.applied_to(mention, values)?))
     }
 
     /// A known former alone, as a value: the mention of it by a rule,
     /// read under the reading `at` (`State::unsited`).
-    pub fn known_value(&mut self, global: Global, at: Instance) -> Result<Value, Wrong> {
-        let mention = self.state.unsited(global, at)?;
-        Ok(Value::Rigid(self.state.rigid_member(mention)))
+    pub(crate) fn known_value(&mut self, global: Global, at: Instance) -> Result<Value, Wrong> {
+        let mention = self.state_mut().unsited(global, at)?;
+        Ok(Value::Rigid(self.state_mut().rigid_member(mention)))
     }
 
     /// The known name at the weak head of a value, with its arguments;
@@ -309,7 +310,7 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) = self.weak_head(value)? else {
             return Ok(None);
         };
-        let rigid = self.state.region()[rigid];
+        let rigid = self.state().region()[rigid];
         let Some(known) = self.known_name(rigid.global()) else {
             return Ok(None);
         };
@@ -317,7 +318,7 @@ impl<'s> Converting<'s> {
         let mut arguments = Vec::with_capacity(given.count() as usize);
         for position in 0..given.count() {
             arguments.push(
-                self.state
+                self.state()
                     .region()
                     .value(given.start() + position)
                     .ok_or(Wrong::Malformed)?,
@@ -328,18 +329,20 @@ impl<'s> Converting<'s> {
 
     /// Whether a type is a `type` of two constructors, the first of no
     /// field and the second of one `Natural`: the bound of a mask.
-    pub fn is_bound(&mut self, type_: Value) -> Rule<bool> {
+    pub(crate) fn is_bound(&mut self, type_: Value) -> Rule<bool> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(false);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         if !matches!(
-            self.state.declaration(&self.work, node.global()),
+            self.state().declaration(self.work(), node.global()),
             Some(Declaration::Former { .. })
         ) {
             return Ok(false);
         }
-        let constructors = self.state.constructor_mentions(&self.work, node.mention());
+        let constructors = self
+            .state()
+            .constructor_mentions(self.work(), node.mention());
         let [above, at] = constructors[..] else {
             return Ok(false);
         };

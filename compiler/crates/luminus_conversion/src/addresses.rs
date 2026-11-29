@@ -11,6 +11,7 @@ use crate::value::Value;
 use luminus_terms::Known;
 use luminus_terms::Stating;
 use luminus_values::value::FieldAt;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Wrong;
 
 impl<'s> Converting<'s> {
@@ -18,7 +19,7 @@ impl<'s> Converting<'s> {
     /// `former`, as a value: through the member the block states it read
     /// (`Check::stated_mention`), checked to be stated so. None where it states
     /// none. O(1) beside evaluating the mention.
-    pub fn packing(
+    pub(crate) fn packing(
         &mut self,
         former: RigidNode,
         packs: bool,
@@ -26,7 +27,7 @@ impl<'s> Converting<'s> {
         item: Value,
     ) -> Result<Option<Value>, Wrong> {
         let global = former.global();
-        let Some(of) = self.state.block_of(global) else {
+        let Some(of) = self.state().block_of(global) else {
             return Ok(None);
         };
         let Some((_, read)) =
@@ -34,7 +35,7 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        let run = self.state.run_of(&[type_, item]);
+        let run = self.state_mut().run_of(&[type_, item]);
         Ok(Some(self.evaluating(|machine, work| {
             machine.eliminate_value(work, read, crate::value::Elimination::Apply(run))
         })?))
@@ -42,7 +43,7 @@ impl<'s> Converting<'s> {
 
     /// The address a field address is of, and the number of its field;
     /// none for any other value (`address_step`).
-    pub fn address_of_field(&mut self, address: Value) -> Result<Option<FieldOf>, Wrong> {
+    pub(crate) fn address_of_field(&mut self, address: Value) -> Result<Option<FieldOf>, Wrong> {
         Ok(match self.address_step(address)? {
             Some((of, AddressStep::Field(at))) => Some((of, at)),
             _ => None,
@@ -59,7 +60,7 @@ impl<'s> Converting<'s> {
     /// cell there at another type. None for any other value, which is a
     /// root.
     /// Whoever reads an address by its steps reads it here: the search
-    /// (`luminus_checker`, `addresses.rs`) and the rules of a cell.
+    /// (`luminus_checker`, `asking/addresses.rs`) and the rules of a cell.
     /// O(1) beside reading the value through.
     ///
     /// # Errors
@@ -71,7 +72,7 @@ impl<'s> Converting<'s> {
         let at = self.read_through(address)?;
         let at = self.weak_head(at)?;
         if let Value::Neutral(neutral) = at {
-            let node = self.state.region()[neutral];
+            let node = self.state().region()[neutral];
             let step = match node.elimination() {
                 Some(crate::value::Elimination::Address(_, at)) => AddressStep::Field(at),
                 Some(crate::value::Elimination::View(_, values)) => AddressStep::View { values },
@@ -129,7 +130,7 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) = at else {
             return Ok(None);
         };
-        let node = self.state.region()[rigid];
+        let node = self.state().region()[rigid];
         let Some(arguments) = node.arguments() else {
             return Ok(None);
         };
@@ -141,7 +142,7 @@ impl<'s> Converting<'s> {
         let mut values = Vec::with_capacity(arguments.count() as usize);
         for place in 0..arguments.count() {
             values.push(
-                self.state
+                self.state()
                     .region()
                     .value(arguments.start() + place)
                     .ok_or(Wrong::Malformed)?,

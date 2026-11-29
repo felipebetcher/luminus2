@@ -1,0 +1,829 @@
+//! The cut and the mend of an access to a record by field
+//! (`language/memory.md`, A record in a cell; `language/tokens.md`,
+//! Cutting and mending), as the search writes them, and of a token of
+//! another former that holds the content of its cell, through its
+//! instance of `Shelled`.
+//!
+//! Each is of a family, the token as a function of its cell's type,
+//! address, content and part: an access's is the default `Shell` gives
+//! its last binder (`access_family`), another's the one of its instance.
+//! A piece of a cell is the family at the field, the shell names the
+//! family, and the mend gives the family at what it mends.
+//!
+//! Each is a statement in front of the one in work, as any move is
+//! (`tokens/`, `moved`): the cut takes an access and is opened into the
+//! access to the cell of each field in the program, each `tracked` field
+//! of the content and the shell; the mend takes the shell and those
+//! pieces and gives the access back. What each gives is the rules'
+//! (`luminus_rules`, `cells.rs`, `cut_pieces`): the type the form states
+//! is written from it here, through the rules, and the rule
+//! derives it again and compares.
+//!
+//! What a cut gives is bound by its statement before the one in work
+//! takes any of it apart. The content a mend gives is the one the
+//! statement asks; where none is asked, the shell's where no piece
+//! changed, else the record of what the pieces hold (`record_of`): a
+//! field no piece gave, and an erased one whose type is as it was, is
+//! the shell's, and any other erased field is decided at the new fields.
+//!
+//! Not written yet: a mend that waits. A mend whose content asked holds an
+//! unknown (`.Initialized(v)` with one in `v`) and whose fields are all in
+//! the program waits, where the first mend fails, for the statement that
+//! asks it, which fixes the erased fields the mend leaves open from what
+//! the statement asks of the record. A mend at the end of a scope does not
+//! wait.
+//!
+//! Time: O(the fields of the record) a cut or a mend, each piece one
+//! value written back.
+
+use luminus_rules::{
+    BinderPart, CutPart, DefaultPart, Fresh, MendPart, Piece, Typed, Value, Wrong,
+};
+use luminus_syntax::Node;
+
+use crate::state::elaboration::{Elab, Elaborator, Stop};
+use crate::tokens::errors::no_room;
+use crate::tokens::{Held, held_local, memory_value, token_walked};
+use luminus_names::role_table::Role;
+
+/// A member of the library by name, imported, at its arguments.
+fn library_at(check: &mut Elaborator<'_>, name: Role, arguments: &[Value]) -> Elab<Value> {
+    let found = check.elaboration.role(name);
+    let Some((block, member)) = found else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let target = check.check.import(block, member);
+    Ok(crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), arguments)?.0)
+}
+
+/// The constructor `number` of a `type` of the library, at its
+/// arguments, parameters first.
+fn constructor_at(
+    check: &mut Elaborator<'_>,
+    name: Role,
+    number: usize,
+    arguments: &[Value],
+) -> Elab<Value> {
+    let found = check.elaboration.role(name);
+    let Some((block, member)) = found else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let Some(constructor) = check
+        .elaboration
+        .constructors(Some(block), member)
+        .and_then(|constructors| constructors.get(number))
+        .map(|constructor| constructor.member)
+    else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let target = check.check.import(block, constructor);
+    Ok(crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), arguments)?.0)
+}
+
+/// The content of a cell of type `of`: `.Uninitialized`, or
+/// `.Initialized(value)`.
+pub(crate) fn content(check: &mut Elaborator<'_>, of: Value, value: Option<Value>) -> Elab<Value> {
+    match value {
+        None => constructor_at(check, Role::Content, 0, &[of]),
+        Some(value) => constructor_at(check, Role::Content, 1, &[of, value]),
+    }
+}
+
+/// The address of a field of the record at `at`, as a value, written
+/// through the rule where nothing is counted.
+pub(crate) fn field_address(
+    check: &mut Elaborator<'_>,
+    at: Value,
+    field: luminus_rules::FieldAt,
+    cell: Value,
+) -> Elab<Value> {
+    let pointer =
+        memory_value(check, Role::Pointer, &[cell])?.ok_or(luminus_rules::Wrong::Malformed)?;
+    check.computed_value(|check| {
+        let at = check.written_typed(at)?;
+        let step = check.field_address(Fresh::NEW, at, field)?;
+        crate::asking::parts::driven(check, step, |check, _, _| Ok(check.written_typed(pointer)?))
+    })
+}
+
+/// The address of the cell of a some-type `some` at `at` viewed at
+/// `values`, as a value, written through the rule where nothing
+/// is counted (`luminus_rules`, `cell_views.rs`).
+pub(crate) fn view_address(
+    check: &mut Elaborator<'_>,
+    at: Value,
+    some: Value,
+    values: &[Value],
+) -> Elab<Value> {
+    let value_type = check.view_binder(some, values)?;
+    let pointer = memory_value(check, Role::Pointer, &[value_type])?
+        .ok_or(luminus_rules::Wrong::Malformed)?;
+    check.computed_value(|check| {
+        let at = check.written_typed(at)?;
+        let step = check.view(Fresh::NEW, at, values.len())?;
+        crate::asking::parts::driven(check, step, |check, part, _| match part {
+            luminus_rules::ViewPart::Value(position) => {
+                let value = *values.get(position).ok_or(Wrong::Malformed)?;
+                Ok(check.written_typed(value)?)
+            }
+            luminus_rules::ViewPart::Type => Ok(check.written_typed(pointer)?),
+        })
+    })
+}
+
+/// The family of an access, the default `Shell` gives its last binder,
+/// read where it is given the arguments of a shell of the access
+/// `access`, none taken and none kept. O(the binders of `Shell`).
+pub(crate) fn access_family(check: &mut Elaborator<'_>, access: [Value; 4]) -> Elab<Value> {
+    let Some((block, member)) = check.elaboration.role(Role::Shell) else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let piece = library_at(check, Role::NamedPiece, &[])?;
+    let taken = constructor_at(check, Role::List, 0, &[piece])?;
+    let natural = crate::asking::library::library_value(check, Role::Natural, &[])?
+        .ok_or(luminus_rules::Wrong::Malformed)?;
+    let kept = constructor_at(check, Role::Option, 0, &[natural])?;
+    let declared = sited_type(check, (block, member))?;
+    let mut telescope = check.telescope(declared)?;
+    let [of, at, content, part] = access;
+    for value in [of, at, content, part, taken, kept] {
+        crate::asking::unify::give_fitted(check, &mut telescope, value)?;
+    }
+    match check.binder_shape(&telescope)?.default {
+        luminus_rules::DefaultShape::Given(family) => Ok(family),
+        _ => Err(luminus_rules::Wrong::Malformed.into()),
+    }
+}
+
+/// The type of a member of the library, mentioned at a site of its own,
+/// so that the levels its type reads are those of a mention in the block.
+fn sited_type<'s>(
+    check: &mut Elaborator<'s>,
+    (block, member): (
+        &'s std::sync::Arc<luminus_rules::terms::Block>,
+        luminus_rules::terms::Member,
+    ),
+) -> Elab<Value> {
+    let target = check.check.import(block, member);
+    Ok(crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), &[])?.1)
+}
+
+/// The token of `family` at the cell type, address, content and part
+/// given: what a piece of a cell and a mend give. The family is a
+/// function whose type is not on its head: it is applied at the type of
+/// the parameter of `Shelled`, which is the family's of a shell too.
+pub(crate) fn family_at(
+    check: &mut Elaborator<'_>,
+    family: Value,
+    arguments: [Value; 4],
+) -> Elab<Value> {
+    let Some((block, member)) = check.elaboration.role(Role::Shelled) else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let declared = sited_type(check, (block, member))?;
+    let telescope = check.telescope(declared)?;
+    let type_ = check.parameter(&telescope)?;
+    let callee = luminus_rules::Callee::Typed(family, type_);
+    Ok(crate::asking::unify::applied(check, callee, &arguments)?.0)
+}
+
+/// The type of a piece of a cut of the token of `family` at `at` of the
+/// part `part`.
+fn piece_type(
+    check: &mut Elaborator<'_>,
+    (of, at, part): (Value, Value, Value),
+    family: Value,
+    piece: Piece,
+) -> Elab<Value> {
+    match piece {
+        Piece::Cell { field, cell, value } => {
+            let cell = crate::tokens::pieces::cell_type(check, of, field, cell)?;
+            let address = field_address(check, at, field, cell)?;
+            let content = content(check, cell, value)?;
+            family_at(check, family, [cell, address, content, part])
+        }
+        Piece::Token { type_, scaled, .. } => token_type(check, type_, scaled, part),
+    }
+}
+
+/// The type a `tracked` field comes out of a cut at: its own, or below
+/// the whole, its part scaled by the part of the access `outer`.
+pub(crate) fn token_type(
+    check: &mut Elaborator<'_>,
+    type_: Value,
+    scaled: Option<u32>,
+    outer: Value,
+) -> Elab<Value> {
+    let Some(position) = scaled else {
+        return Ok(type_);
+    };
+    let Some((_, Some(arguments))) = crate::asking::shapes::called(
+        check,
+        crate::asking::shapes::Stands::WhereTheStepStands,
+        type_,
+    )?
+    else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let inner = check.argument_at(arguments, position)?;
+    let product = memory_value(check, Role::PartProduct, &[outer, inner])?
+        .ok_or(luminus_rules::Wrong::Malformed)?;
+    Ok(check.replaced(
+        type_,
+        &[
+            luminus_rules::Step::Unfold,
+            luminus_rules::Step::Argument(position),
+        ],
+        product,
+    )?)
+}
+
+/// The shell of a cut of a token of `family` of cell type, address,
+/// content and part `access`, naming each token of `named`, its type and
+/// the token, and keeping the constructor `kept` where it starts one.
+fn shell_type(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    (access, family): ([Value; 4], Value),
+    named: &[(Value, Value)],
+    kept: Option<u32>,
+) -> Elab<Value> {
+    let piece = library_at(check, Role::NamedPiece, &[])?;
+    let mut taken = constructor_at(check, Role::List, 0, &[piece])?;
+    for &(type_, token) in named.iter().rev() {
+        let item = constructor_at(check, Role::NamedPiece, 0, &[type_, token])?;
+        taken = constructor_at(check, Role::List, 1, &[piece, item, taken])?;
+    }
+    let natural = crate::asking::library::library_value(check, Role::Natural, &[])?
+        .ok_or(luminus_rules::Wrong::Malformed)?;
+    let kept = match kept {
+        None => constructor_at(check, Role::Option, 0, &[natural])?,
+        Some(number) => {
+            let words: &[u32] = if number == 0 { &[] } else { &[number] };
+            let number = crate::asking::library::natural_value(check, node, words)?;
+            constructor_at(check, Role::Option, 1, &[natural, number])?
+        }
+    };
+    let [of, at, held, part] = access;
+    library_at(
+        check,
+        Role::Shell,
+        &[of, at, held, part, taken, kept, family],
+    )
+}
+
+/// The tuple type of the pieces of a cut, written through the rule of a
+/// tuple type: each piece, then the shell, which names each token that
+/// is not single by the variable of its binder, at the type of its piece,
+/// which a cut below the whole scales.
+fn pieces_type(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    (access, family): ([Value; 4], Value),
+    pieces: &[Piece],
+    kept: Option<u32>,
+) -> Elab<Typed> {
+    let [of, at, _, part] = access;
+    let bound = std::cell::RefCell::new(Vec::with_capacity(pieces.len()));
+    let types = std::cell::RefCell::new(Vec::with_capacity(pieces.len()));
+    let count = pieces.len() + 1;
+    crate::asking::function_drivers::tuple_type_driven(
+        check,
+        count,
+        |check, position, _| {
+            let type_ = match pieces.get(position) {
+                Some(&piece) => {
+                    let type_ = piece_type(check, (of, at, part), family, piece)?;
+                    types.borrow_mut().push(type_);
+                    type_
+                }
+                None => {
+                    let (variables, written) = (bound.borrow(), types.borrow());
+                    let named: Vec<(Value, Value)> = pieces
+                        .iter()
+                        .zip(variables.iter().zip(written.iter()))
+                        .filter_map(|(piece, (&variable, &type_))| match *piece {
+                            Piece::Token { single: false, .. } => Some((type_, variable)),
+                            _ => None,
+                        })
+                        .collect();
+                    drop((variables, written));
+                    shell_type(check, node, (access, family), &named, kept)?
+                }
+            };
+            Ok::<_, Stop>(BinderPart {
+                name: None,
+                mark: None,
+                constant: false,
+                type_: check.written_typed(type_)?,
+            })
+        },
+        |_, _, _, _| Ok(DefaultPart::Written),
+        |check, _, variable| {
+            // Each piece is in scope for the shell, which names it.
+            check.elaboration.enter_marked(None, variable, None);
+            bound.borrow_mut().push(variable);
+        },
+    )
+}
+
+/// A cut of a token, written in front of the statement in work: the
+/// pieces the rules say it gives, each with the token it is opened
+/// into; the shell comes into scope with no name.
+pub(crate) fn cut(check: &mut Elaborator<'_>, node: Node, held: &Held) -> Elab<Vec<(Piece, Held)>> {
+    cut_at(check, node, held, None).map(|(pieces, _)| pieces)
+}
+
+/// A cut of a token, its shell keeping the constructor `kept` where it
+/// is the start of one: of the whole access to an empty cell, into an
+/// empty access to each field of that constructor (`language/memory.md`,
+/// A variant in a cell). The pieces, and the local of the shell.
+pub(crate) fn cut_at(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    held: &Held,
+    kept: Option<u32>,
+) -> Elab<(Vec<(Piece, Held)>, luminus_rules::Local)> {
+    let Some(access) = check.access_parts(held.type_)? else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let family = access_family(check, access)?;
+    cut_of(check, node, held, (family, None), kept)
+}
+
+/// The instance a cut is through, written where the rule asks it.
+pub(crate) type Through<'a, 's> = &'a dyn Fn(&mut Elaborator<'s>) -> Elab<Typed>;
+
+/// A cut of a token of a former that holds the content of its cell,
+/// through its instance of `Shelled`, whose family is `family` and which
+/// `instance` writes: as an access's, its pieces and its shell of the
+/// family.
+pub(crate) fn cut_shelled<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    held: &Held,
+    family: Value,
+    instance: Through<'_, 's>,
+) -> Elab<Vec<(Piece, Held)>> {
+    cut_of(check, node, held, (family, Some(instance)), None).map(|(pieces, _)| pieces)
+}
+
+/// A cut of a token of `family`, through the instance where one is given:
+/// the pieces, and the local of the shell.
+fn cut_of<'s>(
+    check: &mut Elaborator<'s>,
+    node: Node,
+    held: &Held,
+    (family, instance): (Value, Option<Through<'_, 's>>),
+    kept: Option<u32>,
+) -> Elab<(Vec<(Piece, Held)>, luminus_rules::Local)> {
+    let Some(access) = check.family_parts(family, held.type_)? else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let [of, _, held_content, part] = access;
+    // A record whose constructor the module may not write is not cut
+    // (`language/memory.md`, A record in a cell).
+    if let Some(record) = check.cell_record(of)?
+        && crate::asking::unify::private_constructor(check, record)?
+    {
+        return Err(check.elaboration.error_found_by(
+            luminus_diagnostics::Code::TokensOpenedOutsideModule,
+            "memory.md#the-cut",
+            crate::state::elaboration::node(node),
+            luminus_diagnostics::Message::new(
+                "the cell holds a record whose constructor only its module writes: only that module reaches its fields",
+            ),
+        ));
+    }
+    // The pieces are read off the content where the cut stands.
+    let whole = crate::asking::heads::is_whole(check, held.type_, part)?;
+    let pieces = match crate::asking::heads::cut_pieces(check, of, held_content, kept, whole)? {
+        Ok(pieces) => pieces,
+        // Below the whole a content that holds a token with no part is
+        // not cut (`language/memory.md`, The cut).
+        Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Cut)) if !whole => {
+            return Err(check.elaboration.error_found_by(
+                luminus_diagnostics::Code::AccessNotWhole,
+                "memory.md",
+                crate::state::elaboration::node(node),
+                luminus_diagnostics::Message::new(
+                    "the cell holds a token whose former has no instance of `Fractional`, so its record is cut at part 1 only",
+                ),
+            ));
+        }
+        Err(refusal) => return Err(refusal.into()),
+    };
+    let Some(statement) = crate::tokens::in_front::statement_began(check) else {
+        return Err(no_room(check, node));
+    };
+    let count = pieces.len() + 1;
+    let token = token_walked(check, held)?;
+    let made = crate::tokens::in_front::write_in_front(check, statement, token, |check, token| {
+        let began = check.began();
+        let mut token = Some(token);
+        let step = check.cut(Fresh::NEW, instance.is_some());
+        let cut = crate::asking::parts::driven(check, step, |check, part, _| match part {
+            CutPart::Pieces => pieces_type(check, node, (access, family), &pieces, kept),
+            CutPart::Access => Ok(token.take().ok_or(Wrong::Malformed)?),
+            CutPart::Instance => match instance {
+                Some(instance) => instance(check),
+                None => Err(Wrong::Malformed.into()),
+            },
+        })?;
+        crate::tokens::in_front::opened(check, node, began, cut, count)
+    })?;
+    let Some(locals) = made.filter(|locals| locals.len() == count) else {
+        return Err(no_room(check, node));
+    };
+    let mut out = Vec::with_capacity(pieces.len());
+    for (&piece, &local) in pieces.iter().zip(&locals) {
+        out.push((piece, held_local(check, local)?));
+    }
+    // The shell comes after the pieces.
+    let shell = *locals.last().ok_or(Wrong::Malformed)?;
+    Ok((out, shell))
+}
+
+/// A mend, written in front of the statement in work: the shell and a
+/// token for each piece the cut of `content` gives, into the token of the
+/// shell's family holding `content`. The pieces are those the rules'
+/// mend derives, at the constructor the shell keeps or its content is at,
+/// in its order, and `piece_of` gives the token of each by the piece,
+/// which names its field (`Piece::field`): so the order the rules read
+/// is made here alone, and no caller holds a list that must agree with
+/// it by place.
+pub(crate) fn mend(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    shell: &Held,
+    content: Value,
+    mut piece_of: impl FnMut(&mut Elaborator<'_>, luminus_rules::Piece) -> Elab<Held>,
+) -> Elab<Held> {
+    let Some([of, at, held, part, _, kept, family]) = check.shell_parts(shell.type_)? else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let access = family_at(check, family, [of, at, content, part])?;
+    let whole = crate::asking::heads::is_whole(check, access, part)?;
+    let constructor = match crate::asking::heads::kept_constructor(check, kept)? {
+        Some(kept) => Some(kept),
+        None => crate::asking::heads::content_constructor(check, of, held)?,
+    };
+    let derived = crate::asking::heads::cut_pieces(check, of, content, constructor, whole)??;
+    let mut pieces = Vec::with_capacity(derived.len());
+    for piece in derived {
+        pieces.push(piece_of(check, piece)?);
+    }
+    let Some(statement) = crate::tokens::in_front::statement_began(check) else {
+        return Err(no_room(check, node));
+    };
+    let count = pieces.len();
+    let shell = token_walked(check, shell)?;
+    let mut walked = Vec::with_capacity(count);
+    for piece in &pieces {
+        walked.push(Some(token_walked(check, piece)?));
+    }
+    let made = crate::tokens::in_front::write_in_front(
+        check,
+        statement,
+        (shell, walked),
+        |check, (shell, mut walked)| {
+            let began = check.began();
+            let mut shell = Some(shell);
+            let step = check.mend(Fresh::NEW, count, false);
+            let mend = crate::asking::parts::driven(check, step, |check, part, _| {
+                let walked = match part {
+                    MendPart::Type => return Ok(check.written_typed(access)?),
+                    MendPart::Shell => shell.take(),
+                    MendPart::Instance => None,
+                    MendPart::Piece(position) => walked.get_mut(position).and_then(Option::take),
+                };
+                Ok(walked.ok_or(Wrong::Malformed)?)
+            })?;
+            crate::tokens::in_front::opened(check, node, began, mend, 1)
+        },
+    )?;
+    match made.as_deref() {
+        Some(&[local]) => held_local(check, local),
+        _ => Err(no_room(check, node)),
+    }
+}
+
+/// What a field no write gave is in a record built of its fields as
+/// they are (`language/memory.md`, Records, The mend).
+pub(crate) enum Unwritten {
+    /// The field as it was: one in the program, or an erased one whose
+    /// type is what it was.
+    AsItWas,
+    /// An erased field whose type changed, or that had none: it is
+    /// decided at the new fields, so dependent fields are replaced one
+    /// after another.
+    Decided,
+}
+
+/// What a field no write gave is, of its mark and its type at the fields
+/// as they are, `was` its type at the fields as they were. O(one
+/// comparison).
+pub(crate) fn unwritten(
+    check: &mut Elaborator<'_>,
+    mark: Option<luminus_rules::terms::Class>,
+    now: Value,
+    was: Option<Value>,
+) -> Elab<Unwritten> {
+    let class = check.class_of(now)?;
+    let erased = mark == Some(luminus_rules::terms::Class::Ghost)
+        || class.proposition
+        || (mark != Some(luminus_rules::terms::Class::Tracked)
+            && class.in_program == luminus_rules::Answer::No
+            && class.used_once == luminus_rules::Answer::No);
+    if !erased {
+        return Ok(Unwritten::AsItWas);
+    }
+    if let Some(was) = was
+        && check.converts_as_it_stands(now, was)?
+    {
+        return Ok(Unwritten::AsItWas);
+    }
+    Ok(Unwritten::Decided)
+}
+
+/// The value of a record of the cell type `of` whose fields are the
+/// values given, what the second mend gives where no content is asked
+/// (`language/memory.md`, The mend). The parameters a some-type leaves
+/// out, the fields not given and the `tracked` ones are those of
+/// `before`, the content the shell holds; an erased field whose type is
+/// what it was is the shell's too, and any other is decided at the new
+/// fields, where it is a proposition. Where the shell holds no value,
+/// every field in the program must be given, and each erased one is
+/// decided.
+pub(crate) fn record_of(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    of: Value,
+    (before, kept): (Option<Value>, Option<u32>),
+    fields: &[(u32, Value)],
+) -> Elab<Option<Value>> {
+    // A packed record is the record read through `unpack`, its fields
+    // too, and the record built is packed again.
+    let Some(inner) = check.unaligned_of(of)? else {
+        return record_of_cell(check, node, of, (before, kept), fields);
+    };
+    let unpack = |check: &mut Elaborator<'_>, type_, item| -> Elab<Value> {
+        check
+            .packed_value(of, false, type_, item)?
+            .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+    };
+    let before = match before {
+        Some(before) => Some(unpack(check, inner, before)?),
+        None => None,
+    };
+    let Some((record, _)) = crate::report::printer::field_signs(check, inner)? else {
+        return Ok(None);
+    };
+    let Some(mut telescope) = record.telescope else {
+        return Ok(None);
+    };
+    let mut types = Vec::with_capacity(record.count);
+    for _ in 0..record.count {
+        types.push(check.parameter(&telescope)?);
+        check.bind(&mut telescope)?;
+    }
+    let mut unpacked = Vec::with_capacity(fields.len());
+    for &(field, value) in fields {
+        let Some(&type_) = types.get(field as usize) else {
+            return Ok(None);
+        };
+        unpacked.push((field, unpack(check, type_, value)?));
+    }
+    match record_of_cell(check, node, inner, (before, kept), &unpacked)? {
+        Some(built) => Ok(check.packed_value(of, true, inner, built)?),
+        None => Ok(None),
+    }
+}
+
+/// The record of the fields given, in a cell of type `of` that is not
+/// packed.
+fn record_of_cell(
+    check: &mut Elaborator<'_>,
+    node: Node,
+    of: Value,
+    (before, kept): (Option<Value>, Option<u32>),
+    fields: &[(u32, Value)],
+) -> Elab<Option<Value>> {
+    // The record within the cell type: the type itself, or the value of
+    // a some-type at the parameters `before` packs.
+    let outer = crate::tokens::pieces::fields(check, of)?;
+    let record = match (outer, before) {
+        (Some(count), Some(before)) => {
+            let weak = check.weak_head(of)?;
+            let mut telescope = check.open(weak)?;
+            for field in 0..count as u32 - 1 {
+                let given = check.field_of(before, field)?;
+                crate::asking::unify::give_fitted(check, &mut telescope, given)?;
+            }
+            check.parameter(&telescope)?
+        }
+        (Some(_), None) => return Ok(None),
+        (None, _) => of,
+    };
+    let inner_before = match (outer, before) {
+        (Some(count), Some(before)) => Some(check.field_of(before, count as u32 - 1)?),
+        (_, before) => before,
+    };
+    // The types of the fields as the shell's content has them.
+    let mut old_types = Vec::new();
+    if let Some(inner_before) = inner_before
+        && let Some((old, _)) =
+            crate::report::printer::constructor_field_signs(check, record, Some(inner_before))?
+        && let Some(mut telescope) = old.telescope
+    {
+        for field in 0..old.count as u32 {
+            old_types.push(check.parameter(&telescope)?);
+            let given = check.field_of(inner_before, field)?;
+            crate::asking::unify::give_fitted(check, &mut telescope, given)?;
+        }
+    }
+    // The constructor the shell was cut at: a variant is mended to that
+    // one and no other (`language/memory.md`, A variant in a cell).
+    let found = match (inner_before, kept) {
+        (None, Some(kept)) => {
+            crate::report::printer::constructor_field_signs_at(check, record, kept)?
+        }
+        _ => crate::report::printer::constructor_field_signs(check, record, inner_before)?,
+    };
+    let Some((record_fields, signs)) = found else {
+        return Ok(None);
+    };
+    let Some(mut telescope) = record_fields.telescope else {
+        return Ok(None);
+    };
+    // The constructor takes the parameters of its type, never an index.
+    let parameters = telescope.given() as usize;
+    let mut values = Vec::with_capacity(record_fields.count);
+    for field in 0..record_fields.count as u32 {
+        let type_ = check.parameter(&telescope)?;
+        let value = match fields.iter().find(|(at, _)| *at == field) {
+            Some(&(_, value)) => value,
+            None => {
+                let mark = signs.get(field as usize).and_then(|sign| sign.mark);
+                let was = old_types.get(field as usize).copied();
+                match (unwritten(check, mark, type_, was)?, inner_before) {
+                    // Decided where it is a proposition.
+                    (Unwritten::Decided, _) => match crate::tokens::prove(check, node, type_)? {
+                        crate::tokens::Proved::Yes(proof) => proof,
+                        crate::tokens::Proved::Waits(on) => {
+                            return Err(crate::asking::unify::waits_not_yet(
+                                check,
+                                on,
+                                crate::state::elaboration::node(node),
+                            ));
+                        }
+                        // A budget passed is no answer: the limit refuses.
+                        crate::tokens::Proved::Stopped(budget) => {
+                            return Err(check.elaboration.error_found_by(
+                                luminus_diagnostics::Code::BudgetPassed,
+                                "errors.md#limits",
+                                crate::state::elaboration::node(node),
+                                crate::state::elaboration::passed(
+                                    "the decision of a fact of a record mended",
+                                    budget,
+                                ),
+                            ));
+                        }
+                        crate::tokens::Proved::No(_) => {
+                            return Err(check.elaboration.error_found_by(
+                                luminus_diagnostics::Code::ArithmeticHoleFails,
+                                "proofs.md#decided-arithmetic",
+                                crate::state::elaboration::node(node),
+                                luminus_diagnostics::Message::new(
+                                    "a record is mended from the fields as they are, and a fact of it does not hold of them",
+                                ),
+                            ));
+                        }
+                    },
+                    (Unwritten::AsItWas, Some(inner_before)) if was.is_some() => {
+                        check.field_of(inner_before, field)?
+                    }
+                    _ => return Ok(None),
+                }
+            }
+        };
+        // The constructor is applied to the fields as they are: a field
+        // not of its type at the fields before it is a mismatch there, as
+        // a field of a constructor written so (`language/memory.md`, The
+        // mend), a cell of a some-type packed at other values among them.
+        match crate::asking::unify::give_fitted(check, &mut telescope, value) {
+            Ok(()) => {}
+            Err(luminus_rules::Refusal::Differs(luminus_rules::Wrong::Unfitted, differ)) => {
+                return Err(crate::report::printer::mismatch(
+                    check,
+                    differ.found,
+                    differ.expected,
+                    "theory.md#conversion-and-equality",
+                    crate::state::elaboration::node(node),
+                ));
+            }
+            Err(refusal) => return Err(refusal.into()),
+        }
+        values.push(value);
+    }
+    let built = match check.weak_head(record)? {
+        Value::TupleType(_) => crate::asking::unify::tuple_at(check, record, &values)?,
+        weak => {
+            let Some((mentioned, arguments)) = crate::asking::shapes::called(
+                check,
+                crate::asking::shapes::Stands::WhereTheStepStands,
+                weak,
+            )?
+            else {
+                return Ok(None);
+            };
+            let Some(constructor) = check
+                .elaboration
+                .constructors(mentioned.block, mentioned.member)
+                .and_then(|constructors| constructors.get(record_fields.constructor as usize))
+                .map(|constructor| constructor.member)
+            else {
+                return Ok(None);
+            };
+            let Some(block) = mentioned.block else {
+                return Ok(None);
+            };
+            let target = check.check.import(block, constructor);
+            let mut all = Vec::new();
+            if let Some(arguments) = arguments {
+                for position in 0..arguments.count().min(parameters as u32) {
+                    all.push(check.argument_at(arguments, position)?);
+                }
+            }
+            all.extend(values);
+            crate::asking::unify::applied(check, luminus_rules::Callee::Member(target), &all)?.0
+        }
+    };
+    Ok(Some(match (outer, before) {
+        (Some(count), Some(before)) => {
+            let mut packed = Vec::with_capacity(count);
+            for field in 0..count as u32 - 1 {
+                packed.push(check.field_of(before, field)?);
+            }
+            packed.push(built);
+            let before_type = check
+                .type_of_value(before)?
+                .ok_or(luminus_rules::Wrong::Malformed)?;
+            crate::asking::unify::tuple_at(check, before_type, &packed)?
+        }
+        _ => built,
+    }))
+}
+
+/// The cell type of a field of the record of the frame of the cell type
+/// `of`: its type where it mentions nothing, and otherwise the some-type
+/// of what it mentions, each erased, then the field, written through the
+/// rule of a tuple type (`luminus_rules`, `cells.rs`).
+pub(crate) fn cell_type(
+    check: &mut Elaborator<'_>,
+    of: Value,
+    field: luminus_rules::FieldAt,
+    cell: luminus_rules::FieldCell,
+) -> Elab<Value> {
+    let luminus_rules::FieldCell::Mentions = cell else {
+        return match cell {
+            luminus_rules::FieldCell::Type(type_) => Ok(type_),
+            _ => Err(luminus_rules::Wrong::Malformed.into()),
+        };
+    };
+    let count = check.cell_binder_types(of, field, &[])?.len();
+    let bound = std::cell::RefCell::new(Vec::with_capacity(count));
+    let typed = crate::asking::function_drivers::tuple_type_driven(
+        check,
+        count,
+        |check, position, _| {
+            let given = bound.borrow().clone();
+            let types = check.cell_binder_types(of, field, &given)?;
+            let type_ = *types.get(position).ok_or(luminus_rules::Wrong::Malformed)?;
+            let last = position + 1 == count;
+            let mark = (!last).then_some(luminus_rules::terms::Class::Ghost);
+            // The value of a some-type is named `self` (`walk/some.rs`).
+            let name = last.then(|| check.check.name("self"));
+            Ok::<_, Stop>(luminus_rules::BinderPart {
+                name,
+                mark,
+                constant: false,
+                type_: check.written_typed(type_)?,
+            })
+        },
+        |_, _, _, _| Ok(luminus_rules::DefaultPart::Written),
+        |check, position, variable| {
+            // Each binder is in scope for the types of those after it.
+            let mark = (position + 1 < count).then_some(luminus_rules::terms::Class::Ghost);
+            check.elaboration.enter_marked(None, variable, mark);
+            bound.borrow_mut().push(variable);
+        },
+    );
+    Ok(check.value(&typed?)?)
+}
+
+/// How many fields a type has where it is a some-type, read by the
+/// rules' one reader of its shape (`Check::some_type`).
+pub(crate) fn fields(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<usize>> {
+    Ok(check.some_type(type_)?.map(|count| count as usize))
+}

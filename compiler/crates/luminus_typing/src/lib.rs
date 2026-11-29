@@ -21,6 +21,7 @@ pub mod declarations;
 pub mod divided;
 pub mod entries;
 pub mod equality;
+pub mod for_rules;
 pub mod forms;
 pub mod holds;
 pub mod join;

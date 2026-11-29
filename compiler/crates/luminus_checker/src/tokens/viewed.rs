@@ -2,7 +2,7 @@
 //! (`language/memory.md`, Views; `luminus_rules`, `cell_views.rs`): an
 //! access to a cell of a some-type taken at a view of its address, and
 //! back. Each is a statement in front of the one in work, as a cut is
-//! (`pieces.rs`): the rule takes the token and gives the access
+//! (`tokens/pieces.rs`): the rule takes the token and gives the access
 //! of the type stated, which is written here and which the rule checks.
 //!
 //! Into the view, by a request at the view of a cell whose access is in
@@ -20,7 +20,7 @@
 //! the class of the address) to find the token back.
 
 use super::*;
-use crate::addresses::{Address, Step};
+use crate::asking::addresses::{Address, Step};
 use luminus_rules::ViewedPart;
 
 /// An access to a cell of a some-type taken at the view `view` of its
@@ -39,12 +39,12 @@ pub(super) fn into_view(
         return Ok(None);
     };
     let value_type = check.view_binder(some, &values)?;
-    let viewed = match crate::heads::content_value(
+    let viewed = match crate::asking::heads::content_value(
         check,
-        crate::shapes::Stands::WhereTheStepStands,
+        crate::asking::shapes::Stands::WhereTheStepStands,
         content,
     )? {
-        Some(None) => crate::pieces::content(check, value_type, None)?,
+        Some(None) => crate::tokens::pieces::content(check, value_type, None)?,
         Some(Some(packed)) => {
             for (position, &given) in values.iter().enumerate() {
                 let field = check.field_of(packed, position as u32)?;
@@ -53,7 +53,7 @@ pub(super) fn into_view(
                 }
             }
             let value = check.field_of(packed, values.len() as u32)?;
-            crate::pieces::content(check, value_type, Some(value))?
+            crate::tokens::pieces::content(check, value_type, Some(value))?
         }
         _ => return Ok(None),
     };
@@ -87,13 +87,13 @@ pub(super) fn viewed_back(
             let Some(at) = at else {
                 continue;
             };
-            let mut read = crate::addresses::read(check, at)?;
+            let mut read = crate::asking::addresses::read(check, at)?;
             if !matches!(read.steps.pop(), Some(Step::View(_))) {
                 continue;
             }
             if matches!(
-                crate::addresses::relation(check, node, target, &read)?,
-                crate::addresses::Relation::Same
+                crate::asking::addresses::relation(check, node, target, &read)?,
+                crate::asking::addresses::Relation::Same
             ) {
                 views.push(at);
             }
@@ -103,7 +103,7 @@ pub(super) fn viewed_back(
         return Ok(None);
     };
     for at in views {
-        let read = crate::addresses::read(check, at)?;
+        let read = crate::asking::addresses::read(check, at)?;
         let Some(held) = piece_at(check, node, &read, (None, &access))? else {
             continue;
         };
@@ -119,17 +119,17 @@ pub(super) fn viewed_back(
         let Some(some) = check.pointed(pointer)? else {
             continue;
         };
-        let back = match crate::heads::content_value(
+        let back = match crate::asking::heads::content_value(
             check,
-            crate::shapes::Stands::WhereTheStepStands,
+            crate::asking::shapes::Stands::WhereTheStepStands,
             content,
         )? {
-            Some(None) => crate::pieces::content(check, some, None)?,
+            Some(None) => crate::tokens::pieces::content(check, some, None)?,
             Some(Some(value)) => {
                 let mut fields = values;
                 fields.push(value);
-                let packed = crate::unify::tuple_at(check, some, &fields)?;
-                crate::pieces::content(check, some, Some(packed))?
+                let packed = crate::asking::unify::tuple_at(check, some, &fields)?;
+                crate::tokens::pieces::content(check, some, Some(packed))?
             }
             None => continue,
         };
@@ -149,19 +149,19 @@ fn moved(
     stated: Value,
     into: bool,
 ) -> Elab<Held> {
-    let Some(statement) = crate::front::statement_began(check) else {
+    let Some(statement) = crate::tokens::in_front::statement_began(check) else {
         return Err(no_room(check, node));
     };
     let token = token_walked(check, held)?;
-    let made = crate::front::write_in_front(check, statement, token, |check, token| {
+    let made = crate::tokens::in_front::write_in_front(check, statement, token, |check, token| {
         let began = check.began();
         let mut token = Some(token);
         let step = check.viewed(Fresh::NEW, into);
-        let moved = crate::parts::driven(check, step, |check, part, _| match part {
+        let moved = crate::asking::parts::driven(check, step, |check, part, _| match part {
             ViewedPart::Type => Ok(check.written_typed(stated)?),
             ViewedPart::Token => Ok(token.take().ok_or(luminus_rules::Wrong::Malformed)?),
         })?;
-        crate::front::opened(check, node, began, moved, 1)
+        crate::tokens::in_front::opened(check, node, began, moved, 1)
     })?;
     match made.as_deref() {
         Some(&[local]) => held_local(check, local),

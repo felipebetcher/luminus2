@@ -53,6 +53,7 @@
 //! equations.
 
 use luminus_terms::Declaration;
+use luminus_work::for_rules::WorkForRules;
 
 use crate::arithmetic::Cancelled;
 use crate::layer::Converting;
@@ -100,12 +101,12 @@ impl<'s> Converting<'s> {
     /// Unifies a list of equations. `defined` is told each variable
     /// defined, with its value. Where the answer is `Never`, or an error,
     /// the refinements in force are those of before.
-    pub fn unify_indices(
+    pub(crate) fn unify_indices(
         &mut self,
         mut equations: Vec<Equation>,
         mut defined: impl FnMut(&mut Self, Local, Value),
     ) -> Rule<Fit> {
-        let before = self.state.region().refined();
+        let before = self.state().region().refined();
         let outcome = self.unify_from(&mut equations, &mut defined);
         match outcome {
             Ok(true) => Ok(Fit::Fits { left: equations }),
@@ -129,7 +130,7 @@ impl<'s> Converting<'s> {
     ) -> Rule<bool> {
         let mut at = 0;
         while at < equations.len() {
-            self.state.step()?;
+            self.state_mut().step()?;
             match self.unify_step(equations[at], defined)? {
                 Step::Waits => at += 1,
                 Step::Dropped => {
@@ -157,7 +158,7 @@ impl<'s> Converting<'s> {
         let left = self.weak_head(equation.left)?;
         let right = self.weak_head(equation.right)?;
         for side in [left, right] {
-            if let Some(unknown) = self.state.flexible(side) {
+            if let Some(unknown) = self.state().flexible(side) {
                 return Err(Refusal::Stuck(unknown));
             }
         }
@@ -174,7 +175,7 @@ impl<'s> Converting<'s> {
             Conversion::Apart(_) => {}
         }
         let variable = |check: &Self, value| match value {
-            Value::Local(local) if check.state.region()[local].value().is_none() => Some(local),
+            Value::Local(local) if check.state().region()[local].value().is_none() => Some(local),
             _ => None,
         };
         // Of two variables the one bound later is defined: a variable is
@@ -215,24 +216,26 @@ impl<'s> Converting<'s> {
         let right = self.evaluating(|machine, work| machine.constructor_form(work, right))?;
         match (left, right) {
             (Value::Rigid(one), Value::Rigid(other)) => {
-                let (one, other) = (self.state.region()[one], self.state.region()[other]);
-                let constructor =
-                    |check: &mut Self, global| match check.state.declaration(&check.work, global) {
-                        Some(Declaration::Constructor { .. }) => {
-                            check.evaluating(|machine, work| machine.former_of(work, global))
-                        }
-                        _ => None,
-                    };
+                let (one, other) = (self.state().region()[one], self.state().region()[other]);
+                let constructor = |check: &mut Self, global| match check
+                    .state()
+                    .declaration(check.work(), global)
+                {
+                    Some(Declaration::Constructor { .. }) => {
+                        check.evaluating(|machine, work| machine.former_of(work, global))
+                    }
+                    _ => None,
+                };
                 let (Some(former), Some(_)) = (
                     constructor(self, one.global()),
                     constructor(self, other.global()),
                 ) else {
                     return Ok(Step::Waits);
                 };
-                if !self.state.same_global(one.global(), other.global()) {
+                if !self.state().same_global(one.global(), other.global()) {
                     return Ok(Step::Never);
                 }
-                let parameters = self.state.parameters(&self.work, former)?;
+                let parameters = self.state().parameters(self.work(), former)?;
                 let declared =
                     self.evaluating(|machine, work| machine.declared_type(work, one.mention()))?;
                 let telescope = match self.weak_head(declared)? {
@@ -251,8 +254,8 @@ impl<'s> Converting<'s> {
                 };
                 let telescope = self.telescope_of(closure)?;
                 let (one, other) = (
-                    self.state.region()[one].fields(),
-                    self.state.region()[other].fields(),
+                    self.state().region()[one].fields(),
+                    self.state().region()[other].fields(),
                 );
                 Ok(Step::Split(self.pairs(Some(telescope), 0, one, other)?))
             }
@@ -309,8 +312,8 @@ impl<'s> Converting<'s> {
         let (mut left_types, mut right_types) = (telescope, right_types);
         let mut equations = Vec::new();
         for position in 0..one.count() {
-            let left = self.state.region().value(one.start() + position);
-            let right = self.state.region().value(other.start() + position);
+            let left = self.state().region().value(one.start() + position);
+            let right = self.state().region().value(other.start() + position);
             let (left, right) = (
                 left.ok_or(Wrong::Malformed)?,
                 right.ok_or(Wrong::Malformed)?,
@@ -330,7 +333,7 @@ impl<'s> Converting<'s> {
     }
 
     /// The telescope of the same binders, with none given.
-    pub fn telescope_again(&mut self, telescope: &Telescope) -> Result<Telescope, Wrong> {
+    pub(crate) fn telescope_again(&mut self, telescope: &Telescope) -> Result<Telescope, Wrong> {
         self.telescope_of(telescope.closure())
     }
 }

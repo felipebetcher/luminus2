@@ -9,6 +9,7 @@
 //! statement or of a block.
 
 pub mod applied;
+pub mod for_rules;
 pub mod layer;
 pub mod proof;
 pub mod rule_stands;

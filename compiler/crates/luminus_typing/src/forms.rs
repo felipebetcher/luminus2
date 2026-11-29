@@ -74,11 +74,14 @@
 //! itself is O(1) for each part it is given, beside the class of the type
 //! of a binder.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Unknown;
 use luminus_terms::{
     Binder, Bound, Class, Declaration, Default, Form, Kind, Known, Name, Primitive, Read,
     SequenceStatement, Site, StatementCursor, Target, Term, Variable,
 };
+use luminus_work::for_rules::WorkForRules;
 
 use crate::asked::Asked;
 use crate::binders::{BindersStep, Closing, FunctionStep};
@@ -625,7 +628,7 @@ impl<'s> SequenceEnds {
                 }
             }
         }
-        check.work.stand_in(node, sequence.outside);
+        check.work_mut().stand_in(node, sequence.outside);
         closed
     }
 
@@ -734,7 +737,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// The unknown the type waits on, and the bound.
-    pub fn record_at_constructor(
+    pub(crate) fn record_at_constructor(
         &mut self,
         type_: Value,
         constructor: u32,
@@ -745,7 +748,7 @@ impl<'s> Typing<'s> {
     }
 
     /// The fields of a type that must be a record.
-    pub fn record_or_refuse(&mut self, type_: Value) -> Rule<Record> {
+    pub(crate) fn record_or_refuse(&mut self, type_: Value) -> Rule<Record> {
         match self.record(type_)? {
             Some(record) => Ok(record),
             None => {
@@ -771,19 +774,23 @@ impl<'s> Typing<'s> {
     /// the one value of its term there (`Region::suspended`): a walk over
     /// the binders of a telescope walks a telescope of its own, and none
     /// is copied.
-    pub fn telescope_from(&mut self, other: &Telescope, given: u32) -> Result<Telescope, Wrong> {
+    pub(crate) fn telescope_from(
+        &mut self,
+        other: &Telescope,
+        given: u32,
+    ) -> Result<Telescope, Wrong> {
         let mut again = Telescope {
             frame: self
-                .state
+                .state_mut()
                 .values()
                 .frame(other.outside, other.count as usize),
             given: 0,
             ..*other
         };
-        let from = self.state.region()[other.frame].start();
+        let from = self.state().region()[other.frame].start();
         for at in 0..given.min(other.given) {
             let value = self
-                .state
+                .state()
                 .region()
                 .value(from + at)
                 .ok_or(Wrong::Malformed)?;
@@ -825,7 +832,7 @@ impl<'s> Typing<'s> {
     /// Whether a type found fits the type expected, as `fits`, where the
     /// comparison is not blocked; where it is, the pairs and the two
     /// types, for whoever goes on from them (`fitted_after`).
-    pub fn fit_or_waits(&mut self, found: Value, expected: Value) -> Rule<Compared> {
+    pub(crate) fn fit_or_waits(&mut self, found: Value, expected: Value) -> Rule<Compared> {
         let levels = self.levels_mark();
         let comparison = Comparison::new(self, found, expected);
         match self.conversion_fit(found, expected)? {
@@ -850,7 +857,7 @@ impl<'s> Typing<'s> {
     ///
     /// `Mismatch`, `Level` where the levels refuse, and what `value`
     /// refuses.
-    pub fn has_type_or_waits<E: From<Refusal>>(
+    pub(crate) fn has_type_or_waits<E: From<Refusal>>(
         &mut self,
         found: Value,
         expected: Value,
@@ -883,7 +890,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `NotAType`, and the unknown the type waits on.
-    pub fn is_sort(&mut self, type_: Value) -> Rule<Found> {
+    pub(crate) fn is_sort(&mut self, type_: Value) -> Rule<Found> {
         match self.weak_head(type_)? {
             Value::Sort(_, level) => Ok(level),
             other => Err(self.refuse(other, Wrong::NotAType)),
@@ -899,7 +906,7 @@ impl<'s> Typing<'s> {
     /// `Malformed` where the node read is no sort.
     pub fn sort(&mut self, node: Fresh, class: Option<Class>, lowest: bool) -> Rule<Typed> {
         let site = match Typing::<'s>::existing(node) {
-            Some((term, _)) => match self.work.form(term) {
+            Some((term, _)) => match self.work().form(term) {
                 Form::Sort(_, site) => site,
                 _ => return Err(Wrong::Malformed.into()),
             },
@@ -919,14 +926,14 @@ impl<'s> Typing<'s> {
     /// `Undeclared` where the member has no type yet.
     pub fn mention(&mut self, node: Fresh, target: Target) -> Rule<Typed> {
         let site = match Typing::<'s>::existing(node) {
-            Some((term, _)) => match self.work.form(term) {
+            Some((term, _)) => match self.work().form(term) {
                 Form::Mention(_, site) => site,
                 _ => return Err(Wrong::Malformed.into()),
             },
             None => match target {
                 Target::Own(_) => None,
                 Target::Imported(import) => {
-                    let (block, _) = luminus_terms::Imports::imported(&self.work, import);
+                    let (block, _) = luminus_terms::Imports::imported(self.work(), import);
                     match block.has_levels() {
                         true => Some(self.new_site()?),
                         false => None,
@@ -937,7 +944,7 @@ impl<'s> Typing<'s> {
         let type_ = self.mention_type(target, site)?;
         // What may not end the member holds stands where the mention is
         // taken (`holds.rs`).
-        let root = self.state.root();
+        let root = self.state().root();
         let global = self.evaluating(|machine, work| machine.resolve(work, root, target));
         let function = matches!(self.weak_head(type_)?, Value::FunctionType(_));
         let holding = self.mention_holds(target, global, function);
@@ -952,8 +959,12 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Undeclared` where the member has no type yet.
-    pub fn mention_type(&mut self, target: Target, site: Option<Site>) -> Result<Value, Wrong> {
-        let root = self.state.root();
+    pub(crate) fn mention_type(
+        &mut self,
+        target: Target,
+        site: Option<Site>,
+    ) -> Result<Value, Wrong> {
+        let root = self.state().root();
         let mention =
             self.evaluating(|machine, work| machine.mention_of(work, root, target, site))?;
         let global = mention.global();
@@ -961,7 +972,7 @@ impl<'s> Typing<'s> {
         if !self.in_erased()
             && let Value::FunctionType(closure) = self.weak_head(type_)?
         {
-            let node = self.state.region()[closure];
+            let node = self.state().region()[closure];
             // A declared type is closed before it is mentioned, so its
             // kind waits on no unknown.
             match self.kind_read(node) {
@@ -975,7 +986,7 @@ impl<'s> Typing<'s> {
         if !self.in_erased()
             && let Some(Declaration::External {
                 mark: Some(mark), ..
-            }) = self.state.declaration(&self.work, global)
+            }) = self.state().declaration(self.work(), global)
             && matches!(
                 self.held(Some(mark), type_, Held::Linear),
                 Ok(Held::Ghost) | Err(Refusal::Stuck(_))
@@ -1037,25 +1048,25 @@ impl<'s> Typing<'s> {
     /// Opens the frame of a sequence that binds `slots` names, inside an
     /// environment. O(1) in time, and one slot of the region for each
     /// name.
-    pub fn names(&mut self, environment: Environment, slots: usize) -> Names {
-        let frame = self.state.values().frame(environment, slots);
+    pub(crate) fn names(&mut self, environment: Environment, slots: usize) -> Names {
+        let frame = self.state_mut().values().frame(environment, slots);
         Names {
             outside: environment,
             frame,
-            start: self.state.region()[frame].start(),
+            start: self.state().region()[frame].start(),
             given: 0,
             slots: slots as u32,
         }
     }
 
     /// Gives the next name of a sequence a binding of a type and a value.
-    pub fn give_name(
+    pub(crate) fn give_name(
         &mut self,
         sequence: &mut Names,
         type_: Value,
         value: Value,
     ) -> Result<Value, Wrong> {
-        let binding = self.state.values().binding(type_, value);
+        let binding = self.state_mut().values().binding(type_, value);
         self.give_value(sequence, binding)?;
         Ok(binding)
     }
@@ -1069,18 +1080,18 @@ impl<'s> Typing<'s> {
         self.room_in(&mut sequence.names, names);
     }
 
-    pub fn room_in(&mut self, sequence: &mut Names, names: usize) {
+    pub(crate) fn room_in(&mut self, sequence: &mut Names, names: usize) {
         if sequence.left() < names {
             let slots = (2 * sequence.slots as usize).max(names);
             *sequence = self.names(sequence.inside(), slots);
         }
     }
 
-    pub fn give_value(&mut self, sequence: &mut Names, value: Value) -> Result<(), Wrong> {
+    pub(crate) fn give_value(&mut self, sequence: &mut Names, value: Value) -> Result<(), Wrong> {
         if sequence.given == sequence.slots {
             return Err(Wrong::Malformed);
         }
-        self.state
+        self.state_mut()
             .values()
             .give(sequence.start + sequence.given, value);
         sequence.given += 1;
@@ -1093,7 +1104,7 @@ impl<'s> Typing<'s> {
     /// (`sequence_ends`). O(1) in time, and one slot of the region for
     /// each name.
     pub fn sequence(&mut self, node: Fresh, expected: Option<Expected>, slots: usize) -> Sequence {
-        let environment = self.work.environment(node);
+        let environment = self.work().environment(node);
         Sequence {
             outside: environment,
             names: self.names(environment, slots),
@@ -1102,7 +1113,7 @@ impl<'s> Typing<'s> {
             writes: Typing::<'s>::existing(node).is_none(),
             written: Statements::default(),
             opened: Vec::new(),
-            depth: self.work.depth(),
+            depth: self.work().depth(),
             holds: luminus_count::log::Holds::default(),
             holding: false,
             opened_at: self.raised(),
@@ -1144,7 +1155,7 @@ impl<'s> Typing<'s> {
         mark: Option<Class>,
         constant: bool,
     ) -> DeclaringBinding {
-        let inside = self.work.environment(node);
+        let inside = self.work().environment(node);
         self.enter_type();
         DeclaringBinding {
             inside,
@@ -1162,7 +1173,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Misplaced` where the part was made under more binders than that.
-    pub fn statement_part(
+    pub(crate) fn statement_part(
         &mut self,
         at: StatementAt,
         under: u32,
@@ -1178,13 +1189,13 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Misplaced` where the writer stands under more binders than that.
-    pub fn statement_written(
+    pub(crate) fn statement_written(
         &mut self,
         at: StatementAt,
         term: luminus_terms::Term,
         type_: Value,
     ) -> Result<luminus_terms::Term, Wrong> {
-        let writing = &mut self.work;
+        let writing = self.work_mut();
         let made = (writing.depth(), writing.environment_now());
         self.statement_term(at, 0, term, made, type_)
     }
@@ -1201,7 +1212,8 @@ impl<'s> Typing<'s> {
         type_: Value,
     ) -> Result<luminus_terms::Term, Wrong> {
         let (depth, environment) = made;
-        let Some((term, unknown)) = self.work.raise_to(written, depth, at.0.deeper(under)) else {
+        let Some((term, unknown)) = self.work_mut().raise_to(written, depth, at.0.deeper(under))
+        else {
             return Err(Wrong::Misplaced);
         };
         if let Some(unknown) = unknown {
@@ -1213,36 +1225,36 @@ impl<'s> Typing<'s> {
 
     /// Opens, in the writer, the binder of the next name of a sequence a
     /// rule writes, and stands the writer inside it.
-    pub fn named_in(&mut self, sequence: &mut Sequence, name: Option<Name>) {
+    pub(crate) fn named_in(&mut self, sequence: &mut Sequence, name: Option<Name>) {
         let node = Fresh::NEW;
         // The name the writer binds is the value at its level inside the
         // sequence, given already.
-        let level = self.work.depth().next_binder();
-        let named = self.state.region().at_level(sequence.inside(), level);
+        let level = self.work().depth().next_binder();
+        let named = self.state().region().at_level(sequence.inside(), level);
         if let Some(variable) = self.bind_local(node, named) {
             sequence.written.names.push((variable, name));
         }
-        self.work.stand_in(node, sequence.inside());
+        self.work_mut().stand_in(node, sequence.inside());
     }
 
     /// Opens, in the writer, the binder of a local, which keeps the level
     /// of the binder (`Check::level_in`). O(1).
-    pub fn bind_local(
+    pub(crate) fn bind_local(
         &mut self,
         node: Fresh,
         local: Option<Value>,
     ) -> Option<luminus_terms::Variable> {
-        let variable = self.work.bind(node)?;
+        let variable = self.work_mut().bind(node)?;
         if let Some(Value::Local(local)) = local {
             let level = variable.level();
-            self.state.values().set_level(local, level);
+            self.state_mut().values().set_level(local, level);
         }
         Some(variable)
     }
 
     /// The name of a statement: a binding of the value, a binding that
     /// leans on members not decided yet, or a new value.
-    pub fn name_value(
+    pub(crate) fn name_value(
         &mut self,
         sequence: &mut Names,
         (mark, constant, entry): (Option<Class>, bool, luminus_count::log::Entry),
@@ -1253,7 +1265,7 @@ impl<'s> Typing<'s> {
     ) -> Result<Value, Wrong> {
         let name = match verdict {
             Verdict::NoTerm => {
-                let variable = self.state.values().local(type_);
+                let variable = self.state_mut().values().local(type_);
                 self.give_value(sequence, variable)?;
                 variable
             }
@@ -1334,7 +1346,7 @@ impl<'s> Typing<'s> {
         // (`language/syntax.md`, Refinement).
         let variable = match self.evaluating(|machine, work| machine.force(work, whole))? {
             Value::Local(local)
-                if self.state.region()[local].value().is_none() && record.telescope.is_some() =>
+                if self.state().region()[local].value().is_none() && record.telescope.is_some() =>
             {
                 Some(local)
             }
@@ -1355,7 +1367,7 @@ impl<'s> Typing<'s> {
             }
             let binding = match variable {
                 Some(_) => {
-                    let named = self.state.values().local(type_);
+                    let named = self.state_mut().values().local(type_);
                     self.give_value(&mut sequence.names, named)?;
                     named
                 }
@@ -1380,13 +1392,16 @@ impl<'s> Typing<'s> {
         if let (Some(local), Some(telescope)) = (variable, &record.telescope) {
             let given = self.given(telescope);
             let built = match record.constructor {
-                Some(constructor) => self.state.values().rigid(crate::value::RigidNode::new(
-                    constructor.mention(),
-                    Some(given),
-                )),
-                None => self.state.values().tuple(given),
+                Some(constructor) => self
+                    .state_mut()
+                    .values()
+                    .rigid(crate::value::RigidNode::new(
+                        constructor.mention(),
+                        Some(given),
+                    )),
+                None => self.state_mut().values().tuple(given),
             };
-            let before = self.state.region().refined();
+            let before = self.state().region().refined();
             self.refine_local(local, built);
             sequence.opened.push(Opened::Refined(before));
         }
@@ -1450,7 +1465,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `DataOutOfProof`, and the unknown the type waits on.
-    pub fn gives_a_proof(&mut self, type_: Value) -> Rule<()> {
+    pub(crate) fn gives_a_proof(&mut self, type_: Value) -> Rule<()> {
         if self.is_proposition(type_)? {
             Ok(())
         } else {
@@ -1551,13 +1566,13 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// As `infer`.
-    pub fn infer_signature(
+    pub(crate) fn infer_signature(
         &mut self,
         term: Term,
         environment: Environment,
         signature: AwaitedSignature,
     ) -> Rule<Typed> {
-        let signature = match self.work.form(term) {
+        let signature = match self.work().form(term) {
             Form::FunctionType { .. } => Some(signature),
             _ => None,
         };
@@ -1572,7 +1587,7 @@ impl<'s> Typing<'s> {
         environment: Environment,
         signature: Option<AwaitedSignature>,
     ) -> Rule<Typed> {
-        let closed = self.work.is_closed(term);
+        let closed = self.work().is_closed(term);
         let key = (
             term,
             if closed {
@@ -1595,7 +1610,7 @@ impl<'s> Typing<'s> {
             }
         {
             // Only a part that holds nothing is kept (below).
-            let type_ = self.state.values().answer(kept);
+            let type_ = self.state_mut().values().answer(kept);
             return Ok(self.found(term, environment, type_, None));
         }
         let start = self.reading_starts();
@@ -1650,9 +1665,9 @@ impl<'s> Typing<'s> {
     }
 
     /// As `inferable`, of a term of the block in work.
-    pub fn inferable_term(&self, mut term: Term) -> bool {
+    pub(crate) fn inferable_term(&self, mut term: Term) -> bool {
         loop {
-            let form = self.work.form(term);
+            let form = self.work().form(term);
             if Self::checked_only(&form).is_some() {
                 return false;
             }
@@ -1671,7 +1686,7 @@ impl<'s> Typing<'s> {
 
     fn infer_form(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let node = Self::read_node(term, environment);
-        let form = self.work.form(term);
+        let form = self.work().form(term);
         if let Some(wrong) = Self::checked_only(&form) {
             return Err(wrong.into());
         }
@@ -1701,7 +1716,7 @@ impl<'s> Typing<'s> {
             // has the type whoever runs the rules gave it.
             // Where it stands is the builder's, which answers its type.
             Form::Unknown { unknown, under: _ } => {
-                let type_ = self.entries.type_of(unknown).ok_or(Wrong::Malformed)?;
+                let type_ = self.entries().type_of(unknown).ok_or(Wrong::Malformed)?;
                 Ok(self.found(term, environment, type_, None))
             }
             // Refused above (`checked_only`).
@@ -1724,7 +1739,7 @@ impl<'s> Typing<'s> {
     /// applied.
     #[inline(never)]
     fn infer_literal(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let (stated, number, items) = match self.work.form(term) {
+        let (stated, number, items) = match self.work().form(term) {
             Form::Number {
                 type_,
                 negative,
@@ -1747,15 +1762,15 @@ impl<'s> Typing<'s> {
         self.leave();
         self.is_sort(sort?)?;
         let type_ = self.evaluate(stated, environment)?;
-        let root = self.state.root();
-        let known = |check: &mut Self, term: Term| match check.work.form(term) {
+        let root = self.state().root();
+        let known = |check: &mut Self, term: Term| match check.work().form(term) {
             Form::Mention(target, _) => {
                 let global = check.evaluating(|machine, work| machine.resolve(work, root, target));
                 check.known_name(global)
             }
             _ => None,
         };
-        let function = match self.work.form(stated) {
+        let function = match self.work().form(stated) {
             Form::Application { function, .. } => Some(function),
             _ => None,
         };
@@ -1814,7 +1829,7 @@ impl<'s> Typing<'s> {
             primitive: Primitive::Array { repeated },
             type_,
             parts,
-        } = self.work.form(term)
+        } = self.work().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -1847,7 +1862,7 @@ impl<'s> Typing<'s> {
             primitive: Primitive::Sized,
             type_,
             parts,
-        } = self.work.form(term)
+        } = self.work().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -1871,7 +1886,7 @@ impl<'s> Typing<'s> {
     /// optimized gives every arm of a `match` its own place in the frame.
     #[inline(never)]
     fn infer_tuple_type(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::TupleType { binders } = self.work.form(term) else {
+        let Form::TupleType { binders } = self.work().form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
@@ -1910,7 +1925,7 @@ impl<'s> Typing<'s> {
         index: luminus_terms::Index,
         environment: Environment,
     ) -> Rule<Typed> {
-        match self.state.lookup(environment, index)? {
+        match self.state().lookup(environment, index)? {
             Value::Local(local) => self.variable(Self::read_node(term, environment), local),
             _ => Err(Wrong::Malformed.into()),
         }
@@ -1930,7 +1945,7 @@ impl<'s> Typing<'s> {
             None => Some(self.local_level(local, None).ok_or(Wrong::Malformed)?),
         };
         let type_ = self.mention_local(local);
-        let environment = self.work.environment(node);
+        let environment = self.work().environment(node);
         self.captured(local, environment);
         let holding = self.local_holding(local);
         let mut typed = self.typed(node, type_, holding, |builder| {
@@ -1953,7 +1968,7 @@ impl<'s> Typing<'s> {
     /// The type of a field of a value of a finished term.
     #[inline(never)]
     fn infer_projection(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::Projection { value, field } = self.work.form(term) else {
+        let Form::Projection { value, field } = self.work().form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let subject = self.subject();
@@ -1968,7 +1983,7 @@ impl<'s> Typing<'s> {
             primitive: Primitive::FieldAddress { constructor, field },
             type_,
             parts,
-        } = self.work.form(term)
+        } = self.work().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -1985,7 +2000,7 @@ impl<'s> Typing<'s> {
             primitive: Primitive::View,
             type_,
             parts,
-        } = self.work.form(term)
+        } = self.work().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2005,7 +2020,7 @@ impl<'s> Typing<'s> {
     /// The type of a move of a view of a finished term.
     #[inline(never)]
     fn infer_viewed(&mut self, term: Term, environment: Environment, into: bool) -> Rule<Typed> {
-        let Form::Primitive { type_, parts, .. } = self.work.form(term) else {
+        let Form::Primitive { type_, parts, .. } = self.work().form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let token = parts.get(0);
@@ -2023,7 +2038,7 @@ impl<'s> Typing<'s> {
     /// term.
     #[inline(never)]
     fn infer_tag(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::Primitive { type_, parts, .. } = self.work.form(term) else {
+        let Form::Primitive { type_, parts, .. } = self.work().form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let (token, value) = (parts.get(0), parts.get(1));
@@ -2045,7 +2060,7 @@ impl<'s> Typing<'s> {
             primitive: Primitive::Cut { through },
             type_: pieces,
             parts,
-        } = self.work.form(term)
+        } = self.work().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2071,7 +2086,7 @@ impl<'s> Typing<'s> {
             primitive: Primitive::Mend { through },
             type_,
             parts,
-        } = self.work.form(term)
+        } = self.work().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2094,7 +2109,7 @@ impl<'s> Typing<'s> {
         let Form::Application {
             function,
             arguments,
-        } = self.work.form(term)
+        } = self.work().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2206,13 +2221,13 @@ impl<'s> Typing<'s> {
             branches,
             default,
             respects,
-        } = self.work.form(term)
+        } = self.work().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
         let own: Vec<u32> = branches.iter().map(|(number, _)| number).collect();
         let default = default.is_some();
-        let motive = self.work.branch_form(motive);
+        let motive = self.work().branch_form(motive);
         if motive.names.len() != 1 {
             return Err(Wrong::BinderCount.into());
         }
@@ -2284,7 +2299,7 @@ impl<'s> Typing<'s> {
             to,
             proof,
             value,
-        } = self.work.form(term)
+        } = self.work().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2308,7 +2323,7 @@ impl<'s> Typing<'s> {
             goal,
             locals,
             certificate,
-        } = self.work.form(term)
+        } = self.work().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2328,7 +2343,7 @@ impl<'s> Typing<'s> {
             left,
             right,
             proof,
-        } = self.work.form(term)
+        } = self.work().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2353,7 +2368,7 @@ impl<'s> Typing<'s> {
         statement: Option<StatementCursor>,
         arm: Arm,
     ) -> Result<Option<luminus_terms::Branch>, Wrong> {
-        let (branches, default) = match (self.work.form(term), statement) {
+        let (branches, default) = match (self.work().form(term), statement) {
             (
                 Form::Match {
                     branches, default, ..
@@ -2389,7 +2404,7 @@ impl<'s> Typing<'s> {
     ) -> Rule<BranchPart> {
         let branch = self.branch_of(term, statement, offer.arm)?;
         let form = self
-            .work
+            .work()
             .branch_form(branch.ok_or_else(|| missing(offer.arm))?);
         if form.names.len() != offer.fields.len() + offer.hypotheses.len()
             || form.hypotheses.len() != offer.hypotheses.len()
@@ -2410,11 +2425,11 @@ impl<'s> Typing<'s> {
         let Form::Match {
             respects: Some(proof),
             ..
-        } = self.work.form(term)
+        } = self.work().form(term)
         else {
             return Err(Wrong::Fault(luminus_work::run::FaultKind::QuotientRead).into());
         };
-        let form = self.work.branch_form(proof);
+        let form = self.work().branch_form(proof);
         if form.names.len() != 3 || !form.hypotheses.is_empty() {
             return Err(Wrong::BinderCount.into());
         }
@@ -2430,7 +2445,7 @@ impl<'s> Typing<'s> {
         statement: Option<StatementCursor>,
         hypothesis: &Hypothesis<'_>,
     ) -> Rule<Option<Value>> {
-        let taken = match (self.work.form(term), statement) {
+        let taken = match (self.work().form(term), statement) {
             (Form::Sequence { statements, .. }, Some(cursor)) => match statements.read(cursor) {
                 Some((
                     SequenceStatement::Take {
@@ -2448,7 +2463,7 @@ impl<'s> Typing<'s> {
             Some(stated) => stated,
             None => {
                 let branch = self.branch_of(term, statement, hypothesis.arm)?;
-                self.work
+                self.work()
                     .branch_form(branch.ok_or_else(|| missing(hypothesis.arm))?)
                     .hypotheses
             }
@@ -2486,7 +2501,7 @@ impl<'s> Typing<'s> {
     /// before its parameters were given, which the rule would no longer
     /// find. `builds` says the term is the type of a constructor, with
     /// how many binders of its former it starts with.
-    pub fn infer_function_type(
+    pub(crate) fn infer_function_type(
         &mut self,
         term: Term,
         environment: Environment,
@@ -2498,7 +2513,7 @@ impl<'s> Typing<'s> {
 
     /// The rule of a function type over a finished term, with the level
     /// of the sort of each binder.
-    pub fn infer_function_type_levels(
+    pub(crate) fn infer_function_type_levels(
         &mut self,
         term: Term,
         environment: Environment,
@@ -2509,7 +2524,7 @@ impl<'s> Typing<'s> {
             kind,
             binders,
             result,
-        } = self.work.form(term)
+        } = self.work().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2535,7 +2550,7 @@ impl<'s> Typing<'s> {
         environment: Environment,
         expected: Option<Expected>,
     ) -> Rule<(Sequence, Term)> {
-        let Form::Sequence { statements, result } = self.work.form(term) else {
+        let Form::Sequence { statements, result } = self.work().form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let (slots, mut cursor) = (statements.slots() as usize, statements.start());
@@ -2543,7 +2558,7 @@ impl<'s> Typing<'s> {
         loop {
             // The statement is read again from its place, so that nothing
             // of the term is held while a rule runs.
-            let read: Option<(Statement, StatementCursor)> = match self.work.form(term) {
+            let read: Option<(Statement, StatementCursor)> = match self.work().form(term) {
                 Form::Sequence { statements, .. } => {
                     statements.read(cursor).map(|(statement, next)| {
                         let statement = match statement {
@@ -2606,7 +2621,7 @@ impl<'s> Typing<'s> {
             let Some((statement, next)) = read else {
                 break;
             };
-            self.state.step()?;
+            self.state_mut().step()?;
             match statement {
                 Statement::Bind {
                     type_,
@@ -2741,7 +2756,12 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
-    pub fn check(&mut self, term: Term, environment: Environment, expected: Value) -> Rule<Typed> {
+    pub(crate) fn check(
+        &mut self,
+        term: Term,
+        environment: Environment,
+        expected: Value,
+    ) -> Rule<Typed> {
         Self::part(self, |check| {
             check.walk_checked(term, environment, expected, None)
         })
@@ -2753,14 +2773,14 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// As `check`, and `Malformed` where the term is no function.
-    pub fn check_body(
+    pub(crate) fn check_body(
         &mut self,
         term: Term,
         environment: Environment,
         expected: Value,
         body: AwaitedBody,
     ) -> Rule<Typed> {
-        if !matches!(self.work.form(term), Form::Function { .. }) {
+        if !matches!(self.work().form(term), Form::Function { .. }) {
             return Err(Wrong::Malformed.into());
         }
         Self::part(self, |check| {
@@ -2775,7 +2795,7 @@ impl<'s> Typing<'s> {
         expected: Value,
         body: Option<AwaitedBody>,
     ) -> Rule<Typed> {
-        match self.work.form(term) {
+        match self.work().form(term) {
             Form::Function { .. } => {
                 return self
                     .nested(|check| check.check_function(term, environment, expected, body));
@@ -2815,7 +2835,7 @@ impl<'s> Typing<'s> {
             kind,
             binders,
             body,
-        } = self.work.form(term)
+        } = self.work().form(term)
         else {
             return Err(Wrong::Malformed.into());
         };
@@ -2852,7 +2872,7 @@ impl<'s> Typing<'s> {
         environment: Environment,
         expected: Value,
     ) -> Rule<Typed> {
-        let Form::Tuple { fields } = self.work.form(term) else {
+        let Form::Tuple { fields } = self.work().form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let fields: Vec<Term> = fields.iter().collect();
@@ -2903,15 +2923,15 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a term no typed term reduces to.
-    pub fn under(
+    pub(crate) fn under(
         &mut self,
         term: Term,
         environment: Environment,
         value: Value,
     ) -> Result<Value, Wrong> {
-        let frame = self.state.values().frame(environment, 1);
-        let start = self.state.region()[frame].start();
-        self.state.values().give(start, value);
+        let frame = self.state_mut().values().frame(environment, 1);
+        let start = self.state().region()[frame].start();
+        self.state_mut().values().give(start, value);
         self.evaluate(term, Environment::of(environment, frame, 1))
     }
 }

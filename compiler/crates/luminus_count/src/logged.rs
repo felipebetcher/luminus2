@@ -2,7 +2,7 @@
 //! writes nothing. The rules keep the log for its own count and holds
 //! nothing of a search; a search that asks what a path used builds its
 //! own index of the log from this view (`luminus_checker`,
-//! `tokens/index.rs`).
+//! `state/path_index.rs`).
 //!
 //! The log grows at its end, and a checkpoint taken back cuts it
 //! (`Check::rollback`). Each event has a stamp, given once and never
@@ -23,6 +23,7 @@
 use crate::layer::Counting;
 use crate::log::{Event, NONE, SubjectKind};
 use crate::value::{Local, Origin, Value};
+use luminus_work::for_rules::WorkForRules;
 
 use luminus_work::run::Spot;
 
@@ -89,7 +90,7 @@ impl<'s> Counting<'s> {
         match self.count.events[at as usize] {
             Event::Use { local, place } => LoggedEvent::Use { local, place },
             Event::Bind { local, field, .. } => {
-                let of = match self.state.region()[local].origin() {
+                let of = match self.state().region()[local].origin() {
                     Origin::Field {
                         from: Value::Local(of),
                         ..

@@ -76,6 +76,8 @@
 //! the positions open, one binder for each local bound, and the
 //! analyses' own.
 
+use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_work::for_rules::WorkForRules;
 mod captured;
 mod closed;
 pub mod compiled;
@@ -583,7 +585,7 @@ impl<'s> Counting<'s> {
     /// # Errors
     ///
     /// The bound of the check, and a type no typed term has.
-    pub fn settle(&mut self) -> Result<Faults<'s>, Wrong> {
+    pub(crate) fn settle(&mut self) -> Result<Faults<'s>, Wrong> {
         if self.count.part_dropped() {
             return Err(Wrong::PartDropped);
         }
@@ -645,7 +647,7 @@ impl<'s> Counting<'s> {
         }
         let events = std::mem::take(&mut self.count.events);
         let place = self.count.place;
-        let refined = self.state.region().refined();
+        let refined = self.state().region().refined();
         self.refine_to(engine.refined);
         // The records are read from the member's, each where its `Part`
         // stands: `returns` holds where to go on after each, and whether
@@ -727,7 +729,7 @@ impl<'s> Counting<'s> {
             }
         }
         debug_assert!(self.count.events.is_empty(), "the replay logs no event");
-        engine.refined = self.state.region().refined();
+        engine.refined = self.state().region().refined();
         self.refine_to(refined);
         self.count.place = place;
         self.count.events = events;
@@ -868,11 +870,11 @@ impl<'s> Counting<'s> {
                 if replay.paths.tracked() && inside != Held::Ghost {
                     inside = Held::Tracked;
                 }
-                let origin = self.state.region()[local].origin();
+                let origin = self.state().region()[local].origin();
                 let held = if replay.paths.erased() {
                     Held::Ghost
                 } else {
-                    let type_ = self.state.region()[local].type_();
+                    let type_ = self.state().region()[local].type_();
                     match (origin, self.held(mark, type_, inside)?) {
                         // A constant is made again at each mention
                         // (`language/values.md`, In code that runs).
@@ -888,7 +890,7 @@ impl<'s> Counting<'s> {
                 // which can be built has ended (rule 5 of Rules): what it
                 // leaves is excused, as after a `match` with no branch, but
                 // for the value that ended it, which is held at its class.
-                let type_ = self.state.region()[local].type_();
+                let type_ = self.state().region()[local].type_();
                 let never = matches!(
                     self.built(type_),
                     Ok(luminus_conversion::built::Built::Never)
@@ -1028,7 +1030,7 @@ impl<'s> Counting<'s> {
                 each!(replay, branches_begin(events, index));
             }
             Event::Branch => {
-                let refined = self.state.region().refined();
+                let refined = self.state().region().refined();
                 let paths = &mut replay.paths;
                 let branches = paths.matches.last_mut().ok_or(Wrong::Malformed)?;
                 paths.never_returns = branches.never_returns;
@@ -1250,7 +1252,7 @@ impl<'s> Counting<'s> {
     ) -> Rule<(Local, Vec<(u32, Value, Option<Class>)>)> {
         let mut taken = 0;
         while let Some(&(field, _, _)) = parts.get(taken) {
-            let node = self.state.region()[local];
+            let node = self.state().region()[local];
             let (true, Some(value)) = (node.refined(), node.value()) else {
                 break;
             };
@@ -1264,13 +1266,13 @@ impl<'s> Counting<'s> {
             else {
                 break;
             };
-            let parameters = self.state.parameters(&self.work, former)?;
+            let parameters = self.state().parameters(self.work(), former)?;
             let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
             let position = parameters.checked_add(field).ok_or(Wrong::Malformed)?;
             if position >= given.count() {
                 break;
             }
-            let Some(Value::Local(inner)) = self.state.region().value(given.start() + position)
+            let Some(Value::Local(inner)) = self.state().region().value(given.start() + position)
             else {
                 break;
             };

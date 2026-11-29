@@ -72,7 +72,9 @@
 //! Space: one entry for each mention logged and one word for each
 //! argument of a call, until the member is checked.
 
+use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Declaration, Measure, Member, Read};
+use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
 use crate::value::{Arguments, Elimination, Global, Head, Local, Neutral, Value};
@@ -440,7 +442,7 @@ impl Recursion {
 impl<'s> Typing<'s> {
     /// The body in work ends: it is in work no more, and where its
     /// parameters were last stays for a walk taken up that stood in it.
-    pub fn body_ends(&mut self) -> Option<Caller> {
+    pub(crate) fn body_ends(&mut self) -> Option<Caller> {
         let recursion = &mut self.recursion;
         let caller = recursion.callers.pop()?;
         if let Some(begun) = caller
@@ -453,7 +455,7 @@ impl<'s> Typing<'s> {
         Some(caller)
     }
 
-    pub fn body_begins(&mut self, body: Body) -> AwaitedBody {
+    pub(crate) fn body_begins(&mut self, body: Body) -> AwaitedBody {
         // The member whose body the rules begin first in a statement is
         // the one its logs are kept under (`ends.rs`).
         if let (true, Body::Member(member)) = (self.recursion.callers.is_empty(), body) {
@@ -481,7 +483,7 @@ impl<'s> Typing<'s> {
 
     /// Where a part stands that a driver walks later: the innermost body
     /// and entry of a label in work. O(1).
-    pub fn stood(&self) -> Stood {
+    pub(crate) fn stood(&self) -> Stood {
         Stood {
             body: self.recursion.callers.last().map(|caller| caller.serial),
             label: self.recursion.labels.last().map(|entry| entry.serial),
@@ -500,7 +502,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Malformed` where it stood in a body of a statement that ended.
-    pub fn stand_where(&mut self, stood: Stood) -> Result<SetAside, Wrong> {
+    pub(crate) fn stand_where(&mut self, stood: Stood) -> Result<SetAside, Wrong> {
         let recursion = &mut self.recursion;
         let mut bodies = Vec::new();
         let mut at = stood.body;
@@ -566,7 +568,7 @@ impl<'s> Typing<'s> {
 
     /// Gives back what `stand_where` set aside, once the walk taken up is
     /// done: what ended stands no more.
-    pub fn stand_back(&mut self, aside: SetAside) {
+    pub(crate) fn stand_back(&mut self, aside: SetAside) {
         let SetAside {
             bodies,
             above,
@@ -584,14 +586,14 @@ impl<'s> Typing<'s> {
 
     /// Says that what is walked until `join_body_calls` ends it is the
     /// function of the join point `local`, which is given the answer.
-    pub fn join_body_begins(&mut self, local: Local) -> AwaitedBody {
+    pub(crate) fn join_body_begins(&mut self, local: Local) -> AwaitedBody {
         self.body_begins(Body::Join(local))
     }
 
     /// What each argument of each call of the join point in work in its
     /// function is, of its binders; `ends` says its function is walked,
     /// and it is in work no more.
-    pub fn join_body_calls(&mut self, ends: bool) -> Result<Vec<Box<[Passed]>>, Wrong> {
+    pub(crate) fn join_body_calls(&mut self, ends: bool) -> Result<Vec<Box<[Passed]>>, Wrong> {
         let caller = match self.recursion.callers.last() {
             Some(caller) if matches!(caller.body, Body::Join(_)) && !caller.ended => caller,
             _ => return Err(Wrong::Malformed),
@@ -623,7 +625,7 @@ impl<'s> Typing<'s> {
     }
 
     /// What each argument is, those left to be read read now.
-    pub fn read_later(
+    pub(crate) fn read_later(
         &mut self,
         arguments: &[Argument],
         parameters: &[Local],
@@ -641,7 +643,7 @@ impl<'s> Typing<'s> {
     /// be the body in work. The answer says what that body is: of a
     /// definition, or of a join point, whose function is counted as one
     /// (`log.rs`).
-    pub fn function_of_caller(&mut self, awaited: AwaitedBody) -> Result<bool, Wrong> {
+    pub(crate) fn function_of_caller(&mut self, awaited: AwaitedBody) -> Result<bool, Wrong> {
         let caller = match self.recursion.callers.last_mut() {
             Some(caller) if caller.serial == awaited.serial => caller,
             _ => return Err(Wrong::Malformed),
@@ -654,7 +656,7 @@ impl<'s> Typing<'s> {
     /// The function type whose rule starts is the declared type
     /// `awaited`, of the member in work, whose binders are then its
     /// parameters.
-    pub fn signature_of_caller(&mut self, awaited: AwaitedSignature) -> Result<(), Wrong> {
+    pub(crate) fn signature_of_caller(&mut self, awaited: AwaitedSignature) -> Result<(), Wrong> {
         match self.recursion.callers.last() {
             Some(caller) if caller.serial == awaited.serial => {}
             _ => return Err(Wrong::Malformed),
@@ -676,7 +678,7 @@ impl<'s> Typing<'s> {
     }
 
     /// A binder of the function that is the body in work.
-    pub fn parameter_of_caller(&mut self, local: Value) {
+    pub(crate) fn parameter_of_caller(&mut self, local: Value) {
         if let (Some(caller), Value::Local(local)) = (self.recursion.callers.last(), local) {
             self.recursion.parameters[caller.parameters].push(local);
         }
@@ -685,7 +687,7 @@ impl<'s> Typing<'s> {
     /// Says that what may not end stands here, in the body in work, and
     /// holds no field of a value: its definition may not end, and it is
     /// refused where nothing runs.
-    pub fn may_not_end(&mut self) {
+    pub(crate) fn may_not_end(&mut self) {
         if let Some((member, _)) = self.member_in_work() {
             self.recursion.not_ending.push((
                 member,
@@ -699,7 +701,7 @@ impl<'s> Typing<'s> {
     }
 
     /// The innermost body in work of a definition.
-    pub fn member_in_work(&self) -> Option<(Member, usize)> {
+    pub(crate) fn member_in_work(&self) -> Option<(Member, usize)> {
         self.recursion
             .callers
             .iter()
@@ -715,20 +717,22 @@ impl<'s> Typing<'s> {
     /// The rule of a mention, for a definition of the block in work
     /// mentioned in a body: where its cycle is not whole, the mention is
     /// logged.
-    pub fn mention_in_cycle(&mut self, global: Global) {
+    pub(crate) fn mention_in_cycle(&mut self, global: Global) {
         let Some((caller, _)) = self.member_in_work() else {
             return;
         };
-        if self.state.block_of(global).is_some() || self.state.whole(&self.work, global.member()) {
+        if self.state().block_of(global).is_some()
+            || self.state().whole(self.work(), global.member())
+        {
             return;
         }
         // A `type` declared ahead, before its statement, is no
         // definition: the block holds it as the former it becomes.
         if !matches!(
-            self.state.declaration(&self.work, global),
+            self.state().declaration(self.work(), global),
             Some(Declaration::Definition { .. } | Declaration::Declared { .. })
         ) || matches!(
-            self.work.declaration(global.member()),
+            self.work().declaration(global.member()),
             Some(Declaration::Former { .. })
         ) {
             return;
@@ -745,7 +749,7 @@ impl<'s> Typing<'s> {
 
     /// The mention the function of a call is, where it was logged: the
     /// function is the definition alone, mentioned last.
-    pub fn callee_in_cycle(&mut self, function: Value) -> Result<Option<usize>, Wrong> {
+    pub(crate) fn callee_in_cycle(&mut self, function: Value) -> Result<Option<usize>, Wrong> {
         let Some(mention) = self.recursion.callee.take() else {
             return Ok(None);
         };
@@ -754,21 +758,21 @@ impl<'s> Typing<'s> {
         else {
             return Ok(None);
         };
-        let node = self.state.region()[neutral];
+        let node = self.state().region()[neutral];
         let (Head::Definition(definition), None, None) =
             (node.head(), node.of(), node.elimination())
         else {
             return Ok(None);
         };
         let global = definition.global();
-        let of_mention = self.state.block_of(global).is_none()
+        let of_mention = self.state().block_of(global).is_none()
             && self.recursion.mentions[mention].callee == global.member();
         Ok(of_mention.then_some(mention))
     }
 
     /// Writes on a mention that it is the function of a call, with what
     /// each argument is.
-    pub fn called_in_cycle(
+    pub(crate) fn called_in_cycle(
         &mut self,
         mention: usize,
         arguments: Arguments,
@@ -789,7 +793,7 @@ impl<'s> Typing<'s> {
             for (position, argument) in read.iter_mut().enumerate() {
                 if matches!(argument, Argument::Read(Passed::Other)) {
                     let value = self
-                        .state
+                        .state()
                         .region()
                         .value(arguments.start() + position as u32)
                         .ok_or(Wrong::Malformed)?;
@@ -809,12 +813,12 @@ impl<'s> Typing<'s> {
     /// Whether a callee is a label whose entry is walked: a call of it is
     /// a jump to the rest of its sequence, and no call of a function.
     /// O(the labels in work).
-    pub fn jumps_to(&self, function: Value) -> bool {
+    pub(crate) fn jumps_to(&self, function: Value) -> bool {
         matches!(function, Value::Local(local)
             if self.recursion.labels.iter().any(|entry| entry.label == local))
     }
 
-    pub fn label_entry_begins(&mut self, label: Local) {
+    pub(crate) fn label_entry_begins(&mut self, label: Local) {
         let recursion = &mut self.recursion;
         let serial = recursion.begun_labels.len() as u32;
         let around = recursion.labels.last().map(|entry| entry.serial);
@@ -830,7 +834,7 @@ impl<'s> Typing<'s> {
     /// The entry of the label walked last ends: each of its parameters,
     /// in order, stands for what the calls of the entry gave it. A label
     /// is called nowhere else, so that is every value it takes.
-    pub fn label_entered(&mut self, parameters: &[Value]) {
+    pub(crate) fn label_entered(&mut self, parameters: &[Value]) {
         let Some(LabelEntry { calls, .. }) = self.recursion.labels.pop() else {
             return;
         };
@@ -848,7 +852,11 @@ impl<'s> Typing<'s> {
     /// A call whose function is a join point in work, kept with it; or a
     /// label whose entry is walked, whose arguments are kept for its
     /// parameters.
-    pub fn join_called(&mut self, function: Value, arguments: Arguments) -> Result<(), Wrong> {
+    pub(crate) fn join_called(
+        &mut self,
+        function: Value,
+        arguments: Arguments,
+    ) -> Result<(), Wrong> {
         let Value::Local(local) = function else {
             return Ok(());
         };
@@ -863,7 +871,7 @@ impl<'s> Typing<'s> {
             }
             let given = (0..arguments.count())
                 .map(|position| {
-                    self.state
+                    self.state()
                         .region()
                         .value(arguments.start() + position)
                         .ok_or(Wrong::Malformed)
@@ -889,7 +897,7 @@ impl<'s> Typing<'s> {
                 let binders = self.recursion.joins_walked[walked].1.clone();
                 for (position, binder) in binders.into_iter().enumerate() {
                     let given = self
-                        .state
+                        .state()
                         .region()
                         .value(arguments.start() + position as u32)
                         .ok_or(Wrong::Malformed)?;
@@ -927,12 +935,12 @@ impl<'s> Typing<'s> {
         (0..arguments.count())
             .map(|position| {
                 let value = self
-                    .state
+                    .state()
                     .region()
                     .value(arguments.start() + position)
                     .ok_or(Wrong::Malformed)?;
                 let forced = self.evaluating(|machine, work| machine.force(work, value))?;
-                Ok(if self.state.flexible(forced).is_some() {
+                Ok(if self.state().flexible(forced).is_some() {
                     Argument::Later(value)
                 } else {
                     Argument::Read(self.passed(value, &parameters)?)
@@ -942,13 +950,17 @@ impl<'s> Typing<'s> {
     }
 
     /// What a value is of `parameters`. O(the depth of the piece).
-    pub fn passed(&mut self, mut value: Value, parameters: &[Local]) -> Result<Passed, Wrong> {
+    pub(crate) fn passed(
+        &mut self,
+        mut value: Value,
+        parameters: &[Local],
+    ) -> Result<Passed, Wrong> {
         // Whether the value is below what the walk stands at, and
         // whether it is so only if what the walk stands at is a piece:
         // it was reached by applying it.
         let (mut strict, mut applied) = (false, false);
         loop {
-            self.state.step()?;
+            self.state_mut().step()?;
             value = self.evaluating(|machine, work| machine.force(work, value))?;
             match value {
                 Value::Local(local) => {
@@ -960,10 +972,10 @@ impl<'s> Typing<'s> {
                             (false, false) => Passed::Same(position),
                         });
                     }
-                    if let Some(from) = self.state.region()[local].origin().taken_from() {
+                    if let Some(from) = self.state().region()[local].origin().taken_from() {
                         (strict, applied) = (true, false);
                         value = from;
-                    } else if let Some(bound) = self.state.opened_local(local) {
+                    } else if let Some(bound) = self.state_mut().opened_local(local) {
                         value = bound;
                     } else if let Some(at) = self
                         .recursion
@@ -1028,13 +1040,13 @@ impl<'s> Typing<'s> {
     /// applications alone, and whether the first of them is a
     /// projection. O(the eliminations).
     fn made_of(&self, neutral: Neutral) -> Option<(Local, bool)> {
-        let local = self.state.region().piece_of(Value::Neutral(neutral))?;
+        let local = self.state().region().piece_of(Value::Neutral(neutral))?;
         let mut at = neutral;
-        while let Some(of) = self.state.region()[at].of() {
+        while let Some(of) = self.state().region()[at].of() {
             at = of;
         }
         let projected = matches!(
-            self.state.region()[at].elimination(),
+            self.state().region()[at].elimination(),
             Some(Elimination::Project(_))
         );
         Some((local, projected))
@@ -1076,7 +1088,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn take_mentions(&mut self) -> Result<Vec<CycleMention>, Wrong> {
+    pub(crate) fn take_mentions(&mut self) -> Result<Vec<CycleMention>, Wrong> {
         self.recursion.callers.clear();
         self.recursion.callee = None;
         // What an argument is of the parameters is read now, when what
@@ -1100,13 +1112,13 @@ impl<'s> Typing<'s> {
 
     /// The places the bodies held what may not end, each with its
     /// definition, since they were last taken.
-    pub fn take_not_ending(&mut self) -> Vec<(Member, luminus_terms::Holds)> {
+    pub(crate) fn take_not_ending(&mut self) -> Vec<(Member, luminus_terms::Holds)> {
         std::mem::take(&mut self.recursion.not_ending)
     }
 
     /// What the bodies held of definitions whose places were not stated
     /// yet, since they were last taken.
-    pub fn take_asked(&mut self) -> Vec<crate::holds::HoldsQuestion> {
+    pub(crate) fn take_asked(&mut self) -> Vec<crate::holds::HoldsQuestion> {
         std::mem::take(&mut self.recursion.asked)
     }
 }
@@ -1138,7 +1150,7 @@ impl<'s> Typing<'s> {
             }
             let mut itself = self.evaluating(|machine, work| machine.force(work, value))?;
             while let Value::Local(local) = itself
-                && let Some(bound) = self.state.opened_local(local)
+                && let Some(bound) = self.state_mut().opened_local(local)
             {
                 itself = self.evaluating(|machine, work| machine.force(work, bound))?;
             }

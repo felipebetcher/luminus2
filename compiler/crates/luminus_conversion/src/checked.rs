@@ -14,6 +14,7 @@ use crate::spine::Stepped;
 use crate::value::Elimination;
 use crate::value::Value;
 use luminus_terms::Declaration;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::layer::Nesting;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
@@ -29,7 +30,7 @@ impl<'s> Converting<'s> {
     /// is no such call. The value is one neutral's cell, so a check
     /// computes it once. O(the steps of the run, and the nodes of the
     /// value).
-    pub fn checked_call(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
+    pub(crate) fn checked_call(&mut self, spine: &Spine) -> Result<Option<Stepped>, Wrong> {
         let Some(DefinitionCalled {
             at,
             mention,
@@ -39,11 +40,11 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        if !self.state.runs_in_checker(&self.work, mention) {
+        if !self.state().runs_in_checker(self.work(), mention) {
             return Ok(None);
         }
         let Some(Declaration::Definition { body, .. }) =
-            self.state.declaration(&self.work, mention.global())
+            self.state().declaration(self.work(), mention.global())
         else {
             return Ok(None);
         };
@@ -73,38 +74,40 @@ impl<'s> Converting<'s> {
     }
 
     fn value_form_here(&mut self, value: Value) -> Result<Value, Wrong> {
-        self.state.step()?;
+        self.state_mut().step()?;
         let value = self.weak_head(value)?;
         let parts = |check: &mut Self, given: crate::value::Arguments| {
             let mut parts = Vec::with_capacity(given.count() as usize);
             for position in 0..given.count() {
                 let part = check
-                    .state
+                    .state()
                     .region()
                     .value(given.start() + position)
                     .ok_or(Wrong::Malformed)?;
                 parts.push(check.value_form(part)?);
             }
-            Ok::<_, Wrong>(check.state.run_of(&parts))
+            Ok::<_, Wrong>(check.state_mut().run_of(&parts))
         };
         Ok(match value {
             Value::Rigid(rigid) => {
-                let node = self.state.region()[rigid];
+                let node = self.state().region()[rigid];
                 match node.arguments() {
                     Some(given) => {
                         let arguments = parts(self, given)?;
-                        self.state.values().rigid(crate::value::RigidNode::new(
-                            node.mention(),
-                            Some(arguments),
-                        ))
+                        self.state_mut()
+                            .values()
+                            .rigid(crate::value::RigidNode::new(
+                                node.mention(),
+                                Some(arguments),
+                            ))
                     }
                     None => value,
                 }
             }
             Value::Tuple(tuple) => {
-                let fields = self.state.region()[tuple].fields();
+                let fields = self.state().region()[tuple].fields();
                 let fields = parts(self, fields)?;
-                self.state.values().tuple(fields)
+                self.state_mut().values().tuple(fields)
             }
             _ => value,
         })
@@ -114,7 +117,7 @@ impl<'s> Converting<'s> {
     /// compiled with no `constant` written: its type is a sort, or a
     /// family of types, a function type whose result is a sort
     /// (`language/values.md`, Keys). O(the binders of the family).
-    pub fn chosen_at_compile_time(&mut self, type_: Value) -> Result<bool, Wrong> {
+    pub(crate) fn chosen_at_compile_time(&mut self, type_: Value) -> Result<bool, Wrong> {
         match self.weak_head(type_)? {
             Value::Sort(..) => Ok(true),
             Value::FunctionType(_) => {
@@ -136,7 +139,7 @@ impl<'s> Converting<'s> {
     /// Whether a function type of the closure has what is chosen at
     /// compile time: a key, or a binder whose type is a sort or a family
     /// of types. O(the binders, and those of each family).
-    pub fn chooses_at_compile_time(&mut self, closure: crate::value::Closure) -> Rule<bool> {
+    pub(crate) fn chooses_at_compile_time(&mut self, closure: crate::value::Closure) -> Rule<bool> {
         let mut telescope = self.telescope_of(closure)?;
         while telescope.given() < telescope.count() {
             if self.next_binder(&telescope)?.constant {

@@ -11,7 +11,10 @@ use crate::brackets::Driver;
 use crate::layer::Typing;
 use crate::value::Closure;
 use crate::value::{Environment, Refinement, Value};
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::unify::Equation;
+use luminus_count::for_rules::CountingForRules;
+use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::{Refusal, Wrong};
 
 /// A constructor that fits a value, asked before a split is written
@@ -42,7 +45,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `NotAnInductive`, and the unknown an index waits on.
-    pub fn probe(
+    pub(crate) fn probe(
         &mut self,
         type_: Value,
         value: Value,
@@ -52,14 +55,14 @@ impl<'s> Typing<'s> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Err(Wrong::NotAnInductive.into());
         };
-        let former = self.state.region()[rigid];
+        let former = self.state().region()[rigid];
         let Some(constructor) =
-            self.state
-                .constructor_mention(&self.work, former.mention(), number as usize)
+            self.state()
+                .constructor_mention(self.work(), former.mention(), number as usize)
         else {
             return Err(Wrong::BranchCount.into());
         };
-        let before = self.state.region().refined();
+        let before = self.state().region().refined();
         let fitted = self.fit::<Refusal>(former, constructor, type_, value, environment);
         let hypotheses = match &fitted {
             Ok(Some(fitted)) => self.bound_equations(fitted.left()),
@@ -118,7 +121,7 @@ impl<'s> Typing<'s> {
     }
 
     /// Ends what a probe defined.
-    pub fn unprobe(&mut self, probe: Probe) {
+    pub(crate) fn unprobe(&mut self, probe: Probe) {
         self.refine_to(probe.before);
     }
 }
@@ -130,7 +133,7 @@ impl<'s> Typing<'s> {
     /// probe of the variable. None where the constructor does not fit a
     /// variable, or the type waits, and the branch states what it stated.
     /// O(one unification).
-    pub fn bound_on_a_variable(
+    pub(crate) fn bound_on_a_variable(
         &mut self,
         value: Value,
         number: u32,
@@ -140,7 +143,7 @@ impl<'s> Typing<'s> {
             return Ok(None);
         };
         let variable = self.new_variable(of);
-        let environment = self.state.region()[closure].environment();
+        let environment = self.state().region()[closure].environment();
         match self.probe(of, variable, number, environment) {
             Ok(Some(probe)) => {
                 let bound = probe.hypotheses.len();

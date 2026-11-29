@@ -3,14 +3,14 @@
 
 use std::fmt::Write;
 
-use luminus_checker::{
-    Below, BlockSource, Elaborated, Header, Names, Program, Roles, blocks, elaborate,
-    roles_declared,
+use luminus_checker::elaborate;
+use luminus_names::{
+    Below, BlockSource, Elaborated, Header, Names, Program, Roles, blocks, roles_declared,
 };
+use luminus_rules::terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement};
 use luminus_rules::{Admissions, Collection, Limits, Region, Tuning};
 use luminus_structures::Set;
 use luminus_syntax::parse;
-use luminus_terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement};
 
 const NATURALS: &str = "
 #[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
@@ -199,7 +199,7 @@ second = function (flag) { flag };
 
 #[test]
 fn a_block_states_the_list_each_definition_ends_by() {
-    use luminus_terms::Measure::{Parameter, Rank};
+    use luminus_rules::terms::Measure::{Parameter, Rank};
 
     // `ackermann` goes down on its first parameter, then on its second.
     // `start` passes its parameter as it is to `finish`, which calls it
@@ -223,7 +223,7 @@ start = function (n: Natural) -> Natural { finish(n) };
 finish = function (n) { match n { .Zero { .Zero } .Successor(p) { start(p) } } };
 ",
     );
-    let orders = |found: &Elaborated| -> Vec<Vec<luminus_terms::Measure>> {
+    let orders = |found: &Elaborated| -> Vec<Vec<luminus_rules::terms::Measure>> {
         let block = found.block().unwrap();
         block
             .members()
@@ -386,7 +386,7 @@ held = Holds(function (n) { m = Natural.Successor(n); .(low, high) = pair(m); hi
     assert_eq!(kinds, [true, false]);
     assert!(matches!(
         block.form(result),
-        Form::Variable(luminus_terms::Index::INNERMOST)
+        Form::Variable(luminus_rules::terms::Index::INNERMOST)
     ));
 }
 
@@ -569,7 +569,7 @@ long = function (start: Natural) -> Natural {
 /// what the admissions checks.
 #[test]
 fn a_cycle_of_thousands_of_actions_is_ranked_along_its_calls() {
-    use luminus_terms::Acts;
+    use luminus_rules::terms::Acts;
     use std::fmt::Write;
 
     const MEMBERS: usize = 3000;
@@ -841,7 +841,7 @@ struct Stated {
 
 /// The mention nodes of a block, and how many there would be if a site
 /// were no part of a mention.
-fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
+fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
     let mut seen = Set::default();
     let mut found = Set::default();
     let mut work = Vec::new();
@@ -855,11 +855,11 @@ fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
         if !seen.insert(term) {
             continue;
         }
-        let binders = |binders: luminus_terms::Binders<'_>, work: &mut Vec<_>| {
+        let binders = |binders: luminus_rules::terms::Binders<'_>, work: &mut Vec<_>| {
             for position in 0..binders.len() {
                 let binder = binders.get(position);
                 work.push(binder.type_);
-                if let luminus_terms::Default::Given(default) = binder.default {
+                if let luminus_rules::terms::Default::Given(default) = binder.default {
                     work.push(default);
                 }
             }
