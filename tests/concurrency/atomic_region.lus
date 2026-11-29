@@ -55,5 +55,5 @@ loop_inside = function (
     (stake = _, mask = _, h = _, x = z)
 };
 // Only a tracked function passes an `Opened` on.
-passes_on = tracked function (name: Name, t: ThreadId, o: Opened(name, .Atomic, t, .Top)) -> Opened(name, .Atomic, t, .Top) { o };
+passes_on = tracked function (name: Name, t: ThreadId, o: Opened(name, .Atomic, t, .Top)) -> Opened(name, .Atomic, t, .Top) { o }; //~ RULE concurrency.md#invariants/an-atomic-invariant
 passes = function (name: Name, t: ThreadId, o: Opened(name, .Atomic, t, .Top)) -> Opened(name, .Atomic, t, .Top) { o }; //~ ERROR LUS4024

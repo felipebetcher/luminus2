@@ -3,7 +3,7 @@
 // the power of two of its width, and each `integer(x)` between the bounds of
 // its type.
 
-below_its_width = function (x: u8) -> natural(x) < 256 { _ };
+below_its_width = function (x: u8) -> natural(x) < 256 { _ }; //~ RULE proofs.md#decided-arithmetic/terms //~ RULE library.md#system-library/files
 fits_twice = function (x: u8, y: u8) -> natural(x) + natural(y) <= 510 { _ };
 in_its_range = function (x: i8) -> integer(x) < 128 { _ };
 not_below_its_range = function (x: i8) -> -129 < integer(x) { _ };

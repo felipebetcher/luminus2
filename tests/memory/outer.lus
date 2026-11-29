@@ -9,7 +9,7 @@ Node = type { (value: u64, link: u64) };
 container = function (node: ghost Pointer(Node), at: Pointer(u64), is: Equal(at, node.link.pointer)) -> Pointer(Node) {
     outer(at = at, field = node.link.pointer)
 };
-back = function (node: ghost Pointer(Node), at: Pointer(u64), is: Equal(at, node.link.pointer))
+back = function (node: ghost Pointer(Node), at: Pointer(u64), is: Equal(at, node.link.pointer)) //~ RULE memory.md#the-record-of-a-field
     -> Equal(outer(at = at, field = node.link.pointer), node) {
     .Reflexivity
 };

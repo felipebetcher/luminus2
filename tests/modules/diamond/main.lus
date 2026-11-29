@@ -1,3 +1,6 @@
+//~ RULE syntax.md#modules-and-visibility/roots-and-paths
+//~ RULE syntax.md#modules-and-visibility/a-module-is-a-value
+//~ RULE syntax.md#modules-and-visibility/seeing-and-naming
 // One module reached on two ways is one module, and a type exported
 // again on one of them is the type of the other.
 

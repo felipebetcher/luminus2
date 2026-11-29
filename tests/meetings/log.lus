@@ -7,7 +7,7 @@ external Journal: function (done: List(u64)) -> tracked Type;
 external record: function (event: u64, done: List(u64) = _, journal: Journal(done) = _)
     -> (journal: Journal(.Prepend(event, done)));
 Choice = free type { Left, Right };
-logged = function (c: Choice, done: ghost List(u64), journal: Journal(done))
+logged = function (c: Choice, done: ghost List(u64), journal: Journal(done)) //~ RULE syntax.md#where-paths-meet/logs
     -> (did: ghost List(u64) = _, journal: Journal(append(did, done)) = _) {
     match c {
         .Left { record(event = 1); }

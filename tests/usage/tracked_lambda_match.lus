@@ -1,3 +1,4 @@
+//~ RULE syntax.md#functions/lambdas
 // A `match` in a tracked lambda on a token whose type is indexed by an
 // erased binder of the function around it, as outside the lambda.
 Out = tracked type (old: u64) {

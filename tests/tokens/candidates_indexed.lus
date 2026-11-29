@@ -1,3 +1,5 @@
+//~ RULE tokens.md#the-search-for-tokens/candidates
+//~ RULE tokens.md#the-search-for-tokens/opening
 // tokens.md, Candidates and Opening: the fields of a `tracked` value whose
 // type leaves one constructor by its indices are candidates.
 external Key: tracked Type;

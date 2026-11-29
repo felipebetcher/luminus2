@@ -4,7 +4,7 @@
 // its number.
 (Pointer, address) = std.memory;
 (Bounded) = std.bytes;
-in_hand = function (p: Pointer(u64)) -> (p: Pointer(u64), bound: Bounded(p)) {
+in_hand = function (p: Pointer(u64)) -> (p: Pointer(u64), bound: Bounded(p)) { //~ RULE proofs.md#valid/the-bound-of-an-address
     (p = p, bound = _)
 };
 read_as_numbers = function (p: Pointer(u64)) -> u64 {

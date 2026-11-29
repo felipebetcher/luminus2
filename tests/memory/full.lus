@@ -4,7 +4,7 @@
 (Pointer, Access, read_at) = std.memory;
 
 // `Full` of a value: a fact `Filled`, `Solid`, a value in hand, cells as written.
-by_fact = function (T: Type, x: T, h: Filled(x)) -> Full(Content(T).Initialized(x)) { _ };
+by_fact = function (T: Type, x: T, h: Filled(x)) -> Full(Content(T).Initialized(x)) { _ }; //~ RULE proofs.md#contents/full
 by_solid = function (T: Type, x: T, h: Solid(T)) -> Full(Content(T).Initialized(x)) { _ };
 in_hand = function (a: Array(u64, 3)) -> u64 { f: Full(Content(Array(u64, 3)).Initialized(a)) = _; 0 };
 // A function whose result is a proof is erased (theory.md, Three kinds of

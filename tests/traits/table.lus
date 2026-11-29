@@ -1,3 +1,4 @@
+//~ RULE tokens.md#traits-and-instances/from-where-an-instance-counts
 // The table of instances: a binder of a trait of the prelude, left out
 // at a number of the table, is filled with the instance the table gives
 // there, after unification and before a default.

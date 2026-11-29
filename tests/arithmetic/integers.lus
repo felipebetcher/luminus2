@@ -2,9 +2,9 @@
 // (proofs.md, Decided arithmetic): an atom of the `Integer` is the
 // difference of two natural numbers.
 
-below_is_at_most = function (x: Integer, y: Integer, less: x < y) -> x <= y { _ };
+below_is_at_most = function (x: Integer, y: Integer, less: x < y) -> x <= y { _ }; //~ RULE proofs.md#decided-arithmetic/outcomes
 
-shifted = function (x: Integer, y: Integer, at_most: x <= y) -> x + 1 <= y + 1 { _ };
+shifted = function (x: Integer, y: Integer, at_most: x <= y) -> x + 1 <= y + 1 { _ }; //~ RULE proofs.md#decided-holes/failure
 
 negated = function (x: Integer, y: Integer, at_most: x <= y) -> integer_negation(y) <= integer_negation(x) { _ };
 

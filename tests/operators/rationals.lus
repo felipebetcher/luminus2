@@ -4,7 +4,7 @@
 // divisor that is not zero.
 (Rational, rational) = std.rationals;
 
-three: Rational = 3;
+three: Rational = 3; //~ RULE memory.md#rationals
 negative: Rational = -3/4;
 
 sum = function (x: Rational, y: Rational) -> Rational { x + y };

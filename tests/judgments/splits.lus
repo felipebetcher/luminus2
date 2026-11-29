@@ -1,3 +1,4 @@
+//~ RULE proofs.md#splits
 // `Splits` decided by looking at the type (`proofs.md`, `Splits`).
 
 external Token: function (n: Natural) -> tracked Type;

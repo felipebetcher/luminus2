@@ -2,7 +2,7 @@
 // measure: at the top level, erased or not, alone or in a cycle of forward
 // declarations (values.md, How it ends). It is the definition with a fuel,
 // and computes where its measure is closed.
-top = function (m: Natural) -> Natural {
+top = function (m: Natural) -> Natural { //~ RULE syntax.md#termination/a-measure
     match m {
         .Zero { 0 }
         .Successor(p) { self(half(m)) + 1 }

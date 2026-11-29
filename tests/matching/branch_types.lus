@@ -1,3 +1,4 @@
+//~ RULE theory.md#the-class
 // A type given by a `match` has the class its branches share, each read as
 // the rule checks it: a variable the `match` looks at is its constructor in
 // the branch, so a value whose type only the branch knows is read there.

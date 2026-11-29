@@ -14,7 +14,7 @@ pick = function (a: Natural, b: Natural, c: Natural) -> Natural { c };
 twin = ghost function (T: Type, a: T, b: T) -> T { b };
 
 // A function that runs: each entry under its name.
-named = function (x: u64, y: u64) -> u64 { minimum(a = x, b = y) };
+named = function (x: u64, y: u64) -> u64 { minimum(a = x, b = y) }; //~ RULE syntax.md#application/one-order
 bare = function (a: u64, b: u64) -> u64 { minimum(a, b) };
 unnamed = function (x: u64, y: u64) -> u64 { minimum(x, y) }; //~ ERROR LUS2059 //~ ERROR LUS2059
 crossed = function (a: u64, b: u64) -> u64 { minimum(b, a) }; //~ ERROR LUS2059 //~ ERROR LUS2059

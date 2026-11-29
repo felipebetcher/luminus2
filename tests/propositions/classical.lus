@@ -62,7 +62,7 @@ equal_predicates_give_equal_choices = function (
 // first is `Unit` and the second `Empty`, `P` would make the two
 // predicates one, so the two choices would be one, and `Unit` is not
 // `Empty`.
-excluded_middle = function (
+excluded_middle = function ( //~ RULE proofs.md#the-classical-module
     P: proposition Type,
     objective: function (Holds: function (x: proposition Type) -> proposition Type) -> Objective(Member(Holds)),
 ) -> Or(P, Not(P)) {

@@ -1,3 +1,8 @@
+//~ RULE tokens.md#traits-and-instances/operators
+//~ RULE values.md#operators
+//~ RULE values.md#operators/at-which-type
+//~ RULE values.md#operators/where-an-operator-stands
+//~ RULE values.md#operators/hoisting
 // Anywhere a number of the checker is not expected, an operator is the
 // machine's, on two integers of one fixed type: the call of an external
 // of `std.fixed_integers`, whose result is its first field. What it owes

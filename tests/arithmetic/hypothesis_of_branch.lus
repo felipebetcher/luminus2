@@ -1,3 +1,5 @@
+//~ RULE proofs.md#decided-arithmetic/hypotheses
+//~ RULE syntax.md#match/refinement
 // A hole in a branch reads the hypotheses of its scope as that branch refines
 // them: what an earlier branch learned of a field of a hypothesis does not
 // hold in the next (proofs.md, Decided arithmetic).

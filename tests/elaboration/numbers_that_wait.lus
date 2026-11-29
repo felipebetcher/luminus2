@@ -1,3 +1,4 @@
+//~ RULE values.md#literals/numbers
 // A number whose type nothing gives waits until its statement ends, and
 // what is compared with it meanwhile is asked again then: a statement
 // that declares `Equal(1, 1)` with a value that is a block, a `loop` or

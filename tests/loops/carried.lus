@@ -1,3 +1,5 @@
+//~ RULE values.md#loop/invariants
+//~ RULE values.md#loop/tokens
 // A loop carries a value used once from around it: it passes it on at
 // each call and gives it back at each exit.
 

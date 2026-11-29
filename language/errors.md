@@ -38,6 +38,29 @@ or before `)`, `]` or `,`, and no `,` before a closing bracket. `luminus dump co
 writes every call by its name, and every constructor with its type before the
 dot.
 
+## Messages
+
+A syntax error says "found `t`, expected ...", but these:
+
+| Written | Message |
+|---|---|
+| `(e)` | a list of one entry is not a value: write `{ e }` |
+| `name : e` in an argument list | an argument by name is `name = e` |
+| `[a, ..rest]` as a pattern | write `.Prepend(a, rest)` |
+| `x.f = e;`, alone or nested in a pattern | a path is not a pattern: a write is `mutable x.f = e` |
+| `mutable x.pointer = e;` | `.pointer` is no step of a write: a write goes to a place |
+| `as` after the scrutinee | put `as` on the branch |
+| `loop {` or `loop (` | a loop has a name: `loop name { ... }` |
+| `->` in the head of a `loop` | a loop has no result type: the binding does |
+| `break` alone | a loop is left by its name: `name.break(value)` |
+| `;` after a constructor | constructors are separated by `,` |
+| a constructor with no name beside another | a constructor with no name is the only one of its type: name each |
+| `public (a, b) = e;` | `public` goes before each name |
+
+A message prints a type as written, implicit arguments left out. Where the
+two sides of a mismatch print the same, it prints the first argument that
+differs, by name, on both sides (LUS2001).
+
 ## What a run reports
 
 Every syntax error of every file. A file with a

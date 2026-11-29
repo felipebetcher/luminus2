@@ -1,3 +1,4 @@
+//~ RULE tokens.md#traits-and-instances/a-trait-with-a-type-in-it
 // tokens.md, A trait with a type in it: malloc is an `Allocator` whose state
 // is a token, and its law `plain` is a hole of `NoMask` the walk decides.
 (Allocator, malloc, Pointer, Part, Allocation) = std.memory;

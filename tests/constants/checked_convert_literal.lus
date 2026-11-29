@@ -1,3 +1,5 @@
+//~ RULE syntax.md#definitions/the-top-level
+//~ RULE values.md#constants-and-keys/what-the-checker-evaluates
 // `checked_convert` on literals reduces to `.Ok` or `.Error`, with the
 // refutation, by the rule that reads its type.
 too_large: u8 = match checked_convert(from_sign = .Unsigned, from_width = .Bits16, sign = .Unsigned, width = .Bits8, x = 300) { .Ok(value) { 1 } .Error { 0 } };

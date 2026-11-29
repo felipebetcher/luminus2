@@ -1,3 +1,5 @@
+//~ RULE memory.md#one-address-at-another-type
+//~ RULE memory.md#bytes
 (Pointer, at_offset, at_cell, size) = std.memory;
 nested = function (a: Pointer(Array(u64, 10)), i: Natural, j: Natural) -> Equal(at_offset(at_offset(a, i, count = 5), j, count = 2), at_offset(a, i + j, count = 2)) { .Reflexivity };
 whole = function (a: Pointer(Array(u64, 10))) -> Equal(at_offset(a, 0, count = 10), a) { .Reflexivity };

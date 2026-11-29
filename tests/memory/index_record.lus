@@ -2,7 +2,7 @@
 // and mended as any other.
 (Pointer, Access) = std.memory;
 Three = type (n: Natural) { Holds(x: u64, y: u64): Self(3) };
-written = function (at: Pointer(Three(3)), v: ghost Three(3), held: Access(at, v)) -> (held: Access(at, _)) {
+written = function (at: Pointer(Three(3)), v: ghost Three(3), held: Access(at, v)) -> (held: Access(at, _)) { //~ RULE memory.md#an-index
     mutable at.x = 1;
     (held = _)
 };

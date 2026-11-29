@@ -1,3 +1,6 @@
+//~ RULE theory.md#conversion-and-equality/cast
+//~ RULE theory.md#conversion-and-equality/cast-reflexivity
+//~ RULE theory.md#conversion-and-equality/indexed-types
 // A `match` on a proof of `Equal` is a `cast`, which computes on the two
 // types it is between.
 

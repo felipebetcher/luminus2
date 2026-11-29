@@ -1,3 +1,4 @@
+//~ RULE theory.md#conversion-and-equality/propositions
 // Two `match`es that wait are one where they wait on the same value and
 // read the same of their scope.
 

@@ -1,3 +1,4 @@
+//~ RULE memory.md#the-number-of-an-address
 // memory.md, The number of an address: Aligned(T, at) lets decided
 // arithmetic decide that the low bits of the number are zero: the
 // equalities in force have no whole solution where a low bit is one.

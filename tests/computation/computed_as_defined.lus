@@ -1,3 +1,5 @@
+//~ RULE proofs.md#contents
+//~ RULE theory.md#conversion-and-equality/rules-of-computation
 // A function the checker computes in binary answers what its definition
 // does. An order that drops what its two operands share is the order
 // again on what each is more than as it was held, as the definition calls

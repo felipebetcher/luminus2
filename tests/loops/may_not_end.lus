@@ -2,7 +2,7 @@
 // or mentions such a definition. It runs, and nothing erased reaches it.
 
 // An `unbounded` loop owes no measure, and its definition may not end.
-wait = function (start: u64) -> u64 {
+wait = function (start: u64) -> u64 { //~ RULE syntax.md#termination/may-not-end
     n = start;
     loop spin unbounded {
         spin()
@@ -41,7 +41,7 @@ erased_loop = ghost function (start: u64) -> u64 {
 // mention.
 Ops = type { (forge: function (start: u64) -> u64, size: u64) };
 make = function (start: u64) -> Ops { Ops.(forge = wait, size = start) };
-sized = ghost function (start: u64) -> u64 { make(start).size };
+sized = ghost function (start: u64) -> u64 { make(start).size }; //~ RULE syntax.md#termination/in-a-record
 forged = ghost function (start: u64) -> u64 {
     make(start).forge(start) //~ ERROR LUS5003
 };

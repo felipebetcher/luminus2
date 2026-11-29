@@ -1,3 +1,4 @@
+//~ RULE syntax.md#match/usage
 // A default branch is handed the scrutinee back (`language/syntax.md`,
 // The hypotheses of a branch): a name there of a `ghost` scrutinee holds
 // it out of the program, so a `match` on it runs nothing either.

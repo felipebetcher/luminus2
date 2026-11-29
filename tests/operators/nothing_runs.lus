@@ -1,3 +1,4 @@
+//~ RULE values.md#operators/propositions-over-numbers
 // values.md, Literals and Propositions over numbers: where nothing runs, a
 // literal nothing gives a type is a number of the checker, in a comparison
 // too; arguments that meet in one binder whose type is open meet by the rule

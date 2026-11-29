@@ -1,3 +1,4 @@
+//~ RULE syntax.md#application/a-proposition-left-out
 // A loop fills an array a cell at a time. Its invariant `i_ok`, left out
 // at `cells()`, is a proposition whose type holds no unknown, so it is
 // answered where it stands (`language/syntax.md`, A proposition left out),

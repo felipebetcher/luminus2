@@ -1,3 +1,5 @@
+//~ RULE syntax.md#match
+//~ RULE syntax.md#match/a-known-value
 // The index problems the unification decides, and those it leaves as
 // equations: one program for each.
 

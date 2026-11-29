@@ -16,7 +16,7 @@ external pick: function () -> Choice;
 
 // Both branches give back the token at one type: it leaves the `match`
 // and the search finds it after.
-both = function (choice: Choice, count: Count(0)) -> Count(1) {
+both = function (choice: Choice, count: Count(0)) -> Count(1) { //~ RULE syntax.md#where-paths-meet/tokens-leave
     match choice {
         .Left { step(); }
         .Right { step(); }
@@ -105,7 +105,7 @@ by_call = function (count: Count(0)) -> Count(1) {
     inner: u64 = { step(); 1 };
     _
 };
-in_branch = function (choice: Choice, count: Count(0)) -> Count(0) {
+in_branch = function (choice: Choice, count: Count(0)) -> Count(0) { //~ RULE syntax.md#where-paths-meet/each-path-is-asked
     match choice {
         .Left { kept = count; }
         .Right { }

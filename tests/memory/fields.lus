@@ -7,7 +7,7 @@ Pair = type { (left: u64, right: u64) };
 Nested = type { (head: u64, pair: Pair) };
 
 // The address of a field, of an address and of a local with an address.
-right_of = function (at: Pointer(Pair)) -> Pointer(u64) { at.right.pointer };
+right_of = function (at: Pointer(Pair)) -> Pointer(u64) { at.right.pointer }; //~ RULE memory.md#a-record-in-a-cell
 deep = function (at: Pointer(Nested)) -> Pointer(u64) { at.pair.left.pointer };
 of_local = function () -> Pointer(u64) {
     x: Pair = .(left = 1, right = 2);
@@ -26,14 +26,14 @@ none = function (at: Pointer(Counted)) -> Pointer(u64) { at.small.pointer }; //~
 // cut into an access per field and a shell, and mended where the whole is
 // asked, to the content it had where each field holds what it had, and
 // otherwise to the record of what the fields hold.
-left_of = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value, part = _)) -> (got: u64, held = _) {
+left_of = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value, part = _)) -> (got: u64, held = _) { //~ RULE memory.md#the-cut
     (got = at.left)
 };
 deep_right = function (at: Pointer(Nested), value: ghost Nested, held: Access(at, value, part = _))
     -> (got: u64, held = _) {
     (got = at.pair.right)
 };
-summed = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value))
+summed = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value)) //~ RULE tokens.md#the-search-for-tokens/by-field
     -> (sum: u64, held: Access(at, value)) {
     (sum = at.left % 100 + at.right % 100, held = _)
 };
@@ -116,7 +116,7 @@ shared = function (at: Pointer(Pair), value: ghost Pair, held: Access(at, value,
 // through to the value, and the mend checks the fields against each
 // other.
 Buffer = type { (capacity: u64, data: Pointer(Array(u64, natural(capacity)))) };
-data_of = function (at: Pointer(Buffer), value: ghost Buffer, held: Access(at, value, part = _))
+data_of = function (at: Pointer(Buffer), value: ghost Buffer, held: Access(at, value, part = _)) //~ RULE memory.md#the-cells-of-the-fields
     -> (data: Pointer(Array(u64, natural(value.capacity))), held = _) {
     (data = at.data)
 };

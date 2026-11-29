@@ -1,3 +1,4 @@
+//~ RULE theory.md#conversion-and-equality/lemmas
 // Two proofs of one proposition convert, and so do two tokens of a type of
 // one value.
 

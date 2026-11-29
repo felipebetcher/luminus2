@@ -1,3 +1,5 @@
+//~ RULE memory.md#a-cell-and-its-content
+//~ RULE memory.md#access
 // memory.md, A cell and its content: a content is full when it is
 // `.Initialized(v)` and no array in `v` has a cell not full, whatever the
 // type of `v`; a read at a type of class `linear` moves the value out.

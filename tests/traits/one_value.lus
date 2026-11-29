@@ -16,7 +16,7 @@ external no_mask_of_coin: function (n: Natural) -> NoMask(Coin(n));
 external no_mask_of_ticket: function (n: Natural) -> NoMask(Ticket(n));
 
 // Two values of a type of one value convert; two of a type with none do not.
-coins = function (n: Natural, a: ghost Coin(n), b: ghost Coin(n), any: Any(Coin(n), a)) -> Any(Coin(n), b) { any };
+coins = function (n: Natural, a: ghost Coin(n), b: ghost Coin(n), any: Any(Coin(n), a)) -> Any(Coin(n), b) { any }; //~ RULE proofs.md#onevalue
 tickets = function (n: Natural, a: ghost Ticket(n), b: ghost Ticket(n), any: Any(Ticket(n), a)) -> Any(Ticket(n), b) { any }; //~ ERROR LUS2001
 
 // An instance with a premise: a `Box` of a type of one value has one.

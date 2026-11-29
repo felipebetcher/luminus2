@@ -1,3 +1,4 @@
+//~ RULE compilation.md#instances
 //~ BUILD
 // `main` gives back its `Effects`, or `Exited`, through a `Result`;
 // `self` inside it is LUS2041 (library.md, main).

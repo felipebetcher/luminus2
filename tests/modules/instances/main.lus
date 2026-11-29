@@ -5,7 +5,7 @@
 (Circle) = lib.other;
 
 // The instance at `Square` is found where the module of `Square` declares it.
-shows = function (s: Square) -> u32 { display(item = s) };
+shows = function (s: Square) -> u32 { display(item = s) }; //~ RULE tokens.md#traits-and-instances/coherence
 
 // A module that is neither the trait's nor the former's declares nothing.
 #[instance] //~ ERROR LUS1015

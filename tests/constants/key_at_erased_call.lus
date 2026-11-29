@@ -1,3 +1,4 @@
+//~ RULE values.md#constants-and-keys/keys
 // At a call that is not compiled, a key's argument is an erased argument:
 // neither computed nor asked to be closed. A tracked function emits no
 // code, so `P` may name the parameter `at`.

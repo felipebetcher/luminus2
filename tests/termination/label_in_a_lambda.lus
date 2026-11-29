@@ -1,3 +1,4 @@
+//~ RULE syntax.md#functions/self-in-a-lambda
 // The label of the function of a definition names the definition anywhere
 // in its body, inside a lambda too (`syntax.md`, Recursion).
 

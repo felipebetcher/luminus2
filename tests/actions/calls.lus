@@ -1,3 +1,5 @@
+//~ RULE syntax.md#blocks/bindings
+//~ RULE theory.md#rules
 // A call that is no term gives a new value, which a statement names: one
 // inside an expression is bound in front of its statement.
 

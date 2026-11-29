@@ -4,7 +4,7 @@
 external Box: function (P: tracked Type) -> tracked Type;
 external Tok: function (n: Natural) -> tracked Type;
 external step: tracked function (P: tracked Type = _, Q: tracked Type = _, kept: Box(P) = _, f: tracked function (held: P = _) -> (got: Q)) -> (kept: Box(Q));
-swapped = tracked function (b: Box((left: Tok(0), right: Tok(1)))) -> (kept: Box((left: Tok(1), right: Tok(0)))) {
+swapped = tracked function (b: Box((left: Tok(0), right: Tok(1)))) -> (kept: Box((left: Tok(1), right: Tok(0)))) { //~ RULE syntax.md#application/lambdas
     step(
         Q = (left: Tok(1), right: Tok(0)),
         f = function (held = (left = mine, right = theirs)) { (got = (left = theirs, right = mine)) },

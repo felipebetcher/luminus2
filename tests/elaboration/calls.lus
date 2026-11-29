@@ -1,3 +1,12 @@
+//~ RULE proofs.md#decided-holes/one-value
+//~ RULE syntax.md#application/the-callee
+//~ RULE syntax.md#application/written-and-implicit
+//~ RULE syntax.md#application/names-at-a-callee-that-runs
+//~ RULE syntax.md#application/_-at-a-call
+//~ RULE syntax.md#application/what-is-left-out
+//~ RULE syntax.md#application/defaults
+//~ RULE syntax.md#application/constructors
+//~ RULE syntax.md#application/a-constructor-with-its-type
 // The entries of a call: by name and by position by the class of the
 // callee, implicit binders and their defaults, the binders left out, and
 // `_` (`language/syntax.md`, Application).

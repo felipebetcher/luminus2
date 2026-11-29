@@ -73,9 +73,9 @@ rules:
   is `{ constant f(x) } + y`. `constant` before a type is the type of its
   computed values, and before any other expression computes it
   ([Constants and keys](values.md#constants-and-keys)).
-- **`(`.** The first entry decides, by its tokens: `name :` starts a tuple
-  type, whose entries are all binders; anything else starts a tuple value or a
-  pattern. Mixing the two is a syntax error. A value of one entry is
+- **Parentheses.** After `(` the first entry decides, by its tokens: `name :`
+  starts a tuple type, whose entries are all binders; anything else starts a
+  tuple value or a pattern. Mixing the two is a syntax error. A value of one entry is
   `name = expr` or `(name)`, the field `name` given the variable of that name
   ([Tuple types](#tuple-types)); any other `(e)` is LUS0001, since `{ e }`
   groups. A pattern of one entry is `(name)` or `(name = pattern)`. `()` does
@@ -128,23 +128,6 @@ rules:
 - **`as`** names the pattern on its left, in any pattern but the scrutinee.
 - **`public`** stands before a whole entry of a field list, at the top level
   only.
-
-**Messages.** A syntax error says "found `t`, expected ...", but these:
-
-| Written | Message |
-|---|---|
-| `(e)` | a list of one entry is not a value: write `{ e }` |
-| `name : e` in an argument list | an argument by name is `name = e` |
-| `[a, ..rest]` as a pattern | write `.Prepend(a, rest)` |
-| `x.f = e;`, alone or nested in a pattern | a path is not a pattern: a write is `mutable x.f = e` |
-| `mutable x.pointer = e;` | `.pointer` is no step of a write: a write goes to a place |
-| `as` after the scrutinee | put `as` on the branch |
-| `loop {` or `loop (` | a loop has a name: `loop name { ... }` |
-| `->` in the head of a `loop` | a loop has no result type: the binding does |
-| `break` alone | a loop is left by its name: `name.break(value)` |
-| `;` after a constructor | constructors are separated by `,` |
-| a constructor with no name beside another | a constructor with no name is the only one of its type: name each |
-| `public (a, b) = e;` | `public` goes before each name |
 
 **Tokens.** A source file is UTF-8, and ASCII outside comments and strings.
 A byte that is no UTF-8 is a character that starts no token. White space only
@@ -435,7 +418,8 @@ Left out and left open by unification, it is answered:
   ([Facts](tokens.md#the-search-for-tokens)), which proves the same each
   argument the call fixes and takes the one fact that answers; where two
   that say different things answer, the call names one, since the choice
-  fixes what the call leaves open, and leaving it out is LUS4020;
+  fixes what the call leaves open, and leaving it out is the error of two
+  facts that answer ([Facts](tokens.md#the-search-for-tokens));
 - where its type is a goal form of [Decided arithmetic](proofs.md#decided-arithmetic) with no unknown, by that
   section;
 - otherwise, by a **hypothesis in scope** whose type converts with it: an
@@ -577,10 +561,6 @@ elsewhere it is LUS2021, whose message gives the value unification would:
 hole decides by its type alone, as a type of one value or a function type
 into a goal, is in [Decided holes](proofs.md#decided-holes).
 
-**Messages.** A message prints a type as written, implicit arguments left
-out. Where the two sides of a mismatch print the same, it prints the first
-argument that differs, by name, on both sides (LUS2001).
-
 ## Inductive types
 
 `type (params) { constructors }` is a type, or a former when it has parameters.
@@ -647,8 +627,9 @@ constructors is LUS0005.
 in every constructor's result as written, or an *index*. Once one is an
 index the rest are. Inside the constructors only the parameters are names:
 a constructor binds its own erased field for an index, as `Step` binds `k`,
-and writes its result type: one that does not is the type at its parameters
-alone, short of the indices (LUS2008).
+and writes its result type: one that does not is the former at its
+parameters alone, short of the indices, as a call with too few arguments
+is ([Application](#application)).
 
 **The class of a `type`** is read from its fields
 ([Classes](theory.md#classes)). A mark before `type` states the class
@@ -1084,7 +1065,8 @@ that falls through meet there. A `match` adds to that rule:
 
 **Patterns.** The entries of a pattern are read as the entries of a call to
 its constructor ([Application](#application)): in the order of the fields,
-each by its place. Of a type that runs each field stands under its name,
+each by its place, and an entry before one for a field declared earlier is
+LUS2058. Of a type that runs each field stands under its name,
 `name = pattern` or the bare `name` that binds a variable of that name:
 `.Some(value = x)` or `.Some(value)`, and `.Some(x)` is LUS2059. Of an erased
 type a field is read by its place, `.Prepend(head, tail)`, and may be named
@@ -1539,7 +1521,7 @@ part = part))`. A bare entry stands only in a result
   tracked (at: Pointer(T), access: Access(at, .Uninitialized))`.
 - **Values and patterns** take their entries as a call does, in the order of
   the fields, under their names where the tuple type is not `ghost`
-  ([Application](#application)), and a pattern takes the fields as
+  (LUS2059 for an entry with no name, [Application](#application)), and a pattern takes the fields as
   [`match`](#match) says; `_` ignores a field. A tuple value takes its type
   from the expected type where there is one, and a block with no value where
   a tuple type is expected is that tuple with every field found

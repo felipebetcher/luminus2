@@ -25,6 +25,13 @@ checks again, and the test fails if the fix leaves its error or brings an
 error that has no fix. So a fix is tested by the program whose error it
 fixes, with nothing more written.
 
+**The rule a program is for.** A program names the rules of `language/` it
+is for, each by a mark `//~ RULE syntax.md#match/refinement`: a section, or
+a lead-in of one (`language/README.md`). On a line of a top-level
+statement the mark is for that statement, and on a line outside every
+statement for the whole file; the statement, or the file, shows the rule
+accepted where it holds no mark of an error.
+
 **When a program is added.** A program is for what the language says: a
 rule, a form, an error. A defect the compiler's types now rule out, or
 one a program and rewrite already in the suite would find again, needs
@@ -125,6 +132,35 @@ not compile in `tunings` until it is run there. A collection at every
 turn costs about seven times the check, so the run before a commit
 takes it only on the programs of `computation/` and `loops/`, and
 `tunings=all` on every program.
+
+**Limits.** Every program is checked under the default limits of the run,
+`Limits::default()`. A mark LUS9002 says that the program passes a budget
+there, which is a setting of the run and not the language
+(`language/errors.md`, Limits): a larger budget may give the program
+another verdict.
+
+## The map
+
+`luminus_cli/tests/coverage.rs` holds the map from `language/` to the
+programs, derived at each run and stored nowhere:
+
+- every mark `RULE` names a rule that exists;
+- every rule of the files that say what is accepted, all but `README.md`
+  and `errors.md`, has an accepting program, or a `lus` block of its own;
+- every `lus` block of `language/` checks, as `language/README.md` says;
+- every code is expected by some program, but those of phases 7 and 9;
+- every section the table of codes cites names the code, and every code a
+  section names is reported by some program for that section.
+
+```text
+cd compiler
+cargo test -p luminus_cli --test coverage
+```
+
+A rule the text adds fails there until a program names it, and a code until
+a program expects it. The map cannot tell whether a program shows a rule
+in more than its simplest shape, nor which sentences of a rule no program
+refuses: that is read in a round.
 
 ## The structure test
 

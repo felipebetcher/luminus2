@@ -1,3 +1,4 @@
+//~ RULE values.md#operators/propositions
 // Where a sort is expected a comparison is its proposition, and nothing
 // of it runs.
 

@@ -1,3 +1,4 @@
+//~ RULE theory.md#universes/blocks
 // A rule over a type with a parameter: the two sides stand at the levels
 // of the lemma, read once in each block that reads the rule.
 

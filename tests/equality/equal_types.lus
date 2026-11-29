@@ -20,7 +20,7 @@ external Array: function (T: Type, length: Natural) -> free Type;
 external Grid: function (rows: Natural, columns: Natural) -> free Type;
 
 // One argument, with the proof in scope.
-along = ghost function (n: Natural, m: Natural, same: Equal(n, m), v: Vector(Natural, n)) -> Vector(Natural, m) {
+along = ghost function (n: Natural, m: Natural, same: Equal(n, m), v: Vector(Natural, n)) -> Vector(Natural, m) { //~ RULE theory.md#conversion-and-equality/ap
     v
 };
 

@@ -1,3 +1,4 @@
+//~ RULE memory.md#forgetting
 // values.md, loop, The carried type: a write takes nothing apart, so a
 // content a turn writes opens. The search forgets the cell without reading
 // what it holds, and what the checker knows of the tokens reads the scope

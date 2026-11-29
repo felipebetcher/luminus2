@@ -432,8 +432,12 @@ pub fn marks(file: &Path, text: &str) -> Result<Vec<Mark>, String> {
     for (index, line) in text.lines().enumerate() {
         let number = index as u32 + 1;
         for mark in line.split("//~").skip(1) {
-            // A root the program lists, and a build, are no marks.
-            if mark.trim_start().starts_with("ROOT ") || mark.trim() == BUILD {
+            // A root the program lists, a build, and a rule the program
+            // is for are no marks of what is reported.
+            if mark.trim_start().starts_with("ROOT ")
+                || mark.trim_start().starts_with("RULE ")
+                || mark.trim() == BUILD
+            {
                 continue;
             }
             let wrong = || {

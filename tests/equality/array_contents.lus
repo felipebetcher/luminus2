@@ -1,3 +1,6 @@
+//~ RULE memory.md#arrays
+//~ RULE memory.md#at-an-index
+//~ RULE proofs.md#decided-equality/differences
 // An equation of two lists is one of the arrays they are
 // (`language/memory.md`, Arrays; `equal_contents_give_equal_arrays`):
 // decided equality reads a list seen as an array as the list, and casts

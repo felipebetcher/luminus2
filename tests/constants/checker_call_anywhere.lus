@@ -1,3 +1,4 @@
+//~ RULE values.md#constants-and-keys/functions-the-checker-runs
 // A call of a function the checker runs stands on any path: it writes no
 // constant of its caller, and what it gives is a value form. A branch on
 // a value of the program and the body of a loop that runs hold one.

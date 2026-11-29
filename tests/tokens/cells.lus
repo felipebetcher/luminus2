@@ -10,7 +10,7 @@ external read_cell: function (at: Pointer(Array(u64, 8)), i: Natural, v: ghost u
     -> (got: u64, h);
 
 // Two cells the same where the arithmetic decides their indices equal.
-same_index = function (at: Pointer(Array(u64, 8)), i: Natural, j: Natural, low: i <= j, high: j <= i,
+same_index = function (at: Pointer(Array(u64, 8)), i: Natural, j: Natural, low: i <= j, high: j <= i, //~ RULE proofs.md#decided-equality/fixed-arguments
                        v: ghost u64, h: Access(at_cell(at, i), v))
     -> (got: u64, h: Access(at_cell(at, i), v)) {
     (got) = read_cell(at = at, i = j);
@@ -25,7 +25,7 @@ other_index = function (at: Pointer(Array(u64, 8)), i: Natural, v: ghost u64, h:
 };
 
 // A cell of a range is the cell of the array, by the rules.
-of_range = function (at: Pointer(Array(u64, 8)), v: ghost u64, h: Access(at_cell(at_offset(at, 2, count = 4), 1), v))
+of_range = function (at: Pointer(Array(u64, 8)), v: ghost u64, h: Access(at_cell(at_offset(at, 2, count = 4), 1), v)) //~ RULE tokens.md#the-search-for-tokens
     -> (got: u64, h: Access(at_cell(at, 3), v)) {
     (got) = read_cell(at = at, i = 3);
     (got = got, h = _)

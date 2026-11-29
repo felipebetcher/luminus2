@@ -5,5 +5,5 @@ either = function (a: Natural, b: Natural, c: Natural, d: Natural, at_most: a <=
     _
 };
 Or = proposition type (A: proposition Type, B: proposition Type) { Left(left: A), Right(right: B) };
-split = function (x: Natural) -> Or(x <= 3, 4 <= x) { _ };
+split = function (x: Natural) -> Or(x <= 3, 4 <= x) { _ }; //~ RULE proofs.md#decided-holes/disjunction
 neither = function (x: Natural) -> Or(x <= 3, 5 <= x) { _ }; //~ ERROR LUS3001

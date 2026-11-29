@@ -1,3 +1,6 @@
+//~ RULE syntax.md#grammar/a-part
+//~ RULE syntax.md#definitions/declarations
+//~ RULE syntax.md#grammar/where-a-statement-stands
 x = 1;
 public y: u64 = 1;
 g: T;

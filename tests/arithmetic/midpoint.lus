@@ -4,7 +4,7 @@
 
 // The gap, its half, and the sum: the sum fits, since the half of the gap
 // is no more than the gap.
-midpoint = function (lower: u64, upper: u64, below: lower < upper) -> u64 {
+midpoint = function (lower: u64, upper: u64, below: lower < upper) -> u64 { //~ RULE values.md#operators/what-it-owes
     lower + { upper - lower } / 2
 };
 

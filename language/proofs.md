@@ -442,7 +442,8 @@ along `same`, by the family `function (h) { h(n) }`. A pair of heads, as a
 pair of arguments, is proved equal only at a type both have: two functions
 of two types are no pair, and the mismatch stands even where the hypotheses
 contradict. It does so once both types are fully known. On
-failure the error is the type mismatch, followed by the equation not proved.
+failure the error is the type mismatch, LUS2001, followed by the equation
+not proved.
 
 The place of a call meets its result before its entries are checked, except
 where the result names a binder whose entry is a name or a call: then after,

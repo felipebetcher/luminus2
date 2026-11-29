@@ -6,7 +6,7 @@
 (Name) = std.logical;
 (Mask, ThreadId, Bound) = std.invariant;
 (View, In, At, Seen, Cell, Phase, Write, load) = std.atomic;
-loaded = function (
+loaded = function ( //~ RULE concurrency.md#atomics/orders
     at: Pointer(u64),
     thread: ThreadId,
     bound: Bound,

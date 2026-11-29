@@ -1,3 +1,5 @@
+//~ RULE memory.md#paths
+//~ RULE memory.md#a-local-with-an-address
 // Every kind of binder has a cell where, in its scope, `.pointer` of it
 // or of a field of it is taken, or it is indexed (`language/memory.md`, A
 // local with an address): a parameter, a field a pattern binds, a field

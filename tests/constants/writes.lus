@@ -1,3 +1,4 @@
+//~ RULE values.md#constants-and-keys/constants-that-change
 // A write to a constant: a constant again, written on a path the checker
 // decides (`language/values.md`, Constants that change).
 

@@ -1,3 +1,4 @@
+//~ RULE proofs.md#decided-equality/inversion
 // proofs.md, Decided equality, Inversion: a definition whose branches give
 // distinct constructor heads is inverted.
 Shape = type { Dot, Line(n: Natural) };

@@ -1,3 +1,5 @@
+//~ RULE proofs.md#depth
+//~ RULE theory.md#what-a-type-is-made-of/cycles
 // `depth` read by looking at the type (`proofs.md`, Depth).
 
 (ThreadId, Bound, Mask, Kind, Invariant) = std.invariant;

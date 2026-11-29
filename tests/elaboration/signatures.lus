@@ -15,7 +15,7 @@ one: Natural = .Successor(zero);
 
 // `_` in the place of an argument is a binder with no name, found at each
 // call.
-any = function (sized: Sized(_)) -> Natural { zero };
+any = function (sized: Sized(_)) -> Natural { zero }; //~ RULE syntax.md#application/_-in-a-signature
 of_one = function (sized: Sized(one)) -> Natural { any(sized) };
 of_any = function (n: Natural, sized: Sized(n)) -> Natural { any(sized) };
 both = function (left: Sized(_), right: Sized(_)) -> Natural { zero };

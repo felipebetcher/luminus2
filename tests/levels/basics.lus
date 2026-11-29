@@ -1,3 +1,4 @@
+//~ RULE theory.md#universes
 // Universe levels are inferred: each `Type` is a level of its own, and a
 // mention of a definition of another block reads it at levels of its own.
 

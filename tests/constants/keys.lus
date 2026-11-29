@@ -1,3 +1,9 @@
+//~ RULE compilation.md#control
+//~ RULE syntax.md#application/keys
+//~ RULE values.md#constants-and-keys
+//~ RULE values.md#constants-and-keys/grammar
+//~ RULE values.md#constants-and-keys/computing
+//~ RULE values.md#constants-and-keys/what-is-chosen-at-compile-time-belongs-to-a-definition
 // A key, `name: constant T`, is given at every call a value the checker
 // computes, and the function is compiled once for each.
 

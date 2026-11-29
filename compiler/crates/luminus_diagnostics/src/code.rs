@@ -92,7 +92,7 @@ codes! {
     OperatorCannotBeUsed = 2016, Error, "an operator cannot be used here", ["values.md#operators", "tokens.md#traits-and-instances"];
     BareType = 2017, Error, "a declaration writes bare `Type`", ["syntax.md#definitions"];
     MarkDoesNotFit = 2018, Error, "a mark that does not fit, or that changes a class where it cannot stand, or `constant` out of its place", ["theory.md#where-marks-are-written", "syntax.md#inductive-types", "values.md#constants-and-keys"];
-    ClassArgumentDoesNotFit = 2019, Error, "a class argument does not fit", ["theory.md#where-marks-are-written", "theory.md#rules", "theory.md#the-class"];
+    ClassArgumentDoesNotFit = 2019, Error, "a class argument does not fit", ["theory.md#where-marks-are-written", "theory.md#the-class"];
     HoleInRuntimePosition = 2021, Error, "a hole in a runtime position", ["syntax.md#application"];
     DefaultDoesNotFit = 2022, Error, "a default on a binder the call cannot leave out, or an invariant of a loop that runs", ["syntax.md#application", "values.md#loop"];
     TupleTypeWhereValueIsExpected = 2023, Error, "a tuple type where a value is expected", ["syntax.md#tuple-types"];
@@ -104,7 +104,7 @@ codes! {
     DeclaredValueNothingGives = 2031, Error, "a declared value that nothing can give", ["syntax.md#definitions"];
     ConstantWrittenOnUndecidedPath = 2034, Error, "a write to a constant on a path the checker does not decide", ["values.md#constants-and-keys"];
     ComputedValueCannotReachRuntime = 2035, Error, "a computed value that cannot reach runtime code", ["values.md#constants-and-keys"];
-    TupleValueWhereTypeIsExpected = 2036, Error, "a tuple value where a type is expected", ["syntax.md#grammar", "syntax.md#tuple-types", "syntax.md#functions"];
+    TupleValueWhereTypeIsExpected = 2036, Error, "a tuple value where a type is expected", ["syntax.md#tuple-types", "syntax.md#functions"];
     ParameterAndFieldShareName = 2037, Error, "a value parameter or an index and a field of a type share a name", ["syntax.md#inductive-types"];
     NotAPlace = 2038, Error, "`.pointer` or an index on what is no place", ["memory.md"];
     PartWrittenWithZero = 2039, Error, "a part written with a zero", ["values.md#literals"];
@@ -135,12 +135,12 @@ codes! {
     ReadOfCellNotFull = 4005, Error, "a read of a cell that is not full", ["memory.md", "proofs.md#contents", "tokens.md#the-search-for-tokens"];
     CellCannotDie = 4006, Error, "a cell that cannot die", ["memory.md", "library.md#main", "library.md#the-stack"];
     AddressesNeitherSameNorApart = 4008, Error, "two addresses neither the same nor apart", ["tokens.md#the-search-for-tokens"];
-    NoAccessHere = 4018, Error, "there is no access here", ["memory.md", "tokens.md#the-search-for-tokens"];
+    NoAccessHere = 4018, Error, "there is no access here", ["memory.md", "tokens.md#the-search-for-tokens", "syntax.md#termination"];
     AccessNotWhole = 4019, Error, "an access is not whole", ["memory.md", "tokens.md#the-search-for-tokens", "library.md#the-stack", "proofs.md#splits"];
     SeveralTokensAnswer = 4020, Error, "several tokens answer a request", ["tokens.md#the-search-for-tokens"];
-    CallIsNoTerm = 4021, Error, "a call that is no term stands where nothing runs", ["theory.md#rules", "values.md#constants-and-keys", "tokens.md#a-look"];
+    CallIsNoTerm = 4021, Error, "a call that is no term stands where nothing runs", ["theory.md#rules", "tokens.md#a-look"];
     TokensOpenedOutsideModule = 4022, Error, "a value that holds tokens is opened outside its module", ["tokens.md#the-search-for-tokens", "memory.md#the-cut", "syntax.md#modules-and-visibility"];
-    TokensDifferWherePathsMeet = 4023, Error, "tokens differ where paths meet, or a loop cannot tell which token comes back", ["syntax.md#match", "values.md#loop", "tokens.md#the-search-for-tokens", "syntax.md#where-paths-meet"];
+    TokensDifferWherePathsMeet = 4023, Error, "tokens differ where paths meet", ["syntax.md#where-paths-meet"];
     StepInvariantDoesNotAdmit = 4024, Error, "a step that an open atomic invariant does not admit", ["concurrency.md#invariants"];
     OfItsThreadStored = 4025, Error, "a value of its thread is stored", ["concurrency.md#invariants"];
     CaptureOfFactNotObjective = 4028, Error, "a lambda captures a fact that is not objective", ["syntax.md#functions"];
@@ -148,7 +148,7 @@ codes! {
     ErasedWriteToOuterLocal = 4030, Error, "a write in an erased position to a local bound outside it", ["syntax.md#blocks"];
     FrameMarkOutOfPlace = 4031, Error, "the mark of a cell in the frame is taken where its cell does not end", ["memory.md"];
     RecursionNotStructural = 5001, Error, "recursion is not structural", ["syntax.md#termination"];
-    LoopCallNotInTailPosition = 5002, Error, "a jump of a loop stands where it does not end a path", ["values.md#loop", "syntax.md#functions"];
+    LoopCallNotInTailPosition = 5002, Error, "a jump of a loop stands where it does not end a path", ["values.md#loop"];
     MayNotEndInErasedPosition = 5003, Error, "something that may not end is in an erased position", ["syntax.md#termination", "theory.md#rules"];
     NotStrictlyPositive = 5004, Error, "a type mentions itself where it is not strictly positive", ["syntax.md#inductive-types"];
     CannotProveItEnds = 5005, Error, "cannot prove that it ends", ["values.md#loop", "syntax.md#termination"];
@@ -162,7 +162,7 @@ codes! {
     PromotedArgument = 6013, Error, "a C function with `...` is given what C promotes there", ["compilation.md"];
     DeclaredFunctionAsValue = 6014, Error, "a declared C function is used as a function value", ["compilation.md"];
     VectorCrosses = 6015, Error, "a vector of other than 8 or 16 bytes crosses to C", ["compilation.md"];
-    KernelRefuses = 7001, Error, "the kernel refuses a definition the checker accepted, a defect of the compiler", ["README.md#principle", "README.md#what-is-trusted", "errors.md#limits"];
+    KernelRefuses = 7001, Error, "a block the rules accepted is refused where it is admitted, a defect of the compiler", ["README.md#what-is-trusted", "errors.md#limits"];
     BudgetPassed = 9002, Error, "a budget of the run is passed", ["errors.md#limits", "errors.md"];
     CompilerFault = 9003, Error, "a fault of the compiler", ["errors.md#errors"];
     NotBuiltYet = 9004, Error, "a form the compiler does not build yet", ["errors.md#errors"];

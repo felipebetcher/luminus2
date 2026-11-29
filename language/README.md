@@ -22,6 +22,15 @@ A code block marked `lus` is a whole file that checks, except that a line
 whose comment says `error:` gets the code given there. Any other code block is
 a piece of a file, where `..` or `...` stands for what is left out.
 
+A **rule** is a section, or a paragraph or an item of a list that opens with
+a bold lead-in ending in a period, as **Grounds.** below; the text of a
+section before its first lead-in is a rule of its own, and so is the text
+of a file under its title. It is named by its file,
+the anchor of its section and the words of its lead-in, as anchors are
+written: `syntax.md#match/a-match-on-an-address`. The programs of `tests/`
+name the rules they are for (`tests/CLAUDE.md`). A section `References`
+cites the sources a file rests on, and states no rule.
+
 A name of the library in these files, as `Equal`, `Natural`, `Access` or
 `Effects`, stands for the role it plays ([Roles](library.md#roles)): a rule
 reads the declaration that plays the role, whatever a file binds that name

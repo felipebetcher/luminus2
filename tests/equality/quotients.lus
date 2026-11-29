@@ -1,3 +1,5 @@
+//~ RULE syntax.md#match/a-match-on-a-quotient
+//~ RULE theory.md#conversion-and-equality/quotients
 // A quotient: two classes are equal where their values are equivalent,
 // and a class is read only by a `match`.
 

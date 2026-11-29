@@ -1,3 +1,4 @@
+//~ RULE library.md#main
 //~ BUILD
 // `main` gives back its `Effects` (library.md, main).
 (Effects) = std.effects;

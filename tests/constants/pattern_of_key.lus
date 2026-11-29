@@ -1,3 +1,4 @@
+//~ RULE values.md#constants-and-keys/what-is-closed
 Flag = free type { Yes, No };
 Pair = free type { Both(a: Flag, b: Flag) };
 pick = function (flag: constant Flag) -> Flag { flag };

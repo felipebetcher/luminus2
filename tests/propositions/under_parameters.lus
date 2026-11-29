@@ -4,7 +4,7 @@
 // a function to a function.
 Below = function (a: Natural, b: Natural) -> proposition Type { a < b };
 AtMost = function (a: Natural, b: Natural) -> proposition Type { a <= b };
-flips: function (a: Natural, b: Natural, at_most: AtMost(a, b)) -> Not(Below(b, a)) = _;
+flips: function (a: Natural, b: Natural, at_most: AtMost(a, b)) -> Not(Below(b, a)) = _; //~ RULE proofs.md#decided-holes/under-parameters
 in_a_body = function (n: Natural) -> Natural {
     never: function (m: Natural, h: m < n) -> Not(n <= m) = _;
     0

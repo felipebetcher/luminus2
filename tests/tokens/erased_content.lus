@@ -1,3 +1,5 @@
+//~ RULE tokens.md#the-search-for-tokens/the-moves
+//~ RULE tokens.md#the-search-for-tokens/what-the-checker-knows-of-the-tokens-it-holds
 // tokens.md, The moves: the content of an access is an index of its type,
 // so every move and fact of memory.lus takes it erased, and a generic
 // program holds it `ghost` at any T.

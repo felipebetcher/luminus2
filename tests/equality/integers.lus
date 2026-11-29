@@ -1,3 +1,4 @@
+//~ RULE theory.md#conversion-and-equality/equality
 // Two integers of a fixed type are equal where their numbers are: the
 // number each has as a `Natural` where the type is unsigned, and as an
 // `Integer` where it is signed or its sign is not known.

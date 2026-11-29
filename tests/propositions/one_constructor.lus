@@ -2,12 +2,12 @@
 // (proofs.md, Decided holes, One constructor): the equations of its
 // indices decided, and each field a hole.
 IsZero = type (n: Natural) { Yes: Self(.Zero) };
-indexed = function (m: Natural, h: m == 0) -> IsZero(m) { _ };
+indexed = function (m: Natural, h: m == 0) -> IsZero(m) { _ }; //~ RULE proofs.md#decided-holes/one-constructor
 
 // A record of goals is decided field by field.
 Between = type (low: Natural, high: Natural) { (below: low <= high, above: low < high + 1) };
-fields = function (a: Natural, b: Natural, h: a < b) -> Between(a, b) { _ };
-both = function (a: Natural, b: Natural, h: a == b) -> Natural {
+fields = function (a: Natural, b: Natural, h: a < b) -> Between(a, b) { _ }; //~ RULE proofs.md#proofs
+both = function (a: Natural, b: Natural, h: a == b) -> Natural { //~ RULE proofs.md#decided-holes
     tuple: (low: a <= b, high: b <= a) = _;
     0
 };

@@ -1,3 +1,5 @@
+//~ RULE syntax.md#grammar/function
+//~ RULE values.md#operators/numbers
 // Where a `Natural` or an `Integer` is expected, or an operand is one, an
 // operator of arithmetic is the function of that number.
 

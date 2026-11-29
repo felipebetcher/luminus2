@@ -1,3 +1,4 @@
+//~ RULE values.md#loop/written-variables
 // A binding hides a name and writes nothing (`language/syntax.md`,
 // Blocks): a call passes the written variable's current value, not the
 // binding that hides it.

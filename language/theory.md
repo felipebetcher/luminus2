@@ -596,7 +596,9 @@ constructor, calls a lambda, reads a field written out, and reduces the
 externals of [Constants and keys](values.md#constants-and-keys) on literals.
 The names of binders, their defaults, which are implicit and whether an entry
 is named are not compared; a mark is part of a type. A comparison works
-within the budgets of [Limits](errors.md#limits).
+within the budgets of [Limits](errors.md#limits). A term whose type does
+not convert with the type asked of it, and is not cast to it
+([Equal types](proofs.md#equal-types)), is a type mismatch, LUS2001.
 
 A definition written `#[unfolds_only_when_closed]` unfolds only where its
 arguments are closed, mentioning no variable and no unknown, or where

@@ -5,7 +5,7 @@
 (View, In, At) = std.atomic;
 
 Holds = type (f: function (n: u64) -> u64) { Held };
-keep = function (v: ghost View, seen: In(v)) { };
+keep = function (v: ghost View, seen: In(v)) { }; //~ RULE concurrency.md#atomics/facts-of-a-thread
 use_fact = function (v: ghost View, seen: In(v), f: function (n: u64) -> u64) -> u64 { f(n = 1) };
 
 // In a lambda that runs, and in one that stands in an erased value.
@@ -28,7 +28,7 @@ late = function (v: ghost View, seen: In(v)) -> u64 {
 
 // A view is data: it is captured freely, and so is a type in a type
 // position.
-data = function (v: ghost View, seen: In(v)) -> u64 {
+data = function (v: ghost View, seen: In(v)) -> u64 { //~ RULE syntax.md#functions/what-no-lambda-captures
     use_fact(v, seen, f = function (n) { m: ghost View = v; n })
 };
 
@@ -50,7 +50,7 @@ open = function (T: Type, value: ghost T) -> u64 {
 // An erased lambda whose result is objective captures anything: a
 // refutation holds at every view.
 external P: proposition Type;
-refutes = function (v: ghost View, seen: In(v), no: Not(P)) -> Not(P) {
+refutes = function (v: ghost View, seen: In(v), no: Not(P)) -> Not(P) { //~ RULE syntax.md#functions/capture-by-the-result
     function (p) { held: In(v) = seen; no(p) }
 };
 

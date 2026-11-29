@@ -1,12 +1,12 @@
 // `public` on a name, on a type and on a constructor: what another
 // module may write.
 
-box = lib.box;
+box = lib.box; //~ RULE syntax.md#modules-and-visibility
 (Natural, Secret, Open, Mixed, Named, Pair) = lib.box;
 
 // A type that is opaque is held, passed and returned, and a field of it
 // that is copied is read.
-kept: Secret = box.seal(.Zero);
+kept: Secret = box.seal(.Zero); //~ RULE tokens.md#private-constructors
 passed = function (secret: Secret) -> Natural { box.read(secret) };
 field = function (secret: Secret) -> Natural { secret.value };
 

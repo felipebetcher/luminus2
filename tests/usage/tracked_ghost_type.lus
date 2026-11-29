@@ -10,7 +10,7 @@ external no_mask_of_tok: NoMask(Tok);
 Hold = type { (l: tracked List(Tok)) };
 drop = function (h: Hold) -> u64 { 0 }; //~ ERROR LUS4001
 tuple_drop = function (h: (l: tracked List(Tok))) -> u64 { 0 }; //~ ERROR LUS4001
-one_field = function (l: tracked List(Tok)) -> (l: tracked List(Tok)) { (l = l) };
+one_field = function (l: tracked List(Tok)) -> (l: tracked List(Tok)) { (l = l) }; //~ RULE syntax.md#inductive-types/taking-a-value-apart
 
 // A list built of a token uses the token.
 one = tracked function (last: Tok) -> (nodes: tracked List(Tok)) {

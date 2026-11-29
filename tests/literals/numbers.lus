@@ -1,3 +1,6 @@
+//~ RULE values.md#literals
+//~ RULE values.md#literals/integers
+//~ RULE values.md#literals/integer
 // A number is typed by the type expected of it: the `Natural`, the
 // `Integer`, or an integer type of a closed sign and width.
 

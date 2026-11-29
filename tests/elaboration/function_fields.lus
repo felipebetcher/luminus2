@@ -1,3 +1,4 @@
+//~ RULE theory.md#where-marks-are-written/three-kinds-of-function
 // A function written as a field of a constructor takes the kind of the
 // field's type. That kind is the one found where the `type` is declared,
 // whatever the parameters given later make of its result.

@@ -4,7 +4,7 @@
 (Pointer, size, align) = std.memory;
 
 // A scalar is its bytes, aligned to its size.
-words: Equal(size(u32), 4) = .Reflexivity;
+words: Equal(size(u32), 4) = .Reflexivity; //~ RULE memory.md#layout
 wide: Equal(align(i64), 8) = .Reflexivity;
 an_address: Equal(layout(Pointer(u8)), Layout.Scalar(.Address, 8, 8)) = .Reflexivity;
 a_number: Equal(layout(i16), Layout.Scalar(.Number(.Yes), 2, 2)) = .Reflexivity;
@@ -12,7 +12,7 @@ a_number: Equal(layout(i16), Layout.Scalar(.Number(.Yes), 2, 2)) = .Reflexivity;
 // A record is a C struct: each field at the next offset its alignment
 // divides, the size rounded up to the largest alignment.
 Header = type { (kind: u8, length: u32, flag: u8) };
-header_size: Equal(size(Header), 12) = .Reflexivity;
+header_size: Equal(size(Header), 12) = .Reflexivity; //~ RULE memory.md#size-and-alignment
 header_align: Equal(align(Header), 4) = .Reflexivity;
 pair_size: Equal(size((first: u64, second: u16)), 16) = .Reflexivity;
 
@@ -42,7 +42,7 @@ shape_align: Equal(align(Shape), 4) = .Reflexivity;
 // enough values, the others are those values: `.None` of an address is
 // zero.
 Maybe = type (T: Type) { Nothing, Just(value: T) };
-maybe_address: Equal(size(Maybe(Pointer(u8))), 8) = .Reflexivity;
+maybe_address: Equal(size(Maybe(Pointer(u8))), 8) = .Reflexivity; //~ RULE proofs.md#no-size/a-tag
 maybe_address_low: Equal(
     layout(Maybe(Pointer(u8))),
     Layout.Niche(.Choice(.Record(.End, 0, 1), .Last(.Record(.Field(0, .Scalar(.Address, 8, 8), .End), 8, 8))), 1, 0, 8, 0, 8, 8),

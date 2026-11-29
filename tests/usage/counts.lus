@@ -1,3 +1,4 @@
+//~ RULE theory.md#classes/counting
 // A value of a type used once is used exactly once on every path.
 
 Word = free type { Of(bits: u64) };
