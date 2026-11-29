@@ -317,7 +317,10 @@ impl<'s> Converting<'s> {
                     return Ok(Mentions::No);
                 };
                 // The fields of a constructor are data; its parameters,
-                // and the arguments of a former, are not.
+                // and the arguments of a former, are not. A value stands
+                // under a constructor only where values are one by their
+                // constructors: a class of a quotient may be one with a
+                // class of another value (`values_of.rs`).
                 let (from, fields_from) =
                     match check.state().declaration(check.work(), rigid.global()) {
                         Some(Declaration::Constructor { .. }) => {
@@ -325,7 +328,11 @@ impl<'s> Converting<'s> {
                                 .evaluating(|machine, work| machine.former_of(work, rigid.global()))
                                 .ok_or(Wrong::Malformed)?;
                             let parameters = check.state().parameters(check.work(), former)?;
-                            (if walk.values_only { parameters } else { 0 }, parameters)
+                            let fields_from = match check.values_of(former).by_constructors() {
+                                Some(_) => parameters,
+                                None => arguments.count(),
+                            };
+                            (if walk.values_only { parameters } else { 0 }, fields_from)
                         }
                         _ => (0, arguments.count()),
                     };

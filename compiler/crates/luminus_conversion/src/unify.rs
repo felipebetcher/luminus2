@@ -18,13 +18,15 @@
 //!   (`value.rs`, Refinements). Of two variables the one bound later is
 //!   defined.
 //! - **Cycle.** The other side holds the variable under constructors
-//!   only: no value is its own part, and the constructor does not fit.
+//!   only, of types whose values are one by their constructors: no value
+//!   is its own part, and the constructor does not fit.
 //! - **Injectivity.** One constructor applied twice, or two tuples, of
 //!   one type whose values are one by their constructors
 //!   (`values_of.rs`): an equation for each pair of fields, after the
 //!   others. Not the class of a quotient: two equal classes hold two
 //!   values that are only related.
-//! - **Conflict.** Two constructors of one type: it does not fit.
+//! - **Conflict.** Two constructors of one type whose values are one by
+//!   their constructors: it does not fit.
 //!
 //! Every rule asks first that the two sides have one type, by
 //! conversion. An equation is at the type its index has under the
@@ -236,15 +238,16 @@ impl<'s> Converting<'s> {
                 ) else {
                     return Ok(Step::Waits);
                 };
-                if !self.state().same_global(one.global(), other.global()) {
-                    return Ok(Step::Never);
-                }
                 // Two values one by a relation, as two classes of a
                 // quotient, say nothing of their fields, which may be two
-                // related values (`language/theory.md`, Quotients).
+                // related values, nor are two constructors of such a type
+                // apart (`language/theory.md`, Quotients).
                 let Some(by_constructors) = self.values_of(former).by_constructors() else {
                     return Ok(Step::Waits);
                 };
+                if !self.state().same_global(one.global(), other.global()) {
+                    return Ok(Step::Never);
+                }
                 let parameters = self.state().parameters(self.work(), former)?;
                 let declared =
                     self.evaluating(|machine, work| machine.declared_type(work, one.mention()))?;
