@@ -24,7 +24,9 @@ only way to make one, and the block a finished one is frozen into.
   applied is frozen as the body under the arguments (`block.rs`,
   `redex`), so no frozen term holds a function a solution was written
   as. `detach` sets the open binders aside, to write a term at another
-  depth.
+  depth, and `detach_into` to stand in the scope of an unknown; each
+  binder keeps the one it was opened inside, so the binders set aside
+  are still known by their serials (`binder_serial`).
 - A sequence is one term: statements that each bind names for those
   after them, then a result. A statement binds one name to a value of a
   type, or one name for each field of a value, or one name for each

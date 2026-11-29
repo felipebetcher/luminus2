@@ -65,10 +65,9 @@ impl<'s> Typing<'s> {
                 luminus_work::run::Given::NotOpen,
             ));
         };
-        let depth = check.work().builder.unknown_depth(unknown);
         Ok(Self::standing_in(
             driver,
-            (depth, environment, refined),
+            (Some(unknown), environment, refined),
             inside,
         ))
     }
@@ -78,17 +77,25 @@ impl<'s> Typing<'s> {
     /// written there; then everything as it was, on every path. O(the
     /// refinements in force, both ways) beside `inside`.
     pub fn at_top<D: Driver<'s>, T>(driver: &mut D, inside: impl FnOnce(&mut D) -> T) -> T {
-        Self::standing_in(driver, (Depth::OUTERMOST, Environment::EMPTY, None), inside)
+        Self::standing_in(driver, (None, Environment::EMPTY, None), inside)
     }
 
     fn standing_in<D: Driver<'s>, T>(
         driver: &mut D,
-        (depth, environment, refined): (Depth, Environment, Option<crate::value::Refinement>),
+        (unknown, environment, refined): (
+            Option<Unknown>,
+            Environment,
+            Option<crate::value::Refinement>,
+        ),
         inside: impl FnOnce(&mut D) -> T,
     ) -> T {
         let check = driver.check();
         let from = (check.work().environment_now(), check.refinement());
-        let detached = check.work_mut().detach(depth);
+        // The scope of the entry, or the top of the block.
+        let detached = match unknown {
+            Some(unknown) => check.work_mut().detach_into(unknown),
+            None => check.work_mut().detach(Depth::OUTERMOST),
+        };
         check.work_mut().stand_in(Fresh::NEW, environment);
         check.refine_to(refined);
         let opened = check.bracket_opens();

@@ -19,7 +19,11 @@
 //! raises the part over it (`Check::here`), so nobody has to remember to;
 //! and the serial the builder gave the innermost of them, so a part made
 //! in another scope at the same depth, whose variables name other
-//! binders, is refused where it is taken (`in_its_scope`), in O(1).
+//! binders, or under a binder closed since, is refused where it is taken
+//! (`in_its_scope`). The binders a walk taken up stands under are set
+//! aside and still known by their serials (`TermBuilder::binder_serial`),
+//! so the check holds there too: O(1), and O(the levels between) for a
+//! binder set aside.
 //! And what the count of uses holds of its walk: a part a driver walks
 //! inside `Check::part`, as each driver walks every part, carries the
 //! record of the events of its walk, and the rule that takes it places
@@ -137,10 +141,11 @@ pub struct Made {
     /// The attempt it was made in (`Attempts`): what it names was taken
     /// back where that attempt was given up, so no rule takes it then.
     pub(crate) attempt: u32,
-    /// The serial of the innermost binder open in the writer, 0 at the
-    /// outermost or under binders set aside, since the builder numbers
+    /// The serial of the innermost binder of the scope it was made in,
+    /// open or set aside, 0 at the outermost, since the builder numbers
     /// binders from 1: the scope its term is written in, which a rule
-    /// takes it in only where that binder is open (`Check::take`).
+    /// takes it in only where that binder is at its level
+    /// (`Check::take`).
     pub(crate) binder: u32,
 }
 
@@ -519,7 +524,7 @@ impl<'s> Typing<'s> {
         }
         // A part is written in the scope it was made in, and only there
         // do its variables name the binders they named.
-        if !self.in_its_scope(&part.made) {
+        if !self.in_its_scope(part) {
             return Err(Wrong::Misplaced);
         }
         // The mark of a cell in the frame is taken where its cell ends, or
@@ -700,8 +705,9 @@ impl<'s> Typing<'s> {
         part
     }
 
-    /// The serial of the innermost binder open in the writer, where it
-    /// is one a `Variable` names; 0 where none is. O(1).
+    /// The serial of the innermost binder of the scope the writer stands
+    /// in, open or set aside (`TermBuilder::binder_serial`); 0 at the
+    /// outermost. O(1) beside the levels set aside it walks.
     pub(crate) fn innermost_binder(&self) -> u32 {
         self.work()
             .depth()
@@ -710,18 +716,20 @@ impl<'s> Typing<'s> {
             .unwrap_or(0)
     }
 
-    /// Whether a part stands in the scope it was made in: the binder that
-    /// was innermost where it was made is open at its level. Binders
-    /// nest, so the ones outside it are those of the part's scope too.
-    /// O(1).
-    pub(crate) fn in_its_scope(&self, made: &Made) -> bool {
-        let Some(level) = made.depth.innermost() else {
+    /// Whether a part stands in the scope it was made in: its term names
+    /// no binder, or the binder that was innermost where it was made is
+    /// at its level in the scope now, open or set aside. Binders nest, so
+    /// the ones outside it are those of the part's scope too. A part made
+    /// under a binder closed since, or at a level past the scope now, is
+    /// not. O(1) beside the levels set aside it walks.
+    pub(crate) fn in_its_scope(&self, part: &Typed) -> bool {
+        if self.work().is_closed(part.term) {
+            return true;
+        }
+        let Some(level) = part.made.depth.innermost() else {
             return true;
         };
-        match self.work().binder_serial(level) {
-            Some(now) if made.binder != 0 => made.binder == now,
-            _ => true,
-        }
+        self.work().binder_serial(level) == Some(part.made.binder)
     }
 
     /// A part of a term a rule wrote under the binders open now, read in

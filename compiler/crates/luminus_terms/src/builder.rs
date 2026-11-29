@@ -115,7 +115,18 @@ pub struct TermBuilder<'s> {
     /// How many binders stand outside those of `scope`, set aside by
     /// `detach`.
     base: u32,
+    /// The innermost of the binders the writer stands under that
+    /// `detach` set aside, 0 for none: the binder at level `base - 1`.
+    beneath: u32,
     serials: u32,
+    /// The binder each binder was opened inside, by its serial (the
+    /// binder of serial `s` at `s - 1`), 0 for one opened at the
+    /// outermost: the binders around a scope are found from its
+    /// innermost, whatever is open now (`binder_serial`).
+    parents: Vec<u32>,
+    /// The innermost binder open where each unknown was made, 0 at the
+    /// outermost: what its scope is (`detach_into`).
+    unknown_binders: Vec<u32>,
     /// The solution of each unknown, once it has one.
     pub(crate) solutions: Vec<Option<Term>>,
     /// The kind each unknown that stands for one was found to be.
@@ -142,6 +153,7 @@ pub struct TermBuilder<'s> {
 pub struct Detached {
     scope: Vec<u32>,
     base: u32,
+    beneath: u32,
 }
 
 impl<'s> TermBuilder<'s> {
@@ -152,7 +164,10 @@ impl<'s> TermBuilder<'s> {
             table: InternTable::new(),
             scope: Vec::new(),
             base: 0,
+            beneath: 0,
             serials: 0,
+            parents: Vec::new(),
+            unknown_binders: Vec::new(),
             solutions: Vec::new(),
             kinds: Vec::new(),
             imports: Vec::new(),
@@ -545,24 +560,61 @@ impl<'s> TermBuilder<'s> {
         Depth(self.base + u32::try_from(self.scope.len()).expect("too many binders"))
     }
 
-    /// The serial of the open binder at `level`, counted from the
-    /// outermost: none for a level outside those open or among those set
-    /// aside (`detach`), which no `Variable` names. Binders nest, so the
-    /// binder at a level is the one a term written under it read there
-    /// only where it has the same serial. O(1).
+    /// The serial of the binder at `level`, counted from the outermost,
+    /// in the scope the writer stands in: an open binder, or one of
+    /// those it stands under that `detach` set aside, found from the
+    /// innermost of them by the binder each was opened inside. None for a
+    /// level past those. Binders nest, so the binder at a level is the
+    /// one a term written under it read there only where it has the same
+    /// serial. O(1) for an open binder, O(the levels between) for one set
+    /// aside.
     #[must_use]
     pub fn binder_serial(&self, level: BinderLevel) -> Option<u32> {
-        let at = level.0.checked_sub(self.base)?;
-        self.scope.get(at as usize).copied()
+        match level.0.checked_sub(self.base) {
+            Some(at) => self.scope.get(at as usize).copied(),
+            None => {
+                let mut serial = self.beneath;
+                for _ in level.0..self.base - 1 {
+                    serial = *self.parents.get(serial.checked_sub(1)? as usize)?;
+                }
+                (serial != 0).then_some(serial)
+            }
+        }
+    }
+
+    /// The innermost binder of the scope the writer stands in, 0 at the
+    /// outermost. O(1).
+    fn innermost_serial(&self) -> u32 {
+        self.scope.last().copied().unwrap_or(self.beneath)
     }
 
     /// Sets the open binders aside and stands under `depth` binders that
-    /// no `Variable` names, which `at` mentions. O(1). Dropping what it
-    /// gives abandons the binders set aside.
+    /// no `Variable` names, which `at` mentions: the binders around the
+    /// writer at that depth, so a term written under them is read there
+    /// as it was (`binder_serial`). O(the levels set aside past `depth`).
+    /// Dropping what it gives abandons the binders set aside.
     pub fn detach(&mut self, depth: Depth) -> Detached {
+        let beneath = match depth.innermost() {
+            Some(level) => self.binder_serial(level).unwrap_or(0),
+            None => 0,
+        };
+        self.detach_under(depth, beneath)
+    }
+
+    /// Sets the open binders aside and stands under the binders the scope
+    /// of an unknown was made under, as `detach` does: a walk taken up
+    /// where the unknown stands. O(1).
+    pub fn detach_into(&mut self, unknown: Unknown) -> Detached {
+        let depth = self.unknown_depth(unknown);
+        let beneath = self.unknown_binders[unknown.index()];
+        self.detach_under(depth, beneath)
+    }
+
+    fn detach_under(&mut self, depth: Depth, beneath: u32) -> Detached {
         Detached {
             scope: std::mem::take(&mut self.scope),
             base: std::mem::replace(&mut self.base, depth.0),
+            beneath: std::mem::replace(&mut self.beneath, beneath),
         }
     }
 
@@ -572,6 +624,7 @@ impl<'s> TermBuilder<'s> {
     pub fn attach(&mut self, detached: Detached) {
         self.scope = detached.scope;
         self.base = detached.base;
+        self.beneath = detached.beneath;
     }
 
     /// Closes, with no term, every binder opened past `depth`: what was
@@ -590,6 +643,7 @@ impl<'s> TermBuilder<'s> {
 
     /// Opens a binder inside every binder open now.
     pub fn bind(&mut self) -> Variable {
+        self.parents.push(self.innermost_serial());
         self.serials += 1;
         self.scope.push(self.serials);
         Variable {
@@ -699,6 +753,7 @@ impl<'s> TermBuilder<'s> {
     pub fn unknown(&mut self) -> (Unknown, Term) {
         let unknown = Unknown(u32::try_from(self.solutions.len()).expect("too many unknowns"));
         self.store.unknowns.push(self.depth().0);
+        self.unknown_binders.push(self.innermost_serial());
         self.solutions.push(None);
         (unknown, self.unknown_mention(unknown))
     }
