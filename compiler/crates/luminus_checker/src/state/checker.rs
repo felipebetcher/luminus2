@@ -49,9 +49,19 @@
 //! in time and in space whatever the scope, and writing a solution costs
 //! the solution alone (`asking/unify.rs`, `quote.rs`).
 //!
-//! **Giving up.** An attempt marks the rules' checkpoint, the unknowns
-//! (`state/unknowns.rs`) and the logs (`state/logs.rs`), and giving it up takes back
-//! all three.
+//! **Giving up.** An attempt marks the rules' checkpoint and every field
+//! of the state (`CheckerState::mark`, which names each field and how it
+//! comes back, so a field added does not compile until it says): the
+//! unknowns (`state/unknowns.rs`), the logs (`state/logs.rs`), the frames
+//! (`state/context.rs`), the meetings and the heads of loops, each table
+//! changed in place by its trail (`luminus_structures`, `Trail`), each
+//! list that only grows by its length and each value a part sets by what
+//! it was. Giving it up takes all of it back, at the cost of what the
+//! attempt changed. What stays is what no answer reads past the attempt
+//! as made by it: numberings (the binders, the members' places, the
+//! sequences, the statements made), what was read (the roles), memos of
+//! what is frozen, and indices checked against what they index at every
+//! question (the path index, the dependents).
 //!
 //! **Walking elsewhere.** There is one way to walk elsewhere and come back
 //! (`elsewhere`): it enters the other scope and the parts in work there,
@@ -68,7 +78,7 @@ use luminus_rules::{
     Budget, Check, Checkpoint, Environment, Escape, Expected, Local, MadeAs, Refusal, Typed, Value,
     Wrong,
 };
-use luminus_structures::{Map, PersistentMap};
+use luminus_structures::{Map, PersistentMap, Trail, TrailMark, TrailedMap};
 use luminus_syntax::{Node, Statement, Token};
 
 use crate::state::context::Context;
@@ -466,15 +476,70 @@ pub(crate) struct LateComparison {
 
 pub(crate) struct Attempt<'s> {
     check: Checkpoint<'s>,
+    state: Mark<'s>,
+}
+
+/// A change the state made in place to one of its own tables, as what
+/// undoes it.
+enum Change {
+    /// A `type` of the block in work was declared.
+    Former(Member),
+    /// A constructor of it was.
+    Constructor(Member),
+    /// A binder was marked as hiding a written variable.
+    Hides { binder: u32, before: bool },
+    /// The local entered at `at` came to stand for `origin`
+    /// (`stands_for`), where it hid `hidden_origin`.
+    Origin {
+        binder: u32,
+        at: usize,
+        local: Local,
+        origin: Local,
+        before: Option<Local>,
+        hidden_origin: Option<usize>,
+    },
+    /// A local a member closes over was found at a level.
+    ClosedLevel {
+        index: usize,
+        before: Option<luminus_rules::terms::BinderLevel>,
+    },
+}
+
+/// Where the state stood as an attempt began, field by field
+/// (`CheckerState::mark`).
+pub(crate) struct Mark<'s> {
+    standing_at: At,
+    aliases: u32,
+    roles_in_work: usize,
+    instances_in_work: usize,
+    instances_failed: usize,
+    premises: TrailMark,
+    reading_role: Option<crate::state::roles::Reading>,
+    own: TrailMark,
+    fields: TrailMark,
+    here: Option<u32>,
+    locals: TrailMark,
     unknowns: crate::state::unknowns::Mark,
     logs: crate::state::logs::Mark,
-    /// How many local members were bound: an attempt given up drops
-    /// those it bound, which only grow.
+    context: crate::state::context::Mark,
+    ends_at: TrailMark,
+    result_parameters: Option<usize>,
+    signature_holes: usize,
+    mentions_untyped: Option<(&'s str, Option<Failure>)>,
+    body: Option<Node>,
+    defining: Option<Member>,
+    closing: bool,
+    searching: Option<Searching>,
+    finishing: bool,
+    conditions_asked: usize,
+    shapes: usize,
+    closed: usize,
     local_members: usize,
-    /// How many `match`es whose ends meet were opened: an attempt given
-    /// up drops those it opened. What it changed of one opened before
-    /// is not taken back.
-    meetings: usize,
+    reservations_open: TrailMark,
+    meetings: TrailMark,
+    heads: TrailMark,
+    unreached: u32,
+    changes: TrailMark,
 }
 
 /// A name of the block in work.
@@ -575,7 +640,7 @@ pub(crate) struct CheckerState<'s> {
     /// Each premise of an instance the table gave, an unknown, with the
     /// unknown the instance was given to and the slot and the type of
     /// that one's goal: the chain of goals (`asking/instances.rs`, `from_table`).
-    pub(crate) premises: Map<
+    pub(crate) premises: TrailedMap<
         luminus_rules::terms::Unknown,
         (
             luminus_rules::terms::Unknown,
@@ -586,7 +651,9 @@ pub(crate) struct CheckerState<'s> {
     /// The role whose expected type the walk reads, where it reads one
     /// (`walk/expected_types.rs`, `fits_expected`): its names are roles.
     pub(crate) reading_role: Option<crate::state::roles::Reading>,
-    pub(crate) own: Map<&'s str, Own>,
+    pub(crate) own: TrailedMap<&'s str, Own>,
+    /// Read anywhere; written through `declare_former` and
+    /// `declare_constructor` alone.
     pub(crate) own_types: Map<Member, Vec<Constructor>>,
     /// Each `type` that nothing binds and mentions no other member of the
     /// block, its former and then its constructors, with the block of its
@@ -598,7 +665,7 @@ pub(crate) struct CheckerState<'s> {
     /// `type` that is it is written (`walk/local.rs`, `unbound_type`).
     pub(crate) admissions: &'s mut luminus_rules::Admissions,
     /// Where each constructor of the block was written.
-    pub(crate) fields: Map<Member, Written>,
+    pub(crate) fields: TrailedMap<Member, Written>,
 
     pub(crate) scope: Vec<ScopeEntry<'s>>,
     innermost: Map<&'s str, usize>,
@@ -606,7 +673,10 @@ pub(crate) struct CheckerState<'s> {
     innermost_of: Map<Local, usize>,
     pub(crate) binders: Vec<BinderRecord<'s>>,
     pub(crate) statements_made: u32,
-    pub(crate) locals: Map<Local, u32>,
+    pub(crate) locals: TrailedMap<Local, u32>,
+    /// What undoes each change the state made in place to its own tables
+    /// while an attempt is open (`Change`).
+    changes: Trail<Change>,
 
     /// Read through `unknowns`, the one door to it.
     unknowns: Unknowns<'s>,
@@ -650,13 +720,13 @@ pub(crate) struct CheckerState<'s> {
     /// The statements reserved in front whose part is not walked yet,
     /// each with the serial of its sequence and the unknown that names
     /// it: a sequence that ends before one is settled leans on it.
-    pub(crate) reservations_open: Vec<(u32, Unknown)>,
+    pub(crate) reservations_open: TrailedMap<Unknown, u32>,
     /// The search's index of the log of the count (`state/path_index.rs`).
     pub(crate) index: crate::state::path_index::Index,
     /// The `match`es whose ends meet, in work or decided (`walk/meetings.rs`).
-    pub(crate) meetings: Vec<crate::walk::meetings::Meeting<'s>>,
+    pub(crate) meetings: crate::walk::meetings::Meetings<'s>,
     /// The heads of the loops, in work or decided (`asking/heads.rs`).
-    pub(crate) heads: Vec<crate::asking::heads::Head<'s>>,
+    pub(crate) heads: crate::asking::heads::Heads<'s>,
     /// How many branches around the walk are for a constructor that does
     /// not fit: an end there is reached by no value (`walk/rows.rs`).
     pub(crate) unreached: u32,
@@ -671,7 +741,7 @@ pub(crate) struct CheckerState<'s> {
 pub(crate) struct OfStatement<'s> {
     /// The part in work each block, `match` or loop ends, by its node
     /// (`walk/writes.rs`, `hand_on`).
-    pub(crate) ends_at: Map<Node, usize>,
+    pub(crate) ends_at: TrailedMap<Node, usize>,
     /// Where the binders of the function type whose result is written
     /// next start in the scope: a bare name of that result names one.
     pub(crate) result_parameters: Option<usize>,
@@ -737,22 +807,23 @@ impl<'s> CheckerState<'s> {
             instances_in_work: Vec::new(),
             instances_failed: Vec::new(),
             held: Map::default(),
-            premises: Map::default(),
+            premises: TrailedMap::default(),
             reading_role: None,
             statement,
             statement_index: 0,
             standing_at: At::Node(statement.root()),
             names,
-            own: Map::default(),
+            own: TrailedMap::default(),
             own_types: Map::default(),
             shapes: Vec::new(),
-            fields: Map::default(),
+            fields: TrailedMap::default(),
             scope: Vec::new(),
             innermost: Map::default(),
             innermost_of: Map::default(),
             binders: Vec::new(),
             statements_made: 0,
-            locals: Map::default(),
+            locals: TrailedMap::default(),
+            changes: Trail::new(),
             unknowns: Unknowns::default(),
             logs: Logs::default(),
             context: Context::default(),
@@ -766,10 +837,10 @@ impl<'s> CheckerState<'s> {
             sequences_ended: Vec::new(),
             closed: Vec::new(),
             local_members: Vec::new(),
-            reservations_open: Vec::new(),
+            reservations_open: TrailedMap::default(),
             index: crate::state::path_index::Index::default(),
-            meetings: Vec::new(),
-            heads: Vec::new(),
+            meetings: Default::default(),
+            heads: Default::default(),
             unreached: 0,
             dependents: crate::state::dependents::Dependents::default(),
         }
@@ -950,7 +1021,8 @@ impl<'s> CheckerState<'s> {
     /// variable a loop in work writes. O(1).
     pub(crate) fn mark_hiding(&mut self, local: Local) {
         if let Some(&binder) = self.locals.get(&local) {
-            self.binders[binder as usize].hides = true;
+            let before = std::mem::replace(&mut self.binders[binder as usize].hides, true);
+            self.changes.record(|| Change::Hides { binder, before });
         }
     }
 
@@ -974,12 +1046,21 @@ impl<'s> CheckerState<'s> {
         if self.scope.get(at).map(|entry| entry.local) != Some(Value::Local(local)) {
             return;
         }
-        match self.scope[at].hidden_origin {
+        let hidden_origin = self.scope[at].hidden_origin;
+        match hidden_origin {
             Some(hidden) => self.innermost_of.insert(local, hidden),
             None => self.innermost_of.remove(&local),
         };
-        self.binders[binder as usize].origin = Some(origin);
+        let before = self.binders[binder as usize].origin.replace(origin);
         self.scope[at].hidden_origin = self.innermost_of.insert(origin, at);
+        self.changes.record(|| Change::Origin {
+            binder,
+            at,
+            local,
+            origin,
+            before,
+            hidden_origin,
+        });
     }
 
     /// The innermost local in scope that stands for an origin, with its
@@ -1147,6 +1228,239 @@ impl<'s> CheckerState<'s> {
         self.aliases = self.alias_versions.len() as u32 - 1;
     }
 
+    /// Declares a `type` of the block in work, with no constructor yet.
+    pub(crate) fn declare_former(&mut self, former: Member) {
+        self.own_types.insert(former, Vec::new());
+        self.changes.record(|| Change::Former(former));
+    }
+
+    /// Declares a constructor of a `type` declared.
+    pub(crate) fn declare_constructor(&mut self, former: Member, constructor: Constructor) {
+        self.own_types
+            .get_mut(&former)
+            .expect("the type is there")
+            .push(constructor);
+        self.changes.record(|| Change::Constructor(former));
+    }
+
+    /// A local a member closes over is found at `level` from here.
+    pub(crate) fn closed_at(&mut self, index: usize, level: luminus_rules::terms::BinderLevel) {
+        let before = self.closed[index].level.replace(level);
+        self.changes
+            .record(|| Change::ClosedLevel { index, before });
+    }
+
+    /// Marks every field as an attempt begins. Each field is named, with
+    /// how it comes back (the module's header, Giving up). O(the fields).
+    fn mark(&mut self) -> Mark<'s> {
+        let Self {
+            // Unchanged inside an attempt: the statement changes only
+            // where one starts, which no attempt spans, and a shape
+            // admitted is one block for each shape, whoever admits it.
+            lent: _,
+            statement: _,
+            statement_index: _,
+            statements: _,
+            names: _,
+            program: _,
+            admissions: _,
+            // Numberings, which no answer reads as made by the attempt.
+            alias_versions: _,
+            binders: _,
+            statements_made: _,
+            places: _,
+            sequences_ended: _,
+            // What was read stays read, for the answer that leaves it.
+            roles_read: _,
+            // Memos of what is frozen, and indices checked against what
+            // they index at every question.
+            held: _,
+            index: _,
+            dependents: _,
+            // Written where the statements of the block end, which no
+            // attempt spans.
+            cycles: _,
+            // Comes back to where it stood (`move_to`), its maps with it.
+            scope,
+            innermost: _,
+            innermost_of: _,
+            standing_at,
+            aliases,
+            roles_in_work,
+            instances_in_work,
+            instances_failed,
+            premises,
+            reading_role,
+            own,
+            own_types: _,
+            fields,
+            locals,
+            changes,
+            unknowns,
+            logs,
+            context,
+            of_statement,
+            closing,
+            searching,
+            finishing,
+            conditions_asked,
+            shapes,
+            closed,
+            local_members,
+            reservations_open,
+            meetings,
+            heads,
+            unreached,
+        } = self;
+        let OfStatement {
+            ends_at,
+            result_parameters,
+            signature_holes,
+            mentions_untyped,
+            body,
+            defining,
+            // Set where the statement starts, bracketed on every path
+            // (`elsewhere`, `walk/local.rs`), or read once of the source.
+            budget: _,
+            only_when_closed: _,
+            self_value: _,
+            self_function: _,
+            self_type: _,
+            self_label: _,
+            self_closed: _,
+            self_value_closed: _,
+            uses: _,
+            name_places: _,
+        } = of_statement;
+        Mark {
+            standing_at: *standing_at,
+            aliases: *aliases,
+            roles_in_work: roles_in_work.len(),
+            instances_in_work: instances_in_work.len(),
+            instances_failed: instances_failed.len(),
+            premises: premises.mark(),
+            reading_role: *reading_role,
+            own: own.mark(),
+            fields: fields.mark(),
+            here: scope.last().map(|entry| entry.binder),
+            locals: locals.mark(),
+            unknowns: unknowns.mark(),
+            logs: logs.mark(),
+            context: context.mark(),
+            ends_at: ends_at.mark(),
+            result_parameters: *result_parameters,
+            signature_holes: signature_holes.len(),
+            mentions_untyped: mentions_untyped.clone(),
+            body: *body,
+            defining: *defining,
+            closing: *closing,
+            searching: *searching,
+            finishing: *finishing,
+            conditions_asked: conditions_asked.len(),
+            shapes: shapes.len(),
+            closed: closed.len(),
+            local_members: local_members.len(),
+            reservations_open: reservations_open.mark(),
+            meetings: meetings.mark(),
+            heads: heads.mark(),
+            unreached: *unreached,
+            changes: changes.mark(),
+        }
+    }
+
+    /// Keeps what was changed since the mark.
+    fn keep(&mut self, mark: Mark<'s>) {
+        self.premises.commit();
+        self.own.commit();
+        self.fields.commit();
+        self.locals.commit();
+        self.unknowns.keep(mark.unknowns);
+        self.logs.keep(mark.logs);
+        self.context.keep(mark.context);
+        self.of_statement.ends_at.commit();
+        self.reservations_open.commit();
+        self.meetings.commit();
+        self.heads.commit();
+        self.changes.commit();
+    }
+
+    /// Takes back what was changed since the mark, each field as `mark`
+    /// says. O(what was changed since).
+    fn back(&mut self, mark: Mark<'s>) {
+        self.unknowns.give_up(mark.unknowns);
+        self.logs.truncate(mark.logs);
+        self.context.back(mark.context);
+        self.meetings.back(mark.meetings);
+        self.heads.back(mark.heads);
+        self.premises.back(mark.premises);
+        self.own.back(mark.own);
+        self.fields.back(mark.fields);
+        self.of_statement.ends_at.back(mark.ends_at);
+        self.reservations_open.back(mark.reservations_open);
+        // The scope as it stood, before the binders' records come back:
+        // what is left is left by the origins it was entered under.
+        self.move_to(mark.here);
+        let (own_types, binders, closed) =
+            (&mut self.own_types, &mut self.binders, &mut self.closed);
+        let (scope, innermost_of) = (&mut self.scope, &mut self.innermost_of);
+        self.changes.back(mark.changes, |change| match change {
+            Change::Former(former) => {
+                own_types.remove(&former);
+            }
+            Change::Constructor(former) => {
+                if let Some(constructors) = own_types.get_mut(&former) {
+                    constructors.pop();
+                }
+            }
+            Change::Hides { binder, before } => binders[binder as usize].hides = before,
+            Change::Origin {
+                binder,
+                at,
+                local,
+                origin,
+                before,
+                hidden_origin,
+            } => {
+                binders[binder as usize].origin = before;
+                if let Some(entry) = scope.get_mut(at).filter(|entry| entry.binder == binder) {
+                    match entry.hidden_origin {
+                        Some(hidden) => innermost_of.insert(origin, hidden),
+                        None => innermost_of.remove(&origin),
+                    };
+                    entry.hidden_origin = hidden_origin;
+                    innermost_of.insert(local, at);
+                }
+            }
+            Change::ClosedLevel { index, before } => {
+                if let Some(closed) = closed.get_mut(index) {
+                    closed.level = before;
+                }
+            }
+        });
+        self.locals.back(mark.locals);
+        self.standing_at = mark.standing_at;
+        self.aliases = mark.aliases;
+        self.roles_in_work.truncate(mark.roles_in_work);
+        self.instances_in_work.truncate(mark.instances_in_work);
+        self.instances_failed.truncate(mark.instances_failed);
+        self.reading_role = mark.reading_role;
+        self.of_statement.result_parameters = mark.result_parameters;
+        self.of_statement
+            .signature_holes
+            .truncate(mark.signature_holes);
+        self.of_statement.mentions_untyped = mark.mentions_untyped;
+        self.of_statement.body = mark.body;
+        self.of_statement.defining = mark.defining;
+        self.closing = mark.closing;
+        self.searching = mark.searching;
+        self.finishing = mark.finishing;
+        self.conditions_asked.truncate(mark.conditions_asked);
+        self.shapes.truncate(mark.shapes);
+        self.closed.truncate(mark.closed);
+        self.local_members.truncate(mark.local_members);
+        self.unreached = mark.unreached;
+    }
+
     pub(crate) fn error(&mut self, code: Code, at: At, message: Message) -> Stop {
         let place = self.place(at);
         self.logs
@@ -1289,15 +1603,9 @@ pub(crate) fn begin_attempt<'s>(check: &mut Checker<'s>) -> Attempt<'s> {
     // What was given before the attempt wakes outside it.
     crate::state::unknowns::told(check);
     let checkpoint = check.checkpoint();
-    let run = &mut check.state;
-    let unknowns = run.unknowns.mark();
-    let logs = run.logs.mark();
     Attempt {
         check: checkpoint,
-        unknowns,
-        logs,
-        local_members: run.local_members.len(),
-        meetings: run.meetings.len(),
+        state: check.state.mark(),
     }
 }
 
@@ -1306,9 +1614,7 @@ pub(crate) fn keep<'s>(check: &mut Checker<'s>, attempt: Attempt<'s>) {
     // What the attempt made is an entry made inside it.
     unknowns(check);
     check.commit(attempt.check);
-    let run = &mut check.state;
-    run.unknowns.keep(attempt.unknowns);
-    run.logs.keep(attempt.logs);
+    check.state.keep(attempt.state);
 }
 
 /// Gives up what was done since an attempt started: the values made, the
@@ -1320,11 +1626,7 @@ pub(crate) fn keep<'s>(check: &mut Checker<'s>, attempt: Attempt<'s>) {
 pub(crate) fn give_up<'s>(check: &mut Checker<'s>, attempt: Attempt<'s>) {
     // What the attempt made is an entry made inside it, given up with it.
     unknowns(check);
-    let run = &mut check.state;
-    run.unknowns.give_up(attempt.unknowns);
-    run.logs.truncate(attempt.logs);
-    run.local_members.truncate(attempt.local_members);
-    run.meetings.truncate(attempt.meetings);
+    check.state.back(attempt.state);
     check.rollback(attempt.check);
     // What the attempt read stays read, for the answer that leaves it;
     // an unknown it made is gone with it.

@@ -73,7 +73,6 @@ pub(crate) fn path(check: &mut Checker<'_>, node: Node, head: usize) -> Stopping
             (at, _) => at.map(|(value, _)| value),
         });
     }
-    let paths = &mut check.state.heads[head].paths;
     let answers = answers
         .into_iter()
         .filter_map(|(index, held)| {
@@ -86,13 +85,16 @@ pub(crate) fn path(check: &mut Checker<'_>, node: Node, head: usize) -> Stopping
             Some((index, held, steps))
         })
         .collect();
-    paths.push(Path {
+    let path = Path {
         at: None,
         answers,
         values,
         types,
-    });
-    Ok(paths.len() - 1)
+    };
+    Ok(check.state.heads.change(head, |at| {
+        at.paths.push(path);
+        (at.paths.len() - 1, crate::asking::heads::Change::PathPushed)
+    }))
 }
 
 /// Decides the head once the body is walked, solves its parts, and wakes
@@ -130,7 +132,12 @@ pub(crate) fn decide(check: &mut Checker<'_>, head: usize) -> Stopping<()> {
         return Err(luminus_rules::Wrong::Malformed.into());
     }
     opens(check, head)?;
-    check.state.heads[head].decided = Some(choices);
+    check.state.heads.change(head, |at| {
+        (
+            (),
+            crate::asking::heads::Change::Decided(at.decided.replace(choices)),
+        )
+    });
     crate::asking::woken::part_ends(check, woken)?;
     Ok(())
 }

@@ -38,6 +38,5 @@ conversion, no count of uses, no `Typed`, no statement.
 - `run.rs` is what a rule answers and refuses (`Wrong`, `Refusal`, the
   one alias of a rule's answer, `Rule`), the limits of a check and its
   tuning, and the spot the driver stands at.
-- `trailed.rs` is a map a checkpoint takes back.
 - `certificate.rs` checks a certificate of decided arithmetic; it reads
   only `luminus_terms`.

@@ -388,8 +388,8 @@ pub(crate) fn function_read<'s>(
                 // by its level inside the member (`walk/local.rs`).
                 let run = &mut check.state;
                 if let Item::Closed(index, _) = binders[position] {
-                    run.closed[index as usize].level =
-                        Some(crate::state::checker::next_level(&run.scope));
+                    let level = crate::state::checker::next_level(&run.scope);
+                    run.closed_at(index as usize, level);
                 }
                 run.enter_marked(names[position], local, mark);
                 stand_at(check, at_node(binders[position].node()));

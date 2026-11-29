@@ -257,7 +257,8 @@ impl<'a> SourceBinders<'a> {
         let run = &mut check.state;
         // A local a member closes over is found at its level from here.
         if let Item::Closed(index, _) = self.binders[position] {
-            run.closed[index as usize].level = Some(crate::state::checker::next_level(&run.scope));
+            let level = crate::state::checker::next_level(&run.scope);
+            run.closed_at(index as usize, level);
         }
         if let (Item::Hole(hole), Value::Local(local)) = (self.binders[position], local) {
             run.of_statement

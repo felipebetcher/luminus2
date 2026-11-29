@@ -394,9 +394,12 @@ and the closure read the rules with a condition through one matcher
 (`conditional`). A stage
 decides an unknown only in the scope it was made in. An attempt takes no step woken and no
 unknown left open below its mark (`state/unknowns.rs`, `Floor`). An attempt that is given up takes back the
-rules' checkpoint, the unknowns, the logs and where the writer stood
-together (`state/checker.rs`), so a rule a driver dropped between two
-steps leaves nothing open past it. An attempt is a closure (`attempt`, `Tried`): what
+rules' checkpoint, where the writer stood and every field of the
+checker's state an attempt changes, each by its mark: a table changed in
+place by its trail (`luminus_structures`, `Trail`), at the cost of what
+the attempt changed (`state/checker.rs`, `CheckerState::mark`, which
+names each field), so a rule a driver dropped between two steps leaves
+nothing open past it and nothing the attempt wrote is read after it. An attempt is a closure (`attempt`, `Tried`): what
 it keeps comes out as it is, and of one given up only what is `Leaves`,
 a type that holds no value of the region, so nothing the attempt made is
 read after it is gone.

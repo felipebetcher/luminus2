@@ -649,8 +649,15 @@ pub(crate) fn begins(check: &mut Checker<'_>, join: Local, position: usize, made
 
 /// The fuel binder of the function whose body is walked next.
 pub(crate) fn binder_entered(check: &mut Checker<'_>, local: Value) {
-    if let (Some(fuel), Value::Local(local)) = (check.state.context.last_mut::<Fuel>(), local) {
-        fuel.members[fuel.current].binder = Some(local);
+    if let Value::Local(local) = local {
+        check.state.context.change_last::<Fuel, ()>(|fuel| {
+            let current = fuel.current;
+            let before = fuel.members[current].binder.replace(local);
+            (
+                (),
+                Box::new(move |fuel| fuel.members[current].binder = before),
+            )
+        });
     }
 }
 
@@ -741,9 +748,16 @@ fn inner_call(
         at,
         callee,
     };
-    let part = run.context.get_mut::<Fuel>(inside);
-    let current = part.current;
-    part.members[current].calls.push(call);
+    run.context.change::<Fuel, ()>(inside, |part| {
+        let current = part.current;
+        part.members[current].calls.push(call);
+        (
+            (),
+            Box::new(move |part| {
+                part.members[current].calls.pop();
+            }),
+        )
+    });
     Ok(typed)
 }
 
@@ -1646,9 +1660,11 @@ fn walk_part<'s>(
             check
                 .state
                 .context
-                .last_mut::<Fuel>()
-                .ok_or(luminus_rules::Wrong::Malformed)?
-                .current = at;
+                .change_last::<Fuel, ()>(|fuel| {
+                    let before = std::mem::replace(&mut fuel.current, at);
+                    ((), Box::new(move |fuel| fuel.current = before))
+                })
+                .ok_or(luminus_rules::Wrong::Malformed)?;
             let function = walk_fueled(check, statements, again)?;
             check.state.logs.bodies.push((again.fueled, function));
         }
@@ -1680,7 +1696,7 @@ fn in_statement<'s>(
     if run.statement_index != index {
         run.of_statement.uses = None;
         run.of_statement.name_places = None;
-        run.of_statement.ends_at = luminus_structures::Map::default();
+        run.of_statement.ends_at.clear();
     }
     run.statement = statement;
     run.statement_index = index;

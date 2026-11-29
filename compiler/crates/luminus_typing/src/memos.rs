@@ -18,8 +18,8 @@ use luminus_terms::Term;
 use luminus_values::value::{Local, Source};
 
 use crate::holds::Holding;
+use luminus_structures::{TrailMark, TrailedMap};
 use luminus_work::entries::Leaned;
-use luminus_work::trailed::{TrailMark, TrailedMap};
 
 /// What the rules of typing keep beside the values, for one check.
 pub struct TypingMemos {

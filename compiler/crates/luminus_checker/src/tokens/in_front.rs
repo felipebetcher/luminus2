@@ -71,9 +71,15 @@ pub(crate) fn erased_statement_here(check: &Checker<'_>) -> bool {
     check.erased_in_front_of(depth)
 }
 
+/// The sequence in work, taken to write a statement in front, and put
+/// back once it is (`put`): the frame holds the one sequence again after
+/// the two, so neither keeps what undoes it. What the rules wrote into the
+/// sequence meanwhile is the sequence's.
 pub(crate) fn take<'s>(check: &mut Checker<'s>) -> Option<Writing<'s>> {
-    let front = check.state.context.last_mut::<Front>()?;
-    match std::mem::replace(front, Front::Closed) {
+    let front = check.state.context.change_last::<Front, Front>(|front| {
+        (std::mem::replace(front, Front::Closed), Box::new(|_| {}))
+    })?;
+    match front {
         Front::Writing(writing) => Some(writing),
         Front::Body(expected, begun, ends, lent) => {
             let mut writing = Writing::new(check, 1, Some(expected));
@@ -87,9 +93,10 @@ pub(crate) fn take<'s>(check: &mut Checker<'s>) -> Option<Writing<'s>> {
 }
 
 pub(crate) fn put<'s>(check: &mut Checker<'s>, writing: Writing<'s>) {
-    if let Some(front) = check.state.context.last_mut::<Front>() {
+    check.state.context.change_last::<Front, ()>(|front| {
         *front = Front::Writing(writing);
-    }
+        ((), Box::new(|_| {}))
+    });
 }
 
 /// Binds a part in front of the statement in work whatever its verdict,
@@ -401,7 +408,7 @@ pub(crate) fn reserved_local(
     check
         .state
         .reservations_open
-        .push((serial, reserved.unknown()));
+        .insert(reserved.unknown(), serial);
     check.state.enter(None, binding);
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_rules::Wrong::Malformed));
@@ -771,8 +778,8 @@ impl<'s> Writing<'s> {
         let reserved: Vec<luminus_rules::terms::Unknown> = run
             .reservations_open
             .iter()
-            .filter(|(of, _)| *of == serial)
-            .map(|&(_, unknown)| unknown)
+            .filter(|(_, of)| **of == serial)
+            .map(|(&unknown, _)| unknown)
             .collect();
         for walk in &gave {
             sequence.holds_walk(check, walk);

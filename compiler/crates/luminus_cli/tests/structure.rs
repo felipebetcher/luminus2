@@ -1199,6 +1199,10 @@ const DECIDERS: &[Decider] = &[
         "luminus_checker/",
         &[
             (
+                "luminus_checker/src/state/checker.rs method back",
+                "the budget as it stood where an attempt began, which an attempt given up comes back to",
+            ),
+            (
                 "luminus_checker/src/search/deciders.rs free searching",
                 "the one maker of the budget of the question in work",
             ),
@@ -3414,8 +3418,12 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the place of each local in scope",
     ),
     (
+        "luminus_checker/src/state/checker.rs CheckerState reservations_open",
+        "no answer: the statements reserved in front whose part is not walked yet, by their unknown, each with the serial of its sequence",
+    ),
+    (
         "luminus_checker/src/state/checker.rs CheckerState premises",
-        "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`instances.rs`, `from_table`); an unknown is made once in a block, and one an attempt gave up is given up in the table of the rules and never asked again",
+        "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`instances.rs`, `from_table`); an attempt given up takes back what it entered",
     ),
     (
         "luminus_checker/src/state/checker.rs OfStatement ends_at",

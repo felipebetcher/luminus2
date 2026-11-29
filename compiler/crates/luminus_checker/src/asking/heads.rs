@@ -126,6 +126,37 @@ pub(crate) struct Head<'s> {
     body: Option<Body>,
 }
 
+/// The heads of the loops of the definition in work, in work or
+/// decided, each changed in place as its calls are walked: an attempt
+/// given up takes back what it changed of one and the ones it opened
+/// (`state/checker.rs`, `Attempt`).
+pub(crate) type Heads<'s> = luminus_structures::TrailedRows<Head<'s>, Change>;
+
+/// What undoes a change to a head in place: what the change overwrote.
+pub(crate) enum Change {
+    /// A call walked: its path is taken off.
+    PathPushed,
+    PathAt {
+        path: usize,
+        before: Option<Unknown>,
+    },
+    Decided(Option<Vec<Choice>>),
+    Body(Option<Body>),
+}
+
+impl luminus_structures::Undo<Head<'_>> for Change {
+    fn undo(self, head: &mut Head<'_>) {
+        match self {
+            Self::PathPushed => {
+                head.paths.pop();
+            }
+            Self::PathAt { path, before } => head.paths[path].at = before,
+            Self::Decided(before) => head.decided = before,
+            Self::Body(before) => head.body = before,
+        }
+    }
+}
+
 /// The written variables a part's value at the entry is, as `Part`
 /// holds them.
 pub(crate) type Follows<'s> = Vec<(&'s str, Value, Option<crate::asking::views::ViewOf>)>;
@@ -158,7 +189,7 @@ pub(crate) type LogStart = (crate::asking::log_entries::Log, Value);
 /// reads over its binders (the binders a call gives, the first at
 /// `level`), and the binders each part is a function of, the written
 /// variables and the opened binder.
-struct Body {
+pub(crate) struct Body {
     rebinding: Rebinding,
     level: WriterLevel,
     given: usize,
@@ -232,12 +263,16 @@ pub(crate) fn enters(
             _ => None,
         })
         .collect();
-    check.state.heads[head].body = Some(Body {
+    let body = Body {
         rebinding,
         level,
         given,
         spine,
-    });
+    };
+    check
+        .state
+        .heads
+        .change(head, |at| ((), Change::Body(at.body.replace(body))));
 }
 
 /// Whether a head has parts the decision has not decided yet: a call of
@@ -304,7 +339,10 @@ pub(crate) fn entry_casts(
 /// Where a path's call stands: the unknown that stands for it, which
 /// waits on the head.
 pub(crate) fn stands(check: &mut Checker<'_>, head: usize, path: usize, at: Unknown) {
-    check.state.heads[head].paths[path].at = Some(at);
+    check.state.heads.change(head, |head| {
+        let before = head.paths[path].at.replace(at);
+        ((), Change::PathAt { path, before })
+    });
 }
 
 /// The token that answers a value carried at a call, as at an end of a

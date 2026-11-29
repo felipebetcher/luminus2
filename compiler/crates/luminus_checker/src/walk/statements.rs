@@ -132,11 +132,7 @@ fn block_in<'s>(
     let mut walked = Ok(());
     if !owed.is_empty() {
         let begun = check.statement_depth();
-        if let Some(Front::Writing(writing)) =
-            check.state.context.last_mut::<crate::walk::front::Front>()
-        {
-            writing.statement = begun;
-        }
+        statement_begins(check, begun, false);
         let since = Since::begin(check);
         walked = crate::walk::places::binder_cells(check, node, &owed)
             .and_then(|()| settle_statement(check, since))
@@ -148,11 +144,7 @@ fn block_in<'s>(
         }
         let first = check.state.scope.len();
         let begun = check.statement_depth();
-        if let Some(Front::Writing(writing)) =
-            check.state.context.last_mut::<crate::walk::front::Front>()
-        {
-            writing.statement = begun;
-        }
+        statement_begins(check, begun, false);
         let since = Since::begin(check);
         let thawed = check.state.logs.thawed.len();
         walked = statement(check, item)
@@ -187,14 +179,55 @@ fn block_in<'s>(
     writing.finish(check, depth, walked?)
 }
 
+/// The statement in work of the sequence in work begins at `begun`;
+/// where `unless_lent`, not in a sequence lent to a block with no
+/// statement of its own.
+fn statement_begins(
+    check: &mut Checker<'_>,
+    begun: luminus_rules::StatementDepth,
+    unless_lent: bool,
+) {
+    check.state.context.change_last::<Front, ()>(|front| {
+        let Front::Writing(writing) = front else {
+            return ((), Box::new(|_| {}));
+        };
+        if unless_lent && writing.lent {
+            return ((), Box::new(|_| {}));
+        }
+        let before = std::mem::replace(&mut writing.statement, begun);
+        (
+            (),
+            Box::new(move |front| {
+                if let Front::Writing(writing) = front {
+                    writing.statement = before;
+                }
+            }),
+        )
+    });
+}
+
 /// Says whether the sequence in work is lent to a block with no
 /// statement of its own (`Writing::lent`), and gives what it said before.
 fn lend(check: &mut Checker<'_>, lent: bool) -> bool {
-    match check.state.context.last_mut::<crate::walk::front::Front>() {
-        Some(Front::Writing(writing)) => std::mem::replace(&mut writing.lent, lent),
-        Some(Front::Body(_, _, _, body)) => std::mem::replace(body, lent),
-        _ => false,
-    }
+    check
+        .state
+        .context
+        .change_last::<Front, bool>(|front| {
+            let before = match front {
+                Front::Writing(writing) => std::mem::replace(&mut writing.lent, lent),
+                Front::Body(_, _, _, body) => std::mem::replace(body, lent),
+                Front::Closed => return (false, Box::new(|_| {})),
+            };
+            (
+                before,
+                Box::new(move |front| match front {
+                    Front::Writing(writing) => writing.lent = before,
+                    Front::Body(_, _, _, body) => *body = before,
+                    Front::Closed => {}
+                }),
+            )
+        })
+        .unwrap_or(false)
 }
 
 /// The sequence of the block in work, taken to add a statement to it.
@@ -772,12 +805,7 @@ pub(crate) fn bind_unnamed(
     type_: Option<Value>,
 ) -> Stopping<Value> {
     let begun = check.statement_depth();
-    if let Some(Front::Writing(writing)) =
-        check.state.context.last_mut::<crate::walk::front::Front>()
-        && !writing.lent
-    {
-        writing.statement = begun;
-    }
+    statement_begins(check, begun, true);
     let declared = type_.map(|type_| Declared::Of(type_, false));
     bind(check, None, declared, value).map(|(_, binding)| binding)
 }

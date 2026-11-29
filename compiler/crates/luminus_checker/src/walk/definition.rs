@@ -912,12 +912,18 @@ fn statement<'s>(check: &mut Checker<'s>, exports: &mut Vec<Export>) -> Stopping
                 if let Some(export) = exports.iter_mut().find(|export| export.name == written) {
                     export.public |= public;
                 }
-                check
+                let own = *check
                     .state
                     .own
-                    .get_mut(written)
-                    .expect("the declaration is there")
-                    .defined = true;
+                    .get(written)
+                    .expect("the declaration is there");
+                check.state.own.insert(
+                    written,
+                    Own {
+                        defined: true,
+                        ..own
+                    },
+                );
                 if !is_type {
                     if let Some(written_type) = declared_type
                         && let Err(stop) = declaration_converts(check, member, written_type, first)
@@ -2258,7 +2264,7 @@ fn type_labelled(
         };
         run.context.push(label);
     }
-    run.own_types.insert(former, Vec::new());
+    run.declare_former(former);
 
     // The value parameters and the indices, which a some-type leaves out
     // and reaches by name as it reaches a field.
@@ -2356,10 +2362,7 @@ fn type_labelled(
             member,
             public: form.public || unbound,
         };
-        run.own_types
-            .get_mut(&former)
-            .expect("the type is there")
-            .push(written.clone());
+        run.declare_constructor(former, written.clone());
         run.fields.insert(
             member,
             Written {

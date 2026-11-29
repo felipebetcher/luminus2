@@ -142,9 +142,16 @@ pub(crate) fn closes(check: &mut Checker<'_>) -> Stopping<()> {
         return Ok(());
     };
     let (kept, first) = {
-        let in_work = check.state.context.get_mut::<EnvironmentInWork>(at);
-        in_work.closed = true;
-        (in_work.kept, in_work.first)
+        check
+            .state
+            .context
+            .change::<EnvironmentInWork, _>(at, |in_work| {
+                let before = std::mem::replace(&mut in_work.closed, true);
+                (
+                    (in_work.kept, in_work.first),
+                    Box::new(move |in_work| in_work.closed = before),
+                )
+            })
     };
     let mut fields: Vec<(Option<String>, Value)> = Vec::new();
     let mut seen: Vec<(Local, Vec<u32>)> = Vec::new();

@@ -24,7 +24,7 @@ use luminus_rules::terms::{Member, Unknown};
 use luminus_rules::{Local, Value};
 
 use luminus_names::names::{At, NotChecked, Place};
-use luminus_structures::Map;
+use luminus_structures::{TrailMark, TrailedMap};
 
 /// What an attempt appends to, and drops when it is given up.
 pub(crate) trait Log {
@@ -124,79 +124,20 @@ impl<T> Log for Appended<T> {
     }
 }
 
-/// A map whose changes are undone back to a mark: while one is open,
-/// each change keeps what the key held before.
-pub(crate) struct Keyed<K, V> {
-    map: Map<K, V>,
-    changes: Vec<(K, Option<V>)>,
-    marks: u32,
-}
+/// A map an attempt changes, which comes back to a mark by its trail.
+impl<K: Copy + Eq + Hash, V> Log for TrailedMap<K, V> {
+    type Mark = TrailMark;
 
-impl<K, V> Default for Keyed<K, V> {
-    fn default() -> Self {
-        Self {
-            map: Map::default(),
-            changes: Vec::new(),
-            marks: 0,
-        }
-    }
-}
-
-impl<K: Copy + Eq + Hash, V> Keyed<K, V> {
-    pub(crate) fn get(&self, key: &K) -> Option<&V> {
-        self.map.get(key)
+    fn mark(&mut self) -> TrailMark {
+        TrailedMap::mark(self)
     }
 
-    pub(crate) fn insert(&mut self, key: K, value: V) {
-        let before = self.map.insert(key, value);
-        if self.marks > 0 {
-            self.changes.push((key, before));
-        }
+    fn keep(&mut self, _: TrailMark) {
+        self.commit();
     }
 
-    /// Inserts where the key holds nothing yet.
-    pub(crate) fn insert_absent(&mut self, key: K, value: impl FnOnce() -> V) {
-        if !self.map.contains_key(&key) {
-            self.insert(key, value());
-        }
-    }
-
-    pub(crate) fn remove(&mut self, key: &K) {
-        let before = self.map.remove(key);
-        if self.marks > 0 && before.is_some() {
-            self.changes.push((*key, before));
-        }
-    }
-
-    pub(crate) fn clear(&mut self) {
-        assert_eq!(self.marks, 0, "a log shrinks only where no attempt is open");
-        self.map.clear();
-    }
-}
-
-impl<K: Copy + Eq + Hash, V> Log for Keyed<K, V> {
-    type Mark = usize;
-
-    fn mark(&mut self) -> usize {
-        self.marks += 1;
-        self.changes.len()
-    }
-
-    fn keep(&mut self, _: usize) {
-        self.marks -= 1;
-        if self.marks == 0 {
-            self.changes.clear();
-        }
-    }
-
-    fn truncate(&mut self, mark: usize) {
-        for (key, before) in self.changes.drain(mark..).rev() {
-            match before {
-                Some(before) => self.map.insert(key, before),
-                None => self.map.remove(&key),
-            };
-        }
-        self.marks -= 1;
+    fn truncate(&mut self, mark: TrailMark) {
+        self.back(mark);
     }
 }
 
@@ -281,21 +222,21 @@ logs! {
     /// The part as written that each local bound in front with no name
     /// was bound for, which a message names it by (`tokens/in_front.rs`,
     /// `bound_local`).
-    as_written: Keyed<Local, String>,
+    as_written: TrailedMap<Local, String>,
     /// Each decided hole that waits, with the hypotheses of its scope it
     /// is decided again from (`search/deciders.rs`, `Kept`).
-    kept_decisions: Keyed<Unknown, crate::search::deciders::Kept>,
+    kept_decisions: TrailedMap<Unknown, crate::search::deciders::Kept>,
     /// The holes a part left to the stages that say the part's own error
     /// where they fail (`search/deciders.rs`, `Failing`).
-    hole_fails: Keyed<Unknown, crate::search::deciders::Failing>,
+    hole_fails: TrailedMap<Unknown, crate::search::deciders::Failing>,
     /// The cells of the locals with an address in scope, by their
     /// address, which their name stands for (`walk/cells.rs`).
-    cells: Keyed<Local, crate::walk::cells::Cell>,
+    cells: TrailedMap<Local, crate::walk::cells::Cell>,
     /// The erased and `tracked` fields a start gave a value, by the shell
     /// of the start:
     /// each field's number and the local with no name that holds its
     /// value, which the mend takes where it is in scope (`walk/starts.rs`).
-    started: Keyed<Local, Vec<(u32, Local)>>,
+    started: TrailedMap<Local, Vec<(u32, Local)>>,
     /// The hypotheses of the scope, by the head of their type
     /// (`asking/unify.rs`, `Hypotheses`).
     hypotheses: crate::asking::unify::Hypotheses,

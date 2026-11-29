@@ -171,8 +171,71 @@ pub(crate) struct Meeting<'s> {
     abstracted: bool,
 }
 
+/// The meetings of the definition in work, in work or decided, each
+/// changed in place as its ends are walked: an attempt given up takes
+/// back what it changed of one and the ones it opened
+/// (`state/checker.rs`, `Attempt`).
+pub(crate) type Meetings<'s> = luminus_structures::TrailedRows<Meeting<'s>, Change>;
+
+/// What undoes a change to a meeting in place: what the change
+/// overwrote.
+pub(crate) enum Change {
+    /// An end walked: it is taken off, and its constructor where the
+    /// meeting is over a variable.
+    Ended,
+    Crossing(Option<Vec<Crossing>>),
+    /// The parts opened of a token that crosses grew from this length.
+    OpenedGrew {
+        at: usize,
+        length: usize,
+    },
+    Opened {
+        at: usize,
+        before: Vec<Vec<u32>>,
+    },
+    Decided(Option<Decided>),
+    Inner(Vec<Inner>),
+    InnerPushed,
+    ReadEarly(bool),
+    Abstracted(bool),
+    Over,
+}
+
+impl luminus_structures::Undo<Meeting<'_>> for Change {
+    fn undo(self, meeting: &mut Meeting<'_>) {
+        match self {
+            Self::Ended => {
+                meeting.ends.pop();
+                if let Some((_, ends)) = meeting.over.as_mut() {
+                    ends.pop();
+                }
+            }
+            Self::Crossing(before) => meeting.crossing = before,
+            Self::OpenedGrew { at, length } => {
+                if let Some(crossing) = meeting.crossing.as_mut() {
+                    crossing[at].opened.truncate(length);
+                }
+            }
+            Self::Opened { at, before } => {
+                if let Some(crossing) = meeting.crossing.as_mut() {
+                    crossing[at].opened = before;
+                }
+            }
+            Self::Decided(before) => meeting.decided = before,
+            Self::Inner(before) => meeting.inner = before,
+            Self::InnerPushed => {
+                meeting.inner.pop();
+            }
+            Self::ReadEarly(before) => meeting.read_early = before,
+            Self::Abstracted(before) => meeting.abstracted = before,
+            Self::Over => meeting.over = None,
+        }
+    }
+}
+
 /// The result of a loop's join point, read under its binders.
-struct Inner {
+#[derive(Clone)]
+pub(crate) struct Inner {
     unknown: Unknown,
     rebinding: crate::walk::writes::Rebinding,
     level: crate::walk::writes::WriterLevel,
@@ -183,7 +246,7 @@ struct Inner {
 /// where it is one, its type at that end, and the parts of that type
 /// opened, each by the positions of the arguments on the way down from
 /// the top.
-struct Crossing {
+pub(crate) struct Crossing {
     outside: Option<(luminus_rules::Local, Vec<u32>)>,
     /// The outside local it is or stands for, by which it is named after.
     origin: Option<luminus_rules::Local>,
@@ -219,7 +282,7 @@ enum Opening {
 type Opened = Vec<(usize, Opening)>;
 
 /// What the meeting decided.
-struct Decided {
+pub(crate) struct Decided {
     /// The crossings that cross, by their places.
     crosses: Vec<usize>,
     /// The opened parts, each one erased field of the tuple: for each,
@@ -613,10 +676,13 @@ fn met<'s>(
     let on = constructor_here(check, meeting)?;
     let run = &mut check.state;
     let end = run.meetings[meeting].ends.len();
-    run.meetings[meeting].ends.push(answers);
-    if let Some((_, ends)) = run.meetings[meeting].over.as_mut() {
-        ends.push(on);
-    }
+    run.meetings.change(meeting, |at| {
+        at.ends.push(answers);
+        if let Some((_, ends)) = at.over.as_mut() {
+            ends.push(on);
+        }
+        ((), Change::Ended)
+    });
     // A written record whose fields were written is bound whole here,
     // where a statement can stand in front.
     let written = check.state.meetings[meeting].written.clone();
@@ -721,7 +787,9 @@ fn fixed(
         });
         answers.push(held);
     }
-    check.state.meetings[meeting].crossing = Some(crossing);
+    check.state.meetings.change(meeting, |at| {
+        ((), Change::Crossing(at.crossing.replace(crossing)))
+    });
     Ok(answers)
 }
 
@@ -867,8 +935,13 @@ pub(crate) fn answered(
             None => kept_most(check, node, (type_, &opened), (&answers, given))?,
         };
         let differ = differing(check, type_, &opened, held.type_)?;
-        if let Some(crossing) = check.state.meetings[meeting].crossing.as_mut() {
-            crossing[at].opened.extend(differ);
+        if check.state.meetings[meeting].crossing.is_some() {
+            check.state.meetings.change(meeting, |meeting| {
+                let opened = &mut meeting.crossing.as_mut().unwrap()[at].opened;
+                let length = opened.len();
+                opened.extend(differ);
+                ((), Change::OpenedGrew { at, length })
+            });
         }
         answers.push(held);
     }
@@ -1291,8 +1364,12 @@ pub(crate) fn decide(check: &mut Checker<'_>, node: Node, meeting: usize) -> Sto
             let differ = differing(check, type_, &opened, answer)?;
             opened.extend(differ);
         }
-        if let Some(crossing) = check.state.meetings[meeting].crossing.as_mut() {
-            crossing[at].opened = opened;
+        if check.state.meetings[meeting].crossing.is_some() {
+            check.state.meetings.change(meeting, |meeting| {
+                let crossing = &mut meeting.crossing.as_mut().unwrap()[at];
+                let before = std::mem::replace(&mut crossing.opened, opened);
+                ((), Change::Opened { at, before })
+            });
         }
     }
     // An outside token every end left as it was does not cross.
@@ -1362,12 +1439,15 @@ pub(crate) fn decide(check: &mut Checker<'_>, node: Node, meeting: usize) -> Sto
         || unreached
         || !check.state.meetings[meeting].written.is_empty()
         || !check.state.meetings[meeting].handed.is_empty();
-    check.state.meetings[meeting].decided = Some(Decided {
+    let decided = Decided {
         crosses,
         shared,
         read,
         tuple,
         unreached,
+    };
+    check.state.meetings.change(meeting, |at| {
+        ((), Change::Decided(at.decided.replace(decided)))
     });
     let result = check.state.meetings[meeting].result;
     let decided = match tuple {
@@ -1378,7 +1458,10 @@ pub(crate) fn decide(check: &mut Checker<'_>, node: Node, meeting: usize) -> Sto
         false => check.state.meetings[meeting].value.type_(),
     };
     // The result of each join point is that type read under its binders.
-    let inner = std::mem::take(&mut check.state.meetings[meeting].inner);
+    let inner = check.state.meetings.change(meeting, |at| {
+        let inner = std::mem::take(&mut at.inner);
+        (inner.clone(), Change::Inner(inner))
+    });
     for one in inner {
         crate::state::checker::where_entry_stands(
             check,
@@ -1764,7 +1847,12 @@ pub(crate) fn decided_where_read(
     node: Node,
     meeting: usize,
 ) -> Stopping<bool> {
-    check.state.meetings[meeting].read_early = true;
+    check.state.meetings.change(meeting, |at| {
+        (
+            (),
+            Change::ReadEarly(std::mem::replace(&mut at.read_early, true)),
+        )
+    });
     if check.state.meetings[meeting].crossing.is_none() {
         decided_first(check, node, meeting)?;
     }
@@ -1786,7 +1874,9 @@ fn decided_first(check: &mut Checker<'_>, node: Node, meeting: usize) -> Stoppin
     {
         return Ok(());
     }
-    check.state.meetings[meeting].crossing = Some(Vec::new());
+    check.state.meetings.change(meeting, |at| {
+        ((), Change::Crossing(at.crossing.replace(Vec::new())))
+    });
     decide(check, node, meeting).map(|_| ())
 }
 
@@ -1813,7 +1903,12 @@ pub(crate) fn decided_if_read(
     let value = check.state.meetings[meeting].value.type_();
     match check.occurs_in(value, scrutinee) {
         Ok(true) => {
-            check.state.meetings[meeting].abstracted = true;
+            check.state.meetings.change(meeting, |at| {
+                (
+                    (),
+                    Change::Abstracted(std::mem::replace(&mut at.abstracted, true)),
+                )
+            });
             decided_before(check, node, Some(ends))
         }
         Ok(false) | Err(_) => Ok(()),
@@ -1835,9 +1930,12 @@ pub(crate) fn over(check: &mut Checker<'_>, node: Node, variable: luminus_rules:
     else {
         return;
     };
-    let at = &mut check.state.meetings[meeting];
+    let at = &check.state.meetings[meeting];
     if at.node == node && at.over.is_none() && at.ends.is_empty() {
-        at.over = Some((variable, Vec::new()));
+        check.state.meetings.change(meeting, |at| {
+            at.over = Some((variable, Vec::new()));
+            ((), Change::Over)
+        });
     }
 }
 
@@ -2008,10 +2106,14 @@ pub(crate) fn read_under(
     (unknown, rebinding): (Unknown, crate::walk::writes::Rebinding),
     (level, open): (crate::walk::writes::WriterLevel, usize),
 ) {
-    check.state.meetings[meeting].inner.push(Inner {
+    let inner = Inner {
         unknown,
         rebinding,
         level,
         open,
+    };
+    check.state.meetings.change(meeting, |at| {
+        at.inner.push(inner);
+        ((), Change::InnerPushed)
     });
 }

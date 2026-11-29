@@ -14,6 +14,13 @@
 //! names (`state/checker.rs`): pushing, popping and the innermost of a kind
 //! are O(1), and the frames of a kind, innermost first, cost one step
 //! each, whatever the frames of other kinds between them.
+//!
+//! **An attempt.** A frame is changed in place only through `change`,
+//! which keeps what undoes the change while an attempt is open
+//! (`luminus_structures`, `Trail`), and an attempt given up takes back
+//! each change it made, last first, and the frames it pushed and did not
+//! pop: O(what it changed). A part nests in an attempt or around it, so
+//! no frame pushed before an attempt is popped inside it (`pop`).
 
 use crate::tokens::CallInWork;
 use crate::walk::environment::EnvironmentInWork;
@@ -121,10 +128,22 @@ struct Entry<'s> {
     hidden: Option<usize>,
 }
 
+/// What undoes a change to a frame in place.
+type Undo<'s> = Box<dyn FnOnce(&mut Frame<'s>) + 's>;
+
 #[derive(Default)]
 pub(crate) struct Context<'s> {
     frames: Vec<Entry<'s>>,
     innermost: [Option<usize>; KINDS],
+    trail: luminus_structures::Trail<(usize, Undo<'s>)>,
+    /// How many frames stood where each attempt open began, the innermost
+    /// last.
+    floors: Vec<usize>,
+}
+
+/// Where the context stood where an attempt began.
+pub(crate) struct Mark {
+    trail: luminus_structures::TrailMark,
 }
 
 impl<'s> Context<'s> {
@@ -146,6 +165,12 @@ impl<'s> Context<'s> {
     /// Where the top is of another kind: the parts did not nest.
     pub(crate) fn pop<T: Framed<'s>>(&mut self) -> T {
         let entry = self.frames.pop().expect("a frame is in work");
+        assert!(
+            self.floors
+                .last()
+                .is_none_or(|&floor| self.frames.len() >= floor),
+            "a part in work ends inside an attempt that began inside it"
+        );
         let kind = entry.frame.kind();
         self.innermost[kind] = entry.hidden;
         T::unframed(entry.frame).expect("the frame popped is the innermost")
@@ -156,8 +181,62 @@ impl<'s> Context<'s> {
         T::of(&self.frames[at].frame).expect("a frame of its kind")
     }
 
-    pub(crate) fn get_mut<T: Framed<'s>>(&mut self, at: usize) -> &mut T {
-        T::of_mut(&mut self.frames[at].frame).expect("a frame of its kind")
+    /// Changes the frame at a place, of the kind `T`, by `change`, which
+    /// answers what undoes it.
+    pub(crate) fn change<T: Framed<'s>, R>(
+        &mut self,
+        at: usize,
+        change: impl FnOnce(&mut T) -> (R, Box<dyn FnOnce(&mut T) + 's>),
+    ) -> R {
+        let frame = T::of_mut(&mut self.frames[at].frame).expect("a frame of its kind");
+        let (answer, undo) = change(frame);
+        self.trail.record(|| {
+            let undo: Undo<'s> = Box::new(move |frame: &mut Frame<'s>| {
+                undo(T::of_mut(frame).expect("a frame of its kind"));
+            });
+            (at, undo)
+        });
+        answer
+    }
+
+    /// Changes the innermost frame of the kind `T`, where one is in work
+    /// (`change`).
+    pub(crate) fn change_last<T: Framed<'s>, R>(
+        &mut self,
+        change: impl FnOnce(&mut T) -> (R, Box<dyn FnOnce(&mut T) + 's>),
+    ) -> Option<R> {
+        let at = self.innermost[T::KIND]?;
+        Some(self.change(at, change))
+    }
+
+    /// Marks where the context stands as an attempt begins. O(1).
+    pub(crate) fn mark(&mut self) -> Mark {
+        self.floors.push(self.frames.len());
+        Mark {
+            trail: self.trail.mark(),
+        }
+    }
+
+    /// Keeps what was changed since the mark.
+    pub(crate) fn keep(&mut self, _: Mark) {
+        self.floors.pop();
+        self.trail.commit();
+    }
+
+    /// Takes back what was changed since the mark: the frames pushed
+    /// since and left, then each change in place, last first.
+    pub(crate) fn back(&mut self, mark: Mark) {
+        let floor = self.floors.pop().expect("an attempt is open");
+        while self.frames.len() > floor {
+            let entry = self.frames.pop().expect("a frame past the floor");
+            self.innermost[entry.frame.kind()] = entry.hidden;
+        }
+        let frames = &mut self.frames;
+        self.trail.back(mark.trail, |(at, undo)| {
+            if let Some(entry) = frames.get_mut(at) {
+                undo(&mut entry.frame);
+            }
+        });
     }
 
     /// The innermost frame of the kind `T`, with its place.
@@ -168,11 +247,6 @@ impl<'s> Context<'s> {
 
     pub(crate) fn last<T: Framed<'s>>(&self) -> Option<&T> {
         self.innermost().map(|(_, frame)| frame)
-    }
-
-    pub(crate) fn last_mut<T: Framed<'s>>(&mut self) -> Option<&mut T> {
-        let at = self.innermost[T::KIND]?;
-        Some(self.get_mut(at))
     }
 
     /// Whether a frame of the kind `T` is in work.

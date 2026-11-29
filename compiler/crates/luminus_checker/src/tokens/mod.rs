@@ -354,9 +354,15 @@ pub(crate) fn given_last(
 /// The variable that stands for a binder the call in work gives last,
 /// until the rule asks it again.
 pub(crate) fn stands_for(check: &mut Checker<'_>, position: usize, variable: Value) {
-    if let Some(call) = check.state.context.last_mut::<CallInWork>() {
+    check.state.context.change_last::<CallInWork, ()>(|call| {
         call.standing.push((position, variable));
-    }
+        (
+            (),
+            Box::new(|call| {
+                call.standing.pop();
+            }),
+        )
+    });
 }
 
 /// Notes the value the search found for what a variable that stands for
@@ -369,13 +375,25 @@ pub(super) fn found_for_last(
     value: Value,
 ) -> Stopping<()> {
     let variable = check.force(variable)?;
-    if let Some(call) = check.state.context.last_mut::<CallInWork>()
-        && call
-            .standing
-            .iter()
-            .any(|(_, standing)| *standing == variable)
+    if check
+        .state
+        .context
+        .last::<CallInWork>()
+        .is_some_and(|call| {
+            call.standing
+                .iter()
+                .any(|(_, standing)| *standing == variable)
+        })
     {
-        call.entries.push((variable, value));
+        check.state.context.change_last::<CallInWork, ()>(|call| {
+            call.entries.push((variable, value));
+            (
+                (),
+                Box::new(|call| {
+                    call.entries.pop();
+                }),
+            )
+        });
     }
     Ok(())
 }
@@ -423,9 +441,15 @@ pub(crate) fn asked_last(
     type_: Value,
     mark: Option<luminus_rules::terms::Class>,
 ) {
-    if let Some(call) = check.state.context.last_mut::<CallInWork>() {
+    check.state.context.change_last::<CallInWork, ()>(|call| {
         call.asked.push((position, type_, mark));
-    }
+        (
+            (),
+            Box::new(|call| {
+                call.asked.pop();
+            }),
+        )
+    });
 }
 
 /// Notes a binder the call in work gives last whose type asks a cell
@@ -437,9 +461,15 @@ pub(crate) fn asked_empty(check: &mut Checker<'_>, type_: Value) -> Stopping<()>
     let Some(cell) = cell_asked_empty(check, type_)? else {
         return Ok(());
     };
-    if let Some(call) = check.state.context.last_mut::<CallInWork>() {
+    check.state.context.change_last::<CallInWork, ()>(|call| {
         call.emptied.push(cell);
-    }
+        (
+            (),
+            Box::new(|call| {
+                call.emptied.pop();
+            }),
+        )
+    });
     Ok(())
 }
 
@@ -605,9 +635,10 @@ pub(crate) fn search_call(check: &mut Checker<'_>, node: Node) -> Stopping<()> {
         }
     }
     emptied_first(check, node, &asked, &mut found)?;
-    if let Some(call) = check.state.context.last_mut::<CallInWork>() {
-        call.found = Some(found);
-    }
+    check.state.context.change_last::<CallInWork, ()>(|call| {
+        let before = call.found.replace(found);
+        ((), Box::new(move |call| call.found = before))
+    });
     Ok(())
 }
 

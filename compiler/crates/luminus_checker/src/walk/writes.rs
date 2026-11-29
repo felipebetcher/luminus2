@@ -549,8 +549,16 @@ pub(crate) fn ends_at(check: &Checker<'_>, node: Node) -> Option<usize> {
 /// is checked against. O(1).
 pub(crate) fn hand_on(check: &mut Checker<'_>, node: Node, ends: usize) {
     let run = &mut check.state;
-    let before = run.of_statement.ends_at.insert(node, ends);
-    run.context.get_mut::<Ends>(ends).tails.push((node, before));
+    let before = run.of_statement.ends_at.replace(node, ends);
+    run.context.change::<Ends, ()>(ends, |frame| {
+        frame.tails.push((node, before));
+        (
+            (),
+            Box::new(|frame| {
+                frame.tails.pop();
+            }),
+        )
+    });
 }
 
 /// A part in work begins at `node`: its frame, handed on to the node.
@@ -580,12 +588,18 @@ pub(crate) fn under_binders<'s, T>(
     }
     let context = &mut check.state.context;
     for (at, value) in seen {
-        context.get_mut::<Ends>(at).value = value;
+        context.change::<Ends, ()>(at, |frame| {
+            let before = std::mem::replace(&mut frame.value, value);
+            ((), Box::new(move |frame| frame.value = before))
+        });
     }
     let walked = walk(check);
     let context = &mut check.state.context;
     for (at, value) in saved {
-        context.get_mut::<Ends>(at).value = value;
+        context.change::<Ends, ()>(at, |frame| {
+            let before = std::mem::replace(&mut frame.value, value);
+            ((), Box::new(move |frame| frame.value = before))
+        });
     }
     walked
 }
@@ -597,7 +611,7 @@ pub(crate) fn end_ends(check: &mut Checker<'_>) {
     let ends = run.context.pop::<Ends>();
     for (node, before) in ends.tails.into_iter().rev() {
         match before {
-            Some(before) => run.of_statement.ends_at.insert(node, before),
+            Some(before) => run.of_statement.ends_at.replace(node, before),
             None => run.of_statement.ends_at.remove(&node),
         };
     }

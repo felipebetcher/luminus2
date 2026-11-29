@@ -13,6 +13,7 @@ mod names;
 pub mod natural;
 mod persistent;
 mod stack;
+mod trailed;
 
 pub use graph::strongly_connected;
 pub use hash::{WordBuildHasher, WordHasher, hash_words};
@@ -26,3 +27,4 @@ pub use memo::Memo;
 pub use names::{Name, Names};
 pub use persistent::PersistentMap;
 pub use stack::{GrowingStack, Stacks, deeper};
+pub use trailed::{Trail, TrailMark, TrailedMap, TrailedRows, Undo};

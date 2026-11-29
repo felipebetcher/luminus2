@@ -261,7 +261,7 @@ pub(crate) fn settle(
     check.settle_reserved(reservation.reserved, gave)?;
     decided_late(check, Value::Local(local))?;
     let run = &mut check.state;
-    run.reservations_open.retain(|(_, open)| *open != unknown);
+    run.reservations_open.remove(&unknown);
     if !run.sequences_ended[reservation.serial as usize] && verdict != Verdict::Term {
         run.logs.held_late.push((reservation.serial, gave.clone()));
     }
