@@ -525,8 +525,7 @@ fn role_member<'s>(
 /// here on.
 pub(crate) fn begins(check: &mut Walking<'_>, join: Local, position: usize, made: Made) {
     check.below.logs.fueled.push((join, position));
-    let run = &mut check.below.state;
-    run.context_mut().push(Fuel {
+    check.push_frame(Fuel {
         members: vec![Measured::of(Callee::Join(join), position, made)],
         current: 0,
     });
@@ -535,7 +534,7 @@ pub(crate) fn begins(check: &mut Walking<'_>, join: Local, position: usize, made
 /// The fuel binder of the function whose body is walked next.
 pub(crate) fn binder_entered(check: &mut Walking<'_>, local: Value) {
     if let Value::Local(local) = local {
-        check.state.context_mut().change_last::<Fuel, ()>(|fuel| {
+        check.change_last_frame::<Fuel, ()>(|fuel| {
             let current = fuel.current;
             let before = fuel.members[current].binder.replace(local);
             (
@@ -584,7 +583,7 @@ pub(crate) fn ends(
     place: Place,
     what: Recursion,
 ) -> Stopping<Vec<u32>> {
-    let fuel = check.state.context_mut().pop::<Fuel>()?;
+    let fuel = check.pop_frame::<Fuel>()?;
     let measured = &fuel.members[0];
     let Callee::Join(join) = measured.callee else {
         return Err(luminus_rules::Wrong::Malformed.into());
@@ -1396,16 +1395,14 @@ fn walk_part<'s>(
             position,
         });
     }
-    check.state.context_mut().push(Fuel {
+    check.push_frame(Fuel {
         members: measured,
         current: 0,
     });
     let walked = (|| {
         for (at, again) in part.iter().enumerate() {
             check
-                .state
-                .context_mut()
-                .change_last::<Fuel, ()>(|fuel| {
+                .change_last_frame::<Fuel, ()>(|fuel| {
                     let before = std::mem::replace(&mut fuel.current, at);
                     ((), Box::new(move |fuel| fuel.current = before))
                 })
@@ -1415,7 +1412,7 @@ fn walk_part<'s>(
         }
         Ok::<_, crate::state::checker::Stop>(())
     })();
-    let fuel = check.state.context_mut().pop::<Fuel>()?;
+    let fuel = check.pop_frame::<Fuel>()?;
     walked?;
     let place = check.state.place(At::Node(part[0].function));
     let what = if part.len() == 1 {

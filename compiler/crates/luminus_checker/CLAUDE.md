@@ -36,16 +36,19 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 
 - `attributes`: the attributes of a top-level statement, read against
   one table of their arguments and places.
-- `context`: the parts in work around the walk (blocks, ends, loops,
-  functions that call themselves, fuels, calls, fronts) as one stack of
-  frames, each kind found in O(1).
+- `context`: the parts in work around the walk as a stack of frames for
+  each layer that keeps them, of the kinds of that layer (`frames!`):
+  the calls whose binders given last stand for variables (`asking/`),
+  the fronts, the statements open, the fuels, the calls and the
+  lambdas' environments (`tokens/`), and the ends, loops, functions that
+  call themselves, labelled `type`s and bodies (`walk/`); each kind
+  found in O(1), and every layer's set aside together (`Layer::set_aside`).
 - `checker`: the bottom layer, the rules' check and the checker's own
   state side by side (`Checker`: `rules` and `state`), the attempt, the
   scope as a tree, and the walk from one scope to another. The fields
   of the state are private to this folder: the layers above read them
   by a method each and change them by one method each, or through the
-  sub-structure that keeps its own invariant (`Context`, `Logs`,
-  `Cycles`).
+  sub-structure that keeps its own invariant (`Logs`, `Cycles`).
 - `dependents`: the locals of the scope by the locals their types
   name, entered when first asked for (`Dependents`).
 - `layer`: the layers: each folder a struct that holds the one below

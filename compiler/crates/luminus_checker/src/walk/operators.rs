@@ -577,10 +577,7 @@ fn machine_result(
         Standing::Constant { .. } => true,
         Standing::Erased => !crate::tokens::in_front::erased_statement_here(check),
         _ => false,
-    } || !check
-        .state
-        .context()
-        .any::<crate::tokens::in_front::Front>();
+    } || !check.token_frames().any::<crate::tokens::in_front::Front>();
     let typed = if in_place {
         check.began_unused(began)?;
         typed

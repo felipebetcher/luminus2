@@ -5,8 +5,7 @@
 //! **Lifetimes.** `CheckerState` lives for one block, and holds what lives
 //! as long: the scope, what the block read and what it gives. What lives shorter is held apart, each
 //! with its own way to end: the unknowns and their trail (`state/unknowns.rs`),
-//! what the block appends, which an attempt drops (`state/logs.rs`), the parts
-//! in work, which nest (`state/context.rs`), and what lives for one statement
+//! what the block appends, which an attempt drops (`state/logs.rs`), and what lives for one statement
 //! (`OfStatement`), which `start` makes anew.
 //!
 //! **Scope.** The names in scope are a stack of entries, one for each
@@ -53,8 +52,7 @@
 //! of the layer it is given (`state/layer.rs`), here those of the state
 //! (`CheckerState::mark`, which names each field and how it comes back,
 //! so a field added does not compile until it says): the unknowns
-//! (`state/unknowns.rs`), the logs (`state/logs.rs`), the frames
-//! (`state/context.rs`), each table
+//! (`state/unknowns.rs`), the logs (`state/logs.rs`), each table
 //! changed in place by its trail (`luminus_structures`, `Trail`), each
 //! list that only grows by its length and each value a part sets by what
 //! it was. Giving it up takes all of it back, at the cost of what the
@@ -81,7 +79,6 @@ use luminus_rules::{
 use luminus_structures::{Map, PersistentMap, Trail, TrailMark, TrailedMap};
 use luminus_syntax::{Node, Statement, Token};
 
-use crate::state::context::Context;
 use crate::state::layer::Layer;
 use crate::state::logs::Logs;
 use crate::state::unknowns::{Purpose, UnknownEntry, Unknowns};
@@ -150,6 +147,13 @@ impl<'s> crate::state::layer::Layer<'s> for Checker<'s> {
     fn back(&mut self, mark: Mark<'s>) {
         self.state.back(mark);
     }
+
+    /// The bottom keeps no part in work.
+    type Aside = ();
+
+    fn set_aside(&mut self) {}
+
+    fn bring_back(&mut self, (): ()) {}
 
     fn growing_stack(&mut self) -> &mut luminus_structures::GrowingStack {
         self.rules.stack()
@@ -311,8 +315,8 @@ pub(crate) fn position_of<T>(
 }
 
 /// Where a walk stands, besides the binders of its scope: where it
-/// stood, and whether the parts in work around it (the frames of the
-/// context, `state/context.rs`) are its own or set aside. A walk taken up
+/// stood, and whether the parts in work around it (the frames of
+/// each layer, `state/context.rs`) are its own or set aside. A walk taken up
 /// elsewhere and a member written at the top of a block go there through
 /// `elsewhere` alone, which brings all of it back on every path. The
 /// writer and the refinement in force are the rules' to move, inside
@@ -353,13 +357,13 @@ pub(crate) fn elsewhere<'s, L: Layer<'s>, T>(
     run.aliases = standing.aliases;
     let parts = match to.parts {
         Parts::Kept => None,
-        Parts::Apart => Some(std::mem::take(&mut run.context)),
+        Parts::Apart => Some(check.set_aside()),
     };
     let answer = walk(check);
-    let run = &mut check.checker().state;
-    if let Some(context) = parts {
-        run.context = context;
+    if let Some(parts) = parts {
+        check.bring_back(parts);
     }
+    let run = &mut check.checker().state;
     run.move_to(from.0.scope);
     (run.of_statement.self_value, run.of_statement.self_type) =
         (from.0.self_value, from.0.self_type);
@@ -488,7 +492,6 @@ pub(crate) struct Mark<'s> {
     locals: TrailMark,
     unknowns: crate::state::unknowns::Mark,
     logs: crate::state::logs::Mark,
-    context: crate::state::context::Mark,
     result_parameters: Option<usize>,
     mentions_untyped: Option<(&'s str, Option<Failure>)>,
     finishing: bool,
@@ -574,8 +577,6 @@ pub(crate) struct CheckerState<'s> {
     unknowns: Unknowns,
     /// What the block appends as it goes (`state/logs.rs`).
     pub(in crate::state) logs: Logs,
-    /// The parts in work around the walk (`state/context.rs`).
-    pub(in crate::state) context: Context<'s>,
     /// What lives for the statement in work.
     pub(in crate::state) of_statement: OfStatement<'s>,
     /// The definition in work ends (`walk/ends.rs`, `finish`): what is still
@@ -674,7 +675,6 @@ impl<'s> CheckerState<'s> {
             changes: Trail::new(),
             unknowns: Unknowns::default(),
             logs: Logs::default(),
-            context: Context::default(),
             of_statement: OfStatement::default(),
             finishing: false,
             cycles: crate::state::termination::Cycles::default(),
@@ -701,7 +701,6 @@ impl<'s> CheckerState<'s> {
         self.aliases = 0;
         self.unknowns.start();
         self.finishing = false;
-        self.context = Context::default();
         self.of_statement = OfStatement::default();
     }
 
@@ -1121,7 +1120,6 @@ impl<'s> CheckerState<'s> {
             changes,
             unknowns,
             logs,
-            context,
             of_statement,
             finishing,
         } = self;
@@ -1145,7 +1143,6 @@ impl<'s> CheckerState<'s> {
             locals: locals.mark(),
             unknowns: unknowns.mark(),
             logs: logs.mark(),
-            context: context.mark(),
             result_parameters: *result_parameters,
             mentions_untyped: mentions_untyped.clone(),
             finishing: *finishing,
@@ -1159,7 +1156,6 @@ impl<'s> CheckerState<'s> {
         self.locals.commit();
         self.unknowns.keep(mark.unknowns);
         self.logs.keep(mark.logs);
-        self.context.keep(mark.context);
         self.changes.commit();
     }
 
@@ -1168,7 +1164,6 @@ impl<'s> CheckerState<'s> {
     fn back(&mut self, mark: Mark<'s>) {
         self.unknowns.give_up(mark.unknowns);
         self.logs.truncate(mark.logs);
-        self.context.back(mark.context);
         self.own.back(mark.own);
         // The scope as it stood, before the binders' records come back:
         // what is left is left by the origins it was entered under.
@@ -1258,9 +1253,8 @@ impl CheckerState<'_> {
 }
 
 /// What the layers above read of the state, and the sub-structures they
-/// change through the methods that keep each one's invariant: the frames
-/// (`Context`), the logs (`Logs`), the cycles (`Cycles`) and the
-/// admissions of the run.
+/// change through the methods that keep each one's invariant: the logs
+/// (`Logs`), the cycles (`Cycles`) and the admissions of the run.
 impl<'s> CheckerState<'s> {
     pub(crate) fn statement(&self) -> Statement<'s> {
         self.statement
@@ -1318,14 +1312,6 @@ impl<'s> CheckerState<'s> {
 
     pub(crate) fn of_statement(&self) -> &OfStatement<'s> {
         &self.of_statement
-    }
-
-    pub(crate) fn context(&self) -> &Context<'s> {
-        &self.context
-    }
-
-    pub(crate) fn context_mut(&mut self) -> &mut Context<'s> {
-        &mut self.context
     }
 
     pub(crate) fn logs(&self) -> &Logs {

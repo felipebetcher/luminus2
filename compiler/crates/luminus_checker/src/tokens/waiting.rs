@@ -624,9 +624,8 @@ pub(crate) fn postponed<S>(
         }
     };
     let statement = check
-        .state
-        .context()
-        .last::<crate::state::context::OpenStatement>()
+        .frames
+        .last::<crate::tokens::in_front::OpenStatement>()
         .map(|open| open.0);
     Ok((
         typed,
@@ -716,9 +715,8 @@ pub(crate) fn keep_moves<'s>(
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let statement = check
-        .state
-        .context()
-        .last::<crate::state::context::OpenStatement>()
+        .frames
+        .last::<crate::tokens::in_front::OpenStatement>()
         .map(|open| open.0);
     let postponed = Postponed {
         step: TokensStep::Moves(Box::new(moves)),

@@ -552,8 +552,7 @@ fn over_locals<'s>(
     // label this member does not name closes over none of its binders,
     // and is left out.
     let around: Vec<TypeLabel<'s>> = check
-        .state
-        .context()
+        .frames
         .iter::<TypeLabel<'s>>()
         .map(|(_, label)| label.clone())
         .collect();
@@ -586,7 +585,7 @@ fn over_locals<'s>(
     let written = luminus_rules::Typing::at_top(check, |check| {
         elsewhere(check, top, |check| {
             for label in labels.into_iter().rev() {
-                check.state.context_mut().push(label);
+                check.frames.push(label);
             }
             write(check, prefix)
         })
@@ -698,7 +697,8 @@ pub(crate) fn label<'s>(check: &Walking<'s>, name: &str) -> Option<TypeLabel<'s>
     if run.find(name).is_some() {
         return None;
     }
-    run.context()
+    check
+        .frames
         .iter::<TypeLabel<'s>>()
         .map(|(_, label)| label)
         .find(|label| label.name == name)

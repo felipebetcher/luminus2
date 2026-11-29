@@ -11,7 +11,6 @@
 use crate::asking::layer::Asking;
 use crate::state::checker::Stopping;
 use crate::state::layer::Layer;
-use crate::tokens::CallInWork;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Local, Shape, Value};
 
@@ -430,10 +429,8 @@ impl Rooted {
 /// reads there is open. O(the calls in work and what they give last).
 pub(crate) fn stands_for_last(check: &Asking<'_>, value: Value) -> bool {
     check
-        .state
-        .context()
-        .iter::<CallInWork>()
-        .any(|(_, call)| call.standing.iter().any(|(_, standing)| *standing == value))
+        .given_last_standing()
+        .any(|standing| standing == value)
 }
 
 /// The binders of the calls in work given last that stand in a value,

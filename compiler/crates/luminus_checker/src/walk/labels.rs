@@ -98,7 +98,7 @@ fn handed_to_label<'s>(
     let statement = run.statement();
     // A call of the loop in work after the part passes all it writes
     // and carries.
-    let Some((until, handed, also)) = run.context().last::<InWork>().map(|in_work| {
+    let Some((until, handed, also)) = check.frames.last::<InWork>().map(|in_work| {
         (
             in_work.node,
             in_work.written.clone(),
@@ -293,8 +293,8 @@ fn label_signature<'s>(
 /// The join point a label names, where no local bound since hides it.
 pub(crate) fn label_join(check: &Walking<'_>, name: &str) -> Option<luminus_rules::Local> {
     let run = &check.below.state;
-    let (_, recursive) = run
-        .context()
+    let (_, recursive) = check
+        .frames
         .iter::<Recursive>()
         .find(|(_, recursive)| recursive.label == Some(name))?;
     match run.find_depth(name) {

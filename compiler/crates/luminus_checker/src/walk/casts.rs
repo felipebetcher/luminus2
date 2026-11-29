@@ -112,9 +112,9 @@ pub(crate) fn transport<'s>(
             // The binding is held as the variable is.
             let mut writing = Writing::new(check, 1, Some(expected));
             writing.bind_in_place_of(check, other, of, name, mark)?;
-            check.state.context_mut().push(Front::Writing(writing));
+            check.push_frame(Front::Writing(writing));
             let walked = check_against(check, *body, expected);
-            let Front::Writing(writing) = check.state.context_mut().pop::<Front>()? else {
+            let Front::Writing(writing) = check.pop_frame::<Front>()? else {
                 return Err(luminus_rules::Wrong::Malformed.into());
             };
             writing.finish(check, depth, walked?)

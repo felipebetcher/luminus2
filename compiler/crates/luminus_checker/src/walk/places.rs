@@ -603,10 +603,7 @@ fn element_address(
         return in_front(check, node, began, call, 2);
     }
     let runs = !matches!(check.standing(), Standing::Constant { .. })
-        && check
-            .state
-            .context()
-            .any::<crate::tokens::in_front::Front>();
+        && check.token_frames().any::<crate::tokens::in_front::Front>();
     let array = operand(check, node, &array)?;
     if !runs {
         return at_cell(check, node, array, index);

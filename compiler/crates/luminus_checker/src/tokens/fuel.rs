@@ -117,7 +117,7 @@ pub(crate) fn at_call(
     if let Value::Local(join) = function
         && check.logs.fueled.contains(&(join, position))
     {
-        let inside = check.state.context().iter::<Fuel>().find_map(|(at, fuel)| {
+        let inside = check.frames.iter::<Fuel>().find_map(|(at, fuel)| {
             fuel.members
                 .iter()
                 .position(|measured| {
@@ -130,7 +130,7 @@ pub(crate) fn at_call(
             None => entry(check, join, parameter, at),
         });
     }
-    let members_in_work = check.state.context().iter::<Fuel>().any(|(_, fuel)| {
+    let members_in_work = check.frames.iter::<Fuel>().any(|(_, fuel)| {
         fuel.members
             .iter()
             .any(|measured| matches!(measured.callee, Callee::Member(_)))
@@ -181,14 +181,13 @@ pub(crate) fn inner_call(
     let (fuel, typed) =
         crate::asking::unify::unknown_at(check, parameter.expected, at, Purpose::Made)?;
     let passed = check.value(&typed)?;
-    let run = &mut check.state;
     let call = Call {
         fuel,
         passed,
         at,
         callee,
     };
-    run.context_mut().change::<Fuel, ()>(inside, |part| {
+    check.frames.change::<Fuel, ()>(inside, |part| {
         let current = part.current;
         part.members[current].calls.push(call);
         (
@@ -246,7 +245,7 @@ pub(crate) fn member_callee(
     let Some(of) = check.unknown_held(of)? else {
         return Ok(None);
     };
-    Ok(check.state.context().iter::<Fuel>().find_map(|(at, fuel)| {
+    Ok(check.frames.iter::<Fuel>().find_map(|(at, fuel)| {
         fuel.members
             .iter()
             .position(|measured| {

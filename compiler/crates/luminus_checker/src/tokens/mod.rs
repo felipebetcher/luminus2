@@ -250,9 +250,6 @@ pub(super) type Spent = (Held, Option<luminus_names::names::Place>);
 /// ran, before any binder given last is asked again.
 pub(crate) struct CallInWork {
     pub(super) last: Vec<bool>,
-    /// The variable that stands for each binder given last, by its
-    /// position, until the rule asks it again.
-    pub(super) standing: Vec<(usize, Value)>,
     /// The values the search found for binders given last that it does
     /// not fix by the token it writes: the entries of a log
     /// (`asking/log_entries.rs`), by the variable that stands for the binder.
@@ -269,7 +266,6 @@ impl CallInWork {
     pub(crate) fn new(last: Vec<bool>) -> Self {
         Self {
             last,
-            standing: Vec::new(),
             entries: Vec::new(),
             asked: Vec::new(),
             emptied: Vec::new(),
@@ -321,18 +317,7 @@ pub(crate) fn given_last(
 /// The variable that stands for a binder the call in work gives last,
 /// until the rule asks it again.
 pub(crate) fn stands_for(check: &mut Tokens<'_>, position: usize, variable: Value) {
-    check
-        .state
-        .context_mut()
-        .change_last::<CallInWork, ()>(|call| {
-            call.standing.push((position, variable));
-            (
-                (),
-                Box::new(|call| {
-                    call.standing.pop();
-                }),
-            )
-        });
+    check.stands_for(position, variable);
 }
 
 /// Notes the value the search found for what a variable that stands for
@@ -346,27 +331,19 @@ pub(super) fn found_for_last(
 ) -> Stopping<()> {
     let variable = check.force(variable)?;
     if check
-        .state
-        .context()
-        .last::<CallInWork>()
-        .is_some_and(|call| {
-            call.standing
-                .iter()
-                .any(|(_, standing)| *standing == variable)
-        })
+        .innermost_given_last()
+        .iter()
+        .any(|(_, standing)| *standing == variable)
     {
-        check
-            .state
-            .context_mut()
-            .change_last::<CallInWork, ()>(|call| {
-                call.entries.push((variable, value));
-                (
-                    (),
-                    Box::new(|call| {
-                        call.entries.pop();
-                    }),
-                )
-            });
+        check.frames.change_last::<CallInWork, ()>(|call| {
+            call.entries.push((variable, value));
+            (
+                (),
+                Box::new(|call| {
+                    call.entries.pop();
+                }),
+            )
+        });
     }
     Ok(())
 }
@@ -377,12 +354,7 @@ pub(super) fn found_for_last(
 /// statement may name. O(the calls in work and what they give last,
 /// each a walk of the value).
 pub(crate) fn names_given_last(check: &mut Tokens<'_>, value: Value) -> Stopping<bool> {
-    let standing: Vec<Value> = check
-        .state
-        .context()
-        .iter::<CallInWork>()
-        .flat_map(|(_, call)| call.standing.iter().map(|&(_, variable)| variable))
-        .collect();
+    let standing: Vec<Value> = check.given_last_standing().collect();
     for variable in standing {
         if let Value::Local(local) = variable
             && check.names_local(value, local)?
@@ -396,8 +368,7 @@ pub(crate) fn names_given_last(check: &mut Tokens<'_>, value: Value) -> Stopping
 /// Whether the call in work gives a binder last.
 pub(crate) fn goes_last(check: &Tokens<'_>, position: usize) -> bool {
     check
-        .state
-        .context()
+        .frames
         .last::<CallInWork>()
         .and_then(|call| call.last.get(position))
         .copied()
@@ -414,18 +385,15 @@ pub(crate) fn asked_last(
     type_: Value,
     mark: Option<luminus_rules::terms::Class>,
 ) {
-    check
-        .state
-        .context_mut()
-        .change_last::<CallInWork, ()>(|call| {
-            call.asked.push((position, type_, mark));
-            (
-                (),
-                Box::new(|call| {
-                    call.asked.pop();
-                }),
-            )
-        });
+    check.frames.change_last::<CallInWork, ()>(|call| {
+        call.asked.push((position, type_, mark));
+        (
+            (),
+            Box::new(|call| {
+                call.asked.pop();
+            }),
+        )
+    });
 }
 
 /// Notes a binder the call in work gives last whose type asks a cell
@@ -437,18 +405,15 @@ pub(crate) fn asked_empty(check: &mut Tokens<'_>, type_: Value) -> Stopping<()> 
     let Some(cell) = cell_asked_empty(check, type_)? else {
         return Ok(());
     };
-    check
-        .state
-        .context_mut()
-        .change_last::<CallInWork, ()>(|call| {
-            call.emptied.push(cell);
-            (
-                (),
-                Box::new(|call| {
-                    call.emptied.pop();
-                }),
-            )
-        });
+    check.frames.change_last::<CallInWork, ()>(|call| {
+        call.emptied.push(cell);
+        (
+            (),
+            Box::new(|call| {
+                call.emptied.pop();
+            }),
+        )
+    });
     Ok(())
 }
 
@@ -486,7 +451,7 @@ fn cell_asked_empty(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<(Va
 /// which case the request waits. One whose type turned out to hold no
 /// token is left to its driver.
 fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value)>> {
-    let Some(call) = check.state.context().last::<CallInWork>() else {
+    let Some(call) = check.frames.last::<CallInWork>() else {
         return Ok(Vec::new());
     };
     let noted = call.asked.clone();
@@ -518,7 +483,7 @@ fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value)>> {
 /// with one candidate first and no backtracking (Fromherz et al., ICFP
 /// 2021, 4). O(the requests squared) counts of candidates.
 pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
-    if check.state.context().last::<CallInWork>().is_none() {
+    if check.frames.last::<CallInWork>().is_none() {
         return Ok(());
     }
     let asked = requests(check)?;
@@ -614,13 +579,10 @@ pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
         }
     }
     emptied_first(check, node, &asked, &mut found)?;
-    check
-        .state
-        .context_mut()
-        .change_last::<CallInWork, ()>(|call| {
-            let before = call.found.replace(found);
-            ((), Box::new(move |call| call.found = before))
-        });
+    check.frames.change_last::<CallInWork, ()>(|call| {
+        let before = call.found.replace(found);
+        ((), Box::new(move |call| call.found = before))
+    });
     Ok(())
 }
 
@@ -636,7 +598,7 @@ fn emptied_first(
     asked: &[(usize, Value)],
     found: &mut [(usize, Answer)],
 ) -> Stopping<()> {
-    let emptied = match check.state.context().last::<CallInWork>() {
+    let emptied = match check.frames.last::<CallInWork>() {
         Some(call) => call.emptied.clone(),
         None => return Ok(()),
     };

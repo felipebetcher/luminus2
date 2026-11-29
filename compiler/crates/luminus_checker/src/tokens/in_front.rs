@@ -34,11 +34,12 @@ pub(crate) fn body<'s, L: crate::tokens::layer::ReachesTokens<'s>>(
     let run = &mut check.tokens().state;
     let depth = run.scope().len();
     let begun = check.tokens().statement_depth();
-    let run = &mut check.tokens().state;
-    run.context_mut()
+    check
+        .tokens()
+        .frames
         .push(Front::Body(expected, begun, ends, false));
     let walked = walk(check);
-    let front = check.tokens().state.context_mut().pop::<Front>()?;
+    let front = check.tokens().frames.pop::<Front>()?;
     let typed = walked?;
     match front {
         Front::Writing(writing) => writing.finish(check.tokens(), depth, typed),
@@ -64,7 +65,7 @@ pub(crate) fn write_in_front<'s, L: crate::tokens::layer::ReachesTokens<'s>, P, 
 /// statement in work of the innermost front: one where nothing runs, the
 /// part in no type of it (`Check::erased_in_front_of`).
 pub(crate) fn erased_statement_here(check: &Tokens<'_>) -> bool {
-    let depth = match check.state.context().last::<Front>() {
+    let depth = match check.frames.last::<Front>() {
         Some(Front::Writing(writing)) => writing.statement,
         Some(Front::Body(_, begun, _, _)) => *begun,
         Some(Front::Closed) | None => return false,
@@ -78,28 +79,25 @@ pub(crate) fn erased_statement_here(check: &Tokens<'_>) -> bool {
 /// where it was taken, by the sequence's mark, and a body that had bound
 /// no name to a body again. O(1).
 pub(crate) fn take<'s>(check: &mut Tokens<'s>) -> Option<Writing<'s>> {
-    let front = check
-        .state
-        .context_mut()
-        .change_last::<Front, Front>(|front| {
-            let taken = std::mem::replace(front, Front::Closed);
-            let back: Box<dyn FnOnce(&mut Front<'s>) + 's> = match &taken {
-                Front::Writing(writing) => {
-                    let (mark, names) = (writing.sequence.mark(), writing.in_statement.len());
-                    Box::new(move |front| {
-                        if let Front::Writing(writing) = front {
-                            writing.sequence.back(mark);
-                            writing.in_statement.truncate(names);
-                        }
-                    })
-                }
-                &Front::Body(expected, begun, ends, lent) => {
-                    Box::new(move |front| *front = Front::Body(expected, begun, ends, lent))
-                }
-                Front::Closed => Box::new(|_| {}),
-            };
-            (taken, back)
-        })?;
+    let front = check.frames.change_last::<Front, Front>(|front| {
+        let taken = std::mem::replace(front, Front::Closed);
+        let back: Box<dyn FnOnce(&mut Front<'s>) + 's> = match &taken {
+            Front::Writing(writing) => {
+                let (mark, names) = (writing.sequence.mark(), writing.in_statement.len());
+                Box::new(move |front| {
+                    if let Front::Writing(writing) = front {
+                        writing.sequence.back(mark);
+                        writing.in_statement.truncate(names);
+                    }
+                })
+            }
+            &Front::Body(expected, begun, ends, lent) => {
+                Box::new(move |front| *front = Front::Body(expected, begun, ends, lent))
+            }
+            Front::Closed => Box::new(|_| {}),
+        };
+        (taken, back)
+    })?;
     match front {
         Front::Writing(writing) => Some(writing),
         Front::Body(expected, begun, ends, lent) => {
@@ -114,7 +112,7 @@ pub(crate) fn take<'s>(check: &mut Tokens<'s>) -> Option<Writing<'s>> {
 }
 
 pub(crate) fn put<'s>(check: &mut Tokens<'s>, writing: Writing<'s>) {
-    check.state.context_mut().change_last::<Front, ()>(|front| {
+    check.frames.change_last::<Front, ()>(|front| {
         *front = Front::Writing(writing);
         ((), Box::new(|_| {}))
     });
@@ -144,7 +142,7 @@ pub(crate) fn bound_local(
 /// Where the statement in work began, in the innermost front that takes
 /// a statement; none where none does.
 pub(crate) fn statement_began(check: &Tokens<'_>) -> Option<StatementDepth> {
-    match check.state.context().last::<Front>()? {
+    match check.frames.last::<Front>()? {
         Front::Writing(writing) => Some(writing.statement),
         Front::Body(_, begun, _, _) => Some(*begun),
         Front::Closed => None,
@@ -475,7 +473,7 @@ pub(crate) fn as_written(statement: Statement<'_>, node: Node) -> String {
 /// innermost, where the innermost lambda open is its own and it is not
 /// closed.
 pub(crate) fn in_force(check: &Tokens<'_>) -> Option<usize> {
-    let (at, in_work) = check.state.context().innermost::<EnvironmentInWork>()?;
+    let (at, in_work) = check.frames.innermost::<EnvironmentInWork>()?;
     (in_work.lambdas == check.lambdas_open() && !in_work.closed).then_some(at)
 }
 
@@ -490,7 +488,7 @@ pub(crate) fn offers(check: &Tokens<'_>, local: Local, path: &[u32]) -> bool {
 /// the walk is.
 pub(crate) fn reserved_here(check: &Tokens<'_>, local: Local, path: &[u32]) -> Option<Local> {
     let at = in_force(check)?;
-    let first = check.state.context().get::<EnvironmentInWork>(at).first;
+    let first = check.frames.get::<EnvironmentInWork>(at).first;
     let scope = &check.state.scope();
     check.logs.environments[first..]
         .iter()
@@ -525,7 +523,7 @@ pub(crate) fn through(
         return Ok(Some(check.variable(luminus_rules::Fresh::NEW, name)?));
     }
     let (node, binder, kept, first) = {
-        let in_work = check.state.context().get::<EnvironmentInWork>(at);
+        let in_work = check.frames.get::<EnvironmentInWork>(at);
         (in_work.node, in_work.binder, in_work.kept, in_work.first)
     };
     // The field of the token: its place among the tokens reached so far,
@@ -862,3 +860,7 @@ pub(crate) struct Reservation {
     pub(crate) reserved: luminus_rules::Reserved,
     pub(crate) serial: u32,
 }
+
+/// A statement of a block whose value is walked, by a number of its own
+/// (`walk/expression.rs`, `statements_made`).
+pub(crate) struct OpenStatement(pub(crate) u32);

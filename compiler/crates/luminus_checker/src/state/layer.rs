@@ -52,6 +52,16 @@ pub(crate) trait Layer<'s>: luminus_rules::Driver<'s> + Sized {
     /// Takes back what was changed since the mark. O(what was changed).
     fn back(&mut self, mark: Self::Mark);
 
+    /// The parts in work of the layer and those below
+    /// (`state/context.rs`), set aside where a walk goes elsewhere.
+    type Aside;
+
+    /// Sets aside the parts in work, leaving none. O(the layers).
+    fn set_aside(&mut self) -> Self::Aside;
+
+    /// Brings back the parts in work set aside.
+    fn bring_back(&mut self, aside: Self::Aside);
+
     /// The stack the walks of the check grow.
     fn growing_stack(&mut self) -> &mut luminus_structures::GrowingStack;
 
@@ -124,10 +134,12 @@ pub(crate) trait Layer<'s>: luminus_rules::Driver<'s> + Sized {
 
 /// The parts of a layer above the bottom: the layer below it, which it
 /// reaches by dereference, drives the rules through and marks its own
-/// fields with (`mark_own`, `keep_own`, `back_own`, by its mark):
-/// `layer!(Upper, below: Lower, Mark, [the layers further down])`.
+/// fields with (`mark_own`, `keep_own`, `back_own`, by its mark), and its
+/// parts in work, set aside and brought back (`set_aside_own`,
+/// `bring_back_own`): `layer!(Upper, below: Lower, Mark, Aside, [the
+/// layers further down])`.
 macro_rules! layer {
-    ($upper:ident, $below:ident: $lower:ident, $mark:ty, [$($further:ident),*]) => {
+    ($upper:ident, $below:ident: $lower:ident, $mark:ty, $aside:ty, [$($further:ident),*]) => {
         impl<'s> std::ops::Deref for $upper<'s> {
             type Target = $lower<'s>;
 
@@ -176,6 +188,18 @@ macro_rules! layer {
             fn back(&mut self, (own, below): Self::Mark) {
                 self.back_own(own);
                 self.$below.back(below);
+            }
+
+            type Aside = ($aside, <$lower<'s> as crate::state::layer::Layer<'s>>::Aside);
+
+            fn set_aside(&mut self) -> Self::Aside {
+                let own = self.set_aside_own();
+                (own, self.$below.set_aside())
+            }
+
+            fn bring_back(&mut self, (own, below): Self::Aside) {
+                self.bring_back_own(own);
+                self.$below.bring_back(below);
             }
 
             fn growing_stack(&mut self) -> &mut luminus_structures::GrowingStack {

@@ -38,7 +38,7 @@ pub(crate) struct Searching<'s> {
     pub(crate) logs: Logs,
 }
 
-layer!(Searching, below: Asking, Mark, [Checker]);
+layer!(Searching, below: Asking, Mark, (), [Checker]);
 
 /// A layer at or above the search, which code of the search is handed
 /// where it runs code of a layer above.
@@ -146,6 +146,11 @@ impl<'s> Searching<'s> {
     fn keep_own(&mut self, mark: Mark) {
         self.logs.keep(mark.logs);
     }
+
+    /// The search keeps no part in work.
+    fn set_aside_own(&mut self) {}
+
+    fn bring_back_own(&mut self, (): ()) {}
 
     fn back_own(&mut self, mark: Mark) {
         self.closing = mark.closing;

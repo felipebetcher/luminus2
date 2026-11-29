@@ -2191,18 +2191,14 @@ fn type_over(
 ) -> Stopping<()> {
     let labelled = |check: &Walking<'_>| {
         check
-            .state
-            .context()
+            .frames
             .innermost::<crate::walk::local::TypeLabel<'_>>()
             .map(|(at, _)| at)
     };
     let around = labelled(check);
     let outcome = type_labelled(check, written, first, constructors, ahead, closed, tag);
     if labelled(check) != around {
-        check
-            .state
-            .context_mut()
-            .pop::<crate::walk::local::TypeLabel<'_>>()?;
+        check.frames.pop::<crate::walk::local::TypeLabel<'_>>()?;
     }
     outcome
 }
@@ -2257,17 +2253,16 @@ fn type_labelled(
         None => reserve(check, name),
     };
     let forming = check.declare_former(former, &former_type, stated as u32, tag)?;
-    let run = &mut check.below.state;
-    run.replace_self_type(Some(former));
+    check.below.state.replace_self_type(Some(former));
     if let Some(label) = label {
         let label = crate::walk::local::TypeLabel {
             name: statement.token_text(label),
             former,
             closed: (!closed.is_empty()).then(|| closed.to_vec()),
         };
-        run.context_mut().push(label);
+        check.frames.push(label);
     }
-    run.declare_former(former);
+    check.below.state.declare_former(former);
 
     // The value parameters and the indices, which a some-type leaves out
     // and reaches by name as it reaches a field.

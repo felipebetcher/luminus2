@@ -345,8 +345,7 @@ pub(crate) fn ended_at<'s>(
     of_statement: bool,
 ) -> Stopping<Vec<Local>> {
     let lent = match check
-        .state
-        .context()
+        .token_frames()
         .last::<crate::tokens::in_front::Front>()
     {
         Some(crate::tokens::in_front::Front::Writing(writing)) => writing.lent,

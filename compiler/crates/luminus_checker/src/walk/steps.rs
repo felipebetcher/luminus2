@@ -326,9 +326,8 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
         // know before its name is bound.
         if walk.statement.is_some()
             && check
-                .state
-                .context()
-                .last::<crate::state::context::OpenStatement>()
+                .token_frames()
+                .last::<crate::tokens::in_front::OpenStatement>()
                 .map(|open| open.0)
                 == walk.statement
         {

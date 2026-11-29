@@ -15,6 +15,7 @@ use luminus_syntax::Statement;
 
 use crate::asking::heads::Heads;
 use crate::state::checker::Checker;
+use crate::state::context::Context;
 use crate::state::layer::{Layer, Reaches, layer};
 use crate::state::logs::Appended;
 
@@ -31,9 +32,26 @@ pub(crate) struct Asking<'s> {
     pub(crate) premises: TrailedMap<Unknown, (Unknown, luminus_names::names::Slot, Value)>,
     /// What this layer appends over the block.
     pub(crate) logs: Logs,
+    /// The calls in work whose binders given last stand for variables
+    /// (`state/context.rs`).
+    frames: Context<'s, AskingFrame>,
 }
 
-layer!(Asking, below: Checker, Mark, []);
+layer!(Asking, below: Checker, Mark, Context<'s, AskingFrame>, []);
+
+crate::state::context::frames! { AskingFrame;
+    0 Call(GivenLast),
+}
+
+/// The variables that stand for the binders a call in work gives last,
+/// each with its position, until the rule asks it again
+/// (`tokens/mod.rs`, `stands_for`). The search for tokens keeps the rest
+/// of the call (`tokens/mod.rs`, `CallInWork`), pushed and popped with
+/// it.
+#[derive(Default)]
+pub(crate) struct GivenLast {
+    standing: Vec<(usize, Value)>,
+}
 
 /// A layer at or above the askers, which code of this layer is handed
 /// where it runs code of a layer above.
@@ -63,6 +81,7 @@ crate::state::logs::logs! {
 /// Where this layer stood as an attempt began, field by field
 /// (`Asking::mark_own`).
 pub(crate) struct Mark {
+    frames: crate::state::context::Mark,
     heads: TrailMark,
     premises: TrailMark,
     logs: LogsMark,
@@ -75,6 +94,7 @@ impl<'s> Asking<'s> {
             heads: Heads::default(),
             premises: TrailedMap::default(),
             logs: Logs::default(),
+            frames: Context::default(),
         }
     }
 
@@ -87,6 +107,57 @@ impl<'s> Asking<'s> {
     /// (`state/checker.rs`, `start`).
     pub(crate) fn start(&mut self, statement: Statement<'s>, index: u32) {
         crate::state::checker::start(&mut self.below, statement, index);
+        self.frames = Context::default();
+    }
+
+    /// A call in work begins: none of its binders given last stands for
+    /// a variable yet.
+    pub(crate) fn call_begins(&mut self) {
+        self.frames.push(GivenLast::default());
+    }
+
+    /// The call in work ends. Refused where it is not the innermost part
+    /// in work of this layer (`Context::pop`).
+    pub(crate) fn call_ends(&mut self) -> Result<(), luminus_rules::Wrong> {
+        self.frames.pop::<GivenLast>().map(drop)
+    }
+
+    /// A variable stands for the binder at `position` of the call in work,
+    /// until the rule asks it again.
+    pub(crate) fn stands_for(&mut self, position: usize, variable: Value) {
+        self.frames.change_last::<GivenLast, ()>(|call| {
+            call.standing.push((position, variable));
+            (
+                (),
+                Box::new(|call| {
+                    call.standing.pop();
+                }),
+            )
+        });
+    }
+
+    /// The variables that stand for binders the innermost call in work
+    /// gives last, with their positions.
+    pub(crate) fn innermost_given_last(&self) -> &[(usize, Value)] {
+        self.frames
+            .last::<GivenLast>()
+            .map_or(&[], |call| &call.standing)
+    }
+
+    /// The variables that stand for binders the calls in work give last,
+    /// innermost first. O(the calls and what they give last).
+    pub(crate) fn given_last_standing(&self) -> impl Iterator<Item = Value> + '_ {
+        self.frames
+            .iter::<GivenLast>()
+            .flat_map(|(_, call)| call.standing.iter().map(|&(_, variable)| variable))
+    }
+
+    fn set_aside_own(&mut self) -> Context<'s, AskingFrame> {
+        std::mem::take(&mut self.frames)
+    }
+
+    fn bring_back_own(&mut self, frames: Context<'s, AskingFrame>) {
+        self.frames = frames;
     }
 
     /// Marks every field of this layer as an attempt begins, each named
@@ -97,8 +168,10 @@ impl<'s> Asking<'s> {
             heads,
             premises,
             logs,
+            frames,
         } = self;
         Mark {
+            frames: frames.mark(),
             heads: heads.mark(),
             premises: premises.mark(),
             logs: logs.mark(),
@@ -106,12 +179,14 @@ impl<'s> Asking<'s> {
     }
 
     fn keep_own(&mut self, mark: Mark) {
+        self.frames.keep(mark.frames);
         self.heads.commit();
         self.premises.commit();
         self.logs.keep(mark.logs);
     }
 
     fn back_own(&mut self, mark: Mark) {
+        self.frames.back(mark.frames);
         self.heads.back(mark.heads);
         self.premises.back(mark.premises);
         self.logs.truncate(mark.logs);

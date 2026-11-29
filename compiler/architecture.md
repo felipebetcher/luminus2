@@ -332,10 +332,12 @@ stand to each other is the search for tokens' (`tokens/relation.rs`).
 A step that waits on an unknown names what its layer keeps by an
 index (`state/unknowns.rs`, `Waits::Walk`, `Waits::Tokens`): the walk
 keeps its walks, and the search for tokens its steps and the tokens its
-requests claimed, each marked and taken back with its layer. A type
-is still named in a folder below the one that writes it, so the folders
-are one crate: the frames of the state (`state/context.rs`) hold types
-of the walk and of the search for tokens.
+requests claimed, each marked and taken back with its layer. The parts in
+work around the walk are a stack of frames for each layer that keeps
+them (`state/context.rs`): a part kept by several layers pushes a frame
+on each, and a walk that goes elsewhere sets aside those of every layer
+(`Layer::set_aside`). A type is named in the lowest folder that names
+it, so no folder names a type of a folder above.
 
 ## A call
 

@@ -1,13 +1,18 @@
-//! The parts in work around the walk, as one stack of frames.
+//! The parts in work around the walk, as a stack of frames for each
+//! layer that keeps parts in work: the askers (`asking/layer.rs`), the
+//! search for tokens (`tokens/layer.rs`) and the walk (`walk/layer.rs`),
+//! each of its own kinds (`frames!`). A part whose parts in work are
+//! kept by several layers pushes a frame on each, and pops them together.
 //!
 //! A frame is pushed where a part begins and popped where it ends, so
-//! the frames of every kind nest as the parts do, and a pop names the
-//! kind it expects at the top: a part that forgot its frame is found at
-//! the next pop, not where a stack of another kind is read out of step.
+//! the frames of every kind of a layer nest as the parts do, and a pop
+//! names the kind it expects at the top: a part that forgot its frame is
+//! found at the next pop of its layer, not where a stack of another kind
+//! is read out of step.
 //!
-//! **Kinds.** Each kind of frame is a type that is `Framed`. A frame is
-//! named by its place in the stack, which stays its own while it is in
-//! work, whatever is pushed above it.
+//! **Kinds.** Each kind of frame is a type that is `Framed` in the frames
+//! of its layer. A frame is named by its place in the stack, which stays
+//! its own while it is in work, whatever is pushed above it.
 //!
 //! **Cost.** Each frame keeps the place of the frame of its kind that it
 //! hides, and the context the innermost of each kind, as the scope keeps
@@ -22,86 +27,80 @@
 //! pop: O(what it changed). A part nests in an attempt or around it, so
 //! no frame pushed before an attempt is popped inside it (`pop`).
 
-use crate::tokens::CallInWork;
-use crate::tokens::fuel::Fuel;
-use crate::tokens::in_front::EnvironmentInWork;
-use crate::tokens::in_front::Front;
-use crate::walk::local::TypeLabel;
-use crate::walk::loops::{FunctionBody, InWork, Recursive};
-use crate::walk::writes::Ends;
-
-/// A statement of a block whose value is walked, by a number of its own
-/// (`walk/expression.rs`, `statements_made`).
-pub(crate) struct OpenStatement(pub(crate) u32);
-
-pub(crate) enum Frame<'s> {
-    /// Where a part that gives a new value is bound (`walk/front.rs`).
-    Front(Front<'s>),
-    Statement(OpenStatement),
-    /// A part whose ends give what it writes (`walk/writes.rs`).
-    Ends(Ends<'s>),
-    Loop(InWork<'s>),
-    /// A function written in a body that calls itself (`walk/loops.rs`).
-    Recursive(Recursive<'s>),
-    /// The fuel of a join point whose body is in work (`walk/measure.rs`).
-    Fuel(Fuel),
-    /// A call whose arguments are walked (`tokens/`).
-    Call(CallInWork),
-    /// A `type` with a label, whose constructors are written: the label
-    /// names it in its body (`walk/local.rs`).
-    Type(TypeLabel<'s>),
-    /// The body of a function or a lambda written in a body: no jump
-    /// crosses it (`walk/loops.rs`).
-    Body(FunctionBody),
-    /// A lambda whose environment is in work (`walk/environment.rs`).
-    Environment(EnvironmentInWork),
+/// The frames of a layer: an enum of a variant for each kind
+/// (`frames!`).
+pub(crate) trait Frame<'s>: Sized + 's {
+    /// How many kinds.
+    const KINDS: usize;
+    fn kind(&self) -> usize;
 }
 
-const KINDS: usize = 10;
-
-/// A kind of frame.
-pub(crate) trait Framed<'s>: Sized + 's {
+/// A kind of frame of the frames `F`.
+pub(crate) trait Framed<'s, F: Frame<'s>>: Sized + 's {
     const KIND: usize;
-    fn of<'a>(frame: &'a Frame<'s>) -> Option<&'a Self>;
-    fn of_mut<'a>(frame: &'a mut Frame<'s>) -> Option<&'a mut Self>;
-    fn framed(self) -> Frame<'s>;
-    fn unframed(frame: Frame<'s>) -> Option<Self>;
+    fn of(frame: &F) -> Option<&Self>;
+    fn of_mut(frame: &mut F) -> Option<&mut Self>;
+    fn framed(self) -> F;
+    fn unframed(frame: F) -> Option<Self>;
 }
 
-macro_rules! framed {
-    ($($kind:literal $variant:ident($type:ty),)*) => {
-        impl Frame<'_> {
+/// The frames of a layer, `frames!(Name<'s>; 0 Variant(Type), ...)`,
+/// or `Name` where no kind holds a lifetime: the enum of a variant for
+/// each kind, numbered from 0, and each type `Framed` in it.
+macro_rules! frames {
+    ($name:ident<'s>; $($kind:literal $variant:ident($type:ty),)*) => {
+        pub(crate) enum $name<'s> {
+            $($variant($type),)*
+        }
+
+        crate::state::context::frames!(@impls $name<'s>, $name; $($kind $variant($type),)*);
+    };
+    ($name:ident; $($kind:literal $variant:ident($type:ty),)*) => {
+        pub(crate) enum $name {
+            $($variant($type),)*
+        }
+
+        crate::state::context::frames!(@impls $name, $name; $($kind $variant($type),)*);
+    };
+    (@impls $frames:ty, $name:ident; $($kind:literal $variant:ident($type:ty),)*) => {
+        impl<'s> crate::state::context::Frame<'s> for $frames {
+            const KINDS: usize = [$($kind),*].len();
+
             fn kind(&self) -> usize {
                 match self {
-                    $(Frame::$variant(_) => $kind,)*
+                    $($name::$variant(_) => $kind,)*
                 }
             }
         }
 
-        $(impl<'s> Framed<'s> for $type {
+        $(impl<'s> crate::state::context::Framed<'s, $frames> for $type {
             const KIND: usize = $kind;
 
-            fn of<'a>(frame: &'a Frame<'s>) -> Option<&'a Self> {
+            // Explicit, as the frames may hold a lifetime of their own.
+            #[allow(unreachable_patterns, clippy::needless_lifetimes)]
+            fn of<'a>(frame: &'a $frames) -> Option<&'a Self> {
                 match frame {
-                    Frame::$variant(it) => Some(it),
+                    $name::$variant(it) => Some(it),
                     _ => None,
                 }
             }
 
-            fn of_mut<'a>(frame: &'a mut Frame<'s>) -> Option<&'a mut Self> {
+            #[allow(unreachable_patterns, clippy::needless_lifetimes)]
+            fn of_mut<'a>(frame: &'a mut $frames) -> Option<&'a mut Self> {
                 match frame {
-                    Frame::$variant(it) => Some(it),
+                    $name::$variant(it) => Some(it),
                     _ => None,
                 }
             }
 
-            fn framed(self) -> Frame<'s> {
-                Frame::$variant(self)
+            fn framed(self) -> $frames {
+                $name::$variant(self)
             }
 
-            fn unframed(frame: Frame<'s>) -> Option<Self> {
+            #[allow(unreachable_patterns)]
+            fn unframed(frame: $frames) -> Option<Self> {
                 match frame {
-                    Frame::$variant(it) => Some(it),
+                    $name::$variant(it) => Some(it),
                     _ => None,
                 }
             }
@@ -109,36 +108,35 @@ macro_rules! framed {
     };
 }
 
-framed! {
-    0 Front(Front<'s>),
-    1 Statement(OpenStatement),
-    2 Ends(Ends<'s>),
-    3 Loop(InWork<'s>),
-    4 Recursive(Recursive<'s>),
-    5 Fuel(Fuel),
-    6 Call(CallInWork),
-    7 Type(TypeLabel<'s>),
-    8 Body(FunctionBody),
-    9 Environment(EnvironmentInWork),
-}
+pub(crate) use frames;
 
-struct Entry<'s> {
-    frame: Frame<'s>,
+struct Entry<F> {
+    frame: F,
     /// The frame of its kind it hides.
     hidden: Option<usize>,
 }
 
 /// What undoes a change to a frame in place.
-type Undo<'s> = Box<dyn FnOnce(&mut Frame<'s>) + 's>;
+type Undo<'s, F> = Box<dyn FnOnce(&mut F) + 's>;
 
-#[derive(Default)]
-pub(crate) struct Context<'s> {
-    frames: Vec<Entry<'s>>,
-    innermost: [Option<usize>; KINDS],
-    trail: luminus_structures::Trail<(usize, Undo<'s>)>,
+pub(crate) struct Context<'s, F: Frame<'s>> {
+    frames: Vec<Entry<F>>,
+    innermost: Vec<Option<usize>>,
+    trail: luminus_structures::Trail<(usize, Undo<'s, F>)>,
     /// How many frames stood where each attempt open began, the innermost
     /// last.
     floors: Vec<usize>,
+}
+
+impl<'s, F: Frame<'s>> Default for Context<'s, F> {
+    fn default() -> Self {
+        Self {
+            frames: Vec::new(),
+            innermost: vec![None; F::KINDS],
+            trail: luminus_structures::Trail::default(),
+            floors: Vec::new(),
+        }
+    }
 }
 
 /// Where the context stood where an attempt began.
@@ -146,9 +144,9 @@ pub(crate) struct Mark {
     trail: luminus_structures::TrailMark,
 }
 
-impl<'s> Context<'s> {
+impl<'s, F: Frame<'s>> Context<'s, F> {
     /// Pushes a frame; its place.
-    pub(crate) fn push<T: Framed<'s>>(&mut self, frame: T) -> usize {
+    pub(crate) fn push<T: Framed<'s, F>>(&mut self, frame: T) -> usize {
         let at = self.frames.len();
         let hidden = self.innermost[T::KIND].replace(at);
         self.frames.push(Entry {
@@ -162,7 +160,7 @@ impl<'s> Context<'s> {
     /// nothing popped, where the top is of another kind, as the parts did
     /// not nest, or where it was pushed before the innermost attempt
     /// open, which could not give it back.
-    pub(crate) fn pop<T: Framed<'s>>(&mut self) -> Result<T, luminus_rules::Wrong> {
+    pub(crate) fn pop<T: Framed<'s, F>>(&mut self) -> Result<T, luminus_rules::Wrong> {
         let below_floor = self
             .floors
             .last()
@@ -177,13 +175,13 @@ impl<'s> Context<'s> {
     }
 
     /// The frame at a place, which is of the kind `T`.
-    pub(crate) fn get<T: Framed<'s>>(&self, at: usize) -> &T {
+    pub(crate) fn get<T: Framed<'s, F>>(&self, at: usize) -> &T {
         T::of(&self.frames[at].frame).expect("a frame of its kind")
     }
 
     /// Changes the frame at a place, of the kind `T`, by `change`, which
     /// answers what undoes it.
-    pub(crate) fn change<T: Framed<'s>, R>(
+    pub(crate) fn change<T: Framed<'s, F>, R>(
         &mut self,
         at: usize,
         change: impl FnOnce(&mut T) -> (R, Box<dyn FnOnce(&mut T) + 's>),
@@ -191,7 +189,7 @@ impl<'s> Context<'s> {
         let frame = T::of_mut(&mut self.frames[at].frame).expect("a frame of its kind");
         let (answer, undo) = change(frame);
         self.trail.record(|| {
-            let undo: Undo<'s> = Box::new(move |frame: &mut Frame<'s>| {
+            let undo: Undo<'s, F> = Box::new(move |frame: &mut F| {
                 undo(T::of_mut(frame).expect("a frame of its kind"));
             });
             (at, undo)
@@ -201,7 +199,7 @@ impl<'s> Context<'s> {
 
     /// Changes the innermost frame of the kind `T`, where one is in work
     /// (`change`).
-    pub(crate) fn change_last<T: Framed<'s>, R>(
+    pub(crate) fn change_last<T: Framed<'s, F>, R>(
         &mut self,
         change: impl FnOnce(&mut T) -> (R, Box<dyn FnOnce(&mut T) + 's>),
     ) -> Option<R> {
@@ -240,27 +238,27 @@ impl<'s> Context<'s> {
     }
 
     /// The innermost frame of the kind `T`, with its place.
-    pub(crate) fn innermost<T: Framed<'s>>(&self) -> Option<(usize, &T)> {
+    pub(crate) fn innermost<T: Framed<'s, F>>(&self) -> Option<(usize, &T)> {
         let at = self.innermost[T::KIND]?;
         Some((at, self.get(at)))
     }
 
-    pub(crate) fn last<T: Framed<'s>>(&self) -> Option<&T> {
+    pub(crate) fn last<T: Framed<'s, F>>(&self) -> Option<&T> {
         self.innermost().map(|(_, frame)| frame)
     }
 
     /// Whether a frame of the kind `T` is in work.
-    pub(crate) fn any<T: Framed<'s>>(&self) -> bool {
+    pub(crate) fn any<T: Framed<'s, F>>(&self) -> bool {
         self.innermost[T::KIND].is_some()
     }
 
     /// The places of the frames of the kind `T`, innermost first.
-    pub(crate) fn places<T: Framed<'s>>(&self) -> impl Iterator<Item = usize> + '_ {
+    pub(crate) fn places<T: Framed<'s, F>>(&self) -> impl Iterator<Item = usize> + '_ {
         std::iter::successors(self.innermost[T::KIND], |&at| self.frames[at].hidden)
     }
 
     /// The frames of the kind `T`, innermost first, with their places.
-    pub(crate) fn iter<T: Framed<'s>>(&self) -> impl Iterator<Item = (usize, &T)> + '_ {
+    pub(crate) fn iter<T: Framed<'s, F>>(&self) -> impl Iterator<Item = (usize, &T)> + '_ {
         self.places::<T>().map(|at| (at, self.get(at)))
     }
 }

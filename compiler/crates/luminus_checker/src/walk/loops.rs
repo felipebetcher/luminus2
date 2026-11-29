@@ -209,8 +209,7 @@ pub(crate) fn jump<'s>(check: &Walking<'s>, node: Node) -> Option<Jump<'s>> {
 fn reached(check: &Walking<'_>, name: &str) -> Option<usize> {
     let of = loop_named(check, name)?;
     let crossed = check
-        .state
-        .context()
+        .frames
         .innermost::<FunctionBody>()
         .is_some_and(|(body, _)| body > of);
     (!crossed).then_some(of)
@@ -237,13 +236,13 @@ pub(crate) fn comes_back<'s>(
     };
     let subject = check.subject();
     let (written, meeting) = {
-        let context = &check.state.context();
+        let context = &check.frames;
         let ends = context.get::<Ends>(context.get::<InWork>(of).ends);
         (ends.written.clone(), ends.meeting)
     };
     // The call gives the loop's result where it stands: the head and the
     // meeting of the exits are decided here, each over what was walked.
-    let head = check.state.context().get::<InWork>(of).head;
+    let head = check.frames.get::<InWork>(of).head;
     if let Some(head) = head {
         crate::walk::loop_heads::decided_where_read(check, head)?;
     }
@@ -270,12 +269,12 @@ pub(crate) fn comes_back<'s>(
 /// The loop in work a name names, where no local bound since hides it.
 pub(crate) fn loop_named(check: &Walking<'_>, name: &str) -> Option<usize> {
     let run = &check.below.state;
-    let (of, _) = run
-        .context()
+    let (of, _) = check
+        .frames
         .iter::<InWork>()
         .find(|(_, in_work)| in_work.name == name)?;
     match run.find_depth(name) {
-        Some(depth) if depth >= run.context().get::<InWork>(of).depth => None,
+        Some(depth) if depth >= check.frames.get::<InWork>(of).depth => None,
         _ => Some(of),
     }
 }
@@ -351,18 +350,18 @@ pub(crate) fn jumped<'s>(
     value: Option<luminus_rules::Local>,
     expected: Expected,
 ) -> Stopping<Typed> {
-    let gives = check.state.context().get::<InWork>(jump.of).ends;
+    let gives = check.frames.get::<InWork>(jump.of).ends;
     // An end of a label's entry is an end of the part at whose end the
     // label's sequence stands.
     let mut at = ends;
     while at != gives {
-        let Some((_, outer)) = check.state.context().get::<Ends>(at).label else {
+        let Some((_, outer)) = check.frames.get::<Ends>(at).label else {
             return Err(not_a_jump(check, node));
         };
         at = outer;
     }
     if jump.breaks {
-        return match check.state.context().get::<Ends>(gives).meeting {
+        return match check.frames.get::<Ends>(gives).meeting {
             Some(meeting) => {
                 crate::walk::meetings::broken(check, node, (gives, meeting), value, expected)
             }
@@ -373,7 +372,7 @@ pub(crate) fn jumped<'s>(
     let node = jump.call;
     // A call of a loop whose head is not decided is a path of the head,
     // and waits for it (`asking/heads.rs`).
-    if let Some(head) = check.state.context().get::<InWork>(jump.of).head
+    if let Some(head) = check.frames.get::<InWork>(jump.of).head
         && crate::asking::heads::waits(check, head)
         && let Some(on) = crate::asking::heads::waited_on(check, head)
     {
@@ -395,7 +394,7 @@ pub(crate) fn jumped<'s>(
     }
     // A head a call that comes back decided already gives this call its
     // path at once.
-    if let Some(head) = check.state.context().get::<InWork>(jump.of).head {
+    if let Some(head) = check.frames.get::<InWork>(jump.of).head {
         let path = crate::walk::loop_heads::path(check, node, head)?;
         return turned(check, node, (head, path, Some(jump.entries)), expected);
     }
@@ -413,7 +412,7 @@ fn call_loop<'s>(
     entries: Option<Children<'s>>,
 ) -> Stopping<Typed> {
     let (join, written, carried) = {
-        let in_work = &check.state.context().get::<InWork>(of);
+        let in_work = &check.frames.get::<InWork>(of);
         (
             in_work.join,
             in_work.written.clone(),
@@ -590,7 +589,7 @@ pub(crate) fn loop_<'s>(
                 value,
             )?;
             let depth = check.state.scope().len();
-            let ends = check.state.context_mut().push(Ends {
+            let ends = check.frames.push(Ends {
                 result,
                 written: handed.0.clone(),
                 carried: named.clone(),
@@ -693,12 +692,11 @@ fn join_in<'s>(
     // A loop that may end has a fuel, last, whose measure is found once
     // its body is walked (`walk/measure.rs`).
     let fueled = !unbounded && crate::walk::measure::available(check);
-    let result = check.state.context().get::<Ends>(ends).result;
+    let result = check.frames.get::<Ends>(ends).result;
     // Where its exits meet and what crosses is not decided yet, its result
     // is decided with the meeting, and read under its binders.
     let meeting = check
-        .state
-        .context()
+        .frames
         .get::<Ends>(ends)
         .meeting
         .filter(|&meeting| !crate::walk::meetings::is_decided(check, meeting));
@@ -729,7 +727,7 @@ fn join_in<'s>(
     let (binding, awaited) = declaring.answer(check, &mut writing.sequence, signature)?;
     // A loop none of whose binders takes a value used once carries no
     // token: nothing crosses its exits.
-    if let Some(meeting) = check.state.context().get::<Ends>(ends).meeting {
+    if let Some(meeting) = check.frames.get::<Ends>(ends).meeting {
         let join = binding.expected().type_();
         crate::walk::meetings::decided_unless_carried(check, node, meeting, join)?;
     }
@@ -762,7 +760,7 @@ fn join_in<'s>(
     if let (Some(made), Value::Local(join)) = (made, binding.name()) {
         crate::walk::measure::begins(check, join, layout.fuel_at(), made);
     }
-    check.state.context_mut().push(in_work);
+    check.frames.push(in_work);
     let inside = check.state.scope().len();
     let level = WriterLevel::now(check);
     let source = SourceBinders::new(check, invariants);
@@ -824,15 +822,12 @@ fn join_in<'s>(
             })
         },
     );
-    let in_work = check.state.context_mut().pop::<InWork>()?;
+    let in_work = check.frames.pop::<InWork>()?;
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
             if fueled {
-                check
-                    .state
-                    .context_mut()
-                    .pop::<crate::tokens::fuel::Fuel>()?;
+                check.pop_frame::<crate::tokens::fuel::Fuel>()?;
             }
             return Err(stop);
         }
@@ -1964,9 +1959,9 @@ pub(crate) fn function_body<'s, T>(
     check: &mut Walking<'s>,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
-    check.state.context_mut().push(FunctionBody);
+    check.frames.push(FunctionBody);
     let walked = walk(check);
-    check.state.context_mut().pop::<FunctionBody>()?;
+    check.frames.pop::<FunctionBody>()?;
     walked
 }
 
@@ -2008,8 +2003,7 @@ pub(crate) fn calls_itself(check: &Walking<'_>, label: Option<Token>, body: Opti
 /// The join point `self` names, where it names one.
 pub(crate) fn self_join(check: &Walking<'_>) -> Option<luminus_rules::Local> {
     check
-        .state
-        .context()
+        .frames
         .last::<Recursive>()
         .map(|recursive| recursive.join)
 }
@@ -2086,10 +2080,7 @@ fn recursive_join<'s>(
     if let Some(made) = made {
         crate::walk::measure::begins(check, join, fuel_at, made);
     }
-    check
-        .state
-        .context_mut()
-        .push(Recursive { label, join, depth });
+    check.frames.push(Recursive { label, join, depth });
     let expected = binding.expected();
     let function = crate::asking::function_drivers::function_driven(
         check,
@@ -2116,15 +2107,12 @@ fn recursive_join<'s>(
             })
         },
     );
-    check.state.context_mut().pop::<Recursive>()?;
+    check.frames.pop::<Recursive>()?;
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
             if fueled {
-                check
-                    .state
-                    .context_mut()
-                    .pop::<crate::tokens::fuel::Fuel>()?;
+                check.pop_frame::<crate::tokens::fuel::Fuel>()?;
             }
             return Err(stop);
         }

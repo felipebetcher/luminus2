@@ -79,7 +79,7 @@ pub(crate) fn begins(
 ) {
     let first = check.below.logs.environments.len();
     let lambdas = check.lambdas_open();
-    check.state.context_mut().push(EnvironmentInWork {
+    check.push_frame(EnvironmentInWork {
         node,
         binder,
         kept,
@@ -93,7 +93,7 @@ pub(crate) fn begins(
 /// is not solved yet.
 pub(crate) fn ends(check: &mut Walking<'_>) -> Stopping<()> {
     let closed = closes(check);
-    check.state.context_mut().pop::<EnvironmentInWork>()?;
+    check.pop_frame::<EnvironmentInWork>()?;
     closed
 }
 
@@ -119,16 +119,13 @@ pub(crate) fn closes(check: &mut Walking<'_>) -> Stopping<()> {
         return Ok(());
     };
     let (kept, first) = {
-        check
-            .state
-            .context_mut()
-            .change::<EnvironmentInWork, _>(at, |in_work| {
-                let before = std::mem::replace(&mut in_work.closed, true);
-                (
-                    (in_work.kept, in_work.first),
-                    Box::new(move |in_work| in_work.closed = before),
-                )
-            })
+        check.change_frame::<EnvironmentInWork, _>(at, |in_work| {
+            let before = std::mem::replace(&mut in_work.closed, true);
+            (
+                (in_work.kept, in_work.first),
+                Box::new(move |in_work| in_work.closed = before),
+            )
+        })
     };
     let mut fields: Vec<(Option<String>, Value)> = Vec::new();
     let mut seen: Vec<(Local, Vec<u32>)> = Vec::new();

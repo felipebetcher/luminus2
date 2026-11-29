@@ -54,24 +54,21 @@ impl Way<'_> {
     /// How deep the scope was where what the path leaves began: a cell
     /// bound since ends on the path.
     fn depth(&self, check: &Walking<'_>) -> usize {
-        let run = &check.below.state;
         match self {
-            Way::Jump(jump) if jump.breaks => run
-                .context()
+            Way::Jump(jump) if jump.breaks => check
+                .frames
                 .get::<crate::walk::writes::Ends>(
-                    run.context()
+                    check
+                        .frames
                         .get::<crate::walk::loops::InWork>(jump.of)
                         .ends(),
                 )
                 .depth(),
-            Way::Jump(jump) => run
-                .context()
+            Way::Jump(jump) => check
+                .frames
                 .get::<crate::walk::loops::InWork>(jump.of)
                 .depth(),
-            Way::End(ends) => run
-                .context()
-                .get::<crate::walk::writes::Ends>(*ends)
-                .depth(),
+            Way::End(ends) => check.frames.get::<crate::walk::writes::Ends>(*ends).depth(),
             Way::Value(Leaves::Block(depth) | Leaves::Around((depth, _))) => *depth,
         }
     }
@@ -108,11 +105,11 @@ pub(crate) fn leave<'s>(
             let named = match jump.breaks {
                 true => {
                     let value = crate::walk::loops::break_value(check, node, jump)?;
-                    let run = &check.below.state;
-                    let asked = run
-                        .context()
+                    let asked = check
+                        .frames
                         .get::<crate::walk::writes::Ends>(
-                            run.context()
+                            check
+                                .frames
                                 .get::<crate::walk::loops::InWork>(jump.of)
                                 .ends(),
                         )
@@ -141,19 +138,14 @@ pub(crate) fn leave<'s>(
                 return crate::walk::expression::check_against(check, value, expected);
             }
             if check
-                .state
-                .context()
+                .frames
                 .get::<crate::walk::writes::Ends>(ends)
                 .meeting()
                 .is_some()
             {
                 return crate::walk::meetings::end(check, node, (ends, value), depth, expected);
             }
-            let asked = check
-                .state
-                .context()
-                .get::<crate::walk::writes::Ends>(ends)
-                .value();
+            let asked = check.frames.get::<crate::walk::writes::Ends>(ends).value();
             let named = name(check, value, Some(asked))?;
             crate::walk::cells::ended_at(check, node, depth, false)?;
             crate::walk::writes::exit(check, node, ends, named, expected)

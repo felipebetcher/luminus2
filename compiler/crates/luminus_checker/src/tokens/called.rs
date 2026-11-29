@@ -372,21 +372,23 @@ pub(crate) fn answered_last(
     name: Option<String>,
 ) -> Stopping<Option<Typed>> {
     // A value the search found for it, as the entries of a log.
-    let entry = check.state.context().last::<CallInWork>().and_then(|call| {
-        let (_, variable) = call
-            .standing
-            .iter()
-            .find(|(position, _)| *position == parameter.position)?;
+    let variable = check
+        .innermost_given_last()
+        .iter()
+        .find(|(position, _)| *position == parameter.position)
+        .map(|&(_, variable)| variable);
+    let entry = variable.and_then(|variable| {
+        let call = check.frames.last::<CallInWork>()?;
         let (_, value) = call
             .entries
             .iter()
-            .find(|(standing, _)| standing == variable)?;
+            .find(|(standing, _)| *standing == variable)?;
         Some(*value)
     });
     if let Some(value) = entry {
         return Ok(Some(check.written_typed(value)?));
     }
-    let answer = check.state.context().last::<CallInWork>().and_then(|call| {
+    let answer = check.frames.last::<CallInWork>().and_then(|call| {
         call.found
             .as_ref()?
             .iter()

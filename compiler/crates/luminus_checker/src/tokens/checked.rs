@@ -173,17 +173,13 @@ pub(crate) fn driven<'s, L: crate::tokens::layer::ReachesTokens<'s>, A: Into<Ans
     step: CallStep,
     mut argument: impl FnMut(&mut L, Parameter) -> Stopping<A>,
 ) -> Stopping<Typed> {
-    check
-        .checker()
-        .state
-        .context_mut()
-        .push(crate::tokens::CallInWork::new(last));
+    let tokens = check.tokens();
+    tokens.frames.push(crate::tokens::CallInWork::new(last));
+    tokens.call_begins();
     let typed = steps(check, step, &mut argument);
-    check
-        .checker()
-        .state
-        .context_mut()
-        .pop::<crate::tokens::CallInWork>()?;
+    let tokens = check.tokens();
+    tokens.call_ends()?;
+    tokens.frames.pop::<crate::tokens::CallInWork>()?;
     typed
 }
 

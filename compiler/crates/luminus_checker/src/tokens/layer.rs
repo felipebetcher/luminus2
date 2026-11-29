@@ -17,6 +17,7 @@ use luminus_syntax::Statement;
 use crate::asking::layer::Asking;
 use crate::search::layer::Searching;
 use crate::state::checker::Checker;
+use crate::state::context::{Context, Framed};
 use crate::state::layer::{Reaches, layer};
 use crate::state::logs::Appended;
 use crate::tokens::waiting::{Claim, Postponed, TokensStep};
@@ -47,9 +48,20 @@ pub(crate) struct Tokens<'s> {
     /// The tokens requests that wait will take, in the order claimed
     /// (`waiting.rs`).
     claims: Vec<Claim>,
+    /// The parts in work of the search for tokens around the walk
+    /// (`state/context.rs`).
+    pub(in crate::tokens) frames: Context<'s, TokenFrame<'s>>,
 }
 
-layer!(Tokens, below: Searching, Mark, [Asking, Checker]);
+layer!(Tokens, below: Searching, Mark, Context<'s, TokenFrame<'s>>, [Asking, Checker]);
+
+crate::state::context::frames! { TokenFrame<'s>;
+    0 Front(crate::tokens::in_front::Front<'s>),
+    1 Statement(crate::tokens::in_front::OpenStatement),
+    2 Fuel(crate::tokens::fuel::Fuel),
+    3 Call(crate::tokens::CallInWork),
+    4 Environment(crate::tokens::in_front::EnvironmentInWork),
+}
 
 /// A layer at or above the search for tokens, which code of this layer
 /// is handed where it runs code of a layer above.
@@ -90,6 +102,7 @@ crate::state::logs::logs! {
 /// Where this layer stood as an attempt began, field by field
 /// (`Tokens::mark_own`).
 pub(crate) struct Mark {
+    frames: crate::state::context::Mark,
     kept: usize,
     claims: usize,
     reservations_open: TrailMark,
@@ -107,6 +120,7 @@ impl<'s> Tokens<'s> {
             logs: Logs::default(),
             kept: Vec::new(),
             claims: Vec::new(),
+            frames: Context::default(),
         }
     }
 
@@ -124,6 +138,50 @@ impl<'s> Tokens<'s> {
         self.logs.fuel_makers.clear();
         self.kept.clear();
         self.claims.clear();
+        self.frames = Context::default();
+    }
+
+    /// The parts in work of this layer, read.
+    pub(crate) fn token_frames(&self) -> &Context<'s, TokenFrame<'s>> {
+        &self.frames
+    }
+
+    /// Pushes a part in work of this layer (`Context::push`); its place.
+    pub(crate) fn push_frame<T: Framed<'s, TokenFrame<'s>>>(&mut self, frame: T) -> usize {
+        self.frames.push(frame)
+    }
+
+    /// Pops the part in work at the top, of the kind `T` (`Context::pop`).
+    pub(crate) fn pop_frame<T: Framed<'s, TokenFrame<'s>>>(
+        &mut self,
+    ) -> Result<T, luminus_rules::Wrong> {
+        self.frames.pop()
+    }
+
+    /// Changes the part in work at a place (`Context::change`).
+    pub(crate) fn change_frame<T: Framed<'s, TokenFrame<'s>>, R>(
+        &mut self,
+        at: usize,
+        change: impl FnOnce(&mut T) -> (R, Box<dyn FnOnce(&mut T) + 's>),
+    ) -> R {
+        self.frames.change(at, change)
+    }
+
+    /// Changes the innermost part in work of the kind `T`
+    /// (`Context::change_last`).
+    pub(crate) fn change_last_frame<T: Framed<'s, TokenFrame<'s>>, R>(
+        &mut self,
+        change: impl FnOnce(&mut T) -> (R, Box<dyn FnOnce(&mut T) + 's>),
+    ) -> Option<R> {
+        self.frames.change_last(change)
+    }
+
+    fn set_aside_own(&mut self) -> Context<'s, TokenFrame<'s>> {
+        std::mem::take(&mut self.frames)
+    }
+
+    fn bring_back_own(&mut self, frames: Context<'s, TokenFrame<'s>>) {
+        self.frames = frames;
     }
 
     /// Claims a token for a request that waits.
@@ -161,8 +219,10 @@ impl<'s> Tokens<'s> {
             logs,
             kept,
             claims,
+            frames,
         } = self;
         Mark {
+            frames: frames.mark(),
             kept: kept.len(),
             claims: claims.len(),
             reservations_open: reservations_open.mark(),
@@ -172,11 +232,13 @@ impl<'s> Tokens<'s> {
     }
 
     fn keep_own(&mut self, mark: Mark) {
+        self.frames.keep(mark.frames);
         self.reservations_open.commit();
         self.logs.keep(mark.logs);
     }
 
     fn back_own(&mut self, mark: Mark) {
+        self.frames.back(mark.frames);
         self.reservations_open.back(mark.reservations_open);
         self.unreached = mark.unreached;
         self.logs.truncate(mark.logs);

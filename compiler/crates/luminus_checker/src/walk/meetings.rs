@@ -409,8 +409,7 @@ pub(crate) fn end<'s>(
     expected: Expected,
 ) -> Stopping<Typed> {
     let meeting = check
-        .state
-        .context()
+        .frames
         .get::<crate::walk::writes::Ends>(ends)
         .meeting()
         .ok_or(luminus_rules::Wrong::Malformed)?;
@@ -490,11 +489,7 @@ fn decided_with_nothing_crossing(check: &Walking<'_>, meeting: usize) -> Option<
 /// loop's body where the loop's exits meet.
 fn value_asked(check: &mut Walking<'_>, ends: usize, meeting: usize) -> Stopping<Expected> {
     let outside = check.meetings[meeting].value;
-    let here = check
-        .state
-        .context()
-        .get::<crate::walk::writes::Ends>(ends)
-        .value();
+    let here = check.frames.get::<crate::walk::writes::Ends>(ends).value();
     if here == outside.type_() {
         return Ok(outside);
     }
@@ -1819,8 +1814,7 @@ pub(crate) fn decided_before(
         return Ok(());
     };
     let Some(meeting) = check
-        .state
-        .context()
+        .frames
         .get::<crate::walk::writes::Ends>(ends)
         .meeting()
     else {
@@ -1904,8 +1898,7 @@ pub(crate) fn decided_if_read(
         return Ok(());
     };
     let Some(meeting) = check
-        .state
-        .context()
+        .frames
         .get::<crate::walk::writes::Ends>(ends)
         .meeting()
     else {
@@ -1934,8 +1927,7 @@ pub(crate) fn over(check: &mut Walking<'_>, node: Node, variable: luminus_rules:
         return;
     };
     let Some(meeting) = check
-        .state
-        .context()
+        .frames
         .get::<crate::walk::writes::Ends>(ends)
         .meeting()
     else {

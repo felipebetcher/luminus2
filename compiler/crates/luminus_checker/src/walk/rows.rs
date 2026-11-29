@@ -917,9 +917,9 @@ impl Rows {
                     }
                     _ => self.open(check, &mut writing, &rows, place, pattern)?,
                 };
-                check.state.context_mut().push(Front::Writing(writing));
+                check.push_frame(Front::Writing(writing));
                 let body = check.nested(|check| self.tree(check, split, expected));
-                let Front::Writing(writing) = check.state.context_mut().pop::<Front>()? else {
+                let Front::Writing(writing) = check.pop_frame::<Front>()? else {
                     return Err(Wrong::Malformed.into());
                 };
                 writing.finish(check, depth, body?)
@@ -1346,8 +1346,7 @@ impl Rows {
         let meeting = ends
             .and_then(|ends| {
                 check
-                    .state
-                    .context()
+                    .frames
                     .get::<crate::walk::writes::Ends>(ends)
                     .meeting()
             })

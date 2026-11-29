@@ -20,6 +20,7 @@ use luminus_syntax::{Node, Statement};
 use crate::asking::layer::Asking;
 use crate::search::layer::Searching;
 use crate::state::checker::{Checker, Written};
+use crate::state::context::Context;
 use crate::state::layer::layer;
 use crate::state::logs::Appended;
 use crate::tokens::layer::Tokens;
@@ -70,9 +71,19 @@ pub(crate) struct Walking<'s> {
     /// The walks that wait, each at the index its step in the unknowns
     /// names (`Waits::Walk`), none once taken up.
     kept: Vec<Option<Postponed<Step<'s>>>>,
+    /// The parts in work of the walk (`state/context.rs`).
+    pub(crate) frames: Context<'s, WalkFrame<'s>>,
 }
 
-layer!(Walking, below: Tokens, Mark, [Searching, Asking, Checker]);
+layer!(Walking, below: Tokens, Mark, Context<'s, WalkFrame<'s>>, [Searching, Asking, Checker]);
+
+crate::state::context::frames! { WalkFrame<'s>;
+    0 Ends(crate::walk::writes::Ends<'s>),
+    1 Loop(crate::walk::loops::InWork<'s>),
+    2 Recursive(crate::walk::loops::Recursive<'s>),
+    3 Type(crate::walk::local::TypeLabel<'s>),
+    4 Body(crate::walk::loops::FunctionBody),
+}
 
 crate::state::logs::logs! {
     Logs, LogsMark;
@@ -156,6 +167,7 @@ enum Change {
 /// Where the walk stood as an attempt began, field by field
 /// (`Walking::mark_own`).
 pub(crate) struct Mark {
+    frames: crate::state::context::Mark,
     kept: usize,
     fields: TrailMark,
     shapes: usize,
@@ -187,6 +199,7 @@ impl<'s> Walking<'s> {
             of_statement: OfStatement::default(),
             changes: Trail::new(),
             kept: Vec::new(),
+            frames: Context::default(),
         }
     }
 
@@ -216,6 +229,15 @@ impl<'s> Walking<'s> {
         self.below.start(statement, index);
         self.of_statement = OfStatement::default();
         self.kept.clear();
+        self.frames = Context::default();
+    }
+
+    fn set_aside_own(&mut self) -> Context<'s, WalkFrame<'s>> {
+        std::mem::take(&mut self.frames)
+    }
+
+    fn bring_back_own(&mut self, frames: Context<'s, WalkFrame<'s>>) {
+        self.frames = frames;
     }
 
     /// Keeps a walk that waits; its index. O(1).
@@ -261,6 +283,7 @@ impl<'s> Walking<'s> {
             of_statement,
             changes,
             kept,
+            frames,
         } = self;
         let OfStatement {
             ends_at,
@@ -277,6 +300,7 @@ impl<'s> Walking<'s> {
             name_places: _,
         } = of_statement;
         Mark {
+            frames: frames.mark(),
             kept: kept.len(),
             fields: fields.mark(),
             shapes: shapes.len(),
@@ -294,6 +318,7 @@ impl<'s> Walking<'s> {
     }
 
     fn keep_own(&mut self, mark: Mark) {
+        self.frames.keep(mark.frames);
         self.fields.commit();
         self.meetings.commit();
         self.logs.keep(mark.logs);
@@ -302,6 +327,7 @@ impl<'s> Walking<'s> {
     }
 
     fn back_own(&mut self, mark: Mark) {
+        self.frames.back(mark.frames);
         self.fields.back(mark.fields);
         self.meetings.back(mark.meetings);
         self.logs.truncate(mark.logs);

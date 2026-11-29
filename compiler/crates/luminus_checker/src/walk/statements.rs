@@ -85,8 +85,7 @@ fn count_finished(check: &mut Walking<'_>) {
         return;
     }
     let sequences = check
-        .state
-        .context()
+        .token_frames()
         .iter::<Front>()
         .filter(|(_, front)| matches!(front, Front::Writing(_) | Front::Closed))
         .count();
@@ -129,7 +128,7 @@ fn block_in<'s>(
     // gives a new value is bound in it.
     let mut writing = Writing::new(check, items.len(), expected);
     writing.ends = crate::walk::writes::ends_at(check, node);
-    check.state.context_mut().push(Front::Writing(writing));
+    check.push_frame(Front::Writing(writing));
     let mut walked = Ok(());
     if !owed.is_empty() {
         let begun = check.statement_depth();
@@ -162,8 +161,7 @@ fn block_in<'s>(
     // A statement that takes a value apart with other branches gave the
     // block the type those branches have.
     let expected = match check
-        .state
-        .context()
+        .token_frames()
         .last::<crate::tokens::in_front::Front>()
     {
         Some(Front::Writing(writing)) => writing.sequence.expected(),
@@ -178,7 +176,7 @@ fn block_in<'s>(
         Ok(written)
     });
     check.state.return_to_aliases(aliases);
-    let Front::Writing(writing) = check.state.context_mut().pop::<Front>()? else {
+    let Front::Writing(writing) = check.pop_frame::<Front>()? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     writing.finish(check, depth, walked?)
@@ -192,7 +190,7 @@ fn statement_begins(
     begun: luminus_rules::StatementDepth,
     unless_lent: bool,
 ) {
-    check.state.context_mut().change_last::<Front, ()>(|front| {
+    check.change_last_frame::<Front, ()>(|front| {
         let Front::Writing(writing) = front else {
             return ((), Box::new(|_| {}));
         };
@@ -215,9 +213,7 @@ fn statement_begins(
 /// statement of its own (`Writing::lent`), and gives what it said before.
 fn lend(check: &mut Walking<'_>, lent: bool) -> bool {
     check
-        .state
-        .context_mut()
-        .change_last::<Front, bool>(|front| {
+        .change_last_frame::<Front, bool>(|front| {
             let before = match front {
                 Front::Writing(writing) => std::mem::replace(&mut writing.lent, lent),
                 Front::Body(_, _, _, body) => std::mem::replace(body, lent),
@@ -407,10 +403,7 @@ fn bound_by_name(check: &mut Walking<'_>, value: Node) -> Stopping<ByName> {
         Marking::Type(_, operand) => operand,
         _ => value,
     };
-    let in_front = check
-        .state
-        .context()
-        .any::<crate::tokens::in_front::Front>();
+    let in_front = check.token_frames().any::<crate::tokens::in_front::Front>();
     if matches!(statement.expression(form), Expression::Type { .. }) {
         return Ok(match in_front {
             true => ByName::Type,
@@ -871,10 +864,9 @@ fn bind_with<'s>(
     };
     let binding = declaring.answer(check, written)?;
     settle_statement(check, since)?;
-    let run = &mut check.below.state;
     check.statements_made += 1;
-    run.context_mut()
-        .push(crate::state::context::OpenStatement(check.statements_made));
+    let open = crate::tokens::in_front::OpenStatement(check.statements_made);
+    check.push_frame(open);
     // A part that jumps out of itself, with the rest of its sequence
     // after it, is the entry of a label in front of the statement.
     let typed = match binding.expected() {
@@ -885,10 +877,7 @@ fn bind_with<'s>(
         Some(expected) => check_against(check, value, expected),
         None => infer(check, value),
     };
-    check
-        .state
-        .context_mut()
-        .pop::<crate::state::context::OpenStatement>()?;
+    check.pop_frame::<crate::tokens::in_front::OpenStatement>()?;
     let typed = typed?;
     // The name is blamed where it is written.
     stand_at(check, name.map_or(at_node(value), at_token));

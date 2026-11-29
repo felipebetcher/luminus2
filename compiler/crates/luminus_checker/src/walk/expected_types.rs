@@ -87,10 +87,10 @@ pub(crate) fn part_fits(
     // two fit.
     let tried = crate::state::checker::attempt(check, |check| {
         let walk_of_statement = std::mem::take(&mut check.of_statement);
+        let parts = crate::state::layer::Layer::set_aside(check);
         let run = &mut check.below.state;
         let statement = run.replace_statement(statement);
         let of_statement = run.replace_of_statement(Default::default());
-        let context = std::mem::take(run.context_mut());
         check.reading_role = Some(Reading {
             role,
             member,
@@ -113,7 +113,7 @@ pub(crate) fn part_fits(
         };
         run.replace_statement(statement);
         run.replace_of_statement(of_statement);
-        *run.context_mut() = context;
+        crate::state::layer::Layer::bring_back(check, parts);
         Ok(crate::state::checker::Tried::<(), _>::GivenUp((
             fits, missing,
         )))

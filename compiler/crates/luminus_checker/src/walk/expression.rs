@@ -879,10 +879,7 @@ pub(crate) fn computed(
     let runs = !matches!(
         check.standing(),
         Standing::Erased | Standing::Constant { .. }
-    ) && check
-        .state
-        .context()
-        .any::<crate::tokens::in_front::Front>();
+    ) && check.token_frames().any::<crate::tokens::in_front::Front>();
     let typed = if runs {
         luminus_rules::Typing::computed(check, walk)?
     } else {
@@ -2312,12 +2309,7 @@ fn refined_path<'s>(
             _ => return Ok(None),
         }
     }
-    if steps.is_empty()
-        || !check
-            .state
-            .context()
-            .any::<crate::tokens::in_front::Front>()
-    {
+    if steps.is_empty() || !check.token_frames().any::<crate::tokens::in_front::Front>() {
         return Ok(None);
     }
     let Some((Value::Local(mut at), _)) =
