@@ -450,7 +450,7 @@ impl<'s> Check<'s> {
             let given = self.state.run_of(&[binder.type_]);
             let type_ = self
                 .state
-                .region_mut()
+                .values()
                 .rigid(RigidNode::new(former.mention(), Some(given)));
             let local = match valued {
                 true => match self.packing(former, true, binder.type_, binder.local)? {
@@ -898,16 +898,16 @@ impl<'s> Check<'s> {
                 let (cell, packed) = if mentioned.is_empty() {
                     (FieldCell::Type(binder.type_), binder.local)
                 } else {
-                    let given = self.state.region_mut().reserve(mentioned.len() + 1);
+                    let given = self.state.values().reserve(mentioned.len() + 1);
                     for (at, &before) in mentioned.iter().enumerate() {
                         self.state
-                            .region_mut()
+                            .values()
                             .give(given.start() + at as u32, frame.binders[before].local);
                     }
                     self.state
-                        .region_mut()
+                        .values()
                         .give(given.start() + mentioned.len() as u32, binder.local);
-                    (FieldCell::Mentions, self.state.region_mut().tuple(given))
+                    (FieldCell::Mentions, self.state.values().tuple(given))
                 };
                 pieces.push(Piece::Cell {
                     field: at,

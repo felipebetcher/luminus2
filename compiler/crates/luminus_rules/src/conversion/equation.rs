@@ -400,7 +400,7 @@ impl<'s> Check<'s> {
                         if !self.proved_closed(type_)? {
                             return Ok(None);
                         }
-                        let proof = self.state.region_mut().local(type_);
+                        let proof = self.state.values().local(type_);
                         self.give(&mut binders, proof)?;
                     } else if index_given {
                         return Ok(None);
@@ -551,7 +551,7 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let magnitude = self.state.magnitude(&magnitude)?;
-        let word = self.state.region_mut().literal(LiteralNode::Word {
+        let word = self.state.values().literal(LiteralNode::Word {
             of: word_type,
             negative,
             magnitude,
@@ -560,9 +560,9 @@ impl<'s> Check<'s> {
         let mut at_value = self.telescope_of(closure)?;
         self.give(&mut at_value, word)?;
         let proof_type = self.parameter(&at_value)?;
-        let proof = self.state.region_mut().local(proof_type);
+        let proof = self.state.values().local(proof_type);
         let fields = self.state.run_of(&[word, proof]);
-        Ok(Some(self.state.region_mut().tuple(fields)))
+        Ok(Some(self.state.values().tuple(fields)))
     }
 
     /// A call of an allocator in a run of the checker
@@ -605,7 +605,7 @@ impl<'s> Check<'s> {
         let mut values = Vec::with_capacity(fields.count() as usize);
         while fields.given() + 1 < fields.count() {
             let type_ = self.parameter(&fields)?;
-            let token = self.state.region_mut().allocated(type_);
+            let token = self.state.values().allocated(type_);
             self.give(&mut fields, token)?;
             values.push(token);
         }
@@ -630,20 +630,20 @@ impl<'s> Check<'s> {
                 let mut inside = Vec::with_capacity(parts.count() as usize);
                 while parts.given() < parts.count() {
                     let type_ = self.parameter(&parts)?;
-                    let part = self.state.region_mut().allocated(type_);
+                    let part = self.state.values().allocated(type_);
                     self.give(&mut parts, part)?;
                     inside.push(part);
                 }
                 let inside = self.state.run_of(&inside);
-                self.state.region_mut().tuple(inside)
+                self.state.values().tuple(inside)
             }
-            _ => self.state.region_mut().allocated(held),
+            _ => self.state.values().allocated(held),
         };
         let arguments = self.state.run_of(&[held, inside]);
         let some = self.state.constructed(&self.work, of, 1, arguments)?;
         values.push(some);
         let values = self.state.run_of(&values);
-        Ok(Some(self.state.region_mut().tuple(values)))
+        Ok(Some(self.state.values().tuple(values)))
     }
 
     /// The value of a result type `(r: T, ..., same: P(r), ...)` whose
@@ -707,12 +707,12 @@ impl<'s> Check<'s> {
         }
         while at_value.given() < at_value.count() {
             let type_ = self.parameter(&at_value)?;
-            let field = self.state.region_mut().local(type_);
+            let field = self.state.values().local(type_);
             self.give(&mut at_value, field)?;
             fields.push(field);
         }
         let fields = self.state.run_of(&fields);
-        Ok(Some(self.state.region_mut().tuple(fields)))
+        Ok(Some(self.state.values().tuple(fields)))
     }
 
     /// What an equation names the variable `variable` as: the other side
@@ -817,9 +817,9 @@ impl<'s> Check<'s> {
         let mut at_value = self.telescope_of(closure)?;
         self.give(&mut at_value, literal)?;
         let proof_type = self.parameter(&at_value)?;
-        let proof = self.state.region_mut().local(proof_type);
+        let proof = self.state.values().local(proof_type);
         let fields = self.state.run_of(&[literal, proof]);
-        Ok(Some(self.state.region_mut().tuple(fields)))
+        Ok(Some(self.state.values().tuple(fields)))
     }
 
     /// The value of a result type of two constructors of one field each,
@@ -856,7 +856,7 @@ impl<'s> Check<'s> {
                     if !self.proved_closed(field)? {
                         continue;
                     }
-                    self.state.region_mut().local(field)
+                    self.state.values().local(field)
                 }
             };
             let given = former.arguments().unwrap_or(crate::value::Arguments::NONE);

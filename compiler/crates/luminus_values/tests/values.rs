@@ -75,13 +75,13 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let value = state
         .evaluate(&builder, root, mention, Environment::EMPTY)
         .unwrap();
-    let mark = state.region_mut().checkpoint();
+    let mark = state.values().checkpoint();
     builder.solve(unknown, ghost);
     assert_eq!(
         sort_class(&mut state, &builder, value),
         Some(Some(Class::Ghost))
     );
-    state.region_mut().rollback(mark, &mut KeepsNothing);
+    state.values().rollback(mark, &mut KeepsNothing);
     builder.unsolve(unknown);
     builder.solve(unknown, linear);
     assert_eq!(

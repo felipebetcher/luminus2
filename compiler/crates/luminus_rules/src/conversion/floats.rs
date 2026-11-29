@@ -103,12 +103,12 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let magnitude = self.state.magnitude(bits)?;
-        let word = self.state.region_mut().literal(LiteralNode::Word {
+        let word = self.state.values().literal(LiteralNode::Word {
             of: word_type,
             negative: false,
             magnitude,
         });
-        let function = self.state.region_mut().rigid(RigidNode::new(mention, None));
+        let function = self.state.values().rigid(RigidNode::new(mention, None));
         let arguments = self.state.run_of(&[precision, word]);
         let call =
             self.state

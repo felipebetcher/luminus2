@@ -78,19 +78,19 @@ impl<'s> Check<'s> {
             })),
             (Ok(Some(_)), Err(wrong)) => {
                 self.state
-                    .region_mut()
+                    .values()
                     .restore(before, &mut self.conversion_memos);
                 Err(wrong.into())
             }
             (Ok(None), _) => {
                 self.state
-                    .region_mut()
+                    .values()
                     .restore(before, &mut self.conversion_memos);
                 Ok(None)
             }
             (Err(refusal), _) => {
                 self.state
-                    .region_mut()
+                    .values()
                     .restore(before, &mut self.conversion_memos);
                 Err(refusal)
             }
@@ -126,7 +126,7 @@ impl<'s> Check<'s> {
     /// Ends what a probe defined.
     pub(crate) fn unprobe(&mut self, probe: Probe) {
         self.state
-            .region_mut()
+            .values()
             .restore(probe.before, &mut self.conversion_memos);
     }
 }

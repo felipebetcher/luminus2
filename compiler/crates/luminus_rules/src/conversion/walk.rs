@@ -407,7 +407,7 @@ impl<'s> Check<'s> {
                 while telescope.given() < telescope.count() {
                     let mark = self.next_binder(&telescope)?.mark;
                     let type_ = self.parameter(&telescope)?;
-                    let variable = self.state.region_mut().local(type_);
+                    let variable = self.state.values().local(type_);
                     let part = Part {
                         type_,
                         polarity: Polarity::Negative,
@@ -518,7 +518,7 @@ impl<'s> Check<'s> {
         while telescope.given() < telescope.count() {
             let mark = self.next_binder(&telescope)?.mark;
             let type_ = self.parameter(&telescope)?;
-            let variable = self.state.region_mut().local(type_);
+            let variable = self.state.values().local(type_);
             self.walking.chosen.push(variable);
             let part = Part {
                 type_,
@@ -606,7 +606,7 @@ impl<'s> Check<'s> {
             })
             && let Some(answer) = property.unkept(kept.answer(), type_)
         {
-            self.state.region_mut().answer(kept);
+            self.state.values().answer(kept);
             return Ok(answer);
         }
         let depth = self.walking.inside.len();
@@ -817,7 +817,7 @@ impl<'s> Check<'s> {
             let before = self.state.region().refined();
             if let (Some(local), Some(value)) = (variable, value) {
                 self.state
-                    .region_mut()
+                    .values()
                     .refine(local, value, &mut self.conversion_memos);
             }
             // The pieces of a value chosen are chosen.
@@ -828,7 +828,7 @@ impl<'s> Check<'s> {
             let branch = self.branch_answer(property, closure, arm, &bound);
             self.walking.chosen.truncate(pieces);
             self.state
-                .region_mut()
+                .values()
                 .restore(before, &mut self.conversion_memos);
             // A branch that is the same `match` again is, over a value
             // whoever builds the type chooses, a value further on, not the
@@ -1030,7 +1030,7 @@ impl<'s> Check<'s> {
         let outer = self.state.region().refined();
         for &(local, earlier) in &renamed {
             self.state
-                .region_mut()
+                .values()
                 .refine(local, earlier, &mut self.conversion_memos);
         }
         let alike = (|| {
@@ -1047,7 +1047,7 @@ impl<'s> Check<'s> {
             self.same_arguments(before, node.arguments(), parameters)
         })();
         self.state
-            .region_mut()
+            .values()
             .restore(outer, &mut self.conversion_memos);
         Ok(alike?)
     }

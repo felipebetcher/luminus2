@@ -1467,6 +1467,255 @@ pub struct RegionMark {
     young: Option<crate::collect::Young>,
 }
 
+/// What the rules may change of the region: the values they make, the
+/// refinements they put in force and end, the answers they keep and
+/// what a reading rested on, and the marks of a check. Every other
+/// change of the region is evaluation's own; the rules read the region
+/// whole (`State::region`) and change it only through this
+/// (`State::values`). Each method is the region's own, given here.
+pub struct Values<'r>(pub(crate) &'r mut Region);
+
+impl Values<'_> {
+    /// A frame of `count` values, each to be given once, inside `parent`.
+    #[inline]
+    pub fn frame(&mut self, parent: Environment, count: usize) -> Frame {
+        self.0.frame(parent, count)
+    }
+
+    /// A closure: a term with the environment it is read in.
+    #[inline]
+    pub fn closure(&mut self, closure: ClosureNode) -> Closure {
+        self.0.closure(closure)
+    }
+
+    /// A new variable of a type.
+    #[inline]
+    pub fn local(&mut self, type_: Value) -> Value {
+        self.0.local(type_)
+    }
+
+    #[inline]
+    pub fn rigid(&mut self, rigid: RigidNode) -> Value {
+        self.0.rigid(rigid)
+    }
+
+    /// A run of `count` values, each to be given once. The values are a
+    /// table indexed by 32 bits, as every table of the region is
+    /// (`luminus_structures::Id`), and stop as they do past it.
+    #[inline]
+    pub fn reserve(&mut self, count: usize) -> Arguments {
+        self.0.reserve(count)
+    }
+
+    #[inline]
+    pub fn give(&mut self, index: u32, value: Value) {
+        self.0.give(index, value)
+    }
+
+    /// A tuple over a run of values.
+    #[inline]
+    pub fn tuple(&mut self, fields: Arguments) -> Value {
+        self.0.tuple(fields)
+    }
+
+    /// Takes back the unknowns noted since `length`: a trial of
+    /// conversion given up, whose reads no answer rests on.
+    #[inline]
+    pub fn unmet(&mut self, length: usize) {
+        self.0.unmet(length)
+    }
+
+    /// An answer kept, once the reading in work is told what it rested
+    /// on: the refinement it lives in, the position, and the unknowns a
+    /// waiting answer hangs on. The one way a kept answer is read.
+    #[inline]
+    pub fn answer<V>(&mut self, kept: Kept<V>) -> V {
+        self.0.answer(kept)
+    }
+
+    /// Gives a local the value it is bound to, or none. O(1).
+    #[inline]
+    pub fn set_value(&mut self, local: Local, value: Option<Value>) {
+        self.0.set_value(local, value)
+    }
+
+    /// Says where a local comes from, which says how it is held. O(1).
+    #[inline]
+    pub fn set_origin(&mut self, local: Local, origin: Origin) {
+        self.0.set_origin(local, origin)
+    }
+
+    /// Where a reading begins (`ReadingStart`). O(1).
+    #[inline]
+    pub fn reading_starts(&mut self) -> ReadingStart {
+        self.0.reading_starts()
+    }
+
+    #[inline]
+    pub fn neutral(
+        &mut self,
+        head: Head,
+        of: Option<Neutral>,
+        elimination: Option<Elimination>,
+    ) -> Value {
+        self.0.neutral(head, of, elimination)
+    }
+
+    /// An address or a token of the checker's memory, of a type.
+    #[inline]
+    pub fn allocated(&mut self, type_: Value) -> Value {
+        self.0.allocated(type_)
+    }
+
+    /// A new row of an equality of types. O(1).
+    #[inline]
+    pub fn row(&mut self, node: RowNode) -> Over {
+        self.0.row(node)
+    }
+
+    /// A found level some steps up.
+    ///
+    /// # Errors
+    ///
+    /// `Bound` where the steps of a part pass what a count holds.
+    #[inline]
+    pub fn raised(&mut self, found: Found, steps: u32) -> Result<Found, crate::limits::Wrong> {
+        self.0.raised(found, steps)
+    }
+
+    #[inline]
+    pub fn literal(&mut self, literal: LiteralNode) -> Value {
+        self.0.literal(literal)
+    }
+
+    /// The `max` of found levels.
+    #[inline]
+    pub fn highest(&mut self, founds: &[Found]) -> Found {
+        self.0.highest(founds)
+    }
+
+    /// Says which binder the writer opened for a local. O(1).
+    #[inline]
+    pub fn set_level(&mut self, local: Local, level: luminus_terms::BinderLevel) {
+        self.0.set_level(local, level)
+    }
+
+    /// A frame over values that are in the region already.
+    #[inline]
+    pub fn frame_over(&mut self, parent: Environment, start: u32) -> Frame {
+        self.0.frame_over(parent, start)
+    }
+
+    /// The found level of these parts: one part for each level, the one
+    /// that is highest, and no part the others stand above.
+    #[inline]
+    pub fn found(&mut self, parts: Vec<(Option<Level>, u32)>) -> Found {
+        self.0.found(parts)
+    }
+
+    /// Forgets what was met: no reading is open, as at the head of a
+    /// statement of whoever drives the rules.
+    #[inline]
+    pub fn forget_met(&mut self) {
+        self.0.forget_met()
+    }
+
+    /// A new binding: a local of a type that has a value.
+    #[inline]
+    pub fn binding(&mut self, type_: Value, value: Value) -> Value {
+        self.0.binding(type_, value)
+    }
+
+    /// Makes the refinements in force those on the way to `to`: the ones
+    /// down to the first the two ways share are ended, and those of the
+    /// other come into force again. O(the refinements between the two),
+    /// beside what ending one forgets.
+    #[inline]
+    pub fn restore(&mut self, to: Option<Refinement>, beside: &mut dyn Follows) {
+        self.0.restore(to, beside)
+    }
+
+    /// Defines a variable for what is checked from here to the `restore`
+    /// that ends it. O(1).
+    #[inline]
+    pub fn refine(&mut self, local: Local, value: Value, beside: &mut dyn Follows) -> Refinement {
+        self.0.refine(local, value, beside)
+    }
+
+    /// Keeps what a rule that compares opened a neutral to, found since
+    /// `since`: a cell that rests on the refinements in force wherever it
+    /// is read, where nothing read since rests on the position, which a
+    /// cell outlives (`keeps`).
+    #[inline]
+    pub fn unfold_compared(&mut self, neutral: Neutral, value: Value, since: Since) {
+        self.0.unfold_compared(neutral, value, since)
+    }
+
+    /// Says that the rules stand at another position of the block: the
+    /// answers that read a member of the block in work go, since its
+    /// declaration and whether it unfolds may not be the same
+    /// (`termination.rs`), and so do the positions conversion skips,
+    /// which are read off members by their key alone. O(those answers).
+    #[inline]
+    pub fn position_moved(&mut self, beside: &mut dyn Follows) {
+        self.0.position_moved(beside)
+    }
+
+    /// What an elimination gives through a spine, where it is kept and
+    /// read nothing that changed since (`answers.rs`); the reading in
+    /// work rests on what it rested on. O(1) expected.
+    #[inline]
+    pub fn kept_through(
+        &mut self,
+        neutral: Neutral,
+        unsolved: impl Fn(Unknown) -> bool,
+    ) -> Option<Value> {
+        self.0.kept_through(neutral, unsolved)
+    }
+
+    /// Keeps of what was met the unknowns `keep` answers for: those that
+    /// outlive an attempt given up. O(what was met).
+    #[inline]
+    pub fn keep_met(&mut self, keep: impl Fn(Unknown) -> bool) {
+        self.0.keep_met(keep)
+    }
+
+    /// A value of the type `from` seen at the type `to`: the value itself
+    /// where the two types are one value of the region.
+    #[inline]
+    pub fn cast(&mut self, node: CastNode) -> Value {
+        self.0.cast(node)
+    }
+
+    /// From here to the matching `rollback` or `commit`, each cell
+    /// written is noted. O(the refinements in force and what the
+    /// bindings in work lean on). Every field is named: what grows is
+    /// kept by its length and the trail, the answers by their marks
+    /// (`answers.rs`), a count by its value, and the
+    /// caches that answer for what their key alone says (`by_type`,
+    /// `tags`, `called`, `skipped`, `reads`, and the vectors their
+    /// answers point into) are left to grow.
+    #[inline]
+    pub fn checkpoint(&mut self) -> RegionMark {
+        self.0.checkpoint()
+    }
+
+    /// Brings the region back to a checkpoint: O(1) for each cell written
+    /// and each answer kept since, and the values made since are released.
+    /// The refinements in force are those of the checkpoint again, first,
+    /// since ending one forgets what was found under it.
+    #[inline]
+    pub fn rollback(&mut self, mark: RegionMark, beside: &mut dyn Follows) {
+        self.0.rollback(mark, beside)
+    }
+
+    /// Keeps what was done since a checkpoint.
+    #[inline]
+    pub fn commit(&mut self) {
+        self.0.commit()
+    }
+}
+
 impl Region {
     #[must_use]
     pub fn new() -> Self {
@@ -1602,7 +1851,7 @@ impl Region {
     /// caches that answer for what their key alone says (`by_type`,
     /// `tags`, `called`, `skipped`, `reads`, and the vectors their
     /// answers point into) are left to grow.
-    pub fn checkpoint(&mut self) -> RegionMark {
+    pub(crate) fn checkpoint(&mut self) -> RegionMark {
         self.checkpoints += 1;
         let lengths = self.lengths();
         let answers = self.answers_marks();
@@ -1664,7 +1913,7 @@ impl Region {
     /// and each answer kept since, and the values made since are released.
     /// The refinements in force are those of the checkpoint again, first,
     /// since ending one forgets what was found under it.
-    pub fn rollback(&mut self, mark: RegionMark, beside: &mut dyn Follows) {
+    pub(crate) fn rollback(&mut self, mark: RegionMark, beside: &mut dyn Follows) {
         self.dropped += 1;
         self.restore(mark.refined, beside);
         for cell in self.trail.drain(mark.trail..) {
@@ -1706,7 +1955,7 @@ impl Region {
 
     /// Keeps what was done since a checkpoint.
     #[inline]
-    pub fn commit(&mut self) {
+    pub(crate) fn commit(&mut self) {
         self.close();
     }
 
@@ -1735,7 +1984,7 @@ impl Region {
 
     /// Where a reading begins (`ReadingStart`). O(1).
     #[inline]
-    pub fn reading_starts(&mut self) -> ReadingStart {
+    pub(crate) fn reading_starts(&mut self) -> ReadingStart {
         self.latest_reading = self.refined_reads.len() as u32;
         ReadingStart {
             dependent: self.dependent,
@@ -1825,7 +2074,7 @@ impl Region {
     /// on: the refinement it lives in, the position, and the unknowns a
     /// waiting answer hangs on. The one way a kept answer is read.
     #[inline]
-    pub fn answer<V>(&mut self, kept: Kept<V>) -> V {
+    pub(crate) fn answer<V>(&mut self, kept: Kept<V>) -> V {
         if let Some(refinement) = kept.under {
             self.read_refinement(refinement);
         }
@@ -1861,7 +2110,7 @@ impl Region {
     /// Takes back the unknowns noted since `length`: a trial of
     /// conversion given up, whose reads no answer rests on.
     #[inline]
-    pub fn unmet(&mut self, length: usize) {
+    pub(crate) fn unmet(&mut self, length: usize) {
         self.met.truncate(length);
     }
 
@@ -1875,7 +2124,7 @@ impl Region {
     /// Forgets what was met: no reading is open, as at the head of a
     /// statement of whoever drives the rules.
     #[inline]
-    pub fn forget_met(&mut self) {
+    pub(crate) fn forget_met(&mut self) {
         self.met.clear();
         self.refined_reads.clear();
         self.latest_reading = 0;
@@ -1884,7 +2133,7 @@ impl Region {
     /// Keeps of what was met the unknowns `keep` answers for: those that
     /// outlive an attempt given up. O(what was met).
     #[inline]
-    pub fn keep_met(&mut self, keep: impl Fn(Unknown) -> bool) {
+    pub(crate) fn keep_met(&mut self, keep: impl Fn(Unknown) -> bool) {
         self.met.retain(|&unknown| keep(unknown));
     }
 
@@ -1963,7 +2212,7 @@ impl Region {
     /// is read, where nothing read since rests on the position, which a
     /// cell outlives (`keeps`).
     #[inline]
-    pub fn unfold_compared(&mut self, neutral: Neutral, value: Value, since: Since) {
+    pub(crate) fn unfold_compared(&mut self, neutral: Neutral, value: Value, since: Since) {
         if self.positional.load(std::sync::atomic::Ordering::Relaxed) == since.positional {
             self.write_cell(neutral, value, false);
             self.neutrals[neutral.0].compared = true;
@@ -2070,7 +2319,12 @@ impl Region {
     /// Defines a variable for what is checked from here to the `restore`
     /// that ends it. O(1).
     #[inline]
-    pub fn refine(&mut self, local: Local, value: Value, beside: &mut dyn Follows) -> Refinement {
+    pub(crate) fn refine(
+        &mut self,
+        local: Local,
+        value: Value,
+        beside: &mut dyn Follows,
+    ) -> Refinement {
         let refinement = Refinement(self.refinements.push(RefinementNode {
             parent: self.refined(),
             local,
@@ -2126,7 +2380,7 @@ impl Region {
     /// down to the first the two ways share are ended, and those of the
     /// other come into force again. O(the refinements between the two),
     /// beside what ending one forgets.
-    pub fn restore(&mut self, to: Option<Refinement>, beside: &mut dyn Follows) {
+    pub(crate) fn restore(&mut self, to: Option<Refinement>, beside: &mut dyn Follows) {
         let mut entered = Vec::new();
         let mut at = to;
         // A refinement is made after the one it stands under, so the two
@@ -2159,7 +2413,7 @@ impl Region {
     /// (`termination.rs`), and so do the positions conversion skips,
     /// which are read off members by their key alone. O(those answers).
     #[inline]
-    pub fn position_moved(&mut self, beside: &mut dyn Follows) {
+    pub(crate) fn position_moved(&mut self, beside: &mut dyn Follows) {
         self.through.forget_positional();
         self.stuck.forget_positional();
         beside.position_moved();
@@ -2168,7 +2422,7 @@ impl Region {
     /// A run of `count` values, each to be given once. The values are a
     /// table indexed by 32 bits, as every table of the region is
     /// (`luminus_structures::Id`), and stop as they do past it.
-    pub fn reserve(&mut self, count: usize) -> Arguments {
+    pub(crate) fn reserve(&mut self, count: usize) -> Arguments {
         let start = self.values.len();
         let end = start + count;
         let fits =
@@ -2182,7 +2436,7 @@ impl Region {
     }
 
     #[inline]
-    pub fn give(&mut self, index: u32, value: Value) {
+    pub(crate) fn give(&mut self, index: u32, value: Value) {
         self.values[index as usize] = Some(value);
         if let Some(young) = &self.young
             && (index as usize) < young.values
@@ -2199,14 +2453,14 @@ impl Region {
 
     /// A frame of `count` values to give, inside an environment.
     #[inline]
-    pub fn frame(&mut self, parent: Environment, count: usize) -> Frame {
+    pub(crate) fn frame(&mut self, parent: Environment, count: usize) -> Frame {
         let start = self.reserve(count).start;
         self.frame_over(parent, start)
     }
 
     /// A frame over values that are in the region already.
     #[inline]
-    pub fn frame_over(&mut self, parent: Environment, start: u32) -> Frame {
+    pub(crate) fn frame_over(&mut self, parent: Environment, start: u32) -> Frame {
         let outside = self.depth(parent);
         Frame(self.frames.push(FrameNode {
             parent,
@@ -2293,31 +2547,31 @@ impl Region {
 
     /// A new row of an equality of types. O(1).
     #[inline]
-    pub fn row(&mut self, node: RowNode) -> Over {
+    pub(crate) fn row(&mut self, node: RowNode) -> Over {
         Over(self.rows.push(node))
     }
 
     /// Gives a local the value it is bound to, or none. O(1).
     #[inline]
-    pub fn set_value(&mut self, local: Local, value: Option<Value>) {
+    pub(crate) fn set_value(&mut self, local: Local, value: Option<Value>) {
         self.locals[local.0].value = value;
     }
 
     /// Says where a local comes from, which says how it is held. O(1).
     #[inline]
-    pub fn set_origin(&mut self, local: Local, origin: Origin) {
+    pub(crate) fn set_origin(&mut self, local: Local, origin: Origin) {
         self.locals[local.0].origin = origin;
     }
 
     /// Says which binder the writer opened for a local. O(1).
     #[inline]
-    pub fn set_level(&mut self, local: Local, level: luminus_terms::BinderLevel) {
+    pub(crate) fn set_level(&mut self, local: Local, level: luminus_terms::BinderLevel) {
         self.locals[local.0].level = Some(level);
     }
 
     /// A new variable of a type.
     #[inline]
-    pub fn local(&mut self, type_: Value) -> Value {
+    pub(crate) fn local(&mut self, type_: Value) -> Value {
         self.new_local(type_, None)
     }
 
@@ -2332,7 +2586,7 @@ impl Region {
     }
 
     /// An address or a token of the checker's memory, of a type.
-    pub fn allocated(&mut self, type_: Value) -> Value {
+    pub(crate) fn allocated(&mut self, type_: Value) -> Value {
         Value::Local(Local(self.locals.push(LocalNode {
             type_,
             value: None,
@@ -2344,14 +2598,14 @@ impl Region {
 
     /// A new binding: a local of a type that has a value.
     #[inline]
-    pub fn binding(&mut self, type_: Value, value: Value) -> Value {
+    pub(crate) fn binding(&mut self, type_: Value, value: Value) -> Value {
         self.new_local(type_, Some(value))
     }
 
     /// A value of the type `from` seen at the type `to`: the value itself
     /// where the two types are one value of the region.
     #[inline]
-    pub fn cast(&mut self, node: CastNode) -> Value {
+    pub(crate) fn cast(&mut self, node: CastNode) -> Value {
         // A list seen as an array keeps its node, of another type than
         // its value, until a rule that compares opens it.
         if node.from == node.to && node.seen.is_none() {
@@ -2369,12 +2623,12 @@ impl Region {
 
     /// A tuple over a run of values.
     #[inline]
-    pub fn tuple(&mut self, fields: Arguments) -> Value {
+    pub(crate) fn tuple(&mut self, fields: Arguments) -> Value {
         Value::Tuple(Tuple(self.tuples.push(TupleNode { fields })))
     }
 
     #[inline]
-    pub fn literal(&mut self, literal: LiteralNode) -> Value {
+    pub(crate) fn literal(&mut self, literal: LiteralNode) -> Value {
         Value::Literal(Literal(self.literals.push(literal)))
     }
 
@@ -2416,7 +2670,7 @@ impl Region {
     }
 
     #[inline]
-    pub fn closure(&mut self, closure: ClosureNode) -> Closure {
+    pub(crate) fn closure(&mut self, closure: ClosureNode) -> Closure {
         Closure(self.closures.push(closure))
     }
 
@@ -2461,7 +2715,7 @@ impl Region {
     }
 
     #[inline]
-    pub fn rigid(&mut self, rigid: RigidNode) -> Value {
+    pub(crate) fn rigid(&mut self, rigid: RigidNode) -> Value {
         Value::Rigid(Rigid(self.rigids.push(rigid)))
     }
 

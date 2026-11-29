@@ -387,7 +387,7 @@ impl<'s> Check<'s> {
         Checkpoint {
             serial: serials.opens(),
             stood: (work.depth(), work.environment_now()),
-            region: state.region_mut().checkpoint(),
+            region: state.values().checkpoint(),
             limits: *limits,
             conversion_memos: conversion_memos.mark(),
             count_memos: count_memos.mark(),
@@ -439,7 +439,7 @@ impl<'s> Check<'s> {
         } = checkpoint;
         self.serials.given_up(serial);
         self.state
-            .region_mut()
+            .values()
             .rollback(region, &mut self.conversion_memos);
         self.conversion_memos.back(conversion_memos);
         self.count_memos.back(count_memos);
@@ -484,7 +484,7 @@ impl<'s> Check<'s> {
             self.entries.settled();
             self.owing.settled();
         }
-        self.state.region_mut().commit();
+        self.state.values().commit();
         self.count_memos.commit();
         self.typing_memos.commit();
     }

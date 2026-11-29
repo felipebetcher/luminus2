@@ -357,10 +357,10 @@ impl<'s, E: Closing> AskingDefault<E> {
         let mark = part.mark;
         let type_ = type_.type_();
         let type_term = check.here(&part.type_);
-        let local = check.state.region_mut().local(type_);
+        let local = check.state.values().local(type_);
         check
             .state
-            .region_mut()
+            .values()
             .give(binders.start + position as u32, local);
         if let Value::Local(local) = local
             && !part.constant
@@ -431,7 +431,7 @@ impl Closing for OfTupleType {
         check.work.stand_in(node, environment);
         // A tuple type stands at the `max` of the levels of its fields,
         // the lowest level for none.
-        let level = check.state.region_mut().highest(&levels);
+        let level = check.state.values().highest(&levels);
         Ok(
             check.typed(node, Value::Sort(None, level), None, |builder| {
                 builder.tuple_type(&written_binders(&written))
@@ -520,7 +520,7 @@ impl<'s> AskingResult {
         // A function type stands at the `max` of the levels of its parts.
         let mut parts = levels.clone();
         parts.push(result_level);
-        let level = check.state.region_mut().highest(&parts);
+        let level = check.state.values().highest(&parts);
         let result = check.here(&result);
         let written_kind = kind;
         let typed = check.typed(node, Value::Sort(None, level), None, |builder| {
@@ -547,7 +547,7 @@ impl<'s> Check<'s> {
         of: E,
     ) -> Rule<BindersStep<E>> {
         let environment = self.work.environment(node);
-        let frame = self.state.region_mut().frame(environment, count);
+        let frame = self.state.values().frame(environment, count);
         let start = self.state.region()[frame].start();
         let binders = Box::new(Binders {
             node,
@@ -723,7 +723,7 @@ impl<'s> Function {
         while self.position < self.count {
             let of = check.next_binder(&self.telescope)?;
             let asked = check.parameter(&self.telescope)?;
-            let local = check.state.region_mut().local(asked);
+            let local = check.state.values().local(asked);
             check.give(&mut self.telescope, local)?;
             check.work.stand_in(self.node, self.inside(self.position));
             check.enter_type();
@@ -792,7 +792,7 @@ impl<'s> Function {
             .push((check.bind_local(self.node, Some(local)), written));
         check
             .state
-            .region_mut()
+            .values()
             .give(self.start + position as u32, local);
         // A binder of a function the checker runs is a constant.
         let constant = constant
@@ -1155,7 +1155,7 @@ impl<'s> Check<'s> {
         if (telescope.count() - telescope.given()) as usize != count {
             return Err(Wrong::BinderCount.into());
         }
-        let frame = self.state.region_mut().frame(environment, count);
+        let frame = self.state.values().frame(environment, count);
         let start = self.state.region()[frame].start();
         // A function with a key is the whole value of a definition, which
         // is compiled once for each value of its keys.

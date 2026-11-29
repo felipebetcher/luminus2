@@ -836,7 +836,7 @@ impl<'s> Check<'s> {
             .ok_or(Wrong::Malformed)?;
         Ok(self
             .state
-            .region_mut()
+            .values()
             .rigid(crate::value::RigidNode::new(constructor, None)))
     }
 
@@ -914,14 +914,12 @@ impl<'s> Check<'s> {
         // Whether a call inside an argument was opened.
         let before = std::mem::replace(changed, false);
         if arity > 0 {
-            let given = self.state.region_mut().reserve(arity as usize);
+            let given = self.state.values().reserve(arity as usize);
             for argument in 0..arity {
                 let (built, after) = self.nested(|check| {
                     check.pattern_at(rule, opened, next, replaced, opening, changed, splits)
                 })?;
-                self.state
-                    .region_mut()
-                    .give(given.start() + argument, built);
+                self.state.values().give(given.start() + argument, built);
                 next = after;
             }
             value = self.state.applied(&self.work, value, given)?;
@@ -1049,7 +1047,7 @@ impl<'s> Check<'s> {
                 )?;
                 let value = self.state.less(&self.work, value, at.2)?;
                 self.state
-                    .region_mut()
+                    .values()
                     .refine(local, value, &mut self.conversion_memos);
             }
             let by_inner = self.state.evaluate(
@@ -1077,7 +1075,7 @@ impl<'s> Check<'s> {
             Ok(self.conversion(by_inner, by_host)? == Conversion::Equal)
         })();
         self.state
-            .region_mut()
+            .values()
             .restore(before, &mut self.conversion_memos);
         joined
     }
@@ -1145,7 +1143,7 @@ impl<'s> Check<'s> {
                 Err(refusal) => Err(refusal),
             };
             self.state
-                .region_mut()
+                .values()
                 .restore(before, &mut self.conversion_memos);
             if !joined? {
                 joins = false;

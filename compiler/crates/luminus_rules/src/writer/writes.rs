@@ -379,7 +379,7 @@ impl<'s> Check<'s> {
             // A constructor with no binder is its value.
             let given = former.arguments().unwrap_or(crate::value::Arguments::NONE);
             let value = fields.is_empty().then(|| {
-                self.state.region_mut().rigid(crate::value::RigidNode::new(
+                self.state.values().rigid(crate::value::RigidNode::new(
                     constructor,
                     (given.count() > 0).then_some(given),
                 ))
@@ -829,7 +829,7 @@ impl<'s> Check<'s> {
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None), &[])?;
         self.room(sequence, 1);
-        let binding = self.state.region_mut().local(type_);
+        let binding = self.state.values().local(type_);
         self.give_value(sequence.names_mut(), binding)?;
         self.bound_to(binding, None, began.entry());
         let Value::Local(local) = binding else {
@@ -850,7 +850,7 @@ impl<'s> Check<'s> {
         let (value, term) = self.unknown_here(type_)?;
         let environment = self.work.environment_now();
         let read = self.evaluate(term, environment)?;
-        self.state.region_mut().set_value(local, Some(read));
+        self.state.values().set_value(local, Some(read));
         // A function whose body holds the statement leans on it until it
         // is settled: a call through the function asks then whether the
         // part gave a new value (`Check::leaned_decided`).
@@ -890,7 +890,7 @@ impl<'s> Check<'s> {
             // A new value: nothing read the value of the name, which had
             // none, and the value of the name is the name itself.
             Verdict::NoTerm => {
-                self.state.region_mut().set_value(local, None);
+                self.state.values().set_value(local, None);
                 Some(self.work.builder.at(name))
             }
             Verdict::Term | Verdict::Undecided => {
@@ -948,8 +948,7 @@ impl<'s> Check<'s> {
         let (unknown, mention) = self.unknown_here(node.type_())?;
         let environment = self.work.environment_now();
         let read = self.evaluate(mention, environment)?;
-        let region = self.state.region_mut();
-        region.set_value(local, Some(read));
+        self.state.values().set_value(local, Some(read));
         Ok(Some(Late {
             local,
             members,
@@ -977,7 +976,7 @@ impl<'s> Check<'s> {
             .any(|leaned| self.leaned_decided_as(*leaned, acts));
         let term = match new_value {
             true => {
-                self.state.region_mut().set_value(late.local, None);
+                self.state.values().set_value(late.local, None);
                 late.name
             }
             false => late.value,

@@ -88,7 +88,7 @@ impl<'s> Check<'s> {
         };
         let rep = self
             .state
-            .region_mut()
+            .values()
             .rigid(RigidNode::new(member.mention(), None));
         let Some(laid) = self.layout_of(member, type_)? else {
             return Ok(None);
@@ -194,7 +194,7 @@ impl<'s> Check<'s> {
                         let [byte] = items[..] else {
                             return Ok(None);
                         };
-                        let Value::Rigid(list_rigid) = self.state.region_mut().rigid(list) else {
+                        let Value::Rigid(list_rigid) = self.state.values().rigid(list) else {
                             return Err(Wrong::Malformed);
                         };
                         let parameters = self.state.run_of(&[byte]);
@@ -353,7 +353,7 @@ impl<'s> Check<'s> {
         types: [Value; 2],
         value: Value,
     ) -> Result<Value, Wrong> {
-        let Value::Rigid(sides) = self.state.region_mut().rigid(sides) else {
+        let Value::Rigid(sides) = self.state.values().rigid(sides) else {
             return Err(Wrong::Malformed);
         };
         let arguments = self.state.run_of(&[types[0], types[1], value]);
@@ -413,7 +413,7 @@ impl<'s> Check<'s> {
                     let Some((unit, _)) = self.former_of(result)? else {
                         return Ok(None);
                     };
-                    let Value::Rigid(unit) = self.state.region_mut().rigid(unit) else {
+                    let Value::Rigid(unit) = self.state.values().rigid(unit) else {
                         return Err(Wrong::Malformed);
                     };
                     break self
@@ -462,7 +462,7 @@ impl<'s> Check<'s> {
         let mut value = unit;
         for head in heads.into_iter().rev() {
             let pair = self.state.run_of(&[head, value]);
-            value = self.state.region_mut().tuple(pair);
+            value = self.state.values().tuple(pair);
         }
         Ok(Some(value))
     }

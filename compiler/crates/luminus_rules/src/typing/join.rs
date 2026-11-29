@@ -194,7 +194,7 @@ impl DeclaringJoin {
         let type_ = declared_taken(check, &written)?;
         let entry = check.entry();
         check.room(sequence, 1);
-        let name_value = check.state.region_mut().local(type_);
+        let name_value = check.state.values().local(type_);
         check.give_value(&mut sequence.names, name_value)?;
         check.bound_to(name_value, None, entry);
         let Value::Local(local) = name_value else {
@@ -202,7 +202,7 @@ impl DeclaringJoin {
         };
         check
             .state
-            .region_mut()
+            .values()
             .set_origin(local, Origin::Join { function: None });
         // The statement stands before its own name.
         let at = sequence.next_at();
@@ -250,7 +250,7 @@ impl DeclaringLabel {
         let parameters = telescope.count() - telescope.given();
         for _ in 0..parameters {
             let parameter = check.parameter(&telescope)?;
-            let variable = check.state.region_mut().local(parameter);
+            let variable = check.state.values().local(parameter);
             check.give(&mut telescope, variable)?;
         }
         let gives = check.result(&telescope)?;
@@ -347,7 +347,7 @@ impl JoinFunction {
         }
         // The function stands under the statement's own name.
         let value = check.statement_part(binding.at, 1, &function)?;
-        check.state.region_mut().set_origin(
+        check.state.values().set_origin(
             binding.local,
             Origin::Join {
                 function: Some(value),
@@ -422,7 +422,7 @@ impl LabelTyped {
         } = self;
         let entry = check.entry();
         check.room(sequence, 1 + parameters as usize);
-        let name_value = check.state.region_mut().local(type_);
+        let name_value = check.state.values().local(type_);
         check.give_value(&mut sequence.names, name_value)?;
         check.bound_to(name_value, None, entry);
         let Value::Local(local) = name_value else {
@@ -430,7 +430,7 @@ impl LabelTyped {
         };
         check
             .state
-            .region_mut()
+            .values()
             .set_origin(local, Origin::Join { function: None });
         check.label_entry_begins(local);
         let at = sequence.next_at();
@@ -550,7 +550,7 @@ impl LabelEntry {
         for &name in names {
             let mark = check.next_binder(&telescope)?.mark;
             let type_ = check.parameter(&telescope)?;
-            let parameter = check.state.region_mut().local(type_);
+            let parameter = check.state.values().local(type_);
             bound.push(parameter);
             check.give(&mut telescope, parameter)?;
             check.give_value(&mut sequence.names, parameter)?;

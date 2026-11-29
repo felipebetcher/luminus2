@@ -62,11 +62,11 @@ impl<'s> Check<'s> {
                 continue;
             }
             let before = self.state.region().refined();
-            let scrutinee = self.state.region_mut().local(type_);
+            let scrutinee = self.state.values().local(type_);
             let fits =
                 self.fit::<Refusal>(former, constructor, type_, scrutinee, Environment::EMPTY);
             self.state
-                .region_mut()
+                .values()
                 .restore(before, &mut self.conversion_memos);
             if fits?.is_some() {
                 if alone.is_some() {
@@ -117,13 +117,13 @@ impl<'s> Check<'s> {
                 Ok(Fit::Fits { left: of_value }) => left = of_value,
                 Ok(Fit::Never) => {
                     self.state
-                        .region_mut()
+                        .values()
                         .restore(before, &mut self.conversion_memos);
                     return Ok(None);
                 }
                 Err(refusal) => {
                     self.state
-                        .region_mut()
+                        .values()
                         .restore(before, &mut self.conversion_memos);
                     return Err(refusal.into());
                 }
@@ -241,7 +241,7 @@ impl<'s> Check<'s> {
                 let equations = self.index_equations(left, other.type_)?;
                 let fit = self.unify_indices(equations, |_, _, _| {})?;
                 self.state
-                    .region_mut()
+                    .values()
                     .restore(before, &mut self.conversion_memos);
                 if let Fit::Fits { .. } = fit {
                     meet = true;
@@ -297,13 +297,10 @@ impl<'s> Check<'s> {
         let fields = telescope
             .as_ref()
             .map_or(0, |telescope| telescope.count() - parameters);
-        let given = self
-            .state
-            .region_mut()
-            .reserve((parameters + fields) as usize);
+        let given = self.state.values().reserve((parameters + fields) as usize);
         let frame = self
             .state
-            .region_mut()
+            .values()
             .frame_over(environment, given.start() + parameters);
         let inside = Environment::of(environment, frame, fields);
         let mut bound = Vec::with_capacity(fields as usize);
@@ -320,15 +317,13 @@ impl<'s> Check<'s> {
                 bound.push((variable, mark));
                 variable
             };
-            self.state
-                .region_mut()
-                .give(given.start() + position, value);
+            self.state.values().give(given.start() + position, value);
         }
         let type_ = match &telescope {
             Some(telescope) => self.result(telescope)?,
             None => declared,
         };
-        let value = self.state.region_mut().rigid(RigidNode::new(
+        let value = self.state.values().rigid(RigidNode::new(
             constructor,
             (given.count() > 0).then_some(given),
         ));

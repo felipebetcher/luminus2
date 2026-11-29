@@ -354,7 +354,7 @@ impl<'s> Check<'s> {
             Subject::Node(neutral) => Value::Neutral(neutral),
             Subject::Head(Head::Local(local)) => Value::Local(local),
             Subject::Head(Head::Member(rigid)) => Value::Rigid(rigid),
-            Subject::Head(head) => self.state.region_mut().neutral(head, None, None),
+            Subject::Head(head) => self.state.values().neutral(head, None, None),
         }
     }
 

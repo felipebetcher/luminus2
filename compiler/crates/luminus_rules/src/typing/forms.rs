@@ -619,7 +619,7 @@ impl<'s> SequenceEnds {
                 Opened::Taking(taking) => held.extend(check.take_ends(taking).map(|held| *held)),
                 Opened::Refined(before) => check
                     .state
-                    .region_mut()
+                    .values()
                     .restore(before, &mut check.conversion_memos),
                 Opened::Label(frame) => {
                     let ended = check.label_frame_ends(frame);
@@ -781,7 +781,7 @@ impl<'s> Check<'s> {
         let mut again = Telescope {
             frame: self
                 .state
-                .region_mut()
+                .values()
                 .frame(other.outside, other.count as usize),
             given: 0,
             ..*other
@@ -1047,7 +1047,7 @@ impl<'s> Check<'s> {
     /// environment. O(1) in time, and one slot of the region for each
     /// name.
     pub(crate) fn names(&mut self, environment: Environment, slots: usize) -> Names {
-        let frame = self.state.region_mut().frame(environment, slots);
+        let frame = self.state.values().frame(environment, slots);
         Names {
             outside: environment,
             frame,
@@ -1064,7 +1064,7 @@ impl<'s> Check<'s> {
         type_: Value,
         value: Value,
     ) -> Result<Value, Wrong> {
-        let binding = self.state.region_mut().binding(type_, value);
+        let binding = self.state.values().binding(type_, value);
         self.give_value(sequence, binding)?;
         Ok(binding)
     }
@@ -1090,7 +1090,7 @@ impl<'s> Check<'s> {
             return Err(Wrong::Malformed);
         }
         self.state
-            .region_mut()
+            .values()
             .give(sequence.start + sequence.given, value);
         sequence.given += 1;
         Ok(())
@@ -1244,7 +1244,7 @@ impl<'s> Check<'s> {
         let variable = self.work.bind(node)?;
         if let Some(Value::Local(local)) = local {
             let level = variable.level();
-            self.state.region_mut().set_level(local, level);
+            self.state.values().set_level(local, level);
         }
         Some(variable)
     }
@@ -1262,7 +1262,7 @@ impl<'s> Check<'s> {
     ) -> Result<Value, Wrong> {
         let name = match verdict {
             Verdict::NoTerm => {
-                let variable = self.state.region_mut().local(type_);
+                let variable = self.state.values().local(type_);
                 self.give_value(sequence, variable)?;
                 variable
             }
@@ -1364,7 +1364,7 @@ impl<'s> Check<'s> {
             }
             let binding = match variable {
                 Some(_) => {
-                    let named = self.state.region_mut().local(type_);
+                    let named = self.state.values().local(type_);
                     self.give_value(&mut sequence.names, named)?;
                     named
                 }
@@ -1388,15 +1388,15 @@ impl<'s> Check<'s> {
         if let (Some(local), Some(telescope)) = (variable, &record.telescope) {
             let given = self.given(telescope);
             let built = match record.constructor {
-                Some(constructor) => self.state.region_mut().rigid(crate::value::RigidNode::new(
+                Some(constructor) => self.state.values().rigid(crate::value::RigidNode::new(
                     constructor.mention(),
                     Some(given),
                 )),
-                None => self.state.region_mut().tuple(given),
+                None => self.state.values().tuple(given),
             };
             let before = self.state.region().refined();
             self.state
-                .region_mut()
+                .values()
                 .refine(local, built, &mut self.conversion_memos);
             sequence.opened.push(Opened::Refined(before));
         }
@@ -1603,7 +1603,7 @@ impl<'s> Check<'s> {
                 .get(key, |unknown| self.work.solution(unknown).is_none())
         {
             // Only a part that holds nothing is kept (below).
-            let type_ = self.state.region_mut().answer(kept);
+            let type_ = self.state.values().answer(kept);
             return Ok(self.found(term, environment, type_, None));
         }
         let start = self.reading_starts();
@@ -2897,7 +2897,7 @@ impl<'s> Check<'s> {
                         }
                         Opened::Refined(before) => self
                             .state
-                            .region_mut()
+                            .values()
                             .restore(before, &mut self.conversion_memos),
                         // The member is refused whole: the label's body
                         // ends as it is.
@@ -2925,9 +2925,9 @@ impl<'s> Check<'s> {
         environment: Environment,
         value: Value,
     ) -> Result<Value, Wrong> {
-        let frame = self.state.region_mut().frame(environment, 1);
+        let frame = self.state.values().frame(environment, 1);
         let start = self.state.region()[frame].start();
-        self.state.region_mut().give(start, value);
+        self.state.values().give(start, value);
         self.evaluate(term, Environment::of(environment, frame, 1))
     }
 }

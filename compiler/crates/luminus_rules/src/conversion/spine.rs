@@ -186,7 +186,7 @@ impl<'s> Check<'s> {
         } = stepped;
         if let Some(node) = kept {
             self.state
-                .region_mut()
+                .values()
                 .unfold_compared(node, value, spine.since);
         }
         for &node in &spine.nodes[below.min(spine.nodes.len())..] {

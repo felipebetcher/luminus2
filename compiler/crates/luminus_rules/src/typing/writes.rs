@@ -56,7 +56,7 @@ impl<'s> Check<'s> {
         let Some(count) = depth.binders_since(outside).filter(|count| *count > 0) else {
             return Ok(now);
         };
-        let start = self.state.region_mut().reserve(count as usize).start();
+        let start = self.state.values().reserve(count as usize).start();
         let opened = depth.binders().filter(|level| !outside.sees(*level));
         for (position, level) in opened.enumerate() {
             let &(local, _) = naming
@@ -64,10 +64,10 @@ impl<'s> Check<'s> {
                 .find(|&&(_, at)| at == level)
                 .ok_or(Wrong::Malformed)?;
             self.state
-                .region_mut()
+                .values()
                 .give(start + position as u32, Value::Local(local));
         }
-        let frame = self.state.region_mut().frame_over(now, start);
+        let frame = self.state.values().frame_over(now, start);
         Ok(Environment::of(now, frame, count))
     }
 
@@ -149,9 +149,7 @@ impl<'s> Check<'s> {
             return Ok(Some(type_));
         }
         Ok(match forced {
-            Value::Sort(_, level) => {
-                Some(Value::Sort(None, self.state.region_mut().raised(level, 1)?))
-            }
+            Value::Sort(_, level) => Some(Value::Sort(None, self.state.values().raised(level, 1)?)),
             Value::Rigid(rigid) => {
                 let node = self.state.region()[rigid];
                 let declared = self.state.declared_type(&self.work, node.mention())?;

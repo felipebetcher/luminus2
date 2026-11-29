@@ -1881,7 +1881,7 @@ impl<'s> Check<'s> {
                 let (former, arguments) = match (sort, constructor) {
                     (Sort::Natural, 0) => (natural, self.state.run_of(&[])),
                     _ => {
-                        let variable = self.state.region_mut().local(Value::Rigid(natural));
+                        let variable = self.state.values().local(Value::Rigid(natural));
                         let former = if *sort == Sort::Natural {
                             natural
                         } else {
@@ -2330,7 +2330,7 @@ impl<'s> Check<'s> {
             let arguments = (!fields.is_empty()).then(|| self.state.run_of(&fields));
             let value = self
                 .state
-                .region_mut()
+                .values()
                 .rigid(crate::value::RigidNode::new(constructor, arguments));
             let negated = self.member_called(global, &[value])?;
             let mut reader = Reader::new(Some(global));
@@ -2480,7 +2480,7 @@ impl<'s> Check<'s> {
             let arguments = (!fields.is_empty()).then(|| self.state.run_of(&fields));
             let value = self
                 .state
-                .region_mut()
+                .values()
                 .rigid(crate::value::RigidNode::new(constructor, arguments));
             let mut reader = Reader::new(Some(global));
             // A value whose top is zero is where no quotient reads it.
@@ -2672,7 +2672,7 @@ impl<'s> Check<'s> {
         }
         let nodes_of = |check: &mut Self, type_, value| {
             let run = check.values(&[type_, value]);
-            check.state.region_mut().rigid(node.at(Some(run)))
+            check.state.values().rigid(node.at(Some(run)))
         };
         // A closed number, or one more than a value, read in one step.
         let layer = self.state.layer(&self.work, counted);
@@ -2777,7 +2777,7 @@ impl<'s> Check<'s> {
                         return Ok(None);
                     }
                     let run = self.values(&[part]);
-                    let part_depth = self.state.region_mut().rigid(node.at(Some(run)));
+                    let part_depth = self.state.values().rigid(node.at(Some(run)));
                     self.nested(|check| check.read_number(reader, part_depth, Sort::Natural))?
                 }
             };

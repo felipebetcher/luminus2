@@ -523,7 +523,7 @@ impl<'s> Check<'s> {
             _ => return Ok(None),
         }
         let arguments = self.values(arguments);
-        Ok(Some(self.state.region_mut().rigid(
+        Ok(Some(self.state.values().rigid(
             crate::value::RigidNode::new(node.mention(), Some(arguments)),
         )))
     }
@@ -725,7 +725,7 @@ impl<'s> Check<'s> {
                 let Some(arguments) = node.arguments() else {
                     return Ok(None);
                 };
-                let alone = self.state.region_mut().rigid(node.at(None));
+                let alone = self.state.values().rigid(node.at(None));
                 (alone, arguments)
             }
             Value::Neutral(neutral) => {
@@ -737,7 +737,7 @@ impl<'s> Check<'s> {
                     (Some(function), _) => function,
                     // A definition is called alone.
                     (None, head @ Head::Definition(_)) => {
-                        self.state.region_mut().neutral(head, None, None)
+                        self.state.values().neutral(head, None, None)
                     }
                     (None, _) => return Ok(None),
                 };
@@ -1027,7 +1027,7 @@ impl<'s> Check<'s> {
         let environment = self.state.replaced(node.environment(), index, value)?;
         Ok(self
             .state
-            .region_mut()
+            .values()
             .closure(node.in_environment(environment)))
     }
 
@@ -1119,10 +1119,10 @@ impl<'s> Check<'s> {
         if form.fields() != values.len() {
             return Err(Wrong::Malformed);
         }
-        let given = self.state.region_mut().reserve(values.len());
+        let given = self.state.values().reserve(values.len());
         for (position, value) in values.iter().enumerate() {
             self.state
-                .region_mut()
+                .values()
                 .give(given.start() + position as u32, *value);
         }
         let environment = self.state.under_names(
@@ -1283,7 +1283,7 @@ impl<'s> Check<'s> {
                 let type_ = self
                     .state
                     .evaluate(&self.work, closure.instance(), type_, inside)?;
-                let binding = self.state.region_mut().local(type_);
+                let binding = self.state.values().local(type_);
                 self.give_value(&mut reader.sequence, binding)?;
                 let value = self.state.evaluate(
                     &self.work,
@@ -1302,7 +1302,7 @@ impl<'s> Check<'s> {
                     })?;
                     for name in names {
                         let parameter = self.parameter(&telescope)?;
-                        let variable = self.state.region_mut().local(parameter);
+                        let variable = self.state.values().local(parameter);
                         self.give(&mut telescope, variable)?;
                         self.give_value(&mut reader.sequence, variable)?;
                         parameters.push((name, variable));
@@ -1444,7 +1444,7 @@ impl<'s> Check<'s> {
                         Some(telescope) => self.parameter(telescope)?,
                         None => Value::sort(None),
                     };
-                    let variable = self.state.region_mut().local(type_);
+                    let variable = self.state.values().local(type_);
                     self.give_value(&mut reader.sequence, variable)?;
                     if let Some(telescope) = &mut telescope {
                         self.give(telescope, variable)?;
@@ -1495,7 +1495,7 @@ impl<'s> Check<'s> {
         for &type_ in types {
             let inside = sequence.inside();
             let type_ = self.state.argument(&self.work, instance, type_, inside)?;
-            let variable = self.state.region_mut().local(type_);
+            let variable = self.state.values().local(type_);
             self.give_value(sequence, variable)?;
             variables.push(variable);
         }
@@ -1538,7 +1538,7 @@ impl<'s> Check<'s> {
 impl<'s> Check<'s> {
     /// A new variable of a type.
     pub(crate) fn new_variable(&mut self, type_: Value) -> Value {
-        self.state.region_mut().local(type_)
+        self.state.values().local(type_)
     }
 
     /// What a call that leaves the next binder of a telescope out gets

@@ -24,7 +24,7 @@ impl<'s> Check<'s> {
     /// unfolds may not be the same (`answers.rs`).
     pub(crate) fn position_moved(&mut self) {
         self.state
-            .region_mut()
+            .values()
             .position_moved(&mut self.conversion_memos);
     }
 

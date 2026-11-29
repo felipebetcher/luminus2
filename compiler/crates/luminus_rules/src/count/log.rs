@@ -2362,7 +2362,7 @@ impl<'s> Check<'s> {
     pub(crate) fn bound_constant(&mut self, local: Value) {
         if let Value::Local(local) = local {
             let place = self.count.place;
-            self.state.region_mut().set_origin(
+            self.state.values().set_origin(
                 local,
                 if self.count.erased > 0 {
                     Origin::Bound(Holding::Erased)
@@ -2546,7 +2546,7 @@ impl<'s> Check<'s> {
                     tracked: self.count.tracked > 0,
                 }
             };
-            self.state.region_mut().set_origin(
+            self.state.values().set_origin(
                 local,
                 match from {
                     Some(from) => Origin::Field { holding, from },

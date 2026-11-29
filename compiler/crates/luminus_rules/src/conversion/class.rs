@@ -644,7 +644,7 @@ impl<'s> Check<'s> {
                     self.bind(&mut telescope)?;
                 }
                 let arguments = Some(self.given(&telescope));
-                type_ = self.state.region_mut().rigid(former.at(arguments));
+                type_ = self.state.values().rigid(former.at(arguments));
             }
         }
         match self.class_of(type_) {
@@ -732,7 +732,7 @@ impl<'s> Check<'s> {
         let mut binders = Vec::new();
         while telescope.given() < telescope.count() {
             let type_ = self.parameter(&telescope)?;
-            let variable = self.state.region_mut().local(type_);
+            let variable = self.state.values().local(type_);
             self.give(&mut telescope, variable)?;
             binders.push((variable, type_));
         }
@@ -809,7 +809,7 @@ impl<'s> Check<'s> {
             {
                 return Ok(true);
             }
-            let variable = self.state.region_mut().local(type_);
+            let variable = self.state.values().local(type_);
             self.give(&mut telescope, variable)?;
         }
         let result = self.result(&telescope)?;

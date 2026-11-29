@@ -335,7 +335,7 @@ impl<'s> Check<'s> {
             Some(site) => self.state.sort_level(&self.work, root, site)?,
             None => Found::LOWEST,
         };
-        Ok(Value::Sort(None, self.state.region_mut().raised(found, 1)?))
+        Ok(Value::Sort(None, self.state.values().raised(found, 1)?))
     }
 
     /// Whether two mentions of one member are one mention: they read one
@@ -390,7 +390,7 @@ impl<'s> Check<'s> {
                 if within || self.field_of_sort(part, up, level) {
                     continue;
                 }
-                let part = self.state.region_mut().found(vec![(part, up)]);
+                let part = self.state.values().found(vec![(part, up)]);
                 if !self.levels_at_most(part, 0, sort)? {
                     return Err(Wrong::Level.into());
                 }

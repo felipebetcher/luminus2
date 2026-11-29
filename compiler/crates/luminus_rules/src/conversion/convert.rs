@@ -979,7 +979,7 @@ impl<'s> Check<'s> {
             fit,
             answer: Conversion::Equal,
             first: None,
-            start: self.state.region_mut().reading_starts(),
+            start: self.state.values().reading_starts(),
             steps: self.state.steps_left(),
             keeps_pairs: self.comparisons.levels_aside == 0,
             linear_asked: false,
@@ -1010,7 +1010,7 @@ impl<'s> Check<'s> {
             // Each turn is a reading of its own: a difference found in
             // it rests on what it read (`different`).
             self.comparing = Some(Comparing {
-                start: self.state.region_mut().reading_starts(),
+                start: self.state.values().reading_starts(),
                 as_written: mode == Mode::AsWritten,
                 left,
                 right,
@@ -1030,7 +1030,7 @@ impl<'s> Check<'s> {
                 if self.single(left)? && self.single(right)? {
                     return Ok(Step::Answer(Conversion::Equal));
                 }
-                self.state.region_mut().unmet(met);
+                self.state.values().unmet(met);
             }
             // A pair blocked on an unknown holds the other side as found,
             // which whoever solves it solves it with: a call stays the call.
@@ -1047,7 +1047,7 @@ impl<'s> Check<'s> {
                     if self.linear_one(left, right, true)? == Some(true) {
                         return Ok(Step::Answer(Conversion::Equal));
                     }
-                    self.state.region_mut().unmet(met);
+                    self.state.values().unmet(met);
                 }
                 left = self.weak_head(left)?;
                 right = self.weak_head(right)?;
@@ -1064,7 +1064,7 @@ impl<'s> Check<'s> {
                     .pairs
                     .get(pair, |unknown| self.work.solution(unknown).is_none())
             {
-                self.state.region_mut().answer(kept);
+                self.state.values().answer(kept);
                 return Ok(Step::Answer(Conversion::Equal));
             }
             if kept && turn.keeps_pairs && turn.first.is_none() {
@@ -1078,7 +1078,7 @@ impl<'s> Check<'s> {
                 if self.linear_one(left, right, mode != Mode::AsWritten)? == Some(true) {
                     return Ok(Step::Answer(Conversion::Equal));
                 }
-                self.state.region_mut().unmet(met);
+                self.state.values().unmet(met);
             }
             match self.compare_heads(rests, left, right, mode, fit)? {
                 Step::Pair {
@@ -1142,11 +1142,11 @@ impl<'s> Check<'s> {
                 if rest.answer.ends() {
                     return self.binders_end(rest);
                 }
-                let local = self.state.region_mut().local(rest.type_);
+                let local = self.state.values().local(rest.type_);
                 for frame in rest.frames {
                     let start = self.state.region()[frame].start();
                     self.state
-                        .region_mut()
+                        .values()
                         .give(start + rest.position as u32, local);
                 }
                 rest.position += 1;
@@ -1170,7 +1170,7 @@ impl<'s> Check<'s> {
                 if rest.answer.ends() {
                     return Ok(Step::Answer(rest.answer));
                 }
-                let variable = self.state.region_mut().local(parameter);
+                let variable = self.state.values().local(parameter);
                 self.give(&mut rest.left, variable)?;
                 self.give(&mut rest.right, variable)?;
                 self.telescopes_next(rests, rest)
@@ -1414,8 +1414,8 @@ impl<'s> Check<'s> {
             (left, right) => left != right,
         };
         let frames = [
-            self.state.region_mut().frame(left.environment(), count),
-            self.state.region_mut().frame(right.environment(), count),
+            self.state.values().frame(left.environment(), count),
+            self.state.values().frame(right.environment(), count),
         ];
         let rest = BindersRest {
             left,
@@ -1526,8 +1526,8 @@ impl<'s> Check<'s> {
         if count != right_count {
             return Ok(Step::Answer(self.different()));
         }
-        let left_frame = self.state.region_mut().frame(left.environment(), count);
-        let right_frame = self.state.region_mut().frame(right.environment(), count);
+        let left_frame = self.state.values().frame(left.environment(), count);
+        let right_frame = self.state.values().frame(right.environment(), count);
         for position in 0..count {
             let binder = self.state.binder(&self.work, left, position)?;
             let type_ = self.state.evaluate(
@@ -1536,10 +1536,10 @@ impl<'s> Check<'s> {
                 binder.type_,
                 Environment::of(left.environment(), left_frame, position as u32),
             )?;
-            let local = self.state.region_mut().local(type_);
+            let local = self.state.values().local(type_);
             for frame in [left_frame, right_frame] {
                 let start = self.state.region()[frame].start();
-                self.state.region_mut().give(start + position as u32, local);
+                self.state.values().give(start + position as u32, local);
             }
         }
         let left_body = self.state.evaluate(
@@ -2138,12 +2138,10 @@ impl<'s> Check<'s> {
             if let Some(to) = between {
                 let mut telescope = self.telescope_of(to)?;
                 let count = telescope.count();
-                let given = self.state.region_mut().reserve(count as usize);
+                let given = self.state.values().reserve(count as usize);
                 for position in 0..count {
                     let variable = self.bind(&mut telescope)?;
-                    self.state
-                        .region_mut()
-                        .give(given.start() + position, variable);
+                    self.state.values().give(given.start() + position, variable);
                 }
                 return Ok(Step::Pair {
                     before: Conversion::Equal,
@@ -2331,12 +2329,10 @@ impl<'s> Check<'s> {
     ) -> Answer<Step<A>> {
         let mut telescope = self.telescope_of(function)?;
         let count = telescope.count();
-        let given = self.state.region_mut().reserve(count as usize);
+        let given = self.state.values().reserve(count as usize);
         for position in 0..count {
             let variable = self.bind(&mut telescope)?;
-            self.state
-                .region_mut()
-                .give(given.start() + position, variable);
+            self.state.values().give(given.start() + position, variable);
         }
         let body = self.result(&telescope)?;
         let applied = self.state.applied(&self.work, waiting, given)?;
@@ -2787,7 +2783,7 @@ impl<'s> Check<'s> {
         let constructors = self
             .state
             .constructor_mentions(&self.work, former.mention());
-        let scrutinee = self.state.region_mut().local(type_);
+        let scrutinee = self.state.values().local(type_);
         let mut arms = vec![(Arm::Motive, vec![scrutinee])];
         for (number, fields) in branches {
             let Some(&constructor) = constructors.get(number as usize) else {
@@ -2964,7 +2960,7 @@ impl<'s> Check<'s> {
                 return Ok(Step::Answer(self.blocked_on(unknown)?));
             }
             // Where it answers none, what it read is no part of the answer.
-            self.state.region_mut().unmet(met);
+            self.state.values().unmet(met);
         }
         // What a member with no body gives is read by a rule on it.
         if mode != Mode::AsWritten {
@@ -3035,7 +3031,7 @@ impl<'s> Check<'s> {
                         if let Some(next) = self.array_as_cells(left, right, mode)? {
                             return Ok(next);
                         }
-                        self.state.region_mut().unmet(met);
+                        self.state.values().unmet(met);
                     }
                     return Ok(Step::Answer(self.different()));
                 }
@@ -3328,7 +3324,7 @@ impl<'s> Check<'s> {
 
     /// Where a reading begins, for `rests_on` and `different_since`.
     pub fn reading_starts(&mut self) -> crate::value::ReadingStart {
-        self.state.region_mut().reading_starts()
+        self.state.values().reading_starts()
     }
 
     /// What a reading that began at `start` read that may change, for an
@@ -3348,7 +3344,7 @@ impl<'s> Check<'s> {
     /// on (`reading_starts`): its own memos and searches, whose answers
     /// the rules check, never an answer of a rule.
     pub fn forget_met(&mut self) {
-        self.state.region_mut().forget_met();
+        self.state.values().forget_met();
     }
 
     /// How many unknowns the readings in work have met so far, for a
@@ -3362,7 +3358,7 @@ impl<'s> Check<'s> {
     /// inside a reading read, which no answer of that reading rests on.
     /// O(1).
     pub fn unmet_since(&mut self, length: usize) {
-        self.state.region_mut().unmet(length);
+        self.state.values().unmet(length);
     }
 
     /// Keeps of the unknowns met those made before the first `made`: an
@@ -3372,7 +3368,7 @@ impl<'s> Check<'s> {
     pub fn keep_met_made_before(&mut self, made: usize) {
         use crate::work::entries::Numbered as _;
         self.state
-            .region_mut()
+            .values()
             .keep_met(|unknown| unknown.number() < made);
     }
 
@@ -3458,7 +3454,7 @@ impl<'s> Check<'s> {
     /// since the answer comes of what is compared after it.
     fn passed_over(&mut self, trial: Trial) {
         self.give_up(trial);
-        self.state.region_mut().unmet(trial.met);
+        self.state.values().unmet(trial.met);
     }
 
     /// Whether a value is known, with no type found, to be of a type
@@ -3782,7 +3778,7 @@ impl<'s> Check<'s> {
         }
         let node = self.state.region()[neutral];
         let arguments = self.state.run_of(&values);
-        let value = self.state.region_mut().neutral(
+        let value = self.state.values().neutral(
             node.head(),
             node.of(),
             Some(Elimination::Apply(arguments)),
@@ -4078,10 +4074,10 @@ impl<'s> Check<'s> {
         if values.is_empty() {
             return Ok(function);
         }
-        let given = self.state.region_mut().reserve(values.len());
+        let given = self.state.values().reserve(values.len());
         for (position, value) in values.iter().enumerate() {
             self.state
-                .region_mut()
+                .values()
                 .give(given.start() + position as u32, *value);
         }
         Ok(self.state.applied(&self.work, function, given)?)
@@ -4119,7 +4115,7 @@ impl<'s> Check<'s> {
         let (_, count, Some(body)) = self.state.shape(&self.work, closure)? else {
             return Err(Wrong::Malformed);
         };
-        let frame = self.state.region_mut().frame(closure.environment(), count);
+        let frame = self.state.values().frame(closure.environment(), count);
         let mut locals = Vec::with_capacity(count);
         for position in 0..count {
             let binder = self.state.binder(&self.work, closure, position)?;
@@ -4129,9 +4125,9 @@ impl<'s> Check<'s> {
                 binder.type_,
                 Environment::of(closure.environment(), frame, position as u32),
             )?;
-            let local = self.state.region_mut().local(type_);
+            let local = self.state.values().local(type_);
             let start = self.state.region()[frame].start();
-            self.state.region_mut().give(start + position as u32, local);
+            self.state.values().give(start + position as u32, local);
             locals.push(local);
         }
         let body = self.state.evaluate(
@@ -4180,7 +4176,7 @@ impl<'s> Check<'s> {
                     .neutral_types
                     .get(neutral, |unknown| self.work.solution(unknown).is_none())
             {
-                type_ = Some(self.state.region_mut().answer(kept));
+                type_ = Some(self.state.values().answer(kept));
                 break;
             }
             pending.push(neutral);

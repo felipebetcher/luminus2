@@ -216,9 +216,9 @@ impl<'s> Check<'s> {
             return Ok(None);
         }
         let abstracted = abstracted.family;
-        let frame = self.state.region_mut().frame(environment, 1);
+        let frame = self.state.values().frame(environment, 1);
         let start = self.state.region()[frame].start();
-        self.state.region_mut().give(start, Value::Local(variable));
+        self.state.values().give(start, Value::Local(variable));
         let over_environment = Environment::of(environment, frame, 1);
         let over = self.evaluate(abstracted, over_environment)?;
         let variable_type = self.local_type(variable);

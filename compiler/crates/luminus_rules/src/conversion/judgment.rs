@@ -520,7 +520,7 @@ impl<'s> Check<'s> {
         let mut binders = Vec::new();
         while telescope.given() < telescope.count() {
             let type_ = self.parameter(&telescope)?;
-            let variable = self.state.region_mut().local(type_);
+            let variable = self.state.values().local(type_);
             let Value::Local(local) = variable else {
                 return Err(Wrong::Malformed.into());
             };
@@ -894,7 +894,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
                     .collect(),
             )),
             Judgment::Plain => {
-                let type_ = check.state.region_mut().rigid(node);
+                let type_ = check.state.values().rigid(node);
                 let alone = check.alone(type_)?;
                 let count = check
                     .state
@@ -934,7 +934,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
     // A record met again inside its own fields has no value, and so not
     // one; every other judgment holds there, coinductively.
     fn cycle(&self, check: &mut Check<'s>, node: RigidNode) -> Judged {
-        (self.judgment == Judgment::OneValue).then(|| check.state.region_mut().rigid(node))
+        (self.judgment == Judgment::OneValue).then(|| check.state.values().rigid(node))
     }
 
     // A reach is read again at other parameters: what it found is its
@@ -1145,7 +1145,7 @@ impl<'s> Judging<'_, '_> {
                     }
                     Some(_) => return Err(Wrong::Malformed.into()),
                     None => {
-                        let whole = check.state.region_mut().rigid(node);
+                        let whole = check.state.values().rigid(node);
                         self.bounds.push(Bound::Part(whole));
                     }
                 }

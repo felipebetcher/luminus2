@@ -111,13 +111,13 @@ impl<'s> Check<'s> {
             Ok(true) => Ok(Fit::Fits { left: equations }),
             Ok(false) => {
                 self.state
-                    .region_mut()
+                    .values()
                     .restore(before, &mut self.conversion_memos);
                 Ok(Fit::Never)
             }
             Err(refusal) => {
                 self.state
-                    .region_mut()
+                    .values()
                     .restore(before, &mut self.conversion_memos);
                 Err(refusal)
             }
@@ -198,7 +198,7 @@ impl<'s> Check<'s> {
                 match self.mentions(&mut walk, value, true)? {
                     Mentions::No => {
                         self.state
-                            .region_mut()
+                            .values()
                             .refine(local, value, &mut self.conversion_memos);
                         defined(self, local, value);
                         return Ok(Step::Defined);

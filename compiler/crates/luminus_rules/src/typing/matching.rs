@@ -640,7 +640,7 @@ impl<'s> Check<'s> {
         };
         if !has_branch {
             self.state
-                .region_mut()
+                .values()
                 .restore(before, &mut self.conversion_memos);
             return Ok(Entry::Missing);
         }
@@ -754,8 +754,8 @@ impl<'s> Check<'s> {
                 let left = self.values(&left);
                 let right = self.values(&right);
                 let (left, right) = (
-                    self.state.region_mut().tuple(left),
-                    self.state.region_mut().tuple(right),
+                    self.state.values().tuple(left),
+                    self.state.values().tuple(right),
                 );
                 [equality.of, left, right]
             }
@@ -811,7 +811,7 @@ impl<'s> Check<'s> {
         let arguments = (!arguments.is_empty()).then(|| self.values(&arguments));
         Ok(self
             .state
-            .region_mut()
+            .values()
             .rigid(RigidNode::new(exclusion.constructor, arguments)))
     }
 
@@ -875,10 +875,7 @@ impl<'s> Check<'s> {
         let [mut arguments, _] = self.exclusion_arguments(exclusion)?;
         arguments.extend_from_slice(indices);
         let arguments = (!arguments.is_empty()).then(|| self.values(&arguments));
-        Ok(self
-            .state
-            .region_mut()
-            .rigid(exclusion.former.at(arguments)))
+        Ok(self.state.values().rigid(exclusion.former.at(arguments)))
     }
 
     /// The indices the constructor of an exclusion gives its value at
@@ -1137,7 +1134,7 @@ impl<'s> Check<'s> {
         taking: Taking,
     ) -> Option<Box<crate::typing::holds::Holding>> {
         self.state
-            .region_mut()
+            .values()
             .restore(taking.before, &mut self.conversion_memos);
         self.branch_ends();
         self.branches_end();
@@ -1208,10 +1205,10 @@ impl<'s> Check<'s> {
         let scrutinee = self.value(&scrutinee)?;
         let (former, constructors) = self.taken_apart::<Refusal>(scrutinee_type)?;
         branches_stand(&own, None, constructors.len())?;
-        let variable = self.state.region_mut().local(scrutinee_type);
-        let frame = self.state.region_mut().frame(environment, 1);
+        let variable = self.state.values().local(scrutinee_type);
+        let frame = self.state.values().frame(environment, 1);
         let start = self.state.region()[frame].start();
-        self.state.region_mut().give(start, variable);
+        self.state.values().give(start, variable);
         let inside = Environment::of(environment, frame, 1);
         self.names_its_value(subject)?;
         let taken = self.take_subject(
@@ -1365,7 +1362,7 @@ impl<'s> Check<'s> {
     /// A hypothesis a branch binds, of the type it states, once the rule
     /// checked it: an erased variable.
     fn hypothesis_bound(&mut self, stated: Value) -> Value {
-        let variable = self.state.region_mut().local(stated);
+        let variable = self.state.values().local(stated);
         self.bound(variable, Some(Class::Ghost), None, 0);
         variable
     }
@@ -1665,14 +1662,11 @@ impl<'s, K: SplitKind> Split<K> {
         let offset = entering.fields.len() as u32;
         let frame = check
             .state
-            .region_mut()
+            .values()
             .frame(self.environment, offset as usize + says.len());
         let start = check.state.region()[frame].start();
         for (field, variable) in entering.fields.iter().enumerate() {
-            check
-                .state
-                .region_mut()
-                .give(start + field as u32, *variable);
+            check.state.values().give(start + field as u32, *variable);
         }
         let binding = Binding {
             entering,
@@ -1808,7 +1802,7 @@ impl<'s, K: SplitKind> AskingHypothesis<K> {
         let variable = check.hypothesis_bound(stated);
         let start = check.state.region()[binding.frame].start();
         let at = binding.offset + position as u32;
-        check.state.region_mut().give(start + at, variable);
+        check.state.values().give(start + at, variable);
         binding.entering.hypotheses.push(variable);
         if binding.entering.hypotheses.len() < binding.says.len() {
             return split.asks_hypothesis(check, binding);
@@ -1997,20 +1991,17 @@ impl<'s> Respecting {
             .map(|position| argument(check, position))
             .collect::<Result<_, _>>()?;
         let (one, other) = (
-            check.state.region_mut().local(of),
-            check.state.region_mut().local(of),
+            check.state.values().local(of),
+            check.state.values().local(of),
         );
         let pair = check.values(&[one, other]);
         let related = check.state.applied(&check.work, related, pair)?;
-        let proof = check.state.region_mut().local(related);
+        let proof = check.state.values().local(related);
         let names = [one, other, proof];
-        let frame = check.state.region_mut().frame(split.environment, 3);
+        let frame = check.state.values().frame(split.environment, 3);
         let start = check.state.region()[frame].start();
         for (position, name) in names.iter().enumerate() {
-            check
-                .state
-                .region_mut()
-                .give(start + position as u32, *name);
+            check.state.values().give(start + position as u32, *name);
         }
         let inside = Environment::of(split.environment, frame, 3);
         check.enter_type();
@@ -2039,7 +2030,7 @@ impl<'s> Respecting {
             let arguments = check.values(&arguments);
             let at_class = check
                 .state
-                .region_mut()
+                .values()
                 .rigid(RigidNode::new(self.class, Some(arguments)));
             let type_ = self
                 .split

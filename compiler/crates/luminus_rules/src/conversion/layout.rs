@@ -1018,7 +1018,7 @@ impl<'s> Check<'s> {
             (2.., _) => {}
             _ => {
                 if laying.stuck.is_some() {
-                    let type_ = self.state.region_mut().rigid(node);
+                    let type_ = self.state.values().rigid(node);
                     Self::stuck_on(laying, type_);
                 }
                 return Ok(None);

@@ -578,10 +578,10 @@ impl<'s> State<'s> {
         &self.region
     }
 
-    /// The region of values the check holds, to make values in. O(1).
+    /// What the rules may change of the region (`Values`). O(1).
     #[inline]
-    pub fn region_mut(&mut self) -> &mut Region {
-        &mut self.region
+    pub fn values(&mut self) -> crate::value::Values<'_> {
+        crate::value::Values(&mut self.region)
     }
 
     /// The reading of the block in work. O(1).

@@ -873,7 +873,7 @@ impl<'s> Check<'s> {
             };
             let mark = self.next_binder(telescope)?.mark;
             let type_ = self.parameter(telescope)?;
-            let variable = self.state.region_mut().local(type_);
+            let variable = self.state.values().local(type_);
             self.give(telescope, variable)?;
             if field != read && self.held(mark, type_, Held::Linear)?.once() {
                 return Ok(true);

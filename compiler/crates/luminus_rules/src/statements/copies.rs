@@ -207,7 +207,7 @@ impl<'s> Check<'s> {
             });
         }
         let layout = self.layout_member()?;
-        let layout = layout.map(|node| self.state.region_mut().rigid(node));
+        let layout = layout.map(|node| self.state.values().rigid(node));
         let mut copies = Copies::default();
         let mut stopped = Vec::new();
         let mut crossed = Vec::new();
@@ -335,7 +335,7 @@ impl<'s> Check<'s> {
         };
         let closure =
             self.state
-                .region_mut()
+                .values()
                 .closure(ClosureNode::new(instance, body, Environment::EMPTY));
         // The binders, each at the copy and as declared, where its class
         // may differ.
@@ -362,7 +362,7 @@ impl<'s> Check<'s> {
                     let held = self.held(binder.mark, type_, Held::Linear)?;
                     let as_declared = self.parameter(&declared)?;
                     let was = self.held(binder.mark, as_declared, Held::Linear)?;
-                    let local = self.state.region_mut().local(type_);
+                    let local = self.state.values().local(type_);
                     self.give(&mut telescope, local)?;
                     self.give(&mut signature, local)?;
                     self.bind(&mut declared)?;
@@ -587,11 +587,10 @@ impl<'s> Check<'s> {
         part: Part2,
         parts: &mut Vec<Part2>,
     ) -> Result<Option<CopyFails>, Refusal> {
-        let closure = self.state.region_mut().closure(ClosureNode::new(
-            instance,
-            part.term,
-            part.environment,
-        ));
+        let closure =
+            self.state
+                .values()
+                .closure(ClosureNode::new(instance, part.term, part.environment));
         let mut telescope = self.telescope_of(closure)?;
         while telescope.given() < telescope.count() {
             let mark = self.next_binder(&telescope)?.mark;
@@ -770,7 +769,7 @@ impl<'s> Check<'s> {
         let Some(call) = layout else {
             return Ok(None);
         };
-        let layout = self.state.region_mut().rigid(call);
+        let layout = self.state.values().rigid(call);
         let crossing = self.crossing(layout, type_, variadic, Some(values))?;
         let global = mention.global();
         crossed.push(Crossed {
@@ -888,12 +887,12 @@ impl<'s> Check<'s> {
                 }
             }
         }
-        let frame = self.state.region_mut().frame(environment, names);
+        let frame = self.state.values().frame(environment, names);
         let start = self.state.region()[frame].start();
         for slot in 0..names {
             let type_ = types.get(slot).copied().unwrap_or(Value::sort(None));
-            let local = self.state.region_mut().local(type_);
-            self.state.region_mut().give(start + slot as u32, local);
+            let local = self.state.values().local(type_);
+            self.state.values().give(start + slot as u32, local);
         }
         Ok(Environment::of(environment, frame, names as u32))
     }
@@ -912,7 +911,7 @@ impl<'s> Check<'s> {
     ) -> Result<Option<CopyFails>, Refusal> {
         let frame = self
             .state
-            .region_mut()
+            .values()
             .frame(environment, sequence.slots as usize);
         let start = self.state.region()[frame].start();
         let mut given = 0;
@@ -945,7 +944,7 @@ impl<'s> Check<'s> {
                         }
                         parts.push(here(value));
                     }
-                    self.state.region_mut().give(start + given, bound);
+                    self.state.values().give(start + given, bound);
                     given += 1;
                 }
                 Statement::Open { value, names } => {
@@ -953,9 +952,7 @@ impl<'s> Check<'s> {
                     let opened = self.state.argument(&self.work, instance, value, inside)?;
                     for field in 0..names {
                         let projected = self.state.project(&self.work, opened, field)?;
-                        self.state
-                            .region_mut()
-                            .give(start + given + field, projected);
+                        self.state.values().give(start + given + field, projected);
                     }
                     given += names;
                 }
@@ -982,13 +979,11 @@ impl<'s> Check<'s> {
                                     .region()
                                     .value(arguments.start() + parameters + field)
                                     .ok_or(Wrong::Malformed)?;
-                                self.state.region_mut().give(start + given + field, value);
+                                self.state.values().give(start + given + field, value);
                             }
                             for hypothesis in fields..names {
-                                let proof = self.state.region_mut().local(Value::sort(None));
-                                self.state
-                                    .region_mut()
-                                    .give(start + given + hypothesis, proof);
+                                let proof = self.state.values().local(Value::sort(None));
+                                self.state.values().give(start + given + hypothesis, proof);
                             }
                             given += names;
                         }
@@ -1047,8 +1042,8 @@ impl<'s> Check<'s> {
                                 });
                             }
                             for slot in 0..names {
-                                let local = self.state.region_mut().local(Value::sort(None));
-                                self.state.region_mut().give(start + given + slot, local);
+                                let local = self.state.values().local(Value::sort(None));
+                                self.state.values().give(start + given + slot, local);
                             }
                             given += names;
                         }
@@ -1056,8 +1051,8 @@ impl<'s> Check<'s> {
                 }
                 Statement::Join { type_, value, rest } => {
                     let type_ = self.state.evaluate(&self.work, instance, type_, inside)?;
-                    let join = self.state.region_mut().local(type_);
-                    self.state.region_mut().give(start + given, join);
+                    let join = self.state.values().local(type_);
+                    self.state.values().give(start + given, join);
                     given += 1;
                     parts.push(Part2 {
                         term: value,
@@ -1081,10 +1076,8 @@ impl<'s> Check<'s> {
                                 }
                                 _ => Value::sort(None),
                             };
-                            let parameter = self.state.region_mut().local(type_);
-                            self.state
-                                .region_mut()
-                                .give(start + given + slot, parameter);
+                            let parameter = self.state.values().local(type_);
+                            self.state.values().give(start + given + slot, parameter);
                         }
                         given += count;
                     }

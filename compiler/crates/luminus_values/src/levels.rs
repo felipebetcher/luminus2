@@ -99,7 +99,7 @@ impl Region {
 
     /// The found level of these parts: one part for each level, the one
     /// that is highest, and no part the others stand above.
-    pub fn found(&mut self, mut parts: Vec<(Option<Level>, u32)>) -> Found {
+    pub(crate) fn found(&mut self, mut parts: Vec<(Option<Level>, u32)>) -> Found {
         parts.sort_unstable_by(|left, right| left.0.cmp(&right.0).then(right.1.cmp(&left.1)));
         parts.dedup_by_key(|part| part.0);
         // The lowest level some steps up is at most any level that far up.
@@ -125,7 +125,7 @@ impl Region {
     /// # Errors
     ///
     /// `Bound` where the steps of a part pass what a count holds.
-    pub fn raised(&mut self, found: Found, steps: u32) -> Result<Found, Wrong> {
+    pub(crate) fn raised(&mut self, found: Found, steps: u32) -> Result<Found, Wrong> {
         if steps == 0 {
             return Ok(found);
         }
@@ -141,7 +141,7 @@ impl Region {
 
     /// The `max` of found levels.
     #[inline]
-    pub fn highest(&mut self, founds: &[Found]) -> Found {
+    pub(crate) fn highest(&mut self, founds: &[Found]) -> Found {
         match founds {
             [] => Found::LOWEST,
             [one] => *one,

@@ -102,7 +102,7 @@ impl<'s> Check<'s> {
                 match node.arguments() {
                     Some(given) => {
                         let arguments = parts(self, given)?;
-                        self.state.region_mut().rigid(crate::value::RigidNode::new(
+                        self.state.values().rigid(crate::value::RigidNode::new(
                             node.mention(),
                             Some(arguments),
                         ))
@@ -113,7 +113,7 @@ impl<'s> Check<'s> {
             Value::Tuple(tuple) => {
                 let fields = self.state.region()[tuple].fields();
                 let fields = parts(self, fields)?;
-                self.state.region_mut().tuple(fields)
+                self.state.values().tuple(fields)
             }
             _ => value,
         })

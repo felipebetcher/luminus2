@@ -672,10 +672,7 @@ impl<'s> Check<'s> {
                     let Some(unsigned) = self.state.constructor_mention(&self.work, sign, 0) else {
                         return Ok(false);
                     };
-                    let unsigned = self
-                        .state
-                        .region_mut()
-                        .rigid(RigidNode::new(unsigned, None));
+                    let unsigned = self.state.values().rigid(RigidNode::new(unsigned, None));
                     let Value::Rigid(unsigned) = unsigned else {
                         return Err(Wrong::Malformed.into());
                     };
@@ -742,7 +739,7 @@ impl<'s> Check<'s> {
             let arguments = check.state.run_of(values);
             check.state.applied(&check.work, function, arguments)
         };
-        let [a, b, c, d] = [(); 4].map(|()| self.state.region_mut().local(type_));
+        let [a, b, c, d] = [(); 4].map(|()| self.state.values().local(type_));
         let (after_a, after_b) = (next(self, a)?, next(self, b)?);
         // Each equation is a pair of values that must convert.
         let mut equations = Vec::new();
@@ -1154,7 +1151,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let (element, item) = (own[0], own[2]);
-        let count = self.state.region_mut().local(types[1]);
+        let count = self.state.values().local(types[1]);
         let function = self.state.defined(global)?;
         let at = |check: &mut Self, values: &[Value]| {
             let arguments = check.state.run_of(values);
@@ -1441,10 +1438,10 @@ impl<'s> Check<'s> {
         if !matches!(function, Value::Function(_)) {
             return Ok(false);
         }
-        let given = self.state.region_mut().reserve(variables.len());
+        let given = self.state.values().reserve(variables.len());
         for (position, variable) in variables.iter().enumerate() {
             self.state
-                .region_mut()
+                .values()
                 .give(given.start() + position as u32, *variable);
         }
         let at = self.state.applied(&self.work, function, given)?;
@@ -1470,8 +1467,8 @@ impl<'s> Check<'s> {
         if !matches!(function, Value::Function(_)) {
             return Ok(false);
         }
-        let given = self.state.region_mut().reserve(1);
-        self.state.region_mut().give(given.start(), variables[0]);
+        let given = self.state.values().reserve(1);
+        self.state.values().give(given.start(), variables[0]);
         let at = self.state.applied(&self.work, function, given)?;
         Ok(self.same(at, variables[0])?)
     }
@@ -1615,11 +1612,9 @@ impl<'s> Check<'s> {
             for (proof, &(left, right)) in proofs.iter().enumerate() {
                 let type_ = types[3 + values as usize + proof];
                 let holds = if related {
-                    let given = self.state.region_mut().reserve(2);
-                    self.state.region_mut().give(given.start(), field(left));
-                    self.state
-                        .region_mut()
-                        .give(given.start() + 1, field(right));
+                    let given = self.state.values().reserve(2);
+                    self.state.values().give(given.start(), field(left));
+                    self.state.values().give(given.start() + 1, field(right));
                     let applied = self.state.applied(&self.work, own[1], given)?;
                     self.same(type_, applied)?
                 } else {

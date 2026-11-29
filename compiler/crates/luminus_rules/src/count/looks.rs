@@ -92,7 +92,7 @@ impl Check<'_> {
                     if self.counted_in_tracked(mark, type_)? {
                         given.push(type_);
                     }
-                    let variable = self.state.region_mut().local(type_);
+                    let variable = self.state.values().local(type_);
                     self.give(&mut fields, variable)?;
                 }
             }

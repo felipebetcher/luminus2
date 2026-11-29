@@ -385,8 +385,8 @@ impl<'s> Check<'s> {
                 None => answer = None,
             }
             let (one, other) = (
-                self.state.region_mut().local(one),
-                self.state.region_mut().local(other),
+                self.state.values().local(one),
+                self.state.values().local(other),
             );
             self.give(&mut left, one)?;
             self.give(&mut right, other)?;
@@ -436,7 +436,7 @@ impl<'s> Check<'s> {
             }
             _ => return Ok(None),
         }
-        let types = self.state.region_mut().reserve(parts.len());
+        let types = self.state.values().reserve(parts.len());
         for (position, (constructor, upto)) in parts.iter().enumerate() {
             let node = RowNode::Over {
                 former: equality.former,
@@ -446,7 +446,7 @@ impl<'s> Check<'s> {
                 constructor: *constructor,
                 upto: *upto,
             };
-            let over = self.state.region_mut().row(node);
+            let over = self.state.values().row(node);
             // With no binder before it, the part is the equality itself.
             let type_ = if *upto == 0 {
                 let telescope = self.over_telescope(over)?;
@@ -455,7 +455,7 @@ impl<'s> Check<'s> {
                 Value::Over(over)
             };
             self.state
-                .region_mut()
+                .values()
                 .give(types.start() + position as u32, type_);
         }
         let (block, tuple) = fields_with_no_name(parts.len());
@@ -532,7 +532,7 @@ impl<'s> Check<'s> {
                 .unsited(equivalent, equality.former.mention().reading())?;
             return Ok(Some(Row::Type(
                 self.state
-                    .region_mut()
+                    .values()
                     .rigid(RigidNode::new(mention, Some(arguments))),
             )));
         }
@@ -592,7 +592,7 @@ impl<'s> Check<'s> {
     ) -> Answer<Row> {
         let (mut left, mut right) = (telescopes(self)?, telescopes(self)?);
         let fields = count - parameters;
-        let types = self.state.region_mut().reserve(fields as usize);
+        let types = self.state.values().reserve(fields as usize);
         for field in 0..fields {
             let (before, after) = (self.parameter(&left)?, self.parameter(&right)?);
             let one = self.field_of_side(sides[0], field)?;
@@ -607,7 +607,7 @@ impl<'s> Check<'s> {
                 self.cast_value(before, after, one)
             };
             let equal = self.equal_at(former, after, seen, other);
-            self.state.region_mut().give(types.start() + field, equal);
+            self.state.values().give(types.start() + field, equal);
             self.give(&mut left, one)?;
             self.give(&mut right, other)?;
         }
@@ -1075,15 +1075,15 @@ impl<'s> Check<'s> {
         right: Value,
     ) -> Value {
         let arguments = self.values(&[of, left, right]);
-        self.state.region_mut().rigid(former.at(Some(arguments)))
+        self.state.values().rigid(former.at(Some(arguments)))
     }
 
     /// A run of values of the region.
     pub(crate) fn values(&mut self, values: &[Value]) -> Arguments {
-        let run = self.state.region_mut().reserve(values.len());
+        let run = self.state.values().reserve(values.len());
         for (position, value) in values.iter().enumerate() {
             self.state
-                .region_mut()
+                .values()
                 .give(run.start() + position as u32, *value);
         }
         run

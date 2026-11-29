@@ -129,7 +129,7 @@ impl<'s> Check<'s> {
                 Kinded::Is(kind) => Some(kind),
                 Kinded::Waits(_) => None,
             },
-            frame: self.state.region_mut().frame(node.environment(), count),
+            frame: self.state.values().frame(node.environment(), count),
             given: 0,
             count: count as u32,
             row: None,
@@ -146,7 +146,7 @@ impl<'s> Check<'s> {
             // A proof of an equality of two functions is erased.
             telescope.kind = Some(Kind::Erased);
         }
-        telescope.row = Some(self.state.region_mut().row(row));
+        telescope.row = Some(self.state.values().row(row));
         telescope
     }
 
@@ -298,7 +298,7 @@ impl<'s> Check<'s> {
             return Err(Wrong::ArgumentCount);
         }
         let start = self.state.region()[telescope.frame].start();
-        self.state.region_mut().give(start + telescope.given, value);
+        self.state.values().give(start + telescope.given, value);
         telescope.given += 1;
         Ok(())
     }
@@ -310,7 +310,7 @@ impl<'s> Check<'s> {
     /// `ArgumentCount` where every binder has a value.
     pub fn bind(&mut self, telescope: &mut Telescope) -> Result<Value, Wrong> {
         let type_ = self.parameter(telescope)?;
-        let local = self.state.region_mut().local(type_);
+        let local = self.state.values().local(type_);
         self.give(telescope, local)?;
         Ok(local)
     }
@@ -414,11 +414,11 @@ impl<'s> Check<'s> {
         Ok(Some(match record.constructor {
             Some(constructor) => self
                 .state
-                .region_mut()
+                .values()
                 .rigid(constructor.at(given.filter(|given| given.count() > 0))),
             None => self
                 .state
-                .region_mut()
+                .values()
                 .tuple(given.map_or(Arguments::NONE, |given| given.skipping(before))),
         }))
     }

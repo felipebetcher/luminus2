@@ -553,15 +553,15 @@ impl<'s> Check<'s> {
     /// The environment of a closed term under these values, the first
     /// outermost.
     pub(crate) fn frame_of(&mut self, values: &[Value]) -> Environment {
-        let given = self.state.region_mut().reserve(values.len());
+        let given = self.state.values().reserve(values.len());
         for (position, value) in values.iter().enumerate() {
             self.state
-                .region_mut()
+                .values()
                 .give(given.start() + position as u32, *value);
         }
         let frame = self
             .state
-            .region_mut()
+            .values()
             .frame_over(Environment::EMPTY, given.start());
         Environment::of(Environment::EMPTY, frame, values.len() as u32)
     }
@@ -733,7 +733,7 @@ impl<'s> Check<'s> {
                     let node = self.state.region()[neutral];
                     let through = self
                         .state
-                        .region_mut()
+                        .values()
                         .kept_through(neutral, |unknown| self.work.solution(unknown).is_none());
                     match (node.unfolded(), through) {
                         (Some(unfolded), _) => Some(unfolded),

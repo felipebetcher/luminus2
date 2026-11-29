@@ -148,11 +148,7 @@ impl<'s> Check<'s> {
             self.given_waiting(&mut telescope, *field, &mut waits)?;
         }
         let fields = self.values(fields);
-        Ok(Fitted::new(
-            self.state.region_mut().tuple(fields),
-            waits,
-            true,
-        ))
+        Ok(Fitted::new(self.state.values().tuple(fields), waits, true))
     }
 
     /// Gives the next binder of a telescope a value fitted to it.

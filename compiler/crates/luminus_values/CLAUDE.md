@@ -12,9 +12,14 @@ block in work through its `TermBuilder`, which the rules' writer lends
 (`Writer` derefs to it), and frozen blocks alike: a closure names its
 instance, and the instance its block. It knows no rule, no type, no
 count of uses and no fact about levels. No field is public: the region
-is read by handle (`Region[closure]`), a node by its getters, and the
-few things the rules write of a value (a local's binding, origin and
-binder) through the setters of the region.
+is read by handle (`Region[closure]`) and a node by its getters. The
+rules change the region only through `Values` (`State::values`): the
+values they make, the refinements they put in force and end, the
+answers they keep, the few things they write of a local (its binding,
+origin and binder), and the marks of a check. Every other change of
+the region is the crate's own, and a node holds no fact of the rules:
+what a binding holds that may not end, what it leans on and whether its
+function's type calls through it are the rules' tables.
 
 - `value.rs` is the values and the region of one check that holds them:
   the nodes by kind, environments and frames, instances of blocks, the
@@ -22,7 +27,7 @@ binder) through the setters of the region.
   readings. What whoever reads values keeps beside the region and must
   follow its refinements and the position is told each change through
   `Follows`, three methods the rules implement for their memos
-  (`luminus_rules`, `memos.rs`): a refinement came into force, the
+  (`luminus_rules`, `conversion/memos.rs`): a refinement came into force, the
   innermost one ended, the position moved.
 - `evaluate.rs` is the machine (`State`): the reading of terms through
   instances, mentions, the stack of the machine and its cells, forcing,

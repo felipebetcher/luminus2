@@ -75,7 +75,7 @@ impl<'s> Check<'s> {
     /// is kept.
     pub(crate) fn cast_value(&mut self, from: Value, to: Value, value: Value) -> Value {
         self.state
-            .region_mut()
+            .values()
             .cast(CastNode::new(from, to, value, None, None))
     }
 
@@ -184,16 +184,16 @@ impl<'s> Check<'s> {
         if from.count() != to.count() {
             return Ok(None);
         }
-        let fields = self.state.region_mut().reserve(from.count() as usize);
+        let fields = self.state.values().reserve(from.count() as usize);
         for field in 0..from.count() {
             let (source, target) = (self.parameter(&from)?, self.parameter(&to)?);
             let projected = self.state.project(&self.work, value, field)?;
             let seen = self.cast_value(source, target, projected);
             self.give(&mut from, projected)?;
             self.give(&mut to, seen)?;
-            self.state.region_mut().give(fields.start() + field, seen);
+            self.state.values().give(fields.start() + field, seen);
         }
-        Ok(Some(self.state.region_mut().tuple(fields)))
+        Ok(Some(self.state.values().tuple(fields)))
     }
 
     /// A cast between two applications of one `type`, on a value written
@@ -228,17 +228,17 @@ impl<'s> Check<'s> {
                 Some(record) if let Some(constructor) = record.constructor => {
                     let (count, fields) = (record.parameters, record.fields());
                     let given = constructor.arguments().unwrap_or(Arguments::NONE);
-                    let arguments = self.state.region_mut().reserve((count + fields) as usize);
+                    let arguments = self.state.values().reserve((count + fields) as usize);
                     for parameter in 0..count {
                         let at = self.state.region().value(given.start() + parameter);
                         self.state
-                            .region_mut()
+                            .values()
                             .give(arguments.start() + parameter, at.ok_or(Wrong::Malformed)?);
                     }
                     for field in 0..fields {
                         let projected = self.state.project(&self.work, value, field)?;
                         self.state
-                            .region_mut()
+                            .values()
                             .give(arguments.start() + count + field, projected);
                     }
                     let arguments = (count + fields > 0).then_some(arguments);
@@ -260,10 +260,10 @@ impl<'s> Check<'s> {
         };
         let (source, _) = self.fields_of(from, at_from)?;
         let (target, _) = self.fields_of(to, at_to)?;
-        let arguments = self.state.region_mut().reserve(given.count() as usize);
+        let arguments = self.state.values().reserve(given.count() as usize);
         for parameter in 0..parameters {
             let of_type = self.state.region().value(seen_at.start() + parameter);
-            self.state.region_mut().give(
+            self.state.values().give(
                 arguments.start() + parameter,
                 of_type.ok_or(Wrong::Malformed)?,
             );
@@ -277,9 +277,7 @@ impl<'s> Check<'s> {
                     let seen = self.cast_value(before, after, held);
                     self.give(&mut source, held)?;
                     self.give(&mut target, seen)?;
-                    self.state
-                        .region_mut()
-                        .give(arguments.start() + field, seen);
+                    self.state.values().give(arguments.start() + field, seen);
                 }
                 Some(self.result(&target)?)
             }
@@ -300,7 +298,7 @@ impl<'s> Check<'s> {
             }
         }
         // A constructor that takes nothing holds no arguments.
-        Ok(Some(Constructed::Whole(self.state.region_mut().rigid(
+        Ok(Some(Constructed::Whole(self.state.values().rigid(
             written.at((given.count() > 0).then_some(arguments)),
         ))))
     }
@@ -327,7 +325,7 @@ impl<'s> Check<'s> {
         {
             return Ok(None);
         }
-        let back = self.state.region_mut().reserve(given.count() as usize);
+        let back = self.state.values().reserve(given.count() as usize);
         for position in 0..given.count() {
             let (source, target) = (self.parameter(&from)?, self.parameter(&to)?);
             let argument = self.state.region().value(given.start() + position);
@@ -335,7 +333,7 @@ impl<'s> Check<'s> {
             let seen = self.cast_value(target, source, argument);
             self.give(&mut to, argument)?;
             self.give(&mut from, seen)?;
-            self.state.region_mut().give(back.start() + position, seen);
+            self.state.values().give(back.start() + position, seen);
         }
         let (source, target) = (self.result(&from)?, self.result(&to)?);
         let result = self.state.applied(&self.work, node.value(), back)?;
