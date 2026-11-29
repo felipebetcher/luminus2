@@ -1,0 +1,8 @@
+// syntax.md, Functions, Lambdas: a pattern in a lambda's list is a binding
+// by a pattern at the head of its body; one that a value of the binder's
+// type may not fit is LUS2014.
+Pair = type { (first: u64, second: u64) };
+apply_pair = function (f: function (p: Pair) -> u64, p: Pair) -> u64 { f(p) };
+apply_option = function (f: function (o: Option(u64)) -> u64, o: Option(u64)) -> u64 { f(o) };
+fits = function (p: Pair) -> u64 { apply_pair(f = function (.(first, second)) { first }, p) };
+may_not_fit = function (o: Option(u64)) -> u64 { apply_option(f = function (.Some(value)) { value }, o) }; //~ ERROR LUS2014

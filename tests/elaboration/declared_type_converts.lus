@@ -1,0 +1,6 @@
+// syntax.md, Definitions: the definition of a name declared ahead may write
+// its type, which must convert with the declaration's (LUS2001).
+g: function (n: u64) -> u64;
+g = function (n: u64) -> u64 { n };
+h: function (n: u64) -> u64;
+h = function (n: u64) -> u32 { 0 }; //~ ERROR LUS2001

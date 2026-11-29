@@ -7,8 +7,8 @@ The tokens of invariants, ghost state, waits and atomics are declared in
 ## Invariants
 
 The content `P` of `Invariant(name, P, kind, level)` is of the sort
-`lowest tracked Type` ([Universes](theory.md#universes)): a content that holds
-a type, at any depth, is LUS2006. What `create` owes of the level,
+`lowest tracked Type` ([Universes](theory.md#universes)), so a content that
+holds a type, at any depth, is refused as Universes says. What `create` owes of the level,
 `depth(P(name)) < level`, is decided by [Depth](proofs.md#depth).
 
 **An atomic invariant.** While the `Opened` of an `.Atomic` or a `.Sequential`

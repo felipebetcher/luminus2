@@ -24,3 +24,10 @@ peeked = function (at: Pointer(Vault), vault: ghost Vault, held: Access(at, vaul
     -> (word: Word, held = _) {
     (word = at.word) //~ ERROR LUS4022
 };
+
+// A request opens a value for a token only where its constructor is
+// visible: the `Token` inside a `Vault` is the module's to open
+// (tokens.md, Opening).
+external spend: function (token: Token = _) -> Word;
+tray_spent = function (tray: Tray) -> Word { spend() };
+vault_spent = function (vault: Vault) -> Word { spend() }; //~ ERROR LUS4022

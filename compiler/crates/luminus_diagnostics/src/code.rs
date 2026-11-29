@@ -69,9 +69,9 @@ codes! {
     UnknownEscape = 4, Error, "an unknown escape in a string", ["syntax.md#grammar"];
     StatementNotAllowedHere = 5, Error, "a statement that is not allowed here", ["syntax.md#grammar", "syntax.md#modules-and-visibility", "syntax.md#inductive-types"];
     PathReachesNoFile = 1002, Error, "a path from a root reaches no file", ["syntax.md#modules-and-visibility"];
-    ModuleCycle = 1003, Error, "modules form a cycle", ["syntax.md#modules-and-visibility", "errors.md#what-a-run-reports", "tokens.md#traits-and-instances"];
+    ModuleCycle = 1003, Error, "modules form a cycle", ["syntax.md#modules-and-visibility", "errors.md#what-a-run-reports"];
     UnknownName = 1004, Error, "unknown name", ["syntax.md#modules-and-visibility", "library.md#roles"];
-    NameNotPublic = 1005, Error, "a name is not `public`", ["syntax.md#modules-and-visibility", "tokens.md#private-constructors"];
+    NameNotPublic = 1005, Error, "a name is not `public`", ["syntax.md#modules-and-visibility"];
     DeclarationWithoutDefinition = 1006, Error, "a forward declaration has no definition", ["syntax.md#definitions"];
     NameDefinedTwice = 1007, Error, "a name is defined twice, or bound twice by one pattern", ["syntax.md#definitions", "syntax.md#match", "syntax.md#modules-and-visibility", "tokens.md#traits-and-instances", "library.md#roles"];
     ModuleWhereValueIsAsked = 1010, Error, "a module or a root where a type or a value is asked", ["syntax.md#modules-and-visibility"];
@@ -80,7 +80,7 @@ codes! {
     AttributeDoesNotFit = 1015, Error, "an attribute that does not fit where it stands", ["syntax.md#definitions", "library.md#roles", "tokens.md#traits-and-instances"];
     TypeMismatch = 2001, Error, "type mismatch", ["theory.md#conversion-and-equality", "proofs.md#equal-types", "memory.md#vectors", "syntax.md#definitions", "syntax.md#application", "syntax.md#blocks", "syntax.md#where-paths-meet", "theory.md#where-marks-are-written", "values.md#literals", "values.md#operators", "values.md#loop", "tokens.md#traits-and-instances"];
     CannotInfer = 2002, Error, "cannot infer", ["syntax.md#application", "syntax.md#tuple-types", "tokens.md#the-search-for-tokens", "values.md#literals", "values.md#operators"];
-    UniverseCycle = 2006, Error, "universe levels form a cycle", ["theory.md#universes", "concurrency.md#invariants"];
+    UniverseCycle = 2006, Error, "universe levels form a cycle", ["theory.md#universes"];
     WrongNumberOfArguments = 2008, Error, "wrong number of arguments", ["syntax.md#application"];
     NoBinderOfThatName = 2009, Error, "no binder or field of that name", ["syntax.md#application", "syntax.md#match"];
     CallOfWhatIsNoFunction = 2010, Error, "a value that is not a function is called", ["syntax.md#application"];
@@ -89,7 +89,7 @@ codes! {
     MatchOnTypeWithoutConstructors = 2013, Error, "a match on a value whose type has no constructors to look at", ["syntax.md#match"];
     ConstructorHasNoBranch = 2014, Error, "a constructor has no branch", ["syntax.md#match", "syntax.md#functions", "syntax.md#blocks"];
     IntegerLiteralDoesNotFit = 2015, Error, "an integer literal does not fit", ["values.md#literals"];
-    OperatorCannotBeUsed = 2016, Error, "an operator cannot be used here", ["values.md#operators", "tokens.md#traits-and-instances"];
+    OperatorCannotBeUsed = 2016, Error, "an operator cannot be used here", ["values.md#operators"];
     BareType = 2017, Error, "a declaration writes bare `Type`", ["syntax.md#definitions"];
     MarkDoesNotFit = 2018, Error, "a mark that does not fit, or that changes a class where it cannot stand, or `constant` out of its place", ["theory.md#where-marks-are-written", "syntax.md#inductive-types", "values.md#constants-and-keys"];
     ClassArgumentDoesNotFit = 2019, Error, "a class argument does not fit", ["theory.md#where-marks-are-written", "theory.md#the-class"];
@@ -120,7 +120,7 @@ codes! {
     EntryOutOfOrder = 2058, Error, "an entry stands before one for a binder declared earlier", ["syntax.md#application", "syntax.md#match"];
     EntryWithoutName = 2059, Error, "an entry with no name where the callee runs", ["syntax.md#application", "syntax.md#match", "syntax.md#tuple-types"];
     ClassTakenApartWithoutBranch = 2060, Error, "a class of a quotient is taken apart into data where no branch shows it gives one value for related values", ["syntax.md#match"];
-    ArithmeticHoleFails = 3001, Error, "an arithmetic hole fails", ["proofs.md#decided-arithmetic", "concurrency.md#atomics", "memory.md#the-length-of-a-content", "proofs.md#valid"];
+    ArithmeticHoleFails = 3001, Error, "an arithmetic hole fails", ["proofs.md#decided-arithmetic", "concurrency.md#atomics", "memory.md#the-length-of-a-content"];
     EqualityHoleFails = 3002, Error, "an equality hole fails", ["proofs.md#decided-equality", "memory.md#a-variant-in-a-cell", "proofs.md#valid", "tokens.md#the-search-for-tokens"];
     NoSizeFails = 3003, Error, "`NoSize` fails", ["proofs.md#no-size"];
     OneValueFails = 3004, Error, "`OneValue` fails", ["proofs.md#onevalue"];
@@ -158,15 +158,12 @@ codes! {
     SymbolWithTwoTypes = 6006, Error, "an `external` symbol has two C types", ["compilation.md"];
     InstanceErasesBinderRead = 6008, Error, "an instance erases a binder the generic body reads", ["compilation.md"];
     ArrayCrossesByValue = 6010, Error, "an array crosses to C by value", ["compilation.md"];
-    CodeAddressCrosses = 6011, Error, "a code address crosses to C", ["compilation.md"];
     PromotedArgument = 6013, Error, "a C function with `...` is given what C promotes there", ["compilation.md"];
-    DeclaredFunctionAsValue = 6014, Error, "a declared C function is used as a function value", ["compilation.md"];
     VectorCrosses = 6015, Error, "a vector of other than 8 or 16 bytes crosses to C", ["compilation.md"];
     KernelRefuses = 7001, Error, "a block the rules accepted is refused where it is admitted, a defect of the compiler", ["README.md#what-is-trusted", "errors.md#limits"];
     BudgetPassed = 9002, Error, "a budget of the run is passed", ["errors.md#limits", "errors.md"];
     CompilerFault = 9003, Error, "a fault of the compiler", ["errors.md#errors"];
     NotBuiltYet = 9004, Error, "a form the compiler does not build yet", ["errors.md#errors"];
-    ConstantCutShort = 9005, Error, "the evaluation of a `constant` was cut short", ["values.md#constants-and-keys"];
 }
 
 impl Code {

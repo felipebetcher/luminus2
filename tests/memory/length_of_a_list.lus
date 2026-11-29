@@ -1,0 +1,8 @@
+// memory.md, The length of a content: a list given for an erased array
+// owes that its length is `n`; a list no rule steps is an atom, whose
+// length a fact in scope gives (LUS3001 where none does).
+external listed: function (n: u64) -> List(Content(u64));
+fits = function (cells: ghost Array(u64, 3)) -> u64 { 0 };
+written = function (n: u64) -> u64 { fits(cells = [.Initialized(n), .Initialized(n), .Initialized(n)]) };
+stated = function (n: u64, long: length(listed(n)) == 3) -> u64 { fits(cells = listed(n)) };
+atom = function (n: u64) -> u64 { fits(cells = listed(n)) }; //~ ERROR LUS3001

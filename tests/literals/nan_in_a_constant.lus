@@ -1,0 +1,5 @@
+// memory.md, Floats: on literals an operation with the outcome `.Nan` is
+// stuck in a `constant` (LUS2029); one with a number computes.
+(f64) = std.floats;
+half = function () -> f64 { constant 1.0 / 2.0 };
+not_a_number = function () -> f64 { constant 0.0 / 0.0 }; //~ ERROR LUS2029

@@ -19,6 +19,22 @@ what the compiler says, and where the defect is judged to be. Run one with
   sort `free Type`, LUS2019; `decidable_order` reads `T` and is not asked.
   The compiler says LUS2002 for `decidable_order` and nothing of `T`: the
   class of a binder found is asked after the instances of later binders.
+  `usage/class_errors.lus`, `l`, is the same: `once(T = Token, value =
+  token)` is LUS2019 at `T`, and the compiler also says LUS4001 of `value`,
+  whose type reads `T`.
+- `literals/nan_in_a_constant.lus`. memory.md, Floats: an operation on
+  literals whose outcome is `.Nan` is stuck in a `constant`, LUS2029. The
+  compiler computes `constant 0.0 / 0.0`. Defect: `luminus_values`, the
+  floats the checker evaluates.
+- `modules/tokens`, `vault_spent`. tokens.md, Opening: a value that holds
+  tokens is opened for a request only where its constructor is visible;
+  elsewhere the request is LUS4022. The compiler says LUS4018
+  (`tokens/errors.rs`).
+- `tokens/opened_not_full.lus`. tokens.md, Cutting and mending: a step
+  inside a cell whose content is a variable is opened where `Full` of it
+  holds (`known`, accepted) and is LUS4005 where nothing says so
+  (`unknown`). The compiler faults at both, LUS9003, "the checker wrote a
+  term its own rules refuse: Cut".
 - `propositions/under_parameters.lus`, `not_flips`. theory.md, Rules 4, and
   syntax.md, The top level: a function type to a proposition is a
   proposition, so the definition is erased and not computed; the hole is
@@ -152,36 +168,64 @@ checker does not ask yet, and so stays unverified:
 
 ## Codes the text gives no condition for
 
-The coverage test fails on each (a code of the table no program expects).
+LUS6011, LUS6014 and LUS9005 are deleted from the table
+(`luminus_diagnostics`): nothing gave them, and the text accepts the two
+crossings and makes every budget passed LUS9002.
 
-- LUS6011 and LUS6014: compilation.md, Declared functions, says a function
-  value crosses as a C function pointer and a declared function used as a
-  value is the lambda that calls it, so both programs are accepted
-  (`externals/c_crossing.lus`, `sorted` and `applied`, pass). Nothing
-  gives either code. Defect: `luminus_diagnostics`, two rows to delete.
-- LUS9005: errors.md, Limits: every budget passed, the evaluation of a
-  `constant` among them, is LUS9002. Nothing gives LUS9005. Defect:
-  `luminus_diagnostics`, a row to delete.
 - LUS4031: memory.md, A local with an address: the frame mark is made and
   taken by the checker alone, and no program can name or take it, so no
   program can break the rule; a breach is a fault of the compiler
   (LUS9003). Given by `luminus_typing` (`typed.rs`, `take_place_frame`)
-  through `luminus_checker` (`report/usage.rs`). Defect: those two and
-  `luminus_diagnostics`.
+  through `luminus_checker` (`report/usage.rs`). The coverage test fails
+  on it.
 - LUS2016 for "no statement stands here to bind it in front"
   (`luminus_checker`: `walk/operators.rs`, `walk/places.rs`,
-  `walk/records.rs`, `walk/cells.rs`): values.md no longer names such a position, since every
-  expression that runs is in a statement (Hoisting). No program reaching
-  it was found.
+  `walk/records.rs`, `walk/cells.rs`): values.md names no such position,
+  since every expression that runs is in a statement (Hoisting). No
+  program reaching it was found.
 
 ## Sections whose codes no program is refused by for that section
 
-`sections_have_refusals` of the coverage test lists 37 pairs of a section
-and a code it names that no program's diagnostic reports with that
-section. Each is either a refusal no program writes yet, or a diagnostic
-that names another section than the one the text states the rule in (its
-maker's `found_by`). They were not read one by one in this round; the
-test prints the list.
+`sections_have_refusals` lists 31 pairs of a section and a code it names.
+Each was read. Four the text restated from another section (LUS2006 in
+concurrency.md, LUS1005, LUS1003 and LUS2016 in tokens.md, LUS3001 in
+proofs.md, `Valid`): the text now refers to the section that states them,
+and the table no longer cites the section. Programs were written for the
+others that lacked one. What is left:
+
+**The refusal is written, and the diagnostic names another section.**
+Each is a maker in `luminus_checker` that names the section after the
+arrow; the text states the rule in the section before it.
+
+- concurrency.md#atomics LUS3001, `concurrency/orders.lus` → proofs.md#decided-arithmetic (`search/decided.rs`).
+- memory.md#a-variant-in-a-cell LUS3002, `memory/variant_mend.lus` → tokens.md#the-search-for-tokens (`tokens/`).
+- memory.md#the-length-of-a-content LUS3001, `memory/length_of_a_list.lus` → proofs.md#decided-arithmetic (`search/decided.rs`).
+- memory.md#a-cell-and-its-content LUS2024, `memory/uninitialized_as_a_value.lus`, `listed` → syntax.md#application (`walk/constructors.rs`).
+- proofs.md#valid LUS3002, `memory/bytes.lus`, `keep_empty` → proofs.md#decided-equality (`search/`).
+- proofs.md#the-classical-module LUS2029, `propositions/classical_module.lus` → values.md#constants-and-keys (`walk/expression.rs`).
+- syntax.md#definitions LUS2001, `elaboration/declared_type_converts.lus`; syntax.md#blocks LUS2001, `elaboration/rebound_local.lus`; theory.md#where-marks-are-written LUS2001, `usage/kind_marks.lus` → theory.md#conversion-and-equality (`walk/definition.rs`, `walk/expression.rs`, `report/blame.rs`).
+- values.md#loop LUS2001, `loops/kept_and_written.lus` → proofs.md#equal-types (`search/deciders.rs`), and `loops/telescope.lus` → theory.md#conversion-and-equality.
+- values.md#loop LUS2012, `loops/break_with_no_value.lus` → syntax.md#blocks (`walk/statements.rs`).
+- syntax.md#inductive-types LUS2018, `inductive/free_type_used_once.lus` → theory.md#where-marks-are-written (`report/usage.rs`, `section`).
+- theory.md#where-marks-are-written LUS2019, `usage/class_errors.lus` → theory.md#the-class (`report/usage.rs`, `section`).
+- syntax.md#functions LUS2014, `elaboration/lambda_patterns.lus` → syntax.md#match (`walk/rows.rs`).
+- syntax.md#tuple-types LUS2059, `elaboration/entries_of_tuples.lus` → syntax.md#application (`walk/call.rs`, `Entries::section`: a tuple value is read as `Values`).
+- tokens.md#the-search-for-tokens LUS2002, `tokens/a_request_waits.lus`, `never` → syntax.md#application (`walk/`).
+- LUS4001 of library.md#main (`memory/main_token_left`), syntax.md#functions and syntax.md#match (`usage/count_errors.lus`, `matching/default.lus`), syntax.md#where-paths-meet, theory.md#where-marks-are-written, values.md#literals (`literals/repeated.lus`) and values.md#loop (`loops/carried_on_a_turn.lus`) → theory.md#classes: `report/usage.rs`, `section`, names Classes for every count that fails, whatever rule the count was asked by.
+
+**The refusal is written, and the compiler does not give it** (each is an
+entry above): library.md#main LUS4006 and library.md#the-stack LUS4006
+(`static` and `alloca` are not built), syntax.md#termination LUS4018 (the
+entry of an `unbounded` loop asks nothing), proofs.md#the-classical-module
+LUS4003, memory.md#floats LUS2029 (`literals/nan_in_a_constant.lus`: the
+compiler computes `0.0 / 0.0` in a `constant`; `luminus_values`),
+tokens.md#the-search-for-tokens LUS4022 (`modules/tokens`, `vault_spent`:
+the compiler says LUS4018 where a request would open a value whose
+constructor it cannot see; `tokens/errors.rs`) and LUS4005
+(`tokens/opened_not_full.lus`: the compiler faults, LUS9003 "Cut", on the
+cut of an access whose content is a variable).
+
+**No program.** library.md#the-stack LUS4019, which needs `alloca` built.
 
 ## Rules with no accepting program
 

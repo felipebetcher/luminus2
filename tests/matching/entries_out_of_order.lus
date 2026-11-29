@@ -1,0 +1,6 @@
+// syntax.md, Patterns: the entries of a pattern stand in the order of the
+// fields, and one before an entry for a field declared earlier is LUS2058,
+// whose fix puts them in order.
+Pair = type { (first: u64, second: u64) };
+ordered = function (p: Pair) -> u64 { .(first = f, second = s) = p; f };
+swapped = function (p: Pair) -> u64 { .(second = s, first = f) = p; f }; //~ ERROR LUS2058

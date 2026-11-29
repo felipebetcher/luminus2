@@ -633,7 +633,8 @@ variable takes it as a premise. `device.read` asks it.
 
 **The length.** The hole owes `Equal(length(bytes), size(T))` first, a goal of
 [Decided arithmetic](#decided-arithmetic), the length read off the form of the
-list by the rules of [Contents](#contents) (LUS3005, with what LUS3001 shows). A
+list by the rules of [Contents](#contents) (LUS3005, with the counterexample
+of Decided arithmetic). A
 type no bytes are a value of, or whose layout is not known, fails before.
 
 The bytes are then read as a written list. Bytes before the first stretch whose
