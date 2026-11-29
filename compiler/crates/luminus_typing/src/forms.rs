@@ -1146,9 +1146,13 @@ impl<'s> Typing<'s> {
             return Err(Wrong::Fault(luminus_work::run::FaultKind::DataOutOfProof).into());
         }
         self.names_its_value(subject)?;
-        // A capture is a path: what a lambda took of a local is the field
-        // read of it.
-        self.capture_narrowed(whole, type_)?;
+        // A capture is a path: what a lambda took of a local by a path
+        // written is the field read of it. A path is a variable or a
+        // projection of one, by its term: a value that only comes to a
+        // path, `{ q = pair; q }`, took the local whole.
+        if self.written_path(value.term()) {
+            self.capture_narrowed(subject.1, type_);
+        }
         self.take_subject(
             subject,
             SubjectKind::Project {
@@ -1164,6 +1168,18 @@ impl<'s> Typing<'s> {
             builder.projection(part, field)
         });
         Ok(typed)
+    }
+
+    /// Whether a term is a path written: a variable, or a projection of
+    /// a path. O(the projections).
+    fn written_path(&self, mut term: luminus_terms::Term) -> bool {
+        loop {
+            match self.work().form(term) {
+                Form::Variable(_) => return true,
+                Form::Projection { value, .. } => term = value,
+                _ => return false,
+            }
+        }
     }
 
     /// Opens the frame of a sequence that binds `slots` names, inside an

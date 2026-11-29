@@ -322,6 +322,9 @@ pub struct Raised {
     pub new: u32,
     pub undecided: u32,
     pub attempt: u32,
+    /// The captures noted before the mark: those after it were noted by
+    /// what was walked since (`capture_narrowed`).
+    pub captures: u32,
 }
 
 /// Where a part is walked: where nothing is counted, or in the counted
@@ -1741,6 +1744,7 @@ impl<'s> Counting<'s> {
             new: self.count.new_values,
             undecided: self.count.undecided.len() as u32,
             attempt: self.attempt_now(),
+            captures: self.count.captures.len() as u32,
         }
     }
 
@@ -2210,21 +2214,15 @@ impl<'s> Counting<'s> {
         });
     }
 
-    /// A field read of what the last capture took, `whole` a path of its
-    /// local: the capture is of that field alone, of type `type_`, since
-    /// a capture is a path. O(the projections of `whole`).
-    pub(crate) fn capture_narrowed(&mut self, whole: Value, type_: Value) -> Result<(), Wrong> {
-        if self.count.captures.is_empty() {
-            return Ok(());
+    /// A field read of a path walked since `since`: the captures its
+    /// walk noted, which are of the local the path starts at, are of that
+    /// field alone, of type `type_`, since a capture is a path. Whoever
+    /// asks knows the part walked is a path by its term. O(the captures
+    /// noted since).
+    pub(crate) fn capture_narrowed(&mut self, since: Raised, type_: Value) {
+        for capture in self.count.captures.iter_mut().skip(since.captures as usize) {
+            capture.type_ = type_;
         }
-        let whole = self.evaluating(|machine, work| machine.force(work, whole))?;
-        let local = self.state().region().path_of(whole);
-        if let Some(last) = self.count.captures.last_mut()
-            && local == Some(last.local)
-        {
-            last.type_ = type_;
-        }
-        Ok(())
     }
 
     /// Whether a mention of `local` where the walk stands would capture

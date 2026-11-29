@@ -1,8 +1,9 @@
 //! What no lambda captures (`language/syntax.md`, What no lambda
 //! captures): a local bound outside a lambda and mentioned inside it, in
 //! no type position, is held at `ghost` there. A capture is a path: where
-//! a field is read of the local, of a field of it at any depth, the
-//! capture is of that field (`capture_narrowed`). Its type is judged by
+//! a field is read of a path written that starts at the local, at any
+//! depth, the captures the walk of that path noted are of that field
+//! (`capture_narrowed`), and no other. Its type is judged by
 //! `Capturable` (`judgment.rs`): a fact of one thread, an `In`, refuses
 //! it, LUS4028 (`CaptureOfFactNotObjective`). An erased lambda whose
 //! result is objective under its binders captures anything: what it gives

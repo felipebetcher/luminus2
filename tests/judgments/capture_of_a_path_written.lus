@@ -1,0 +1,21 @@
+// syntax.md, What no lambda captures: a capture is the path a lambda
+// names. A field read of a path written narrows what that path captured,
+// and nothing else: not a path captured before it, where the field is
+// read in a type, and not a value that only comes to a path.
+(View, In) = std.atomic;
+apply = function (f: function (x: u64) -> u64, x: u64) -> u64 { f(x) };
+Inner = ghost type (v: View) { (n: u64, seen: In(v)) };
+field = function (v: ghost View, outer: ghost (inner: Inner(v), k: u64), x: u64) -> u64 { //~ RULE syntax.md#functions/what-no-lambda-captures
+    apply(f = function (y) { m: ghost u64 = outer.inner.n; y }, x)
+};
+then_in_a_type = function (v: ghost View, outer: ghost (inner: Inner(v), k: u64), x: u64) -> u64 {
+    apply(f = function (y) {
+        whole: ghost Inner(v) = outer.inner; //~ ERROR LUS4028
+        same: ghost Equal(outer.inner.n, outer.inner.n) = .Reflexivity;
+        y
+    }, x)
+};
+pass = function (v: ghost View, inner: ghost Inner(v)) -> Inner(v) { inner };
+through_a_call = function (v: ghost View, outer: ghost (inner: Inner(v), k: u64), x: u64) -> u64 {
+    apply(f = function (y) { m: ghost u64 = pass(v, inner = outer.inner).n; y }, x) //~ ERROR LUS4028
+};
