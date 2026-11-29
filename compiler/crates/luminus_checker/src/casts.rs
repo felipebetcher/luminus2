@@ -6,7 +6,9 @@
 //! written as a `cast` along an `ap` (`transport`), its branch walked with
 //! the name of the variable bound to the other side.
 //!
-//! Time: as `luminus_checker_tokens`, `proof_casts.rs`, beside the walk of the branch.
+//! Time: O(the dependents of the variable, by type or value) to see that
+//! nothing else names it, and as `luminus_checker_tokens`,
+//! `proof_casts.rs`, beside the walk of the branch.
 
 use luminus_rules::{Expected, Typed, Value};
 use luminus_syntax::{Node, Pattern};
@@ -27,8 +29,8 @@ use luminus_checker_tokens::proof_casts::cast_over;
 /// (`language/theory.md`, Cast). None for any other `match`. The branch
 /// is walked against `F(a)` in the scope as it stands.
 ///
-/// O(the scope) to see that nothing else names the variable, beside the
-/// walk of the branch.
+/// O(the dependents of the variable) to see that nothing else names it
+/// (`Dependents`), beside the walk of the branch.
 pub(crate) fn transport<'s>(
     check: &mut Walking<'s>,
     node: Node,
@@ -61,22 +63,21 @@ pub(crate) fn transport<'s>(
     let Some((variable, other)) = sides else {
         return Ok(None);
     };
-    for entry in 0..check.state.scope().len() {
-        let Value::Local(local) = check.state.scope()[entry].local else {
-            continue;
-        };
-        if local == variable || Value::Local(local) == scrutinee_value {
-            continue;
-        }
-        let type_ = check.local_type(local);
-        if check.names_local(type_, variable)? {
-            return Ok(None);
-        }
-        if let Some(value) = check.local_value(local)
-            && check.names_local(value, variable)?
-        {
-            return Ok(None);
-        }
+    // Nothing else in scope names the variable: its dependents by type
+    // or value (`luminus_checker_state`, `dependents.rs`).
+    let named = luminus_checker_state::dependents::dependents_of(
+        check,
+        variable,
+        (
+            luminus_checker_state::dependents::Through::TypeOrValue,
+            luminus_checker_state::dependents::Named::OrMayCome,
+        ),
+    )?;
+    if named
+        .iter()
+        .any(|&(_, local)| local != variable && Value::Local(local) != scrutinee_value)
+    {
+        return Ok(None);
     }
     // The cast reads its result where it is written: only a `match` that
     // is a cast decides its meeting before its ends.

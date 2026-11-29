@@ -111,7 +111,7 @@ pub use luminus_typing::quote::{
     Abstracted, ClosedBinder, Escape, Renaming, Restricts, Target as QuoteTarget, quote,
     quote_abstracting, quote_naming, quote_settled,
 };
-pub use luminus_typing::search::Probe;
+pub use luminus_typing::search::{Probe, ProbeAsked, ProbesInTurn};
 pub use luminus_typing::shape::{
     Application, Arms, BinderShape, Body, BodyShape, DefaultShape, EliminationShape, HeadShape,
     LiteralShape, Mentioned, NeutralShape, SequenceReader, Shape, Shaped, StatementShape, Step,

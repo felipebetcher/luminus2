@@ -73,7 +73,8 @@ the `public` names of `std.fixed_integers`, bare, and declares none of
 them; it imports what it uses of another module, `(Part) =
 std.memory;`. There is one copy of the library: a phase that changes it
 changes `library/`. A declaration of the library the compiler refuses
-fails the programs that rest on it, and no other: the run says its
+fails the programs that rest on it, its own file's among them, and no
+other: the run says its
 error, at its place in `library/`, with a note at the definition of the
 program that reached it (`language/errors.md`, What a run reports). The
 root with no path, what every run loads (the modules bare in every file
@@ -82,6 +83,26 @@ for each set of limits a program is checked under, and each program
 takes its modules from that check (`luminus_cli::Base`); a module no
 role module reaches is checked in the run of each program that reaches
 it, and a program with a `std` of its own checks its own.
+
+**The library and the examples.** Each file of `library/` and of
+`examples/` is a program of the suite too, checked whole, named by its
+folder: `library/mutex.lus`, `examples/flag.lus`. It is accepted unless
+its marks say otherwise; an example is a whole program, so it is built,
+with no mark. A file of the library checked so is the module of `std` it
+is, so its errors are said there and in the programs that reach it. The
+net of programs alone takes them, each under its tunings only in the
+run that closes a phase: a definition of the library that passes a
+budget runs it out at each tuning, and a rewrite would check the whole
+module again at each of its places.
+
+**Kept out.** The programs that run a budget of the default limits out
+today, each about a minute of checking at each place it passes one,
+are one list, `KEPT_OUT` (`luminus_cli/tests/runner`), each with the
+cause that keeps it there; a program that reaches one of them is on it
+too. A run leaves them out, and so `check.sh` does, but the run that
+closes a phase and a run whose filter names one. Each stays on
+`scratchpad/specification/failing.md`. A name comes off the list in
+the commit that closes its cause, and the list goes when it is empty.
 
 **Entries.** A program writes the entries of each call, constructor,
 tuple and pattern in the order of the declaration, named where the callee

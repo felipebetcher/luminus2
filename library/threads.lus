@@ -18,7 +18,7 @@
 // allocated by `spawn` with malloc and freed by `join` (lang.md section 5).
 
 (Event, Effects) = std.effects;
-(ThreadId, Mask) = std.invariant;
+(ThreadId, Mask, first) = std.invariant;
 (Name) = std.logical;
 
 // ---- Waits -------------------------------------------------------------------
@@ -35,6 +35,7 @@ public LevelBelow = function (a: Level, b: Level) -> proposition Type {
 };
 
 // A signal, by its name, and its level.
+#[role(Signal)]
 public Signal = ghost type { public (name: Name, level: Level) };
 
 // What a thread owes: the finite list of the signals it has to set. Each

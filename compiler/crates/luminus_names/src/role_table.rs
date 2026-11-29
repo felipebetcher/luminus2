@@ -106,6 +106,15 @@ roles! {
     List = "List",
     StaticCell = "static",
     Obligations = "Obligations",
+    // What the body of `main` is entered under and may leave at its exits
+    // (`luminus_rules`, `main_type.rs`): the `Mask` of the first thread at
+    // `.Top`, what it owes, and the `Device` of each declared address.
+    ThreadId = "ThreadId": "ghost Type",
+    FirstThread = "first": "ThreadId",
+    Bound = "Bound": "ghost Type",
+    Mask = "Mask",
+    Signal = "Signal": "ghost Type",
+    Device = "Device",
     Sign = "Sign",
     Width = "Width",
     FixedInteger = "FixedInteger",

@@ -1221,7 +1221,15 @@ impl<'s> Typing<'s> {
             Some(true) => Framed::Loop,
             _ => Framed::Function,
         };
-        let begun = self.function_begins(kind, framed);
+        // The body of `main`, the whole value of a definition of one of
+        // its types, may leave at its exits what `main` may leave
+        // (`main_type.rs`).
+        let main = if whole_value && kind == Kinded::Is(Kind::Runs) {
+            self.main_entered(asked)?
+        } else {
+            None
+        };
+        let begun = self.function_begins(kind, framed, main);
         if kind == Kinded::Is(Kind::Erased) {
             self.enter_erased();
         }

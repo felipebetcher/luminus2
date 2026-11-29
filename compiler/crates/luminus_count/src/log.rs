@@ -97,7 +97,7 @@ use luminus_work::for_rules::WorkForRules;
 use crate::action::{FunctionMark, Ran, Reason};
 use crate::evaluate::Kinding;
 use crate::layer::Counting;
-use crate::value::{Holding, Local, Origin, Value};
+use crate::value::{Global, Holding, Local, Origin, Value};
 use luminus_conversion::class::{Answered, Held};
 use luminus_conversion::layer::Aside;
 use luminus_conversion::telescope::Telescope;
@@ -962,6 +962,11 @@ pub struct Count {
     pub acted: u32,
     /// How many tracked functions stand around what is typed now.
     pub tracked: u32,
+    /// Where the function in work, or the one around the join points in
+    /// work, is the body of `main`: the first thread its `Mask` names,
+    /// where it has one. Its exits may leave what `main` may leave
+    /// (`luminus_typing`, `main_type.rs`, `left_in_main`).
+    pub main: Option<Option<Global>>,
     /// How many bodies of functions the checker runs are open around the
     /// position: nothing there is compiled.
     pub checked: u32,
@@ -1111,6 +1116,7 @@ pub struct CountMark {
     looked: usize,
     acted: u32,
     tracked: u32,
+    main: Option<Option<Global>>,
     checked: u32,
     built_at: Option<usize>,
     whole_around: Vec<bool>,
@@ -1177,6 +1183,7 @@ impl Count {
             looked: Vec::new(),
             acted: 0,
             tracked: 0,
+            main: None,
             checked: 0,
             built_at: None,
             whole_around: Vec::new(),
@@ -1373,6 +1380,7 @@ impl Count {
             looked,
             acted,
             tracked,
+            main,
             checked,
             built_at,
             whole_around,
@@ -1435,6 +1443,7 @@ impl Count {
             looked: looked.len(),
             acted: *acted,
             tracked: *tracked,
+            main: *main,
             checked: *checked,
             built_at: *built_at,
             whole_around: whole_around.clone(),
@@ -1543,6 +1552,7 @@ impl Count {
             looked,
             acted,
             tracked,
+            main,
             checked,
             built_at,
             whole_around,
@@ -1578,6 +1588,7 @@ impl Count {
         self.looked.truncate(looked);
         self.acted = acted;
         self.tracked = tracked;
+        self.main = main;
         self.checked = checked;
         self.built_at = built_at;
         self.whole_around = whole_around;
@@ -1627,6 +1638,7 @@ pub struct CountStood {
     splice: Option<(u32, u32)>,
     erased: u32,
     tracked: u32,
+    main: Option<Option<Global>>,
     checked: u32,
     serial: u32,
     standing: Standing,
@@ -1648,6 +1660,7 @@ impl CountStood {
 pub struct CountResumed {
     erased: u32,
     tracked: u32,
+    main: Option<Option<Global>>,
     checked: u32,
     flows: Vec<(Standing, u32)>,
     place: Spot,
@@ -1668,6 +1681,7 @@ impl<'s> Counting<'s> {
             splice,
             erased: self.count.erased,
             tracked: self.count.tracked,
+            main: self.count.main,
             checked: self.count.checked,
             serial: self.count.flows.last().map_or(0, |(_, serial)| *serial),
             standing: self.standing(),
@@ -1684,6 +1698,7 @@ impl<'s> Counting<'s> {
         let resumed = CountResumed {
             erased: std::mem::replace(&mut count.erased, stood.erased),
             tracked: std::mem::replace(&mut count.tracked, stood.tracked),
+            main: std::mem::replace(&mut count.main, stood.main),
             checked: std::mem::replace(&mut count.checked, stood.checked),
             flows: std::mem::replace(&mut count.flows, vec![(stood.standing, stood.serial)]),
             place: std::mem::replace(&mut count.place, stood.place),
@@ -1708,6 +1723,7 @@ impl<'s> Counting<'s> {
         let count = &mut self.count;
         count.erased = resumed.erased;
         count.tracked = resumed.tracked;
+        count.main = resumed.main;
         count.checked = resumed.checked;
         count.flows = resumed.flows;
         count.place = resumed.place;
@@ -2842,6 +2858,13 @@ impl<'s> Counting<'s> {
 
     /// The rule of a variable: it has the type of its binder, and it is
     /// used where it stands.
+    /// Where the function in work is the body of `main`, the first thread
+    /// its `Mask` names; none elsewhere, where nothing may be left.
+    /// O(1).
+    pub(crate) fn main_in_work(&self) -> Option<Option<Global>> {
+        self.count.main
+    }
+
     pub(crate) fn mention_local(&mut self, local: Local) -> Value {
         let place = self.count.place;
         self.log(Event::Use { local, place });
@@ -3014,6 +3037,7 @@ impl<'s> Counting<'s> {
         &mut self,
         kind: Kinded<Unknown>,
         framed: Framed,
+        main: Option<Option<Global>>,
     ) -> FunctionMark {
         // A tracked function emits no code, so its type is `ghost` and a
         // position may erase it; yet a value of it is called where code
@@ -3060,7 +3084,15 @@ impl<'s> Counting<'s> {
                 open,
             });
         }
+        // A join point is code of the function around it, and leaves
+        // what it leaves; any other function is the body of `main` or
+        // none.
+        let around_main = self.count.main;
+        if framed == Framed::Function {
+            self.count.main = main;
+        }
         FunctionMark {
+            around_main,
             surely: self.count.acted,
             leans: self.count.leans.len() as u32,
             raised: self.raised(),
@@ -3075,6 +3107,7 @@ impl<'s> Counting<'s> {
     pub(crate) fn function_ends(&mut self, kind: Kinded<Unknown>, begun: FunctionMark) -> Ran {
         let place = self.count.place;
         self.log(Event::EndFunction { place });
+        self.count.main = begun.around_main;
         if begun.lambda
             && let Some(lambda) = self.count.innermost_lambda()
         {

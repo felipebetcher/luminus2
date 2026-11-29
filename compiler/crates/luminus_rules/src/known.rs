@@ -16,7 +16,7 @@
 //! Time: O(the binders and the constructors of the member) to check a
 //! shape, once for each block; O(1) to ask what a member is.
 
-use crate::enumerations::{IntegerForm, ListForm};
+use crate::enumerations::{BoundForm, IntegerForm, ListForm};
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_typing::for_rules::TypingForRules;
 use luminus_work::for_rules::WorkForRules;
@@ -542,6 +542,9 @@ impl<'s> Check<'s> {
             }
             Known::List => self.is_list(global)?,
             Known::Content => self.is_content(global)?,
+            Known::Effects => self.is_effects(global)?,
+            Known::Event | Known::Exited => self.is_former_of(global, 0)?,
+            Known::Result => self.is_former_of(global, 2)?,
             Known::ArrayLength => self.is_array_length(global)?,
             Known::Replicate => self.is_replicate(global)?,
             Known::Frame => self.is_frame(global)?,
@@ -557,6 +560,12 @@ impl<'s> Check<'s> {
                 Some(Declaration::External { .. })
             ),
             Known::Opened => self.is_opened(global)?,
+            Known::Mask { first, bound } => {
+                let first = self.companion(global, first)?;
+                let bound = self.companion(global, bound)?;
+                self.is_mask(global, first, bound)?
+            }
+            Known::Device => self.is_device(global)?,
             Known::Instruction(instruction) => self.is_instruction(global, instruction)?,
             Known::Sign => self.is_enumeration(global, 2)?,
             Known::Width => self.is_enumeration(global, 4)?,
@@ -1379,6 +1388,73 @@ impl<'s> Check<'s> {
         Ok(true)
     }
 
+    /// `Mask(thread, bound)`: a declared former of two binders to a
+    /// `tracked` sort; `first` a declared value of the type of the first,
+    /// and `bound` the `type` of the second, of no binder, whose
+    /// constructors are those of `BoundForm`: `.Top` of no field, `.At`
+    /// of one.
+    fn is_mask(&mut self, global: Global, first: Global, bound: Global) -> Rule<bool> {
+        for declared in [global, first] {
+            if !matches!(
+                self.state().declaration(self.work(), declared),
+                Some(Declaration::External { .. })
+            ) {
+                return Ok(false);
+            }
+        }
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
+            return Ok(false);
+        };
+        if !matches!(
+            self.weak_head(result)?,
+            Value::Sort(Some(Class::Tracked), _)
+        ) {
+            return Ok(false);
+        }
+        let thread = self.evaluating(|machine, work| machine.type_by_rule(work, first))?;
+        if !self.same(thread, types[0])? {
+            return Ok(false);
+        }
+        let Some((_, 0)) = self.former_type(bound)? else {
+            return Ok(false);
+        };
+        if !self.is_bare(types[1], bound)? {
+            return Ok(false);
+        }
+        let constructors = self.constructor_types(bound)?;
+        if constructors.len() != BoundForm::NAMES.len() {
+            return Ok(false);
+        }
+        let top = constructors[BoundForm::Top.number() as usize];
+        let at = constructors[BoundForm::At.number() as usize];
+        Ok(self.is_bare(top, bound)?
+            && matches!(self.opened_binders(at, 1)?, Some((_, _, result)) if self.is_bare(result, bound)?))
+    }
+
+    /// `Device(T, at, part)`: a `type` of three parameters, a sort, a
+    /// `Pointer` of it and a `Part`, to a `tracked` sort.
+    fn is_device(&mut self, global: Global) -> Rule<bool> {
+        let Some((type_, 3)) = self.former_type(global)? else {
+            return Ok(false);
+        };
+        let Some((types, own, result)) = self.opened_binders(type_, 3)? else {
+            return Ok(false);
+        };
+        let pointer = matches!(
+            self.known_applied(types[1])?,
+            Some((Known::Former { memory: Some(luminus_terms::Memory::Pointer), .. }, ref given))
+                if given.len() == 1 && self.same(given[0], own[0])?
+        );
+        Ok(pointer
+            && matches!(self.weak_head(types[0])?, Value::Sort(..))
+            && self.known_head(types[2])? == Some(Known::Part)
+            && matches!(
+                self.weak_head(result)?,
+                Value::Sort(Some(Class::Tracked), _)
+            ))
+    }
+
     /// An instruction of the target: a declared function that runs. One on
     /// values takes and gives no token; one on a sequential cell takes an
     /// address at its binder `at`.
@@ -1450,6 +1526,35 @@ impl<'s> Check<'s> {
         Ok(self.is_bare(types[0], sign)?
             && self.is_bare(types[1], width)?
             && matches!(self.weak_head(result)?, Value::Sort(..)))
+    }
+
+    /// `Effects(done)`: a member, a `type` or one declared, whose type is a
+    /// function of one binder, a `List` of `Event`, to a sort, as the rule
+    /// of `main` reads its argument (`main_type.rs`).
+    fn is_effects(&mut self, global: Global) -> Rule<bool> {
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
+            return Ok(false);
+        };
+        if !matches!(self.weak_head(result)?, Value::Sort(..)) {
+            return Ok(false);
+        }
+        let Some((Known::List, item)) = self.known_applied(types[0])? else {
+            return Ok(false);
+        };
+        Ok(match item[..] {
+            [item] => {
+                matches!(self.known_applied(item)?, Some((Known::Event, ref none)) if none.is_empty())
+            }
+            _ => false,
+        })
+    }
+
+    /// A `type` of `parameters` parameters: what the rule of `main`
+    /// reads of `Effects`, `Event`, `Exited` and `Result`, each applied
+    /// to its parameters and compared (`main.rs`).
+    fn is_former_of(&mut self, global: Global, parameters: u32) -> Rule<bool> {
+        Ok(matches!(self.former_type(global)?, Some((_, count)) if count == parameters))
     }
 
     fn former_type(&mut self, global: Global) -> Rule<Option<(Value, u32)>> {

@@ -18,10 +18,6 @@ what the compiler says, and where the defect is judged to be. Run one with
   whose type reads a binder that failed is not): `once(T = Token, value =
   token)` is LUS2019 at `T`, and the compiler also says LUS4001 of
   `value`, whose type reads `T`.
-- `modules/tokens`, `vault_spent`. tokens.md, Opening: a value that holds
-  tokens is opened for a request only where its constructor is visible;
-  elsewhere the request is LUS4022. The compiler says LUS4018
-  (`luminus_checker_tokens/errors.rs`).
 - `tokens/opened_not_full.lus`. tokens.md, Cutting and mending: a step
   inside a cell whose content is a variable is opened where `Full` of it
   holds (`known`, accepted) and is LUS4005 where nothing says so
@@ -91,31 +87,23 @@ what the compiler says, and where the defect is judged to be. Run one with
   rule of a goal there, is proved by the rule, its conditions hypotheses
   in scope. The compiler says LUS2002: the driver of goals reads rules only
   at a head that has a decider.
-- `traits/declared_ahead.lus`. syntax.md, Attributes: `#[instance]`
-  before a forward declaration is the definition's, and counts from the
-  declaration; one written before both is LUS1015. The parser now keeps
-  the attributes of a declaration (`Statement::attributes`), and the
-  checker reads none of them (`luminus_checker/definition.rs`, the arm of
-  `StatementForm::Declaration`): `display` finds no instance (LUS2002).
-- An `unbounded` loop entered where an `Obligations(_, .Nil)` answers.
-  syntax.md, May not end: the loop carries the token, taken at its entry
-  and at each call of its name. The rules refuse a loop whose function
-  type carries none (`luminus_typing`, `join.rs`, `carries_obligations`,
-  LUS4018), and the checker never writes one: `concurrency/waits.lus`,
-  `spins`, is refused where the text accepts it, and so are the
-  `unbounded` loops of `library/system.lus` (`wait_ever`),
-  `library/mutex.lus` and `library/arc.lus`, which no program reaches.
-  Defect: the checker, `luminus_checker`, `loops.rs`, `loop_`: for an
-  `unbounded` loop the carried tokens must hold a request of
-  `Obligations(_, .Nil)` (the known name of the role `Obligations`, at
-  the empty list the rules recognize, `is_empty_list`), answered by the
-  search at the entry as a binder taken is, so
-  the join point's type has that binder and each call of its name passes
-  it again; where the search finds none it writes the type without it
-  and the rule's LUS4018 stands.
-- `memory/device_in_main`. library.md, `main`: the whole `Device` of each
-  declared `Pointer` is in scope in `main`, so `read(at = UART0)` finds it.
-  The compiler says LUS4018: `main` is given no `Device`.
+- `traits/declared_ahead.lus`, `used_early`. tokens.md, From where an
+  instance counts: an instance declared ahead counts from its
+  declaration. The checker reads the attributes of a declaration now, as
+  the definition's (`luminus_checker`, `definition.rs`, the arm of
+  `StatementForm::Declaration`), and states the instance there, so `used`
+  and the instance written twice say what the text says. `used_early`,
+  between the declaration and the definition, reads the table through
+  `display` and names neither, so it is a block of its own, which ends
+  before the block of the declaration and its definition and is checked
+  first (`luminus_names`, `blocks.rs`, The order): the instance is not in
+  the table yet, LUS2002. The text says a block reads the instances of
+  the blocks that stand before it, and that a definition that reads an
+  instance before its body is written is a cycle; which of the two
+  governs a block that reads it without naming it is for the text to say.
+  Where the first, the program is wrong; where the second, the order of
+  blocks must stand the block of an instance declared ahead at its
+  declaration.
 - `memory/static_cells` and `memory/static_linear`. values.md,
   `memory.static`, and library.md, `main`: `static` as the whole value of a
   top-level definition makes a cell, written through its address in `main`;
@@ -139,6 +127,23 @@ what the compiler says, and where the defect is judged to be. Run one with
   does not write the call as a cell, or `memory.lus`, whose declaration
   says otherwise.
 
+- `loops/trace_at_an_exit.lus`. syntax.md, Where paths meet, Logs: a loop
+  whose turns do effects and whose exit gives the result of the function
+  around it is accepted. The compiler says LUS2001 at the call of the
+  loop: the exit, a step that cannot wait, reads the trace through the
+  one door (`luminus_checker_asking`, `heads.rs`, `where_it_stands`),
+  which keeps every part of the head the reading met unsolved, the parts
+  a probe that failed met included: taking `done` off
+  `.Prepend(.Put(..), join(done, part))` first compares the whole with
+  `done` (`log_entries.rs`, `layer`), meets the part, and keeps it at
+  its value at the entry, though the join then takes `done` off with the
+  part open; and a cast of the token met (`proof_casts.rs`,
+  `cast_where_equal`) does the same. Defect: the door keeps what a
+  reading met, not what its answer rests on. A reading whose answer holds
+  with every part left open (`Stands::AsItStands`) needs none kept; the
+  door must try that first and keep only where it fails, which asks each
+  of its readers (some hundred, by `where_it_stands` and
+  `converts_where_it_stands`) to say how it reads as it stands.
 - `memory/path_read_not_full.lus`, `by_path`. memory.md, A cell and its
   content: reading a content that is not full is LUS4005, which a call of
   `read_at` says (`called`). A path, `x = at[3]`, says LUS2001, "no value
@@ -209,6 +214,88 @@ what the compiler says, and where the defect is judged to be. Run one with
   of constructors), which must read first whether the type is a
   proposition, as `values_of.rs` is read for a quotient.
 
+## The library and the examples, checked whole
+
+Every file of `library/` and `examples/` is a program of the suite
+(`tests/CLAUDE.md`, The library and the examples), named by its folder,
+`library/mutex.lus`; an example is built. Of 49, 30 fail: 126 errors
+stand in their own files, 32 in 19 examples and 94 in 11 files of the
+library. A program also says the errors of a module it reaches: the 20
+of `logical.lus` at `arc`, `mutex`, `arc_shared`, `mutex_counter` and
+`slots`, and those of `rounding.lus` at `error`. Each class below
+names its errors by file and line; "at a read" marks a judgment made
+from the error and its line alone.
+
+**The file says what the text does not allow.**
+
+- `system.lus` 548, 765, 1383, 1469, 1567, LUS2059: an entry with no
+  name where the callee runs (syntax.md, Application); `--fix` writes it.
+- `rounding.lus` 3737, 5057, LUS2024: `.NonNegative` is of `Integer`,
+  written at a `Natural`.
+- `logical.lus` 225, 226, 266 (2), 1239, 1405, 1411, 1417, 1423, 1429,
+  1435, 1441, 1468, 1478, 1489, 1499, 1510, 1521, 1533, 1899, LUS4028:
+  a lambda captures a binder whose type is applied to a type variable,
+  `Law(S)`, which `Capturable(S)` must answer (syntax.md, Functions); the
+  file takes none.
+- `arc_shared.lus` 79 and `mutex_counter.lus` 93, LUS2001 (`ThreadId`,
+  found `Signal`), and `halves.lus` 93 (`List(Event)`, found `Signal`):
+  `threads.start` and `spawn` called with the entries of an older
+  signature, at a read.
+- `system.lus` 1677, 1715, LUS2001: a result `Effects(done)` of a body
+  that does effects, at a read.
+
+**The checker.**
+
+- LUS4008 where a token at an address of a cell of another type stands
+  in scope (the two "are not of one type, and no equation of them can be
+  stated"): `binary_search.lus` 174, `bits.lus` 174, `exposed.lus` 35,
+  `lend.lus` 29, `table.lus` 76, `widths.lus` 92, `words.lus` 32 (each
+  a `puts` beside a local with an address or bytes of one), `arc.lus`
+  906, 939. Two roots of other types are told apart by nothing
+  (`luminus_checker_asking`, `addresses.rs`): one class.
+- LUS9003, faults: `arc.lus` 414, `linked_list.lus` 498, 643 (a read of
+  what is not known yet, item 3's class); `array_list.lus` 671,
+  `stream.lus` 137, `lanes.lus` 260 (`Malformed`); `array_list.lus`
+  797, `table.lus` 38 (an argument not of its binder's type; `table` is
+  `[e; n]` at an array, the class of `[.Uninitialized; n]`);
+  `system.lus` 479, 1540 (an unknown given a value it may not hold);
+  `error.lus` 83 (a certificate that does not refute what it reads).
+- LUS4018 at a lambda of no binder that fills an invariant's content
+  (`flag.lus` 74, `mutex.lus` 161, `arc.lus` 667), and LUS2002, "a move
+  the checker cannot write here" (`flag.lus` 156, `halves.lus` 81,
+  `slots.lus` 406, `arc.lus` 766, `mutex.lus` 246): the two classes of
+  `examples/flag.lus` below.
+- LUS4001, a field of a call opened in a pattern, "used by one branch and
+  not another" or left on a path: `files.lus` 37, 38, `system.lus` 662,
+  666, 838, 840, 1319, 1368, `mutex.lus` 497, `arc.lus` 723, 1090,
+  `linked_list.lus` 420, at a read.
+- LUS4001, an erased value used where a value must exist: `arc.lus` 796,
+  1094, 1103, 1126, at a read.
+- LUS9004, the token `may` is not searched: `system.lus` 520, 1732, 1747.
+- `static` not built (item 7): `counter.lus` 20 (LUS2029), 29 (LUS2040),
+  33 (LUS4018). `lock` spins `unbounded` (item 5): `mutex_counter.lus` 61.
+- Not read further: `array_list.lus` 160, 431, 599 (LUS2011 at an index
+  of an array), 484 (LUS4018); `table.lus` 43, `heap.lus` 15 (LUS2029, a
+  constant stuck at a call); `table.lus` 48, 60, `tagged.lus` 41
+  (LUS4005); `linked_list.lus` 236 (LUS4023), 254 (LUS4028), 340, 391
+  (LUS2002), 608 (LUS4020); `stream.lus` 38, 98, 202, 265, 317 (LUS2002
+  `thread`), 103, 109, 322 (LUS2024 at a `Stream` record), 344, 404
+  (LUS2011 `Open`); `system.lus` 437 (LUS2001, `Type` and `ghost Type`);
+  `chain.lus` 162 (LUS2008 of a binder with no name);
+  `arc_shared.lus` 37 (LUS2001 of an `Access`).
+
+**A budget passed, LUS9002.** `rounding.lus` 497, 2368, 2478, 4492, 6143,
+6202, 6261, 6321; `system.lus` 360 (and so `stream.lus`, which reaches
+it); `floating.lus` 180; `lanes.lus` 124, 278. Each runs out the default
+budget, about a minute of checking, so `rounding.lus` alone takes five:
+the count is the finding, its cause not read. These files, and
+`error.lus`, which reaches `rounding.lus`, are kept out of a run but the
+closing run (`tests/CLAUDE.md`, Kept out).
+
+**A proof not found.** `arc.lus` 1253 and `memory.lus` 2330 (LUS3001),
+`bytes.lus` 2344 (LUS3002), `logical.lus` 2158 (LUS2001): the search or
+the file's proof, not read.
+
 ## The library, and what stays unverified
 
 The library now says what the text says: `threads.lus` has `Level`,
@@ -225,12 +312,32 @@ checker does not ask yet, and so stays unverified:
   waits on: library.md lists them as roles, and a role the checker does
   not know is LUS1015 (library.md, Roles). Defect: the checker's table of
   roles (`luminus_names`, `role_table.rs`).
-- `main` is given no `Obligations(first, .Nil)` (library.md, `main`), so
-  the `unbounded` loop of `examples/flag.lus` cannot be entered from it.
-  Defect: the checker.
+- `examples/flag.lus`, built: `main` holds its `Mask` and `Obligations`
+  now, and the loop of `wait` carries them. Two refusals stand, neither
+  of the text: `fill = function () { }` of `start` (LUS4018, the content
+  of the invariant built from what the lambda's environment holds), and
+  `state = (at = done.pointer)` of `threads.start` (LUS2002, the halves
+  of the Stake and the Seen cut by a move inside a tuple given as an
+  entry). Not reached in this round.
 - A turn that waits (values.md, How it ends, 3) and a server loop (4) are
   not read: `loops/server.lus`, `serve`, is LUS5005 where the text accepts
-  it. Defect: the checker (`luminus_checker/loops.rs` and the measure).
+  it. Neither has a verdict in the rules: a join point ends by an order of
+  its binders or is `unbounded` (`luminus_typing`, `join.rs`,
+  `InAttempt<JoinFunction>::ends`, `JoinEnds` of `luminus_terms`). What a
+  server loop asks of each call, that the turn's `did` holds an event
+  `Observable` holds of, is a fact of two traces, the one at the head of
+  the turn and the one the call passes, and the call's arguments name only
+  the second: a binder of the join point cannot name the caller's. The
+  rule must read it at each call, as `goes_down` reads a structural
+  descent, from evidence the checker states with the block (a proof of
+  progress for each call, over the head's binder and the call's argument
+  of the trace, whose type names the role `Observable`, which no
+  declaration plays yet), and its ending kind is a third `JoinEnds`, which
+  carries the `Obligations` as `unbounded` does and makes nothing around
+  it one that may not end. A turn that waits asks the same of a signal
+  observed unset in the atomic step that read the turn's decision, and a
+  measure bounded by the entry's. Not written in this round, and so
+  `library/mutex.lus`'s `lock` still spins `unbounded`.
 - `Below` at a wait is a hole the arithmetic decides as written; whether
   `join` is the only wait that asks it is not checked of `mutex.lus`.
 - `examples/mutex_counter.lus`: a thread `spawn` makes owes its end until
@@ -240,6 +347,11 @@ checker does not ask yet, and so stays unverified:
   rather than spin without a bound. Not written in this round.
 - The externals added (`Obligations`, `make_signal`, `set_signal`,
   `level_of`) have no lemma in `model/` yet (README.md, What is trusted).
+- library.md, `main`: the body of `main` is entered under the `Device` of
+  each declared value of type `Pointer(T)`. The checker proposes those of
+  the root module alone (`luminus_checker`, `root_module.rs`,
+  `declared_addresses`); a register declared in a module it reaches gets
+  none, and no program shows it yet.
 
 ## Codes the text gives no condition for
 
@@ -285,18 +397,13 @@ arrow; the text states the rule in the section before it.
 **The refusal is written, and the compiler does not give it** (each is an
 entry above): library.md#main LUS4006 and library.md#the-stack LUS4006
 (`static` and `alloca` are not built),
-tokens.md#the-search-for-tokens LUS4022 (`modules/tokens`, `vault_spent`:
-the compiler says LUS4018 where a request would open a value whose
-constructor it cannot see; `luminus_checker_tokens/errors.rs`) and LUS4005
-(`tokens/opened_not_full.lus`: the compiler faults, LUS9003 "Cut", on the
+tokens.md#the-search-for-tokens LUS4005 (`tokens/opened_not_full.lus`: the compiler faults, LUS9003 "Cut", on the
 cut of an access whose content is a variable).
 
 **No program.** library.md#the-stack LUS4019, which needs `alloca` built.
 
 ## Rules with no accepting program
 
-`rules_have_programs` lists nine: `compilation.md` (its intro, Values,
+`rules_have_programs` lists eight: `compilation.md` (its intro, Values,
 Symbols, Atomics), which need a program that runs; `concurrency.md#waits`
-and its three lead-ins, and `syntax.md#termination/may-not-end`, which
-need the checker to give an `unbounded` loop the `Obligations` of its
-thread.
+and its three lead-ins, which need a turn that waits read.

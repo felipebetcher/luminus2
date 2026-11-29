@@ -12,8 +12,10 @@
 //!   one more feature is answered as it was (`meetings/`).
 //!
 //! A filter is a part of a path under `tests/`, so it names one program or
-//! one folder; with none, every program runs. `tunings=all` takes every
-//! tuning in the net of programs, as the run that closes a phase does.
+//! one folder; with none, every program runs but those `runner::KEPT_OUT`
+//! lists, which a run takes where a filter names them. `tunings=all` takes
+//! every tuning in the net of programs, and every program, as the run that
+//! closes a phase does.
 //! `rewrite=`, `pairs`, `pairs=all`, `brief` and `write-table` are of
 //! meetings. The nets of a run are those it names with `net=`, or else
 //! those its options are of, or else both. Meetings makes one check of
@@ -155,7 +157,8 @@ fn main() -> ExitCode {
         eprintln!("{how}");
         return ExitCode::FAILURE;
     }
-    let programs = programs(&filters);
+    let mut programs = programs(&filters);
+    programs.retain(|(name, _)| !runner::kept_out(name, taken, &filters));
     if programs.is_empty() {
         eprintln!("no program under tests/ matches");
         return ExitCode::FAILURE;
@@ -229,7 +232,7 @@ fn main() -> ExitCode {
     let mut passed = broken == 0;
     let checked = programs
         .iter()
-        .filter(|(name, _)| !name.starts_with("syntax/"))
+        .filter(|(name, _)| !name.starts_with("syntax/") && !runner::beside(name))
         .count();
     if run.nets.programs {
         let mut count = 0;
@@ -276,7 +279,11 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
     if run.nets.programs {
         first.failed = written(&program, &checked, run.tunings)?;
     }
-    if run.nets.meetings {
+    // The library and the examples are checked by the net of programs
+    // alone: a rewrite checks its whole program again at each place, and
+    // a file of the library is a module that many programs of `tests/`
+    // write for one feature each.
+    if run.nets.meetings && !runner::beside(name) {
         first.met = Some(meetings::Original::read(
             name,
             path,

@@ -29,6 +29,7 @@
 (Pointer, Part, Fractional, Divisible, at_offset, at_cell) = std.memory;
 (Plain) = std.bytes;
 
+#[role(Device)]
 public Device = tracked type (T: Type = _, at: Pointer(T), part: Part = 1) { () };
 
 // Any part reads. The result says nothing of `got`. Two reads of one register

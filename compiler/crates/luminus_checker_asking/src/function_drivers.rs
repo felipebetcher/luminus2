@@ -49,7 +49,7 @@ pub(crate) fn signature_binder(check: &Asking<'_>, node: Node, position: u32) ->
     let binders: Vec<Node> = binders.collect();
     match of_signature(check, &binders).get(position as usize)? {
         Item::Binder(node) | Item::Hole(node) => Some(*node),
-        Item::Closed(..) => None,
+        Item::Closed(..) | Item::Stated(..) => None,
     }
 }
 
@@ -243,12 +243,23 @@ pub enum Item {
     /// place among `CheckerState::closed`, with the node of the member
     /// (`luminus_checker`, `local.rs`).
     Closed(u32, Node),
+    /// A binder with no name the walk states, of the type it gives, found
+    /// at each call: what a thread owes, `Obligations(thread, .Nil)`,
+    /// which an `unbounded` loop carries where code runs
+    /// (`language/syntax.md`, May not end), of the type of the token the
+    /// search found at the entry, with the `loop`; and what the body of
+    /// `main` is entered under (`language/library.md`, `main`), with the
+    /// function.
+    Stated(Node, Value),
 }
 
 impl Item {
     pub fn node(self) -> Node {
         match self {
-            Self::Binder(node) | Self::Hole(node) | Self::Closed(_, node) => node,
+            Self::Binder(node)
+            | Self::Hole(node)
+            | Self::Closed(_, node)
+            | Self::Stated(node, _) => node,
         }
     }
 }

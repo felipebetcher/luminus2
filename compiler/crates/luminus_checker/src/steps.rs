@@ -293,10 +293,14 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
     let resumed = luminus_checker_state::checker::where_entry_stands(check, there, |check| {
         let later = &walk.later;
         luminus_rules::Typing::resumed(check, later, walk.step, |check, step| {
-            // Moves are found where their request stood: the search
-            // reads the path to there.
-            let stood = matches!(step, Taken::Tokens(TokensStep::Moves(_)))
-                .then(|| luminus_checker_state::path_index::stand_at(check, Some(later)));
+            // Moves, and the tokens a call of a loop is given, are found
+            // where their request stood: the search reads the path to
+            // there, not to where the body of the loop ended.
+            let stood = matches!(
+                step,
+                Taken::Tokens(TokensStep::Moves(_)) | Taken::Walk(Step::Turn { .. })
+            )
+            .then(|| luminus_checker_state::path_index::stand_at(check, Some(later)));
             let outcome = crate::front::closed(check, |check| match chosen {
                 None => step.go_on(check),
                 Some(choice) => step.chosen(check, choice),

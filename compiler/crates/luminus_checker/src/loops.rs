@@ -15,8 +15,14 @@
 //! the entry found (`entry_invariants`). A token a use on the path spent is asked of the search at a call
 //! and at an end. A local with an address the loop writes is no written
 //! variable: the value of its cell is one, erased, and the access to the
-//! cell holds it (`with_cells`). A loop at an end of another part gives
-//! that part's result only where it jumps to a loop around it; any other
+//! cell holds it (`with_cells`). An `unbounded` loop where code runs
+//! carries what its thread owes with nothing owed, `Obligations(thread,
+//! .Nil)` (`language/syntax.md`, May not end): an invariant with no name
+//! the checker writes, of the type the search answered at the entry
+//! (`owed_at_entry`), so the join point's type has the binder the rule
+//! asks and each call finds it again; where no token answers, the loop is
+//! written without it and the rule refuses it (LUS4018). A loop at an end
+//! of another part gives that part's result only where it jumps to a loop around it; any other
 //! is a value there, with a result of its own (`paths.rs`, `hands_on`).
 //!
 //! A join point, a loop and a label are handed the values used once that
@@ -534,8 +540,18 @@ pub(crate) fn loop_<'s>(
     // The entry is a path of the loop's head: its invariants are found
     // before the body, and a token one takes is spent there, so the loop
     // does not carry it.
-    let invariants: Vec<Item> = invariants.into_iter().flatten().map(Item::Binder).collect();
-    let entry = entry_invariants(check, node, &written, &invariants)?;
+    let mut invariants: Vec<Item> = invariants.into_iter().flatten().map(Item::Binder).collect();
+    // An `unbounded` loop where code runs carries what its thread owes
+    // with nothing owed, found at its entry as an invariant is.
+    let owed = match unbounded {
+        true => owed_at_entry(check, node)?,
+        false => None,
+    };
+    if let Some((type_, _)) = &owed {
+        invariants.push(Item::Stated(node, *type_));
+    }
+    let found_owed = owed.map(|(_, held)| held);
+    let entry = entry_invariants(check, node, &written, &invariants, found_owed.as_ref())?;
     // An invariant's name hides the local of that name around the loop.
     let mut bound = written.clone();
     let statement = check.state.statement();
@@ -1472,6 +1488,7 @@ fn entry_invariants<'s>(
     node: Node,
     written: &[&'s str],
     invariants: &[Item],
+    owed: Option<&luminus_checker_asking::token_requests::Held>,
 ) -> Stopping<Option<Entry>> {
     if invariants.is_empty() {
         return Ok(None);
@@ -1544,6 +1561,18 @@ fn entry_invariants<'s>(
                 )
                 .map(luminus_checker_tokens::checked::Answer::from);
             }
+            // What the thread owes is the token the entry found.
+            let at = position - written.len();
+            if let (Some(Item::Stated(..)), Some(held)) = (invariants.get(at), owed) {
+                let part = luminus_checker_tokens::moves::written(check, held)?;
+                return luminus_checker_tokens::checked::checked(
+                    check,
+                    node,
+                    part,
+                    parameter.expected,
+                )
+                .map(luminus_checker_tokens::checked::Answer::from);
+            }
             crate::call::argument(check, node, None, parameter, &signs[position])
         })
     })?;
@@ -1557,6 +1586,78 @@ fn entry_invariants<'s>(
         whole,
         found: opened[written.len()..].to_vec(),
     }))
+}
+
+/// What an `unbounded` loop carries of what its thread owes, where code
+/// runs (`language/syntax.md`, May not end): `Obligations(thread, .Nil)`,
+/// the thread found, asked of the search at the entry with its moves
+/// written in front, and the token that answered. None where nothing
+/// runs, where the run plays no `Obligations`, and where no token
+/// answers: the loop is then written without it, and the rule of a
+/// join point that may not end says what is owed (LUS4018). O(one
+/// request).
+fn owed_at_entry(
+    check: &mut Walking<'_>,
+    node: Node,
+) -> Stopping<Option<(Value, luminus_checker_asking::token_requests::Held)>> {
+    use luminus_checker_state::checker::Tried;
+    use luminus_names::role_table::Role;
+    if matches!(
+        check.kind_here(),
+        luminus_rules::terms::Kind::Erased | luminus_rules::terms::Kind::Tracked
+    ) || !luminus_checker_asking::library::role_in_scope(check, Role::Obligations)
+    {
+        return Ok(None);
+    }
+    let tried = luminus_checker_state::checker::attempt(check, |check| {
+        let Some(former) = luminus_checker_asking::library::role_value(check, Role::Obligations)?
+        else {
+            return Ok(Tried::GivenUp(()));
+        };
+        let Some(declared) = check.type_of_value(former)? else {
+            return Ok(Tried::GivenUp(()));
+        };
+        // `Obligations(thread, owed)`: the thread is found, and the list
+        // owed is the empty one at the type of its binder.
+        let mut telescope = check.telescope(declared)?;
+        let thread_type = check.parameter(&telescope)?;
+        let thread_type = check.written_typed(thread_type)?;
+        let expected = check.as_expected(&thread_type)?;
+        let (_, thread) = luminus_checker_asking::unify::unknown_at(
+            check,
+            expected,
+            at_node(node),
+            luminus_checker_state::unknowns::Purpose::Part,
+        )?;
+        let thread = check.value(&thread)?;
+        luminus_checker_asking::unify::give_fitted(check, &mut telescope, thread)?;
+        let list = check.parameter(&telescope)?;
+        let empty = luminus_rules::enumerations::ListForm::Nil.number() as usize;
+        let Some(nothing) =
+            luminus_checker_asking::unify::constructor_fields(check, list, empty, &[])?
+                .and_then(|at| at.value)
+        else {
+            return Ok(Tried::GivenUp(()));
+        };
+        let Some(type_) = luminus_checker_asking::library::library_value(
+            check,
+            Role::Obligations,
+            &[thread, nothing],
+        )?
+        else {
+            return Ok(Tried::GivenUp(()));
+        };
+        Ok(
+            match luminus_checker_tokens::answer(check, node, type_, None)? {
+                Some(held) => Tried::Kept((type_, held)),
+                None => Tried::GivenUp(()),
+            },
+        )
+    })?;
+    Ok(match tried {
+        Tried::Kept(found) => Some(found),
+        Tried::GivenUp(()) => None,
+    })
 }
 
 /// What the entry of a loop found of its invariants (`entry_invariants`):
@@ -1877,7 +1978,14 @@ pub(crate) fn handed_locals<'s>(
     let mut next = 0;
     while let Some(&(_, _, of)) = handed.get(next) {
         next += 1;
-        for (position, dependent) in luminus_checker_state::dependents::dependents_of(check, of)? {
+        for (position, dependent) in luminus_checker_state::dependents::dependents_of(
+            check,
+            of,
+            (
+                luminus_checker_state::dependents::Through::Type,
+                luminus_checker_state::dependents::Named::AsItStands,
+            ),
+        )? {
             if handed.iter().any(|&(_, _, local)| local == dependent)
                 || (!read_locals.contains(&dependent) && used_once(check, dependent))
             {

@@ -506,8 +506,12 @@ pub enum Reach {
 fn stated_row(block: &Arc<Block>, member: Member) -> Option<StatedRow> {
     let known = block.known(member)?;
     match known {
-        Known::Content => return Some(StatedRow::Content),
-        Known::List => return Some(StatedRow::List),
+        Known::Content
+        | Known::List
+        | Known::Effects
+        | Known::Event
+        | Known::Exited
+        | Known::Result => return Some(StatedRow::Alone(known)),
         _ => {}
     }
     let (stating, named) = known.stating()?;

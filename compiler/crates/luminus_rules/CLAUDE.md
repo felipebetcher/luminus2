@@ -57,7 +57,8 @@ every crate are named below by their file. This crate holds:
   a block (`ends.rs`), admission (`admitted.rs`), positivity, copies,
   crossing to C, the cycles of termination (`termination.rs`), what a
   block states it knows (`known.rs`), and what whoever proposes states
-  through the check (`declaring.rs`);
+  through the check
+  (`declaring.rs`);
 - what the checker and the other crates use of the rules, given from
   the crates below (`lib.rs`), and what they read of terms (`terms`),
   which holds no builder: whoever drives the rules depends on this

@@ -255,7 +255,8 @@ fn said(judgment: Judgment) -> (Code, &'static str, &'static str) {
 /// that ends in `depth(P) <= e` or `depth(P) < e`, its binders new
 /// unknowns that `P`, compared with the part, fixes, at the values found.
 /// Each is a hypothesis the term holds, read by the arithmetic as it
-/// stands. O(the atoms of `depth` times the facts of function type).
+/// stands. O(the atoms of `depth` times the facts of function type that
+/// end in an order of the numbers), found by the head of their result.
 pub(crate) fn depth_bounds(
     check: &mut Searching<'_>,
     goal: &crate::deciders::Goal<'_>,
@@ -273,7 +274,21 @@ pub(crate) fn depth_bounds(
     if parts.is_empty() {
         return Ok(Vec::new());
     }
-    let facts = goal.function_facts(check)?;
+    // A bound is `depth(P) <= e` or `depth(P) < e`: the facts that end
+    // in either order of the numbers.
+    let mut orders = Vec::new();
+    for role in [
+        luminus_names::role_table::Role::NaturalLess,
+        luminus_names::role_table::Role::NaturalLessOrEqual,
+    ] {
+        if let Some((block, member)) = check.state.role(role) {
+            orders.push((
+                luminus_checker_state::checker::address(Some(block)).unwrap_or(0),
+                member.index() as u32,
+            ));
+        }
+    }
+    let facts = goal.function_facts_ending_in(check, &orders)?;
     let mut found = Vec::new();
     for part in parts {
         for &(value, type_) in &facts {

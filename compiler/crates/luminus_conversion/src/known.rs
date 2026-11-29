@@ -359,6 +359,9 @@ impl<'s> Converting<'s> {
     /// known former. A rule reads which constructor it is through the
     /// table of that former (`luminus_values`, `enumerations.rs`).
     pub fn known_constructed(&mut self, value: Value) -> Result<Option<(Known, u32)>, Wrong> {
+        // A value is read at its weak head: an argument of a type is
+        // suspended until then.
+        let value = self.weak_head(value)?;
         let Some((constructor, number)) =
             self.evaluating(|machine, work| machine.constructor_of(work, value))?
         else {

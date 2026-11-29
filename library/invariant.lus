@@ -28,9 +28,11 @@
 // the thread that runs main, and `spawn` of threads.lus gives the function it
 // runs the identity of the new thread.
 
+#[role(ThreadId)]
 public external ThreadId: ghost Type;
 #[instance]
 public external objective_of_thread_id: Objective(ThreadId);
+#[role(first)]
 public external first: ThreadId;
 
 // ---- The types -------------------------------------------------------------
@@ -77,6 +79,7 @@ public external Permanent: function (name: Name) -> ghost Type;
 public external objective_of_permanent: function (name: Name) -> Objective(Permanent(name));
 
 // The bound of a Mask: .Top, above every level, or .At(level).
+#[role(Bound)]
 public Bound = ghost type {
     public Top,
     public At(level: Natural),
@@ -98,7 +101,7 @@ public Below = function (level: Natural, bound: Bound) -> proposition Type {
 // (lang.md 4.2). The function a thread runs takes that of its thread at .Top
 // and gives it back at .Top. No function makes a Mask: `open` lowers it and
 // `close` gives it back.
-#[depth(bound)]
+#[role(Mask), depth(bound)]
 public external Mask: function (thread: ThreadId, bound: Bound) -> tracked Type;
 
 // The token of an invariant that is open. It records the Mask that its `open`

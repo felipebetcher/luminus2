@@ -807,28 +807,35 @@ impl Goal<'_> {
         Ok(found)
     }
 
-    /// The facts of function type, innermost first (`luminus_checker_asking`, `unify.rs`,
-    /// `function_facts`): those the goal holds where it is a branch or a
-    /// part, else the binders opened, then those of the scope.
-    pub(crate) fn function_facts(
+    /// The facts of function type whose result is a call of one of `heads`,
+    /// innermost first (`luminus_checker_asking`, `unify.rs`,
+    /// `function_facts_ending_in`): those the goal holds where it is a
+    /// branch or a part, else the binders opened, then those of the scope.
+    pub(crate) fn function_facts_ending_in(
         &self,
         check: &mut Searching<'_>,
+        heads: &[(usize, u32)],
     ) -> Stopping<Vec<(Value, Value)>> {
         let mut found = Vec::new();
+        let ends_in = |check: &mut Searching<'_>, type_: Value| -> Stopping<bool> {
+            Ok(luminus_checker_asking::unify::result_called(check, type_)?
+                .is_some_and(|head| heads.contains(&head)))
+        };
         if let Some(within) = &self.within {
             for &(proof, type_) in within.hypotheses.iter().rev() {
-                if matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
+                if ends_in(check, type_)? {
                     found.push((proof, type_));
                 }
             }
             return Ok(found);
         }
         for &(local, type_, _) in self.parameters().rev() {
-            if matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
+            if ends_in(check, type_)? {
                 found.push((Value::Local(local), type_));
             }
         }
-        for fact in luminus_checker_asking::unify::function_facts(check, self.own)? {
+        for fact in luminus_checker_asking::unify::function_facts_ending_in(check, self.own, heads)?
+        {
             if self.aside != Aside::None
                 && !matches!(danger(check, fact.0, self.hole())?, Danger::None)
             {

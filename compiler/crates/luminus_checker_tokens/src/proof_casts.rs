@@ -30,7 +30,8 @@
 //! the two types on the paths that differ) comparisons, for each pair
 //! O(the equations in scope kept under the head of either side) for an
 //! equation (`luminus_checker_asking`, `unify.rs`, `equations_of_sides`), and decided equality only
-//! where the arguments of a pair do not come out.
+//! where the arguments of a pair do not come out. The casts planned are
+//! written in a loop, innermost first (`casts_over`).
 
 use crate::checked::{checked, sort, with_its_type};
 use crate::layer::Tokens;
@@ -597,22 +598,23 @@ pub(crate) fn waiting_proof(
 }
 
 /// The casts in turn over a value: the last is outermost, and each
-/// takes the one before as its value. Nests once for each cast, which
-/// is one for each pair that differs.
+/// takes the one before as its value. Built innermost first, in a loop:
+/// each cast is given the one before as its part, made already, as the
+/// value is. O(the casts), with no level of the stack for each.
 pub(crate) fn casts_over(
     check: &mut Tokens<'_>,
     node: Node,
     casts: &[Cast],
     value: Typed,
 ) -> Stopping<Typed> {
-    let Some((&(of, sides, family, proof, has), before)) = casts.split_last() else {
-        return Ok(value);
-    };
-    cast_over(check, of, sides, family, proof, |check, from| {
-        let inner = check.nested(|check| casts_over(check, node, before, value))?;
-        fits(check, has, from.type_(), at_node(node))?;
-        checked(check, node, inner, from)
-    })
+    let mut inner = value;
+    for &(of, sides, family, proof, has) in casts {
+        inner = cast_over(check, of, sides, family, proof, |check, from| {
+            fits(check, has, from.type_(), at_node(node))?;
+            checked(check, node, inner, from)
+        })?;
+    }
+    Ok(inner)
 }
 
 /// A proof that two values are equal and the type it says they are

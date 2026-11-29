@@ -62,6 +62,10 @@
 //! what is frozen, and indices checked against what they index at every
 //! question (the path index, the dependents).
 //!
+//! **Saying.** Every diagnostic of the block is written through one
+//! door, `CheckerState::say`: `error` and `error_found_by` make one and
+//! say it.
+//!
 //! **Walking elsewhere.** There is one way to walk elsewhere and come back
 //! (`elsewhere`): it enters the other scope and the parts in work there,
 //! whatever the walk answers, inside the bracket of the rules that moves
@@ -510,6 +514,9 @@ pub struct Own {
     pub member: Option<Member>,
     /// Whether the statement that gives its body was met.
     pub defined: bool,
+    /// What the attributes of its forward declaration carry to its
+    /// definition.
+    pub ahead: crate::attributes::Ahead,
 }
 
 /// Where a constructor of the block was written.
@@ -1202,21 +1209,18 @@ impl<'s> CheckerState<'s> {
         self.finishing = mark.finishing;
     }
 
+    /// Says an error of `code` at `at` (`say`), and stops what found it.
     pub fn error(&mut self, code: Code, at: At, message: Message) -> Stop {
         let place = self.place(at);
-        self.logs
-            .diagnostics
-            .push(Diagnostic::new(code, place, message));
+        self.say(Diagnostic::new(code, place, message));
         Stop::Reported
     }
 
     /// The error of a code of several sections, found by the rule of
-    /// `section`.
+    /// `section` (`say`).
     pub fn error_found_by(&mut self, code: Code, section: &str, at: At, message: Message) -> Stop {
         let place = self.place(at);
-        self.logs
-            .diagnostics
-            .push(Diagnostic::new(code, place, message).found_by(section));
+        self.say(Diagnostic::new(code, place, message).found_by(section));
         Stop::Reported
     }
 }
@@ -1362,14 +1366,17 @@ impl<'s> CheckerState<'s> {
         self.logs.started.get(&shell)
     }
 
-    /// Says a diagnostic.
+    /// Says a diagnostic: the one door every diagnostic of the block is
+    /// written through (`error`, `error_found_by`, `say_all`).
     pub fn say(&mut self, diagnostic: Diagnostic<Place>) {
         self.logs.diagnostics.push(diagnostic);
     }
 
     /// Says each diagnostic, in order.
     pub fn say_all(&mut self, said: impl IntoIterator<Item = Diagnostic<Place>>) {
-        self.logs.diagnostics.extend(said);
+        for diagnostic in said {
+            self.say(diagnostic);
+        }
     }
 
     /// Takes back what was said since the first `from` diagnostics.

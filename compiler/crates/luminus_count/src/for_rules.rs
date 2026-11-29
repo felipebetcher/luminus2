@@ -375,9 +375,18 @@ pub trait CountingForRules<'s> {
     fn leaves_the_checker(&self) -> bool {
         CountingForRules::counting_for_rules(self).leaves_the_checker()
     }
-    fn function_begins(&mut self, kind: Kinded<Unknown>, framed: Framed) -> FunctionMark {
-        CountingForRules::counting_for_rules_mut(self).function_begins(kind, framed)
+    fn function_begins(
+        &mut self,
+        kind: Kinded<Unknown>,
+        framed: Framed,
+        main: Option<Option<crate::value::Global>>,
+    ) -> FunctionMark {
+        CountingForRules::counting_for_rules_mut(self).function_begins(kind, framed, main)
     }
+    fn main_in_work(&self) -> Option<Option<crate::value::Global>> {
+        CountingForRules::counting_for_rules(self).main_in_work()
+    }
+
     fn function_ends(&mut self, kind: Kinded<Unknown>, begun: FunctionMark) -> Ran {
         CountingForRules::counting_for_rules_mut(self).function_ends(kind, begun)
     }

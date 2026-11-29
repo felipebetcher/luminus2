@@ -38,11 +38,73 @@ pub fn library() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../library")
 }
 
-/// The programs under `tests/` whose path holds one of the filters, or
-/// all of them with no filter, in the order of their paths.
+/// The folder of the examples, each a whole program.
+pub fn examples() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples")
+}
+
+/// The folders beside `tests/` whose every file is a program of the
+/// suite, checked whole, under the name of the folder: each file of the
+/// library, and each example, which is built (`tests/CLAUDE.md`, The
+/// library and the examples).
+pub const BESIDE: [&str; 2] = ["library/", "examples/"];
+
+/// Whether a program is a file of the library or an example.
+pub fn beside(program: &str) -> bool {
+    BESIDE.iter().any(|folder| program.starts_with(folder))
+}
+
+/// The programs that run a budget of the default limits out, each with
+/// the cause that keeps it here (`tests/CLAUDE.md`, Kept out): a run
+/// leaves them out but the run that closes a phase and a run whose
+/// filter names them. Each passes about a minute of checking at each
+/// place, so they made a run of the suite eight minutes in place of
+/// three. A name goes in the commit that closes its cause, and the list
+/// when it is empty; each is on `scratchpad/specification/failing.md`.
+pub const KEPT_OUT: [(&str, &str); 6] = [
+    (
+        "library/rounding.lus",
+        "eight places pass `steps` or `unfoldings`: proofs of arithmetic over `power_of_two` and `field_of`",
+    ),
+    ("examples/error.lus", "reaches `library/rounding.lus`"),
+    ("library/system.lus", "line 360 passes `steps`"),
+    ("library/stream.lus", "reaches `library/system.lus`"),
+    ("examples/floating.lus", "line 180 passes `steps`"),
+    (
+        "examples/lanes.lus",
+        "line 124 passes `splits` (a rule of a goal not matched at what its goal computes to) and line 278 `steps`",
+    ),
+];
+
+/// Whether a run leaves a program out: it is on `KEPT_OUT`, the run is
+/// not the one that closes a phase, and no filter of the run is a part
+/// of its path.
+pub fn kept_out(program: &str, run: Tunings, filters: &[String]) -> bool {
+    run != Tunings::All
+        && KEPT_OUT.iter().any(|(name, _)| *name == program)
+        && !filters
+            .iter()
+            .any(|filter| program.contains(filter.as_str()))
+}
+
+/// The programs under `tests/`, and the files of the library and the
+/// examples, whose path holds one of the filters, or all of them with no
+/// filter, in the order of their paths.
 pub fn programs(filters: &[String]) -> Vec<(String, PathBuf)> {
     let mut programs = Vec::new();
     collect(&tests(), "", &mut programs);
+    for (folder, directory) in BESIDE.into_iter().zip([library(), examples()]) {
+        let entries = std::fs::read_dir(&directory)
+            .unwrap_or_else(|error| panic!("cannot read {}: {error}", directory.display()));
+        for entry in entries {
+            let path = entry.expect("an entry of a directory").path();
+            let name = path.file_name().expect("an entry has a name");
+            let name = format!("{folder}{}", name.to_string_lossy());
+            if path.is_file() && name.ends_with(".lus") {
+                programs.push((name, path));
+            }
+        }
+    }
     programs.sort();
     programs.retain(|(name, _)| {
         filters.is_empty() || filters.iter().any(|filter| name.contains(filter.as_str()))
@@ -193,7 +255,8 @@ impl Program {
                 listed: Vec::new(),
                 paths: vec![path.to_owned()],
                 files: vec![path.to_owned()],
-                built: marks_build(&text).then(|| path.to_owned()),
+                // An example is a whole program, so it is built.
+                built: (marks_build(&text) || name.starts_with(BESIDE[1])).then(|| path.to_owned()),
             });
         }
         let mut files = Vec::new();
@@ -556,7 +619,10 @@ fn about_computing(program: &str) -> bool {
 /// The limits a program is checked under beside the default, each with
 /// how a failure says it: every field of `Tuning` and of `Shortcuts` at
 /// its extremes. `Tuning` is destructured with no rest, so a field added
-/// does not compile until it is run here.
+/// does not compile until it is run here. A file of the library or an
+/// example is tuned only in the run that closes a phase: a definition of
+/// the library that passes a budget runs it out at each tuning, about a
+/// minute each.
 pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
     let Tuning {
         collection: _,
@@ -600,6 +666,9 @@ pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
         replayed: Replayed::AtEachStatement,
     };
     let mut tunings = Vec::new();
+    if run == Tunings::Commit && beside(program) {
+        return tunings;
+    }
     // A collection at every turn of the machine, and at every turn it
     // may run at where a run wrote an older cell several times between
     // two: no rule holds a value a collection moves.

@@ -631,6 +631,16 @@ pub enum Known {
     /// An `Array(T, n)` fits a `List` of it (`language/memory.md`,
     /// Arrays).
     Content,
+    /// `Effects(done)`: the token of effects, a `type` of one parameter,
+    /// the events done (`language/library.md`, `main`).
+    Effects,
+    /// `Event`: an event of the trace, a `type` of no parameter.
+    Event,
+    /// `Exited`: what a program that ends by `exit` gives, a `type` of no
+    /// parameter.
+    Exited,
+    /// `Result(T, E)`: a `type` of two parameters.
+    Result,
     /// `replicate(T, count, item)`, a definition of a type, a `Natural`
     /// and a `T` to a `List(T)`: the list of `count` copies of `item`,
     /// which an array that repeats an item a count that is no closed
@@ -724,6 +734,21 @@ pub enum Known {
     /// addresses. While one is held whose kind is not `.Local`, what runs
     /// is one instruction (`luminus_rules`, `replay/region.rs`).
     Opened,
+    /// `Mask(thread, bound)` of `invariant.lus`, the right of a thread to
+    /// open invariants below a bound: a declared former of two binders to
+    /// a `tracked` sort. `first` is the first thread, a declared value of
+    /// the type of its first binder, and `bound` the `type` of its second,
+    /// whose first constructor, `.Top`, has no field
+    /// (`luminus_values`, `enumerations.rs`, `BoundForm`). The body of
+    /// `main` is entered under `Mask(first, .Top)` (`language/library.md`,
+    /// `main`).
+    Mask { first: Target, bound: Target },
+    /// `Device(T, at, part)` of `device.lus`, the right to use the
+    /// register at a declared address: a `type` of three parameters, a
+    /// sort, a `Pointer` of it and a `Part`, to a `tracked` sort. The body
+    /// of `main` is entered under the whole `Device` of each declared
+    /// value of type `Pointer(T)` (`language/library.md`, `main`).
+    Device,
     /// A declared function that runs and is one instruction of the target
     /// (`language/compilation.md`, Declared functions).
     Instruction(Instruction),
@@ -826,6 +851,10 @@ impl Known {
                 natural: target(natural),
             },
             Self::Obligations { list } => Self::Obligations { list: target(list) },
+            Self::Mask { first, bound } => Self::Mask {
+                first: target(first),
+                bound: target(bound),
+            },
             Self::Integer { natural } => Self::Integer {
                 natural: target(natural),
             },
@@ -891,6 +920,10 @@ impl Known {
             | Self::Natural
             | Self::List
             | Self::Content
+            | Self::Effects
+            | Self::Event
+            | Self::Exited
+            | Self::Result
             | Self::ArrayLength
             | Self::Replicate
             | Self::StaticCell
@@ -902,6 +935,7 @@ impl Known {
             | Self::Part
             | Self::Rational
             | Self::Opened
+            | Self::Device
             | Self::View
             | Self::Instruction(_) => self,
             Self::Fraction {

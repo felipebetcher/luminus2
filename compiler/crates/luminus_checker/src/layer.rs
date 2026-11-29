@@ -135,6 +135,10 @@ pub(crate) struct OfStatement<'s> {
     /// stated apart: `self` names the definition inside it, as it does
     /// in a function whose signature gives the type.
     pub(crate) self_function: Option<Node>,
+    /// Where the body of `main` of a root module begins in the scope: a
+    /// path that leaves it to there or below leaves `main`, and leaves
+    /// what `main` may leave (`root_module.rs`, `left`).
+    pub(crate) main_body: Option<usize>,
     /// The label of the function that is the value of the definition in
     /// work, which names the definition anywhere in its body, inside a
     /// lambda or a function written there too (`language/syntax.md`,
@@ -286,6 +290,9 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
             // Set where the statement starts, bracketed on every path
             // (`local.rs`), or read once of the source.
             self_function: _,
+            // Set where the body of `main` begins and taken back where it
+            // ends, on every path (`statements.rs`, `block_in`).
+            main_body: _,
             self_label: _,
             self_closed: _,
             self_value_closed: _,

@@ -226,9 +226,10 @@ fn in_front(
 
 /// Whether a cell was bound since the scope stood at `depth`.
 pub(crate) fn bound_since(check: &Walking<'_>, depth: usize) -> bool {
-    check.state.scope()[depth.min(check.state.scope().len())..]
-        .iter()
-        .any(|entry| matches!(entry.local, Value::Local(local) if cell_of(check, local).is_some()))
+    crate::root_module::leaves_main(check, depth)
+        || check.state.scope()[depth.min(check.state.scope().len())..]
+            .iter()
+            .any(|entry| matches!(entry.local, Value::Local(local) if cell_of(check, local).is_some()))
 }
 
 /// Whether a cell ends where a path leaves to `depth` with `value`: one
@@ -395,6 +396,11 @@ pub(crate) fn ended_at<'s>(
             check.logs.cells.remove(&at);
         }
         ended.push(at);
+    }
+    // A path that leaves the body of `main` leaves, after its cells,
+    // what `main` may leave.
+    if !of_statement && crate::root_module::leaves_main(check, depth) {
+        crate::root_module::left(check, node)?;
     }
     Ok(ended)
 }
