@@ -35,7 +35,7 @@ use luminus_rules::{Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node, Postfix, Token};
 
 use crate::elaboration::{Elab, Elaboration, Elaborator, Stop, node as at_node, token as at_token};
-use crate::names::{Failure, Found, Module, Names, Program, Reached, Stands};
+use crate::names::{Failure, Found, Module, Names, Program, Reached, Slot, Stands};
 
 /// What a name stands for where it is written.
 pub(crate) enum Resolved<'s> {
@@ -411,4 +411,75 @@ pub(crate) fn close_in_scope(run: &Elaboration<'_>, written: &str) -> Vec<String
         .into_iter()
         .map(str::to_owned)
         .collect()
+}
+
+/// An instance the table holds: a member of a block admitted, or of the
+/// block in work where the block is none.
+pub(crate) type Instanced<'s> = (
+    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
+    luminus_rules::terms::Member,
+);
+
+/// What the table holds at a slot.
+pub(crate) enum InTable<'s> {
+    /// The instance: a member of a block admitted, or of the block in
+    /// work.
+    Declared(
+        Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
+        luminus_rules::terms::Member,
+    ),
+    /// None, where an instance whose type failed, which has no slot, may
+    /// be the one: what asked rests on that definition, of the block in
+    /// work where it has no `Failure`.
+    RestsOn(&'s str, Option<&'s crate::names::Failure>),
+    Absent,
+}
+
+impl<'s> crate::elaboration::Elaboration<'s> {
+    /// The block a key names by its address, of the file or of another
+    /// module; none for zero, the block in work. O(1) expected.
+    pub(crate) fn block_at(
+        &self,
+        address: usize,
+    ) -> Option<&'s std::sync::Arc<luminus_rules::terms::Block>> {
+        let names: &'s crate::names::Names = self.names;
+        let program: &'s crate::names::Program = self.program;
+        let names = match names.order.contains_key(&address) {
+            true => names,
+            false => &program.home(address)?.names,
+        };
+        let place = *names.order.get(&address)?;
+        names.blocks.get(place as usize)
+    }
+
+    /// The instance at a slot (`language/tokens.md`, The table of
+    /// instances). Only the module of the trait or of the former may
+    /// declare it (`definition.rs`, `state_instance`), and the one of the
+    /// two that reaches the other is the only one that can name both, so
+    /// the slot is read in the block in work, the file, and the modules of
+    /// the two: no other module may hold it. A failed instance with a type
+    /// keeps its slot, its member assumed at its declared type, so no
+    /// other instance takes its place. O(1) expected: three lookups.
+    pub(crate) fn instance(&self, slot: Slot) -> InTable<'s> {
+        if let Some((_, member)) = self.instances_in_work.iter().find(|(at, _)| *at == slot) {
+            return InTable::Declared(None, *member);
+        }
+        let names: &'s crate::names::Names = self.names;
+        let program: &'s crate::names::Program = self.program;
+        let own = |address: usize| address == 0 || names.holds(address);
+        match crate::outside::instance(names, program, slot) {
+            crate::outside::Instance::Declared(block, member) => {
+                InTable::Declared(Some(block), member)
+            }
+            // A failed instance of the block in work comes before one of
+            // the file or of another module.
+            _ if (own(slot.0.0) || own(slot.1.0)) && !self.instances_failed.is_empty() => {
+                InTable::RestsOn(self.instances_failed[0].0, None)
+            }
+            crate::outside::Instance::RestsOn(name, failure) => {
+                InTable::RestsOn(name, Some(failure))
+            }
+            crate::outside::Instance::Absent => InTable::Absent,
+        }
+    }
 }

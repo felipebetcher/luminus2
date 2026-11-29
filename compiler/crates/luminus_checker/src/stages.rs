@@ -1004,7 +1004,7 @@ pub(crate) fn one_value(check: &mut Elaborator<'_>, open: ValueOpen<'_>) -> Elab
     }
 }
 
-/// The stage of the table of instances (`operators.rs`, `from_table`),
+/// The stage of the table of instances (`instances.rs`, `from_table`),
 /// in the scope and under the refinement the unknown was made in, before
 /// any hypothesis or decider.
 pub(crate) fn from_table(
@@ -1013,7 +1013,7 @@ pub(crate) fn from_table(
     open: ValueOpen<'_>,
 ) -> Elab<bool> {
     let filled = in_own_scope(check, open.unknown, |check, _| {
-        crate::operators::from_table(check, by, open.unknown, open.type_)
+        crate::instances::from_table(check, by, open.unknown, open.type_)
     });
     filled
         .map_err(Stop::from)

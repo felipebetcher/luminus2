@@ -820,6 +820,6 @@ pub(crate) fn is_address_type(check: &mut Elaborator<'_>, type_: Value) -> Elab<
         return Ok(false);
     };
     Ok(of.block.is_some_and(|block| {
-        crate::operators::plays(check, block, of.member, crate::role_table::Role::Pointer)
+        crate::roles::plays(check, block, of.member, crate::role_table::Role::Pointer)
     }))
 }

@@ -1068,7 +1068,7 @@ pub(crate) fn read_at(
         Some((of, Some(arguments)))
             if arguments.count() == 1
                 && of.block.is_some_and(|block| {
-                    crate::operators::plays(check, block, of.member, Role::Pointer)
+                    crate::roles::plays(check, block, of.member, Role::Pointer)
                 }) =>
         {
             Some(check.argument_at(arguments, 0))

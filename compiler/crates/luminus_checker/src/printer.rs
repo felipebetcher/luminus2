@@ -39,14 +39,16 @@
 use std::sync::Arc;
 
 use luminus_diagnostics::{Message, Value as DataValue};
-use luminus_rules::Value;
 use luminus_rules::terms::{
     Binder, BinderLevel, Block, Class, Declaration, Default, Depth, Ends, Form, Index, Inside,
     Kind, Kinded, Member, Named, Opened, Primitive, Read, SequenceStatement, Target, Term, Unknown,
 };
+use luminus_rules::{Check, Judged, Reads, Value};
 
+use crate::decisions::{HELD, Held};
 use crate::elaboration::Elaborator;
-use luminus_rules::{Check, Judged, Reads};
+use crate::operators::{Domain, FUNCTIONS};
+use crate::role_table::Role;
 use luminus_structures::Set;
 
 /// A check a message is written over (`Reads`): the one in work, or one
@@ -67,7 +69,7 @@ impl<'s> Says<'s> for Check<'s> {
     }
 
     fn read_number_operations(check: &mut Elaborator<'s, Self>) {
-        crate::operators::read_number_operations(check);
+        crate::printer::read_number_operations(check);
     }
 }
 
@@ -1019,13 +1021,13 @@ impl<'r, 's> Spelling<'r, 's> {
 
     /// The operator a member stands for: the operation the field of an
     /// instance read in this run holds, or the role it plays
-    /// (`operators.rs`, `operator_of_member`, `operator_of`).
+    /// (`printer.rs`, `operator_of_member`, `operator_of`).
     fn operator(&self, block: &Arc<Block>, member: Member) -> Option<&'static str> {
-        if let Some(symbol) = crate::operators::operator_of_member(self.run, block, member) {
+        if let Some(symbol) = crate::printer::operator_of_member(self.run, block, member) {
             return Some(symbol);
         }
         let module = self.run.home(Some(block))?;
-        crate::operators::operator_of(module.names.role_of(block, member)?)
+        crate::printer::operator_of(module.names.role_of(block, member)?)
     }
 
     /// How a member that is no constructor is written where the walk
@@ -1639,5 +1641,64 @@ impl Naming for Dumped<'_> {
             .map_or(self.names, |module| &module.names);
         let known = names.types.get(&(address, former))?;
         Some(named_by_number(block.constructors(former), known))
+    }
+}
+
+/// The operator a role is written as, where a call of it is one
+/// (`printer.rs`): the function of each operation over any instance of
+/// its trait, the orders of two floats, which no instance says, and the
+/// fractions that write a part and a rational. O(the rows).
+pub(crate) fn operator_of(name: Role) -> Option<&'static str> {
+    match name {
+        Role::PartFraction | Role::RationalFraction => return Some("/"),
+        Role::Before => return Some("<"),
+        Role::BeforeOrSame => return Some("<="),
+        _ => {}
+    }
+    FUNCTIONS
+        .into_iter()
+        .find_map(|(operation, function)| (name == function).then(|| operation.symbol())?)
+}
+
+/// The operator a member is written as, where a call of it is one
+/// (`printer.rs`): the operation the field of an instance read in this
+/// run holds (`held`), but the arithmetic of the machine, which gives a
+/// tuple and is no operator. O(the fields read).
+pub(crate) fn operator_of_member(
+    run: &crate::elaboration::Elaboration<'_>,
+    block: &std::sync::Arc<luminus_rules::terms::Block>,
+    member: luminus_rules::terms::Member,
+) -> Option<&'static str> {
+    run.held.iter().find_map(|((_, what), found)| {
+        let (its, at, tuple) = (*found)?;
+        if !std::sync::Arc::ptr_eq(its, block) || at != member || tuple {
+            return None;
+        }
+        let Held::Operation(operation) = what else {
+            return None;
+        };
+        operation.symbol()
+    })
+}
+
+/// Reads the operation each instance at a number of the language holds,
+/// into the run's memo (`held`), so that the printer writes an operator
+/// for a call of one that a term of another block holds. A few lookups,
+/// once in a run.
+pub(crate) fn read_number_operations(check: &mut Elaborator<'_>) {
+    const DOMAINS: [Domain; 6] = [
+        Domain::Natural,
+        Domain::Integer,
+        Domain::Machine,
+        Domain::Part,
+        Domain::Rational,
+        Domain::Float,
+    ];
+    for domain in DOMAINS {
+        for (_, _, what) in HELD {
+            if let Held::Operation(_) = what {
+                let _ = domain.held(check, what);
+            }
+        }
     }
 }

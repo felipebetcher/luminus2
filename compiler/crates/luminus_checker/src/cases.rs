@@ -748,7 +748,7 @@ fn split_decision(
         }
     }
     let Some((decision, decision_type)) =
-        crate::decide::decision_value(check, goal.at(), proposition)?
+        crate::decisions::decision_value(check, goal.at(), proposition)?
     else {
         return Ok(None);
     };

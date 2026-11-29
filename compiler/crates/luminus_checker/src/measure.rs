@@ -548,7 +548,7 @@ fn candidate(
             let is_list =
                 match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)? {
                     Some((mentioned, Some(_))) => mentioned.block.is_some_and(|block| {
-                        crate::operators::plays(check, block, mentioned.member, Role::List)
+                        crate::roles::plays(check, block, mentioned.member, Role::List)
                     }),
                     _ => false,
                 };

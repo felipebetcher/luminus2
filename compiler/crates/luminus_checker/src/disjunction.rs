@@ -69,7 +69,7 @@ pub(crate) fn disjunction(check: &mut Elaborator<'_>, goal: &Goal<'_>) -> Elab<A
     let mut last = None;
     for case in &cases {
         let decision = match &case.fields[..] {
-            [(_, field)] => crate::decide::decision_value(check, goal.at(), *field)?,
+            [(_, field)] => crate::decisions::decision_value(check, goal.at(), *field)?,
             _ => None,
         };
         match decision {

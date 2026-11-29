@@ -1,30 +1,8 @@
-//! Operators and the table of instances (`language/values.md`,
+//! Operators (`language/values.md`,
 //! Operators; `language/tokens.md`, Traits and instances): each operator
 //! is sugar for a name of the library, and so is each operation of a
 //! trait of the prelude at a number. This module is the one place that
 //! says which.
-//!
-//! **An operation is the field of an instance** (`language/tokens.md`,
-//! Operators). An operator is an `Operation`, and so is the function of the
-//! prelude that reads an instance of its trait (`Less`, `minimum`, `sum`,
-//! …). At the former the operands' type is headed by, the operation is
-//! the member the field of the instance of its trait holds there (`held`):
-//! the instance the table gives, read at its binders as variables, its
-//! field opened through the functions the instance wrote as members of its
-//! own block, to the first member outside it, `natural_sum` for the `sum`
-//! of `addition_of_natural`. A field that calls no member of its own, as
-//! a default the trait writes, is read as the field: the operation is
-//! the instance's field, at the instance's binders left out (`Decides`,
-//! `Callee::Field`). A comparison that decides is the field of the
-//! `DecidableOrder` or `DecidableEquality` the table gives, and where it
-//! gives none, the `ghost` decision of the `Order` (`decision_at`). What a
-//! field holds is read where it is asked, from the instance admitted, and
-//! kept for the run, which the printer reads to write an operator back
-//! (`operator_of_member`). The call is then written as any call
-//! (`expression.rs`, `call_written`): what the function owes is a binder
-//! the call leaves out, which the end of the statement fills. Where the
-//! run has no trait of the operation's role, the operator is LUS1004,
-//! naming the form.
 //!
 //! **A function of an operation.** A call of `Less`, `minimum` or another
 //! function of an operation whose entries are its two operands alone is
@@ -35,28 +13,6 @@
 //! function, its instance given or filled at the end of its statement.
 //! Standing unapplied, the name is the operation too (`expression.rs`,
 //! `unapplied`).
-//!
-//! **The table of instances** (`language/tokens.md`, The table of
-//! instances). A declaration written `#[instance]` is at a slot: the
-//! trait its type is, and the former at the head of the type the trait is
-//! at (`slot_of`). Each module holds the instances its blocks declare by
-//! slot (`Names::instances`). Only the module of the trait or of the
-//! former may declare one, and modules form no cycle, so only the one of
-//! the two that reaches the other can name both: a slot is read in the
-//! file and in the modules of the two (`Elaboration::instance`), and two
-//! declarations at a slot can only meet in one module, where the second
-//! is LUS1007. This is Rust's orphan rule, with a slot keyed by the whole
-//! former, so no two instances overlap; Lean's discrimination tree is
-//! here its first level, a hash of the head, since a slot has one
-//! candidate and there is nothing to backtrack.
-//!
-//! At the end of a statement, an unknown whose type is at a slot the
-//! table fills is solved with the instance, its binders left out
-//! (`from_table`, from `unify.rs`), and again at the end of the
-//! definition where the head was open then. Each binder the result type
-//! does not fix is a premise, filled the same way. Resolution is one path
-//! of goals, so a goal met again on it loops for certain and is LUS2001;
-//! a path that grows stops at the budget of steps.
 //!
 //! **What an operator is.** An operator of arithmetic is the function
 //! of the `Natural` or of the `Integer` where that type is expected, or
@@ -100,22 +56,25 @@
 //! numbers: `Equal(address(at = a), address(at = b))` where a sort is
 //! expected and `decide_address_equal` elsewhere (`addresses`).
 //!
+//! An operation is the field of the instance of its trait
+//! (`decisions.rs`), found in the table of instances (`instances.rs`).
+//!
 //! Time: O(1) beside the walk of the operands and the rule of the call:
 //! an operation is three lookups of the table and, the first time in a
 //! run, one read of the instance's field; whatever the program holds.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_rules::terms::Unknown;
-use luminus_rules::{Expected, Numeric, Shape, Standing, Typed, Value};
+use luminus_rules::{Expected, Numeric, Standing, Typed, Value};
 use luminus_syntax::{Expression, Node, Operands, TokenKind};
 
 use crate::constructors::construct_numbered;
+use crate::decisions::{Decides, Field, Held, decision_at, held, role_key};
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::expression::{
     Operand, call_written, check_against, checked, field_written, not_built, walked,
 };
+use crate::instances::{beyond_numbers, is_former, key_of, no_instance};
 use crate::literals::library;
-use crate::names::{Key, Slot};
 use crate::role_table::Role;
 
 /// What the operands of an operation are: a number of the table. A
@@ -145,7 +104,7 @@ impl Domain {
 
 impl Domain {
     /// The former of the numbers of the domain, the head of their type.
-    fn former(self) -> Role {
+    pub(crate) fn former(self) -> Role {
         match self {
             Self::Natural => Role::Natural,
             Self::Integer => Role::Integer,
@@ -157,7 +116,7 @@ impl Domain {
     }
 
     /// What the field of the instance at the domain's former holds.
-    fn held<'s>(
+    pub(crate) fn held<'s>(
         self,
         check: &mut Elaborator<'s>,
         what: Held,
@@ -228,7 +187,7 @@ pub enum Operation {
 
 /// The function of the prelude that is each operation over any
 /// instance of its trait. One list, read both ways.
-const FUNCTIONS: [(Operation, Role); 9] = [
+pub(crate) const FUNCTIONS: [(Operation, Role); 9] = [
     (Operation::Sum, Role::SumOf),
     (Operation::Difference, Role::DifferenceOf),
     (Operation::Product, Role::ProductOf),
@@ -254,7 +213,7 @@ impl Operation {
     }
 
     /// Whether it is a comparison, whose value is a proposition.
-    fn relation(self) -> Option<Relation> {
+    pub(crate) fn relation(self) -> Option<Relation> {
         match self {
             Self::Less => Some(Relation::Less),
             Self::LessOrEqual => Some(Relation::LessOrEqual),
@@ -286,7 +245,7 @@ impl Operation {
     }
 
     /// The operator written for it, where it has one.
-    fn symbol(self) -> Option<&'static str> {
+    pub(crate) fn symbol(self) -> Option<&'static str> {
         match self {
             Self::Sum => Some("+"),
             Self::Difference => Some("-"),
@@ -311,43 +270,6 @@ impl Operation {
             (std::sync::Arc::ptr_eq(found, block) && its == member).then_some(*operation)
         })
     }
-}
-
-/// The operator a role is written as, where a call of it is one
-/// (`printer.rs`): the function of each operation over any instance of
-/// its trait, the orders of two floats, which no instance says, and the
-/// fractions that write a part and a rational. O(the rows).
-pub(crate) fn operator_of(name: Role) -> Option<&'static str> {
-    match name {
-        Role::PartFraction | Role::RationalFraction => return Some("/"),
-        Role::Before => return Some("<"),
-        Role::BeforeOrSame => return Some("<="),
-        _ => {}
-    }
-    FUNCTIONS
-        .into_iter()
-        .find_map(|(operation, function)| (name == function).then(|| operation.symbol())?)
-}
-
-/// The operator a member is written as, where a call of it is one
-/// (`printer.rs`): the operation the field of an instance read in this
-/// run holds (`held`), but the arithmetic of the machine, which gives a
-/// tuple and is no operator. O(the fields read).
-pub(crate) fn operator_of_member(
-    run: &crate::elaboration::Elaboration<'_>,
-    block: &std::sync::Arc<luminus_rules::terms::Block>,
-    member: luminus_rules::terms::Member,
-) -> Option<&'static str> {
-    run.held.iter().find_map(|((_, what), found)| {
-        let (its, at, tuple) = (*found)?;
-        if !std::sync::Arc::ptr_eq(its, block) || at != member || tuple {
-            return None;
-        }
-        let Held::Operation(operation) = what else {
-            return None;
-        };
-        operation.symbol()
-    })
 }
 
 /// The member an operation is where its operands are of a type: what
@@ -375,1003 +297,16 @@ pub(crate) fn at_number<'s>(
 }
 
 /// A member of a block admitted.
-type Admitted<'s> = (
+pub(crate) type Admitted<'s> = (
     &'s std::sync::Arc<luminus_rules::terms::Block>,
     luminus_rules::terms::Member,
 );
 
 /// A member of a block, admitted or the block in work (none).
-type MemberOf<'s> = (
+pub(crate) type MemberOf<'s> = (
     Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
     luminus_rules::terms::Member,
 );
-
-/// What a field of an instance holds that the language reads: an
-/// operation, which an operator and the function of the operation are
-/// written as; the decision of a comparison that runs, a field of
-/// `DecidableOrder` or `DecidableEquality`; or the `ghost` decision of an
-/// `Order`, for a type that has no decision that runs
-/// (`language/tokens.md`, Operators).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Held {
-    Operation(Operation),
-    Decision(Relation),
-    Ghost(Relation),
-}
-
-/// The trait whose field holds each: its role and the name of the field.
-const HELD: [(Role, &str, Held); 16] = [
-    (Role::Addition, "sum", Held::Operation(Operation::Sum)),
-    (
-        Role::Subtraction,
-        "difference",
-        Held::Operation(Operation::Difference),
-    ),
-    (
-        Role::Multiplication,
-        "product",
-        Held::Operation(Operation::Product),
-    ),
-    (
-        Role::Division,
-        "quotient",
-        Held::Operation(Operation::Quotient),
-    ),
-    (
-        Role::Remainder,
-        "remainder",
-        Held::Operation(Operation::Remainder),
-    ),
-    (Role::Order, "Less", Held::Operation(Operation::Less)),
-    (
-        Role::Order,
-        "LessOrEqual",
-        Held::Operation(Operation::LessOrEqual),
-    ),
-    (Role::Order, "decide_less", Held::Ghost(Relation::Less)),
-    (
-        Role::Order,
-        "decide_less_or_equal",
-        Held::Ghost(Relation::LessOrEqual),
-    ),
-    (Role::Order, "decide_equal", Held::Ghost(Relation::Equal)),
-    (Role::DecidableOrder, "less", Held::Decision(Relation::Less)),
-    (
-        Role::DecidableOrder,
-        "less_or_equal",
-        Held::Decision(Relation::LessOrEqual),
-    ),
-    (
-        Role::DecidableOrder,
-        "minimum",
-        Held::Operation(Operation::Minimum),
-    ),
-    (
-        Role::DecidableOrder,
-        "maximum",
-        Held::Operation(Operation::Maximum),
-    ),
-    (
-        Role::DecidableEquality,
-        "decide",
-        Held::Decision(Relation::Equal),
-    ),
-    (
-        Role::DecidableEquality,
-        "differ",
-        Held::Decision(Relation::NotEqual),
-    ),
-];
-
-/// The key of a role's member: of a block admitted, or of the block in
-/// work.
-fn role_key(check: &mut Elaborator<'_>, role: Role) -> Option<Key> {
-    if let Some((block, member)) = check.elaboration.role(role) {
-        return Some((std::sync::Arc::as_ptr(block) as usize, member));
-    }
-    check
-        .elaboration
-        .role_in_work(role)
-        .map(|member| (0, member))
-}
-
-/// The member at the head of a field of an instance, at its binders as
-/// variables.
-fn field_member<'s>(
-    check: &mut Elaborator<'s>,
-    target: luminus_rules::terms::Target,
-    own: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
-    field: &str,
-) -> Elab<Option<MemberOf<'s>>> {
-    let declared = check.declared_type_of(target)?;
-    let mut arguments = Vec::new();
-    // Past the binders of each function type to the trait it gives.
-    let read = check.goal_head(
-        declared,
-        &mut |check, function| {
-            let mut telescope = check.telescope(function)?;
-            while telescope.given() < telescope.count() {
-                arguments.push(check.bind(&mut telescope)?);
-            }
-            Ok::<_, crate::elaboration::Stop>(Some(check.result(&telescope)?))
-        },
-        &mut |check, head| Ok(check.judgment_at(head)?),
-    )?;
-    let type_ = match read {
-        luminus_rules::GoalHead::Stopped(_, at_judgment) => at_judgment,
-        luminus_rules::GoalHead::Result(result) => result,
-        luminus_rules::GoalHead::Waits(_) => declared,
-    };
-    let value = crate::unify::applied(check, luminus_rules::Callee::Member(target), &arguments)?.0;
-    // The instance is opened to its record, and its field read as it is.
-    let mut value = check.weak_head(value)?;
-    while let Some(neutral) = crate::shapes::stuck(check, crate::shapes::Stands::AsItStands, value)?
-    {
-        match check.unfold(neutral)? {
-            Some(next) => value = check.weak_head(next)?,
-            None => break,
-        }
-    }
-    let Some(index) = field_index(check, type_, field)? else {
-        return Ok(None);
-    };
-    // The record is its constructor at the parameters of the trait, then
-    // its fields.
-    let Some((_, Some(parameters))) =
-        crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
-    else {
-        return Ok(None);
-    };
-    let Some((_, Some(fields))) =
-        crate::shapes::called(check, crate::shapes::Stands::AsItStands, value)?
-    else {
-        return Ok(None);
-    };
-    let held = check.argument_at(fields, parameters.count() + index as u32)?;
-    head_member(check, held, own)
-}
-
-/// The number of the field of that name of a record type.
-pub(crate) fn field_index(
-    check: &mut Elaborator<'_>,
-    type_: Value,
-    field: &str,
-) -> Elab<Option<usize>> {
-    let Some((_, signs)) = crate::expression::field_signs(check, type_)? else {
-        return Ok(None);
-    };
-    Ok(signs
-        .iter()
-        .position(|sign| sign.name.as_deref() == Some(field)))
-}
-
-/// The instance the table gives at the slot of a field's trait and a
-/// former, admitted, with the number of the field and how many binders
-/// the instance has: what decides where the field calls no member of its
-/// own, as a default the trait writes. None where the table gives none
-/// there. O(the binders of the instance and the fields of its trait).
-fn instance_field<'s>(
-    check: &mut Elaborator<'s>,
-    former: Key,
-    held: Held,
-) -> Elab<Option<Field<'s>>> {
-    let Some(&(role, field, _)) = HELD.iter().find(|(_, _, what)| *what == held) else {
-        return Ok(None);
-    };
-    let Some(trait_) = role_key(check, role) else {
-        return Ok(None);
-    };
-    let InTable::Declared(Some(block), member) = check.elaboration.instance((trait_, former))
-    else {
-        return Ok(None);
-    };
-    let target = check.check.import(block, member);
-    // The field is read off the instance's type, and what reading did is
-    // taken back.
-    let tried = crate::elaboration::attempt(check, |check| {
-        let read = (|| {
-            let mut type_ = check.declared_type_of(target)?;
-            let mut binders = 0;
-            while let Value::FunctionType(_) = check.weak_head(type_)? {
-                let mut telescope = check.telescope(type_)?;
-                while telescope.given() < telescope.count() {
-                    check.bind(&mut telescope)?;
-                    binders += 1;
-                }
-                type_ = check.result(&telescope)?;
-            }
-            Ok::<_, Stop>(field_index(check, type_, field)?.map(|index| (index, binders)))
-        })();
-        Ok(crate::elaboration::Tried::<(), _>::GivenUp(read))
-    })?;
-    let read = match tried {
-        crate::elaboration::Tried::GivenUp(read) => read,
-        crate::elaboration::Tried::Kept(()) => Ok(None),
-    };
-    Ok(read?.map(|(index, binders)| Field {
-        instance: (block, member),
-        binders,
-        index: index as u32,
-    }))
-}
-
-/// The field of an instance: the instance, how many binders it has, and
-/// the number of the field.
-#[derive(Clone, Copy)]
-pub(crate) struct Field<'s> {
-    pub(crate) instance: Admitted<'s>,
-    pub(crate) binders: usize,
-    pub(crate) index: u32,
-}
-
-/// What decides a relation at a former: the member the field of the
-/// instance holds where the field is a call of one, and the field itself
-/// otherwise.
-#[derive(Clone, Copy)]
-pub(crate) enum Decides<'s> {
-    Member(Admitted<'s>),
-    Field(Field<'s>),
-}
-
-/// What a field of the instance at a former decides, by the member it
-/// holds or as the field. None where the table gives no instance there.
-fn decides<'s>(check: &mut Elaborator<'s>, former: Key, held_: Held) -> Elab<Option<Decides<'s>>> {
-    if let Some(found) = held(check, former, held_)? {
-        return Ok(Some(Decides::Member(found)));
-    }
-    Ok(instance_field(check, former, held_)?.map(Decides::Field))
-}
-
-/// The member a value calls: itself where it is a member, the head of a
-/// call and of what a call is projected to, and the body of a function at
-/// its binders as variables. A value a `match` takes apart calls none: it
-/// is what a branch gives, not the call it matched. A member of `own`, the
-/// block of the instance, is one of the instance's own definitions, a
-/// function it wrote as a member of its own, and is opened: the member
-/// the instance holds is the first outside it. A loop over the steps.
-fn head_member<'s>(
-    check: &mut Elaborator<'s>,
-    value: Value,
-    own: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
-) -> Elab<Option<MemberOf<'s>>> {
-    let is_own = |block: Option<&std::sync::Arc<luminus_rules::terms::Block>>| match (block, own) {
-        (Some(block), Some(own)) => std::sync::Arc::ptr_eq(block, own),
-        _ => false,
-    };
-    let mut value = value;
-    loop {
-        let (shape, forced) = check.shape(value)?;
-        match shape {
-            Shape::Rigid(mentioned, _) => return Ok(Some((mentioned.block, mentioned.member))),
-            Shape::Neutral(neutral) => {
-                let mut eliminated = Some(neutral);
-                while let Some(at) = eliminated {
-                    let read = check.neutral(at);
-                    if let Some(
-                        luminus_rules::EliminationShape::Match(_)
-                        | luminus_rules::EliminationShape::Take(..),
-                    ) = read.elimination
-                    {
-                        return Ok(None);
-                    }
-                    eliminated = read.of;
-                }
-                let found = match check.neutral(neutral).head {
-                    luminus_rules::HeadShape::Definition(mentioned) => {
-                        Some((mentioned.block, mentioned.member))
-                    }
-                    luminus_rules::HeadShape::Member(member) => match check.shape(member)?.0 {
-                        Shape::Rigid(mentioned, _) => Some((mentioned.block, mentioned.member)),
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                match found {
-                    Some((block, _)) if is_own(block) => match check.unfold(neutral)? {
-                        Some(next) => value = next,
-                        None => return Ok(None),
-                    },
-                    found => return Ok(found),
-                }
-            }
-            Shape::Function => {
-                let mut telescope = check.open(forced)?;
-                while telescope.given() < telescope.count() {
-                    check.bind(&mut telescope)?;
-                }
-                value = check.result(&telescope)?;
-            }
-            _ => return Ok(None),
-        }
-    }
-}
-
-/// The member the field of the instance at a former holds, of a block
-/// admitted (`language/tokens.md`, Operators): the instance the table
-/// gives at the slot of the field's trait and the former, read at its
-/// binders as variables. None where the table gives none there, or its
-/// field calls no member. Read once in a run (`Elaboration::held`).
-/// O(1) expected past the first read.
-pub(crate) fn held<'s>(
-    check: &mut Elaborator<'s>,
-    former: Key,
-    held: Held,
-) -> Elab<
-    Option<(
-        &'s std::sync::Arc<luminus_rules::terms::Block>,
-        luminus_rules::terms::Member,
-    )>,
-> {
-    if crate::kept::reads_kept(check)
-        && let Some(found) = check.elaboration.held.get(&(former, held))
-    {
-        return Ok(found.map(|(block, member, _)| (block, member)));
-    }
-    let Some(&(role, field, _)) = HELD.iter().find(|(_, _, what)| *what == held) else {
-        return Ok(None);
-    };
-    let Some(trait_) = role_key(check, role) else {
-        return Ok(None);
-    };
-    let found = match check.elaboration.instance((trait_, former)) {
-        InTable::Declared(Some(block), member) => {
-            let target = check.check.import(block, member);
-            let tried = crate::elaboration::attempt(check, |check| {
-                Ok(crate::elaboration::Tried::<(), _>::GivenUp(field_member(
-                    check,
-                    target,
-                    Some(block),
-                    field,
-                )))
-            })?;
-            let found = match tried {
-                crate::elaboration::Tried::GivenUp(found) => found,
-                crate::elaboration::Tried::Kept(()) => Ok(None),
-            };
-            match found? {
-                Some((Some(block), member)) => {
-                    Some((block, member, gives_tuple(check, block, member)?))
-                }
-                _ => None,
-            }
-        }
-        InTable::Declared(None, _) | InTable::RestsOn(..) | InTable::Absent => None,
-    };
-    check.elaboration.held.insert((former, held), found);
-    Ok(found.map(|(block, member, _)| (block, member)))
-}
-
-/// Reads the operation each instance at a number of the language holds,
-/// into the run's memo (`held`), so that the printer writes an operator
-/// for a call of one that a term of another block holds. A few lookups,
-/// once in a run.
-pub(crate) fn read_number_operations(check: &mut Elaborator<'_>) {
-    const DOMAINS: [Domain; 6] = [
-        Domain::Natural,
-        Domain::Integer,
-        Domain::Machine,
-        Domain::Part,
-        Domain::Rational,
-        Domain::Float,
-    ];
-    for domain in DOMAINS {
-        for (_, _, what) in HELD {
-            if let Held::Operation(_) = what {
-                let _ = domain.held(check, what);
-            }
-        }
-    }
-}
-
-/// Whether a member gives a tuple: the result and its equation, as an
-/// operation of the machine does, which is no operator where it is
-/// printed.
-fn gives_tuple<'s>(
-    check: &mut Elaborator<'s>,
-    block: &'s std::sync::Arc<luminus_rules::terms::Block>,
-    member: luminus_rules::terms::Member,
-) -> Elab<bool> {
-    let target = check.check.import(block, member);
-    let mut type_ = check.declared_type_of(target)?;
-    while let Value::FunctionType(_) = check.weak_head(type_)? {
-        let mut telescope = check.telescope(type_)?;
-        while telescope.given() < telescope.count() {
-            check.bind(&mut telescope)?;
-        }
-        type_ = check.result(&telescope)?;
-    }
-    Ok(
-        crate::shapes::kind(check, crate::shapes::Stands::AsItStands, type_)?
-            == crate::shapes::Kind::TupleType,
-    )
-}
-
-/// What a member is the field of, where it is one: the field and the
-/// former, of the instance at the head of the type of its last binder
-/// that `HELD` reads. For the printer, which writes an operator in its
-/// place. O(the fields `HELD` names).
-pub(crate) fn held_by<'s>(
-    check: &mut Elaborator<'s>,
-    block: &'s std::sync::Arc<luminus_rules::terms::Block>,
-    member: luminus_rules::terms::Member,
-) -> Elab<Option<(Held, Key)>> {
-    let target = check.check.import(block, member);
-    let mut type_ = check.declared_type_of(target)?;
-    let mut last = None;
-    while let Value::FunctionType(_) = check.weak_head(type_)? {
-        let mut telescope = check.telescope(type_)?;
-        while telescope.given() < telescope.count() {
-            let parameter = check.parameter(&telescope)?;
-            if let Some((former, _)) =
-                crate::shapes::called(check, crate::shapes::Stands::AsItStands, parameter)?
-                && is_former(check, &former)
-            {
-                last = Some(key_of(&former));
-            }
-            check.bind(&mut telescope)?;
-        }
-        type_ = check.result(&telescope)?;
-    }
-    let Some(former) = last else {
-        return Ok(None);
-    };
-    for (_, _, what) in HELD {
-        if let Some((found, its)) = held(check, former, what)?
-            && std::sync::Arc::ptr_eq(found, block)
-            && its == member
-        {
-            return Ok(Some((what, former)));
-        }
-    }
-    Ok(None)
-}
-
-/// The key of a member a rigid head mentions: its block, zero for the
-/// block in work, and its number.
-pub(crate) fn key_of(mentioned: &luminus_rules::Mentioned<'_>) -> Key {
-    (
-        mentioned
-            .block
-            .map_or(0, |block| std::sync::Arc::as_ptr(block) as usize),
-        mentioned.member,
-    )
-}
-
-/// Whether a rigid head is a declared former: a `type`, or an `external`
-/// that gives a sort. A constructor is none.
-pub(crate) fn is_former(check: &Elaborator<'_>, mentioned: &luminus_rules::Mentioned<'_>) -> bool {
-    use luminus_rules::terms::Read as _;
-    matches!(
-        match mentioned.block {
-            Some(block) => block.declaration(mentioned.member),
-            None => check.writer().declaration(mentioned.member),
-        },
-        Some(
-            luminus_rules::terms::Declaration::Former { .. }
-                | luminus_rules::terms::Declaration::External { .. }
-        )
-    )
-}
-
-/// The slot of the table a type is at (`language/tokens.md`, The table
-/// of instances): its head, a declared former, which is the trait, and
-/// the former at the head of its first argument, of the body of that
-/// argument where it is a family (`Check::family_head`). None where the type is
-/// no such application; the unknown it waits on where the head of its
-/// first argument is still open.
-///
-/// # Errors
-///
-/// What reading the type refuses.
-pub(crate) fn slot_of(
-    check: &mut Elaborator<'_>,
-    type_: Value,
-) -> Result<Option<Slot>, luminus_rules::Refusal> {
-    // A judgment by its former, before a definition of one, as `NoSize`,
-    // unfolds to what it states.
-    let (trait_, argument) = if let Some((judgment, argument)) = check.judgment_goal(type_)?
-        && let Some(role) = crate::role_table::Role::of_judgment(judgment)
-        && let Some((block, member)) = check.elaboration.role(role)
-    {
-        ((std::sync::Arc::as_ptr(block) as usize, member), argument)
-    } else {
-        let Some((trait_, Some(arguments))) = crate::shapes::called_as_it_stands(check, type_)?
-        else {
-            return Ok(None);
-        };
-        if arguments.count() == 0 || !is_former(check, &trait_) {
-            return Ok(None);
-        }
-        (key_of(&trait_), check.argument_at(arguments, 0)?)
-    };
-    // A trait at a family of tokens, as `Fractional`, is at the former
-    // the family's body is headed by.
-    let weak = check.family_head(argument)?;
-    if let Some(unknown) = check.waits_on(weak)? {
-        return Err(luminus_rules::Refusal::Stuck(unknown));
-    }
-    match crate::shapes::called_as_it_stands(check, weak)? {
-        Some((former, _)) if is_former(check, &former) => Ok(Some((trait_, key_of(&former)))),
-        _ => Ok(None),
-    }
-}
-
-impl<'s> crate::elaboration::Elaboration<'s> {
-    /// The instance at a slot, as whoever reads the table outside this
-    /// module takes it: the member, of a block admitted or of the block in
-    /// work, or none where the table holds none. An instance whose
-    /// declaration failed may be the one, so what asked rests on it, and
-    /// that is its error (`resolve::untyped`): no reader takes a failed
-    /// instance for none, since `instance` is this module's.
-    pub(crate) fn instance_told(
-        &mut self,
-        slot: Slot,
-    ) -> Result<Option<Instanced<'s>>, crate::elaboration::Stop> {
-        match self.instance(slot) {
-            InTable::Declared(block, member) => Ok(Some((block, member))),
-            InTable::Absent => Ok(None),
-            InTable::RestsOn(name, failure) => Err(crate::resolve::untyped(self, name, failure)),
-        }
-    }
-}
-
-/// An instance the table holds: a member of a block admitted, or of the
-/// block in work where the block is none.
-pub(crate) type Instanced<'s> = (
-    Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
-    luminus_rules::terms::Member,
-);
-
-/// What the table holds at a slot.
-pub(crate) enum InTable<'s> {
-    /// The instance: a member of a block admitted, or of the block in
-    /// work.
-    Declared(
-        Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
-        luminus_rules::terms::Member,
-    ),
-    /// None, where an instance whose type failed, which has no slot, may
-    /// be the one: what asked rests on that definition, of the block in
-    /// work where it has no `Failure`.
-    RestsOn(&'s str, Option<&'s crate::names::Failure>),
-    Absent,
-}
-
-impl<'s> crate::elaboration::Elaboration<'s> {
-    /// The block a key names by its address, of the file or of another
-    /// module; none for zero, the block in work. O(1) expected.
-    pub(crate) fn block_at(
-        &self,
-        address: usize,
-    ) -> Option<&'s std::sync::Arc<luminus_rules::terms::Block>> {
-        let names: &'s crate::names::Names = self.names;
-        let program: &'s crate::names::Program = self.program;
-        let names = match names.order.contains_key(&address) {
-            true => names,
-            false => &program.home(address)?.names,
-        };
-        let place = *names.order.get(&address)?;
-        names.blocks.get(place as usize)
-    }
-
-    /// The instance at a slot (`language/tokens.md`, The table of
-    /// instances). Only the module of the trait or of the former may
-    /// declare it (`definition.rs`, `state_instance`), and the one of the
-    /// two that reaches the other is the only one that can name both, so
-    /// the slot is read in the block in work, the file, and the modules of
-    /// the two: no other module may hold it. A failed instance with a type
-    /// keeps its slot, its member assumed at its declared type, so no
-    /// other instance takes its place. O(1) expected: three lookups.
-    pub(crate) fn instance(&self, slot: Slot) -> InTable<'s> {
-        if let Some((_, member)) = self.instances_in_work.iter().find(|(at, _)| *at == slot) {
-            return InTable::Declared(None, *member);
-        }
-        let names: &'s crate::names::Names = self.names;
-        let program: &'s crate::names::Program = self.program;
-        let own = |address: usize| address == 0 || names.holds(address);
-        match crate::outside::instance(names, program, slot) {
-            crate::outside::Instance::Declared(block, member) => {
-                InTable::Declared(Some(block), member)
-            }
-            // A failed instance of the block in work comes before one of
-            // the file or of another module.
-            _ if (own(slot.0.0) || own(slot.1.0)) && !self.instances_failed.is_empty() => {
-                InTable::RestsOn(self.instances_failed[0].0, None)
-            }
-            crate::outside::Instance::RestsOn(name, failure) => {
-                InTable::RestsOn(name, Some(failure))
-            }
-            crate::outside::Instance::Absent => InTable::Absent,
-        }
-    }
-}
-
-/// Whether the table may fill a binder of a type: a declared former
-/// applied to a type, whose head a call may fix at any former. A binder
-/// of it that writes `= _` is found there, at a call whose former has an
-/// instance.
-pub(crate) fn of_the_table(check: &mut Elaborator<'_>, type_: Value) -> bool {
-    matches!(
-        crate::shapes::called_as_it_stands(check, type_),
-        Ok(Some((_, Some(arguments)))) if arguments.count() > 0
-    )
-}
-
-/// The stage of the table of instances (`language/tokens.md`, The table
-/// of instances): an unknown whose type is at a slot the table fills is
-/// solved with that instance, each of its binders left out. Its result
-/// type fixes those it mentions, and each other is a premise, an unknown
-/// the end of the statement fills as it fills any, the table included,
-/// one link further down the chain of this one. A goal that repeats one
-/// of its ancestors loops for certain, since each slot has one instance,
-/// and is refused; a chain that grows stops at the budget of steps,
-/// which only refuses. False where the type is at no slot the table
-/// fills, or the head of its first argument is still open. Run in the
-/// scope the unknown was made in.
-///
-/// Time: three lookups, the binders of the instance, one comparison of
-/// its result type, and one for each ancestor of the goal.
-pub(crate) fn from_table(
-    check: &mut Elaborator<'_>,
-    _: &crate::stages::ByStages,
-    unknown: Unknown,
-    type_: Value,
-) -> Elab<bool> {
-    let slot = match slot_of(check, type_) {
-        Ok(Some(slot)) => slot,
-        Ok(None) | Err(luminus_rules::Refusal::Stuck(_)) => return Ok(false),
-        Err(luminus_rules::Refusal::Wrong(wrong) | luminus_rules::Refusal::Differs(wrong, _)) => {
-            return Err(wrong.into());
-        }
-    };
-    let (block, member) = match check.elaboration.instance(slot) {
-        InTable::Absent => return Ok(false),
-        InTable::RestsOn(name, failure) => {
-            return Err(crate::resolve::untyped(
-                &mut check.elaboration,
-                name,
-                failure,
-            ));
-        }
-        InTable::Declared(block, member) => (block, member),
-    };
-    let at = crate::elaboration::unknowns(check).entry(unknown).place.at;
-    // The chain of goals above this one.
-    let mut above = check.elaboration.premises.get(&unknown).copied();
-    while let Some((parent, parent_slot, parent_type)) = above {
-        if parent_slot == slot {
-            let same = matches!(
-                crate::elaboration::attempt(check, |check| {
-                    Ok(crate::elaboration::Tried::<(), _>::GivenUp(
-                        crate::unify::fit(check, type_, parent_type).is_ok()
-                            && crate::unify::fit(check, parent_type, type_).is_ok(),
-                    ))
-                })?,
-                crate::elaboration::Tried::GivenUp(true)
-            );
-            if same {
-                return Err(check.elaboration.error_found_by(
-                    Code::TypeMismatch,
-                    "tokens.md#traits-and-instances",
-                    at,
-                    Message::new(
-                        "the instance the table gives here asks, through its premises, for itself: the chain of instances does not end",
-                    ),
-                ));
-            }
-        }
-        above = check.elaboration.premises.get(&parent).copied();
-    }
-    let target = match block {
-        Some(block) => check.check.import(block, member),
-        None => luminus_rules::terms::Target::Own(member),
-    };
-    // Given up where the instance is of another type (true), or does
-    // not solve the unknown (false).
-    use crate::elaboration::Tried;
-    let tried = crate::elaboration::attempt(check, |check| {
-        let (arguments, instance_type, offered) = applied(check, target, at)?;
-        for (premise, _, type_of) in &arguments {
-            check
-                .elaboration
-                .premises
-                .insert(*premise, (unknown, slot, *type_of));
-        }
-        // A judgment is compared by the type it is of, before a definition
-        // of one unfolds.
-        let (offered_type, asked_type) = match (
-            check.judgment_goal(instance_type)?,
-            check.judgment_goal(type_)?,
-        ) {
-            (Some((_, offered)), Some((_, asked))) => (offered, asked),
-            _ => (instance_type, type_),
-        };
-        if crate::unify::fits_or_waits(check, offered_type, asked_type).is_err() {
-            return Ok(Tried::GivenUp(true));
-        }
-        Ok(match check.solve_to(unknown, offered, None)?.is_ok() {
-            true => Tried::Kept(()),
-            false => Tried::GivenUp(false),
-        })
-    })?;
-    if let Tried::GivenUp(true) = tried {
-        let written = crate::printer::printed(check, type_);
-        return Err(check.elaboration.error_found_by(
-            Code::TypeMismatch,
-            "tokens.md#traits-and-instances",
-            at,
-            Message::new("the instance the table gives at the head of `{type}` is of another type")
-                .with("type", Named::Text(written)),
-        ));
-    }
-    Ok(matches!(tried, Tried::Kept(())))
-}
-
-/// The binders of a member applied, each an unknown with its value and
-/// its type, the result type, and the member applied to them.
-pub(crate) type Applied = (Vec<(Unknown, Value, Value)>, Value, Value);
-
-/// A member applied with each binder left out, an unknown the end of the
-/// statement fills, made at `at`: each unknown with its value and its
-/// type, the result type, and the application. Whoever applies it fixes
-/// what it can by unifying that result with the type it asks. The types
-/// are read under the one mention the application writes, so what fills
-/// a binder is typed at the levels the rules read it at.
-pub(crate) fn applied(
-    check: &mut Elaborator<'_>,
-    target: luminus_rules::terms::Target,
-    at: crate::names::At,
-) -> Elab<Applied> {
-    let (member, type_) = crate::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
-    let mut arguments = Vec::new();
-    let mut applied = member;
-    // Each function type is one call, up to the judgment or the trait it
-    // gives: a judgment defined as a function type, as `Plain`, is the
-    // instance's result and no binder of it.
-    let read = check.goal_head(
-        type_,
-        &mut |check, function| {
-            let mut telescope = check.telescope(function)?;
-            let mut values = Vec::new();
-            for _ in 0..telescope.count() {
-                let name = check.binder_shape(&telescope)?.name;
-                let expected = check.parameter_expected(&telescope)?;
-                let role = crate::unknowns::Purpose::Binder {
-                    name,
-                    default: None,
-                    owed: None,
-                };
-                let (unknown, typed) = crate::expression::unknown_at(check, expected, at, role)?;
-                let value = check.value(&typed)?;
-                crate::unify::give_fitted(check, &mut telescope, value)?;
-                arguments.push((unknown, value, expected.type_()));
-                values.push(value);
-            }
-            if !values.is_empty() {
-                applied =
-                    crate::unify::applied(check, luminus_rules::Callee::Value(applied), &values)?.0;
-            }
-            Ok::<_, crate::elaboration::Stop>(Some(check.result(&telescope)?))
-        },
-        &mut |check, head| Ok(check.judgment_at(head)?),
-    )?;
-    let type_ = match read {
-        luminus_rules::GoalHead::Stopped(_, at_judgment) => at_judgment,
-        luminus_rules::GoalHead::Result(result) => result,
-        luminus_rules::GoalHead::Waits(_) => type_,
-    };
-    Ok((arguments, type_, applied))
-}
-
-/// Where the table gives the number of an operation no instance of its
-/// trait holding it: LUS1004 where the run has no trait of that role,
-/// naming the form, and LUS2001 where the number has no instance of it,
-/// as a part has no `-`.
-fn no_instance(
-    check: &mut Elaborator<'_>,
-    node: Node,
-    spelling: Spelling<'_>,
-    operation: Operation,
-    domain: Domain,
-) -> Stop {
-    let role = HELD
-        .iter()
-        .find(|(_, _, what)| *what == Held::Operation(operation))
-        .map(|(role, _, _)| *role);
-    if let Some(role) = role
-        && role_key(check, role).is_none()
-    {
-        return crate::literals::missing(check, node, role, spelling.form());
-    }
-    if role_key(check, domain.former()).is_none() {
-        return crate::literals::missing(check, node, domain.former(), spelling.form());
-    }
-    check.elaboration.error_found_by(
-        Code::TypeMismatch,
-        "values.md#operators",
-        at_node(node),
-        Message::new("{operator} is no operation of this number: the table gives it no instance of the trait that holds it")
-            .with("operator", Named::Text(spelling.form().to_owned())),
-    )
-}
-
-/// LUS2016 at an operator where code runs, at a type that is no number
-/// of the table (`language/values.md`, Where an operator stands): its
-/// operation is neither erased nor an instruction, so the operator would
-/// hide a call. Where the table gives the type an instance of the trait,
-/// the fix writes the call through that instance's field, `field`, with
-/// the operands as its entries; with no such field, or no instance, the
-/// error has no fix.
-fn beyond_numbers(
-    check: &mut Elaborator<'_>,
-    node: Node,
-    spelling: Spelling<'_>,
-    (trait_, field): (Role, Option<&'static str>),
-    type_: Value,
-    operands: [&Operand; 2],
-) -> Stop {
-    let mut fix = None;
-    if let Some(field) = field
-        && let Some(written) = instance_written(check, trait_, type_)
-    {
-        let statement = check.elaboration.statement;
-        let texts: Option<Vec<&str>> = operands
-            .iter()
-            .map(|operand| match operand {
-                Operand::Node(node) | Operand::Walked { node, .. } => {
-                    Some(statement.node_text(*node))
-                }
-                Operand::LeftOut(_) | Operand::Value { .. } | Operand::Values { .. } => None,
-            })
-            .collect();
-        if let Some([a, b]) = texts.as_deref() {
-            fix = Some(format!("{written}.{field}(a = {a}, b = {b})"));
-        }
-    }
-    let run = &mut check.elaboration;
-    let place = run.place(at_node(node));
-    let mut diagnostic = luminus_diagnostics::Diagnostic::new(
-        Code::OperatorCannotBeUsed,
-        place,
-        Message::new(
-            "{operator} at a type that is no number runs a call here, which an operator does not hide: write the call",
-        )
-        .with("operator", Named::Text(spelling.form().to_owned())),
-    )
-    .found_by("values.md#operators");
-    if let Some(fix) = fix {
-        diagnostic = diagnostic.with_edit(place, fix);
-    }
-    run.logs.diagnostics.push(diagnostic);
-    Stop::Reported
-}
-
-/// The name the file writes the instance of a trait at the head of a
-/// type by, where the table holds one.
-fn instance_written(check: &mut Elaborator<'_>, trait_: Role, type_: Value) -> Option<String> {
-    let (block, member) = check.elaboration.role(trait_)?;
-    let trait_ = (std::sync::Arc::as_ptr(block) as usize, member);
-    let (former, _) = crate::shapes::called_as_it_stands(check, type_).ok()??;
-    let run = &check.elaboration;
-    match run.instance((trait_, key_of(&former))) {
-        InTable::Declared(Some(block), member) => run
-            .names
-            .written(block, member)
-            .map(|(_, text)| text.to_owned()),
-        InTable::Declared(None, member) => run
-            .own
-            .iter()
-            .find(|(_, own)| own.member == Some(member))
-            .map(|(name, _)| (*name).to_owned()),
-        InTable::RestsOn(..) | InTable::Absent => None,
-    }
-}
-
-/// Whether a member is the one a role names.
-pub(crate) fn plays(
-    check: &mut Elaborator<'_>,
-    block: &std::sync::Arc<luminus_rules::terms::Block>,
-    member: luminus_rules::terms::Member,
-    role: Role,
-) -> bool {
-    check
-        .elaboration
-        .role(role)
-        .is_some_and(|(played, its)| std::sync::Arc::ptr_eq(played, block) && its == member)
-}
-
-/// The decision of a comparison at a former: the field of its
-/// `DecidableOrder` or `DecidableEquality` that runs, and where it has
-/// none, the `ghost` one of its `Order` (`language/tokens.md`, Operators).
-/// `!=` with no decision of its own is the negation of `==`: the second
-/// says so. None where the former has neither.
-fn decision_at<'s>(
-    check: &mut Elaborator<'s>,
-    former: Key,
-    relation: Relation,
-) -> Elab<Option<(Decides<'s>, bool)>> {
-    if let Some(found) = decides(check, former, Held::Decision(relation))? {
-        return Ok(Some((found, false)));
-    }
-    let (relation, negated) = match relation {
-        Relation::NotEqual => (Relation::Equal, true),
-        other => (other, false),
-    };
-    Ok(decides(check, former, Held::Ghost(relation))?.map(|found| (found, negated)))
-}
-
-/// The decision the table gives a proposition by the member at its head
-/// (`language/values.md`, Deciding a proposition): the order of a type is
-/// decided by the decision of that order, and `Equal` at a type by the
-/// decision of its equality. None for any other head, and where the
-/// decision is the negation of another.
-pub(crate) fn decision_by_head<'s>(
-    check: &mut Elaborator<'s>,
-    block: &'s std::sync::Arc<luminus_rules::terms::Block>,
-    member: luminus_rules::terms::Member,
-    arguments: Option<luminus_rules::Arguments>,
-) -> Elab<Option<Decides<'s>>> {
-    if let Some(arguments) = arguments
-        && arguments.count() == 3
-        && plays(check, block, member, Role::Equal)
-    {
-        let type_ = check.argument_at(arguments, 0)?;
-        let Some((former, _)) =
-            crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
-        else {
-            return Ok(None);
-        };
-        if !is_former(check, &former) {
-            return Ok(None);
-        }
-        return Ok(
-            match decision_at(check, key_of(&former), Relation::Equal)? {
-                Some((found, false)) => Some(found),
-                _ => None,
-            },
-        );
-    }
-    let Some((Held::Operation(operation), former)) = held_by(check, block, member)? else {
-        return Ok(None);
-    };
-    let Some(relation) = operation.relation() else {
-        return Ok(None);
-    };
-    Ok(match decision_at(check, former, relation)? {
-        Some((found, false)) => Some(found),
-        _ => None,
-    })
-}
-
-/// The decision of `Not(Equal(a, b))` at a type whose `!=` runs, a field
-/// of its `DecidableEquality`: `decide_not` of a decision that runs reads
-/// its proposition as a key, which an operand of the program is not.
-/// None elsewhere.
-pub(crate) fn negated_equality<'s>(
-    check: &mut Elaborator<'s>,
-    equal: Value,
-) -> Elab<Option<Decides<'s>>> {
-    let Some((mentioned, Some(arguments))) =
-        crate::shapes::called(check, crate::shapes::Stands::AsItStands, equal)?
-    else {
-        return Ok(None);
-    };
-    let Some(block) = mentioned.block else {
-        return Ok(None);
-    };
-    if arguments.count() != 3 || !plays(check, block, mentioned.member, Role::Equal) {
-        return Ok(None);
-    }
-    let type_ = check.argument_at(arguments, 0)?;
-    let Some((former, _)) = crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
-    else {
-        return Ok(None);
-    };
-    if !is_former(check, &former) {
-        return Ok(None);
-    }
-    decides(check, key_of(&former), Held::Decision(Relation::NotEqual))
-}
 
 /// What an operation is written as: a role of the library, where no
 /// instance says it (`Equal`, the orders of two floats), or the member a
@@ -1515,7 +450,7 @@ pub(crate) enum Spelling<'s> {
 
 impl Spelling<'_> {
     /// How it is said in an error.
-    fn form(self) -> &'static str {
+    pub(crate) fn form(self) -> &'static str {
         match self {
             Self::Operator(operator) => form(operator),
             Self::Function(..) => "the function of an operation",
@@ -1579,7 +514,7 @@ fn grouped(check: &Elaborator<'_>, mut node: Node) -> Node {
 
 /// An operand walked, where it has a type of its own. One that takes its
 /// type from where it stands is walked once the operation is known.
-fn typed(check: &mut Elaborator<'_>, operand: Operand) -> Elab<Operand> {
+pub(crate) fn typed(check: &mut Elaborator<'_>, operand: Operand) -> Elab<Operand> {
     match operand {
         Operand::Node(node) if !takes_its_type(check, node) => walked(check, node),
         other => Ok(other),

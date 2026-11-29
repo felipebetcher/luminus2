@@ -664,7 +664,7 @@ pub(crate) fn warn_defaults(check: &mut Elaborator<'_>, binders: &[Item], type_:
     // and one whose type a decider answers is decided (`deciders.rs`).
     let mut positions = Vec::new();
     for (position, type_) in found_by_no_rule {
-        if !crate::operators::of_the_table(check, type_)
+        if !crate::instances::of_the_table(check, type_)
             && !matches!(crate::deciders::answers(check, type_, true), Ok(true))
         {
             positions.push(position);

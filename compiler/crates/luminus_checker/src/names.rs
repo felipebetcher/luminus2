@@ -228,7 +228,7 @@ pub struct Elaborated {
     /// The roles it read of other modules, each once: a block that did
     /// not stand rests on their declarations.
     pub roles_read: Vec<Role>,
-    /// The instances its members are, each by its slot (`operators.rs`,
+    /// The instances its members are, each by its slot (`instances.rs`,
     /// The table of instances), a former of the block itself at the
     /// address zero.
     pub instances: Vec<(Slot, Member)>,

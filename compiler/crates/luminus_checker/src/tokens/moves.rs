@@ -771,7 +771,7 @@ pub(super) fn moved_through<'s>(
             Some(bound) => check.variable(Fresh::NEW, bound)?,
             None => instance_mentioned(check, instance)?,
         };
-        let Some(index) = crate::operators::field_index(check, applied.type_(), field)? else {
+        let Some(index) = crate::decisions::field_index(check, applied.type_(), field)? else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
         let function = crate::expression::field_written(check, applied, index as u32)?;

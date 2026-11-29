@@ -205,7 +205,7 @@ pub fn elaborate<'s>(
     crate::roles::rows_told(&mut check);
     // A message names a number operation by its operator once read,
     // which reads the roles of the run: read here, as the check ends.
-    crate::operators::read_number_operations(&mut check);
+    crate::printer::read_number_operations(&mut check);
     let Elaborator {
         check: block_check,
         elaboration,
@@ -1153,7 +1153,7 @@ fn fraction_of(name: Role) -> Role {
 /// The declaration stands in the module of the trait or of the former,
 /// LUS1015 otherwise, and a second one at a slot is LUS1007. One whose
 /// type failed has no slot and is kept by its name: a hole that finds no
-/// instance rests on it (`operators.rs`, `Elaboration::instance`).
+/// instance rests on it (`resolve.rs`, `Elaboration::instance`).
 ///
 /// Time: the binders of the type, and three lookups.
 fn state_instance(
@@ -1200,7 +1200,7 @@ fn state_instance(
         luminus_rules::GoalHead::Result(result) => result,
         luminus_rules::GoalHead::Waits(_) => declared,
     };
-    let slot = match crate::operators::slot_of(check, type_) {
+    let slot = match crate::instances::slot_of(check, type_) {
         Ok(Some(slot)) => slot,
         Ok(None) | Err(luminus_rules::Refusal::Stuck(_)) => {
             return Err(does_not_fit(

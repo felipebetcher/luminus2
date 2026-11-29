@@ -90,6 +90,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `decide`: `decide(P)`, the decision the table gives for the head of
   `P`, read a step at a time, which a disjunction matches on too.
 - `decided`: the decider of a goal of arithmetic.
+- `decisions`: an operation as the field of an instance (`held`), and
+  the decision the table gives for the head of a goal
+  (`decision_by_head`, `decision_value`).
 - `deciders`: the interface every decider answers through, the table of
   deciders by the role of a goal's head, and the one driver: the
   refinement, a function type opened, the proof found as parts and
@@ -158,6 +161,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   keeps, of a cut and of a cut by `Divisible` where a step stands are its
   (`content_value`, `content_constructor`, `kept_constructor`,
   `cut_pieces`, `divided_pieces`).
+- `instances`: the table of instances: the slot of a declaration, its
+  lookup and the stage that solves an unknown at a slot (`from_table`).
 - `judgment`: the decider of the judgments read off a type, `Objective`,
   `Splits`, `Capturable`, `NoSize`, `Plain`, `NoMask` and `OneValue`: the walk
   of a finished term with the facts of the scope as data, and each premise of an
@@ -199,8 +204,9 @@ it is for, the rule it runs, its cost and what it does not read yet.
   the modules of a run; what a block gives them (`Elaborated`), which
   holds the `Admitted` of the block where it stood, and its block bare
   where it did not.
-- `operators`: an operation as the field of an instance, and the table
-  of instances: its slots, its lookup and its stage.
+- `operators`: an operator and a function of an operation, each the
+  operation at the number of its operands, the machine's and the
+  float's.
 - `parts`: the one driver of a rule whose premises are parts
   (`luminus_rules`, `parts.rs`): `cast`, `ap`, the address of a field,
   the cut, the mend, a list, an array, a list of cells seen as an

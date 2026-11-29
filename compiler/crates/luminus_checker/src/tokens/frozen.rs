@@ -160,7 +160,7 @@ pub(super) fn frozen_again(
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let freezes = instance_mentioned(check, &instance)?;
-    let Some(index) = crate::operators::field_index(check, freezes.type_(), "freeze")? else {
+    let Some(index) = crate::decisions::field_index(check, freezes.type_(), "freeze")? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let freeze = crate::expression::field_written(check, freezes, index as u32)?;

@@ -424,11 +424,11 @@ const DECIDERS: &[Decider] = &[
                 "a value computed a call at a time, to the last call it is stuck at: no goal",
             ),
             (
-                "luminus_checker/src/operators.rs free field_member",
+                "luminus_checker/src/decisions.rs free field_member",
                 "the value of an instance opened to its record: no goal",
             ),
             (
-                "luminus_checker/src/operators.rs free head_member",
+                "luminus_checker/src/decisions.rs free head_member",
                 "the member a value calls: no goal",
             ),
         ],
@@ -1071,7 +1071,7 @@ const DECIDERS: &[Decider] = &[
                  type holds an unknown, the next tried where a later one is left with none",
             ),
             (
-                "luminus_checker/src/operators.rs free from_table",
+                "luminus_checker/src/instances.rs free from_table",
                 "a fit tried and given up: whether a premise asks the goal of an instance \
                  above it on the chain of the table",
             ),
@@ -1619,11 +1619,11 @@ const DECIDERS: &[Decider] = &[
                 "an unknown type expected of a constructor is its own error, LUS2014",
             ),
             (
-                "luminus_checker/src/decide.rs free at_head",
+                "luminus_checker/src/decisions.rs free at_head",
                 "the stop of `goal_head`, which waited on an unknown before",
             ),
             (
-                "luminus_checker/src/decide.rs free decided_at",
+                "luminus_checker/src/decisions.rs free decided_at",
                 "the stop of `goal_head`, which waited on an unknown before",
             ),
             (
@@ -1683,7 +1683,7 @@ const DECIDERS: &[Decider] = &[
                 "where paths meet a type is read before any definition in it unfolds",
             ),
             (
-                "luminus_checker/src/operators.rs free head_member",
+                "luminus_checker/src/decisions.rs free head_member",
                 "the member a value is read to through the unfoldings of its own block",
             ),
             (
@@ -3303,7 +3303,7 @@ const TABLES: &[(&str, &str)] = &[
     ),
     (
         "luminus_checker/src/elaboration.rs Elaboration premises",
-        "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`operators.rs`, `from_table`); an unknown is made once in a block, and one an attempt gave up is given up in the table of the rules and never asked again",
+        "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`instances.rs`, `from_table`); an unknown is made once in a block, and one an attempt gave up is given up in the table of the rules and never asked again",
     ),
     (
         "luminus_checker/src/elaboration.rs OfStatement ends_at",

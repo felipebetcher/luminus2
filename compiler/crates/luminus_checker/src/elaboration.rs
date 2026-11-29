@@ -522,12 +522,12 @@ pub(crate) struct Elaboration<'s> {
     /// The names of the instances of the block in work whose type failed.
     pub(crate) instances_failed: Vec<(&'s str, u32)>,
     /// What the field of the instance at a former holds, once read
-    /// (`operators.rs`, `Elaboration::held`): a memo of the run, which
+    /// (`decisions.rs`, `held`): a memo of the run, which
     /// changes no answer.
-    pub(crate) held: Map<(crate::names::Key, crate::operators::Held), Option<Held<'s>>>,
+    pub(crate) held: Map<(crate::names::Key, crate::decisions::Held), Option<Held<'s>>>,
     /// Each premise of an instance the table gave, an unknown, with the
     /// unknown the instance was given to and the slot and the type of
-    /// that one's goal: the chain of goals (`operators.rs`, `from_table`).
+    /// that one's goal: the chain of goals (`instances.rs`, `from_table`).
     pub(crate) premises: Map<
         luminus_rules::terms::Unknown,
         (luminus_rules::terms::Unknown, crate::names::Slot, Value),

@@ -548,7 +548,7 @@ pub(crate) fn rows_told(check: &mut Elaborator<'_>) -> Vec<luminus_rules::Stated
                     (Arc::as_ptr(trait_block) as usize, trait_member),
                     (former.block(), former.member()),
                 );
-                if let crate::operators::InTable::RestsOn(name, failure) = run.instance(slot) {
+                if let crate::resolve::InTable::RestsOn(name, failure) = run.instance(slot) {
                     crate::resolve::untyped(run, name, failure);
                 }
                 continue;
@@ -618,7 +618,7 @@ fn played_call(
     };
     if !roles
         .iter()
-        .any(|&role| crate::operators::plays(check, block, member, role))
+        .any(|&role| crate::roles::plays(check, block, member, role))
     {
         return Ok(None);
     }
@@ -627,4 +627,17 @@ fn played_call(
         values.push(check.argument_at(arguments, position)?);
     }
     Ok(Some(values))
+}
+
+/// Whether a member is the one a role names.
+pub(crate) fn plays(
+    check: &mut Elaborator<'_>,
+    block: &std::sync::Arc<luminus_rules::terms::Block>,
+    member: luminus_rules::terms::Member,
+    role: Role,
+) -> bool {
+    check
+        .elaboration
+        .role(role)
+        .is_some_and(|(played, its)| std::sync::Arc::ptr_eq(played, block) && its == member)
 }

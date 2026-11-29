@@ -865,7 +865,7 @@ that one. A binder of a trait left out takes the instance of the table
 `#[instance]` at the slot of the trait and the former at the head of the
 type, or of the body of a family of types, as `Fractional` of a token as a
 function of its part (`Check::family_head`). The table is the checker's (`luminus_checker`,
-`operators.rs`). Each module holds the instances it declares by slot, and
+`instances.rs`). Each module holds the instances it declares by slot, and
 only the module of the trait or of the former may declare one, so a slot
 is read in at most two modules and coherence needs no check across the
 run. An operator is the member the field of the instance of its trait

@@ -6,7 +6,7 @@
 //! step of computing it: `Not(Q)` is `decide_not` of the decision of `Q`,
 //! but `Not(Equal(a, b))` at an integer type, the decision of its `!=`;
 //! the order of a number and `Equal` at a number are the decision the
-//! table gives there (`operators.rs`, `decision_by_head`); any other head
+//! table gives there (`decisions.rs`, `decision_by_head`); any other head
 //! is computed one step and read again. The decision found is applied to
 //! the arguments of the head read, its keys and its operands, as the
 //! expected type of each decision's role fixes, so no unknown is made and
@@ -20,12 +20,12 @@
 //! `P`, and one application for each decision.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_rules::{EliminationShape, Expected, HeadShape, Shape, Typed, Value};
+use luminus_rules::{Expected, Typed, Value};
 use luminus_syntax::Node;
 
+use crate::decisions::{decision_value, head};
 use crate::elaboration::{Elab, Elaborator, node as at_node};
 use crate::expression::Operand;
-use crate::names::At;
 use crate::role_table::Role;
 
 /// `decide(P)` at `node`, `P` written at `proposition`.
@@ -69,148 +69,9 @@ pub(crate) enum Head<'s> {
     Not(Value),
     /// A head the table decides: what decides it, and the proposition as
     /// read.
-    Decided(crate::operators::Decides<'s>, Value),
+    Decided(crate::decisions::Decides<'s>, Value),
     /// None the table decides, and it computes no further.
     Undecided,
-}
-
-/// The head of a proposition, read before each step of computing it: a
-/// `Not`, or a head the table decides (`operators.rs`,
-/// `decision_by_head`). A loop over the steps. O(the steps).
-pub(crate) fn head<'s>(check: &mut Elaborator<'s>, proposition: Value) -> Elab<Head<'s>> {
-    let read = check.goal_head(
-        proposition,
-        &mut |_, _| Ok::<_, crate::elaboration::Stop>(None),
-        &mut |check, value| at_head(check, value),
-    )?;
-    Ok(match read {
-        luminus_rules::GoalHead::Stopped(head, _) => head,
-        luminus_rules::GoalHead::Waits(_) | luminus_rules::GoalHead::Result(_) => Head::Undecided,
-    })
-}
-
-/// What a head a proposition is read to says: a `Not`, or a head the table
-/// decides; none for any other, which is opened a step.
-fn at_head<'s>(check: &mut Elaborator<'s>, value: Value) -> Elab<Option<Head<'s>>> {
-    let (shape, _) = check.shape(value)?;
-    let (head, arguments) = match shape {
-        Shape::Rigid(mentioned, arguments) => (
-            mentioned.block.map(|block| (block, mentioned.member)),
-            arguments,
-        ),
-        Shape::Neutral(neutral) => {
-            let read = check.neutral(neutral);
-            match (read.head, read.elimination) {
-                (HeadShape::Definition(mentioned), Some(EliminationShape::Apply(arguments))) => (
-                    mentioned.block.map(|block| (block, mentioned.member)),
-                    Some(arguments),
-                ),
-                _ => (None, None),
-            }
-        }
-        _ => (None, None),
-    };
-    let Some((block, member)) = head else {
-        return Ok(None);
-    };
-    if let Some(arguments) = arguments
-        && arguments.count() == 1
-        && crate::operators::plays(check, block, member, Role::Not)
-    {
-        return Ok(Some(Head::Not(check.argument_at(arguments, 0)?)));
-    }
-    Ok(
-        crate::operators::decision_by_head(check, block, member, arguments)?
-            .map(|decides| Head::Decided(decides, value)),
-    )
-}
-
-/// The decision the table gives a proposition, as a value, with its type
-/// `Decision(P)`, for a decider that writes a proof of values. The
-/// decision is applied to the arguments of the head read: an order of a
-/// number is decided at its own arguments, its keys and its operands,
-/// and `Equal(T, a, b)` at the keys of `T` and its operands, as the
-/// expected type of each decision's role fixes (`roles.rs`). None where
-/// the head is none the table decides, and at a `Not` but that of `Equal`
-/// at an integer type: `decide_not` is written as a call (`decision`).
-pub(crate) fn decision_value(
-    check: &mut Elaborator<'_>,
-    _at: At,
-    proposition: Value,
-) -> Elab<Option<(Value, Value)>> {
-    let (decides, read) = match head(check, proposition)? {
-        Head::Decided(decides, read) => (decides, read),
-        Head::Not(inner) => match crate::operators::negated_equality(check, inner)? {
-            Some(found) => (found, inner),
-            None => return Ok(None),
-        },
-        Head::Undecided => return Ok(None),
-    };
-    let Some(arguments) = decided_at(check, read)? else {
-        return Ok(None);
-    };
-    let value = match decides {
-        crate::operators::Decides::Member((block, member)) => {
-            let target = check.check.import(block, member);
-            crate::unify::applied(check, luminus_rules::Callee::Member(target), &arguments)?.0
-        }
-        // The instance at the first arguments, its keys, and its field at
-        // the rest, the operands.
-        crate::operators::Decides::Field(field) => {
-            let (block, member) = field.instance;
-            let Some((keys, operands)) = arguments.split_at_checked(field.binders) else {
-                return Ok(None);
-            };
-            let target = check.check.import(block, member);
-            let instance =
-                crate::unify::applied(check, luminus_rules::Callee::Member(target), keys)?.0;
-            let decision = check.field_of(instance, field.index)?;
-            crate::unify::applied(check, luminus_rules::Callee::Value(decision), operands)?.0
-        }
-    };
-    let Some(type_) = crate::contents::library_value(check, Role::Decision, &[proposition])? else {
-        return Ok(None);
-    };
-    Ok(Some((value, type_)))
-}
-
-/// What a decision is applied to: the arguments of the head read, and
-/// for `Equal(T, a, b)` the arguments of the former of `T` and then `a`
-/// and `b`. O(the arguments).
-fn decided_at(check: &mut Elaborator<'_>, read: Value) -> Elab<Option<Vec<Value>>> {
-    let (shape, _) = check.shape(read)?;
-    let (mentioned, arguments) = match shape {
-        Shape::Rigid(mentioned, Some(arguments)) => (mentioned, arguments),
-        Shape::Neutral(neutral) => match check.neutral(neutral) {
-            luminus_rules::NeutralShape {
-                head: HeadShape::Definition(mentioned),
-                elimination: Some(EliminationShape::Apply(arguments)),
-                ..
-            } => (mentioned, arguments),
-            _ => return Ok(None),
-        },
-        _ => return Ok(None),
-    };
-    let values = (0..arguments.count())
-        .map(|position| check.argument_at(arguments, position))
-        .collect::<Result<Vec<_>, _>>()?;
-    let equal = mentioned
-        .block
-        .is_some_and(|block| crate::operators::plays(check, block, mentioned.member, Role::Equal));
-    if !equal {
-        return Ok(Some(values));
-    }
-    let [type_, a, b] = values[..] else {
-        return Ok(None);
-    };
-    let mut keys = match crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)? {
-        Some((_, Some(arguments))) => (0..arguments.count())
-            .map(|position| check.argument_at(arguments, position))
-            .collect::<Result<Vec<_>, _>>()?,
-        _ => Vec::new(),
-    };
-    keys.extend([a, b]);
-    Ok(Some(keys))
 }
 
 /// The decision of a proposition as a part, read by its head a step at a
