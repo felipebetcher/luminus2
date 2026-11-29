@@ -1,0 +1,14 @@
+//~ RULE proofs.md#decided-equality
+// proofs.md, Decided equality: two calls are equal where their arguments
+// are, at any type. The program writes no lambda, so none captures
+// anything: the proof is the checker's, and what it writes must be one the
+// rules accept at a type variable `F`, which `Capturable` does not decide.
+// The lemmas over the maps of `logical.lus` are these holes.
+
+Three = ghost type (F: ghost Type) { Of(a: F, b: F, c: F) };
+make = function (F: ghost Type = _, a: F, b: F, c: F) -> Three(F) { .Of(a, b, c) };
+
+nodes = function (F: ghost Type = _, a1: F = _, b1: F = _, a2: F = _, b2: F = _, left: a1 == a2, mid: b1 == b2)
+    -> make(a1, b1, b1) == make(a2, b2, b2) {
+    _
+};

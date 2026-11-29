@@ -1,0 +1,10 @@
+//~ RULE syntax.md#application/lambdas
+// syntax.md, Application, Lambdas: a lambda given as an entry whose type
+// names an unknown of its statement waits for it, and is checked once it
+// is fixed. `A` of `congruence` is fixed by `none`, an `Equal` at
+// `Integer`, so `k` is an `Integer` and `.NonNegative(2)` is one too.
+// `rounding.lus` writes its proofs so.
+
+scaled = function (a: Integer, none: a == 0) -> a * .NonNegative(2) == 0 * .NonNegative(2) {
+    congruence(function (k) { k * .NonNegative(2) }, none)
+};

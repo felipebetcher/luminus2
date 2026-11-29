@@ -1,0 +1,8 @@
+//~ RULE memory.md#records
+// A field whose type is `Filled` of a field before it, in a record and in
+// the result of a function a field holds, as `Held` and `Stream` of
+// `stream.lus` have.
+(Pointer, Access) = std.memory;
+
+Holder = type { (cells: ghost Array(u8, 4), full: Filled(cells)) };
+Reads = type { (read: function (n: Natural) -> (cells: ghost Array(u8, n), full: Filled(cells))) };

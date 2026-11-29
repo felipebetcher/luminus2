@@ -1,0 +1,14 @@
+//~ RULE tokens.md#the-search-for-tokens
+// tokens.md, The search for tokens: a request is answered by the token in
+// scope whose type is its type. `May(waits)` is stuck on `waits`, and the
+// token in scope is of that type, as `May` of `system.lus` is.
+Waits = type { Never, Blocking };
+Ticket = tracked type { Make };
+May = function (waits: Waits) -> tracked Type { match waits { .Never { Unit } .Blocking { Ticket } } };
+
+external read: function (waits: Waits, may: May(waits) = _) -> (may: May(waits), got: u64);
+
+reads = function (waits: Waits, may: May(waits)) -> (may: May(waits) = _, got: u64) {
+    (got) = read(waits);
+    (got = got)
+};

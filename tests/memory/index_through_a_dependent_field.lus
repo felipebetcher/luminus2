@@ -1,0 +1,13 @@
+//~ RULE memory.md#paths
+// memory.md, Paths: a field or index step goes through any number of
+// `Pointer`s, so `at.buffer[index]` reads the field `buffer` and names its
+// element `index`. The field's type names the field before it, as the
+// buffer of `ArrayList` names its capacity.
+(Pointer, Access) = std.memory;
+
+Holder = type { (capacity: u64, buffer: Pointer(Array(u64, capacity)), cells: ghost Array(u64, capacity), access: Access(buffer, cells)) };
+
+get = function (at: Pointer(Holder), held: ghost Holder = _, read: Access(at, held, part = _) = _, index: u64, inside: index < held.capacity = _)
+    -> (got: u64, read = _) {
+    (got = at.buffer[index])
+};
