@@ -198,8 +198,8 @@ what the compiler says, and where the defect is judged to be. Run one with
 
 Every file of `library/` and `examples/` is a program of the suite
 (`tests/CLAUDE.md`, The library and the examples), named by its folder,
-`library/mutex.lus`; an example is built. Of 49, 25 fail: 103 errors and
-warnings stand in their own files, 25 in 15 examples and 78 in 10 files
+`library/mutex.lus`; an example is built. Of 49, 24 fail: 96 errors and
+warnings stand in their own files, 23 in 14 examples and 73 in 10 files
 of the library. A program also says the errors of a module it reaches:
 the 20 of `logical.lus` at `arc`, `mutex`, `arc_shared`, `mutex_counter`
 and `slots`, and those of `rounding.lus` at `error`. Each error was read
@@ -231,16 +231,6 @@ on its own. A class names the program that shows it alone.
   of checking, so these files, and `error.lus` and `stream.lus`, which
   reach them, are kept out of every run (`tests/CLAUDE.md`,
   Kept out). What each was read to cost is below.
-- **7. What the end of a path writes is not written at an exit by
-  `else`.** `files.lus` 37, 38, `system.lus` 664, 771, 836, 838, 1317,
-  LUS4001: a binding with `else`, or a `match` that ends the body, whose
-  branch gives a tuple with a token found, where a string thawed for the
-  call is frozen again after it, or where the cell of a local ends: at 664
-  and 771 the array `alloca` makes, whose access the call before the
-  branch gave back. syntax.md, Blocks, Bindings; tokens.md, `Frozen`;
-  memory.md, A local with an address. `tokens/moves_at_an_exit_by_else.lus`.
-  `luminus_checker` (`refreezing.rs`, and the end of a cell where a jump
-  leaves its scope): the path of the `else` is closed without them.
 - **5. A name standing unapplied at a state used once.** `arc_shared.lus`
   79, `flag.lus` 156, `mutex_counter.lus` 93 (LUS2001, `ThreadId`, found
   `Signal`), `halves.lus` 87 (LUS7001) and 93 (LUS2057): a run given to

@@ -985,9 +985,9 @@ pub(crate) fn read_at(
         ));
     };
     let function = luminus_checker_state::resolve::member(check, block, member)?;
-    let thawed = check.thawed_count();
+    let depth = check.state.scope().len();
     let read = call_written(check, node, function, vec![(Some("at"), at)])?;
-    crate::places::known_read(check, node, (began, thawed), read)
+    crate::places::known_read(check, node, (began, depth), read)
 }
 
 /// A `T` where a `Content(T)` is expected is its `.Initialized`

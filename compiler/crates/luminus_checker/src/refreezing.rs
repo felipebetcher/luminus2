@@ -1,7 +1,8 @@
-//! A fact thawed frozen again where its statement ends (`luminus_checker_tokens`, `frozen.rs`):
-//! the token written back through the instance of `Freezable`
-//! (`frozen_again`), at the end of a statement (`refrozen`) or in front
-//! of one (`refrozen_in_front`).
+//! An access a fact thawed frozen again (`luminus_checker_tokens`,
+//! `frozen.rs`): the token written back through the instance of
+//! `Freezable` (`frozen_again`). Where it is written is where the path
+//! that thawed it closes the scope the thaw stands in (`paths.rs`,
+//! `close`).
 //!
 //! Time: one call written for each fact thawed.
 
@@ -15,37 +16,6 @@ use luminus_checker_tokens::moves::{Applied, instance_mentioned, instance_of};
 use luminus_names::Role;
 use luminus_rules::{Typed, Value};
 use luminus_syntax::Node;
-
-/// Freezes again, after the statement that thawed them, the accesses a
-/// fact gave since `since`: each `instance.freeze(at)` at its address, a
-/// statement whose token the search finds, given back by the call that
-/// read it.
-pub(crate) fn refrozen<'s>(check: &mut Walking<'s>, since: usize) -> Stopping<()> {
-    let thawed = check.take_thawed_since(since);
-    for (address, node, former) in thawed {
-        let mut walk = move |check: &mut Walking<'s>| frozen_again(check, node, address, former);
-        let since = luminus_checker_asking::unify::Since::begin(check);
-        crate::statements::bind_walked(check, node, &mut walk)?;
-        crate::ends::settle_statement(check, since)?;
-    }
-    Ok(())
-}
-
-/// Freezes again, in front of the statement in work, the accesses a fact
-/// gave since `since` to a read, which gave them back: so a read through
-/// a fact is whole wherever it stands, at the end of a path as well as in
-/// a statement.
-pub(crate) fn refrozen_in_front(check: &mut Walking<'_>, since: usize) -> Stopping<()> {
-    let thawed = check.take_thawed_since(since);
-    for (address, node, former) in thawed {
-        let began = check.began();
-        let call = frozen_again(check, node, address, former)?;
-        if luminus_checker_tokens::in_front::bound_local(check, node, began, call)?.is_none() {
-            return Err(luminus_rules::Wrong::Malformed.into());
-        }
-    }
-    Ok(())
-}
 
 /// The call `instance.freeze(at = address)` of the instance of
 /// `Freezable` at the former, its token found by the search.

@@ -32,7 +32,7 @@ use crate::constructors::marked_type;
 use crate::ends::settle_statement;
 use crate::expression::{check_against, infer, not_built, operand, written_type};
 use crate::layer::Walking;
-use crate::paths::{Leaves, leave};
+use crate::paths::{Closing, Leaves, leave};
 use luminus_checker_asking::unify::{Since, unknown_at};
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node, token as at_token};
@@ -155,12 +155,12 @@ fn block_in<'s>(
         let begun = check.statement_depth();
         statement_begins(check, begun, false);
         let since = Since::begin(check);
-        let thawed = check.thawed_count();
         walked = statement(check, item)
             .and_then(|()| settle_statement(check, since))
-            .and_then(|()| crate::refreezing::refrozen(check, thawed))
-            // A cell of a value in no place ends with its statement.
-            .and_then(|()| crate::cells::ended_with_statement(check, item, first))
+            // What lives for the statement, an access a fact thawed and
+            // the cell of a value in no place, ends with it, as on a path
+            // that leaves it before (`paths.rs`).
+            .and_then(|()| crate::paths::close(check, item, first, Closing::Statement))
             .map_err(|stop| blame(check, stop, at_node(item)));
         if walked.is_err() {
             break;

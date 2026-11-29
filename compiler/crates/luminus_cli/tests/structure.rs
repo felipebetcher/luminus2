@@ -3521,6 +3521,10 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the cell of each local with an address in scope",
     ),
     (
+        "luminus_checker_tokens/src/layer.rs Logs thawed",
+        "no answer: each access a `Frozen` thawed and not frozen again yet, by the local the thaw bound it to",
+    ),
+    (
         "luminus_checker_state/src/logs.rs Logs started",
         "no answer: the erased fields a start gave a value, by the shell of the start",
     ),

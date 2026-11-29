@@ -1281,9 +1281,18 @@ entry of a loop, each call of its name and each exit are one
   ([The trace](library.md#the-trace)) is found by the same taking off. Nothing
   is inferred across functions.
 
-A local with an address ends at the end of its block
-([A local with an address](memory.md#a-local-with-an-address)). A value used once with nowhere to go is
-LUS4001: an `Allocation` left there is a leak.
+**The end of a path.** A path ends at the `}` of its block, at the end of a
+branch, where a branch after `else` gives the value of the block around it,
+and at a call or a `break` of a loop. Every end does the same, in this order:
+its value is made; then the scope it leaves closes, the last bound first,
+each access a `Frozen` thawed there frozen again
+([The search for tokens](tokens.md#the-search-for-tokens), `Frozen`) and
+the cell of each local with an address bound there ended
+([A local with an address](memory.md#a-local-with-an-address)); then the
+value is given. A path that leaves a statement before the statement ends
+closes what the statement holds as its end would, so what a statement thawed
+is frozen again on every path out of it. A value used once with nowhere to go
+is LUS4001: an `Allocation` left there is a leak.
 
 ## Termination
 

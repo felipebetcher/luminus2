@@ -491,6 +491,21 @@ value, opened in front of its statement, so a sequence stays flat. A
 statement bound in front of another is counted where that one began,
 as the rules walk it among the statements of its sequence.
 
+A path ends at the `}` of its block, at an end of a part in work, by a
+jump of a loop or by a branch after `else`, and every end is one
+function (`luminus_checker`, `paths.rs`, `closed`): the value is made,
+named where anything follows it, then the scope the path leaves closes,
+the last bound first, each access a `Frozen` thawed there frozen again
+and each cell ended, and only then is the value given. The giver of the
+value of a path takes what that function makes and nothing else, so a
+way out that closes nothing cannot be written. A statement's end closes
+what lives for it by the same close, and a call bound in front is a
+statement of its own, so what was thawed for it is frozen again right
+after it. A path that ends where nothing is given, a `match` none of
+whose branches returns or a value no constructor of which can be built,
+is read by the count, which excuses what such a path leaves
+(`luminus_count`, `replay.rs`, `never_returns`).
+
 Where a statement ends, each index of a token it made that is built over
 the index before, as `.Prepend(e, done)` of a trace or
 `with_last(items, item)` of an `ArrayList`, is bound to an erased local

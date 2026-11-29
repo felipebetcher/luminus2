@@ -349,13 +349,13 @@ pub(crate) fn break_value(
 
 /// A jump at an end of a part in work: a call of the loop, at its
 /// binders, or the tuple its exit gives, with the value of a `break`
-/// named where the path left (`paths.rs`).
+/// named where the path closed (`paths.rs`).
 pub(crate) fn jumped<'s>(
     check: &mut Walking<'s>,
     node: Node,
     jump: Jump<'s>,
     ends: usize,
-    value: Option<luminus_rules::Local>,
+    closed: crate::paths::Closed,
     expected: Expected,
 ) -> Stopping<Typed> {
     let gives = check.frames.get::<InWork>(jump.of).ends;
@@ -371,9 +371,9 @@ pub(crate) fn jumped<'s>(
     if jump.breaks {
         return match check.frames.get::<Ends>(gives).meeting {
             Some(meeting) => {
-                crate::meetings::broken(check, node, (gives, meeting), value, expected)
+                crate::meetings::broken(check, node, (gives, meeting), closed, expected)
             }
-            None => exit(check, node, gives, value, expected),
+            None => exit(check, node, gives, closed, expected),
         };
     }
     // A call of a loop stands where it is written.

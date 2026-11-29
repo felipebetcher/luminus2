@@ -78,11 +78,11 @@ impl<'s, L: luminus_checker_search::layer::ReachesSearching<'s> + Reaches<Tokens
 
 luminus_checker_state::logs! {
     Logs, LogsMark;
-    /// The addresses an access was thawed at for a call that gives it
-    /// back, to be frozen again after the read or the statement, with
-    /// where and the former of the token, whose instance of `Freezable`
-    /// freezes it (`frozen.rs`, `luminus_checker`, `refreezing.rs`).
-    thawed: Appended<(Value, luminus_syntax::Node, luminus_names::names::Key)>,
+    /// Each access a `Frozen` gave for a call that gives it back, by the
+    /// local the thaw bound it to, to be frozen again where a path closes
+    /// the scope that local stands in (`frozen.rs`; `luminus_checker`,
+    /// `paths.rs`, `close`).
+    thawed: TrailedMap<Local, crate::frozen::Thawed>,
     /// What the entry of a join point with a fuel passes, at the measure
     /// of the values it calls with (`luminus_checker`, `measure.rs`).
     fuel_makers: Appended<(Local, Value)>,
@@ -129,17 +129,16 @@ impl<'s> Tokens<'s> {
         &self.logs.environments
     }
 
-    /// How many accesses were thawed so far.
-    pub fn thawed_count(&self) -> usize {
-        self.logs.thawed.len()
+    /// The access a `Frozen` gave, where `local` is the local the thaw
+    /// bound it to and it is not frozen again yet.
+    pub fn thawed(&self, local: Local) -> Option<crate::frozen::Thawed> {
+        self.logs.thawed.get(&local).copied()
     }
 
-    /// The accesses thawed since the first `since`, taken off.
-    pub fn take_thawed_since(
-        &mut self,
-        since: usize,
-    ) -> Vec<(Value, luminus_syntax::Node, luminus_names::names::Key)> {
-        self.logs.thawed.split_off(since)
+    /// The access thawed at `local` is frozen again on every path from
+    /// here: it is no more.
+    pub fn frozen_again(&mut self, local: Local) {
+        self.logs.thawed.remove(&local);
     }
 
     /// The body of the join point `join` has a fuel at `position`.

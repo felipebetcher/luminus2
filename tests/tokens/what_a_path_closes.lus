@@ -1,0 +1,95 @@
+// Every end of a path closes the scope it leaves in one order: its value
+// is made, then each access a `Frozen` thawed there is frozen again and
+// each cell bound there ends, the last bound first (syntax.md, Where paths
+// meet, The end of a path). So it holds at the `}` of a body, at the end
+// of a branch, in a block inside a statement, at an exit by `else` inside
+// another, at a `break` of a loop and in a lambda, and a cell an exit
+// cannot end, or a token one path leaves and the other does not, is
+// refused there as at the `}`.
+(Text) = std.effects;
+(Pointer, Access) = std.memory;
+
+Key = tracked type { Make };
+
+external make: function (key: Key = _, path: Pointer(Text), bytes: ghost Text = _, read: Access(path, bytes, part = _) = _)
+    -> (key: Key, read, made: Option(u64));
+
+external fill: function (key: Key = _, at: Pointer(u64), v: ghost u64 = _, access: Access(at, v) = _)
+    -> (key: Key, after: ghost u64, access: Access(at, after), status: u64);
+
+at_the_end = function (key: Key) -> (key: Key, made: Option(u64)) { //~ RULE syntax.md#where-paths-meet/the-end-of-a-path
+    (made = make(path = "x").made)
+};
+
+in_a_branch = function (key: Key, n: u64) -> (key: Key, made: Option(u64)) {
+    match n == 0 {
+        .Yes { (made = make(path = "x").made) }
+        .No { (made = .None) }
+    }
+};
+
+in_a_nested_block = function (key: Key, o: Option(u64)) -> (key: Key, n: u64) { //~ RULE memory.md#a-local-with-an-address
+    left: u64 = 1;
+    n: u64 = {
+        inner: u64 = 2;
+        (status) = fill(at = inner.pointer);
+        .Some(value = v) = make(path = "y").made else { .None { left } };
+        v
+    };
+    (n = n)
+};
+
+twice_over = function (key: Key, o: Option(u64)) -> (key: Key, n: u64) { //~ RULE tokens.md#the-search-for-tokens/frozen
+    left: u64 = 0;
+    .Some(value = a) = make(path = "x").made else {
+        .None {
+            .Some(value = b) = o else { .None { (n = 0) } };
+            (status) = fill(at = left.pointer);
+            (n = status)
+        }
+    };
+    (n = a)
+};
+
+in_a_loop = function (key: Key, count: u64) -> (key: Key, n: u64) {
+    i: u64 = 0;
+    loop turn {
+        cell: u64 = i;
+        .Some(value = v) = make(path = "z").made else { .None { turn.break((n = cell)) } };
+        (status) = fill(at = cell.pointer);
+        .Yes = i < count else { .No { turn.break((n = status)) } };
+        mutable i = i + 1;
+        turn()
+    }
+};
+
+Coin = linear type { (n: u64) };
+external fill_alone: function (at: Pointer(u64), v: ghost u64 = _, access: Access(at, v) = _)
+    -> (after: ghost u64, access: Access(at, after), status: u64);
+external mint: function () -> (key: Key);
+
+in_a_lambda = function (o: Option(u64)) -> u64 {
+    f = function (p: Option(u64)) -> u64 {
+        left: u64 = 3;
+        (status) = fill_alone(at = left.pointer);
+        .Some(value = v) = p else { .None { status } };
+        left
+    };
+    f(p = o)
+};
+
+coin_left_in_a_cell = function (o: Option(u64)) -> u64 {
+    held: Coin = .(n = 1);
+    at = held.pointer;
+    .Some(value = v) = o else { .None { 0 } }; //~ ERROR LUS4006
+    (n) = held;
+    v
+};
+
+token_on_one_path = function (o: Option(u64)) -> u64 {
+    n: u64 = { //~ ERROR LUS4023
+        .Some(value = v) = o else { .None { mint(); 0 } };
+        v
+    };
+    n
+};

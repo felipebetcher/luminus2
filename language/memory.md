@@ -202,8 +202,11 @@ no value. Nothing else gives a binder a cell.
 - In an erased position `x` is the content of its access (rule 1 of
   [Rules](theory.md#rules)).
 - The cell ends once on each path, at the end of its scope: at the `}`,
-  before the value of the block is given, or where a jump of a loop leaves
-  the scope ([`loop`](values.md#loop)). Its whole access must be there
+  before the value of the block is given, where a jump of a loop leaves the
+  scope ([`loop`](values.md#loop)), or where a branch after `else` gives the
+  value of the block around it
+  ([Where paths meet](syntax.md#where-paths-meet), The end of a path). Its
+  whole access must be there
   (LUS4019) with a content its end accepts (LUS4006). So an address may
   leave, but an access to it cannot: it is LUS4018.
 - Beside its access, the cell comes with its frame mark, `Frame(at)`, a

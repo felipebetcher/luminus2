@@ -738,6 +738,8 @@ impl<R: Read> Printer<'_, R> {
                 value,
                 constructor,
                 names: bound,
+                others,
+                default,
                 ..
             } => {
                 let bound = names(bound);
@@ -746,7 +748,29 @@ impl<R: Read> Printer<'_, R> {
                     written(&bound)
                 )));
                 then.push(Work::Term(value, Around::Given));
-                then.push(Work::Text(" else { ... }; "));
+                // The branches after `else`, each under the names before
+                // the statement.
+                then.push(Work::Text(" else {"));
+                let branches = others
+                    .iter()
+                    .map(|(number, branch)| (Some(number), branch))
+                    .chain(default.map(|branch| (None, branch)));
+                for (number, branch) in branches {
+                    let form = self.terms.branch_form(branch);
+                    let branch_names: Vec<Option<String>> = (0..form.names.len())
+                        .map(|index| form.names.get(index).map(|name| self.text(name)))
+                        .collect();
+                    then.push(Work::Owned(match number {
+                        Some(number) => format!(" .{number}({}) {{ ", written(&branch_names)),
+                        None => format!(" {} {{ ", written(&branch_names)),
+                    }));
+                    let count = branch_names.len() as u32;
+                    then.extend(branch_names.into_iter().map(Work::Bind));
+                    then.push(Work::Term(form.body, Around::Alone));
+                    then.push(Work::Unbind(count));
+                    then.push(Work::Text(" }"));
+                }
+                then.push(Work::Text(" }; "));
                 let count = bound.len() as u32;
                 then.extend(bound.into_iter().map(Work::Bind));
                 count

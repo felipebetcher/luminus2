@@ -86,9 +86,10 @@
 //! of one used once is LUS4006. Where no access answers a request that
 //! leaves its part open, a fact at the address does, of the former the
 //! instance of `Freezable` at the request's former names: `thaw` gives an
-//! access of some part, and after the statement `freeze` takes back what
-//! the call gave back (`refrozen`). A token with a part, with an address
-//! or none, is taken by part of the pieces that answer it (`taken`).
+//! access of some part, and `freeze` takes back what the call gave back
+//! where the path closes the scope the thaw stands in (`frozen.rs`). A
+//! token with a part, with an address or none, is taken by part of the
+//! pieces that answer it (`taken`).
 //!
 //! **Where the address is read.** An address is read as a root and steps
 //! (`luminus_checker_asking`, `addresses.rs`). The candidates at the roots of the class of the
@@ -180,6 +181,7 @@ mod divided;
 pub(crate) mod errors;
 pub mod facts;
 pub(crate) mod frozen;
+pub use frozen::Thawed;
 pub mod fuel;
 pub mod in_front;
 pub mod layer;

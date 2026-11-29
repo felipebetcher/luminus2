@@ -157,9 +157,13 @@ fn named_or_kept(
             )
         });
     };
+    let depth = writing.depth;
     let bound = bind(check, &mut writing, (node, began, None), typed, false);
     put(check, writing);
     let local = bound?;
+    // A call bound in front is a statement of its own: what a `Frozen`
+    // thawed for it is frozen again right after it.
+    crate::paths::frozen_in_front(check, node, depth)?;
     stand_at(check, at_node(node));
     // The name stands as the part did: apart, where a rule takes it.
     let name = luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
@@ -180,9 +184,11 @@ pub(crate) fn bound_named<'s>(
         check.began_unused(began)?;
         return Ok(None);
     };
+    let depth = writing.depth;
     let bound = bind(check, &mut writing, (node, began, Some(name)), typed, false);
     put(check, writing);
     let local = bound?;
+    crate::paths::frozen_in_front(check, node, depth)?;
     stand_at(check, at_node(node));
     Ok(Some(local))
 }

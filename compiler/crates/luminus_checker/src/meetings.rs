@@ -397,17 +397,17 @@ pub(crate) fn begin<'s>(
     Ok((check.meetings.len() - 1, result))
 }
 
-/// An end of a `match` whose ends meet: its value walked, named where
-/// something stands between it and where it is given, the cells bound
-/// since `depth` ended, what crosses answered, and then a step that waits
-/// for the meeting to be decided.
+/// An end of a `match` whose ends meet: its value made and the scope
+/// it leaves closed by the one end of a path (`paths.rs`, `closed`),
+/// what crosses answered, and then a step that waits for the meeting to
+/// be decided.
 pub(crate) fn end<'s>(
     check: &mut Walking<'s>,
-    node: Node,
+    at: crate::paths::End,
     (ends, value): (usize, Option<Node>),
-    depth: usize,
     expected: Expected,
 ) -> Stopping<Typed> {
+    let node = at.node;
     let meeting = check
         .frames
         .get::<crate::writes::Ends>(ends)
@@ -422,54 +422,46 @@ pub(crate) fn end<'s>(
     if let Some(tuple) = decided_with_nothing_crossing(check, meeting) {
         let asked = decided_asked(check, (ends, meeting), tuple, expected)?;
         let reach = reached(check, node, meeting)?;
-        let named = Some(named_value(check, node, value, asked)?);
+        let closed = crate::paths::closed(check, at, value, |check, _| {
+            named_value(check, node, value, asked)
+        })?;
         let reach = ended_since(check, reach)?;
-        crate::cells::ended_at(check, node, depth, false)?;
         if reach == Reach::Refuted {
             return refuted(check, node, expected);
         }
-        return match (tuple, named) {
-            (true, named) => {
-                let named = match named {
-                    Some(Value::Local(local)) => Some(local),
-                    Some(_) => return Err(luminus_rules::Wrong::Malformed.into()),
-                    None => None,
-                };
-                crate::writes::exit(check, node, ends, named, expected)
-            }
-            (false, Some(Value::Local(local))) => {
-                let typed = check.variable(Fresh::NEW, local)?;
-                luminus_checker_tokens::checked::checked(check, node, typed, expected)
-            }
-            (false, _) => crate::statements::block_value(check, node, None, Some(expected)),
+        return match tuple {
+            true => crate::writes::exit(check, node, ends, closed, expected),
+            false => match closed.given() {
+                crate::paths::Given::Named(local) => {
+                    let typed = check.variable(Fresh::NEW, local)?;
+                    luminus_checker_tokens::checked::checked(check, node, typed, expected)
+                }
+                _ => crate::statements::block_value(check, node, None, Some(expected)),
+            },
         };
     }
     let asked = value_asked(check, ends, meeting)?;
-    let cells = crate::cells::ending(check, depth, value);
-    // The value is made first. It is a statement where a cell it reads
-    // ends after it, or where a token is live: what the value asks of the
-    // search is answered at the end of that statement, before what the
-    // end leaves is read, a move of the search may stand between it and
-    // the tuple, and the tuple takes it inside its rule. Otherwise it is
-    // the part as walked, which the end gives as it is. At an end no
-    // value reaches it is a statement too, which stands before the
-    // refutation the end gives.
+    // The value is made first. It is a statement where the scope it
+    // leaves closes something after it, as a cell it reads, or where a
+    // token is live: what the value asks of the search is answered at the
+    // end of that statement, before what the end leaves is read, a move
+    // of the search may stand between it and the tuple, and the tuple
+    // takes it inside its rule. Otherwise it is the part as walked, which
+    // the end gives as it is. At an end no value reaches it is a
+    // statement too, which stands before the refutation the end gives.
     let reach = reached(check, node, meeting)?;
     let tuple = tuple_asked(check, reach, meeting)?;
-    let named = match cells || tuple || reach == Reach::Refuted {
-        true => Some(named_value(check, node, value, asked)?),
-        false => None,
-    };
-    crate::cells::ended_at(check, node, depth, false)?;
-    let value = match named {
-        Some(Value::Local(local)) => EndValue::Named(local),
-        Some(_) => return Err(luminus_rules::Wrong::Malformed.into()),
-        None => EndValue::Part(crate::statements::block_value(
-            check,
-            node,
-            value,
-            Some(asked),
-        )?),
+    let closed = crate::paths::closed(check, at, value, |check, closing| {
+        match closing || tuple || reach == Reach::Refuted {
+            true => named_value(check, node, value, asked),
+            false => crate::statements::block_value(check, node, value, Some(asked))
+                .map(crate::paths::Given::Part),
+        }
+    })?;
+    let value = match closed.given() {
+        crate::paths::Given::Named(local) => EndValue::Named(local),
+        crate::paths::Given::Part(part) => EndValue::Part(part),
+        crate::paths::Given::Nothing => return Err(luminus_rules::Wrong::Malformed.into()),
     };
     met(check, node, (meeting, reach), value, expected)
 }
@@ -564,33 +556,36 @@ fn tuple_asked(check: &mut Walking<'_>, reach: Reach, meeting: usize) -> Stoppin
 }
 
 /// A `break` of a loop whose exits meet: its value, named where the path
-/// left (`paths.rs`), or the block's with none.
+/// closed (`paths.rs`), or the block's with none, made here.
 pub(crate) fn broken<'s>(
     check: &mut Walking<'s>,
     node: Node,
     (ends, meeting): (usize, usize),
-    named: Option<luminus_rules::Local>,
+    closed: crate::paths::Closed,
     expected: Expected,
 ) -> Stopping<Typed> {
     let asked = value_asked(check, ends, meeting)?;
     if decided_with_nothing_crossing(check, meeting).is_some() {
-        return crate::writes::exit(check, node, ends, named, expected);
+        return crate::writes::exit(check, node, ends, closed, expected);
     }
     let reach = reached(check, node, meeting)?;
-    let value = match named {
-        Some(local) => EndValue::Named(local),
-        None => match tuple_asked(check, reach, meeting)? || reach == Reach::Refuted {
-            true => match named_value(check, node, None, asked)? {
-                Value::Local(local) => EndValue::Named(local),
-                _ => return Err(luminus_rules::Wrong::Malformed.into()),
-            },
-            false => EndValue::Part(crate::statements::block_value(
-                check,
-                node,
-                None,
-                Some(asked),
-            )?),
-        },
+    let value = match closed.given() {
+        crate::paths::Given::Named(local) => EndValue::Named(local),
+        crate::paths::Given::Part(part) => EndValue::Part(part),
+        crate::paths::Given::Nothing => {
+            match tuple_asked(check, reach, meeting)? || reach == Reach::Refuted {
+                true => match named_value(check, node, None, asked)? {
+                    crate::paths::Given::Named(local) => EndValue::Named(local),
+                    _ => return Err(luminus_rules::Wrong::Malformed.into()),
+                },
+                false => EndValue::Part(crate::statements::block_value(
+                    check,
+                    node,
+                    None,
+                    Some(asked),
+                )?),
+            }
+        }
     };
     met(check, node, (meeting, reach), value, expected)
 }
@@ -751,7 +746,7 @@ fn named_value(
     node: Node,
     value: Option<Node>,
     asked: Expected,
-) -> Stopping<Value> {
+) -> Stopping<crate::paths::Given> {
     let since = luminus_checker_asking::unify::Since::begin(check);
     let named = match value {
         Some(value) => crate::statements::bind_unnamed(check, value, Some(asked.type_()))?,
@@ -760,7 +755,10 @@ fn named_value(
         })?,
     };
     crate::ends::settle_statement(check, since)?;
-    Ok(named)
+    match named {
+        Value::Local(local) => Ok(crate::paths::Given::Named(local)),
+        _ => Err(luminus_rules::Wrong::Malformed.into()),
+    }
 }
 
 /// What the first end that falls through leaves fixes what crosses:
