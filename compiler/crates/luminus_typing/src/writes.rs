@@ -7,6 +7,7 @@
 
 use crate::entries::ReadAs;
 use crate::forms::Sequence;
+use crate::in_attempt::InAttempt;
 use crate::layer::Typing;
 use crate::quote::Escape;
 use crate::quote::Target;
@@ -311,8 +312,12 @@ impl<'s> Typing<'s> {
     ///
     /// # Errors
     ///
-    /// None yet: making an unknown refuses nothing.
-    pub fn sequence_type(&mut self, sequence: &mut Sequence) -> Result<Expected, Refusal> {
+    /// `Misplaced` where the sequence was opened in an attempt given up.
+    pub fn sequence_type(
+        &mut self,
+        sequence: &mut InAttempt<Sequence>,
+    ) -> Result<Expected, Refusal> {
+        let sequence = sequence.open(self)?;
         if let Some(expected) = sequence.expected() {
             return Ok(expected);
         }

@@ -95,6 +95,7 @@ pub use luminus_typing::forms::{
     SequenceEnds, Valued,
 };
 pub use luminus_typing::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
+pub use luminus_typing::in_attempt::InAttempt;
 pub use luminus_typing::join::{
     DeclaringJoin, DeclaringLabel, JoinBinding, JoinFunction, LabelBinding, LabelEntry, LabelTyped,
 };

@@ -81,14 +81,14 @@ impl Identity {
 /// since with it, and the serials given up are disjoint ranges in order.
 /// What a rule hands its driver (`Typed`, `Expected`, `Later`, `Began`,
 /// `Subject`, `WalkGave`, `Comparison`, `Owed`, `Raised`) holds the
-/// serial of the innermost attempt open where it was made, and so does a
-/// step that asks a part, through the `Expected` it asks at
-/// (`Check::asked_at`) or, for a rule whose premises are parts, its own
-/// (`PartAsking`); a rule refuses it where that attempt was given up
-/// (`Work::outlived`): what it names, terms, values, refinements and
-/// records of the log, were taken back, and their numbers may name
-/// others since. No type can carry this: an attempt is a run of the
-/// driver's code, and what it answers is the driver's. O(1) to open or
+/// serial of the innermost attempt open where it was made, and so does
+/// every step of a rule and every sequence open, by the one wrapper that
+/// holds a rule handed out (`luminus_typing`, `InAttempt`); a rule
+/// refuses it where that attempt was given up (`Work::outlived`): what it
+/// names, terms, values, refinements, positions and records of the log,
+/// were taken back, and their numbers may name others since. No type can
+/// say whether the attempt lives: an attempt is a run of the driver's
+/// code, and what it answers is the driver's. O(1) to open or
 /// keep an attempt, O(the ranges it covers) to give one up, and O(log of
 /// the ranges) to ask of a serial. Space: one range for each attempt
 /// given up that no later one covers.

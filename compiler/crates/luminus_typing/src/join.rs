@@ -66,6 +66,7 @@ use luminus_terms::{JoinEnds, Kind, Kinded, Measure, Name};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::forms::{Opened, Sequence, StatementAt};
+use crate::in_attempt::InAttempt;
 use crate::layer::Typing;
 use crate::termination::{AwaitedBody, goes_down};
 use crate::typed::Typed;
@@ -178,7 +179,9 @@ impl DeclaringJoin {
     pub fn inside(&self) -> Environment {
         self.inside
     }
+}
 
+impl InAttempt<DeclaringJoin> {
     /// The type of a join point, walked: its name is bound from here on,
     /// its own function included, which the driver walks next against
     /// the type (`JoinBinding::function`), giving its rule the body the
@@ -191,12 +194,14 @@ impl DeclaringJoin {
     pub fn answer<'s>(
         self,
         check: &mut Typing<'s>,
-        sequence: &mut Sequence,
+        sequence: &mut InAttempt<Sequence>,
         written: Typed,
-    ) -> Result<(JoinBinding, AwaitedBody), Refusal> {
+    ) -> Result<(InAttempt<JoinBinding>, AwaitedBody), Refusal> {
+        let declaring = self.taken(check)?;
+        let sequence = sequence.open(check)?;
         let type_ = declared_taken(check, &written)?;
         let entry = check.entry();
-        check.room(sequence, 1);
+        check.room_in(&mut sequence.names, 1);
         let name_value = check.state_mut().values().local(type_);
         check.give_value(&mut sequence.names, name_value)?;
         check.bound_to(name_value, None, entry);
@@ -213,7 +218,7 @@ impl DeclaringJoin {
             true => Some(check.statement_part(at, 0, &written)?),
             false => None,
         };
-        check.named_in(sequence, self.name);
+        check.named_in(sequence, declaring.name);
         let body = check.join_body_begins(local);
         check.enter_held(type_, None, Given::name())?;
         let binding = JoinBinding {
@@ -222,7 +227,7 @@ impl DeclaringJoin {
             at,
             written,
         };
-        Ok((binding, body))
+        Ok((InAttempt::made(check, binding), body))
     }
 }
 
@@ -232,7 +237,9 @@ impl DeclaringLabel {
     pub fn inside(&self) -> Environment {
         self.inside
     }
+}
 
+impl InAttempt<DeclaringLabel> {
     /// The type of a label, walked: a function type whose calls each
     /// give the type of the sequence, which is compared before anything
     /// is bound (`LabelTyped::bound`).
@@ -246,7 +253,8 @@ impl DeclaringLabel {
         check: &mut Typing<'s>,
         written: Typed,
     ) -> Result<Next<LabelTyped>, Refusal> {
-        let result = self.result;
+        let declaring = self.taken(check)?;
+        let result = declaring.result;
         let type_ = declared_taken(check, &written)?;
         // Each call of it gives the value of the sequence.
         let mut telescope = check.telescope(type_)?;
@@ -258,14 +266,14 @@ impl DeclaringLabel {
         }
         let gives = check.result(&telescope)?;
         let typed = LabelTyped {
-            name: self.name,
+            name: declaring.name,
             type_,
             parameters,
             written,
             result,
         };
         match check.fit_or_waits(gives, result)? {
-            Compared::Holds => Ok(Next::Step(typed)),
+            Compared::Holds => Ok(Next::Step(InAttempt::made(check, typed))),
             Compared::Waits(blocked, comparison) => Ok(Next::Waits(Box::new(Waiting::new(
                 typed, blocked, comparison,
             )))),
@@ -281,7 +289,7 @@ pub struct JoinFunction {
     function: Typed,
 }
 
-impl JoinBinding {
+impl InAttempt<JoinBinding> {
     /// The function, walked against the type: compared with it before
     /// anything of it is taken.
     ///
@@ -293,19 +301,17 @@ impl JoinBinding {
         check: &mut Typing<'s>,
         function: Typed,
     ) -> Result<Next<JoinFunction>, Refusal> {
-        let type_ = check.asked_at(self.type_)?;
-        let walked = JoinFunction {
-            binding: self,
-            function,
-        };
+        let binding = self.taken(check)?;
+        let type_ = check.asked_at(binding.type_)?;
+        let walked = JoinFunction { binding, function };
         if walked.function.type_() == type_ {
-            return Ok(Next::Step(walked));
+            return Ok(Next::Step(InAttempt::made(check, walked)));
         }
         let compared = check.has_type_or_waits(walked.function.type_(), type_, |check| {
             check.value(&walked.function).map_err(Refusal::from)
         });
         match compared {
-            Ok(Compared::Holds) => Ok(Next::Step(walked)),
+            Ok(Compared::Holds) => Ok(Next::Step(InAttempt::made(check, walked))),
             Ok(Compared::Waits(blocked, comparison)) => Ok(Next::Waits(Box::new(Waiting::new(
                 walked, blocked, comparison,
             )))),
@@ -314,7 +320,7 @@ impl JoinBinding {
     }
 }
 
-impl JoinFunction {
+impl InAttempt<JoinFunction> {
     /// The function, taken, and the statement ends: each call of the join
     /// point inside it goes down by `order`, the positions of its
     /// binders, or it is `unbounded` where `order` is none. The answer
@@ -326,10 +332,11 @@ impl JoinFunction {
     pub fn ends<'s>(
         self,
         check: &mut Typing<'s>,
-        sequence: &mut Sequence,
+        sequence: &mut InAttempt<Sequence>,
         order: Option<&[u32]>,
     ) -> Result<Value, Refusal> {
-        let Self { binding, function } = self;
+        let JoinFunction { binding, function } = self.taken(check)?;
+        let sequence = sequence.open(check)?;
         let taken = check.take(&function);
         check.join_function_ends(binding.local);
         check.leave();
@@ -365,7 +372,9 @@ impl JoinFunction {
         }
         Ok(Value::Local(binding.local))
     }
+}
 
+impl JoinFunction {
     /// A refused comparison: the body of the join point ends, and the
     /// refusal is the answer.
     fn refusing<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Refusal {
@@ -379,13 +388,17 @@ impl JoinFunction {
 }
 
 impl GoesOn for JoinFunction {
-    type Step = Self;
+    type Step = InAttempt<Self>;
 
-    fn go_on<'s>(self, _: &mut Typing<'s>) -> Result<Self, Refusal> {
-        Ok(self)
+    fn go_on<'s>(self, check: &mut Typing<'s>) -> Result<InAttempt<Self>, Refusal> {
+        Ok(InAttempt::made(check, self))
     }
 
-    fn refused<'s>(self, check: &mut Typing<'s>, refusal: Refusal) -> Result<Self, Refusal> {
+    fn refused<'s>(
+        self,
+        check: &mut Typing<'s>,
+        refusal: Refusal,
+    ) -> Result<InAttempt<Self>, Refusal> {
         Err(self.refusing(check, refusal))
     }
 }
@@ -403,7 +416,7 @@ pub struct LabelTyped {
     result: Value,
 }
 
-impl LabelTyped {
+impl InAttempt<LabelTyped> {
     /// The name of the label, bound from here on, the entry included,
     /// which the driver walks next against the type of the sequence
     /// (`LabelBinding::entry`). The writer stands inside the name.
@@ -414,17 +427,18 @@ impl LabelTyped {
     pub fn bound<'s>(
         self,
         check: &mut Typing<'s>,
-        sequence: &mut Sequence,
-    ) -> Result<LabelBinding, Refusal> {
-        let Self {
+        sequence: &mut InAttempt<Sequence>,
+    ) -> Result<InAttempt<LabelBinding>, Refusal> {
+        let LabelTyped {
             name,
             type_,
             parameters,
             written,
             result,
-        } = self;
+        } = self.taken(check)?;
+        let sequence = sequence.open(check)?;
         let entry = check.entry();
-        check.room(sequence, 1 + parameters as usize);
+        check.room_in(&mut sequence.names, 1 + parameters as usize);
         let name_value = check.state_mut().values().local(type_);
         check.give_value(&mut sequence.names, name_value)?;
         check.bound_to(name_value, None, entry);
@@ -442,22 +456,23 @@ impl LabelTyped {
             false => None,
         };
         check.named_in(sequence, name);
-        Ok(LabelBinding {
+        let binding = LabelBinding {
             local,
             type_,
             parameters,
             at,
             written,
             result: check.expected(result),
-        })
+        };
+        Ok(InAttempt::made(check, binding))
     }
 }
 
 impl GoesOn for LabelTyped {
-    type Step = Self;
+    type Step = InAttempt<Self>;
 
-    fn go_on<'s>(self, _: &mut Typing<'s>) -> Result<Self, Refusal> {
-        Ok(self)
+    fn go_on<'s>(self, check: &mut Typing<'s>) -> Result<InAttempt<Self>, Refusal> {
+        Ok(InAttempt::made(check, self))
     }
 }
 
@@ -471,7 +486,7 @@ pub struct LabelEntry {
     entry: Typed,
 }
 
-impl LabelBinding {
+impl InAttempt<LabelBinding> {
     /// The entry, walked against the type of the sequence: compared with
     /// it before anything of it is taken.
     ///
@@ -483,19 +498,17 @@ impl LabelBinding {
         check: &mut Typing<'s>,
         entry: Typed,
     ) -> Result<Next<LabelEntry>, Refusal> {
-        let result = check.asked_at(self.result)?;
-        let walked = LabelEntry {
-            binding: self,
-            entry,
-        };
+        let binding = self.taken(check)?;
+        let result = check.asked_at(binding.result)?;
+        let walked = LabelEntry { binding, entry };
         if walked.entry.type_() == result {
-            return Ok(Next::Step(walked));
+            return Ok(Next::Step(InAttempt::made(check, walked)));
         }
         let compared = check.has_type_or_waits(walked.entry.type_(), result, |check| {
             check.value(&walked.entry).map_err(Refusal::from)
         })?;
         match compared {
-            Compared::Holds => Ok(Next::Step(walked)),
+            Compared::Holds => Ok(Next::Step(InAttempt::made(check, walked))),
             Compared::Waits(blocked, comparison) => Ok(Next::Waits(Box::new(Waiting::new(
                 walked, blocked, comparison,
             )))),
@@ -509,7 +522,9 @@ impl LabelEntry {
     pub fn parameters(&self) -> usize {
         self.binding.parameters as usize
     }
+}
 
+impl InAttempt<LabelEntry> {
     /// The entry, taken: the parameters are bound, each named as `names`
     /// says at its position, and the rest of the sequence is the label's
     /// body: code of the function around it, as a join point's function
@@ -524,10 +539,11 @@ impl LabelEntry {
     pub fn ends<'s>(
         self,
         check: &mut Typing<'s>,
-        sequence: &mut Sequence,
+        sequence: &mut InAttempt<Sequence>,
         names: &[Option<Name>],
     ) -> Result<Vec<Value>, Refusal> {
-        let Self { binding, entry } = self;
+        let LabelEntry { binding, entry } = self.taken(check)?;
+        let sequence = sequence.open(check)?;
         if names.len() != binding.parameters as usize {
             return Err(Wrong::Malformed.into());
         }
@@ -571,10 +587,10 @@ impl LabelEntry {
 }
 
 impl GoesOn for LabelEntry {
-    type Step = Self;
+    type Step = InAttempt<Self>;
 
-    fn go_on<'s>(self, _: &mut Typing<'s>) -> Result<Self, Refusal> {
-        Ok(self)
+    fn go_on<'s>(self, check: &mut Typing<'s>) -> Result<InAttempt<Self>, Refusal> {
+        Ok(InAttempt::made(check, self))
     }
 }
 
@@ -587,14 +603,15 @@ impl<'s> Typing<'s> {
     /// type, walked in the position this enters (`DeclaringJoin::answer`);
     /// the function, compared with the type (`JoinBinding::function`);
     /// then the statement ends (`JoinFunction::ends`).
-    pub fn join_begins(&mut self, node: Fresh, name: Option<Name>) -> DeclaringJoin {
+    pub fn join_begins(&mut self, node: Fresh, name: Option<Name>) -> InAttempt<DeclaringJoin> {
         let inside = self.work().environment(node);
         self.enter_type();
-        DeclaringJoin {
+        let declaring = DeclaringJoin {
             inside,
             name,
             of: std::marker::PhantomData,
-        }
+        };
+        InAttempt::made(self, declaring)
     }
 
     /// What each argument of each call of the join point in work is, of
@@ -628,20 +645,20 @@ impl<'s> Typing<'s> {
     pub fn label_begins(
         &mut self,
         node: Fresh,
-        sequence: &Sequence,
+        sequence: &InAttempt<Sequence>,
         name: Option<Name>,
-    ) -> Result<DeclaringLabel, Refusal> {
-        let result = sequence
-            .expected()
-            .ok_or(Wrong::SequenceUnexpected)?
-            .type_();
+    ) -> Result<InAttempt<DeclaringLabel>, Refusal> {
+        self.alive(sequence.attempt())?;
+        let expected = sequence.expected().ok_or(Wrong::SequenceUnexpected)?;
+        let result = self.asked_at(expected)?;
         let inside = self.work().environment(node);
         self.enter_type();
-        Ok(DeclaringLabel {
+        let declaring = DeclaringLabel {
             inside,
             name,
             result,
-        })
+        };
+        Ok(InAttempt::made(self, declaring))
     }
 
     /// The end of the rest of a sequence a label opened, where its

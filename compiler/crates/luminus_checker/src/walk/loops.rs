@@ -872,8 +872,8 @@ fn join_in<'s>(
 /// (`luminus_rules`, `join.rs`). The answer is the name.
 pub(crate) fn join_ended(
     check: &mut Checker<'_>,
-    sequence: &mut luminus_rules::Sequence,
-    binding: luminus_rules::JoinBinding,
+    sequence: &mut luminus_rules::InAttempt<luminus_rules::Sequence>,
+    binding: luminus_rules::InAttempt<luminus_rules::JoinBinding>,
     function: Typed,
     order: Option<&[u32]>,
 ) -> Stopping<Value> {

@@ -91,10 +91,17 @@ impl<S> Waiting<S> {
     /// term: what conversion left blocked stays blocked, and the rule
     /// refuses on the unknown it waits on, or answers that refusal its
     /// own way (`GoesOn::refused`).
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where it was made in an attempt given up, or the
+    /// refinement it was asked under is not in force; what the rule
+    /// makes of the refusal.
     pub fn stays_blocked<'s>(self, check: &mut Typing<'s>) -> Result<S::Step, Refusal>
     where
         S: GoesOn,
     {
+        check.answered_where_asked(&self.comparison)?;
         let refusal = check.refusal_of(self.blocked);
         self.rule.refused(check, refusal)
     }
@@ -103,10 +110,17 @@ impl<S> Waiting<S> {
     /// whoever runs them to ask again (`Check::take_owed`): for the driver
     /// of a finished term reading a term written back, whose parts the
     /// rules that made the values compared already.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where it was made in an attempt given up, or the
+    /// refinement it was asked under is not in force; what the next
+    /// step refuses.
     pub fn handed_back<'s>(self, check: &mut Typing<'s>) -> Result<S::Step, Refusal>
     where
         S: GoesOn,
     {
+        check.answered_where_asked(&self.comparison)?;
         check.owe_told(self.comparison, None, None);
         self.rule.go_on(check)
     }
@@ -169,7 +183,7 @@ impl<T> Fitted<T> {
 
     /// A row asked again, whole (`Check::owed_asked`): the pairs it left
     /// blocked answer for that row.
-    pub fn of_row(answer: T, waiting: Option<(Blocked, Comparison)>, row: u32) -> Self {
+    pub(crate) fn of_row(answer: T, waiting: Option<(Blocked, Comparison)>, row: u32) -> Self {
         let owed = waiting.iter().map(|_| Some(row)).collect();
         Self {
             answer,
