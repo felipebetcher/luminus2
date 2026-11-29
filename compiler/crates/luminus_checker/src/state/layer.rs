@@ -52,14 +52,17 @@ pub(crate) trait Layer<'s>: luminus_rules::Driver<'s> + Sized {
     /// Takes back what was changed since the mark. O(what was changed).
     fn back(&mut self, mark: Self::Mark);
 
-    /// The parts in work of the layer and those below
-    /// (`state/context.rs`), set aside where a walk goes elsewhere.
+    /// What the layer and those below hold of where the walk stands
+    /// that a walk elsewhere does not stand in: the parts in work
+    /// (`state/context.rs`) where they are `Apart`, and what the walk
+    /// hands the next part it walks.
     type Aside;
 
-    /// Sets aside the parts in work, leaving none. O(the layers).
-    fn set_aside(&mut self) -> Self::Aside;
+    /// Sets aside what the walk elsewhere does not stand in
+    /// (`checker::elsewhere`). O(the layers).
+    fn set_aside(&mut self, parts: crate::state::checker::Parts) -> Self::Aside;
 
-    /// Brings back the parts in work set aside.
+    /// Brings back what was set aside.
     fn bring_back(&mut self, aside: Self::Aside);
 
     /// The stack the walks of the check grow.
@@ -192,9 +195,9 @@ macro_rules! layer {
 
             type Aside = ($aside, <$lower<'s> as crate::state::layer::Layer<'s>>::Aside);
 
-            fn set_aside(&mut self) -> Self::Aside {
-                let own = self.set_aside_own();
-                (own, self.$below.set_aside())
+            fn set_aside(&mut self, parts: crate::state::checker::Parts) -> Self::Aside {
+                let own = self.set_aside_own(parts);
+                (own, self.$below.set_aside(parts))
             }
 
             fn bring_back(&mut self, (own, below): Self::Aside) {

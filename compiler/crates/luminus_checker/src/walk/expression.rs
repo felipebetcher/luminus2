@@ -253,10 +253,9 @@ fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             let subject = check.subject();
             crate::walk::local::self_called(check, node, None, subject)
         }
-        Expression::SelfType if check.state.of_statement().self_type().is_some() => {
+        Expression::SelfType if check.state.self_type().is_some() => {
             let former = check
                 .state
-                .of_statement()
                 .self_type()
                 .ok_or(luminus_rules::Wrong::Malformed)?;
             own(check, former)
@@ -271,10 +270,9 @@ fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             let subject = check.subject();
             crate::walk::local::member_at(check, node, (member, &closed), None, subject)
         }
-        Expression::SelfValue if check.state.of_statement().self_value().is_some() => {
+        Expression::SelfValue if check.state.self_value().is_some() => {
             let member = check
                 .state
-                .of_statement()
                 .self_value()
                 .ok_or(luminus_rules::Wrong::Malformed)?;
             crate::walk::root_module::named_inside(check, member, at_node(node));
@@ -291,7 +289,6 @@ fn self_with_closed(
 ) -> Stopping<(Member, Vec<crate::asking::function_drivers::Item>)> {
     check
         .state
-        .of_statement()
         .self_value()
         .zip(check.of_statement.self_value_closed.clone())
         .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
@@ -1165,9 +1162,9 @@ pub(crate) fn lifted_member<'s>(
     ) -> Stopping<(Typed, Value, Typed)>,
 ) -> Stopping<Member> {
     let member = crate::walk::definition::reserve(check, at_node(node));
-    let self_value = check.state.replace_self_value(None);
+    let self_value = check.state.name_self_value(None);
     let walked = luminus_rules::Typing::member_inside(check, member, walk);
-    check.state.replace_self_value(self_value);
+    check.state.name_self_value(self_value);
     let writer = &mut check.below.rules;
     match walked {
         Ok((signature, type_, function)) => {
@@ -1468,12 +1465,12 @@ pub(crate) fn operand<'s>(
             .of_statement
             .self_closed
             .clone()
-            .zip(check.state.of_statement().self_type()),
+            .zip(check.state.self_type()),
         Expression::SelfValue => check
             .of_statement
             .self_value_closed
             .clone()
-            .zip(check.state.of_statement().self_value()),
+            .zip(check.state.self_value()),
         Expression::Name(name)
             if check.of_statement.self_value_closed.is_some()
                 && check

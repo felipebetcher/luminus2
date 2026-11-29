@@ -123,7 +123,7 @@ fn block_in<'s>(
     let depth = run.scope().len();
     // A name the block binds to a module is bound to the end of the
     // block.
-    let aliases = run.aliases();
+    let aliases = run.surrounding();
     // The block is a front: a part of a statement, or of its value, that
     // gives a new value is bound in it.
     let mut writing = Writing::new(check, items.len(), expected);

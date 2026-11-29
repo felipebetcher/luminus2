@@ -148,7 +148,7 @@ impl<'s> Searching<'s> {
     }
 
     /// The search keeps no part in work.
-    fn set_aside_own(&mut self) {}
+    fn set_aside_own(&mut self, _: crate::state::checker::Parts) {}
 
     fn bring_back_own(&mut self, (): ()) {}
 

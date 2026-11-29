@@ -3424,8 +3424,8 @@ fn integer_constants(text: &str) -> Vec<String> {
 /// table added fails here until it says which.
 const TABLES: &[(&str, &str)] = &[
     (
-        "luminus_checker/src/state/checker.rs CheckerState alias_versions",
-        "no answer: the names a block binds to a module, a version for each state of the walk",
+        "luminus_checker/src/state/checker.rs Surrounding aliases",
+        "no answer: the names a block binds to a module, in a version of what the walk stands under, one for each change",
     ),
     (
         "luminus_checker/src/state/checker.rs CheckerState held",
@@ -3598,6 +3598,7 @@ fn every_table_of_the_checker_is_listed() {
             ("Logs", "logs! "),
             ("Hypotheses", "pub(crate) struct Hypotheses"),
             ("Dependents", "pub(crate) struct Dependents"),
+            ("Surrounding", "struct Surrounding<'s>"),
         ] {
             if let Some(body) = body_of(&text, opening) {
                 // The list of `logs!` follows the names of its structs.

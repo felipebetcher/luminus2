@@ -19,7 +19,7 @@ use luminus_syntax::{Node, Statement};
 
 use crate::asking::layer::Asking;
 use crate::search::layer::Searching;
-use crate::state::checker::{Checker, Written};
+use crate::state::checker::{Checker, Parts, Written};
 use crate::state::context::Context;
 use crate::state::layer::layer;
 use crate::state::logs::Appended;
@@ -75,7 +75,7 @@ pub(crate) struct Walking<'s> {
     pub(crate) frames: Context<'s, WalkFrame<'s>>,
 }
 
-layer!(Walking, below: Tokens, Mark, Context<'s, WalkFrame<'s>>, [Searching, Asking, Checker]);
+layer!(Walking, below: Tokens, Mark, (Option<Context<'s, WalkFrame<'s>>>, Option<usize>), [Searching, Asking, Checker]);
 
 crate::state::context::frames! { WalkFrame<'s>;
     0 Ends(crate::walk::writes::Ends<'s>),
@@ -121,6 +121,11 @@ pub(crate) struct Walked {
 /// anew, so nothing of it outlives its statement.
 #[derive(Default)]
 pub(crate) struct OfStatement<'s> {
+    /// Where the binders of the function type whose result is written
+    /// next start in the scope: a bare name of that result names one, and
+    /// the binders of that result take it (`walk/signatures.rs`,
+    /// `SourceBinders`).
+    pub(crate) result_parameters: Option<usize>,
     /// The part in work each block, `match` or loop ends, by its node
     /// (`walk/writes.rs`, `hand_on`).
     pub(crate) ends_at: TrailedMap<Node, usize>,
@@ -167,6 +172,7 @@ enum Change {
 /// Where the walk stood as an attempt began, field by field
 /// (`Walking::mark_own`).
 pub(crate) struct Mark {
+    result_parameters: Option<usize>,
     frames: crate::state::context::Mark,
     kept: usize,
     fields: TrailMark,
@@ -232,12 +238,27 @@ impl<'s> Walking<'s> {
         self.frames = Context::default();
     }
 
-    fn set_aside_own(&mut self) -> Context<'s, WalkFrame<'s>> {
-        std::mem::take(&mut self.frames)
+    /// The parts in work where they are `Apart`, and always where the
+    /// binders of the result written next start, which no part walked
+    /// elsewhere is.
+    fn set_aside_own(
+        &mut self,
+        parts: Parts,
+    ) -> (Option<Context<'s, WalkFrame<'s>>>, Option<usize>) {
+        (
+            matches!(parts, Parts::Apart).then(|| std::mem::take(&mut self.frames)),
+            self.of_statement.result_parameters.take(),
+        )
     }
 
-    fn bring_back_own(&mut self, frames: Context<'s, WalkFrame<'s>>) {
-        self.frames = frames;
+    fn bring_back_own(
+        &mut self,
+        (frames, result_parameters): (Option<Context<'s, WalkFrame<'s>>>, Option<usize>),
+    ) {
+        if let Some(frames) = frames {
+            self.frames = frames;
+        }
+        self.of_statement.result_parameters = result_parameters;
     }
 
     /// Keeps a walk that waits; its index. O(1).
@@ -286,6 +307,7 @@ impl<'s> Walking<'s> {
             frames,
         } = self;
         let OfStatement {
+            result_parameters,
             ends_at,
             signature_holes,
             body,
@@ -300,6 +322,7 @@ impl<'s> Walking<'s> {
             name_places: _,
         } = of_statement;
         Mark {
+            result_parameters: *result_parameters,
             frames: frames.mark(),
             kept: kept.len(),
             fields: fields.mark(),
@@ -350,5 +373,6 @@ impl<'s> Walking<'s> {
             .truncate(mark.signature_holes);
         self.of_statement.body = mark.body;
         self.of_statement.defining = mark.defining;
+        self.of_statement.result_parameters = mark.result_parameters;
     }
 }

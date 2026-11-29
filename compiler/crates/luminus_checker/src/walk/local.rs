@@ -321,7 +321,7 @@ pub(crate) fn function(
         };
         let run = &mut check.below.state;
         let around = (
-            run.replace_self_value(Some(member)),
+            run.name_self_value(Some(member)),
             check.of_statement.self_function.replace(node),
             std::mem::replace(
                 &mut check.of_statement.self_label,
@@ -337,7 +337,7 @@ pub(crate) fn function(
             check.of_statement.self_label,
             check.of_statement.self_value_closed,
         ) = around;
-        check.state.replace_self_value(self_value);
+        check.state.name_self_value(self_value);
         written
     });
     written.map(|_| ())
@@ -499,7 +499,7 @@ fn former_over_locals(
     check: &mut Walking<'_>,
     (name, at, class, node): (Option<Token>, At, Option<luminus_rules::terms::Class>, Node),
 ) -> Stopping<(Member, Vec<Local>)> {
-    let self_type = check.state.of_statement().self_type();
+    let self_type = check.state.self_type();
     let written = over_locals(check, (name, node, true), |check, prefix| {
         let around = check.of_statement.self_closed.replace(prefix.clone());
         let written = crate::walk::definition::type_in_block(
@@ -510,7 +510,7 @@ fn former_over_locals(
         check.of_statement.self_closed = around;
         written
     });
-    check.state.replace_self_type(self_type);
+    check.state.name_self_type(self_type);
     written
 }
 
@@ -527,7 +527,6 @@ fn over_locals<'s>(
         closed.of_former = former;
     }
     let locals: Vec<Local> = closed.iter().map(|closed| closed.local).collect();
-    let run = &mut check.below.state;
     let first = check.closed.len();
     check.closed.extend(closed);
     let count = check.closed.len() - first;
@@ -540,9 +539,7 @@ fn over_locals<'s>(
         standing: crate::state::checker::Standing {
             scope: None,
             environment: luminus_rules::Environment::EMPTY,
-            self_value: None,
-            self_type: run.of_statement().self_type(),
-            aliases: run.aliases(),
+            surrounding: check.below.state.surrounding_with_no_self_value(),
         },
         parts: Parts::Apart,
     };
@@ -714,10 +711,7 @@ pub(crate) fn self_called<'s>(
     subject: Subject,
 ) -> Stopping<Typed> {
     let run = &check.below.state;
-    let former = run
-        .of_statement()
-        .self_type()
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+    let former = run.self_type().ok_or(luminus_rules::Wrong::Malformed)?;
     let closed = check.of_statement.self_closed.clone().unwrap_or_default();
     member_at(check, node, (former, &closed), entries, subject)
 }

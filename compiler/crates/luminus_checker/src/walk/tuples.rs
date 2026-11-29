@@ -27,9 +27,8 @@ use crate::walk::signatures::{SourceBinders, as_written};
 /// typed. Where it is the result of a function, a `_` in the place of an
 /// argument is a field with no name. The scope is left as it was found.
 pub(crate) fn tuple_type(check: &mut Walking<'_>, binders: &[Node]) -> Stopping<Typed> {
-    let run = &mut check.below.state;
     let holes = check.of_statement.signature_holes.len();
-    let binders = &if run.of_statement().result_parameters().is_some() {
+    let binders = &if check.of_statement.result_parameters.is_some() {
         of_signature(check, binders)
     } else {
         as_written(binders)

@@ -2264,10 +2264,11 @@ pub(crate) fn in_own_scope<'s, L: crate::asking::layer::ReachesAsking<'s>, T>(
     let own = Own { unknown };
     let standing = crate::state::checker::standing_of(check.asking(), unknown);
     let environment = check.asking().writer().environment_now();
-    let here = check.asking().state.standing(environment);
+    let run = &check.asking().state;
+    let here = run.standing(environment);
     if here.scope == standing.scope
         && here.environment == standing.environment
-        && (here.self_value, here.self_type) == (standing.self_value, standing.self_type)
+        && run.selves_at(here.surrounding) == run.selves_at(standing.surrounding)
     {
         // The writer stands there already: the rules put the unknown's
         // refinement in force, and the parts in work are its own.

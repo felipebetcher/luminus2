@@ -979,7 +979,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     &mut constructors,
                     None,
                 );
-                let member = check.state.of_statement().self_type();
+                let member = check.state.self_type();
                 let outcome = outcome.and_then(|()| match (&attributes.log, member) {
                     (Some((node, logs)), Some(member)) => {
                         let type_ = crate::asking::log_entries::former_type(check, member)?;
@@ -1897,7 +1897,7 @@ fn define_ahead(
 
 fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> Stopping<()> {
     let (run, writer) = check.below.state_and_rules();
-    run.replace_self_value(Some(member));
+    run.name_self_value(Some(member));
     check.of_statement.self_function = own_function(run.statement(), value);
     check.of_statement.self_label = check
         .of_statement
@@ -2010,7 +2010,7 @@ fn definition_of<'s>(
             finish(check, first)?;
             let (run, writer) = check.below.state_and_rules();
             writer.declare(reserved, signature)?;
-            run.replace_self_value(Some(reserved));
+            run.name_self_value(Some(reserved));
             check.of_statement.self_label = label.map(|label| (label, reserved));
             check.of_statement.defining = Some(reserved);
             if run.of_statement().only_when_closed() {
@@ -2127,7 +2127,7 @@ fn type_definition(
     // `tracked`, whose last constructor `W` holds.
     if let Some((width, at)) = tag {
         let bytes = width.bytes();
-        let Some(former) = check.state.of_statement().self_type() else {
+        let Some(former) = check.state.self_type() else {
             return Ok(());
         };
         let last = constructors.len().saturating_sub(1) as u64;
@@ -2163,11 +2163,7 @@ pub(crate) fn type_in_block(
         closed,
         None,
     )?;
-    check
-        .state
-        .of_statement()
-        .self_type()
-        .ok_or(Wrong::Malformed.into())
+    check.state.self_type().ok_or(Wrong::Malformed.into())
 }
 
 /// A `type`, whose label names it in its body from its former on.
@@ -2247,7 +2243,7 @@ fn type_labelled(
         None => reserve(check, name),
     };
     let forming = check.declare_former(former, &former_type, stated as u32, tag)?;
-    check.below.state.replace_self_type(Some(former));
+    check.below.state.name_self_type(Some(former));
     if let Some(label) = label {
         let label = crate::walk::local::TypeLabel {
             name: statement.token_text(label),

@@ -16,7 +16,7 @@ use luminus_syntax::Statement;
 
 use crate::asking::layer::Asking;
 use crate::search::layer::Searching;
-use crate::state::checker::Checker;
+use crate::state::checker::{Checker, Parts};
 use crate::state::context::{Context, Framed};
 use crate::state::layer::{Reaches, layer};
 use crate::state::logs::Appended;
@@ -53,7 +53,7 @@ pub(crate) struct Tokens<'s> {
     pub(in crate::tokens) frames: Context<'s, TokenFrame<'s>>,
 }
 
-layer!(Tokens, below: Searching, Mark, Context<'s, TokenFrame<'s>>, [Asking, Checker]);
+layer!(Tokens, below: Searching, Mark, Option<Context<'s, TokenFrame<'s>>>, [Asking, Checker]);
 
 crate::state::context::frames! { TokenFrame<'s>;
     0 Front(crate::tokens::in_front::Front<'s>),
@@ -176,12 +176,14 @@ impl<'s> Tokens<'s> {
         self.frames.change_last(change)
     }
 
-    fn set_aside_own(&mut self) -> Context<'s, TokenFrame<'s>> {
-        std::mem::take(&mut self.frames)
+    fn set_aside_own(&mut self, parts: Parts) -> Option<Context<'s, TokenFrame<'s>>> {
+        matches!(parts, Parts::Apart).then(|| std::mem::take(&mut self.frames))
     }
 
-    fn bring_back_own(&mut self, frames: Context<'s, TokenFrame<'s>>) {
-        self.frames = frames;
+    fn bring_back_own(&mut self, frames: Option<Context<'s, TokenFrame<'s>>>) {
+        if let Some(frames) = frames {
+            self.frames = frames;
+        }
     }
 
     /// Claims a token for a request that waits.

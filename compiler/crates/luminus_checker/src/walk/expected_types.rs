@@ -5,6 +5,7 @@
 //!
 //! Time: the walk of the text and one conversion for each part.
 
+use crate::state::checker::Parts;
 use crate::state::checker::{Stopping, node as at_node};
 use crate::state::roles::{differs, names_fit, not_played, signatures_agree, text};
 use crate::walk::layer::Walking;
@@ -87,10 +88,11 @@ pub(crate) fn part_fits(
     // two fit.
     let tried = crate::state::checker::attempt(check, |check| {
         let walk_of_statement = std::mem::take(&mut check.of_statement);
-        let parts = crate::state::layer::Layer::set_aside(check);
+        let parts = crate::state::layer::Layer::set_aside(check, Parts::Apart);
         let run = &mut check.below.state;
         let statement = run.replace_statement(statement);
         let of_statement = run.replace_of_statement(Default::default());
+        let surrounding = run.stand_with_no_selves();
         check.reading_role = Some(Reading {
             role,
             member,
@@ -113,6 +115,7 @@ pub(crate) fn part_fits(
         };
         run.replace_statement(statement);
         run.replace_of_statement(of_statement);
+        run.stand_in(surrounding);
         crate::state::layer::Layer::bring_back(check, parts);
         Ok(crate::state::checker::Tried::<(), _>::GivenUp((
             fits, missing,

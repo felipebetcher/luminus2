@@ -151,7 +151,7 @@ impl<'s> crate::state::layer::Layer<'s> for Checker<'s> {
     /// The bottom keeps no part in work.
     type Aside = ();
 
-    fn set_aside(&mut self) {}
+    fn set_aside(&mut self, _: Parts) {}
 
     fn bring_back(&mut self, (): ()) {}
 
@@ -249,46 +249,54 @@ pub(crate) fn standing_of(check: &mut Checker<'_>, unknown: Unknown) -> Standing
     Standing {
         scope,
         environment,
-        self_value: in_statement.self_value,
-        self_type: in_statement.self_type,
-        aliases: in_statement.aliases,
+        surrounding: in_statement.surrounding,
     }
 }
 
 /// Where a thing stood: the innermost binder of its scope, the
-/// environment of the next node there, what `self` and `Self` named and
-/// the names bound to modules. Each unknown holds the one it was made
-/// in, and a stage that reads a scope for it stands there
-/// (`asking/unify.rs`, `in_own_scope`); a walk kept to be taken up and a call
-/// of a join point with a fuel stand where their unknown does. 32
-/// bytes.
+/// environment of the next node there, and what it stood under in its
+/// statement, by the version of it (`Surrounding`). Each unknown holds
+/// the one it was made in, and a stage that reads a scope for it stands
+/// there (`asking/unify.rs`, `in_own_scope`); a walk kept to be taken up
+/// and a call of a join point with a fuel stand where their unknown
+/// does.
 #[derive(Clone, Copy)]
 pub(crate) struct Standing {
     pub(crate) scope: Option<u32>,
     pub(crate) environment: Environment,
-    pub(crate) self_value: Option<Member>,
-    pub(crate) self_type: Option<Member>,
-    pub(crate) aliases: u32,
+    pub(crate) surrounding: u32,
 }
 
 impl Standing {
     /// Where it stood in its statement, its scope aside.
     pub(crate) fn in_statement(self) -> InStatement {
         InStatement {
-            self_value: self.self_value,
-            self_type: self.self_type,
-            aliases: self.aliases,
+            surrounding: self.surrounding,
         }
     }
 }
 
-/// Where a thing stood in its statement, besides its scope: what `self`
-/// and `Self` named and the names bound to modules.
+/// Where a thing stood in its statement, besides its scope: the version
+/// of what the walk stood under (`Surrounding`).
 #[derive(Clone, Copy)]
 pub(crate) struct InStatement {
-    pub(crate) self_value: Option<Member>,
-    pub(crate) self_type: Option<Member>,
-    pub(crate) aliases: u32,
+    pub(crate) surrounding: u32,
+}
+
+/// What the walk stands under in its statement, besides its scope: the
+/// names bound in the blocks around it to a module or to a field of one,
+/// each with how many binders stood outside it, which are no locals and
+/// have no term; the member `self` names, inside the function of a
+/// definition; and the member `Self` names, inside a `type`. Each change
+/// is a version of its own, which is never changed, so a thing made
+/// holds where it stood by the number of its version (`InStatement`),
+/// and a walk that waits comes back to it. A version shares its map of
+/// names with the one before.
+#[derive(Clone, Default)]
+struct Surrounding<'s> {
+    aliases: PersistentMap<&'s str, (&'s Stands, u32)>,
+    self_value: Option<Member>,
+    self_type: Option<Member>,
 }
 
 /// The binder at a position of the scope of the walk, whose positions
@@ -328,6 +336,7 @@ pub(crate) struct Surroundings {
 }
 
 /// Whether the parts in work stand where a walk goes elsewhere.
+#[derive(Clone, Copy)]
 pub(crate) enum Parts {
     /// They are the walk's as they are.
     Kept,
@@ -346,29 +355,16 @@ pub(crate) fn elsewhere<'s, L: Layer<'s>, T>(
 ) -> T {
     let checker = check.checker();
     let (run, writer) = (&mut checker.state, &checker.rules);
-    let from = (
-        run.standing(writer.writer().environment_now()),
-        run.of_statement.result_parameters.take(),
-    );
+    let from = run.standing(writer.writer().environment_now());
     let standing = to.standing;
     run.move_to(standing.scope);
-    (run.of_statement.self_value, run.of_statement.self_type) =
-        (standing.self_value, standing.self_type);
-    run.aliases = standing.aliases;
-    let parts = match to.parts {
-        Parts::Kept => None,
-        Parts::Apart => Some(check.set_aside()),
-    };
+    run.surrounding = standing.surrounding;
+    let parts = check.set_aside(to.parts);
     let answer = walk(check);
-    if let Some(parts) = parts {
-        check.bring_back(parts);
-    }
+    check.bring_back(parts);
     let run = &mut check.checker().state;
-    run.move_to(from.0.scope);
-    (run.of_statement.self_value, run.of_statement.self_type) =
-        (from.0.self_value, from.0.self_type);
-    run.aliases = from.0.aliases;
-    run.of_statement.result_parameters = from.1;
+    run.move_to(from.scope);
+    run.surrounding = from.surrounding;
     answer
 }
 
@@ -483,7 +479,7 @@ enum Change {
 /// Where the state stood as an attempt began, field by field
 /// (`CheckerState::mark`).
 pub(crate) struct Mark<'s> {
-    aliases: u32,
+    surrounding: u32,
     roles_in_work: usize,
     instances_in_work: usize,
     instances_failed: usize,
@@ -492,7 +488,6 @@ pub(crate) struct Mark<'s> {
     locals: TrailMark,
     unknowns: crate::state::unknowns::Mark,
     logs: crate::state::logs::Mark,
-    result_parameters: Option<usize>,
     mentions_untyped: Option<(&'s str, Option<Failure>)>,
     finishing: bool,
     changes: TrailMark,
@@ -533,13 +528,11 @@ pub(crate) struct CheckerState<'s> {
     pub(in crate::state) names: &'s Names,
     /// The modules of the run.
     pub(in crate::state) program: &'s Program,
-    /// The names bound in the blocks around the walk to a module or to a
-    /// field of one, each with how many binders stood outside it: such a
-    /// name is no local and has no term. A version is kept for each
-    /// state, so a walk that waits comes back to the one it stood under.
-    alias_versions: Vec<PersistentMap<&'s str, (&'s Stands, u32)>>,
+    /// What the walk stood under in the statement, a version for each
+    /// change (`Surrounding`).
+    surroundings: Vec<Surrounding<'s>>,
     /// The version in force.
-    pub(in crate::state) aliases: u32,
+    surrounding: u32,
     /// The roles read of other modules, each once.
     pub(in crate::state) roles_read: Vec<luminus_names::role_table::Role>,
     /// The roles the block in work plays, each once a statement declared
@@ -599,19 +592,12 @@ pub(crate) struct CheckerState<'s> {
 /// nothing of it outlives its statement.
 #[derive(Default)]
 pub(crate) struct OfStatement<'s> {
-    /// Where the binders of the function type whose result is written
-    /// next start in the scope: a bare name of that result names one.
-    pub(in crate::state) result_parameters: Option<usize>,
     /// The `n` of `budget(n)` on the statement, which the block states
     /// on what it defines.
     pub(in crate::state) budget: Option<std::num::NonZeroU64>,
     /// Whether the statement is written `#[unfolds_only_when_closed]`,
     /// which the block states on the member it defines.
     pub(in crate::state) only_when_closed: bool,
-    /// The member `self` names, inside the function of a definition.
-    pub(in crate::state) self_value: Option<Member>,
-    /// The member `Self` names, inside a `type`.
-    pub(in crate::state) self_type: Option<Member>,
     /// The name with no type that the definition in work mentions, and
     /// where it failed where that is another block.
     pub(in crate::state) mentions_untyped: Option<(&'s str, Option<Failure>)>,
@@ -619,24 +605,12 @@ pub(crate) struct OfStatement<'s> {
 
 /// What the layers above read of what lives for the statement in work.
 impl<'s> OfStatement<'s> {
-    pub(crate) fn result_parameters(&self) -> Option<usize> {
-        self.result_parameters
-    }
-
     pub(crate) fn budget(&self) -> Option<std::num::NonZeroU64> {
         self.budget
     }
 
     pub(crate) fn only_when_closed(&self) -> bool {
         self.only_when_closed
-    }
-
-    pub(crate) fn self_value(&self) -> Option<Member> {
-        self.self_value
-    }
-
-    pub(crate) fn self_type(&self) -> Option<Member> {
-        self.self_type
     }
 
     pub(crate) fn mentions_untyped(&self) -> Option<&(&'s str, Option<Failure>)> {
@@ -655,8 +629,8 @@ impl<'s> CheckerState<'s> {
             decided,
             admissions,
             program,
-            alias_versions: vec![PersistentMap::new()],
-            aliases: 0,
+            surroundings: vec![Surrounding::default()],
+            surrounding: 0,
             roles_read: Vec::new(),
             roles_in_work: Vec::new(),
             instances_in_work: Vec::new(),
@@ -697,8 +671,9 @@ impl<'s> CheckerState<'s> {
         self.statement = statement;
         self.statement_index = index;
         self.leave(0);
-        self.alias_versions.truncate(1);
-        self.aliases = 0;
+        // Version 0 names nothing; the versions after it stay, as an
+        // unknown of an earlier statement holds where it stood by one.
+        self.surrounding = 0;
         self.unknowns.start();
         self.finishing = false;
         self.of_statement = OfStatement::default();
@@ -945,9 +920,7 @@ impl<'s> CheckerState<'s> {
         Standing {
             scope: self.here(),
             environment,
-            self_value: self.of_statement.self_value,
-            self_type: self.of_statement.self_type,
-            aliases: self.aliases,
+            surrounding: self.surrounding,
         }
     }
 
@@ -1046,7 +1019,7 @@ impl<'s> CheckerState<'s> {
     /// around the walk stands for, where no binder inside that block
     /// hides it.
     pub(crate) fn alias(&self, name: &'s str) -> Option<&'s Stands> {
-        let (stands, outside) = self.alias_versions[self.aliases as usize].get(&name)?;
+        let (stands, outside) = self.surrounding_in_force().aliases.get(&name)?;
         match self.innermost.get(name) {
             Some(binder) if *binder as u32 >= *outside => None,
             _ => Some(stands),
@@ -1057,9 +1030,24 @@ impl<'s> CheckerState<'s> {
     /// ends in, from here to the end of the block.
     pub(crate) fn bind_alias(&mut self, name: &'s str, stands: &'s Stands) {
         let outside = self.scope.len() as u32;
-        let version = self.alias_versions[self.aliases as usize].with(name, (stands, outside));
-        self.alias_versions.push(version);
-        self.aliases = self.alias_versions.len() as u32 - 1;
+        let aliases = self
+            .surrounding_in_force()
+            .aliases
+            .with(name, (stands, outside));
+        self.surrounding = self.version_with(|surrounding| surrounding.aliases = aliases);
+    }
+
+    fn surrounding_in_force(&self) -> &Surrounding<'s> {
+        &self.surroundings[self.surrounding as usize]
+    }
+
+    /// The version of what the walk stands under that `change` makes of
+    /// the one in force, which stays in force. O(1).
+    fn version_with(&mut self, change: impl FnOnce(&mut Surrounding<'s>)) -> u32 {
+        let mut surrounding = self.surrounding_in_force().clone();
+        change(&mut surrounding);
+        self.surroundings.push(surrounding);
+        self.surroundings.len() as u32 - 1
     }
 
     /// Declares a `type` of the block in work, with no constructor yet.
@@ -1091,7 +1079,7 @@ impl<'s> CheckerState<'s> {
             program: _,
             admissions: _,
             // Numberings, which no answer reads as made by the attempt.
-            alias_versions: _,
+            surroundings: _,
             binders: _,
             // One for each member, taken back where an attempt given up
             // takes back the members it reserved (`give_up`).
@@ -1110,7 +1098,7 @@ impl<'s> CheckerState<'s> {
             scope,
             innermost: _,
             innermost_of: _,
-            aliases,
+            surrounding,
             roles_in_work,
             instances_in_work,
             instances_failed,
@@ -1124,17 +1112,13 @@ impl<'s> CheckerState<'s> {
             finishing,
         } = self;
         let OfStatement {
-            result_parameters,
             mentions_untyped,
-            // Set where the statement starts, bracketed on every path
-            // (`elsewhere`, `walk/local.rs`), or read once of the source.
+            // Read once of the source where the statement starts.
             budget: _,
             only_when_closed: _,
-            self_value: _,
-            self_type: _,
         } = of_statement;
         Mark {
-            aliases: *aliases,
+            surrounding: *surrounding,
             roles_in_work: roles_in_work.len(),
             instances_in_work: instances_in_work.len(),
             instances_failed: instances_failed.len(),
@@ -1143,7 +1127,6 @@ impl<'s> CheckerState<'s> {
             locals: locals.mark(),
             unknowns: unknowns.mark(),
             logs: logs.mark(),
-            result_parameters: *result_parameters,
             mentions_untyped: mentions_untyped.clone(),
             finishing: *finishing,
             changes: changes.mark(),
@@ -1200,11 +1183,10 @@ impl<'s> CheckerState<'s> {
             }
         });
         self.locals.back(mark.locals);
-        self.aliases = mark.aliases;
+        self.surrounding = mark.surrounding;
         self.roles_in_work.truncate(mark.roles_in_work);
         self.instances_in_work.truncate(mark.instances_in_work);
         self.instances_failed.truncate(mark.instances_failed);
-        self.of_statement.result_parameters = mark.result_parameters;
         self.of_statement.mentions_untyped = mark.mentions_untyped;
         self.finishing = mark.finishing;
     }
@@ -1306,8 +1288,48 @@ impl<'s> CheckerState<'s> {
         &self.own
     }
 
-    pub(crate) fn aliases(&self) -> u32 {
-        self.aliases
+    /// The version of what the walk stands under (`Surrounding`).
+    pub(crate) fn surrounding(&self) -> u32 {
+        self.surrounding
+    }
+
+    /// The member `self` names where the walk stands.
+    pub(crate) fn self_value(&self) -> Option<Member> {
+        self.surrounding_in_force().self_value
+    }
+
+    /// The member `Self` names where the walk stands.
+    pub(crate) fn self_type(&self) -> Option<Member> {
+        self.surrounding_in_force().self_type
+    }
+
+    /// Stands where `self` and `Self` name nothing, the names bound to
+    /// modules as they are; the version it stood in, which `stand_in`
+    /// comes back to.
+    pub(crate) fn stand_with_no_selves(&mut self) -> u32 {
+        let before = self.surrounding;
+        self.surrounding = self.version_with(|surrounding| {
+            (surrounding.self_value, surrounding.self_type) = (None, None);
+        });
+        before
+    }
+
+    /// Stands in a version of what the walk stood under.
+    pub(crate) fn stand_in(&mut self, version: u32) {
+        self.surrounding = version;
+    }
+
+    /// What `self` and `Self` name in a version of what the walk stands
+    /// under.
+    pub(crate) fn selves_at(&self, version: u32) -> (Option<Member>, Option<Member>) {
+        let surrounding = &self.surroundings[version as usize];
+        (surrounding.self_value, surrounding.self_type)
+    }
+
+    /// The version in force with `self` naming nothing, put in force by
+    /// whoever stands in it (`elsewhere`).
+    pub(crate) fn surrounding_with_no_self_value(&mut self) -> u32 {
+        self.version_with(|surrounding| surrounding.self_value = None)
     }
 
     pub(crate) fn of_statement(&self) -> &OfStatement<'s> {
@@ -1448,24 +1470,30 @@ impl<'s> CheckerState<'s> {
     }
 
     /// The member `self` names from here; the one it named.
-    pub(crate) fn replace_self_value(&mut self, member: Option<Member>) -> Option<Member> {
-        std::mem::replace(&mut self.of_statement.self_value, member)
+    pub(crate) fn name_self_value(&mut self, member: Option<Member>) -> Option<Member> {
+        let before = self.self_value();
+        self.surrounding = self.version_with(|surrounding| surrounding.self_value = member);
+        before
     }
 
     /// The member `Self` names from here; the one it named.
-    pub(crate) fn replace_self_type(&mut self, member: Option<Member>) -> Option<Member> {
-        std::mem::replace(&mut self.of_statement.self_type, member)
+    pub(crate) fn name_self_type(&mut self, member: Option<Member>) -> Option<Member> {
+        let before = self.self_type();
+        self.surrounding = self.version_with(|surrounding| surrounding.self_type = member);
+        before
     }
 
-    /// Where the binders of the result written next start; where they
-    /// started.
-    pub(crate) fn replace_result_parameters(&mut self, depth: Option<usize>) -> Option<usize> {
-        std::mem::replace(&mut self.of_statement.result_parameters, depth)
-    }
-
-    /// The names bound to modules come back to a version they stood at.
+    /// The names bound to modules come back to those of a version they
+    /// stood at, what `self` and `Self` name staying as they are.
     pub(crate) fn return_to_aliases(&mut self, version: u32) {
-        self.aliases = version;
+        let stood = &self.surroundings[version as usize];
+        let now = self.surrounding_in_force();
+        if (stood.self_value, stood.self_type) == (now.self_value, now.self_type) {
+            self.surrounding = version;
+            return;
+        }
+        let aliases = stood.aliases.clone();
+        self.surrounding = self.version_with(|surrounding| surrounding.aliases = aliases);
     }
 
     /// A name of the block in work.

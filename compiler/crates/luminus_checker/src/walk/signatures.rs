@@ -55,7 +55,7 @@ impl<'a> SourceBinders<'a> {
     pub(crate) fn new(check: &mut Walking<'_>, binders: &'a [Item]) -> Self {
         Self {
             binders,
-            parameters: check.state.replace_result_parameters(None),
+            parameters: check.of_statement.result_parameters.take(),
         }
     }
 
@@ -296,12 +296,12 @@ pub(crate) fn binders_to<'s>(
         |check, position, _, asked| source.default(check, position, asked),
         |check, position, local| source.bound(check, position, local),
         |check, _| {
-            check.state.replace_result_parameters(Some(depth));
+            check.of_statement.result_parameters = Some(depth);
             // A fact the result leaves out is found among the binders,
             // while they are in scope.
             let since = crate::asking::unify::Since::begin(check);
             let result = result(check);
-            check.state.replace_result_parameters(None);
+            check.of_statement.result_parameters.take();
             let result = result?;
             crate::tokens::stages::settle_hypotheses(check, since)?;
             Ok::<_, Stop>(result)

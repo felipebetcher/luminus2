@@ -14,7 +14,7 @@ use luminus_structures::{TrailMark, TrailedMap};
 use luminus_syntax::Statement;
 
 use crate::asking::heads::Heads;
-use crate::state::checker::Checker;
+use crate::state::checker::{Checker, Parts};
 use crate::state::context::Context;
 use crate::state::layer::{Layer, Reaches, layer};
 use crate::state::logs::Appended;
@@ -37,7 +37,7 @@ pub(crate) struct Asking<'s> {
     frames: Context<'s, AskingFrame>,
 }
 
-layer!(Asking, below: Checker, Mark, Context<'s, AskingFrame>, []);
+layer!(Asking, below: Checker, Mark, Option<Context<'s, AskingFrame>>, []);
 
 crate::state::context::frames! { AskingFrame;
     0 Call(GivenLast),
@@ -152,12 +152,14 @@ impl<'s> Asking<'s> {
             .flat_map(|(_, call)| call.standing.iter().map(|&(_, variable)| variable))
     }
 
-    fn set_aside_own(&mut self) -> Context<'s, AskingFrame> {
-        std::mem::take(&mut self.frames)
+    fn set_aside_own(&mut self, parts: Parts) -> Option<Context<'s, AskingFrame>> {
+        matches!(parts, Parts::Apart).then(|| std::mem::take(&mut self.frames))
     }
 
-    fn bring_back_own(&mut self, frames: Context<'s, AskingFrame>) {
-        self.frames = frames;
+    fn bring_back_own(&mut self, frames: Option<Context<'s, AskingFrame>>) {
+        if let Some(frames) = frames {
+            self.frames = frames;
+        }
     }
 
     /// Marks every field of this layer as an attempt begins, each named

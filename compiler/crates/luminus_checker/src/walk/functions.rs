@@ -342,7 +342,7 @@ pub(crate) fn function_read<'s>(
     let depth = check.state.scope().len();
     // `self` inside a function written in a body is no name of the
     // definition around it, and names it again once the function ends.
-    let outer_self = check.state.of_statement().self_value();
+    let outer_self = check.state.self_value();
     let declare_none = !matches!(before, Before::Declare(_) | Before::Settled(_));
     match before {
         Before::Declare(declare) => declare(check, &signature)?,
@@ -357,7 +357,7 @@ pub(crate) fn function_read<'s>(
         Before::Nothing => settle_statement(check, since)?,
     }
     if declare_none && check.of_statement.self_function != Some(node) {
-        check.state.replace_self_value(None);
+        check.state.name_self_value(None);
     }
     // A function written in a body that calls itself, by `self` or by
     // its label, is a function whose body is a join point called with
@@ -420,7 +420,7 @@ pub(crate) fn function_read<'s>(
     });
     check.state.leave(depth);
     if declare_none {
-        check.state.replace_self_value(outer_self);
+        check.state.name_self_value(outer_self);
     }
     Ok(Written {
         typed: function?,

@@ -1492,7 +1492,7 @@ fn walk_fueled<'s>(
         _ => None,
     };
     let run = &mut check.below.state;
-    run.replace_self_value(Some(again.member));
+    run.name_self_value(Some(again.member));
     check.of_statement.self_label = label.map(|label| (statement.token_text(label), again.member));
     let names = &again.names;
     let count = again.position + 1;
@@ -1531,7 +1531,7 @@ fn walk_fueled<'s>(
         })
     });
     let run = &mut check.below.state;
-    run.replace_self_value(None);
+    run.name_self_value(None);
     check.of_statement.self_label = None;
     walked
 }
