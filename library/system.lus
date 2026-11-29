@@ -434,9 +434,7 @@ public Wrote = type (count: u64) {
 public fresh_bytes_are_the_prefix = function (fresh: List(u8), rest: List(Content(u8)))
     -> take(length(fresh), append(contents(fresh), rest)) == contents(fresh) {
     cast(
-        Family = function (k: Natural) -> ghost Type {
-            take(k, append(contents(fresh), rest)) == contents(fresh)
-        },
+        Family = function (k) { take(k, append(contents(fresh), rest)) == contents(fresh) },
         value = taking_left_length_gives_left(rest),
         equal = contents_keep_length(fresh),
     )
@@ -545,7 +543,7 @@ public write_bytes = function (
     within: count <= n = _,
     full: Filled(cells) = _,
 ) -> (effects: Effects(append(_, done)) = _, open = _, may = _, access = _, result: Result(Wrote(count), Error)) {
-    (got, told = told) = write(descriptor = file.number, at = buffer, count, full);
+    (got = got, told = told) = write(descriptor = file.number, at = buffer, count, full);
     match checked_convert(sign = .Unsigned, width = .Bits64, x = got) {
         .Ok(value = (to, same = same)) {
             (result = .Ok(value = .(written = to, below = told(to, same))))
@@ -762,7 +760,7 @@ time_of = function (nanoseconds: u64) -> Time {
 // The time on a clock now.
 public now = function (done: List(Event) = _, effects: Effects(done) = _, clock: Clock) -> (effects: Effects(append(_, done)) = _, result: Result(Instant, Error)) {
     (at = cell, access = empty) = alloca(T = Time, count = 1);
-    (status, full = told) = clock_gettime(clock = clock_number(clock), at = cell);
+    (status = status, full = told) = clock_gettime(clock = clock_number(clock), at = cell);
     .Yes(proof = zero) = status == 0 else {
         .No {
             (error) = last_os_error();
@@ -1380,7 +1378,7 @@ public local_endpoint = function (done: List(Event) = _, effects: Effects(done) 
     -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Endpoint, Error)) {
     (at = address, access = empty) = alloca(T = InternetAddress, count = 1);
     length: u32 = address_size;
-    (status, full = told) = getsockname(descriptor = socket.number, address, length = length.pointer);
+    (status = status, full = told) = getsockname(descriptor = socket.number, address, length = length.pointer);
     match status == 0 {
         .Yes(proof = zero) {
             filled = told(zero);
@@ -1466,7 +1464,7 @@ public accept_connection = function (
 ) -> (effects: Effects(append(_, done)) = _, open = _, may = _, result: Result(Accepted(mode), Error)) {
     (at = address, access = empty) = alloca(T = InternetAddress, count = 1);
     length: u32 = address_size;
-    (descriptor, full = told) = take_connection(listener = listener.number, mode, address, length = length.pointer);
+    (descriptor = descriptor, full = told) = take_connection(listener = listener.number, mode, address, length = length.pointer);
     match descriptor < 0 {
         .Yes {
             (error) = last_os_error();
@@ -1564,7 +1562,7 @@ public send_bytes = function (
     within: count <= n = _,
     full: Filled(cells) = _,
 ) -> (effects: Effects(append(_, done)) = _, open = _, may = _, access = _, result: Result(Wrote(count), Error)) {
-    (got, told = told) =
+    (got = got, told = told) =
         send(descriptor = file.number, at = buffer, count, full, flags = send_flags);
     match checked_convert(sign = .Unsigned, width = .Bits64, x = got) {
         .Ok(value = (to, same = same)) {
