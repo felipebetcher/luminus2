@@ -1,0 +1,12 @@
+// syntax.md, Attributes: an attribute before a forward declaration is one
+// of the definition it declares, and stands where that definition may
+// have it.
+#[unfolds_only_when_closed]
+twice: function (n: Natural) -> Natural; //~ RULE syntax.md#definitions/attributes
+twice = function (n: Natural) -> Natural { n + n };
+
+// `inline(always)` stands before a `function` with a body that runs: the
+// definition is a number.
+#[inline(always)] //~ ERROR LUS1015
+seven: u64;
+seven: u64 = 7;

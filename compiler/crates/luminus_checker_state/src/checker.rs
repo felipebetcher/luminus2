@@ -514,6 +514,9 @@ pub struct Own {
     pub member: Option<Member>,
     /// Whether the statement that gives its body was met.
     pub defined: bool,
+    /// What the attributes of its forward declaration carry to its
+    /// definition.
+    pub ahead: crate::attributes::Ahead,
 }
 
 /// Where a constructor of the block was written.

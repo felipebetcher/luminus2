@@ -45,6 +45,14 @@
 //! block states on the former once it is declared (`Stated::logs`); a
 //! name that is no binder of it, or one named twice, is LUS1015.
 //!
+//! The attributes before a forward declaration are the definition's
+//! (`language/syntax.md`, Attributes): they are read at the declaration,
+//! against what the definition's form shows, and what they read there
+//! (`instance` from the declaration on) is read there; what they carry to
+//! the definition (`Ahead`: which were written, the budget, the tag) is
+//! read where it is walked, and one written again before it is written
+//! twice.
+//!
 //! Time: O(the attributes and their arguments), and the binders of the
 //! type where `polarity` or `depth` names some.
 
@@ -245,6 +253,40 @@ impl Target {
 }
 
 /// What the attributes of a statement say, read against the table.
+/// What the attributes before a forward declaration carry to the
+/// definition it declares (`language/syntax.md`, Attributes): which
+/// were written, so one written again before the definition is written
+/// twice, and what each reads where the definition is walked.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Ahead {
+    /// The rows of `TABLE` written, one bit each.
+    written: u16,
+    budget: Option<NonZeroU64>,
+    only_when_closed: bool,
+    /// The width `tag(W)` fixes.
+    pub tag: Option<TagWidth>,
+}
+
+impl Ahead {
+    fn has(self, row: usize) -> bool {
+        self.written & (1 << row) != 0
+    }
+}
+
+/// The definition of a forward declaration is walked with what the
+/// attributes of the declaration read there: its budget, and whether it
+/// unfolds only on closed arguments.
+pub fn carried(check: &mut Checker<'_>, ahead: Ahead) {
+    if let Some(factor) = ahead.budget {
+        check.state.of_statement.budget = Some(factor);
+        let limits = check.state.admissions.limits().times(factor.get());
+        check.within(limits);
+    }
+    if ahead.only_when_closed {
+        check.state.of_statement.only_when_closed = true;
+    }
+}
+
 #[derive(Default)]
 pub struct Attributes {
     /// The width of the tag `tag(W)` fixes, and where it is written.
@@ -265,14 +307,20 @@ pub struct Attributes {
     /// of its monoid, which `logs_declared::declared` reads once the former
     /// is declared.
     pub log: Option<(Node, Vec<(Token, Node)>)>,
+    /// What they carry to a definition, where they stand before its
+    /// forward declaration.
+    pub ahead: Ahead,
 }
 
 /// The attributes of a statement, checked against the table and against
-/// what the form of the statement shows.
+/// what the form of the statement shows; `before` is what the forward
+/// declaration of a definition wrote, so an attribute written there and
+/// here is written twice.
 pub fn read(
     check: &mut Checker<'_>,
     attributes: Option<Children<'_>>,
     target: Target,
+    before: Ahead,
 ) -> Stopping<Attributes> {
     let statement = check.state.statement;
     let mut read = Attributes::default();
@@ -280,9 +328,21 @@ pub fn read(
     for node in attributes.into_iter().flatten() {
         let attribute = statement.attribute(node);
         let name = statement.token_text(attribute.name);
-        let Some(entry) = TABLE.iter().find(|entry| entry.name == name) else {
+        let Some(row) = TABLE.iter().position(|entry| entry.name == name) else {
             return Err(unknown(check, attribute.name));
         };
+        let entry = &TABLE[row];
+        if before.has(row) {
+            return Err(check.state.error_found_by(
+                Code::AttributeDoesNotFit,
+                "syntax.md#definitions",
+                at_node(node),
+                Message::new(
+                    "an attribute is written once: this one stands before the forward declaration too",
+                ),
+            ));
+        }
+        read.ahead.written |= 1 << row;
         if seen.contains(&entry.name) {
             return Err(check.state.error_found_by(
                 Code::AttributeDoesNotFit,
@@ -337,7 +397,10 @@ pub fn read(
                 };
                 read.depth = Some((node, binder));
             }
-            Reading::OnlyWhenClosed => check.state.of_statement.only_when_closed = true,
+            Reading::OnlyWhenClosed => {
+                check.state.of_statement.only_when_closed = true;
+                read.ahead.only_when_closed = true;
+            }
             Reading::Tag => {
                 let width = match argument {
                     Argument::Name("u8") => TagWidth::U8,
@@ -346,6 +409,7 @@ pub fn read(
                     _ => TagWidth::U64,
                 };
                 read.tag = Some((width, node));
+                read.ahead.tag = Some(width);
             }
             Reading::Role => {
                 let Argument::Name(text) = argument else {
@@ -411,6 +475,7 @@ pub fn read(
                 check.state.of_statement.budget = Some(factor);
                 let limits = check.state.admissions.limits().times(factor.get());
                 check.within(limits);
+                read.ahead.budget = Some(factor);
             }
         }
     }

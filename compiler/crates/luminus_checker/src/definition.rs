@@ -770,14 +770,50 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
         } => {
             let written = new_name(check, name)?;
             let reserved = reserve(check, at_token(name));
-            let declared = signature(check, reserved, declared_type, first);
-            let declared = declared.and_then(|(typed, type_)| {
-                check.rules.declare(reserved, &typed)?;
-                Ok((typed, type_))
+            // Its attributes are the definition's, and stand where the
+            // definition may have them (`language/syntax.md`, Attributes).
+            let target = definition_target(check, written);
+            let attributes = luminus_checker_state::attributes::read(
+                check,
+                statement.attributes(statement.root()),
+                target,
+                luminus_checker_state::attributes::Ahead::default(),
+            );
+            let read = attributes.as_ref().ok();
+            let ahead = read.map_or_else(Default::default, |read| read.ahead);
+            let instance = read.and_then(|read| read.instance);
+            let role = read.and_then(|read| read.role);
+            let logged = read.and_then(|read| read.log.as_ref().map(|(node, _)| *node));
+            // The declaration stands with its type where only an
+            // attribute failed: the two are two places.
+            let declared = signature(check, reserved, declared_type, first).and_then(|declared| {
+                check.rules.declare(reserved, &declared.0)?;
+                Ok(declared)
             });
+            let placed = match (&attributes, &declared) {
+                (Ok(attributes), Ok((_, type_))) => declared_kind(check, *type_).and_then(|kind| {
+                    luminus_checker_state::attributes::placed(check, attributes, (&kind, None))
+                        .map(|_| ())
+                }),
+                (Err(_), _) => attributes.map(|_| ()),
+                (Ok(_), Err(_)) => Ok(()),
+            };
+            // A log is read where its former is defined.
+            let declared = match (declared, logged) {
+                (Ok(_), Some(node)) => Err(not_built(
+                    check,
+                    node,
+                    "`log` before a forward declaration",
+                    "syntax.md#definitions",
+                )),
+                (declared, _) => declared,
+            };
             let member = match &declared {
                 Ok((_, type_)) => {
                     decide_by_type(check, reserved, *type_);
+                    if check.state.of_statement().only_when_closed() {
+                        check.rules.state_only_when_closed(reserved);
+                    }
                     Some(reserved)
                 }
                 Err(_) => {
@@ -785,16 +821,29 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     None
                 }
             };
+            if let (Some(member), Some(role)) = (member, role) {
+                check.logs.known_owed.push((role, member));
+            }
+            // An attribute that failed is said, and the declaration
+            // stands with its type, which its definition is checked
+            // against: the two are two places.
+            if let Err(stop) = placed {
+                blame(check, stop, at_token(name));
+            }
+            // An instance counts from the declaration on.
+            let outcome = declared.map(|_| ());
+            let outcome = state_instance(check, instance, name, member, outcome);
             check.state.name_own(
                 written,
                 Own {
                     statement: index,
                     member,
                     defined: member.is_none(),
+                    ahead,
                 },
             );
             exports.push(export(written, public, member));
-            untyped(check, written, declared.map(|_| ()))
+            untyped(check, written, outcome)
         }
         StatementForm::External {
             attributes,
@@ -807,6 +856,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 check,
                 attributes,
                 luminus_checker_state::attributes::Target::External,
+                luminus_checker_state::attributes::Ahead::default(),
             );
             let written = new_name(check, name)?;
             let Ok(attributes) = attributes else {
@@ -885,10 +935,27 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             };
             let is_type = matches!(statement.expression(form), Expression::Type { .. });
             let target = luminus_checker_state::attributes::Target::definition(statement, value);
+            // An attribute written before the forward declaration too is
+            // written twice.
+            let before = ahead.map_or_else(Default::default, |own| own.ahead);
             let attributes =
-                match luminus_checker_state::attributes::read(check, attributes, target) {
+                match luminus_checker_state::attributes::read(check, attributes, target, before) {
                     Ok(attributes) => attributes,
-                    Err(stop) if ahead.is_some() => return Err(stop),
+                    // The definition failed, and its declaration keeps
+                    // its type.
+                    Err(stop) if let Some(own) = ahead => {
+                        check.state.name_own(
+                            written,
+                            Own {
+                                defined: true,
+                                ..own
+                            },
+                        );
+                        if let Some(member) = own.member {
+                            check.rules.failed(member);
+                        }
+                        return Err(stop);
+                    }
                     Err(stop) => {
                         // It failed and left no type: its name is bound to
                         // nothing.
@@ -899,14 +966,19 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                                 statement: index,
                                 member: None,
                                 defined: true,
+                                ahead: luminus_checker_state::attributes::Ahead::default(),
                             },
                         );
                         exports.push(export(written, public, None));
                         return Err(stop);
                     }
                 };
-            let tag = attributes.tag;
+            let tag = attributes
+                .tag
+                .or_else(|| before.tag.map(|width| (width, value)));
             if let Some(ahead) = ahead {
+                // What the attributes of the declaration read is read here.
+                luminus_checker_state::attributes::carried(check, before);
                 // The export is that of the declaration, and the name is
                 // `public` where either says so.
                 let member = ahead
@@ -1005,6 +1077,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                         statement: index,
                         member,
                         defined: true,
+                        ahead: luminus_checker_state::attributes::Ahead::default(),
                     },
                 );
                 exports.push(export(written, public, member));
@@ -1030,6 +1103,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     statement: index,
                     member,
                     defined: true,
+                    ahead: luminus_checker_state::attributes::Ahead::default(),
                 },
             );
             exports.push(export(written, public, member));
@@ -2643,4 +2717,33 @@ fn at_parameters(
         },
     )?;
     Ok(applied)
+}
+
+/// What the definition of a forward declaration is, as far as its form
+/// shows, for the attributes of the declaration: the first definition of
+/// the name after it, which its file holds. O(the statements between the
+/// two).
+fn definition_target(check: &Walking<'_>, name: &str) -> luminus_checker_state::attributes::Target {
+    let after = check.state.statement_index() as usize + 1;
+    check.statements[after.min(check.statements.len())..]
+        .iter()
+        .find_map(|statement| match statement.statement(statement.root()) {
+            StatementForm::Definition {
+                name: defined,
+                value,
+                ..
+            } if statement.token_text(defined) == name => Some(
+                luminus_checker_state::attributes::Target::definition(*statement, value),
+            ),
+            _ => None,
+        })
+        .unwrap_or(luminus_checker_state::attributes::Target::Definition {
+            function: false,
+            type_: false,
+        })
+}
+
+/// What a declaration is by its type, for the place of its attributes.
+fn declared_kind(check: &mut Walking<'_>, type_: Value) -> Stopping<luminus_rules::Declared> {
+    Ok(check.declared_class(type_, false, None)?)
 }

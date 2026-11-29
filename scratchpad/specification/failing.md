@@ -119,12 +119,23 @@ what the compiler says, and where the defect is judged to be. Run one with
   rule of a goal there, is proved by the rule, its conditions hypotheses
   in scope. The compiler says LUS2002: the driver of goals reads rules only
   at a head that has a decider.
-- `traits/declared_ahead.lus`. syntax.md, Attributes: `#[instance]`
-  before a forward declaration is the definition's, and counts from the
-  declaration; one written before both is LUS1015. The parser now keeps
-  the attributes of a declaration (`Statement::attributes`), and the
-  checker reads none of them (`walk/definition.rs`, the arm of
-  `StatementForm::Declaration`): `display` finds no instance (LUS2002).
+- `traits/declared_ahead.lus`, `used_early`. tokens.md, From where an
+  instance counts: an instance declared ahead counts from its
+  declaration. The checker reads the attributes of a declaration now, as
+  the definition's (`luminus_checker`, `definition.rs`, the arm of
+  `StatementForm::Declaration`), and states the instance there, so `used`
+  and the instance written twice say what the text says. `used_early`,
+  between the declaration and the definition, reads the table through
+  `display` and names neither, so it is a block of its own, which ends
+  before the block of the declaration and its definition and is checked
+  first (`luminus_names`, `blocks.rs`, The order): the instance is not in
+  the table yet, LUS2002. The text says a block reads the instances of
+  the blocks that stand before it, and that a definition that reads an
+  instance before its body is written is a cycle; which of the two
+  governs a block that reads it without naming it is for the text to say.
+  Where the first, the program is wrong; where the second, the order of
+  blocks must stand the block of an instance declared ahead at its
+  declaration.
 - `memory/device_in_main`. library.md, `main`: the whole `Device` of each
   declared `Pointer` is in scope in `main`, so `read(at = UART0)` finds it.
   The compiler says LUS4018: `main` is given no `Device`.
