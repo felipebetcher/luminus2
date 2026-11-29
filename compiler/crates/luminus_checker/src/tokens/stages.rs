@@ -271,9 +271,9 @@ pub(crate) fn token(check: &mut Checker<'_>, open: &Open, ending: Ending) -> Sto
                 return Ok(Staged::NotMine);
             }
             let expected = check.as_type(type_)?;
-            let left_out = check.state.lent.left_out;
             let (built, _) = luminus_rules::Typing::resumed(check, later, (), |check, ()| {
-                left_out(check, node, expected)
+                crate::tokens::called::built(check, node, expected)?
+                    .ok_or_else(|| crate::tokens::called::no_value(check, node))
             })?;
             let fitted = check.fill_unknown(unknown, built?)?;
             crate::asking::unify::fitted_at(check, fitted, at)?;

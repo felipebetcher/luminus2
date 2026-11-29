@@ -45,18 +45,12 @@
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_rules::terms::Class;
-use luminus_rules::{
-    Asked, DefaultShape, Expected, Held, Parameter, Refusal, Sign, Standing, Typed,
-};
+use luminus_rules::{Asked, Expected, Held, Parameter, Refusal, Sign, Standing, Typed};
 use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
 
-use crate::asking::unify::is_fact;
 use crate::state::checker::{Checker, Stopping, node as at_node, token as at_token};
-use crate::state::path_index;
 use crate::state::unknowns::Purpose;
-use crate::tokens::moves::written;
-use crate::tokens::waiting::{claimed_by_type, moved_token};
-use crate::tokens::{CallInWork, refuted_arguments};
+use crate::tokens::called::{left_out, one_token};
 use crate::walk::expression::check_against;
 use luminus_structures::Map;
 
@@ -372,7 +366,7 @@ pub(crate) fn argument(
     match entry {
         // A `_` given to a token, or to a binder given last, is left out.
         Some(entry)
-            if crate::walk::expression::left_out(check, Some(entry))
+            if crate::tokens::called::entry_left_out(check, Some(entry))
                 && (crate::tokens::goes_last(check, parameter.position)
                     || one_token(check, &parameter)?) =>
         {
@@ -389,107 +383,6 @@ pub(crate) fn argument(
         }
         None => left_out(check, call, parameter, sign),
     }
-}
-
-/// Whether a binder is a token of one value, which a call that leaves it
-/// out gives last, for the search to find once the call's other
-/// arguments are walked.
-fn one_token(check: &mut Checker<'_>, parameter: &Parameter) -> Stopping<bool> {
-    if parameter.erased {
-        return Ok(false);
-    }
-    let type_ = parameter.expected.type_();
-    match check.class_of(type_) {
-        Ok(class) => Ok(class.in_program == luminus_rules::Answer::No
-            && class.used_once == luminus_rules::Answer::Yes
-            && check.one_value_type(type_)?),
-        Err(Refusal::Stuck(_)) => Ok(false),
-        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong.into()),
-    }
-}
-
-/// What stands for a binder a call leaves out: an unknown of its type,
-/// which carries what the end of the statement needs to fill it. A written
-/// binder that runs is refused.
-fn left_out(
-    check: &mut Checker<'_>,
-    call: Node,
-    parameter: Parameter,
-    sign: &Sign,
-) -> Stopping<Answer> {
-    let held = if parameter.erased {
-        Ok(Held::Ghost)
-    } else {
-        check.held(parameter.mark, parameter.expected.type_(), Held::Linear)
-    };
-    let name = sign.name.clone();
-    let default = match parameter.default {
-        DefaultShape::Given(default) => Some(default),
-        DefaultShape::Written | DefaultShape::Found => None,
-    };
-    // What the call gives last: a token of one value, searched for once
-    // the other arguments are walked, at the first given last, and the
-    // binders its type reads, made then, so that they stand after its
-    // moves.
-    if crate::tokens::goes_last(check, parameter.position) {
-        if !parameter.last {
-            let type_ = parameter.expected.type_();
-            if matches!(held, Ok(Held::Tracked) | Err(Refusal::Stuck(_)))
-                || crate::asking::unify::is_fact(check, type_)?
-            {
-                crate::tokens::asked_last(check, parameter.position, type_, parameter.mark);
-            }
-            crate::tokens::asked_empty(check, type_)?;
-            return Ok(Answer::Last(call));
-        }
-        if let Some(found) = crate::walk::call::answered_last(check, call, parameter, name.clone())?
-        {
-            return Ok(Answer::Given(found));
-        }
-    }
-    let role = match held {
-        Ok(Held::Tracked) => Purpose::Token {
-            name,
-            later: crate::state::path_index::later(check),
-            default,
-            mark: parameter.mark,
-        },
-        Ok(Held::Free | Held::Linear) if sign.asked == Asked::Written => {
-            return Err(check.state.error(
-                Code::WrongNumberOfArguments,
-                at_node(call),
-                Message::new("`{name}` runs, and no entry gives it")
-                    .with("name", Named::Text(name.unwrap_or_default())),
-            ));
-        }
-        // A default on a binder that runs is refused where it is
-        // declared.
-        Ok(_) => Purpose::Binder {
-            name,
-            default,
-            owed: None,
-        },
-        Err(Refusal::Stuck(_)) => Purpose::Binder {
-            name,
-            default,
-            owed: (sign.asked == Asked::Written)
-                .then_some((parameter.mark, parameter.expected.type_())),
-        },
-        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
-    };
-    let (unknown, typed) =
-        crate::asking::unify::unknown_at(check, parameter.expected, at_node(call), role)?;
-    // A proposition whose type holds no unknown is answered where it
-    // stands, by a hypothesis in scope or a decider; only one whose type
-    // holds an unknown waits for the end of its statement, after the
-    // tokens (`language/syntax.md`, A proposition left out). So a token
-    // the call gives last, whose type reads its proof, is searched for
-    // with that proof in scope.
-    let type_ = parameter.expected.type_();
-    if check.is_proposition(type_)? && !check.holds_unknown(type_)? {
-        crate::tokens::stages::answered_where_it_stands(check, unknown)?;
-    }
-    Ok(Answer::Given(typed))
 }
 
 /// A `_` in the place of an expression: an unknown, where it stands in an
@@ -567,94 +460,4 @@ pub(crate) fn hole(
         }
     };
     Ok(crate::asking::unify::unknown_at(check, expected, at_node(node), role)?.1)
-}
-
-/// The token for a binder of the call in work given last, asked again:
-/// the token the search found, or an unknown where it waits. None where
-/// the binder is no token the call asked, which its driver then answers.
-pub(crate) fn answered_last(
-    check: &mut Checker<'_>,
-    node: Node,
-    parameter: Parameter,
-    name: Option<String>,
-) -> Stopping<Option<Typed>> {
-    // A value the search found for it, as the entries of a log.
-    let entry = check.state.context.last::<CallInWork>().and_then(|call| {
-        let (_, variable) = call
-            .standing
-            .iter()
-            .find(|(position, _)| *position == parameter.position)?;
-        let (_, value) = call
-            .entries
-            .iter()
-            .find(|(standing, _)| standing == variable)?;
-        Some(*value)
-    });
-    if let Some(value) = entry {
-        return Ok(Some(check.written_typed(value)?));
-    }
-    let answer = check.state.context.last::<CallInWork>().and_then(|call| {
-        call.found
-            .as_ref()?
-            .iter()
-            .find(|(position, _)| *position == parameter.position)
-            .cloned()
-    });
-    match answer {
-        None => Ok(None),
-        Some((_, crate::tokens::Answer::Held(held))) => written(check, &held).map(Some),
-        Some((_, crate::tokens::Answer::Fact(value))) => Ok(Some(check.written_typed(value)?)),
-        // A hole the contradiction decides where the call stands, so a
-        // step after it reads a token and no unknown; where what its type
-        // leaves open is not fixed yet, at the end of the statement or of
-        // the definition.
-        Some((_, crate::tokens::Answer::Refuted(at))) => {
-            let type_ = at.unwrap_or(parameter.expected.type_());
-            refuted_arguments(check, node, type_)?;
-            let asked = check.as_type(type_)?;
-            let (hole, typed) = crate::asking::unify::unknown_at(
-                check,
-                asked,
-                at_node(node),
-                Purpose::Hole { owed: None },
-            )?;
-            if !check.holds_unknown(type_)? {
-                crate::search::deciders::contradicted(check, hole, type_, at_node(node))?;
-            }
-            crate::tokens::checked::checked(check, node, typed, parameter.expected).map(Some)
-        }
-        Some((_, crate::tokens::Answer::Built)) => {
-            crate::walk::statements::block_value(check, node, None, Some(parameter.expected))
-                .map(Some)
-        }
-        Some((_, crate::tokens::Answer::Moved(token, _))) => {
-            moved_token(check, node, token, parameter.expected).map(Some)
-        }
-        Some((_, crate::tokens::Answer::Waits)) => {
-            let later = path_index::later(check);
-            let stands = later;
-            let type_ = parameter.expected.type_();
-            let (request, typed) = crate::asking::unify::unknown_at(
-                check,
-                parameter.expected,
-                at_node(node),
-                Purpose::Token {
-                    name,
-                    later,
-                    default: match parameter.default {
-                        luminus_rules::DefaultShape::Given(default) => Some(default),
-                        luminus_rules::DefaultShape::Written
-                        | luminus_rules::DefaultShape::Found => None,
-                    },
-                    mark: parameter.mark,
-                },
-            )?;
-            // A token whose type is not known yet claims what it may come
-            // to; a fact is copied, and claims nothing.
-            if !is_fact(check, type_)? {
-                claimed_by_type(check, type_, request, &stands)?;
-            }
-            Ok(Some(typed))
-        }
-    }
 }

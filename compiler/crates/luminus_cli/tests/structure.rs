@@ -1538,7 +1538,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_checker/|luminus_names/",
         &[
             (
-                "luminus_checker/src/walk/expression.rs free left_out",
+                "luminus_checker/src/tokens/called.rs free entry_left_out",
                 "the one answer: an entry that leaves its binder out",
             ),
             (
@@ -1625,7 +1625,7 @@ const DECIDERS: &[Decider] = &[
                 "the walk for what a value waits on by a `match`, through every head",
             ),
             (
-                "luminus_checker/src/walk/constructors.rs free constructing",
+                "luminus_checker/src/tokens/called.rs free constructing",
                 "an unknown type expected of a constructor is its own error, LUS2014",
             ),
             (
@@ -1735,6 +1735,10 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker/src/walk/statements.rs free block_value",
                 "a body with no value at a tuple, a record or an unknown type",
+            ),
+            (
+                "luminus_checker/src/tokens/called.rs free built",
+                "the value of a tuple type or of a `type` of one constructor with every entry left out",
             ),
             (
                 "luminus_checker/src/walk/tags.rs free in_cell",
@@ -2376,6 +2380,10 @@ fn no_folder_of_the_checker_calls_one_above() {
 /// search would handle by its name is refused here until it is a line.
 const TOKEN_ROLES: &[(&str, &str)] = &[
     (
+        "EveryNaturalIsAccessible",
+        "the fuel a call of a join point passes from outside its body (`fuel.rs`, `at_call`)",
+    ),
+    (
         "Contents",
         "a list of cells seen as the array expected where a part meets its type (`checked.rs`, `cells_where_array`)",
     ),
@@ -2538,6 +2546,11 @@ const ROLE_MENTIONS: &[(&str, &str)] = &[
     (
         "luminus_checker/src/tokens/motives.rs",
         "`Empty` as the type of a branch, taken by the rule of the branch",
+    ),
+    (
+        "luminus_checker/src/tokens/called.rs",
+        "`Empty` as the type of the hole a body the contradiction refutes matches on \
+         (`refuted_body`), taken by `as_expected`",
     ),
     (
         "luminus_checker/src/tokens/mod.rs",

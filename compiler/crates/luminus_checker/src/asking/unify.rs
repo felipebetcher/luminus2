@@ -2327,7 +2327,7 @@ pub(crate) fn unknown_at(
 /// kept by the head of its result (`asking/unify.rs`, `Hypotheses`). O(the steps
 /// of the head).
 pub(crate) fn answers(check: &mut Checker<'_>, type_: Value, opens: bool) -> Stopping<bool> {
-    let decided = check.state.lent.decided;
+    let decided = check.state.decided;
     let read = check.goal_head(
         type_,
         &mut |check, function| {

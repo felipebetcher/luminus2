@@ -33,14 +33,14 @@ use crate::report::blame::blame;
 use crate::state::checker::{Checker, Stop, Stopping, node as at_node, token as at_token};
 use crate::state::roles::role_mention;
 use crate::state::unknowns::Purpose;
+use crate::tokens::called::{no_value, refuted_body};
 use crate::tokens::checked::{checked, stand_at};
-use crate::tokens::in_front::{Writing, alone};
-use crate::walk::constructors::{Which, construct, marked_type};
+use crate::tokens::in_front::Writing;
+use crate::walk::constructors::marked_type;
 use crate::walk::ends::settle_statement;
 use crate::walk::expression::{check_against, infer, not_built, operand, written_type};
 use crate::walk::front::Front;
 use crate::walk::paths::{Leaves, leave};
-use crate::walk::tuples::tuple;
 use luminus_names::marks::{Marking, marking};
 use luminus_names::names::Stands;
 use luminus_names::role_table::Role;
@@ -309,18 +309,10 @@ pub(crate) fn block_value(
                 // A body that ends with no value leaves every field of a
                 // result tuple out; in a branch no value reaches, it is
                 // the refutation of the branch.
-                (Shape::TupleType, _) => {
-                    let dead = check.state.unreached > 0;
-                    match dead
-                        .then(|| refuted_body(check, node, expected, true))
-                        .transpose()?
-                    {
-                        Some(Some(typed)) => Ok(typed),
-                        _ => tuple(check, node, std::iter::empty(), expected),
-                    }
-                }
-                (Shape::Rigid(..), _) if alone(check, weak)?.is_some() => {
-                    construct(check, node, expected, Which::Only, None)
+                (Shape::TupleType, _) | (Shape::Rigid(..), _)
+                    if let Some(built) = crate::tokens::called::built(check, node, expected)? =>
+                {
+                    Ok(built)
                 }
                 (Shape::Unknown { .. }, _) => {
                     let typed = unit(check, node)?;
@@ -335,62 +327,6 @@ pub(crate) fn block_value(
             }
         }
     }
-}
-
-/// A body with no value where the hypotheses in scope contradict
-/// (`language/syntax.md`, A branch that contradicts): the `match` with no
-/// branch on a hole of `Empty` the contradiction decides where it stands
-/// (`search/deciders.rs`), written by the rule of a `match`, so the count reads
-/// that the path ends there and excuses what it leaves, as the walk
-/// of a finished term of the finished term reads it. In a branch for a constructor
-/// unification leaves out, whose hypotheses contradict, the hole may be
-/// decided only at the end of the statement, as the binder of `absurd()`
-/// is: `dead` says the body is in such a branch. None elsewhere.
-pub(crate) fn refuted_body(
-    check: &mut Checker<'_>,
-    node: Node,
-    expected: Expected,
-    dead: bool,
-) -> Stopping<Option<Typed>> {
-    use crate::state::checker::Tried;
-    let Some(empty) = role_mention(check, Role::Empty)? else {
-        return Ok(None);
-    };
-    let tried = crate::state::checker::attempt(check, |check| {
-        let asked = check.as_expected(&empty)?;
-        let (hole, proof) = unknown_at(check, asked, at_node(node), Purpose::Hole { owed: None })?;
-        let empty_type = asked.type_();
-        let decided =
-            crate::search::deciders::contradicted(check, hole, empty_type, at_node(node))?;
-        if !decided && !dead {
-            return Ok(Tried::GivenUp(()));
-        }
-        let subject = check.subject();
-        let asking = check.eliminate(Fresh::NEW, proof, &subject, Vec::new(), false)?;
-        let mut step: luminus_rules::SplitStep<luminus_rules::OfMatch> =
-            asking.answer(check, luminus_rules::Motive::Constant(expected))?;
-        loop {
-            step = match step {
-                luminus_rules::SplitStep::AsksHypothesis(asking) => {
-                    let stated = crate::tokens::motives::stated(check, node, &asking.hypothesis())?;
-                    asking.answer(check, stated)?
-                }
-                luminus_rules::SplitStep::Waits(waiting) => {
-                    crate::asking::unify::answered(check, *waiting)??
-                }
-                luminus_rules::SplitStep::Ends(luminus_rules::MatchEnds::Typed(typed)) => {
-                    return Ok(Tried::Kept(typed));
-                }
-                luminus_rules::SplitStep::AsksBranch(_) | luminus_rules::SplitStep::Ends(_) => {
-                    return Err(luminus_rules::Wrong::Malformed.into());
-                }
-            };
-        }
-    })?;
-    Ok(match tried {
-        Tried::Kept(typed) => Some(typed),
-        Tried::GivenUp(()) => None,
-    })
 }
 
 /// A statement of `Empty` the contradiction in scope decides, bound where
@@ -423,17 +359,6 @@ pub(crate) fn contradiction_bound(check: &mut Checker<'_>, node: Node) -> Stoppi
     Ok(matches!(tried, Tried::Kept(())))
 }
 
-/// The error of a block with no value where the type expected has no
-/// value with every entry left out.
-pub(crate) fn no_value(check: &mut Checker<'_>, node: Node) -> Stop {
-    check.state.error_found_by(
-        Code::BlockHasNoValue,
-        "syntax.md#blocks",
-        at_node(node),
-        Message::new(""),
-    )
-}
-
 /// The prelude's `Unit` as a type, typed by the rule of a mention.
 pub(crate) fn unit_typed(check: &mut Checker<'_>, node: Node) -> Stopping<Typed> {
     match role_mention(check, Role::Unit)? {
@@ -454,7 +379,7 @@ pub(crate) fn unit_typed(check: &mut Checker<'_>, node: Node) -> Stopping<Typed>
 pub(crate) fn unit(check: &mut Checker<'_>, node: Node) -> Stopping<Typed> {
     let type_ = unit_typed(check, node)?;
     let expected = check.as_expected(&type_)?;
-    construct(check, node, expected, Which::Only, None)
+    crate::tokens::called::constructed(check, node, expected)
 }
 
 /// What a value a block binds by name is: a `type`, a function whose

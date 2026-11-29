@@ -207,7 +207,7 @@ pub(crate) fn finished(check: &mut Checker<'_>, first: usize) -> Stopping<()> {
                 _ => None,
             };
             let type_text = crate::report::printer::printed_in(check, expected, unknown);
-            return Err(crate::walk::constructors::unknown_constructor_of(
+            return Err(crate::tokens::called::unknown_constructor_of(
                 check,
                 constructed,
                 written,

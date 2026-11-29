@@ -23,11 +23,11 @@
 //! no frame pushed before an attempt is popped inside it (`pop`).
 
 use crate::tokens::CallInWork;
+use crate::tokens::fuel::Fuel;
 use crate::walk::environment::EnvironmentInWork;
 use crate::walk::front::Front;
 use crate::walk::local::TypeLabel;
 use crate::walk::loops::{FunctionBody, InWork, Recursive};
-use crate::walk::measure::Fuel;
 use crate::walk::writes::Ends;
 
 /// A statement of a block whose value is walked, by a number of its own

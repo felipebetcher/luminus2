@@ -1415,7 +1415,8 @@ fn opened<'g>(
 }
 
 /// The roles of the table of deciders, which the askers read to see a
-/// head a decider answers (`Lent`, `asking/unify.rs`, `answers`).
+/// head a decider answers (`CheckerState::decided`, `asking/unify.rs`,
+/// `answers`).
 pub(crate) const DECIDED: [Role; TABLE.len()] = {
     let mut roles = [TABLE[0].0; TABLE.len()];
     let mut at = 0;

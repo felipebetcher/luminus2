@@ -40,8 +40,7 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   functions that call themselves, fuels, calls, fronts) as one stack of
   frames, each kind found in O(1).
 - `checker`: the rules' check and the checker's own state side by
-  side (`Checker`: `rules` and `state`), with what the walk lends the
-  layers below it (`Lent`), the brackets of the rules the checker runs its code inside,
+  side (`Checker`: `rules` and `state`), the brackets of the rules the checker runs its code inside,
   the scope as a tree, and the walk from one scope to another.
 - `dependents`: the locals of the scope by the locals their types
   name, entered when first asked for (`Dependents`).
@@ -224,12 +223,20 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 
 ### `tokens/`: the search for tokens and the stages that fill what a statement left open
 
+- `called`: a call the checker writes over operands (`call_written`),
+  the one driver of the rule of a call whose entries are filled
+  (`fill_and_call`), an operand of the source walked by whoever writes
+  the call (`WalkEntry`); what a call passes for a binder it leaves out
+  (`left_out`, `answered_last`); and the value of a type with every
+  entry left out (`built`, `constructed`).
 - `checked`: the drivers of a part found where a type is asked: the
   rule `checked` (`checked`, `by_rule`), the one place where a part
   meets its type (`met`), by the rule, a list of cells as an array, an
   address viewed or a cast, where a part stands, and the
   one driver of the rule of a call and of a tuple (`driven`), which
   answers each step.
+- `fuel`: the fuel of a part whose bodies are in work (`Fuel`), and
+  what a call passes for a binder that is a fuel (`at_call`).
 - `in_front`: writing in front of the statement in work: a statement
   bound or reserved in front, a local opened in front into names for its
   fields (`opened_local`), the front a body is, and the names of a

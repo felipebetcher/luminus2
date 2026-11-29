@@ -824,7 +824,7 @@ fn join_in<'s>(
         Ok(function) => function,
         Err(stop) => {
             if fueled {
-                check.state.context.pop::<crate::walk::measure::Fuel>();
+                check.state.context.pop::<crate::tokens::fuel::Fuel>();
             }
             return Err(stop);
         }
@@ -1201,7 +1201,7 @@ fn signature<'s>(
     (written, carried): (&[&'s str], &[Handed<'s>]),
     (invariants, entry): (&[Item], Option<&Entry>),
     (result, meeting): (Value, Option<usize>),
-    mut fuel: Option<&mut Option<crate::walk::measure::Made>>,
+    mut fuel: Option<&mut Option<crate::tokens::fuel::Made>>,
 ) -> Stopping<(
     Typed,
     Option<(luminus_rules::Local, luminus_rules::terms::Unknown)>,
@@ -2129,7 +2129,7 @@ fn recursive_join<'s>(
         Ok(function) => function,
         Err(stop) => {
             if fueled {
-                check.state.context.pop::<crate::walk::measure::Fuel>();
+                check.state.context.pop::<crate::tokens::fuel::Fuel>();
             }
             return Err(stop);
         }

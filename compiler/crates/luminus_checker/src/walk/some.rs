@@ -20,6 +20,7 @@ use luminus_syntax::{Children, Expression, Node, Postfix};
 use crate::asking::unify::unknown_at;
 use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
 use crate::state::unknowns::Purpose;
+use crate::tokens::called::through;
 use crate::tokens::checked::checked;
 use crate::tokens::pieces::fields;
 use crate::walk::call::{Callee, Entries, One, read_entries};
@@ -292,28 +293,6 @@ pub(crate) fn packed(
     let count = fields(check, expected.type_())?.ok_or(luminus_rules::Wrong::Malformed)?;
     through(check, node, expected, count, |check, asked| {
         checked(check, node, walked, asked)
-    })
-}
-
-/// The tuple of a some-type whose value `value` writes, given the type
-/// the value has there: each parameter left out is found from it.
-pub(crate) fn through<'s>(
-    check: &mut Checker<'s>,
-    node: Node,
-    expected: Expected,
-    count: usize,
-    value: impl FnOnce(&mut Checker<'s>, Expected) -> Stopping<Typed>,
-) -> Stopping<Typed> {
-    let mut value = Some(value);
-    crate::tokens::checked::tupled(check, expected, count, |check, parameter| {
-        if parameter.position + 1 < count {
-            return Ok::<_, Stop>(
-                unknown_at(check, parameter.expected, at_node(node), Purpose::Made)?.1,
-            );
-        }
-        let value = value.take().ok_or(luminus_rules::Wrong::FieldCount)?;
-        let typed = value(check, parameter.expected)?;
-        checked(check, node, typed, parameter.expected)
     })
 }
 

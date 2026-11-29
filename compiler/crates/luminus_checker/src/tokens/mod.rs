@@ -167,12 +167,14 @@ use crate::state::unknowns::Purpose;
 use luminus_names::role_table::Role;
 
 mod address;
+pub(crate) mod called;
 mod cases;
 pub(crate) mod checked;
 mod divided;
 pub(crate) mod errors;
 mod facts;
 pub(crate) mod frozen;
+pub(crate) mod fuel;
 pub(crate) mod in_front;
 mod mend;
 pub(crate) mod motives;

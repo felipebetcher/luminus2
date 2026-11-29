@@ -75,8 +75,7 @@ use std::sync::Arc;
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_rules::terms::{Block, Class, Member, Unknown};
 use luminus_rules::{
-    Budget, Check, Checkpoint, Environment, Escape, Expected, Local, MadeAs, Refusal, Typed, Value,
-    Wrong,
+    Budget, Check, Checkpoint, Environment, Escape, Local, MadeAs, Refusal, Typed, Value, Wrong,
 };
 use luminus_structures::{Map, PersistentMap, Trail, TrailMark, TrailedMap};
 use luminus_syntax::{Node, Statement, Token};
@@ -574,37 +573,12 @@ pub(crate) struct Written {
 pub(crate) type Held<'s> = (&'s Arc<Block>, Member, bool);
 
 /// The checker's own state over one block (the module's header, Lifetimes).
-/// The rule of a call over the operands the checker gives, each with the
-/// name of the binder it fills where it names one.
-pub(crate) type CallWritten = for<'s, 'n> fn(
-    &mut Checker<'s>,
-    Node,
-    Typed,
-    Vec<(Option<&'n str>, crate::asking::operands::Operand)>,
-) -> Stopping<Typed>;
-
-/// What the layers above lend those below, handed down by the walk
-/// where it makes the checker, so the layers below name nothing above
-/// them: how a step that woke is taken up where it waits above the
-/// layer that takes up what woke (`asking/woken.rs`), and the value a
-/// stage builds as the walk builds a block with no value.
-#[derive(Clone, Copy)]
-pub(crate) struct Lent {
-    /// The value of a type with every entry left out, as a block with no
-    /// value at the node is (`walk/statements.rs`, `block_value`).
-    pub(crate) left_out: for<'s> fn(&mut Checker<'s>, Node, Expected) -> Stopping<Typed>,
-    /// The rule of a call over operands the checker gives, which the walk
-    /// writes where an operand is a part of the source
-    /// (`walk/expression.rs`, `call_written`).
-    pub(crate) call_written: CallWritten,
-    /// The roles a decider of the search answers a goal of, data the
-    /// search registers (`search/deciders.rs`, `DECIDED`).
-    pub(crate) decided: &'static [luminus_names::role_table::Role],
-}
-
 pub(crate) struct CheckerState<'s> {
-    /// What the layers above lend those below (`Lent`).
-    pub(crate) lent: Lent,
+    /// The roles a decider of the search answers a goal of, which the
+    /// askers read (`asking/unify.rs`, `answers`): data the search
+    /// registers (`search/deciders.rs`, `DECIDED`), given where the
+    /// checker is made.
+    pub(crate) decided: &'static [luminus_names::role_table::Role],
     pub(crate) statement: Statement<'s>,
     pub(crate) statement_index: u32,
     /// The statements of the file, which a fix may write in front of
@@ -791,10 +765,10 @@ impl<'s> CheckerState<'s> {
         (statements, statement): (&'s [Statement<'s>], Statement<'s>),
         (names, program): (&'s Names, &'s Program),
         admissions: &'s mut luminus_rules::Admissions,
-        lent: Lent,
+        decided: &'static [luminus_names::role_table::Role],
     ) -> Self {
         Self {
-            lent,
+            decided,
             admissions,
             program,
             statements,
@@ -1254,7 +1228,7 @@ impl<'s> CheckerState<'s> {
             // Unchanged inside an attempt: the statement changes only
             // where one starts, which no attempt spans, and a shape
             // admitted is one block for each shape, whoever admits it.
-            lent: _,
+            decided: _,
             statement: _,
             statement_index: _,
             statements: _,

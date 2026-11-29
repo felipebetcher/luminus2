@@ -79,80 +79,16 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::{Member, Read as _, Unknown};
-use luminus_rules::{
-    BinderPart, Budget, DefaultPart, DefaultShape, Local, Parameter, Passed, Typed, Value,
-};
+use luminus_rules::{BinderPart, Budget, DefaultPart, DefaultShape, Local, Passed, Typed, Value};
 
 use crate::search::deciders::Quietly;
 use crate::state::checker::{Checker, Stopping};
-use crate::state::unknowns::Purpose;
+use crate::tokens::fuel::{
+    Call, Callee, Candidate, Fuel, Made, Measured, library_applied, library_value, measure_of,
+    type_argument,
+};
 use luminus_names::names::{At, Place};
 use luminus_names::role_table::Role;
-
-/// A measure the checker may take, with how a reader would write it.
-pub(crate) struct Candidate {
-    text: String,
-    /// The measure, in the scope of the join point's type.
-    value: Value,
-}
-
-/// What a fuel is the fuel of: a join point, or a definition of a cycle
-/// walked again (`again_part`).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Callee {
-    Join(Local),
-    Member(Member),
-}
-
-/// A call of a definition of the part in a body of the part. It stood
-/// where its fuel was made, under the refinement the rules keep with that
-/// unknown (`Check::in_scope_of`).
-struct Call {
-    /// What it passes for the fuel, and that unknown as a value where the
-    /// call stands.
-    fuel: Unknown,
-    passed: Value,
-    at: At,
-    /// The definition it calls, by its place in the part.
-    callee: usize,
-}
-
-/// One definition of a part in work, with its fuel.
-struct Measured {
-    callee: Callee,
-    /// The position of the fuel among its binders.
-    position: usize,
-    /// Its type, `Accessible(T, less, m)` over three unknowns, in the
-    /// scope of the definition's type, and `T`, an unknown of that
-    /// scope.
-    fuel_type: Value,
-    scope: Unknown,
-    candidates: Vec<Candidate>,
-    /// The fuel binder of its function, once its body is walked.
-    binder: Option<Local>,
-    /// The calls its body makes of the part.
-    calls: Vec<Call>,
-}
-
-/// A part whose bodies are in work, each definition with a fuel: a join
-/// point alone, or the definitions of a cycle walked again, which share
-/// one order (`language/values.md`, How it ends). `current` is the one
-/// whose body is walked.
-pub(crate) struct Fuel {
-    members: Vec<Measured>,
-    current: usize,
-}
-
-/// What the binder of the fuel is made of, in the scope of a join
-/// point's type where the binders before it stand.
-pub(crate) struct Made {
-    /// An unknown of the scope of the fuel's type: `T`.
-    scope: Unknown,
-    /// The fuel's type, `Accessible(T, less, m)` over three unknowns, in
-    /// their scope.
-    fuel_type: Value,
-    candidates: Vec<Candidate>,
-}
 
 /// Whether the library gives a fuel: a run with no prelude gives none,
 /// and its loops go down by a list or are refused.
@@ -574,23 +510,6 @@ fn candidate(
     })
 }
 
-/// An argument of a type that is a former at its arguments.
-fn type_argument(
-    check: &mut Checker<'_>,
-    type_: Value,
-    position: usize,
-) -> Stopping<Option<Value>> {
-    let Some((_, Some(arguments))) =
-        crate::asking::shapes::called(check, crate::asking::shapes::Stands::AsItStands, type_)?
-    else {
-        return Ok(None);
-    };
-    if position >= arguments.count() as usize {
-        return Ok(None);
-    }
-    Ok(Some(check.argument_at(arguments, position as u32)?))
-}
-
 /// The member that plays a role, which the run has where it gives a fuel.
 fn role_member<'s>(
     check: &mut Checker<'s>,
@@ -598,42 +517,6 @@ fn role_member<'s>(
 ) -> Stopping<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)> {
     let found = check.state.role(name);
     Ok(found.ok_or(luminus_rules::Wrong::Malformed)?)
-}
-
-/// A member of the library at values.
-fn library_value(check: &mut Checker<'_>, name: Role, values: &[Value]) -> Stopping<Value> {
-    Ok(library_applied(check, name, values)?.0)
-}
-
-fn library_applied(
-    check: &mut Checker<'_>,
-    name: Role,
-    values: &[Value],
-) -> Stopping<(Value, Value)> {
-    let (run, writer) = (&mut check.state, &mut check.rules);
-    let Some((block, member)) = run.role(name) else {
-        return Err(luminus_rules::Wrong::Malformed.into());
-    };
-    let target = writer.import(block, member);
-    Ok(crate::asking::unify::applied(
-        check,
-        luminus_rules::Callee::Member(target),
-        values,
-    )?)
-}
-
-impl Measured {
-    fn of(callee: Callee, position: usize, made: Made) -> Self {
-        Self {
-            callee,
-            position,
-            fuel_type: made.fuel_type,
-            scope: made.scope,
-            candidates: made.candidates,
-            binder: None,
-            calls: Vec::new(),
-        }
-    }
 }
 
 /// The body of a join point with a fuel begins: its calls are kept from
@@ -659,142 +542,6 @@ pub(crate) fn binder_entered(check: &mut Checker<'_>, local: Value) {
             )
         });
     }
-}
-
-/// What a call passes for a binder it leaves out, where the binder is
-/// the fuel of a definition of a part in work, or of a join point: inside
-/// the part, an unknown kept with where the call stands; at a join point
-/// from outside its body, `every_natural_is_accessible(n = m)` at the
-/// measure the binder's type reads at the call. None for any other
-/// binder. A definition of a cycle walked again is known by the unknown
-/// `T` of its fuel's type, which the binder's type holds while the part
-/// is in work.
-pub(crate) fn at_call(
-    check: &mut Checker<'_>,
-    function: Value,
-    parameter: &Parameter,
-    at: At,
-) -> Option<Stopping<Typed>> {
-    let position = parameter.position;
-    if let Value::Local(join) = function
-        && check.state.logs.fueled.contains(&(join, position))
-    {
-        let inside = check.state.context.iter::<Fuel>().find_map(|(at, fuel)| {
-            fuel.members
-                .iter()
-                .position(|measured| {
-                    measured.callee == Callee::Join(join) && measured.position == position
-                })
-                .map(|callee| (at, callee))
-        });
-        return Some(match inside {
-            Some(inside) => inner_call(check, inside, parameter, at),
-            None => entry(check, join, parameter, at),
-        });
-    }
-    let members_in_work = check.state.context.iter::<Fuel>().any(|(_, fuel)| {
-        fuel.members
-            .iter()
-            .any(|measured| matches!(measured.callee, Callee::Member(_)))
-    });
-    if !members_in_work {
-        return None;
-    }
-    match member_callee(check, parameter) {
-        Ok(Some(inside)) => Some(inner_call(check, inside, parameter, at)),
-        Ok(None) => None,
-        Err(stop) => Some(Err(stop)),
-    }
-}
-
-/// The definition of a cycle in work whose fuel a binder is: its type is
-/// `Accessible(T, ...)` with `T` the unknown of that fuel's type.
-fn member_callee(
-    check: &mut Checker<'_>,
-    parameter: &Parameter,
-) -> Stopping<Option<(usize, usize)>> {
-    let weak = check.weak_head(parameter.expected.type_())?;
-    let Some(of) = type_argument(check, weak, 0)? else {
-        return Ok(None);
-    };
-    let Some(of) = check.unknown_held(of)? else {
-        return Ok(None);
-    };
-    Ok(check.state.context.iter::<Fuel>().find_map(|(at, fuel)| {
-        fuel.members
-            .iter()
-            .position(|measured| {
-                matches!(measured.callee, Callee::Member(_))
-                    && measured.scope == of
-                    && measured.position == parameter.position
-            })
-            .map(|callee| (at, callee))
-    }))
-}
-
-fn inner_call(
-    check: &mut Checker<'_>,
-    (inside, callee): (usize, usize),
-    parameter: &Parameter,
-    at: At,
-) -> Stopping<Typed> {
-    let (fuel, typed) =
-        crate::asking::unify::unknown_at(check, parameter.expected, at, Purpose::Made)?;
-    let passed = check.value(&typed)?;
-    let run = &mut check.state;
-    let call = Call {
-        fuel,
-        passed,
-        at,
-        callee,
-    };
-    run.context.change::<Fuel, ()>(inside, |part| {
-        let current = part.current;
-        part.members[current].calls.push(call);
-        (
-            (),
-            Box::new(move |part| {
-                part.members[current].calls.pop();
-            }),
-        )
-    });
-    Ok(typed)
-}
-
-/// The fuel a call from outside the body passes: the first, at the
-/// measure of the values it calls with, of one measure or of the order
-/// its body was found to go down by (`fuel_makers`).
-fn entry(check: &mut Checker<'_>, join: Local, parameter: &Parameter, at: At) -> Stopping<Typed> {
-    let measure = measure_of(check, parameter.expected.type_())?;
-    let maker = check
-        .state
-        .logs
-        .fuel_makers
-        .iter()
-        .rev()
-        .find(|(of, _)| *of == join)
-        .map(|(_, maker)| *maker);
-    let value = match maker {
-        Some(maker) => {
-            crate::asking::unify::applied(check, luminus_rules::Callee::Value(maker), &[measure])?.0
-        }
-        None => library_value(check, Role::EveryNaturalIsAccessible, &[measure])?,
-    };
-    let typed = check.written_typed(value)?;
-    crate::tokens::checked::checked(check, node_of(at)?, typed, parameter.expected)
-}
-
-fn node_of(at: At) -> Stopping<luminus_syntax::Node> {
-    match at {
-        At::Node(node) => Ok(node),
-        _ => Err(luminus_rules::Wrong::Malformed.into()),
-    }
-}
-
-/// The measure a fuel's type reads: `m` of `Accessible(less, m)`.
-fn measure_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Value> {
-    let weak = check.weak_head(type_)?;
-    type_argument(check, weak, 2)?.ok_or_else(|| luminus_rules::Wrong::Malformed.into())
 }
 
 /// What a measure is searched for: a loop, or a function or a cycle of

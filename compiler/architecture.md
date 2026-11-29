@@ -304,18 +304,18 @@ and where a statement, a block or a definition ends (`walk/steps.rs`,
 `drain`). So a reading where a step stands that keeps a part of a loop's
 head takes up the comparisons that woke, and a walk that woke waits for
 the walk, as Lean's `MetaM` processes its postponed constraints and only
-the elaborator's loop resumes a postponed elaboration. What
-a layer below needs of the walk or of the search the walk hands down
-where it makes the checker (`state/checker.rs`, `Lent`): the value of a
-type with every entry left out, the rule of a call over operands that may
-be parts of the source, and, as data, the roles the deciders of the
-search answer. So the search for tokens proposes a call and the walk
-writes it, as rustc's `Providers` and Lean's pending synthesis keep
-their parts in order. It is a table and not the rules' `Driver`: a
-driver lends the rules the check across the boundary of the rules,
-and a bracket opens and closes around its code; here the lower layers
-of one crate call the walk with the one `Checker` they hold, and
-nothing opens or closes around the call. How two addresses
+the elaborator's loop resumes a postponed elaboration. Nothing below
+the walk calls the walk. A call the checker writes over operands, and
+what a call passes for a binder it leaves out, the fuel, the token
+given last or an unknown, are below it (`tokens/called.rs`,
+`tokens/fuel.rs`): the search for tokens writes its moves through them,
+and the walk its forms, handing its own walk of an operand that is a
+part of the source to the call it writes, as the rules' driver hands a
+rule each part. The value of a type with every entry left out is built
+there too (`built`), for a block with no value and for a type the
+search answers by building it. The roles the deciders of the search
+answer are data the walk gives where it makes the checker
+(`CheckerState::decided`). How two addresses
 stand to each other is the search for tokens' (`tokens/relation.rs`).
 
 A type is still named in a folder below the one that writes it: the

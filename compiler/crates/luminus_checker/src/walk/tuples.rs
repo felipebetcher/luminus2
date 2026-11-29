@@ -16,9 +16,10 @@ use luminus_syntax::{Expression, Node};
 
 use crate::asking::function_drivers::of_signature;
 use crate::state::checker::{Checker, Stop, Stopping, escaped, node as at_node};
+use crate::tokens::called::entries_left_out;
 use crate::tokens::checked::checked;
 use crate::walk::call::{Entries, One, argument, read_entries};
-use crate::walk::expression::{builds, infer, left_out_of};
+use crate::walk::expression::{builds, infer};
 use crate::walk::front::named;
 use crate::walk::signatures::{SourceBinders, as_written};
 
@@ -96,7 +97,7 @@ pub(crate) fn tuple<'s>(
     let count = signs.len();
     let last = match opened {
         Some(telescope) => {
-            let left_out = left_out_of(check, &fields);
+            let left_out = entries_left_out(check, &fields);
             crate::tokens::given_last(check, &telescope, &left_out)?
         }
         None => Vec::new(),

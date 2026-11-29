@@ -776,8 +776,13 @@ pub(super) fn moved_through<'s>(
                 |check, given| {
                     let began = check.began();
                     let at = instance_mentioned(check, instance)?;
-                    let call_written = check.state.lent.call_written;
-                    let applied = call_written(check, node, at, given)?;
+                    let applied = crate::tokens::called::call_written(
+                        check,
+                        node,
+                        at,
+                        given,
+                        &mut crate::tokens::called::no_entry,
+                    )?;
                     crate::tokens::in_front::opened(check, node, began, applied, 1)
                 },
             )?;
@@ -803,8 +808,13 @@ pub(super) fn moved_through<'s>(
                 return Err(luminus_rules::Wrong::Malformed.into());
             };
             let function = crate::tokens::checked::field_written(check, applied, index as u32)?;
-            let call_written = check.state.lent.call_written;
-            let call = call_written(check, node, function, operands)?;
+            let call = crate::tokens::called::call_written(
+                check,
+                node,
+                function,
+                operands,
+                &mut crate::tokens::called::no_entry,
+            )?;
             crate::tokens::in_front::opened(check, node, began, call, count)
         })?;
     match made {

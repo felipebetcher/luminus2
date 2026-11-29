@@ -1757,9 +1757,9 @@ fn entries_cast(
 /// as a body with no value gives it there: a `match` with no branch,
 /// after which the path ends (`walk/statements.rs`, `refuted_body`).
 pub(crate) fn refuted(check: &mut Checker<'_>, node: Node, expected: Expected) -> Stopping<Typed> {
-    match crate::walk::statements::refuted_body(check, node, expected, true)? {
+    match crate::tokens::called::refuted_body(check, node, expected, true)? {
         Some(typed) => crate::tokens::checked::checked(check, node, typed, expected),
-        None => Err(crate::walk::statements::no_value(check, node)),
+        None => Err(crate::tokens::called::no_value(check, node)),
     }
 }
 
