@@ -120,11 +120,12 @@ expected type. `[]` is the empty one. `[e; n]` is the list of `n` copies of
 **`Natural`.** `Natural` has two constructors, `.Zero` and `.Successor`. `3`
 is `.Successor(.Successor(.Successor(.Zero)))`. Where both sides of an order
 carry a closed offset, a tower of `.Successor` or a closed first argument of
-a sum, the steps that peel it are taken in one, at every order and
-equation of naturals: `k + x <= j + y` is `x <= (j - k) + y` where `j >= k`,
-and `(k - j) + x <= y` otherwise; `<` is `<=` with one more on its left, and
-`k + x == j + y` is `x == (j - k) + y` or `(k - j) + x == y`, so `!=`, its
-negation, peels too. These are rules of reduction. A call of an order stays the call until it is computed,
+a sum, the steps that peel it are taken in one, at both orders: `k + x <=
+j + y` is `x <= (j - k) + y` where `j >= k`, and `(k - j) + x <= y`
+otherwise, and `<` is `<=` with one more on its left. These are rules of
+reduction. An equation is no order: `Equal` of two naturals computes by its
+row ([Conversion and equality](theory.md#conversion-and-equality)), and
+[Decided arithmetic](proofs.md#decided-arithmetic) reads one with offsets. A call of an order stays the call until it is computed,
 so [Decided arithmetic](proofs.md#decided-arithmetic) and the bounds of a
 `depth` read it by its head. Its functions are definitions of the prelude, and
 conversion and decided arithmetic read the operations it declares

@@ -1,0 +1,7 @@
+// values.md, `Natural`: where both sides of an order of naturals carry a
+// closed offset, the steps that peel it are taken in one, by reduction:
+// `<` peels as `<=` does. An equation is read by decided arithmetic.
+at_most = function (x: Natural, y: Natural, h: 3 + x <= 5 + y) -> x <= 2 + y { h }; //~ RULE values.md#literals/natural
+below = function (x: Natural, y: Natural, h: 3 + x < 5 + y) -> x < 2 + y { h };
+equal = function (x: Natural, y: Natural, h: Equal(3 + x, 5 + y)) -> Equal(x, 2 + y) { _ };
+other_side = function (x: Natural, y: Natural, h: 5 + x <= 3 + y) -> 2 + x <= y { h };
