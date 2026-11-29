@@ -17,6 +17,24 @@
 //! is given (`language/values.md`, Keys). That is asked here, at the
 //! replay, where the unknowns the part waited on are solved.
 //!
+//! **One gate.** Every value the checker computes that the program
+//! takes is a constant standing, judged here whole, by one walk: by form,
+//! it is a value form and holds no address of the checker's memory, and
+//! by class, it holds no part of class `tracked`, a token the
+//! computation made. The values the program takes are the argument of a
+//! key at a call that is compiled, a `constant`, the value of a
+//! definition at the top level, and the value of a call of a function the
+//! checker runs wherever the value leaves the checker's memory, which
+//! one predicate says (`log.rs`, `leaves_the_checker`): counted, in code
+//! that runs or in a tracked function, and in no computation of the
+//! checker. So no route takes a value across with less judged. Rust
+//! holds the same line where a constant's final value is interned: a
+//! pointer into memory the evaluation allocated and did not make part of
+//! the value is refused there, for every constant, promoted value and
+//! static alike (`intern_const_alloc_recursive`); Zig refuses a runtime
+//! value that refers to a comptime variable where the value becomes
+//! runtime (both recalled, not read).
+//!
 //! **A path the checker cannot decide** is a `match` on the spine of a
 //! value whose subject stops, at a variable or at a call that does not
 //! reduce (`StuckAt::Path`). A constant written on one is judged where

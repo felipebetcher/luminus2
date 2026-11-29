@@ -1,0 +1,1 @@
+constants/checker_function_local.lus declared-ahead given LUS2029 checker: a lifted local function closes its own cycle where its body is given

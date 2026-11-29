@@ -365,6 +365,9 @@ pub trait CountingForRules<'s> {
     fn compiled_here(&self) -> bool {
         CountingForRules::counting_for_rules(self).compiled_here()
     }
+    fn leaves_the_checker(&self) -> bool {
+        CountingForRules::counting_for_rules(self).leaves_the_checker()
+    }
     fn function_begins(&mut self, kind: Kinded<Unknown>, framed: Framed) -> FunctionMark {
         CountingForRules::counting_for_rules_mut(self).function_begins(kind, framed)
     }

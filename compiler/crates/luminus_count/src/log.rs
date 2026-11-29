@@ -586,7 +586,8 @@ pub enum Standing {
 /// Which parts the checker computes of a constant standing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Computes {
-    /// Whatever its class: a key, a constant.
+    /// Whatever its class: a key, a constant, the value of a call of a
+    /// function the checker runs where it leaves the checker's memory.
     Always,
     /// Where its type is of class `free`: the value of a definition at
     /// the top level (`language/syntax.md`, Definitions), while its class
@@ -595,10 +596,6 @@ pub enum Computes {
     /// Never: the value of a definition at the top level whose type is
     /// `ghost`, a proof or a function of specification, is erased.
     Never,
-    /// What a call of a function the checker runs gives where code runs:
-    /// it is judged for what of the checker's memory it holds alone,
-    /// since the call computes wherever its callee does.
-    Escapes,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2979,6 +2976,16 @@ impl<'s> Counting<'s> {
     /// its arguments go (`Given::tracked_binder`). O(1).
     pub(crate) fn compiled_here(&self) -> bool {
         self.count.erased == 0 && self.count.checked == 0 && self.count.tracked == 0
+    }
+
+    /// Whether a value the checker computed leaves its memory here
+    /// (`language/values.md`, The checker's memory): it stands where it
+    /// is counted, in code that runs or in a tracked function, whose
+    /// tokens code takes, and in no computation of the checker. The one
+    /// place that says where the checker's memory ends: an address or a
+    /// token of it may stand only where this says no. O(1).
+    pub(crate) fn leaves_the_checker(&self) -> bool {
+        self.count.erased == 0 && self.count.checked == 0
     }
 
     /// `join` says the function is that of a join point: its body may

@@ -174,6 +174,19 @@ what the compiler says, and where the defect is judged to be. Run one with
   not of the type of its binder": `Array(Byte, 8)` against
   `List(Content(Byte))`).
 
+- `constants/checker_function_local.lus`, `given`, under the rewrite
+  `declared-ahead`. values.md, Functions the checker runs: a local
+  function the checker runs is a definition of its own, decided at its
+  end, and `c = g(a = 4)` is the value form `4`. Where its definition is
+  declared ahead the call stays stuck, `_(4)`, and the rules judge it as
+  every value the checker computes for the program (`luminus_count`,
+  `constant.rs`, One gate), LUS2029. The member the checker lifts out of
+  the body (`luminus_checker/src/local.rs`) is not closed as a cycle of
+  its own before the replay of the statement that binds it reads the
+  call: its cycle must close where its body is given, since it names no
+  local and no member of the open cycle (`luminus_checker_state`,
+  `termination.rs`). Held in `tests/meetings/waits.txt`.
+
 ## The library, and what stays unverified
 
 The library now says what the text says: `threads.lus` has `Level`,
