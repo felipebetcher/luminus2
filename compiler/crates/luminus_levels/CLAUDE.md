@@ -28,8 +28,11 @@ functions of `Keeping`.
   against its edges and links by lookups, with no graph and no search;
   its top says why that misses no cycle.
 - `recorded.rs` is what was kept (`LevelsKept`) and how a frozen block
-  states it, by the sites the frozen block keeps: a level no term of it
-  writes is eliminated between the facts into it and those out of it.
+  states it, by the sites the frozen block keeps: a level of a `type`
+  set apart is stated under the mention of its block, a level no term
+  of it reaches is eliminated between the facts into it and those out
+  of it, and the block of a `type` set apart states only what its own
+  terms need (`Of`).
   `LevelsKept::state` states the table and checks it, so no table is
   stated unchecked.
 - `facts.rs` is the facts a check keeps while it writes a block: the

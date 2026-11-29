@@ -1225,11 +1225,21 @@ at most the sort is at most a part that names it as high, or its one
 part, and is refused under a `max` of several, as under the sort of any
 block read (`luminus_rules`, `level.rs`, `levels_at_most`), so a use of
 the shape that asks it to be greater than its fields allow is refused.
-The facts of the block that wrote the shape are stated by the sites that
-block keeps: a fact through a level of the shape is stated only as what
-it implies of the levels the block keeps, each level it no longer holds
-eliminated between the facts into it and those out of it
-(`luminus_levels`, `recorded.rs`).
+While the block in work is written, the shape's members are its own,
+and the levels of the shape are one instance of them, sites of the block
+in work. So when a block is frozen each site a shape it reaches wrote is
+named the path of that site under the one mention of the shape's block
+there, or under the mention of it inside another shape the block
+mentions, and every other path that reaches the shape is linked to that
+one (`luminus_terms`, `Reached`): the facts the check kept of the shape
+are stated under its mention, as what the writer's terms need of it. A
+level no term of the block reaches is eliminated between the facts into
+it and those out of it (`luminus_levels`, `recorded.rs`). The block of a
+shape states only what its own terms need: a fact with no end of its
+own, between levels of an earlier shape or the lowest, is what the
+writer did with that shape, and is dropped. A shape states no rule the
+check read: it is one object wherever it is written, and the block that
+wrote it states what its check read.
 
 ## Unknowns
 

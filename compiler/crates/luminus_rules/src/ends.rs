@@ -520,7 +520,8 @@ impl<'s> Judged<'s> {
         let frozen = frozen.map(|(frozen, set_apart)| {
             let shown = match (refused, levels) {
                 (None, Some(levels)) => {
-                    admissions.admit_block(frozen.block, (rows, &asked), levels, &frozen.sites)
+                    let sites = (frozen.sites.as_slice(), &frozen.reached);
+                    admissions.admit_block(frozen.block, (rows, &asked), levels, sites)
                 }
                 (refused, _) => Shown {
                     block: Arc::new(frozen.block),
@@ -597,14 +598,16 @@ impl<'s> Check<'s> {
         extra: Vec<u8>,
         admissions: &mut Admissions,
     ) -> Option<(Shown, Vec<Option<Site>>)> {
-        let (block, sites) = self.work().freeze_group(group, before).ok()?;
+        let (block, sites, reached) = self.work().freeze_group(group, before).ok()?;
         let former = *group.first()?;
         let shown = match admissions.held_shape(&block, &extra) {
             Some(held) => held,
             None => {
                 let judged = self.shape_judged(former);
                 match (judged, self.levels_set_apart()) {
-                    (Ok(()), Some(levels)) => admissions.admit_shape(block, extra, levels, &sites),
+                    (Ok(()), Some(levels)) => {
+                        admissions.admit_shape(block, extra, levels, (&sites, &reached))
+                    }
                     (judged, _) => Shown {
                         block: Arc::new(block),
                         admitted: Err(Refused {

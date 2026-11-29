@@ -296,7 +296,7 @@ impl<'s> Writer<'s> {
         &self,
         group: &[Member],
         before: &[(&[Member], &std::sync::Arc<Block>)],
-    ) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
+    ) -> Result<(Block, Vec<Option<Site>>, luminus_terms::Reached), FreezeError> {
         self.builder.freeze_group(group, before)
     }
 }

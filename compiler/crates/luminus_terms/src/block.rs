@@ -314,7 +314,7 @@ impl TermBuilder<'_> {
         let placed: Vec<Placed> = (0..self.store.members.len() as u32)
             .map(|index| Placed::Own(Member(index)))
             .collect();
-        self.freeze_placed(&placed)
+        self.freeze_placed(&placed, Whole::Block)
     }
 
     /// The block of what was declared, with each group of members that
@@ -331,6 +331,11 @@ impl TermBuilder<'_> {
     /// were written at are numbered from one in their order, so two
     /// builders that write the same members alike set apart the same words.
     ///
+    /// The levels of a group set apart are those of the block in work, one
+    /// instance of them: the site of each site of the builder that the
+    /// group wrote is, in the block, the path of that site under the
+    /// mention of the group's block (`reach_apart`).
+    ///
     /// # Errors
     ///
     /// As `freeze`.
@@ -341,6 +346,7 @@ impl TermBuilder<'_> {
     ) -> Result<Apart, FreezeError> {
         let count = self.store.members.len();
         let mut set_apart: Vec<Option<(Arc<Block>, Member)>> = vec![None; count];
+        let mut blocks_apart: Vec<(Arc<Block>, Vec<Option<Site>>)> = Vec::new();
         for group in groups {
             let mut placed: Vec<Placed> = set_apart
                 .iter()
@@ -352,13 +358,14 @@ impl TermBuilder<'_> {
             for (index, member) in group.iter().enumerate() {
                 placed[member.index()] = Placed::Own(Member(index as u32));
             }
-            match self.freeze_placed(&placed) {
+            match self.freeze_placed(&placed, Whole::Group) {
                 Ok((block, sites)) => {
-                    let block = apart(group, block, sites);
+                    let block = apart(group, block, sites.clone());
                     for (index, member) in group.iter().enumerate() {
                         set_apart[member.index()] =
                             Some((Arc::clone(&block), Member(index as u32)));
                     }
+                    blocks_apart.push((block, sites));
                 }
                 Err(FreezeError::Reaches(_)) => {}
                 Err(error) => return Err(error),
@@ -381,17 +388,25 @@ impl TermBuilder<'_> {
                 }
             })
             .collect();
-        let (block, sites) = self.freeze_placed(&placed)?;
+        let (mut block, mut sites) = self.freeze_placed(&placed, Whole::Block)?;
+        let groups: Vec<&Arc<Block>> = blocks_apart.iter().map(|(block, _)| block).collect();
+        let reached = reach_apart(&mut block, &mut sites, &groups, |group| {
+            Ok(blocks_apart[group].1.clone())
+        })?;
         Ok(Apart {
             block,
             sites,
             members,
+            reached,
         })
     }
 
     /// The block a group of members would be set apart in, where those of
     /// each group set apart before are of its block, as `freeze_apart`
-    /// writes it, with the site of each site of the builder.
+    /// writes it, with the site of each site of the builder, and what it
+    /// reaches of the groups before (`reach_apart`). A group states none of
+    /// the rules the check read: a shape is one object wherever it is
+    /// written, and the block that wrote it states what its check read.
     ///
     /// # Errors
     ///
@@ -401,25 +416,41 @@ impl TermBuilder<'_> {
         &self,
         group: &[Member],
         before: &[(&[Member], &Arc<Block>)],
-    ) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
+    ) -> Result<(Block, Vec<Option<Site>>, Reached), FreezeError> {
         if self.too_large {
             return Err(FreezeError::TooLarge);
         }
-        let mut placed = vec![Placed::Outside; self.store.members.len()];
-        for (members, block) in before {
-            for (index, member) in members.iter().enumerate() {
-                placed[member.index()] = Placed::Apart(Arc::clone(block), Member(index as u32));
+        // The members placed as the freeze of the first `count` groups
+        // before, and those of `own`, place them.
+        let placed_with = |count: usize, own: &[Member]| {
+            let mut placed = vec![Placed::Outside; self.store.members.len()];
+            for (members, block) in &before[..count] {
+                for (index, member) in members.iter().enumerate() {
+                    placed[member.index()] = Placed::Apart(Arc::clone(block), Member(index as u32));
+                }
             }
-        }
-        for (index, member) in group.iter().enumerate() {
-            placed[member.index()] = Placed::Own(Member(index as u32));
-        }
-        self.freeze_placed(&placed)
+            for (index, member) in own.iter().enumerate() {
+                placed[member.index()] = Placed::Own(Member(index as u32));
+            }
+            placed
+        };
+        let (mut block, mut sites) =
+            self.freeze_placed(&placed_with(before.len(), group), Whole::Group)?;
+        let groups: Vec<&Arc<Block>> = before.iter().map(|(_, block)| *block).collect();
+        // The sites of a group before, as its freeze numbered them: asked
+        // only of the groups this one reaches.
+        let reached = reach_apart(&mut block, &mut sites, &groups, |at| {
+            let (members, _) = before[at];
+            Ok(self
+                .freeze_placed(&placed_with(at, members), Whole::Group)?
+                .1)
+        })?;
+        Ok((block, sites, reached))
     }
 
     /// Freezes the members placed in the block, in the order of the
     /// builder, each mention of a member read through its place.
-    fn freeze_placed(&self, placed: &[Placed]) -> Result<Frozen, FreezeError> {
+    fn freeze_placed(&self, placed: &[Placed], whole: Whole) -> Result<Frozen, FreezeError> {
         if self.too_large {
             return Err(FreezeError::TooLarge);
         }
@@ -547,10 +578,12 @@ impl TermBuilder<'_> {
         }
         clock_in_order(&mut freezer.to);
         // A rule the check of the block reads is a mention of its lemma,
-        // which no member reaches.
-        for rule in &self.rules {
-            let copy = freezer.copy(rule.0)?;
-            freezer.to.rules.push(Term(copy, 0));
+        // which no member reaches. A group set apart states none.
+        if let Whole::Block = whole {
+            for rule in &self.rules {
+                let copy = freezer.copy(rule.0)?;
+                freezer.to.rules.push(Term(copy, 0));
+            }
         }
         freezer.to.paths.sort_unstable();
         let path_sites = freezer
@@ -839,11 +872,121 @@ enum Placed {
 /// (`TermBuilder::freeze_apart`).
 pub struct Apart {
     pub block: Block,
-    /// For each site of the builder, the site of the block that copies it.
+    /// For each site of the builder, the site of the block that copies it,
+    /// or the path that is it under the mention of a group set apart.
     pub sites: Vec<Option<Site>>,
     /// For each member of the builder, the member of the block it is; none
     /// for one set apart.
     pub members: Vec<Option<Member>>,
+    /// What the block reaches of the groups set apart.
+    pub reached: Reached,
+}
+
+/// What a freeze writes of the rules the check read.
+#[derive(Clone, Copy)]
+enum Whole {
+    /// The block in work states every rule its check read.
+    Block,
+    /// A group set apart states none.
+    Group,
+}
+
+/// What a block frozen from a builder reaches of the groups set apart
+/// before it (`reach_apart`).
+#[derive(Clone, Debug, Default)]
+pub struct Reached {
+    /// The site of each mention of a group's block the block writes:
+    /// every mention of a member of that group here has it.
+    pub apart: Vec<Site>,
+    /// Two paths of mentions of one group's block, each a site of the
+    /// block, with the member the second names: the block reached the
+    /// group through each, and in the builder the group is one, so the
+    /// two mentions are one.
+    pub links: Vec<(Site, Site, Member)>,
+}
+
+/// Ties a block frozen from a builder to the levels of the groups set
+/// apart before it. In the builder a group's members are members of the
+/// block in work, and its levels are one instance of them, the sites of
+/// the builder its terms write. In the block the group is another block,
+/// read under the one site of its mentions here (`Freezer::emit`), or
+/// under a mention of it inside another group the block mentions. So each
+/// site of the builder a group reached wrote is named, in the block, the
+/// path of the site that copies it under the first path of mentions that
+/// reaches the group's block, breadth first; every other path that reaches
+/// it is linked to that one (`Reached::links`), since they read one
+/// instance. A site the group's freeze copies to a path stays unnamed: the
+/// facts name a path by its first site.
+///
+/// `groups` holds the block of each group set apart before, and
+/// `sites_of` gives the sites its freeze numbered, asked once of each
+/// group reached. Time: the sites of the block and of each group reached,
+/// and what `sites_of` costs. Space: the groups and the sites.
+fn reach_apart(
+    block: &mut Block,
+    sites: &mut [Option<Site>],
+    groups: &[&Arc<Block>],
+    mut sites_of: impl FnMut(usize) -> Result<Vec<Option<Site>>, FreezeError>,
+) -> Result<Reached, FreezeError> {
+    // The sites of a block that are a mention of a group's block, with the
+    // group and the member named.
+    let direct = |of: &Block| -> Vec<(Site, usize, Member)> {
+        (1..=of.sites())
+            .filter_map(|word| {
+                let site = Site(Id::from_word(word)?);
+                let at = crate::Read::of_site(of, site);
+                if at.path.is_some() {
+                    return None;
+                }
+                let (mentioned, member) = of.imported(at.mentioned?);
+                let group = groups
+                    .iter()
+                    .position(|group| Arc::ptr_eq(group, mentioned))?;
+                Some((site, group, member))
+            })
+            .collect()
+    };
+    let mut reached = Reached::default();
+    // The first path that reached each group, and the groups in the order
+    // reached, which is the queue of the search.
+    let mut first: Vec<Option<Site>> = vec![None; groups.len()];
+    let mut order: Vec<(usize, Site)> = Vec::new();
+    let found = |(site, group, member): (Site, usize, Member),
+                 first: &mut Vec<Option<Site>>,
+                 order: &mut Vec<(usize, Site)>,
+                 reached: &mut Reached| match first[group] {
+        None => {
+            first[group] = Some(site);
+            order.push((group, site));
+        }
+        Some(one) if one != site => reached.links.push((one, site, member)),
+        Some(_) => {}
+    };
+    for mention in direct(block) {
+        reached.apart.push(mention.0);
+        found(mention, &mut first, &mut order, &mut reached);
+    }
+    let mut next = 0;
+    while let Some(&(group, at)) = order.get(next) {
+        next += 1;
+        for (inner, to, member) in direct(groups[group]) {
+            let path = block.name_path(at, inner);
+            found((path, to, member), &mut first, &mut order, &mut reached);
+        }
+    }
+    for (group, at) in order {
+        let of = groups[group];
+        for (word, copy) in sites_of(group)?.into_iter().enumerate() {
+            let Some(copy) = copy else {
+                continue;
+            };
+            if crate::Read::of_site(&**of, copy).path.is_some() || sites[word].is_some() {
+                continue;
+            }
+            sites[word] = Some(block.name_path(at, copy));
+        }
+    }
+    Ok(reached)
 }
 
 impl Freezer<'_> {

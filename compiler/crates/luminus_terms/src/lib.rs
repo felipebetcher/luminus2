@@ -10,7 +10,7 @@ mod scope;
 mod share;
 mod store;
 
-pub use block::{Apart, Block, FreezeError, Shape};
+pub use block::{Apart, Block, FreezeError, Reached, Shape};
 pub use builder::{Bound, Detached, JoinEnds, TermBuilder, Variable};
 pub use bytes::{FORMAT, Unreadable};
 pub use form::{

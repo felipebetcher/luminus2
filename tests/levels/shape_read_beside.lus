@@ -1,0 +1,17 @@
+//~ RULE syntax.md#inductive-types/a-type-inside-another-value
+// Two `type`s that nothing binds, written alike, are one type, whatever
+// the block that writes each read beside its terms: `f` reads a rule of
+// computation before it writes its `type`, `g` reads none.
+Sized = type (size: Natural) { Make };
+plus = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(p) { .Successor(self(p, b)) }
+    }
+};
+external plus_zero_proved: function (n: Natural) -> Equal(plus(n, .Zero), n);
+plus_zero = function (n: Natural) -> Computes(plus(n, .Zero), n) { plus_zero_proved(n) };
+
+g = function (y: type { (n: Natural) }) -> type { (n: Natural) } { y };
+f = function (a: Natural, s: Sized(plus(a, .Zero)), x: { t: Sized(a) = s; type { (n: Natural) } }) -> Natural { x.n };
+h = function (a: Natural, s: Sized(plus(a, .Zero)), y: type { (n: Natural) }) -> Natural { f(a, s, x = g(y)) };

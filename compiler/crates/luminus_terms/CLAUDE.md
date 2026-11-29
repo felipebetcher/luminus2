@@ -160,7 +160,10 @@ only way to make one, and the block a finished one is frozen into.
 - `freeze_apart` sets groups of members apart, each that mentions no
   other member of the builder in a block of its own, which the block
   then imports, and renumbers the members that stay; `freeze_group`
-  writes the block one group would be set apart in. A
+  writes the block one group would be set apart in, with none of the
+  rules the check read. Each names the sites a group it reaches wrote as
+  paths under the mention of the group's block, and gives the paths
+  that reach one group twice (`Reached`). A
   block numbers the positions of its clock from one, with no gap. `Block::shape` is what a
   block is written of, whole and owned, the key of a block that is its
   shape.
