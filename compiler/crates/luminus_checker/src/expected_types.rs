@@ -166,7 +166,7 @@ pub(crate) fn compared(
     }
     // What waited on a hole the comparison filled is taken up, and the
     // two are compared again where the answer waited.
-    crate::unify::finish(check, first)?;
+    crate::ends::finish(check, first)?;
     if !matches!(answer, Conversion::Equal) && !matches!(compare(check)?, Conversion::Equal) {
         return Ok(Fit::Differs);
     }

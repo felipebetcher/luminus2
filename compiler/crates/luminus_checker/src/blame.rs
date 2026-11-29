@@ -311,3 +311,7 @@ pub(crate) fn open_message(role: &Purpose) -> Message {
         }
     }
 }
+
+pub(crate) fn text(name: &str) -> Named {
+    Named::Text(name.to_owned())
+}

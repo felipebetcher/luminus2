@@ -16,8 +16,8 @@ use luminus_syntax::{Expression, Node};
 
 use crate::call::{Entries, One, argument, read_entries};
 use crate::checked::checked;
-use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
-use crate::expression::{builds, escaped, infer, left_out_of};
+use crate::elaboration::{Elab, Elaborator, Stop, escaped, node as at_node};
+use crate::expression::{builds, infer, left_out_of};
 use crate::front::named;
 use crate::function_drivers::of_signature;
 use crate::signatures::{SourceBinders, as_written};

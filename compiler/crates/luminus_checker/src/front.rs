@@ -52,8 +52,7 @@ use luminus_syntax::Node;
 
 use crate::checked::stand_at;
 use crate::elaboration::{Elab, Elaborator, node as at_node};
-use crate::in_front::{bind, decided_late, put, take};
-use crate::statements::Writing;
+use crate::in_front::{Writing, bind, decided_late, put, take};
 
 /// Where a part that gives a new value is bound.
 pub(crate) enum Front<'s> {

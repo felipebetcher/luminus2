@@ -162,8 +162,8 @@ use crate::expression::Operand;
 pub(crate) use crate::refreezing::{refrozen, refrozen_in_front};
 use crate::role_table::Role;
 use crate::token_requests::*;
-pub(crate) use crate::token_requests::{address_of, is_open, matching};
-pub(crate) use crate::tokens::report::token_head;
+use crate::token_requests::{Head, given_last_in};
+pub(crate) use crate::token_requests::{address_of, is_open, matching, token_head};
 pub(crate) use crate::unify::is_fact;
 use crate::unknowns::Purpose;
 
@@ -202,62 +202,6 @@ pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, wr
 pub(crate) use report::no_room;
 pub(crate) use request::{Bound, Matched, Proved, prove, same_part};
 pub(crate) use waiting::{Moves, moves_written, pressed};
-
-/// What a request is answered by, and the tokens of the scope are kept
-/// by: the head their type reduces to (`language/tokens.md`, The search).
-/// A declared former, or the former of a `type`, is its member. Any other
-/// head is a value that does not reduce, a variable `P` or a spine of
-/// projections and calls such as `A.Owned`, kept by the local or the
-/// member with no body it starts from and the fields projected on the
-/// way. Two spines of one key are one head where their values convert,
-/// which the search asks of each candidate (`request.rs`, `same_head`):
-/// a call inside a spine, `F(x).Owned`, is no part of its key.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) enum Head {
-    /// The former's key: the address of its block, zero for the block in
-    /// work, and its member, as the table of instances keys it.
-    Former(crate::names::Key),
-    Spine {
-        root: Rooted,
-        fields: Vec<u32>,
-    },
-}
-
-/// What a spine that does not reduce starts from.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Rooted {
-    Local(Local),
-    Member(crate::names::Key),
-}
-
-/// The key of a member of a block: the address of the block, zero for the
-/// block in work, and the member.
-fn member_key(
-    block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
-    member: luminus_rules::terms::Member,
-) -> crate::names::Key {
-    (crate::elaboration::address(block).unwrap_or(0), member)
-}
-
-impl Head {
-    /// The head of a declared former, a member of a block.
-    pub(crate) fn former(
-        block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
-        member: luminus_rules::terms::Member,
-    ) -> Self {
-        Self::Former(member_key(block, member))
-    }
-}
-
-impl Rooted {
-    /// A spine that starts from a member of a block.
-    pub(crate) fn member(
-        block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
-        member: luminus_rules::terms::Member,
-    ) -> Self {
-        Self::Member(member_key(block, member))
-    }
-}
 
 /// The head of the former that plays a role of the library.
 pub(crate) fn role_head(check: &mut Elaborator<'_>, role: Role) -> Option<Head> {
@@ -429,17 +373,6 @@ pub(super) fn found_for_last(
         call.entries.push((variable, value));
     }
     Ok(())
-}
-
-/// Whether a value is a variable that stands for a binder given last of
-/// a call in work, while its other arguments are walked: what the search
-/// reads there is open. O(the calls in work and what they give last).
-pub(crate) fn stands_for_last(check: &Elaborator<'_>, value: Value) -> bool {
-    check
-        .elaboration
-        .context
-        .iter::<CallInWork>()
-        .any(|(_, call)| call.standing.iter().any(|(_, standing)| *standing == value))
 }
 
 /// Whether a value names, anywhere in it, a variable that stands for a
@@ -894,31 +827,6 @@ fn fixed_by_another(check: &mut Elaborator<'_>, type_: Value, others: &[Value]) 
         }
     }
     Ok(false)
-}
-
-/// The binders of the calls in work given last that stand in a value,
-/// through every application: a former, a constructor, and a call that
-/// does not reduce, as `append(d, done)` with `d` given last, which
-/// `is_open` reads too. O(the nodes of the value down to them).
-pub(crate) fn given_last_in(
-    check: &mut Elaborator<'_>,
-    value: Value,
-    found: &mut Vec<Local>,
-) -> Elab<()> {
-    let forced = check.force(value)?;
-    if stands_for_last(check, forced) {
-        if let Value::Local(local) = forced {
-            found.push(local);
-        }
-        return Ok(());
-    }
-    let Some((_, arguments)) = check.application(forced)? else {
-        return Ok(());
-    };
-    for argument in arguments {
-        check.nested(|check| given_last_in(check, argument, found))?;
-    }
-    Ok(())
 }
 
 /// A token split into two halves of its part, through its former's

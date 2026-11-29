@@ -34,8 +34,7 @@
 
 use crate::casts::{Along, Cast, Equation, Pair, Proof};
 use crate::checked::{checked, sort, with_its_type};
-use crate::elaboration::{Elab, Elaborator, Stop, Tried, attempt, node as at_node};
-use crate::expression::escaped;
+use crate::elaboration::{Elab, Elaborator, Stop, Tried, attempt, escaped, node as at_node};
 use crate::library::equation_goal;
 use crate::parts::asked;
 use crate::stages::fits;

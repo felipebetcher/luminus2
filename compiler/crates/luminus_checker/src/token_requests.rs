@@ -10,8 +10,8 @@
 
 use crate::elaboration::{Elab, Elaborator};
 use crate::tokens::request::{Bound, Headed, Matched, Variable};
-use crate::tokens::{Asked, Head, Roles, Rooted};
-use luminus_rules::{Shape, Value};
+use crate::tokens::{Asked, CallInWork, Roles};
+use luminus_rules::{Local, Shape, Value};
 
 /// Reads the head of a token type (`Head`): a former called, a variable,
 /// or a spine of projections and calls that does not reduce, its last
@@ -190,7 +190,7 @@ pub(crate) fn is_open(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
         return Ok(true);
     }
     let mut last = Vec::new();
-    crate::tokens::given_last_in(check, value, &mut last)?;
+    crate::token_requests::given_last_in(check, value, &mut last)?;
     Ok(!last.is_empty())
 }
 
@@ -254,7 +254,7 @@ pub(crate) fn matched(
     let asked = check.force(asked)?;
     let variable = match check.shape(asked)? {
         (Shape::Unknown { unknown, .. }, _) => Some(Variable::Unknown(unknown)),
-        (Shape::Local(local), _) if crate::tokens::stands_for_last(check, asked) => {
+        (Shape::Local(local), _) if crate::token_requests::stands_for_last(check, asked) => {
             Some(Variable::Last(local))
         }
         _ => None,
@@ -363,4 +363,101 @@ pub(crate) fn address_of(check: &mut Elaborator<'_>, type_: Value) -> Elab<Optio
 /// Whether a value is closed and computes to a form at its head.
 pub(crate) fn computed(check: &mut Elaborator<'_>, value: Value) -> Elab<bool> {
     Ok(check.is_closed(value)? && !matches!(check.weak_head(value)?, Value::Neutral(_)))
+}
+
+/// What a request is answered by, and the tokens of the scope are kept
+/// by: the head their type reduces to (`language/tokens.md`, The search).
+/// A declared former, or the former of a `type`, is its member. Any other
+/// head is a value that does not reduce, a variable `P` or a spine of
+/// projections and calls such as `A.Owned`, kept by the local or the
+/// member with no body it starts from and the fields projected on the
+/// way. Two spines of one key are one head where their values convert,
+/// which the search asks of each candidate (`request.rs`, `same_head`):
+/// a call inside a spine, `F(x).Owned`, is no part of its key.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) enum Head {
+    /// The former's key: the address of its block, zero for the block in
+    /// work, and its member, as the table of instances keys it.
+    Former(crate::names::Key),
+    Spine {
+        root: Rooted,
+        fields: Vec<u32>,
+    },
+}
+
+/// What a spine that does not reduce starts from.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Rooted {
+    Local(Local),
+    Member(crate::names::Key),
+}
+
+/// The key of a member of a block: the address of the block, zero for the
+/// block in work, and the member.
+pub(crate) fn member_key(
+    block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
+    member: luminus_rules::terms::Member,
+) -> crate::names::Key {
+    (crate::elaboration::address(block).unwrap_or(0), member)
+}
+
+impl Head {
+    /// The head of a declared former, a member of a block.
+    pub(crate) fn former(
+        block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
+        member: luminus_rules::terms::Member,
+    ) -> Self {
+        Self::Former(member_key(block, member))
+    }
+}
+
+impl Rooted {
+    /// A spine that starts from a member of a block.
+    pub(crate) fn member(
+        block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
+        member: luminus_rules::terms::Member,
+    ) -> Self {
+        Self::Member(member_key(block, member))
+    }
+}
+
+/// Whether a value is a variable that stands for a binder given last of
+/// a call in work, while its other arguments are walked: what the search
+/// reads there is open. O(the calls in work and what they give last).
+pub(crate) fn stands_for_last(check: &Elaborator<'_>, value: Value) -> bool {
+    check
+        .elaboration
+        .context
+        .iter::<CallInWork>()
+        .any(|(_, call)| call.standing.iter().any(|(_, standing)| *standing == value))
+}
+
+/// The binders of the calls in work given last that stand in a value,
+/// through every application: a former, a constructor, and a call that
+/// does not reduce, as `append(d, done)` with `d` given last, which
+/// `is_open` reads too. O(the nodes of the value down to them).
+pub(crate) fn given_last_in(
+    check: &mut Elaborator<'_>,
+    value: Value,
+    found: &mut Vec<Local>,
+) -> Elab<()> {
+    let forced = check.force(value)?;
+    if stands_for_last(check, forced) {
+        if let Value::Local(local) = forced {
+            found.push(local);
+        }
+        return Ok(());
+    }
+    let Some((_, arguments)) = check.application(forced)? else {
+        return Ok(());
+    };
+    for argument in arguments {
+        check.nested(|check| given_last_in(check, argument, found))?;
+    }
+    Ok(())
+}
+
+/// The head of a token type, as the search reads it.
+pub(crate) fn token_head(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Head>> {
+    Ok(headed(check, type_)?.map(|headed| headed.head))
 }

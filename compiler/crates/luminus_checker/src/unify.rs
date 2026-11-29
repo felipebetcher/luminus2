@@ -84,7 +84,6 @@ use luminus_rules::{
 use crate::blame::{blame, open_message, open_section};
 use crate::deciders::played_at;
 use crate::elaboration::{Elab, Elaborator, Stop};
-use crate::ends::finished;
 use crate::names::{At, Place};
 use crate::unknowns::{Purpose, Waiting, Waits};
 use luminus_structures::Map;
@@ -1052,7 +1051,7 @@ pub(crate) struct Hypotheses {
     never_built: Vec<Hypothesis>,
     /// The tokens, by the head of their type: each a local or a field at
     /// any depth of one (`tokens/`).
-    by_token_head: Map<crate::tokens::Head, Vec<Token>>,
+    by_token_head: Map<crate::token_requests::Head, Vec<Token>>,
     /// The same tokens, by the root of their address as written
     /// (`addresses.rs`).
     by_root: Map<crate::addresses::Root, Vec<Token>>,
@@ -1166,7 +1165,7 @@ struct Linked {
 pub(crate) struct Token {
     position: u32,
     entered: u32,
-    pub(crate) head: crate::tokens::Head,
+    pub(crate) head: crate::token_requests::Head,
     pub(crate) local: luminus_rules::Local,
     pub(crate) path: Vec<u32>,
     pub(crate) type_: Value,
@@ -1688,7 +1687,7 @@ fn waits_on_a_part(check: &mut Elaborator<'_>, term: Value) -> Elab<bool> {
 /// `head`, innermost first. O(the tokens of that head).
 pub(crate) fn tokens_here(
     check: &mut Elaborator<'_>,
-    head: &crate::tokens::Head,
+    head: &crate::token_requests::Head,
 ) -> Elab<Vec<Token>> {
     enter_scope(check)?;
     let run = &mut check.elaboration;
@@ -2209,18 +2208,6 @@ pub(crate) fn cannot_infer(check: &mut Elaborator<'_>, unknown: Unknown) -> Stop
         entry.place.at,
         message,
     )
-}
-
-/// Ends a definition: the comparisons that still wait are asked at last,
-/// and an unknown made since `first` that has no solution cannot be
-/// inferred.
-pub(crate) fn finish(check: &mut Elaborator<'_>, first: usize) -> Elab<()> {
-    check.elaboration.finishing = true;
-    let finished = at_an_end(check, |check| finished(check, first));
-    // A declared type finishes before its body is walked: the body is
-    // not at its end.
-    check.elaboration.finishing = false;
-    finished
 }
 
 /// LUS9004 for what a part cannot wait for yet, said at the place of the

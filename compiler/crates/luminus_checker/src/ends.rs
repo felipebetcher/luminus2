@@ -229,3 +229,15 @@ pub(crate) fn finished(check: &mut Elaborator<'_>, first: usize) -> Elab<()> {
     let message = open_message(&entry.role);
     Err(run.error_found_by(Code::CannotInfer, open_section(&entry.role), at, message))
 }
+
+/// Ends a definition: the comparisons that still wait are asked at last,
+/// and an unknown made since `first` that has no solution cannot be
+/// inferred.
+pub(crate) fn finish(check: &mut Elaborator<'_>, first: usize) -> Elab<()> {
+    check.elaboration.finishing = true;
+    let finished = at_an_end(check, |check| finished(check, first));
+    // A declared type finishes before its body is walked: the body is
+    // not at its end.
+    check.elaboration.finishing = false;
+    finished
+}

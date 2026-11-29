@@ -43,7 +43,7 @@ pub(crate) fn declared(
         };
         check.check.state_log(former, log);
     }
-    crate::unify::finish(check, first)
+    crate::ends::finish(check, first)
 }
 
 /// The member a log's monoid is: `function (the binders up to the

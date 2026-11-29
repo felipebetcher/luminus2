@@ -15,8 +15,8 @@ use crate::checked::checked;
 use crate::elaboration::{Elab, Elaborator};
 use crate::expression::check_against;
 use crate::front::Front;
+use crate::in_front::Writing;
 use crate::proof_casts::cast_over;
-use crate::statements::Writing;
 
 /// A `match` on a proof of `Equal(a, b)` whose type expected is no
 /// proposition, whose one branch refines a variable `b` to `a`, and where

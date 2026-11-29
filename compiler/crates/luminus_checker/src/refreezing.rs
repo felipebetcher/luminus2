@@ -7,8 +7,9 @@
 
 use crate::Role;
 use crate::elaboration::{Elab, Elaborator};
+use crate::token_requests::Head;
 use crate::tokens::moves::{Applied, instance_mentioned, instance_of};
-use crate::tokens::{Asked, Head, Roles, value_operand};
+use crate::tokens::{Asked, Roles, value_operand};
 use luminus_rules::{Typed, Value};
 use luminus_syntax::Node;
 

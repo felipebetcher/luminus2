@@ -1664,7 +1664,7 @@ fn walk_part<'s>(
         Recursion::Cycle
     };
     let maker = decide(check, &fuel, place, what)?;
-    crate::unify::finish(check, first_unknown)?;
+    crate::ends::finish(check, first_unknown)?;
     Ok((part, maker))
 }
 
@@ -1871,7 +1871,7 @@ fn rewritten<'s>(
                 },
             )
         })
-        .and_then(|body| crate::unify::finish(check, first_unknown).map(|()| body))
+        .and_then(|body| crate::ends::finish(check, first_unknown).map(|()| body))
     });
     // The rules write the new body where the statement ends.
     let outcome = body.map(|body| check.elaboration.logs.bodies.push((again.member, body)));

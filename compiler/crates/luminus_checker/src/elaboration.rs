@@ -65,7 +65,7 @@ use std::sync::Arc;
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_rules::terms::{Block, Class, Member, Unknown};
 use luminus_rules::{
-    Budget, Check, Checkpoint, Environment, Local, MadeAs, Refusal, Typed, Value, Wrong,
+    Budget, Check, Checkpoint, Environment, Escape, Local, MadeAs, Refusal, Typed, Value, Wrong,
 };
 use luminus_structures::{Map, PersistentMap};
 use luminus_syntax::{Node, Statement, Token};
@@ -573,7 +573,7 @@ pub(crate) struct Elaboration<'s> {
     /// every goal asked while it is: one budget for the whole question
     /// (`deciders.rs`); none where no goal is asked.
     pub(crate) searching: Option<Searching>,
-    /// The definition in work ends (`unify.rs`, `finish`): what is still
+    /// The definition in work ends (`ends.rs`, `finish`): what is still
     /// open now is open for good.
     pub(crate) finishing: bool,
     /// The calls whose rules' conditions are being decided
@@ -1333,4 +1333,12 @@ pub(crate) fn address(
     block: Option<&std::sync::Arc<luminus_rules::terms::Block>>,
 ) -> Option<usize> {
     block.map(|block| std::sync::Arc::as_ptr(block) as usize)
+}
+
+pub(crate) fn escaped(escape: Escape) -> Stop {
+    match escape {
+        Escape::Waits(unknown) => Stop::Refusal(Refusal::Stuck(unknown)),
+        Escape::Wrong(wrong) => wrong.into(),
+        Escape::OutOfScope | Escape::Occurs => luminus_rules::Wrong::Malformed.into(),
+    }
 }

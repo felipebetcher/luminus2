@@ -944,7 +944,7 @@ pub(crate) fn write<'s>(
             Message::new(
                 "nothing runs here, so a write changes nothing after it: `{name}` is bound outside",
             )
-            .with("name", crate::expression::text(text)),
+            .with("name", crate::blame::text(text)),
         ));
     }
     // A write to a constant is a constant (`language/values.md`,
@@ -1020,6 +1020,6 @@ fn no_local(check: &mut Elaborator<'_>, name: Token) -> Stop {
         Code::WriteToTopLevelDefinition,
         at_token(name),
         Message::new("`{name}` is no local: a top-level definition is never written")
-            .with("name", crate::expression::text(text)),
+            .with("name", crate::blame::text(text)),
     )
 }

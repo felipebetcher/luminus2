@@ -13,10 +13,11 @@ use luminus_rules::terms::{Class, Kind, Kinded, Unknown};
 use luminus_rules::{AwaitedSignature, BinderPart, DefaultPart, Expected, Typed, Value};
 use luminus_syntax::{BinderForm, Expression, Node};
 
+use crate::blame::text;
 use crate::checked::{stand_at, unknown_type};
 use crate::constructors::marked_type;
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
-use crate::expression::{check_against, not_built, text, written_type};
+use crate::expression::{check_against, not_built, written_type};
 use crate::function_drivers::of_signature;
 
 /// A binder of a list of the source, as its rule sees it.

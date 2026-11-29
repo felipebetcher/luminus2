@@ -107,17 +107,18 @@ use luminus_rules::{
 };
 use luminus_syntax::{Children, Node, Pattern, Token};
 
+use crate::blame::text;
 use crate::call::{Entries, One, read_entries};
 use crate::checked::stand_at;
 use crate::constructors::unknown_constructor;
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node, token as at_token};
-use crate::expression::{Operand, builds, call_with, check_against, text};
+use crate::expression::{Operand, builds, call_with, check_against};
 use crate::front::Front;
+use crate::in_front::Writing;
 use crate::loops::Handed;
 use crate::motives::{abstracts, empty, equal_of, motive_read_off, stated};
 use crate::names::Constructor;
 use crate::printer::field_signs;
-use crate::statements::Writing;
 use luminus_structures::Map;
 
 /// A value a pattern may look at.

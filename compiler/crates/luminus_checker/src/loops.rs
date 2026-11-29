@@ -673,7 +673,7 @@ fn join_point<'s>(
 #[expect(clippy::too_many_arguments, reason = "the parts of a loop")]
 fn join_in<'s>(
     check: &mut Elaborator<'s>,
-    writing: &mut crate::statements::Writing<'s>,
+    writing: &mut crate::in_front::Writing<'s>,
     node: Node,
     (name, ends): (&'s str, usize),
     (written, carried): (&[&'s str], &[Handed<'s>]),
@@ -2135,7 +2135,7 @@ pub(crate) fn local_recursion<'s>(
 
 fn recursive_join<'s>(
     check: &mut Elaborator<'s>,
-    writing: &mut crate::statements::Writing<'s>,
+    writing: &mut crate::in_front::Writing<'s>,
     node: Node,
     label: Option<&'s str>,
     (type_, names): (Value, &[Option<&'s str>]),

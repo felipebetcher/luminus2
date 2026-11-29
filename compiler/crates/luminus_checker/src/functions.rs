@@ -35,11 +35,12 @@ use luminus_rules::terms::{Kind, Unknown};
 use luminus_rules::{Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Typed, Value};
 use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
 
+use crate::blame::text;
 use crate::call::{Callee, Entries, One, read_entries};
 use crate::checked::stand_at;
 use crate::elaboration::{Elab, Elaborator, Stop, node as at_node};
 use crate::ends::settle_statement;
-use crate::expression::{text, written_type};
+use crate::expression::written_type;
 use crate::function_drivers::{argument_holes, driven, of_signature};
 use crate::marks::{Marking, marking};
 use crate::signatures::{Item, binders_to};

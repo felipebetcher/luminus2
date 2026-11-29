@@ -5,7 +5,7 @@
 //! name them, and O(the scope) to name a binder held `ghost`.
 
 use super::*;
-use crate::token_requests::headed;
+use crate::token_requests::token_head;
 
 /// The error of a request no token answers: LUS4018, naming the request
 /// and the tokens of its former in scope, the candidates the search read,
@@ -162,9 +162,4 @@ fn ghost_held(check: &mut Elaborator<'_>, head: Head) -> Option<String> {
         }
     }
     None
-}
-
-/// The head of a token type, as the search reads it.
-pub(crate) fn token_head(check: &mut Elaborator<'_>, type_: Value) -> Elab<Option<Head>> {
-    Ok(headed(check, type_)?.map(|headed| headed.head))
 }

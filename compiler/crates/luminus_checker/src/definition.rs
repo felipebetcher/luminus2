@@ -71,6 +71,7 @@ use crate::blocks::BlockSource;
 use crate::elaboration::{
     Elab, Elaboration, Elaborator, Own, Stop, Written, node as at_node, token as at_token,
 };
+use crate::ends::finish;
 use crate::expression::{check_against, infer, not_built};
 use crate::functions::function;
 use crate::marks::{Marking, marking};
@@ -82,7 +83,6 @@ use crate::resolve::{no_field, stands_for};
 use crate::role_table::Role;
 use crate::roles::own;
 use crate::signatures::{as_written, binders_to};
-use crate::unify::finish;
 use luminus_structures::{Map, Set};
 
 /// The end of a statement of the block: the rules end it with the bodies

@@ -96,7 +96,7 @@ pub(crate) enum Root {
     /// address reads where it stands, which keeps it (`heads.rs`), and no
     /// other step does.
     Waiting,
-    Head(crate::tokens::Head),
+    Head(crate::token_requests::Head),
 }
 
 /// A step below an address, as the rules read it (`AddressStep`).
@@ -734,7 +734,7 @@ pub(crate) fn root(check: &mut Elaborator<'_>, address: Value) -> Elab<Value> {
 /// that has none.
 pub(crate) fn key(
     check: &mut Elaborator<'_>,
-    head: &crate::tokens::Head,
+    head: &crate::token_requests::Head,
     address: Option<Value>,
 ) -> Elab<Root> {
     let Some(address) = address else {

@@ -74,12 +74,12 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 
 use luminus_rules::terms::{Kind, Member, Read, Target};
 use luminus_rules::{
-    Asked, AwaitedBody, AwaitedSignature, Escape, Expected, Fresh, Refusal, Shape, Standing,
-    Subject, Typed, Value,
+    Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Shape, Standing, Subject,
+    Typed, Value,
 };
 use luminus_syntax::{Children, Expression, Node, Postfix, Token};
 
-use crate::blame::blame;
+use crate::blame::{blame, text};
 use crate::call::{Answer, Callee, Entries, One, argument, hole, read_entries};
 use crate::casts::transport;
 use crate::checked::{by_rule, checked, sort, stand_at, unknown_type, with_its_type};
@@ -101,10 +101,6 @@ use crate::tokens::waiting::postpone;
 use crate::tuples::{tuple, tuple_of_its_fields, tuple_type};
 use crate::walk::Step;
 
-pub(crate) fn text(name: &str) -> Named {
-    Named::Text(name.to_owned())
-}
-
 /// The error of a form the compiler does not build yet (LUS9004), with
 /// the section of `language/` that states its rule, as `file.md#anchor`
 /// (`luminus_cli/tests/structure.rs` reads each against the headings).
@@ -121,14 +117,6 @@ pub(crate) fn not_built(
             .with("what", text(what))
             .with("section", text(section)),
     )
-}
-
-pub(crate) fn escaped(escape: Escape) -> Stop {
-    match escape {
-        Escape::Waits(unknown) => Stop::Refusal(Refusal::Stuck(unknown)),
-        Escape::Wrong(wrong) => wrong.into(),
-        Escape::OutOfScope | Escape::Occurs => luminus_rules::Wrong::Malformed.into(),
-    }
 }
 
 /// A type left to be found, as the type a part is checked against.

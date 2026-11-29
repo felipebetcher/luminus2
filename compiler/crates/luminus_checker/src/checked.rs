@@ -12,8 +12,8 @@
 use crate::call::Answer;
 use crate::elaboration::{Elab, Elaborator};
 use crate::expression::met;
+use crate::in_front::Writing;
 use crate::names::At;
-use crate::statements::Writing;
 use crate::unknowns::Purpose;
 use luminus_rules::terms::{Class, Unknown};
 use luminus_rules::{CallStep, Expected, Fresh, Parameter, Typed, Value};
