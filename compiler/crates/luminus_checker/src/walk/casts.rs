@@ -11,12 +11,13 @@
 use luminus_rules::{Expected, Step, Typed, Value};
 use luminus_syntax::{Node, Pattern};
 
-use crate::state::checker::{Checker, Stopping};
+use crate::state::checker::Stopping;
 use crate::tokens::checked::checked;
 use crate::tokens::in_front::Writing;
 use crate::tokens::proof_casts::cast_over;
 use crate::walk::expression::check_against;
 use crate::walk::front::Front;
+use crate::walk::layer::Walking;
 
 /// A `match` on a proof of `Equal(a, b)` whose type expected is no
 /// proposition, whose one branch refines a variable `b` to `a`, and where
@@ -29,7 +30,7 @@ use crate::walk::front::Front;
 /// O(the scope) to see that nothing else names the variable, beside the
 /// walk of the branch.
 pub(crate) fn transport<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     rows: &[(Node, Node)],
     (scrutinee_type, scrutinee_value): (Value, Value),
@@ -97,7 +98,7 @@ pub(crate) fn transport<'s>(
             // The cast is typed with nothing refined, so the branch is
             // walked with the name of the variable bound to the other
             // side: where it names the variable, it names that value.
-            let run = &check.state;
+            let run = &check.below.state;
             let depth = run.scope.len();
             let named = run
                 .scope

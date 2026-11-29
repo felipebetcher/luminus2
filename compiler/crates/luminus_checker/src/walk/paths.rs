@@ -23,7 +23,8 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{Expected, Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node};
 
-use crate::state::checker::{Checker, Stopping};
+use crate::state::checker::Stopping;
+use crate::walk::layer::Walking;
 
 /// What a path leaves where it gives its value.
 #[derive(Clone, Copy)]
@@ -52,8 +53,8 @@ enum Way<'s> {
 impl Way<'_> {
     /// How deep the scope was where what the path leaves began: a cell
     /// bound since ends on the path.
-    fn depth(&self, check: &Checker<'_>) -> usize {
-        let run = &check.state;
+    fn depth(&self, check: &Walking<'_>) -> usize {
+        let run = &check.below.state;
         match self {
             Way::Jump(jump) if jump.breaks => run
                 .context
@@ -78,7 +79,7 @@ impl Way<'_> {
 /// its own value, and `expected` the type asked of that value, by which
 /// an end of a part in work is told.
 pub(crate) fn leave<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     value: Option<Node>,
     leaves: Leaves,
@@ -104,7 +105,7 @@ pub(crate) fn leave<'s>(
             let named = match jump.breaks {
                 true => {
                     let value = crate::walk::loops::break_value(check, node, jump)?;
-                    let run = &check.state;
+                    let run = &check.below.state;
                     let asked = run
                         .context
                         .get::<crate::walk::writes::Ends>(
@@ -167,7 +168,7 @@ pub(crate) fn leave<'s>(
 /// hypotheses contradict): a statement of `Empty` the contradiction
 /// decides stands before the end (`statements::contradiction_bound`).
 fn valued(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     value: Option<Node>,
     (leaves, depth): (Leaves, usize),
@@ -188,7 +189,7 @@ fn valued(
             None => crate::walk::statements::block_value(check, node, None, expected)?,
         }
     };
-    if check.state.of_statement.body == Some(node)
+    if check.of_statement.body == Some(node)
         && check.state.unreached == 0
         && crate::asking::unify::never_built_here(check)?.is_none()
         && !crate::asking::unify::live_held(check)?.is_empty()
@@ -204,7 +205,7 @@ fn valued(
 /// loop around it, whose exits stand where its jumps do. Any other loop
 /// is a value there, so that what it leaves of the block around it ends
 /// after it.
-fn hands_on(check: &Checker<'_>, value: Node) -> bool {
+fn hands_on(check: &Walking<'_>, value: Node) -> bool {
     match check.state.statement.expression(value) {
         Expression::Block { .. } | Expression::Match { .. } => true,
         Expression::Loop { body, .. } => crate::walk::loops::calls_a_loop(check, body),
@@ -219,7 +220,7 @@ fn hands_on(check: &Checker<'_>, value: Node) -> bool {
 /// that is no `Unit` is LUS2027, as a block's is (`walk/statements.rs`,
 /// `takes_its_type`).
 fn broken(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     value: Option<Node>,
     asked: Value,
 ) -> Stopping<Option<luminus_rules::Local>> {
@@ -247,7 +248,7 @@ fn broken(
 }
 
 fn name(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     value: Option<Node>,
     type_: Option<Value>,
 ) -> Stopping<Option<luminus_rules::Local>> {

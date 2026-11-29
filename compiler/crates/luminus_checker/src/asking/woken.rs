@@ -1,5 +1,5 @@
 //! What woke is taken up, each step by the layer it is a step of
-//! (`state/unknowns.rs`, `Layer`): here a comparison asked again and a
+//! (`state/unknowns.rs`, `TakenUpBy`): here a comparison asked again and a
 //! kind asked again. The stages are taken up by their driver
 //! (`tokens/stages.rs`) and a walk by the walk (`walk/steps.rs`), each
 //! of which takes up the steps of this layer through `taken_up`; a step
@@ -10,7 +10,7 @@
 use crate::asking::unify::{at_an_end, compare, owed_compared};
 use crate::report::blame::blame;
 use crate::state::checker::{Checker, Stop, Stopping};
-use crate::state::unknowns::{Layer, Waits};
+use crate::state::unknowns::{TakenUpBy, Waits};
 use luminus_names::names::At;
 use luminus_rules::Value;
 
@@ -57,7 +57,8 @@ pub(crate) fn drain_since(check: &mut Checker<'_>, mark: usize) -> Stopping<()> 
     if crate::state::checker::unknowns(check).holds_woken(woken) {
         return Ok(());
     }
-    while let Some(kept) = crate::state::unknowns::next_ready(check, mark, woken, Layer::Asking) {
+    while let Some(kept) = crate::state::unknowns::next_ready(check, mark, woken, TakenUpBy::Asking)
+    {
         taken_up(check, kept)?;
     }
     Ok(())

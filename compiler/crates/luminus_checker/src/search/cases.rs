@@ -97,6 +97,7 @@ use luminus_rules::{
 use crate::asking::shapes::{constructor_head, former_of};
 use crate::search::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
 use crate::state::checker::{Checker, Stopping};
+use crate::state::layer::Layer;
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
 

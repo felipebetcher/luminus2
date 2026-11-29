@@ -38,9 +38,10 @@ use luminus_rules::{Fresh, Local, Value};
 use luminus_syntax::{Node, Token};
 
 use crate::asking::operands::Operand;
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::tokens::pieces::cell_type;
 use crate::walk::expression::call_written;
+use crate::walk::layer::Walking;
 use luminus_names::role_table::Role;
 
 /// The cell of a local with an address, kept beside its address.
@@ -58,7 +59,7 @@ pub(crate) struct Cell {
 /// Binds the local `name` to a cell in the frame that holds `initial`, a
 /// local bound with no name: the cell, opened, and the write of the value.
 pub(crate) fn bind<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     item: Node,
     name: Token,
     initial: Local,
@@ -79,7 +80,7 @@ pub(crate) fn bind<'s>(
 /// left empty: the binding of a start (`walk/starts.rs`, `binding`). The
 /// address.
 pub(crate) fn bind_empty<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     item: Node,
     name: Token,
     held: Value,
@@ -91,7 +92,7 @@ pub(crate) fn bind_empty<'s>(
 /// A value in no place that an index is taken of, in a cell of its own
 /// for its statement (`language/memory.md`, Paths): the address.
 pub(crate) fn bind_for_statement(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     value: luminus_rules::Typed,
 ) -> Stopping<luminus_rules::Typed> {
@@ -106,7 +107,7 @@ pub(crate) fn bind_for_statement(
 /// in front of the statement in work for a value in no place. With no
 /// `initial` it is left empty.
 fn made<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     name: Option<&'s str>,
     (initial, held): (Option<Value>, Value),
@@ -120,7 +121,7 @@ fn made<'s>(
     };
     let cell = role(check, node, Role::FrameCell)?;
     let write = role(check, node, Role::Write)?;
-    let cell_call = move |check: &mut Checker<'s>| {
+    let cell_call = move |check: &mut Walking<'s>| {
         let typed = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.written_typed(held)?)
         })?;
@@ -132,7 +133,7 @@ fn made<'s>(
             vec![(Some("T"), Operand::Walked { node, part: typed })],
         )
     };
-    let write_call = move |check: &mut Checker<'s>, at: Local, initial: Value| {
+    let write_call = move |check: &mut Walking<'s>, at: Local, initial: Value| {
         let write = write.clone_walked(check)?;
         let address = luminus_rules::Typing::part_apart(check, |check| {
             Ok::<_, Stop>(check.variable(Fresh::NEW, at)?)
@@ -179,7 +180,7 @@ fn made<'s>(
     let [at, _access, mark] = made[..] else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    check.state.logs.cells.insert(
+    check.logs.cells.insert(
         at,
         Cell {
             mark,
@@ -204,7 +205,7 @@ fn made<'s>(
 /// A call bound in front of the statement in work and opened there into
 /// `count` names with none written.
 fn in_front(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: luminus_rules::Began,
     call: luminus_rules::Typed,
@@ -224,7 +225,7 @@ fn in_front(
 }
 
 /// Whether a cell was bound since the scope stood at `depth`.
-pub(crate) fn bound_since(check: &Checker<'_>, depth: usize) -> bool {
+pub(crate) fn bound_since(check: &Walking<'_>, depth: usize) -> bool {
     check.state.scope[depth.min(check.state.scope.len())..]
         .iter()
         .any(|entry| matches!(entry.local, Value::Local(local) if cell_of(check, local).is_some()))
@@ -233,21 +234,21 @@ pub(crate) fn bound_since(check: &Checker<'_>, depth: usize) -> bool {
 /// Whether a cell ends where a path leaves to `depth` with `value`: one
 /// was bound since, or the value indexes, and may index a value in no
 /// place, whose cell ends before the value is given.
-pub(crate) fn ending(check: &Checker<'_>, depth: usize, value: Option<Node>) -> bool {
+pub(crate) fn ending(check: &Walking<'_>, depth: usize, value: Option<Node>) -> bool {
     bound_since(check, depth)
         || value.is_some_and(|value| crate::walk::places::indexes(check, value))
 }
 
 /// The cell a local is the address of; none for any other.
-pub(crate) fn cell_of(check: &Checker<'_>, local: Local) -> Option<Cell> {
-    check.state.logs.cells.get(&local).copied()
+pub(crate) fn cell_of(check: &Walking<'_>, local: Local) -> Option<Cell> {
+    check.logs.cells.get(&local).copied()
 }
 
 /// A read by name of a local with an address: where code runs, `read` or
 /// `move_out` at its address by the class of what it holds, bound in
 /// front; where nothing runs, the value the access at its address holds.
 pub(crate) fn read(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     at: Local,
     cell: Cell,
@@ -287,7 +288,7 @@ pub(crate) fn read(
 
 /// `mutable x = e;` of a local with an address: the write of the value.
 pub(crate) fn written<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     item: Node,
     at: Local,
     value: Node,
@@ -308,10 +309,10 @@ pub(crate) fn written<'s>(
 /// The ends of the cells bound since the scope stood at `depth`, the
 /// last first, each a statement of the block in work; they are no cells
 /// after it.
-pub(crate) fn ended<'s>(check: &mut Checker<'s>, node: Node, depth: usize) -> Stopping<()> {
+pub(crate) fn ended<'s>(check: &mut Walking<'s>, node: Node, depth: usize) -> Stopping<()> {
     let ending = ended_at(check, node, depth, false)?;
     for at in ending {
-        check.state.logs.cells.remove(&at);
+        check.logs.cells.remove(&at);
     }
     Ok(())
 }
@@ -320,12 +321,12 @@ pub(crate) fn ended<'s>(check: &mut Checker<'s>, node: Node, depth: usize) -> St
 /// stood at `depth`, where their statement ends; they are no cells after
 /// it.
 pub(crate) fn ended_with_statement<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     depth: usize,
 ) -> Stopping<()> {
     for at in ended_at(check, node, depth, true)? {
-        check.state.logs.cells.remove(&at);
+        check.logs.cells.remove(&at);
     }
     Ok(())
 }
@@ -338,7 +339,7 @@ pub(crate) fn ended_with_statement<'s>(
 /// ends, it is no cell after, and its statement does not end it again.
 /// The answer is the addresses ended. O(the binders since `depth`).
 pub(crate) fn ended_at<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     depth: usize,
     of_statement: bool,
@@ -360,7 +361,7 @@ pub(crate) fn ended_at<'s>(
     let mut ended = Vec::with_capacity(ending.len());
     for (at, cell) in ending {
         let end = role(check, node, Role::EndCell)?;
-        let mut walk = move |check: &mut Checker<'s>| {
+        let mut walk = move |check: &mut Walking<'s>| {
             let end = end.clone_walked(check)?;
             let address = luminus_rules::Typing::part_apart(check, |check| {
                 Ok::<_, Stop>(check.variable(Fresh::NEW, at)?)
@@ -388,7 +389,7 @@ pub(crate) fn ended_at<'s>(
         crate::walk::statements::bind_walked(check, node, &mut walk)?;
         crate::walk::ends::settle_statement(check, since)?;
         if lent && cell.of_statement && !of_statement {
-            check.state.logs.cells.remove(&at);
+            check.logs.cells.remove(&at);
         }
         ended.push(at);
     }
@@ -399,9 +400,9 @@ pub(crate) fn ended_at<'s>(
 /// that opens what it gives back: the access is a local of its own, which
 /// a loop carries as it is.
 pub(crate) fn written_statement<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
-    mut walk: impl FnMut(&mut Checker<'s>) -> Stopping<luminus_rules::Typed>,
+    mut walk: impl FnMut(&mut Walking<'s>) -> Stopping<luminus_rules::Typed>,
 ) -> Stopping<()> {
     let whole = crate::walk::statements::bind_walked_value(check, node, &mut walk)?;
     let Value::Local(whole) = whole else {
@@ -419,14 +420,14 @@ pub(crate) struct Library<'s> {
 }
 
 impl<'s> Library<'s> {
-    pub(crate) fn clone_walked(self, check: &mut Checker<'s>) -> Stopping<luminus_rules::Typed> {
+    pub(crate) fn clone_walked(self, check: &mut Walking<'s>) -> Stopping<luminus_rules::Typed> {
         crate::state::resolve::member(check, self.block, self.member)
     }
 }
 
 /// The member that plays a role a local with an address reads; LUS1004,
 /// naming the form, where the run has none.
-pub(crate) fn role<'s>(check: &mut Checker<'s>, node: Node, name: Role) -> Stopping<Library<'s>> {
+pub(crate) fn role<'s>(check: &mut Walking<'s>, node: Node, name: Role) -> Stopping<Library<'s>> {
     match check.state.role(name) {
         Some((block, member)) => Ok(Library { block, member }),
         None => Err(crate::asking::library::missing(
@@ -444,7 +445,7 @@ pub(crate) fn role<'s>(check: &mut Checker<'s>, node: Node, name: Role) -> Stopp
 /// The field is read off the record of the frame of the cell, so a path
 /// goes through a some-type to its value.
 pub(crate) fn field_address(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     at: luminus_rules::Typed,
     name: Token,
@@ -471,7 +472,7 @@ pub(crate) enum Field {
 /// The field `name` of the record in the cell at `at`: the address of its
 /// cell (`field_address`), or its number where it has none.
 pub(crate) fn field(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     at: luminus_rules::Typed,
     name: Token,
@@ -483,7 +484,7 @@ pub(crate) fn field(
 /// `known` where the caller knows it, else of the one a token at the cell
 /// states.
 pub(crate) fn field_of(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     at: luminus_rules::Typed,
     name: Token,
@@ -493,7 +494,7 @@ pub(crate) fn field_of(
     let Some(of) = check.pointed(at.type_())? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let no_such_field = |check: &mut Checker<'_>| {
+    let no_such_field = |check: &mut Walking<'_>| {
         check.state.error_found_by(
             Code::NoSuchField,
             "memory.md",
@@ -569,7 +570,7 @@ pub(crate) fn field_of(
 /// out of it (`tokens::token_of_field`), and where nothing runs it is read
 /// off the content too.
 pub(crate) fn content_field(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     address: luminus_rules::Typed,
     position: u32,
@@ -578,7 +579,7 @@ pub(crate) fn content_field(
         return Err(luminus_rules::Wrong::Malformed.into());
     };
     let address = check.value(&address)?;
-    let no_access = |check: &mut Checker<'_>| {
+    let no_access = |check: &mut Walking<'_>| {
         check.state.error_found_by(
             Code::NoAccessHere,
             "memory.md",

@@ -23,7 +23,7 @@ use luminus_diagnostics::Diagnostic;
 use luminus_rules::terms::{Member, Unknown};
 use luminus_rules::{Local, Value};
 
-use luminus_names::names::{At, NotChecked, Place};
+use luminus_names::names::Place;
 use luminus_structures::{TrailMark, TrailedMap};
 
 /// What an attempt appends to, and drops when it is given up.
@@ -143,39 +143,42 @@ impl<K: Copy + Eq + Hash, V> Log for TrailedMap<K, V> {
 
 /// Makes `Logs`, its `Mark`, and `mark`, `keep` and `truncate` over each
 /// field, from one list.
+/// The logs of a layer, each a field of `Logs` that its `Mark` marks:
+/// `logs! { Logs, Mark; name: Type, ... }`.
 macro_rules! logs {
-    ($($(#[$doc:meta])* $name:ident: $type:ty,)*) => {
+    ($logs:ident, $mark:ident; $($(#[$doc:meta])* $name:ident: $type:ty,)*) => {
         #[derive(Default)]
-        pub(crate) struct Logs {
+        pub(crate) struct $logs {
             $($(#[$doc])* pub(crate) $name: $type,)*
         }
 
-        pub(crate) struct Mark {
-            $($name: <$type as Log>::Mark,)*
+        pub(crate) struct $mark {
+            $($name: <$type as crate::state::logs::Log>::Mark,)*
         }
 
-        impl Logs {
-            pub(crate) fn mark(&mut self) -> Mark {
-                Mark {
-                    $($name: self.$name.mark(),)*
+        impl $logs {
+            pub(crate) fn mark(&mut self) -> $mark {
+                $mark {
+                    $($name: crate::state::logs::Log::mark(&mut self.$name),)*
                 }
             }
 
-            pub(crate) fn keep(&mut self, mark: Mark) {
-                $(self.$name.keep(mark.$name);)*
+            pub(crate) fn keep(&mut self, mark: $mark) {
+                $(crate::state::logs::Log::keep(&mut self.$name, mark.$name);)*
             }
 
-            pub(crate) fn truncate(&mut self, mark: Mark) {
-                $(self.$name.truncate(mark.$name);)*
+            pub(crate) fn truncate(&mut self, mark: $mark) {
+                $(crate::state::logs::Log::truncate(&mut self.$name, mark.$name);)*
             }
         }
     };
 }
 
+pub(crate) use logs;
+
 logs! {
+    Logs, Mark;
     diagnostics: Appended<Diagnostic<Place>>,
-    /// The definitions that failed and gave no type.
-    not_checked: Appended<NotChecked>,
     /// The externals of the block that cross to C (`asking/crossing.rs`).
     symbols: Appended<luminus_names::names::ExternalSymbol>,
     /// The reasons found for the members that have their bodies.
@@ -186,19 +189,6 @@ logs! {
     /// The comparisons that wait on one of those values at the end of
     /// their statement, asked again when the block ends.
     late_comparisons: Appended<crate::state::checker::LateComparison>,
-    /// The body of each definition the statement in work wrote, its own
-    /// and each function it wrote as a member of its own (`walk/expression.rs`,
-    /// `lifted`): the rules write them where the statement ends
-    /// (`Check::statement_ends`).
-    bodies: Appended<(Member, luminus_rules::Typed)>,
-    /// The definitions of the statement in work that may be names the
-    /// rules know: each is stated once its cycle of calls is closed
-    /// (`walk/definition.rs`, `state_role`).
-    known_owed: Appended<((luminus_names::role_table::Role, luminus_syntax::Node), Member)>,
-    /// Each `type` of the block, with the statement and the place of its
-    /// name: where what its class reads was not final, the rules ask it
-    /// again where the block ends, and say there what it refuses.
-    formers_owed: Appended<(Member, u32, At)>,
     /// The addresses an access was thawed at for a call that gives it
     /// back, to be frozen again after the read or the statement, with
     /// where and the former of the token, whose instance of `Freezable`
@@ -217,8 +207,6 @@ logs! {
     /// gave once its part was walked, for the sequence to hold when it
     /// ends (`front::settle`).
     held_late: Appended<(u32, luminus_rules::WalkGave)>,
-    /// The fields written of locals with no address (`walk/records.rs`).
-    written_fields: Appended<crate::walk::records::Written>,
     /// The part as written that each local bound in front with no name
     /// was bound for, which a message names it by (`tokens/in_front.rs`,
     /// `bound_local`).
@@ -229,9 +217,6 @@ logs! {
     /// The holes a part left to the stages that say the part's own error
     /// where they fail (`search/deciders.rs`, `Failing`).
     hole_fails: TrailedMap<Unknown, crate::search::deciders::Failing>,
-    /// The cells of the locals with an address in scope, by their
-    /// address, which their name stands for (`walk/cells.rs`).
-    cells: TrailedMap<Local, crate::walk::cells::Cell>,
     /// The erased and `tracked` fields a start gave a value, by the shell
     /// of the start:
     /// each field's number and the local with no name that holds its

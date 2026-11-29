@@ -50,9 +50,10 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{Began, Expected, Fresh, Standing, StatementDepth, Typed, Value, Verdict};
 use luminus_syntax::Node;
 
-use crate::state::checker::{Checker, Stopping, node as at_node};
+use crate::state::checker::{Stopping, node as at_node};
 use crate::tokens::checked::stand_at;
 use crate::tokens::in_front::{Writing, bind, decided_late, put, take};
+use crate::walk::layer::Walking;
 
 /// Where a part that gives a new value is bound.
 pub(crate) enum Front<'s> {
@@ -72,8 +73,8 @@ pub(crate) enum Front<'s> {
 /// Walks a part with no front around it: one whose walk is taken up
 /// late.
 pub(crate) fn closed<'s, T>(
-    check: &mut Checker<'s>,
-    walk: impl FnOnce(&mut Checker<'s>) -> Stopping<T>,
+    check: &mut Walking<'s>,
+    walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
 ) -> Stopping<T> {
     check.state.context.push(Front::Closed);
     let answer = walk(check);
@@ -86,7 +87,7 @@ pub(crate) fn closed<'s, T>(
 /// the name of a statement that binds it in front of the statement in
 /// work.
 pub(crate) fn named(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -97,7 +98,7 @@ pub(crate) fn named(
 /// As `named`, and whether the part was bound in front: its name is then
 /// a part of its own, which a rule takes in a subject of its own.
 pub(crate) fn named_in_front(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -115,7 +116,7 @@ pub(crate) fn named_in_front(
 /// check its form (`checked::with_its_type`): from where it began
 /// where it was not bound in front, and its name where it was.
 pub(crate) fn named_with_its_type(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -130,7 +131,7 @@ pub(crate) fn named_with_its_type(
 /// As `named`: the name of the statement that binds the part in front,
 /// or the part itself with what it began at, which nothing took.
 fn named_or_kept(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -182,7 +183,7 @@ fn named_or_kept(
 /// source, which stands for it from there, and answers its local: none
 /// where no sequence stands to take the statement.
 pub(crate) fn bound_named<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -204,7 +205,7 @@ pub(crate) fn bound_named<'s>(
 /// its name; the part itself where no sequence stands to take the
 /// statement.
 pub(crate) fn constant(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: Began,
     typed: Typed,
@@ -224,7 +225,7 @@ pub(crate) fn constant(
 /// as a constant entered under `name`, and answers its local: none where
 /// no sequence stands to take the statement.
 pub(crate) fn bound_constant<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     (node, name): (Node, &'s str),
     began: Began,
     typed: Typed,
@@ -251,7 +252,7 @@ pub(crate) struct Reservation {
 /// ended first, it leaned on the statement there (`Writing::finish`),
 /// and so did each function whose body holds it.
 pub(crate) fn settle(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     reservation: Reservation,
     gave: &luminus_rules::WalkGave,
 ) -> Stopping<()> {
@@ -260,7 +261,7 @@ pub(crate) fn settle(
     let unknown = reservation.reserved.unknown();
     check.settle_reserved(reservation.reserved, gave)?;
     decided_late(check, Value::Local(local))?;
-    let run = &mut check.state;
+    let run = &mut check.below.state;
     run.reservations_open.remove(&unknown);
     if !run.sequences_ended[reservation.serial as usize] && verdict != Verdict::Term {
         run.logs.held_late.push((reservation.serial, gave.clone()));

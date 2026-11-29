@@ -22,7 +22,8 @@ use crate::asking::unify::{
 use crate::report::blame::blame;
 use crate::search::deciders::{Decision, When};
 use crate::state::checker::{Checker, Stop, Stopping};
-use crate::state::unknowns::{Layer, Purpose, Waiting, Waits};
+use crate::state::layer::Layer;
+use crate::state::unknowns::{Purpose, TakenUpBy, Waiting, Waits};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::At;
 use luminus_rules::terms::{Read as _, Unknown};
@@ -55,7 +56,8 @@ pub(crate) fn drain_since(check: &mut Checker<'_>, mark: usize) -> Stopping<()> 
     if crate::state::checker::unknowns(check).holds_woken(woken) {
         return Ok(());
     }
-    while let Some(kept) = crate::state::unknowns::next_ready(check, mark, woken, Layer::Tokens) {
+    while let Some(kept) = crate::state::unknowns::next_ready(check, mark, woken, TakenUpBy::Tokens)
+    {
         taken_up(check, kept)?;
     }
     Ok(())
@@ -419,7 +421,7 @@ pub(crate) fn answer_all<'s>(check: &mut Checker<'s>, open: &[(Unknown, Value)])
     struct Choice<'s> {
         found: Vec<(Value, Value)>,
         next: usize,
-        trial: Option<crate::state::checker::Attempt<'s>>,
+        trial: Option<crate::state::checker::Attempt<'s, <Checker<'s> as Layer<'s>>::Mark>>,
     }
     let mut choices: Vec<Choice<'s>> = Vec::with_capacity(open.len());
     loop {

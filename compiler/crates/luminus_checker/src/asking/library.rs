@@ -11,6 +11,7 @@
 //! each value.
 
 use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::layer::Layer;
 use crate::state::roles::{played_call, role_mention};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::At;

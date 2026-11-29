@@ -83,6 +83,7 @@ use luminus_syntax::Node;
 
 use crate::asking::shapes::Stands;
 use crate::state::checker::{Checker, Stop, Stopping};
+use crate::state::layer::Layer;
 use luminus_names::role_table::Role;
 
 /// The type of a log's monoid, typed by the rule of a function type: the

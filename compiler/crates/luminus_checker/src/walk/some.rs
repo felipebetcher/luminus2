@@ -18,13 +18,14 @@ use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Typed, Valu
 use luminus_syntax::{Children, Expression, Node, Postfix};
 
 use crate::asking::unify::unknown_at;
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::state::unknowns::Purpose;
 use crate::tokens::called::through;
 use crate::tokens::checked::checked;
 use crate::tokens::pieces::fields;
 use crate::walk::call::{Callee, Entries, One, read_entries};
 use crate::walk::expression::{check_against, infer};
+use crate::walk::layer::Walking;
 
 /// What the walk of a some-type keeps between the steps of its rule.
 struct Forming {
@@ -54,7 +55,7 @@ enum Argument {
 /// of a `type`, bare or applied, that leaves a value parameter out. None
 /// for any other expression, which is then read as it is written.
 pub(crate) fn formed<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
 ) -> Stopping<Option<luminus_rules::Typed>> {
     let statement = check.state.statement;
@@ -78,7 +79,7 @@ pub(crate) fn formed<'s>(
     // said by the walk that reads the expression as written.
     if let Expression::Name(name) = statement.expression(primary) {
         let written = statement.token_text(name);
-        let run = &check.state;
+        let run = &check.below.state;
         let now = run.statement_index;
         let of_file = run.own.get(written).is_some_and(|own| own.statement < now)
             || run.names.entries().contains_key(written);
@@ -261,7 +262,7 @@ pub(crate) fn formed<'s>(
 
 /// The head of what is no some-type, walked to tell, given up: it is
 /// read again as it is written. None.
-fn given_up(check: &mut Checker<'_>, head: Typed) -> Option<Typed> {
+fn given_up(check: &mut Walking<'_>, head: Typed) -> Option<Typed> {
     check.given_up(head);
     None
 }
@@ -269,7 +270,7 @@ fn given_up(check: &mut Checker<'_>, head: Typed) -> Option<Typed> {
 /// Whether a value of a type found is packed where a type is expected:
 /// the type expected is a some-type, and the type found is a former at
 /// its arguments.
-pub(crate) fn packs(check: &mut Checker<'_>, found: Value, expected: Value) -> Stopping<bool> {
+pub(crate) fn packs(check: &mut Walking<'_>, found: Value, expected: Value) -> Stopping<bool> {
     if fields(check, expected)?.is_none() {
         return Ok(false);
     }
@@ -285,7 +286,7 @@ pub(crate) fn packs(check: &mut Checker<'_>, found: Value, expected: Value) -> S
 /// tuple of the parameters it leaves out, each found from the type of
 /// the value, and the value.
 pub(crate) fn packed(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     walked: Typed,
     expected: Expected,
@@ -303,7 +304,7 @@ pub(crate) fn packed(
 /// The some-type, and the arguments it left out, in order; none where it
 /// leaves none out. O(the parameters) layouts of the type.
 pub(crate) fn of_cell(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     held: Value,
 ) -> Stopping<Option<(Value, Vec<Value>)>> {
     let weak = check.weak_head(held)?;
@@ -372,7 +373,7 @@ pub(crate) fn of_cell(
 /// `left` left out, each an erased field in order, then the value,
 /// written through the rule of a tuple type. O(the parameters).
 fn left_out(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     former: Value,
     telescope: &luminus_rules::Telescope,
     arguments: &[Value],
@@ -387,7 +388,7 @@ fn left_out(
         values: Vec::with_capacity(arguments.len()),
     });
     // The arguments given before `upto`, each at its binder.
-    let given_upto = |check: &mut Checker<'_>, upto: usize| -> Stopping<()> {
+    let given_upto = |check: &mut Walking<'_>, upto: usize| -> Stopping<()> {
         let mut walk = walk.borrow_mut();
         while walk.values.len() < upto {
             let value = arguments[walk.values.len()];

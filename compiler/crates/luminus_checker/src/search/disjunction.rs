@@ -35,6 +35,7 @@ use luminus_rules::{Local, ProofCase, ProofPart, ProofStep, Value};
 
 use crate::search::deciders::{Answer, Failure, Goal, Proof};
 use crate::state::checker::{Checker, Stopping};
+use crate::state::layer::Layer;
 
 /// A case of the disjunction: its number, and its fields, each a new
 /// variable and its type.

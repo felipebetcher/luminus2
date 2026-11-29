@@ -48,10 +48,11 @@ use luminus_rules::terms::Class;
 use luminus_rules::{Asked, Expected, Held, Parameter, Refusal, Sign, Standing, Typed};
 use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
 
-use crate::state::checker::{Checker, Stopping, node as at_node, token as at_token};
+use crate::state::checker::{Stopping, node as at_node, token as at_token};
 use crate::state::unknowns::Purpose;
 use crate::tokens::called::{left_out, one_token};
 use crate::walk::expression::check_against;
+use crate::walk::layer::Walking;
 use luminus_structures::Map;
 
 /// What the entries are applied to, for whether they are named.
@@ -116,7 +117,7 @@ const SCANNED: usize = 8;
 /// The node of the entry of each binder, in the order of the binders;
 /// none for a binder the list leaves out.
 pub(crate) fn read_entries(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     entries: impl Iterator<Item = Node>,
     signs: &[Sign],
@@ -239,7 +240,7 @@ pub(crate) fn read_entries(
 /// not the bare name of its binder, with the name written as its fix but
 /// where it is the bare name of another binder.
 fn unnamed(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     kind: Entries,
     signs: &[Sign],
     by_place: &[(Node, usize)],
@@ -258,7 +259,7 @@ fn unnamed(
             Some(written) => find(statement.token_text(written)).is_some(),
             None => false,
         };
-        let run = &mut check.state;
+        let run = &mut check.below.state;
         let place = run.place(at_node(value));
         let mut diagnostic = Diagnostic::new(
             Code::EntryWithoutName,
@@ -287,7 +288,7 @@ fn unnamed(
 /// binder, and the others at the written binders no name took, in order.
 /// Where some entry has no binder in that reading, there is no fix.
 fn out_of_order(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     kind: Entries,
     entries: &[Node],
     signs: &[Sign],
@@ -314,7 +315,7 @@ fn out_of_order(
         .enumerate()
         .map(|(index, named)| named.or_else(|| open.next()).map(|binder| (binder, index)))
         .collect();
-    let run = &mut check.state;
+    let run = &mut check.below.state;
     let mut diagnostic = Diagnostic::new(
         Code::EntryOutOfOrder,
         run.place(at_node(at)),
@@ -357,7 +358,7 @@ impl From<Typed> for Answer {
 /// out. The term is kept for the application, and the answer is its
 /// value.
 pub(crate) fn argument(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     call: Node,
     entry: Option<Node>,
     parameter: Parameter,
@@ -391,13 +392,12 @@ pub(crate) fn argument(
 /// the program is asked (`language/syntax.md`, Holes). `expected` is its
 /// type, where one is known.
 pub(crate) fn hole(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
     // A `_` of a signature is the binder made for it.
-    let run = &mut check.state;
-    let of_signature = run
+    let of_signature = check
         .of_statement
         .signature_holes
         .iter()
@@ -425,7 +425,7 @@ pub(crate) fn hole(
         // The checker computes it: what it finds is closed.
         Standing::Constant { .. } => Ok(Held::Ghost),
     };
-    let owed = |check: &Checker<'_>| match check.standing() {
+    let owed = |check: &Walking<'_>| match check.standing() {
         Standing::Held { type_, mark, .. } => Some((mark, type_)),
         Standing::Result { type_ } => Some((None::<Class>, type_)),
         Standing::Erased | Standing::Untyped | Standing::Constant { .. } => None,

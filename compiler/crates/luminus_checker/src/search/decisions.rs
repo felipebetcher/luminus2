@@ -30,6 +30,7 @@
 
 use crate::asking::instances::{is_former, key_of, role_key};
 use crate::state::checker::{Checker, Stop, Stopping};
+use crate::state::layer::Layer;
 use crate::state::resolve::InTable;
 use crate::state::roles::plays;
 use crate::walk::decide::Head;

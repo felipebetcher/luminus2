@@ -5,8 +5,9 @@
 //!
 //! Time: the walk of the text and one conversion for each part.
 
-use crate::state::checker::{Checker, Stopping, node as at_node};
+use crate::state::checker::{Stopping, node as at_node};
 use crate::state::roles::{Reading, differs, names_fit, not_played, signatures_agree, text};
+use crate::walk::layer::Walking;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
 use luminus_rules::terms::{Member, Read, Term};
@@ -35,7 +36,7 @@ use luminus_syntax::Node;
 /// Time: the walk of the text and one conversion, O(the nodes of the two
 /// types), for each part.
 pub(crate) fn fits_expected(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     role: Role,
     member: Member,
     attribute: Node,
@@ -71,7 +72,7 @@ pub(crate) fn fits_expected(
 /// Whether the member `of` has the type of a part of the expected type
 /// of a role, and a role the text reads that the run does not play.
 pub(crate) fn part_fits(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     (role, member, attribute): (Role, Member, Node),
     part: Option<u32>,
     of: Member,
@@ -85,7 +86,7 @@ pub(crate) fn part_fits(
     // What the comparison does is never kept: it only reads whether the
     // two fit.
     let tried = crate::state::checker::attempt(check, |check| {
-        let run = &mut check.state;
+        let run = &mut check.below.state;
         let statement = std::mem::replace(&mut run.statement, statement);
         let of_statement = std::mem::take(&mut run.of_statement);
         let context = std::mem::take(&mut run.context);
@@ -96,7 +97,7 @@ pub(crate) fn part_fits(
         });
         let first = crate::state::checker::unknowns(check).len();
         let fits = compared(check, node, declared, first, part.is_some());
-        let run = &mut check.state;
+        let run = &mut check.below.state;
         let missing = run.reading_role.take().and_then(|reading| reading.missing);
         // A text that is not checked, but for a role it reads that
         // the run does not play, is a fault of the table, whatever the
@@ -142,7 +143,7 @@ pub(crate) enum Fit {
 /// is not checked at all. A constructor is compared binder by binder
 /// and by its result (`by_binders`).
 pub(crate) fn compared(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     declared: Term,
     first: usize,
@@ -155,7 +156,7 @@ pub(crate) fn compared(
     };
     let expected = check.value(&typed)?;
     let declared = check.evaluate(declared, Environment::EMPTY)?;
-    let compare = |check: &mut Checker<'_>| -> Stopping<Conversion> {
+    let compare = |check: &mut Walking<'_>| -> Stopping<Conversion> {
         if constructor {
             by_binders(check, expected, declared)
         } else {
@@ -184,7 +185,7 @@ pub(crate) fn compared(
 /// each, and then by their results, their kinds aside: the type of a
 /// constructor has the kind its rule gives, which no `type` writes.
 pub(crate) fn by_binders(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     expected: Value,
     declared: Value,
 ) -> Stopping<Conversion> {

@@ -39,11 +39,15 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 - `context`: the parts in work around the walk (blocks, ends, loops,
   functions that call themselves, fuels, calls, fronts) as one stack of
   frames, each kind found in O(1).
-- `checker`: the rules' check and the checker's own state side by
-  side (`Checker`: `rules` and `state`), the brackets of the rules the checker runs its code inside,
-  the scope as a tree, and the walk from one scope to another.
+- `checker`: the bottom layer, the rules' check and the checker's own
+  state side by side (`Checker`: `rules` and `state`), the attempt, the
+  scope as a tree, and the walk from one scope to another.
 - `dependents`: the locals of the scope by the locals their types
   name, entered when first asked for (`Dependents`).
+- `layer`: the layers: each folder a struct that holds the one below
+  and reaches it by dereference, and marks its own fields; the brackets
+  that run code of a layer above, generic over the layer given
+  (`Layer`: an attempt, a level that nests, a value computed).
 - `kept`: what an answer kept across steps of the walk read, the
   deepest refinement its reading read (`Stamp`), and where it still
   holds; nothing kept is read again where the run takes no shortcut.
@@ -324,6 +328,10 @@ layer, lowest first; a module calls only modules of its folder and of the folder
 - `functions`: a function and a lambda, and the one reading of a
   signature (`Signature`), which serves a function in a body and a
   member of its own alike.
+- `layer`: the top layer (`Walking`): what the walk alone holds, the
+  meetings, the constructors of the block and where they were written,
+  the members blocks bind and what they close over, the shapes of the
+  `type`s nothing binds, its logs and what lives for its statement.
 - `labels`: the code after a part that jumps out of itself, a label
   bound in front of its statement whose entry is the part, with the
   drivers of a label (`label_bound`, `label_ended`).

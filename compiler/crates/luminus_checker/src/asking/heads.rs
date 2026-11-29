@@ -102,6 +102,7 @@ use luminus_rules::{AsItStands, Shape, Value};
 use luminus_syntax::Node;
 
 use crate::state::checker::{Checker, Parts, Stop, Stopping, node as at_node};
+use crate::state::layer::Layer;
 use crate::tokens::Held;
 use crate::walk::loops::Handed;
 use crate::walk::meetings::Most;
@@ -378,24 +379,24 @@ pub(crate) fn answering(
 /// for the step to say.
 /// Time: the cost of `read` once, and again for each round that keeps
 /// a part, at most the parts of the heads that wait.
-pub(crate) fn where_it_stands<'s, T>(
-    check: &mut Checker<'s>,
-    mut read: impl FnMut(&mut Checker<'s>) -> Stopping<T>,
+pub(crate) fn where_it_stands<'s, L: crate::state::layer::Layer<'s>, T>(
+    check: &mut L,
+    mut read: impl FnMut(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
     loop {
-        let start = check.reading_starts();
+        let start = check.checker().reading_starts();
         let answer = read(check);
-        if !any_waits(check) {
+        if !any_waits(check.checker()) {
             return answer;
         }
-        let mut rested = check.rested_on(start);
+        let mut rested = check.checker().rested_on(start);
         // A reading that refuses for an unknown rested on it.
         if let Err(Stop::Refusal(luminus_rules::Refusal::Stuck(on))) = &answer
             && !rested.contains(on)
         {
             rested.push(*on);
         }
-        if !kept_rested(check, &rested)? {
+        if !kept_rested(check.checker(), &rested)? {
             return answer;
         }
     }
@@ -405,9 +406,9 @@ pub(crate) fn where_it_stands<'s, T>(
 /// a refusal for an unknown is what the reading rested on, as through the
 /// door, and where it reaches no part to keep it is the answer, as any
 /// other refusal. Time: as `where_it_stands`.
-pub(crate) fn refusing_where_it_stands<'s, T>(
-    check: &mut Checker<'s>,
-    mut read: impl FnMut(&mut Checker<'s>) -> Result<T, luminus_rules::Refusal>,
+pub(crate) fn refusing_where_it_stands<'s, L: crate::state::layer::Layer<'s>, T>(
+    check: &mut L,
+    mut read: impl FnMut(&mut L) -> Result<T, luminus_rules::Refusal>,
 ) -> Stopping<Result<T, luminus_rules::Refusal>> {
     let answer = where_it_stands(check, |check| match read(check) {
         Err(luminus_rules::Refusal::Stuck(on)) => {
@@ -456,16 +457,16 @@ pub(crate) fn is_whole(check: &mut Checker<'_>, token: Value, part: Value) -> St
 /// (`Check::compared_as_it_stands`), so it is the only thing done again.
 /// Time: one comparison, and one more for each round that keeps a part,
 /// at most the parts of the heads that wait.
-fn compared_where_it_stands(
-    check: &mut Checker<'_>,
-    compare: impl Fn(&mut Checker<'_>) -> Result<AsItStands, luminus_rules::Wrong>,
+fn compared_where_it_stands<'s, L: crate::state::layer::Layer<'s>>(
+    check: &mut L,
+    compare: impl Fn(&mut L) -> Result<AsItStands, luminus_rules::Wrong>,
 ) -> Stopping<bool> {
     loop {
         match compare(check)? {
             AsItStands::Equal => return Ok(true),
             AsItStands::Apart => return Ok(false),
             AsItStands::Waits(on) => {
-                if !any_waits(check) || !kept_rested(check, &on)? {
+                if !any_waits(check.checker()) || !kept_rested(check.checker(), &on)? {
                     return Ok(false);
                 }
             }

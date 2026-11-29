@@ -26,6 +26,7 @@
 use crate::asking::operands::Operand;
 use crate::search::decisions::{HELD, Held};
 use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::layer::Layer;
 use crate::state::resolve::{InTable, Instanced};
 use crate::walk::operators::{Domain, Operation, Spelling};
 use luminus_diagnostics::{Code, Message, Value as Named};

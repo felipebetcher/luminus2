@@ -167,11 +167,11 @@ The checker holds the check and its own state side by side
 `check_block` makes, walks the block with, and takes apart once the walk
 is done to freeze the check. A function of the checker is given both; a function
 of the rules is given the check alone, and reaches nothing of the
-checker by its type. Each bracket the checker runs its code inside
-is a method of `Checker`, which opens it, runs the code and closes it on
-every path; so does a level of its walk that nests, run on the stack
-the check grows (`Work::stack`), so one bound holds over the walks of
-the rules and the checker's.
+checker by its type. Each layer of the checker drives the rules
+(`Driver`), so a bracket of the rules hands its code the layer that
+opened it; a level of the checker's walk that nests runs on the stack
+the check grows (`Layer::nested`, `Work::stack`), so one bound holds
+over the walks of the rules and the checker's.
 
 Evaluation is no rule, and lives below the rules (`luminus_values`):
 the layer of work holds its state as one value (`Work::state`), asks it
@@ -293,11 +293,19 @@ unknowns, the logs and the lookups), `report/` (what it says), `asking/`
 (the readers and askers of the rules), `search/` (the search for
 proofs), `tokens/` (the search for tokens and the stages that fill what
 a statement left open) and `walk/` (the walk over the source, the top).
+Each folder is a layer, a struct that holds the layer below and reaches
+it by dereference, as the rules' layers do (`state/layer.rs`): the
+`Checker` at the bottom and the walk's `Walking` at the top, whose
+fields only the walk reads. A function is given its own layer and calls
+those below through the dereference; one below that runs code of a
+layer above, an attempt or a level that nests, is generic over the
+layer given (`Layer`) and hands the code that layer back. Each layer
+marks its own fields, and an attempt marks the layer it is given.
 A function calls functions of its folder and of the folders below it,
 and none above (`luminus_cli/tests/structure.rs`,
 `no_folder_of_the_checker_calls_one_above`). A step woken is taken up by
 the layer it is a step of, which drains its own and those below and
-never one above (`state/unknowns.rs`, `Layer`): a comparison or a kind
+never one above (`state/unknowns.rs`, `TakenUpBy`): a comparison or a kind
 by the askers (`asking/woken.rs`), the stages by their driver
 (`tokens/stages.rs`), a walk by the walk alone, where a part is walked
 and where a statement, a block or a definition ends (`walk/steps.rs`,

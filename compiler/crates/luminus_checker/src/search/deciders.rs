@@ -83,6 +83,7 @@ use luminus_rules::{
 use crate::asking::unify::{Fact, Own, in_own_scope};
 use crate::report::blame::blame;
 use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::layer::Layer;
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
 use luminus_structures::natural;
@@ -1123,17 +1124,20 @@ fn run(
 /// where none is: what a search may spend is one budget for the
 /// outermost goal and every goal asked while it is. The one maker of
 /// the budget (`budget`).
-fn searching<T>(check: &mut Checker<'_>, ask: impl FnOnce(&mut Checker<'_>) -> T) -> T {
-    let outer = check.state.searching;
+fn searching<'s, L: crate::state::layer::Layer<'s>, T>(
+    check: &mut L,
+    ask: impl FnOnce(&mut L) -> T,
+) -> T {
+    let outer = check.checker().state.searching;
     if outer.is_none() {
-        let limits = check.limits();
-        check.state.searching = Some(crate::state::checker::Searching {
+        let limits = check.checker().limits();
+        check.checker().state.searching = Some(crate::state::checker::Searching {
             splits: limits.splits,
             operations: limits.operations,
         });
     }
     let asked = ask(check);
-    check.state.searching = outer;
+    check.checker().state.searching = outer;
     asked
 }
 

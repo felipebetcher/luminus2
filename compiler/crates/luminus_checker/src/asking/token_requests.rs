@@ -9,6 +9,7 @@
 //! it stands.
 
 use crate::state::checker::{Checker, Stopping};
+use crate::state::layer::Layer;
 use crate::tokens::request::{Bound, Headed, Matched, Variable};
 use crate::tokens::{Asked, CallInWork, Roles};
 use luminus_rules::{Local, Shape, Value};

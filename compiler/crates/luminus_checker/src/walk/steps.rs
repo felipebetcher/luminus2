@@ -69,10 +69,12 @@ use luminus_rules::{Expected, Later, Refusal, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 
 use crate::report::blame::blame;
-use crate::state::checker::{Checker, Stop, Stopping};
+use crate::state::checker::{Stop, Stopping};
+use crate::state::layer::Layer;
 use crate::state::unknowns::Waits;
 use crate::tokens::checked::checked;
 use crate::walk::expression::{call, check_against, match_on, project};
+use crate::walk::layer::Walking;
 use crate::walk::tuples::tuple_of_its_fields;
 use luminus_names::names::At;
 
@@ -205,14 +207,14 @@ enum Choice {
 
 /// Takes up a walk that chose for itself at an end, and then what that
 /// wakes (`drain`).
-pub(crate) fn take_up_chosen(check: &mut Checker<'_>, chosen: Chosen) -> Stopping<()> {
+pub(crate) fn take_up_chosen(check: &mut Walking<'_>, chosen: Chosen) -> Stopping<()> {
     take_up_alone(check, chosen.kept, Some(chosen.choice))?;
     drain(check)
 }
 
 /// Takes up what was woken, of every layer, until nothing is
 /// (`drain_since`).
-pub(crate) fn drain(check: &mut Checker<'_>) -> Stopping<()> {
+pub(crate) fn drain(check: &mut Walking<'_>) -> Stopping<()> {
     drain_since(check, 0)
 }
 
@@ -228,15 +230,18 @@ pub(crate) fn drain(check: &mut Checker<'_>) -> Stopping<()> {
 /// level of the stack for each walk taken up. Where the run holds what is
 /// woken to the end of the statement, nothing is taken up here.
 /// O(the steps taken up) beside what each costs.
-pub(crate) fn drain_since(check: &mut Checker<'_>, mark: usize) -> Stopping<()> {
+pub(crate) fn drain_since(check: &mut Walking<'_>, mark: usize) -> Stopping<()> {
     let woken = check.limits().tuning.woken;
     if crate::state::checker::unknowns(check).holds_woken(woken) {
         return Ok(());
     }
     let mut mark = mark;
-    while let Some(kept) =
-        crate::state::unknowns::next_ready(check, mark, woken, crate::state::unknowns::Layer::Walk)
-    {
+    while let Some(kept) = crate::state::unknowns::next_ready(
+        check,
+        mark,
+        woken,
+        crate::state::unknowns::TakenUpBy::Walk,
+    ) {
         match crate::state::checker::step(check, kept).what {
             // A walk taken up may solve what wakes the next, which is
             // taken up after it, before anything woken earlier.
@@ -255,13 +260,13 @@ pub(crate) fn drain_since(check: &mut Checker<'_>, mark: usize) -> Stopping<()> 
 /// reads no part of it still open that could go on. A `match` that read
 /// an operand still open would wait, and one taken up after the loop
 /// around it went on no longer stands in that loop.
-pub(crate) fn part_ends(check: &mut Checker<'_>, mark: usize) -> Stopping<()> {
+pub(crate) fn part_ends(check: &mut Walking<'_>, mark: usize) -> Stopping<()> {
     crate::asking::unify::at_an_end(check, |check| drain_since(check, mark))
 }
 
 /// Takes up a walk: its step goes on where it stood, or what it chose at
 /// an end is walked, and its term solves the unknown that stood for it.
-fn take_up_alone(check: &mut Checker<'_>, kept: u32, chosen: Option<Choice>) -> Stopping<()> {
+fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> Stopping<()> {
     let waiting = crate::state::checker::unknowns(check).step_mut(kept);
     if !matches!(waiting.what, Waits::Walk(_)) {
         return Ok(());
@@ -362,7 +367,7 @@ fn take_up_alone(check: &mut Checker<'_>, kept: u32, chosen: Option<Choice>) -> 
 /// part's events stand where the walk stood (`Check::taken_up`), and its
 /// term is the unknown's value. O(the two comparisons).
 fn solved_meanwhile(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     placeholder: Unknown,
     typed: Typed,
     at: At,
@@ -389,7 +394,7 @@ fn solved_meanwhile(
 impl<'s> Step<'s> {
     /// Walks what the step chose at an end (`Chosen`): the rule of its
     /// form, which does not wait on the type it waited on.
-    fn chosen(self, check: &mut Checker<'s>, choice: Choice) -> Stopping<Typed> {
+    fn chosen(self, check: &mut Walking<'s>, choice: Choice) -> Stopping<Typed> {
         let statement = check.state.statement;
         match (self, choice) {
             (Self::Check { node, expected }, Choice::OwnTuple) => {
@@ -439,7 +444,7 @@ impl<'s> Step<'s> {
 
     /// Goes on with the step: its part, of the type it finds where it
     /// was given none.
-    fn go_on(self, check: &mut Checker<'s>) -> Stopping<Typed> {
+    fn go_on(self, check: &mut Walking<'s>) -> Stopping<Typed> {
         match self {
             Self::Check { node, expected } => check_against(check, node, expected),
             Self::Project {
@@ -520,7 +525,7 @@ impl<'s> Walk<'s> {
 /// lambda whose type is known at its head by then, a function type,
 /// takes its binders from it with what is left open (`walk/functions.rs`).
 /// Any other waits on.
-pub(crate) fn chooses(check: &mut Checker<'_>, kept: u32) -> Stopping<Option<Chosen>> {
+pub(crate) fn chooses(check: &mut Walking<'_>, kept: u32) -> Stopping<Option<Chosen>> {
     let Waits::Walk(walk) = &crate::state::checker::step(check, kept).what else {
         return Ok(None);
     };
@@ -540,7 +545,7 @@ pub(crate) fn chooses(check: &mut Checker<'_>, kept: u32) -> Stopping<Option<Cho
 /// number whose type nothing gave is decided, and so is a comparison of
 /// operands whose type nothing gave, which compares numbers
 /// (`language/values.md`, Literals).
-pub(crate) fn decided(check: &Checker<'_>, kept: u32) -> Option<Chosen> {
+pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
     let Waits::Walk(walk) = &crate::state::checker::step(check, kept).what else {
         return None;
     };

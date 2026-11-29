@@ -6,7 +6,8 @@
 //! Time: one member written for each log declared.
 
 use crate::asking::log_entries::monoid_type;
-use crate::state::checker::{Checker, Stopping};
+use crate::state::checker::Stopping;
+use crate::walk::layer::Walking;
 use luminus_rules::Value;
 use luminus_rules::terms::{Kind, Member, Target};
 use luminus_syntax::{Node, Token};
@@ -18,7 +19,7 @@ use luminus_syntax::{Node, Token};
 /// values leave to find is found as the statement's own, after its type:
 /// `first` is the first unknown of the statement.
 pub(crate) fn declared(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     (node, logs): (Node, &[(Token, Node)]),
     (former, type_): (Member, Value),
     first: usize,
@@ -49,7 +50,7 @@ pub(crate) fn declared(
 /// The member a log's monoid is: `function (the binders up to the
 /// index) -> Monoid(the index's type)`, its body the value written.
 pub(crate) fn monoid_member(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     value: Node,
     type_: Value,
     binder: usize,

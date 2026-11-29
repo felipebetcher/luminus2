@@ -83,6 +83,7 @@ use luminus_rules::{
 
 use crate::report::blame::{blame, open_message, open_section};
 use crate::state::checker::{Checker, Stop, Stopping};
+use crate::state::layer::Layer;
 use crate::state::unknowns::{Purpose, Waiting, Waits};
 use luminus_names::names::{At, Place};
 use luminus_structures::Map;
@@ -952,13 +953,13 @@ fn solved_as(
 /// up there, so what a statement ends with, as a signature before its
 /// body, is whole before what it types is read, as Lean and Agda finish
 /// a header before its body.
-pub(crate) fn at_an_end<T>(
-    check: &mut Checker<'_>,
-    end: impl FnOnce(&mut Checker<'_>) -> Stopping<T>,
+pub(crate) fn at_an_end<'s, L: crate::state::layer::Layer<'s>, T>(
+    check: &mut L,
+    end: impl FnOnce(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
-    let was = crate::state::checker::unknowns(check).ends();
+    let was = crate::state::checker::unknowns(check.checker()).ends();
     let ended = end(check);
-    crate::state::checker::unknowns(check).ended(was);
+    crate::state::checker::unknowns(check.checker()).ended(was);
     ended
 }
 
@@ -2264,14 +2265,15 @@ impl Own {
 /// force (`Check::in_scope_of`). The only maker of an `Own`. O(the
 /// binders between the two scopes), none where the walk stands there
 /// already.
-pub(crate) fn in_own_scope<'s, T>(
-    check: &mut Checker<'s>,
+pub(crate) fn in_own_scope<'s, L: crate::state::layer::Layer<'s>, T>(
+    check: &mut L,
     unknown: Unknown,
-    stage: impl FnOnce(&mut Checker<'s>, &Own) -> T,
+    stage: impl FnOnce(&mut L, &Own) -> T,
 ) -> Result<T, Wrong> {
     let own = Own { unknown };
-    let standing = crate::state::checker::standing_of(check, unknown);
-    let here = check.state.standing(check.writer().environment_now());
+    let standing = crate::state::checker::standing_of(check.checker(), unknown);
+    let environment = check.checker().writer().environment_now();
+    let here = check.checker().state.standing(environment);
     if here.scope == standing.scope
         && here.environment == standing.environment
         && (here.self_value, here.self_type) == (standing.self_value, standing.self_type)

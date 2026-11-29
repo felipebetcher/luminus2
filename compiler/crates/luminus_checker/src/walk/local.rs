@@ -67,11 +67,12 @@ use luminus_syntax::{Children, Expression, Node, Token};
 
 use crate::asking::operands::Operand;
 use crate::state::checker::{
-    Checker, Parts, Stop, Stopping, Surroundings, elsewhere, node as at_node, token as at_token,
+    Parts, Stop, Stopping, Surroundings, elsewhere, node as at_node, token as at_token,
 };
 use crate::state::roles::own;
 use crate::walk::expression::call_with;
 use crate::walk::functions::Signature;
+use crate::walk::layer::Walking;
 use luminus_names::names::At;
 
 /// A local of the scope a member closes over, which is a binder of the
@@ -132,7 +133,7 @@ pub(crate) enum Function {
 /// is chosen (`Check::type_chooses_at_compile_time`), asked of the
 /// signature once what it leaves open is filled. A function type is a
 /// type, and no member. O(the binders), beside the walk of the signature.
-pub(crate) fn read(check: &mut Checker<'_>, node: Node) -> Stopping<Function> {
+pub(crate) fn read(check: &mut Walking<'_>, node: Node) -> Stopping<Function> {
     let mut signature = crate::walk::functions::signature(check, node, None, None)?;
     signature.settle(check)?;
     let chooses =
@@ -145,7 +146,7 @@ pub(crate) fn read(check: &mut Checker<'_>, node: Node) -> Stopping<Function> {
 
 /// Whether a function is one the checker runs: its result is written
 /// `constant U`.
-fn runs_in_checker(check: &Checker<'_>, node: Node) -> bool {
+fn runs_in_checker(check: &Walking<'_>, node: Node) -> bool {
     let statement = check.state.statement;
     let Expression::Function {
         result: Some(result),
@@ -164,7 +165,7 @@ fn runs_in_checker(check: &Checker<'_>, node: Node) -> bool {
 /// scope, nor the label of a `type` that closes over one (LUS2018): the
 /// checker decides it at its end, and it is the same function wherever it
 /// is called. The answer is the first such name.
-fn names_a_local(check: &Checker<'_>, node: Node) -> Option<Token> {
+fn names_a_local(check: &Walking<'_>, node: Node) -> Option<Token> {
     let statement = check.state.statement;
     let mut first = None;
     luminus_names::blocks::walk_from(
@@ -186,7 +187,7 @@ fn names_a_local(check: &Checker<'_>, node: Node) -> Option<Token> {
 /// the order of the scope. The label of a `type` around it names the
 /// locals that `type` closes over, since the label stands for the former
 /// at them.
-fn mentioned<'s>(check: &mut Checker<'s>, node: Node) -> Stopping<Vec<Closed<'s>>> {
+fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>>> {
     let statement = check.state.statement;
     let mut named: Vec<&'s str> = Vec::new();
     luminus_names::blocks::walk_from(
@@ -253,16 +254,16 @@ fn mentioned<'s>(check: &mut Checker<'s>, node: Node) -> Stopping<Vec<Closed<'s>
 /// for, by the items of its prefix: the depth of the binder, the name of
 /// the local it closes over, and the binder.
 fn standing_for<'s>(
-    check: &Checker<'s>,
+    check: &Walking<'s>,
     items: &[crate::walk::signatures::Item],
 ) -> Stopping<Vec<(usize, &'s str, Local)>> {
-    let run = &check.state;
+    let run = &check.below.state;
     let mut locals = Vec::new();
     for item in items {
         let crate::walk::signatures::Item::Closed(index, _) = *item else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
-        let closed = &run.closed[index as usize];
+        let closed = &check.closed[index as usize];
         let level = closed.level.ok_or(luminus_rules::Wrong::Malformed)?;
         let level = crate::state::checker::position_of(&run.scope, level)
             .ok_or(luminus_rules::Wrong::Malformed)?;
@@ -274,7 +275,7 @@ fn standing_for<'s>(
     Ok(locals)
 }
 
-fn closed_local<'s>(check: &mut Checker<'s>, name: &'s str, local: Local) -> Closed<'s> {
+fn closed_local<'s>(check: &mut Walking<'s>, name: &'s str, local: Local) -> Closed<'s> {
     Closed {
         name,
         local,
@@ -290,7 +291,7 @@ fn closed_local<'s>(check: &mut Checker<'s>, name: &'s str, local: Local) -> Clo
 /// locals it closes over, its signature the one read where it is
 /// written, and its name the member's from here on.
 pub(crate) fn function(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     name: Token,
     node: Node,
     signature: Signature,
@@ -318,23 +319,23 @@ pub(crate) fn function(
             } => Some(check.state.statement.token_text(label)),
             _ => None,
         };
-        let run = &mut check.state;
+        let run = &mut check.below.state;
         let around = (
             run.of_statement.self_value.replace(member),
-            run.of_statement.self_function.replace(node),
+            check.of_statement.self_function.replace(node),
             std::mem::replace(
-                &mut run.of_statement.self_label,
+                &mut check.of_statement.self_label,
                 label.map(|label| (label, member)),
             ),
-            run.of_statement.self_value_closed.replace(prefix.clone()),
+            check.of_statement.self_value_closed.replace(prefix.clone()),
         );
         let written = function_member(check, member, node, prefix, signature);
-        let run = &mut check.state;
+        let run = &mut check.below.state;
         (
             run.of_statement.self_value,
-            run.of_statement.self_function,
-            run.of_statement.self_label,
-            run.of_statement.self_value_closed,
+            check.of_statement.self_function,
+            check.of_statement.self_label,
+            check.of_statement.self_value_closed,
         ) = around;
         written
     });
@@ -343,7 +344,7 @@ pub(crate) fn function(
 
 /// The function of a member a block binds, over the binders of `prefix`.
 fn function_member<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     member: Member,
     node: Node,
     prefix: Vec<crate::walk::signatures::Item>,
@@ -351,7 +352,7 @@ fn function_member<'s>(
 ) -> Stopping<Member> {
     // The signature is the member's declared type before the body is
     // read, so a call of `self` there is a call of the member.
-    let mut declare = |check: &mut Checker<'s>, signature: &Typed| {
+    let mut declare = |check: &mut Walking<'s>, signature: &Typed| {
         check.rules.declare(member, signature)?;
         let type_ = check.value(signature)?;
         crate::walk::definition::decide_by_type(check, member, type_);
@@ -379,7 +380,7 @@ fn function_member<'s>(
             if written.signature.is_none() {
                 return Err(luminus_rules::Wrong::Malformed.into());
             }
-            check.state.logs.bodies.push((member, written.typed));
+            check.logs.bodies.push((member, written.typed));
             Ok(member)
         }
         Err(stop) => {
@@ -394,7 +395,7 @@ fn function_member<'s>(
 /// types mention, before its declared parameters; its name and `Self`
 /// are the former at those locals.
 pub(crate) fn type_(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     name: Token,
     class: Option<luminus_rules::terms::Class>,
     node: Node,
@@ -407,7 +408,7 @@ pub(crate) fn type_(
 /// whose value where it is written is the former at the locals it closes
 /// over. It belongs to no module (`walk/definition.rs`, `type_over`).
 pub(crate) fn unbound_type(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     class: Option<luminus_rules::terms::Class>,
     node: Node,
 ) -> Stopping<Typed> {
@@ -428,13 +429,13 @@ pub(crate) fn unbound_type(
 ///
 /// Time: the freeze of its members and a lookup of their words; for a
 /// shape new to the run, the facts about levels the check kept so far.
-fn shaped<'s>(check: &mut Checker<'s>, former: Member) -> Stopping<Typed> {
-    let (run, writer) = (&mut check.state, &mut check.rules);
+fn shaped<'s>(check: &mut Walking<'s>, former: Member) -> Stopping<Typed> {
+    let (run, writer) = check.below.state_and_rules();
     let constructors = run.own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]);
     let group: Vec<Member> = std::iter::once(former)
         .chain(constructors.iter().map(|constructor| constructor.member))
         .collect();
-    let before: Vec<(&[Member], &std::sync::Arc<luminus_rules::terms::Block>)> = run
+    let before: Vec<(&[Member], &std::sync::Arc<luminus_rules::terms::Block>)> = check
         .shapes
         .iter()
         .map(|(members, block)| (members.as_slice(), block))
@@ -464,13 +465,12 @@ fn shaped<'s>(check: &mut Checker<'s>, former: Member) -> Stopping<Typed> {
         return Err(Stop::Reported);
     }
     let block = shown.block;
-    let run = &mut check.state;
-    let earlier = run
+    let earlier = check
         .shapes
         .iter()
         .find(|(_, held)| std::sync::Arc::ptr_eq(held, &block))
         .map(|(members, _)| members[0]);
-    run.shapes.push((group, std::sync::Arc::clone(&block)));
+    check.shapes.push((group, std::sync::Arc::clone(&block)));
     if let Some((held, member)) = held(check, &block) {
         return crate::state::resolve::member(check, held, member);
     }
@@ -481,7 +481,7 @@ fn shaped<'s>(check: &mut Checker<'s>, former: Member) -> Stopping<Typed> {
 /// former: of an earlier block of the file, or of a module below it
 /// (`outside::shape`), asked as a question of the block.
 fn held<'s>(
-    check: &Checker<'s>,
+    check: &Walking<'s>,
     block: &std::sync::Arc<luminus_rules::terms::Block>,
 ) -> Option<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)> {
     let names: &'s luminus_names::names::Names = check.state.names;
@@ -491,19 +491,18 @@ fn held<'s>(
 }
 
 fn former_over_locals(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     (name, at, class, node): (Option<Token>, At, Option<luminus_rules::terms::Class>, Node),
 ) -> Stopping<(Member, Vec<Local>)> {
     let self_type = check.state.of_statement.self_type;
     let written = over_locals(check, (name, node, true), |check, prefix| {
-        let run = &mut check.state;
-        let around = run.of_statement.self_closed.replace(prefix.clone());
+        let around = check.of_statement.self_closed.replace(prefix.clone());
         let written = crate::walk::definition::type_in_block(
             check,
             (at, class, node),
             (&prefix, name.is_none()),
         );
-        check.state.of_statement.self_closed = around;
+        check.of_statement.self_closed = around;
         written
     });
     check.state.of_statement.self_type = self_type;
@@ -514,19 +513,19 @@ fn former_over_locals(
 /// mentions, by `write`, and binds its name, where it has one, to it from
 /// here on. The answer is the member and the locals it closes over.
 fn over_locals<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     (name, node, former): (Option<Token>, Node, bool),
-    write: impl FnOnce(&mut Checker<'s>, Vec<crate::walk::signatures::Item>) -> Stopping<Member>,
+    write: impl FnOnce(&mut Walking<'s>, Vec<crate::walk::signatures::Item>) -> Stopping<Member>,
 ) -> Stopping<(Member, Vec<Local>)> {
     let mut closed = mentioned(check, node)?;
     for closed in &mut closed {
         closed.of_former = former;
     }
     let locals: Vec<Local> = closed.iter().map(|closed| closed.local).collect();
-    let run = &mut check.state;
-    let first = run.closed.len();
-    run.closed.extend(closed);
-    let count = run.closed.len() - first;
+    let run = &mut check.below.state;
+    let first = check.closed.len();
+    check.closed.extend(closed);
+    let count = check.closed.len() - first;
     let prefix: Vec<crate::walk::signatures::Item> = (first..first + count)
         .map(|index| crate::walk::signatures::Item::Closed(index as u32, node))
         .collect();
@@ -559,12 +558,11 @@ fn over_locals<'s>(
             labels.push(label);
             continue;
         };
-        let run = &check.state;
         let inside: Option<Vec<crate::walk::signatures::Item>> = standing_for(check, items)?
             .into_iter()
             .map(|(_, _, local)| {
                 (first..first + count)
-                    .find(|&index| run.closed[index].local == local)
+                    .find(|&index| check.closed[index].local == local)
                     .map(|index| crate::walk::signatures::Item::Closed(index as u32, node))
             })
             .collect();
@@ -585,13 +583,13 @@ fn over_locals<'s>(
             write(check, prefix)
         })
     });
-    let run = &mut check.state;
-    run.closed.truncate(first);
+    let run = &mut check.below.state;
+    check.closed.truncate(first);
     let member = written?;
     if let Some(name) = name {
         let depth = run.scope.len();
         let text = run.statement.token_text(name);
-        run.local_members.push(LocalMember {
+        check.local_members.push(LocalMember {
             name: text,
             depth,
             member,
@@ -604,9 +602,9 @@ fn over_locals<'s>(
 
 /// The member a name stands for, where a block bound it so and no local
 /// bound since hides it.
-pub(crate) fn find<'r, 's>(check: &'r Checker<'s>, name: &str) -> Option<&'r LocalMember<'s>> {
-    let run = &check.state;
-    let found = run
+pub(crate) fn find<'r, 's>(check: &'r Walking<'s>, name: &str) -> Option<&'r LocalMember<'s>> {
+    let run = &check.below.state;
+    let found = check
         .local_members
         .iter()
         .rev()
@@ -620,7 +618,7 @@ pub(crate) fn find<'r, 's>(check: &'r Checker<'s>, name: &str) -> Option<&'r Loc
 /// A call of a member a block bound: the member at the locals it closes
 /// over, then at the entries written.
 pub(crate) fn called<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     name: &str,
     entries: Option<Children<'s>>,
@@ -636,7 +634,7 @@ pub(crate) fn called<'s>(
 
 /// A member at the locals it closes over, then at the entries written.
 fn callee_at_locals<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     function: Typed,
     closed: &[Local],
@@ -664,7 +662,7 @@ fn callee_at_locals<'s>(
 }
 
 /// A member a block bound, named where it is no callee (LUS2018).
-pub(crate) fn not_called(check: &mut Checker<'_>, name: Token) -> Stop {
+pub(crate) fn not_called(check: &mut Walking<'_>, name: Token) -> Stop {
     check.state.error_found_by(
         Code::MarkDoesNotFit,
         "values.md#constants-and-keys",
@@ -687,8 +685,8 @@ pub(crate) struct TypeLabel<'s> {
 
 /// The label of a `type` being written that a name is, where no binder
 /// hides it: the innermost of that name.
-pub(crate) fn label<'s>(check: &Checker<'s>, name: &str) -> Option<TypeLabel<'s>> {
-    let run = &check.state;
+pub(crate) fn label<'s>(check: &Walking<'s>, name: &str) -> Option<TypeLabel<'s>> {
+    let run = &check.below.state;
     if run.find(name).is_some() {
         return None;
     }
@@ -702,17 +700,17 @@ pub(crate) fn label<'s>(check: &Checker<'s>, name: &str) -> Option<TypeLabel<'s>
 /// `Self` inside a `type` a block binds: the former at the binders that
 /// stand for the locals it closes over, then at the entries written.
 pub(crate) fn self_called<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     entries: Option<Children<'s>>,
     subject: Subject,
 ) -> Stopping<Typed> {
-    let run = &check.state;
+    let run = &check.below.state;
     let former = run
         .of_statement
         .self_type
         .ok_or(luminus_rules::Wrong::Malformed)?;
-    let closed = run.of_statement.self_closed.clone().unwrap_or_default();
+    let closed = check.of_statement.self_closed.clone().unwrap_or_default();
     member_at(check, node, (former, &closed), entries, subject)
 }
 
@@ -721,19 +719,19 @@ pub(crate) fn self_called<'s>(
 /// the binders that stand for the locals it closes over, then at the
 /// entries written.
 pub(crate) fn member_at<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     (former, closed): (Member, &[crate::walk::signatures::Item]),
     entries: Option<Children<'s>>,
     subject: Subject,
 ) -> Stopping<Typed> {
-    let run = &check.state;
+    let run = &check.below.state;
     let mut levels = Vec::new();
     for item in closed {
         let crate::walk::signatures::Item::Closed(index, _) = *item else {
             return Err(luminus_rules::Wrong::Malformed.into());
         };
-        let level = run.closed[index as usize]
+        let level = check.closed[index as usize]
             .level
             .and_then(|level| crate::state::checker::position_of(&run.scope, level))
             .ok_or(luminus_rules::Wrong::Malformed)?;

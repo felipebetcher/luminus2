@@ -6,9 +6,10 @@
 //! Time: one call written for each fact thawed.
 
 use crate::asking::token_requests::Head;
-use crate::state::checker::{Checker, Stopping};
+use crate::state::checker::Stopping;
 use crate::tokens::moves::{Applied, instance_mentioned, instance_of};
 use crate::tokens::{Asked, Roles, value_operand};
+use crate::walk::layer::Walking;
 use luminus_names::Role;
 use luminus_rules::{Typed, Value};
 use luminus_syntax::Node;
@@ -17,10 +18,10 @@ use luminus_syntax::Node;
 /// fact gave since `since`: each `instance.freeze(at)` at its address, a
 /// statement whose token the search finds, given back by the call that
 /// read it.
-pub(crate) fn refrozen<'s>(check: &mut Checker<'s>, since: usize) -> Stopping<()> {
+pub(crate) fn refrozen<'s>(check: &mut Walking<'s>, since: usize) -> Stopping<()> {
     let thawed = check.state.logs.thawed.split_off(since);
     for (address, node, former) in thawed {
-        let mut walk = move |check: &mut Checker<'s>| frozen_again(check, node, address, former);
+        let mut walk = move |check: &mut Walking<'s>| frozen_again(check, node, address, former);
         let since = crate::asking::unify::Since::begin(check);
         crate::walk::statements::bind_walked(check, node, &mut walk)?;
         crate::walk::ends::settle_statement(check, since)?;
@@ -32,7 +33,7 @@ pub(crate) fn refrozen<'s>(check: &mut Checker<'s>, since: usize) -> Stopping<()
 /// gave since `since` to a read, which gave them back: so a read through
 /// a fact is whole wherever it stands, at the end of a path as well as in
 /// a statement.
-pub(crate) fn refrozen_in_front(check: &mut Checker<'_>, since: usize) -> Stopping<()> {
+pub(crate) fn refrozen_in_front(check: &mut Walking<'_>, since: usize) -> Stopping<()> {
     let thawed = check.state.logs.thawed.split_off(since);
     for (address, node, former) in thawed {
         let began = check.began();
@@ -47,7 +48,7 @@ pub(crate) fn refrozen_in_front(check: &mut Checker<'_>, since: usize) -> Stoppi
 /// The call `instance.freeze(at = address)` of the instance of
 /// `Freezable` at the former, its token found by the search.
 pub(crate) fn frozen_again(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     address: Value,
     former: luminus_names::names::Key,

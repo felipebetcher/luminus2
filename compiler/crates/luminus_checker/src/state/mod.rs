@@ -9,6 +9,7 @@ pub(crate) mod checker;
 pub(crate) mod context;
 pub(crate) mod dependents;
 pub(crate) mod kept;
+pub(crate) mod layer;
 pub(crate) mod logs;
 pub(crate) mod path_index;
 pub(crate) mod resolve;

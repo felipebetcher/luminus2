@@ -647,23 +647,28 @@ pub(super) fn cast_fit(
 /// statement in work with no name: the local bound. The part and its
 /// cast stand as the value of that name, held as its type holds it,
 /// whatever position the statement in work stands in.
-pub(super) fn cast_in_front(
-    check: &mut Checker<'_>,
+pub(super) fn cast_in_front<'s, L: crate::state::layer::Layer<'s>>(
+    check: &mut L,
     node: Node,
-    walk: &(dyn Fn(&mut Checker<'_>) -> Stopping<Typed> + Sync),
+    walk: &(dyn Fn(&mut L) -> Stopping<Typed> + Sync),
     expected: Value,
 ) -> Stopping<Local> {
-    let Some(statement) = crate::tokens::in_front::statement_began(check) else {
-        return Err(no_room(check, node));
+    let Some(statement) = crate::tokens::in_front::statement_began(check.checker()) else {
+        return Err(no_room(check.checker(), node));
     };
     let made = crate::tokens::in_front::write_in_front(check, statement, (), |check, ()| {
-        let began = check.began();
+        let began = check.checker().began();
         // Walked apart, as the value of the name, which stands where the
         // statement in front takes it.
         let cast = luminus_rules::Typing::part_apart(check, |check| {
             luminus_rules::Typing::given_to_name(check, expected, |check| {
                 let part = walk(check)?;
-                match crate::tokens::proof_casts::cast_where_equal(check, node, part, expected)? {
+                match crate::tokens::proof_casts::cast_where_equal(
+                    check.checker(),
+                    node,
+                    part,
+                    expected,
+                )? {
                     Ok(cast) => Ok(cast),
                     Err(_) => Err(Stop::from(luminus_rules::Wrong::Malformed)),
                 }
@@ -671,11 +676,11 @@ pub(super) fn cast_in_front(
             .map_err(Stop::from)
             .and_then(|cast| cast)
         })?;
-        crate::tokens::in_front::opened(check, node, began, cast, 1)
+        crate::tokens::in_front::opened(check.checker(), node, began, cast, 1)
     })?;
     match made.as_deref() {
         Some(&[local]) => Ok(local),
-        _ => Err(no_room(check, node)),
+        _ => Err(no_room(check.checker(), node)),
     }
 }
 

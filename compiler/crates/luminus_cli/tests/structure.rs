@@ -840,7 +840,7 @@ const DECIDERS: &[Decider] = &[
         "luminus_checker/",
         &[
             (
-                "luminus_checker/src/state/checker.rs method computed_value",
+                "luminus_checker/src/state/layer.rs free computed_value",
                 "the value of a part the checker computes, the part given up once read",
             ),
             (
@@ -3405,8 +3405,9 @@ fn integer_constants(text: &str) -> Vec<String> {
 }
 
 /// Every table the checker keeps across steps of the walk, the
-/// fields of `CheckerState`, `OfStatement`, `Logs` and its two indices that
-/// are a `Map`, a `Set` or a `Keyed`, each with what it is: an answer read
+/// fields of each layer (`CheckerState`, `Walking`), of each `OfStatement`
+/// and `Logs`, and of the two indices that are a `Map`, a `Set` or a
+/// `Keyed`, each with what it is: an answer read
 /// again, with what keeps it where it holds (a `Stamp` of what its reading
 /// read, `luminus_checker`, `state/kept.rs`), or no answer and what it is. A
 /// table added fails here until it says which.
@@ -3428,7 +3429,7 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the constructors of each `type` of the block",
     ),
     (
-        "luminus_checker/src/state/checker.rs CheckerState fields",
+        "luminus_checker/src/walk/layer.rs Walking fields",
         "no answer: where each constructor of the block was written",
     ),
     (
@@ -3452,7 +3453,7 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: the chain of goals the table of instances gave, by the unknown of each premise, which a goal that repeats an ancestor reads (`instances.rs`, `from_table`); an attempt given up takes back what it entered",
     ),
     (
-        "luminus_checker/src/state/checker.rs OfStatement ends_at",
+        "luminus_checker/src/walk/layer.rs OfStatement ends_at",
         "no answer: the part in work each block, `match` or loop ends, by its node",
     ),
     (
@@ -3468,7 +3469,7 @@ const TABLES: &[(&str, &str)] = &[
         "no answer: what a hole a part left to the stages says where it fails",
     ),
     (
-        "luminus_checker/src/state/logs.rs Logs cells",
+        "luminus_checker/src/walk/layer.rs Logs cells",
         "no answer: the cell of each local with an address in scope",
     ),
     (
@@ -3574,6 +3575,7 @@ fn every_table_of_the_checker_is_listed() {
         for (owner, opening) in [
             ("CheckerState", "pub(crate) struct CheckerState<'s>"),
             ("OfStatement", "pub(crate) struct OfStatement<'s>"),
+            ("Walking", "pub(crate) struct Walking<'s>"),
             ("Logs", "logs! "),
             ("Hypotheses", "pub(crate) struct Hypotheses"),
             ("Dependents", "pub(crate) struct Dependents"),

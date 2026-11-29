@@ -73,9 +73,10 @@
 
 use crate::asking::unify::{Since, at_an_end};
 use crate::report::blame::{open_message, open_section};
-use crate::state::checker::{Checker, Stopping};
+use crate::state::checker::Stopping;
 use crate::state::unknowns::Purpose;
 use crate::tokens::stages::{Ending, Over, ask_at_last, propositions_with_unknowns, stages};
+use crate::walk::layer::Walking;
 use crate::walk::steps::drain;
 use crate::walk::steps::take_up_chosen;
 use luminus_diagnostics::{Code, Message};
@@ -96,12 +97,12 @@ use luminus_syntax::Expression;
 /// and each walk is looked at once, by the innermost statement around
 /// it: O(those the statement made) for each stage, beside what each
 /// solution wakes.
-pub(crate) fn settle_statement(check: &mut Checker<'_>, since: Since) -> Stopping<()> {
+pub(crate) fn settle_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
     at_an_end(check, |check| settled_statement(check, since))
 }
 
 /// `settle_statement`, where held wakes are taken up.
-pub(crate) fn settled_statement(check: &mut Checker<'_>, since: Since) -> Stopping<()> {
+pub(crate) fn settled_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
     drain(check)?;
     stages(check, Over::Unsettled(since.unknowns), Ending::Statement)?;
     propositions_with_unknowns(check, since.unknowns)?;
@@ -127,7 +128,7 @@ pub(crate) fn settled_statement(check: &mut Checker<'_>, since: Since) -> Stoppi
 }
 
 /// `finish`, where held wakes are taken up.
-pub(crate) fn finished(check: &mut Checker<'_>, first: usize) -> Stopping<()> {
+pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     settle_statement(check, Since::WHOLE)?;
     // The literals are decided first: a number that still waits on its
     // type is of the numbers the checker reasons with, where nothing
@@ -162,7 +163,7 @@ pub(crate) fn finished(check: &mut Checker<'_>, first: usize) -> Stopping<()> {
         return Ok(());
     };
     let entry = crate::state::checker::unknowns(check).at(index).clone();
-    let run = &mut check.state;
+    let run = &mut check.below.state;
     let (at, unknown) = (entry.place.at, entry.unknown);
     if let (Purpose::Part, At::Node(node)) = (&entry.role, at) {
         // The walk of a part waited to the end on the type it reads.
@@ -192,7 +193,7 @@ pub(crate) fn finished(check: &mut Checker<'_>, first: usize) -> Stopping<()> {
                 }
                 None => None,
             };
-            let run = &mut check.state;
+            let run = &mut check.below.state;
             let Some(expected) = typed else {
                 return Err(run.error(
                     Code::ConstructorWithoutType,
@@ -234,7 +235,7 @@ pub(crate) fn finished(check: &mut Checker<'_>, first: usize) -> Stopping<()> {
 /// Ends a definition: the comparisons that still wait are asked at last,
 /// and an unknown made since `first` that has no solution cannot be
 /// inferred.
-pub(crate) fn finish(check: &mut Checker<'_>, first: usize) -> Stopping<()> {
+pub(crate) fn finish(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     check.state.finishing = true;
     let finished = at_an_end(check, |check| finished(check, first));
     // A declared type finishes before its body is walked: the body is

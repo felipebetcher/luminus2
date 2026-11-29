@@ -38,7 +38,7 @@
 //! rules say it gave a value or a kind (`told`).
 //!
 //! **Who takes a step up.** A step woken is taken up by the layer of the
-//! checker it is a step of (`Layer`): a comparison or a kind by the
+//! checker it is a step of (`TakenUpBy`): a comparison or a kind by the
 //! askers (`asking/woken.rs`), the stages by their driver
 //! (`tokens/stages.rs`), a walk by the walk (`walk/steps.rs`). Each
 //! layer drains its own and those below, never one above, as Lean's
@@ -158,7 +158,7 @@ impl<'s> Waiting<'s> {
 
 /// The layers of the checker that take up a step woken, lowest first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Layer {
+pub(crate) enum TakenUpBy {
     /// A comparison the rules owe and a kind (`asking/woken.rs`).
     Asking,
     /// The stages of an unknown (`tokens/stages.rs`).
@@ -172,11 +172,11 @@ const LAYERS: usize = 3;
 
 impl Waits<'_> {
     /// The layer that takes the step up.
-    fn layer(&self) -> Layer {
+    fn layer(&self) -> TakenUpBy {
         match self {
-            Waits::Owed(_) | Waits::Kind(_) | Waits::Done => Layer::Asking,
-            Waits::Stages { .. } => Layer::Tokens,
-            Waits::Walk(_) => Layer::Walk,
+            Waits::Owed(_) | Waits::Kind(_) | Waits::Done => TakenUpBy::Asking,
+            Waits::Stages { .. } => TakenUpBy::Tokens,
+            Waits::Walk(_) => TakenUpBy::Walk,
         }
     }
 }
@@ -473,7 +473,7 @@ impl<'s> Unknowns<'s> {
     /// first, or, as a test of that order, the first, which costs the
     /// steps woken after it. O(the layers), and the steps after it where
     /// the first is taken.
-    fn next_ready(&mut self, mark: usize, woken: Woken, layer: Layer) -> Option<u32> {
+    fn next_ready(&mut self, mark: usize, woken: Woken, layer: TakenUpBy) -> Option<u32> {
         let mut best: Option<(usize, usize, u32)> = None;
         for queue in 0..=layer as usize {
             let ready = &self.ready[queue];
@@ -690,7 +690,7 @@ pub(crate) fn next_ready(
     check: &mut Checker<'_>,
     mark: usize,
     woken: Woken,
-    layer: Layer,
+    layer: TakenUpBy,
 ) -> Option<u32> {
     told(check);
     crate::state::checker::unknowns(check).next_ready(mark, woken, layer)

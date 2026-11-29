@@ -32,13 +32,14 @@ use luminus_syntax::{Children, Node};
 
 use crate::asking::library::ArrayType;
 use crate::asking::library::{array_type, natural_expected, natural_value};
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::checker::{Stop, Stopping, node as at_node};
 use crate::tokens::checked::sized;
 use crate::walk::expression::check_against;
+use crate::walk::layer::Walking;
 use luminus_names::role_table::Role;
 
 /// Whether nothing runs where the part in work stands.
-fn erased_here(check: &Checker<'_>) -> bool {
+fn erased_here(check: &Walking<'_>) -> bool {
     matches!(
         check.standing(),
         Standing::Erased
@@ -50,9 +51,9 @@ fn erased_here(check: &Checker<'_>) -> bool {
 }
 
 /// `List(Content(held))`, the type of the cells of an array of `held`.
-fn cells_type(check: &mut Checker<'_>, node: Node, held: Value) -> Stopping<Value> {
+fn cells_type(check: &mut Walking<'_>, node: Node, held: Value) -> Stopping<Value> {
     let mut member = |name: Role| {
-        let (run, writer) = (&mut check.state, &mut check.rules);
+        let (run, writer) = check.below.state_and_rules();
         let (block, member) = run.role(name)?;
         Some(writer.import(block, member))
     };
@@ -72,7 +73,7 @@ fn cells_type(check: &mut Checker<'_>, node: Node, held: Value) -> Stopping<Valu
 /// The array type of `held` and a closed length, at the former of
 /// `like`.
 fn array_at(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     like: ArrayType,
     length: &[u32],
@@ -82,7 +83,7 @@ fn array_at(
 }
 
 /// The array of the element of `like` at a length that is a value.
-fn array_of_length(check: &mut Checker<'_>, like: ArrayType, length: Value) -> Stopping<Value> {
+fn array_of_length(check: &mut Walking<'_>, like: ArrayType, length: Value) -> Stopping<Value> {
     let Some((former, _)) = crate::asking::shapes::called(
         check,
         crate::asking::shapes::Stands::AsItStands,
@@ -104,14 +105,14 @@ fn array_of_length(check: &mut Checker<'_>, like: ArrayType, length: Value) -> S
 }
 
 /// A type a rule may ask a part at, from its value.
-fn expected_of(check: &mut Checker<'_>, type_: Value) -> Stopping<Expected> {
+fn expected_of(check: &mut Walking<'_>, type_: Value) -> Stopping<Expected> {
     let typed = check.written_typed(type_)?;
     Ok(check.as_expected(&typed)?)
 }
 
 /// A list written where an array is expected; none where none is.
 pub(crate) fn list(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     items: Children<'_>,
     expected: Expected,
@@ -121,7 +122,7 @@ pub(crate) fn list(
     };
     let items: Vec<Node> = items.collect();
     let count = natural::from_word(items.len() as u64);
-    let walk = move |check: &mut Checker<'_>, position: usize, asked: Expected| {
+    let walk = move |check: &mut Walking<'_>, position: usize, asked: Expected| {
         let began = check.began();
         let typed = check_against(check, items[position], asked)?;
         crate::walk::front::named(check, items[position], began, typed)
@@ -131,7 +132,7 @@ pub(crate) fn list(
 
 /// `[e; n]` where an array is expected; none where none is.
 pub(crate) fn repeated(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     item: Node,
     count: Node,
@@ -167,7 +168,7 @@ pub(crate) fn repeated(
             let at_count = array_of_length(check, array, length)?;
             let asked = expected_of(check, at_count)?;
             let cells = cells_type(check, node, array.held)?;
-            let walk = move |check: &mut Checker<'_>, _: usize, asked: Expected| {
+            let walk = move |check: &mut Walking<'_>, _: usize, asked: Expected| {
                 let began = check.began();
                 let typed = check_against(check, item, asked)?;
                 crate::walk::front::named(check, item, began, typed)
@@ -187,7 +188,7 @@ pub(crate) fn repeated(
             ),
         ));
     };
-    let walk = move |check: &mut Checker<'_>, _: usize, asked: Expected| {
+    let walk = move |check: &mut Walking<'_>, _: usize, asked: Expected| {
         let began = check.began();
         let typed = check_against(check, item, asked)?;
         crate::walk::front::named(check, item, began, typed)
@@ -199,13 +200,13 @@ pub(crate) fn repeated(
 /// node, where nothing runs the list of cells seen as the array; at the
 /// length expected where it is that count, and cast to it otherwise.
 fn literal<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     array: ArrayType,
     expected: Expected,
     count: &[u32],
     repeated: bool,
-    mut walk: impl FnMut(&mut Checker<'s>, usize, Expected) -> Stopping<Typed>,
+    mut walk: impl FnMut(&mut Walking<'s>, usize, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     let at_count = match check.closed_natural(array.length)? {
         Some(length) if length == count => None,

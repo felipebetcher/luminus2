@@ -133,6 +133,7 @@ use luminus_rules::{
 
 use crate::search::deciders::{self, Answer, Failure, Proof, Split};
 use crate::state::checker::{Checker, Stopping};
+use crate::state::layer::Layer;
 use crate::state::roles::called;
 use luminus_names::role_table::Role;
 use luminus_structures::{Map, Set};

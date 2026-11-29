@@ -74,6 +74,7 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use crate::search::contents;
 use crate::search::deciders::{Answer, Failure, Goal, Proof, Said, Split};
 use crate::state::checker::{Checker, Stopping};
+use crate::state::layer::Layer;
 use luminus_names::role_table::Role;
 
 /// The decider of `Valid(T, bytes)` (`search/deciders.rs`).

@@ -10,7 +10,8 @@
 use crate::asking::heads::{
     Choice, LogStart, Path, answering, applied, grown, keeps, next, number, opens, waits,
 };
-use crate::state::checker::{Checker, Parts, Stop, Stopping, node as at_node};
+use crate::state::checker::{Parts, Stop, Stopping, node as at_node};
+use crate::walk::layer::Walking;
 use crate::walk::loops::Handed;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_syntax::Node;
@@ -20,7 +21,7 @@ use luminus_syntax::Node;
 /// LUS2001 where an index at a log does not hold the entry's. The answer
 /// is the path's place; where the call stands is told once it
 /// waits (`stands`).
-pub(crate) fn path(check: &mut Checker<'_>, node: Node, head: usize) -> Stopping<usize> {
+pub(crate) fn path(check: &mut Walking<'_>, node: Node, head: usize) -> Stopping<usize> {
     // What the path leaves is read here, so a request on it that waits
     // is answered first (`walk/meetings.rs`, `pressed`).
     crate::walk::meetings::pressed(check)?;
@@ -99,7 +100,7 @@ pub(crate) fn path(check: &mut Checker<'_>, node: Node, head: usize) -> Stopping
 
 /// Decides the head once the body is walked, solves its parts, and wakes
 /// the calls that wait on it.
-pub(crate) fn decide(check: &mut Checker<'_>, head: usize) -> Stopping<()> {
+pub(crate) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
     if !waits(check, head) {
         return Ok(());
     }
@@ -148,7 +149,7 @@ pub(crate) fn decide(check: &mut Checker<'_>, head: usize) -> Stopping<()> {
 /// wait keeps what it reads, and the head is decided over the paths
 /// walked so far. A call walked before that gives a part another value
 /// does not fit its join point, LUS2001 at that call.
-pub(crate) fn decided_where_read(check: &mut Checker<'_>, head: usize) -> Stopping<()> {
+pub(crate) fn decided_where_read(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
     if !waits(check, head) {
         return Ok(());
     }
@@ -166,7 +167,7 @@ pub(crate) fn decided_where_read(check: &mut Checker<'_>, head: usize) -> Stoppi
 /// The parts that fail at some call with every part solved to its
 /// candidate, in an attempt given up.
 pub(crate) fn failing(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     head: usize,
     choices: &[Choice],
 ) -> Stopping<Vec<usize>> {
@@ -205,7 +206,7 @@ pub(crate) fn failing(
 
 /// Whether a part's value at a call is what its candidate is there.
 pub(crate) fn holds(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     head: usize,
     (path, part): (usize, usize),
     choice: Choice,

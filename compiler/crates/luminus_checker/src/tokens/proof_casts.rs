@@ -36,6 +36,7 @@ use crate::asking::library::equation_goal;
 use crate::asking::parts::asked;
 use crate::asking::woken::fits;
 use crate::state::checker::{Checker, Stop, Stopping, Tried, attempt, escaped, node as at_node};
+use crate::state::layer::Layer;
 use crate::tokens::checked::{checked, sort, with_its_type};
 use crate::walk::casts::{Along, Cast, Equation, Pair, Proof};
 use luminus_rules::terms::Kind;
@@ -52,13 +53,13 @@ use luminus_syntax::Node;
 /// sides, and the proof is of their `Equal`, in either order. `value` is
 /// given the type `F(from)` and answers the value cast. The answer is the
 /// cast and the type `F(to)` it is of.
-pub(crate) fn cast_over<'s>(
-    check: &mut Checker<'s>,
+pub(crate) fn cast_over<'s, L: crate::state::layer::Layer<'s>>(
+    check: &mut L,
     of: Value,
     (from_side, to_side): (Value, Value),
     (whole, leaf): (Value, Value),
     proof: Value,
-    value: impl FnOnce(&mut Checker<'s>, Expected) -> Stopping<Typed>,
+    value: impl FnOnce(&mut L, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     // The family stands where nothing is counted, three times: made once,
     // in the type the cast is from, and given again in the two others.
@@ -78,33 +79,33 @@ pub(crate) fn cast_over<'s>(
         })
     };
     let mut value = Some(value);
-    let step = check.cast(Fresh::NEW);
+    let step = check.checker().cast(Fresh::NEW);
     crate::asking::parts::driven(check, step, |check, part, expected| match part {
         CastPart::From => {
-            let made = family_of(check, of, whole, leaf)?;
-            let function = check.again(&made)?;
+            let made = family_of(check.checker(), of, whole, leaf)?;
+            let function = check.checker().again(&made)?;
             family = Some(made);
-            applied(check, function, from_side)
+            applied(check.checker(), function, from_side)
         }
         CastPart::To => {
-            let function = again(check, &family)?;
-            applied(check, function, to_side)
+            let function = again(check.checker(), &family)?;
+            applied(check.checker(), function, to_side)
         }
         CastPart::Proof => {
-            let step = check.ap(Fresh::NEW);
+            let step = check.checker().ap(Fresh::NEW);
             crate::asking::parts::driven(check, step, |check, part, expected| match part {
-                ApPart::Family => again(check, &family),
+                ApPart::Family => again(check.checker(), &family),
                 ApPart::Left => Ok(crate::asking::unify::written_back(
-                    check,
+                    check.checker(),
                     from_side,
                     asked(expected)?,
                 )?),
                 ApPart::Right => Ok(crate::asking::unify::written_back(
-                    check,
+                    check.checker(),
                     to_side,
                     asked(expected)?,
                 )?),
-                ApPart::Proof => proved(check, proof),
+                ApPart::Proof => proved(check.checker(), proof),
             })
         }
         CastPart::Value => {

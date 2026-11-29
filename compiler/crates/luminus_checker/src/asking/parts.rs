@@ -22,28 +22,28 @@
 
 use luminus_rules::{Expected, PartStep, Parts, Typed};
 
-use crate::state::checker::{Checker, Stopping};
+use crate::state::checker::Stopping;
 
 /// The rule driven from its first step to the part typed: `part` walks
 /// each part the rule asks, given which part and the type it asks the
 /// part at, where it asks one.
-pub(crate) fn driven<'s, P: Parts>(
-    check: &mut Checker<'s>,
+pub(crate) fn driven<'s, L: crate::state::layer::Layer<'s>, P: Parts>(
+    check: &mut L,
     mut step: PartStep<P>,
-    mut part: impl FnMut(&mut Checker<'s>, P::Part, Option<Expected>) -> Stopping<Typed>,
+    mut part: impl FnMut(&mut L, P::Part, Option<Expected>) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     loop {
         step = match step {
             PartStep::Asks(asking) => {
                 let given = part(check, asking.part(), asking.expected())?;
-                asking.answer(check, given)?
+                asking.answer(check.checker(), given)?
             }
-            PartStep::Waits(waiting) => crate::asking::unify::went_on(check, *waiting)?,
+            PartStep::Waits(waiting) => crate::asking::unify::went_on(check.checker(), *waiting)?,
             PartStep::Rests(rests) => {
-                if crate::asking::heads::kept_where_read(check, rests.met())? {
-                    rests.again(check)?
+                if crate::asking::heads::kept_where_read(check.checker(), rests.met())? {
+                    rests.again(check.checker())?
                 } else {
-                    return Err(rests.refused(check).into());
+                    return Err(rests.refused(check.checker()).into());
                 }
             }
             PartStep::Typed(typed) => return Ok(typed),

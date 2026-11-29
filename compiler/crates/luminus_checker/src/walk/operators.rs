@@ -71,10 +71,12 @@ use crate::asking::instances::{beyond_numbers, is_former, key_of, no_instance, r
 use crate::asking::library::library;
 use crate::asking::operands::Operand;
 use crate::search::decisions::{Decides, Field, Held, decision_at, held};
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::checker::{Stop, Stopping, node as at_node};
+use crate::state::layer::Layer;
 use crate::tokens::checked::{checked, field_written};
 use crate::walk::constructors::construct_numbered;
 use crate::walk::expression::{call_written, check_against, not_built, walked};
+use crate::walk::layer::Walking;
 use luminus_names::role_table::Role;
 
 /// What the operands of an operation are: a number of the table. A
@@ -118,7 +120,7 @@ impl Domain {
     /// What the field of the instance at the domain's former holds.
     pub(crate) fn held<'s>(
         self,
-        check: &mut Checker<'s>,
+        check: &mut crate::state::checker::Checker<'s>,
         what: Held,
     ) -> Stopping<
         Option<(
@@ -261,7 +263,7 @@ impl Operation {
     /// The operation a member of the library is the function of, where
     /// it is one: the member `name` stands for in this file.
     pub(crate) fn of_member(
-        check: &mut Checker<'_>,
+        check: &mut Walking<'_>,
         block: &std::sync::Arc<luminus_rules::terms::Block>,
         member: luminus_rules::terms::Member,
     ) -> Option<Self> {
@@ -276,7 +278,7 @@ impl Operation {
 /// the field of the instance of its trait holds at the head of that type;
 /// none where the table gives the type none.
 pub(crate) fn at_number<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     operation: Operation,
     operand: Value,
 ) -> Stopping<
@@ -325,7 +327,7 @@ enum Callee<'s> {
 
 impl<'s> Callee<'s> {
     /// The callee, mentioned where the operation stands.
-    fn typed(self, check: &mut Checker<'s>, node: Node, form: &'static str) -> Stopping<Typed> {
+    fn typed(self, check: &mut Walking<'s>, node: Node, form: &'static str) -> Stopping<Typed> {
         match self {
             Self::Role(role) => library(check, node, role, form),
             Self::Member(block, member) => crate::state::resolve::member(check, block, member),
@@ -373,7 +375,7 @@ pub(crate) fn number_meet(kinds: impl IntoIterator<Item = Numeric>, below_zero: 
 /// fields of the instances at the former of the operands. Two floats are
 /// what no instance says: IEEE 754's orders and `Same`.
 fn related<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     relation: Relation,
     domain: Option<Domain>,
     proposition: bool,
@@ -462,11 +464,11 @@ impl Spelling<'_> {
 /// constructor with no type before its dot, and whether it is a number
 /// below zero: it takes the type of the other operand.
 /// Whether a part is a number literal below zero.
-pub(crate) fn below_zero(check: &Checker<'_>, node: Node) -> bool {
+pub(crate) fn below_zero(check: &Walking<'_>, node: Node) -> bool {
     is_literal(check, &Operand::Node(node)) == Some(true)
 }
 
-fn is_literal(check: &Checker<'_>, operand: &Operand) -> Option<bool> {
+fn is_literal(check: &Walking<'_>, operand: &Operand) -> Option<bool> {
     let Operand::Node(node) = operand else {
         return None;
     };
@@ -489,7 +491,7 @@ fn is_literal(check: &Checker<'_>, operand: &Operand) -> Option<bool> {
 }
 
 /// Whether a part is an operator of arithmetic.
-fn is_arithmetic(check: &Checker<'_>, node: Node) -> bool {
+fn is_arithmetic(check: &Walking<'_>, node: Node) -> bool {
     matches!(
         check.state.statement.expression(grouped(check, node)),
         Expression::Operation { level, .. } if level != luminus_syntax::Level::Comparison
@@ -499,7 +501,7 @@ fn is_arithmetic(check: &Checker<'_>, node: Node) -> bool {
 /// What a block with no statement inside an expression groups: the
 /// block only groups (`language/values.md`, Hoisting), so an operator of
 /// arithmetic inside it counts as its leaves. A loop over the blocks.
-fn grouped(check: &Checker<'_>, mut node: Node) -> Node {
+fn grouped(check: &Walking<'_>, mut node: Node) -> Node {
     let statement = check.state.statement;
     while let Expression::Block {
         mut items,
@@ -514,7 +516,7 @@ fn grouped(check: &Checker<'_>, mut node: Node) -> Node {
 
 /// An operand walked, where it has a type of its own. One that takes its
 /// type from where it stands is walked once the operation is known.
-pub(crate) fn typed(check: &mut Checker<'_>, operand: Operand) -> Stopping<Operand> {
+pub(crate) fn typed(check: &mut Walking<'_>, operand: Operand) -> Stopping<Operand> {
     match operand {
         Operand::Node(node) if !takes_its_type(check, node) => walked(check, node),
         other => Ok(other),
@@ -525,7 +527,7 @@ pub(crate) fn typed(check: &mut Checker<'_>, operand: Operand) -> Stopping<Opera
 /// number or a constructor written as it stands, an operator of
 /// arithmetic over such parts, and a block that is only its value, one
 /// of those. A loop over a stack of its own.
-pub(crate) fn takes_its_type(check: &Checker<'_>, node: Node) -> bool {
+pub(crate) fn takes_its_type(check: &Walking<'_>, node: Node) -> bool {
     let statement = check.state.statement;
     let mut work = vec![node];
     while let Some(node) = work.pop() {
@@ -553,7 +555,7 @@ pub(crate) fn takes_its_type(check: &Checker<'_>, node: Node) -> bool {
 
 /// What the type of a walked operand is to a number; none for an
 /// operand not walked, and for one whose type is not known yet.
-fn numeric_of(check: &mut Checker<'_>, operand: &Operand) -> Stopping<Option<Numeric>> {
+fn numeric_of(check: &mut Walking<'_>, operand: &Operand) -> Stopping<Option<Numeric>> {
     let Operand::Walked { part, .. } = operand else {
         return Ok(None);
     };
@@ -567,7 +569,7 @@ fn numeric_of(check: &mut Checker<'_>, operand: &Operand) -> Stopping<Option<Num
 /// The operands of one level, read from the left, against the type
 /// expected of the whole: a comparison, or a chain of arithmetic.
 pub(crate) fn operation<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     operands: Operands<'s>,
     asked: Option<Expected>,
@@ -591,7 +593,7 @@ pub(crate) fn operation<'s>(
         let spelling = Spelling::Operator(operator);
         // An operation that is the left operand of the next is a part of
         // it: its events stand where that call takes it.
-        let walk = |check: &mut Checker<'s>| match Operation::of_arithmetic(operator) {
+        let walk = |check: &mut Walking<'s>| match Operation::of_arithmetic(operator) {
             Some(operation) => {
                 let whole = last && read == Read::Whole;
                 arithmetic(
@@ -649,7 +651,7 @@ pub(crate) fn operation<'s>(
 
 /// An operator of arithmetic on two operands, the left first.
 fn arithmetic<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     operation: Operation,
     spelling: Spelling<'s>,
@@ -775,7 +777,7 @@ fn arithmetic<'s>(
 /// The result of an operator of the machine: the first field of its
 /// call, which is bound in front of its statement where code runs.
 fn machine_result(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     began: luminus_rules::Began,
     typed: Typed,
@@ -823,7 +825,7 @@ enum Sum {
 
 /// The leaves of an operator of arithmetic, walked. A recursion as deep
 /// as the operators nest, on the stack that grows.
-fn leaves(check: &mut Checker<'_>, node: Node) -> Stopping<Sum> {
+fn leaves(check: &mut Walking<'_>, node: Node) -> Stopping<Sum> {
     let statement = check.state.statement;
     let node = grouped(check, node);
     match statement.expression(node) {
@@ -840,7 +842,7 @@ fn leaves(check: &mut Checker<'_>, node: Node) -> Stopping<Sum> {
 
 /// An operator of arithmetic written at the type its comparison meets
 /// in: each leaf read at that type, then each operator from the left.
-fn folded(check: &mut Checker<'_>, sum: Sum, meet: Domain, of: Expected) -> Stopping<Operand> {
+fn folded(check: &mut Walking<'_>, sum: Sum, meet: Domain, of: Expected) -> Stopping<Operand> {
     match sum {
         // A leaf of fractions is one already.
         Sum::Leaf(leaf) if matches!(meet, Domain::Part | Domain::Rational) => Ok(leaf),
@@ -888,7 +890,7 @@ fn folded(check: &mut Checker<'_>, sum: Sum, meet: Domain, of: Expected) -> Stop
 /// beside an `Integer` by `.NonNegative`, a part with no type of its
 /// own against that type, and any other as it is.
 pub(crate) fn met(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     form: &'static str,
     operand: Operand,
@@ -943,7 +945,7 @@ pub(crate) fn met(
 /// A comparison of two operands: its proposition where a sort is
 /// expected, and the call that decides it anywhere else.
 fn comparison<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     relation: Relation,
     spelling: Spelling<'s>,
@@ -969,7 +971,7 @@ fn comparison<'s>(
 /// gave is a number's, as a literal's is (`language/values.md`,
 /// Literals).
 pub(crate) fn compared<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     relation: Relation,
     spelling: Spelling<'s>,
@@ -1234,7 +1236,7 @@ pub(crate) fn compared<'s>(
         vec![(Some("a"), left), (Some("b"), right)]
     };
     let form = spelling.form();
-    let called = |check: &mut Checker<'s>| {
+    let called = |check: &mut Walking<'s>| {
         let function = name.typed(check, node, form)?;
         call_written(check, node, function, given)
     };
@@ -1258,7 +1260,7 @@ pub(crate) fn compared<'s>(
 }
 
 /// Whether an operand is an address (`addresses::is_address_type`).
-fn an_address(check: &mut Checker<'_>, operands: &[Operand; 2]) -> Stopping<bool> {
+fn an_address(check: &mut Walking<'_>, operands: &[Operand; 2]) -> Stopping<bool> {
     for operand in operands {
         let Operand::Walked { part, .. } = operand else {
             continue;
@@ -1277,7 +1279,7 @@ fn an_address(check: &mut Checker<'_>, operands: &[Operand; 2]) -> Stopping<bool
 /// anywhere else `decide_address_equal` and `decide_address_not_equal`
 /// of the module of `Pointer`. No order takes an address.
 fn addresses(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     relation: Relation,
     spelling: Spelling<'_>,
@@ -1285,7 +1287,7 @@ fn addresses(
     proposition: bool,
 ) -> Stopping<Typed> {
     let form = spelling.form();
-    let named = |check: &mut Checker<'_>, name: Role| match check.state.role(name) {
+    let named = |check: &mut Walking<'_>, name: Role| match check.state.role(name) {
         Some((block, member)) => crate::state::resolve::member(check, block, member),
         None => Err(crate::asking::library::missing(check, node, name, form)),
     };
@@ -1325,7 +1327,7 @@ fn addresses(
     let [left, right]: [Operand; 2] = numbers
         .try_into()
         .map_err(|_| Stop::from(luminus_rules::Wrong::Malformed))?;
-    let equal = move |check: &mut Checker<'_>| {
+    let equal = move |check: &mut Walking<'_>| {
         let function = library(check, node, Role::Equal, form)?;
         call_written(
             check,
@@ -1358,7 +1360,7 @@ fn taken(place: &mut Operand) -> Operand {
 /// `natural` or `integer`, wherever it stands; none for any other pair
 /// of types. A signed word where a `Natural` is expected is LUS2001.
 pub(crate) fn read_as_number(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     typed: Typed,
     expected: Expected,
@@ -1395,7 +1397,7 @@ pub(crate) fn read_as_number(
 /// other, its instance binder left out, given by its default or filled
 /// at the end of the statement (`asking/unify.rs`, the stage of instances).
 fn function_called<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
@@ -1419,7 +1421,7 @@ fn function_called<'s>(
 /// of a trait). None where the call gives anything else, an instance by
 /// name among it: it is then a call as any other.
 pub(crate) fn operation_called<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,

@@ -36,13 +36,14 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::{Typed, Value};
 use luminus_syntax::{Expression, Node, Postfix, Statement, Token};
 
-use crate::state::checker::{Checker, Stopping, node as at_node};
+use crate::state::checker::{Stopping, node as at_node};
+use crate::walk::layer::Walking;
 
 /// The start of a constructor where the value written to the cell at
 /// `at` is a constructor with an entry `.Uninitialized`: true where it
 /// was written so, false where the write is any other.
 pub(crate) fn started(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     item: Node,
     at: &Typed,
     value: Node,
@@ -134,7 +135,7 @@ pub fn is_start(statement: Statement<'_>, value: Node) -> bool {
 /// marked, or of a class nothing runs, or where nothing runs; the binding
 /// is then checked as any, which refuses the `.Uninitialized` entry.
 pub(crate) fn binding(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     item: Node,
     name: Token,
     declared_type: Node,
@@ -205,7 +206,7 @@ fn is_uninitialized(statement: Statement<'_>, value: Node) -> bool {
 /// The number of the constructor of the cell type `of` the write names:
 /// by its name, or the one of a record for `.(...)`.
 fn constructor_number(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     of: Value,
     name: Option<Token>,
 ) -> Stopping<Option<u32>> {
@@ -240,7 +241,7 @@ fn constructor_number(
 /// The whole access to the cell at `address`, emptied: LUS4018 where no
 /// access is there, LUS4019 where it is less than the whole.
 fn whole_empty(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     item: Node,
     of: Value,
     address: Value,

@@ -12,19 +12,21 @@ use luminus_rules::{Expected, Fresh, Typed, Value};
 use luminus_syntax::{Children, Node};
 
 use crate::asking::operands::Operand;
-use crate::state::checker::{Checker, Stop, Stopping, node as at_node};
+use crate::state::checker::{Stop, Stopping, node as at_node};
+use crate::state::layer::Layer;
 use crate::tokens::called::entries_left_out;
 use crate::tokens::called::{Constructing, Which, constructing};
 use crate::tokens::checked::{checked, stand_at};
 use crate::walk::call::{Answer, Entries, One, argument, read_entries};
 use crate::walk::expression::{builds, call_with};
+use crate::walk::layer::Walking;
 use luminus_names::marks::marking;
 
 /// The type a constructor is asked of, where a former stands before the
 /// dot: the former as applied, or with every parameter left out, each
 /// found as a binder a call leaves out is.
 pub(crate) fn former_applied<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     former: Node,
     typed: Typed,
 ) -> Stopping<Expected> {
@@ -56,7 +58,7 @@ pub(crate) fn former_applied<'s>(
 /// the type are those the type expected gives, and the entries are the
 /// fields.
 pub(crate) fn construct<'s>(
-    check: &mut Checker<'s>,
+    check: &mut Walking<'s>,
     node: Node,
     expected: Expected,
     name: Which,
@@ -136,11 +138,11 @@ pub(crate) fn construct<'s>(
 /// literal of a `type` whose values are written with a number stands
 /// for, as a negative number at the `Integer`.
 pub(crate) fn construct_numbered(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     expected: Expected,
     number: u32,
-    field: impl FnOnce(&mut Checker<'_>, Expected) -> Stopping<Typed>,
+    field: impl FnOnce(&mut Walking<'_>, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     let Constructing {
         head,
@@ -189,7 +191,7 @@ pub(crate) fn construct_numbered(
 /// tuple, or the one constructor of the `type` at the parameters the type
 /// gives, checked in one go (`walk/records.rs`).
 pub(crate) fn record_of(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: Node,
     type_: Value,
     parts: Vec<Operand>,
@@ -231,6 +233,6 @@ pub(crate) fn record_of(
 
 /// The mark, whether it is `constant`, and the type of a type written
 /// at the head of a binder or of a statement (`luminus_names`, `marks.rs`).
-pub(crate) fn marked_type(check: &Checker<'_>, declared_type: Node) -> (Option<Class>, bool, Node) {
+pub(crate) fn marked_type(check: &Walking<'_>, declared_type: Node) -> (Option<Class>, bool, Node) {
     marking(check.state.statement, declared_type).of_binder(declared_type)
 }

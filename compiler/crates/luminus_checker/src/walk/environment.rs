@@ -46,8 +46,9 @@
 use luminus_rules::terms::{Class, Read as _, Unknown};
 use luminus_rules::{BinderPart, DefaultPart, Held as Holding, Local, Typed, Value};
 
-use crate::state::checker::{Checker, Stop, Stopping};
+use crate::state::checker::{Stop, Stopping};
 use crate::tokens::in_front::{in_force, through};
+use crate::walk::layer::Walking;
 
 /// A lambda whose environment is in work: its node, the binder its body
 /// reads the tokens of the scope around through, the unknown that binder
@@ -77,7 +78,7 @@ pub(crate) struct Reached {
 /// The binder of a lambda that is its environment, where the type expected
 /// has one: the first binder whose type is an unknown of a `tracked` sort.
 pub(crate) fn binder(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     telescope: &luminus_rules::Telescope,
 ) -> Stopping<Option<(usize, Unknown)>> {
     let Some((position, unknown)) = check.open_binder(telescope)? else {
@@ -95,7 +96,7 @@ pub(crate) fn binder(
 
 /// Opens the environment of a lambda whose body is walked next.
 pub(crate) fn begins(
-    check: &mut Checker<'_>,
+    check: &mut Walking<'_>,
     node: luminus_syntax::Node,
     binder: Local,
     kept: Unknown,
@@ -114,7 +115,7 @@ pub(crate) fn begins(
 
 /// Closes the environment of the lambda whose body ended, where its type
 /// is not solved yet.
-pub(crate) fn ends(check: &mut Checker<'_>) -> Stopping<()> {
+pub(crate) fn ends(check: &mut Walking<'_>) -> Stopping<()> {
     let closed = closes(check);
     check.state.context.pop::<EnvironmentInWork>()?;
     closed
@@ -122,7 +123,7 @@ pub(crate) fn ends(check: &mut Checker<'_>) -> Stopping<()> {
 
 /// A name of the scope around the innermost lambda, read where it is
 /// written: through the environment where it is a token.
-pub(crate) fn named(check: &mut Checker<'_>, local: Local) -> Stopping<Option<Typed>> {
+pub(crate) fn named(check: &mut Walking<'_>, local: Local) -> Stopping<Option<Typed>> {
     if in_force(check).is_none() || !check.made_outside_lambda(local) {
         return Ok(None);
     }
@@ -137,7 +138,7 @@ pub(crate) fn named(check: &mut Checker<'_>, local: Local) -> Stopping<Option<Ty
 /// before the end meets the result: its type is solved to the tuple of
 /// the tokens reached, in the order of their first use, each field found
 /// where it is left out. Nothing where it is closed already.
-pub(crate) fn closes(check: &mut Checker<'_>) -> Stopping<()> {
+pub(crate) fn closes(check: &mut Walking<'_>) -> Stopping<()> {
     let Some(at) = in_force(check) else {
         return Ok(());
     };
