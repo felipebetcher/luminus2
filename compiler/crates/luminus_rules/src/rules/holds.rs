@@ -35,6 +35,9 @@
 //! (`Check::fill_unknown`), what it holds goes through those steps and is
 //! taken where the unknown was, as if the part had stood there. So what
 //! may not end is neither lost nor taken as a mention where it was held.
+//! A walk whose part is never given, its unknown solved by something
+//! else and the walk never taken up, would leave what was taken pending
+//! nowhere: the block is refused where it ends (`walk_not_given`).
 //!
 //! **What the rules check.** Each logged place is covered by one the
 //! definition states: a stated path is a prefix of it, with everything
@@ -593,6 +596,28 @@ impl<'s> Check<'s> {
             }
         }
         Ok(())
+    }
+
+    /// The first unknown that stands for a part whose walk never gave the
+    /// part, where the block ends: what the part holds was taken as
+    /// pending (`pending_taken`), and would be taken nowhere. One whose
+    /// entry was given up stands in no term. O(the walks of the block).
+    pub(crate) fn walk_not_given(&self) -> Option<Unknown> {
+        let gave: luminus_structures::Set<Unknown> = self
+            .recursion
+            .walks_gave
+            .iter()
+            .map(|(unknown, _)| *unknown)
+            .collect();
+        let waiting = self.recursion.walks_waiting.iter().copied();
+        let pending = self
+            .recursion
+            .pending_taken
+            .iter()
+            .map(|kept| kept.pending.unknown);
+        waiting
+            .chain(pending)
+            .find(|unknown| !gave.contains(unknown) && !self.entry_given_up(*unknown))
     }
 
     /// A part given to a binder the type of the callee calls through: it

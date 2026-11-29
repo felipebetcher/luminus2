@@ -281,6 +281,11 @@ pub(crate) struct Recursion {
         luminus_terms::Unknown,
         Option<Box<crate::rules::holds::Holding>>,
     )>,
+    /// Each unknown that stands for a part whose walk waits
+    /// (`Check::walk_waits`), in the order made: its walk gives the part
+    /// before the block ends (`walks_gave`), or the block is refused,
+    /// since what the part holds was taken as pending.
+    pub(crate) walks_waiting: Vec<luminus_terms::Unknown>,
     /// Each label whose entry is walked, innermost last.
     labels: Vec<LabelEntry>,
     /// How many mentions of members of the block in work a value
@@ -308,6 +313,7 @@ pub(crate) struct RecursionMark {
     branch_held: Vec<crate::rules::holds::Holding>,
     pending_taken: Vec<crate::rules::holds::PendingTaken>,
     walks_gave: usize,
+    walks_waiting: usize,
     labels: Vec<LabelEntry>,
     own_written: u64,
     stands_for: Vec<(Local, Vec<Value>)>,
@@ -331,6 +337,7 @@ impl Recursion {
             branch_held: Vec::new(),
             pending_taken: Vec::new(),
             walks_gave: Vec::new(),
+            walks_waiting: Vec::new(),
             labels: Vec::new(),
             own_written: 0,
             stands_for: Vec::new(),
@@ -359,6 +366,7 @@ where {
             branch_held,
             pending_taken,
             walks_gave,
+            walks_waiting,
             labels,
             own_written,
             stands_for,
@@ -375,6 +383,7 @@ where {
             branch_held: branch_held.clone(),
             pending_taken: pending_taken.clone(),
             walks_gave: walks_gave.len(),
+            walks_waiting: walks_waiting.len(),
             labels: labels.clone(),
             own_written: *own_written,
             stands_for: stands_for.clone(),
@@ -394,6 +403,7 @@ where {
             branch_held,
             pending_taken,
             walks_gave,
+            walks_waiting,
             labels,
             own_written,
             stands_for,
@@ -409,6 +419,7 @@ where {
         self.branch_held = branch_held;
         self.pending_taken = pending_taken;
         self.walks_gave.truncate(walks_gave);
+        self.walks_waiting.truncate(walks_waiting);
         self.labels = labels;
         self.own_written = own_written;
         self.stands_for = stands_for;

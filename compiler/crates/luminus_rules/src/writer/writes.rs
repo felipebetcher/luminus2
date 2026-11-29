@@ -416,6 +416,7 @@ impl<'s> Check<'s> {
     /// None yet: making an unknown refuses nothing.
     pub fn walk_waits(&mut self, expected: Expected) -> Result<(Unknown, Typed), Refusal> {
         let (unknown, typed) = self.hole(expected)?;
+        self.recursion.walks_waiting.push(unknown);
         Ok((unknown, typed.standing_for_walk(unknown)))
     }
 

@@ -153,6 +153,10 @@ pub struct BlockEnd {
     ///
     /// The first that is not equal.
     pub comparisons: Result<(), Unmet>,
+    /// The first unknown that stood for a part whose walk never gave it
+    /// (`holds.rs`, `walk_not_given`): what the part holds was taken as
+    /// pending, and stands nowhere.
+    pub walk_not_given: Option<Unknown>,
 }
 
 /// A block whose check ended (`Check::block_ends`): the check, and what
@@ -189,6 +193,9 @@ impl BlockEnd {
         }
         if let Err(unmet) = &self.comparisons {
             return refused(None, unmet.reason);
+        }
+        if self.walk_not_given.is_some() {
+            return refused(None, Wrong::LeftOpen);
         }
         if let Some((former, refusal)) = self.formers.first() {
             return refused(Some(*former), wrong(refusal));
@@ -422,6 +429,7 @@ impl<'s> Check<'s> {
     /// check, which it reads and nobody writes.
     pub fn block_ends(mut self) -> Judged<'s> {
         let comparisons = self.owed_at_end();
+        let walk_not_given = self.walk_not_given();
         let owed = self.settle_owed();
         let mut formers = Vec::new();
         for former in std::mem::take(&mut self.ended.formers) {
@@ -473,6 +481,7 @@ impl<'s> Check<'s> {
                 copies,
                 stated,
                 comparisons,
+                walk_not_given,
             },
         }
     }
