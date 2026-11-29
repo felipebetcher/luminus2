@@ -24,7 +24,10 @@ function's type calls through it are the rules' tables.
 - `value.rs` is the values and the region of one check that holds them:
   the nodes by kind, environments and frames, instances of blocks, the
   locals with their bindings and refinements, the trail and the
-  readings. What whoever reads values keeps beside the region and must
+  readings. A refinement defines a variable or puts a rule of
+  computation in force (`RuleInForce`, as "an allocation never fails"
+  in a run of the checker), and an answer that read either lives in it,
+  so no answer depends on what was in force where it was found. What whoever reads values keeps beside the region and must
   follow its refinements and the position is told each change through
   `Follows`, three methods the rules implement for their memos
   (`luminus_rules`, `conversion/memos.rs`): a refinement came into force, the

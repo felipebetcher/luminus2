@@ -16,8 +16,8 @@ which holds this layer beneath its own.
 
 - `layer.rs` is the check at this layer (`Converting`): the answers kept
   beside the region (`memos.rs`), the comparisons and walks in work,
-  the rules of computation in force, the facts about levels kept, and
-  whether the checker runs what is computed; its mark and rollback; and
+  the rules of computation in force and the facts about levels kept;
+  its mark and rollback; and
   the traits a layer above implements, `ConvertingLayer` and `Aside`,
   whose code is the upper layer's own.
 - `for_rules.rs` is what this layer offers the layers above it and no
