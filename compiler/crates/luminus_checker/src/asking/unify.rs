@@ -793,8 +793,7 @@ pub(crate) fn fitted(
 /// again once the unknown it waits on is solved; at once where it waits
 /// on none.
 fn owed_waits(check: &mut Checker<'_>, owed: Owed, on: Option<Unknown>) {
-    let run = &check.state;
-    let place = run.place(run.standing_at);
+    let place = crate::state::checker::standing_place(check);
     owed_waits_at(check, owed, on, place);
 }
 

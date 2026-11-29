@@ -205,6 +205,7 @@ pub(crate) fn unknowns<'c, 's, C: luminus_rules::Reads<'s>>(
 ) -> &'c mut Unknowns<'s> {
     for made in check.take_made() {
         let environment = check.writer().environment_now();
+        let standing = standing_place(check);
         let run = &mut check.state;
         let (in_statement, place, computed) = match made.as_ {
             MadeAs::Beside(other) => {
@@ -212,7 +213,7 @@ pub(crate) fn unknowns<'c, 's, C: luminus_rules::Reads<'s>>(
                 (entry.in_statement, entry.place, entry.computed)
             }
             MadeAs::Here | MadeAs::Raised | MadeAs::Kind => {
-                let place = Place::of_spot(made.spot).unwrap_or_else(|| run.place(run.standing_at));
+                let place = Place::of_spot(made.spot).unwrap_or(standing);
                 (run.standing(environment).in_statement(), place, false)
             }
         };
@@ -231,6 +232,14 @@ pub(crate) fn unknowns<'c, 's, C: luminus_rules::Reads<'s>>(
         run.unknowns.push(entry, made.as_ == MadeAs::Here);
     }
     &mut check.state.unknowns
+}
+
+/// Where the walk last said it stands, which the rules keep
+/// (`Check::standing_spot`): the root of the statement in work where it
+/// said nothing yet.
+pub(crate) fn standing_place<'s, C: luminus_rules::Reads<'s>>(check: &Checker<'s, C>) -> Place {
+    Place::of_spot(check.rules.standing_spot())
+        .unwrap_or_else(|| check.state.place(At::Node(check.state.statement.root())))
 }
 
 /// A step that waits or waited, read beside the check: a step holds no
@@ -508,7 +517,6 @@ enum Change {
 /// Where the state stood as an attempt began, field by field
 /// (`CheckerState::mark`).
 pub(crate) struct Mark<'s> {
-    standing_at: At,
     aliases: u32,
     roles_in_work: usize,
     instances_in_work: usize,
@@ -610,8 +618,6 @@ pub(crate) struct CheckerState<'s> {
     /// The statements of the file, which a fix may write in front of
     /// (`walk/tags.rs`, the tag of a type of the file).
     pub(crate) statements: &'s [Statement<'s>],
-    /// Where the walk last said it stands.
-    pub(crate) standing_at: At,
     pub(crate) names: &'s Names,
     /// The modules of the run.
     pub(crate) program: &'s Program,
@@ -811,7 +817,6 @@ impl<'s> CheckerState<'s> {
             reading_role: None,
             statement,
             statement_index: 0,
-            standing_at: At::Node(statement.root()),
             names,
             own: TrailedMap::default(),
             own_types: Map::default(),
@@ -1284,7 +1289,6 @@ impl<'s> CheckerState<'s> {
             scope,
             innermost: _,
             innermost_of: _,
-            standing_at,
             aliases,
             roles_in_work,
             instances_in_work,
@@ -1333,7 +1337,6 @@ impl<'s> CheckerState<'s> {
             name_places: _,
         } = of_statement;
         Mark {
-            standing_at: *standing_at,
             aliases: *aliases,
             roles_in_work: roles_in_work.len(),
             instances_in_work: instances_in_work.len(),
@@ -1438,7 +1441,6 @@ impl<'s> CheckerState<'s> {
             }
         });
         self.locals.back(mark.locals);
-        self.standing_at = mark.standing_at;
         self.aliases = mark.aliases;
         self.roles_in_work.truncate(mark.roles_in_work);
         self.instances_in_work.truncate(mark.instances_in_work);

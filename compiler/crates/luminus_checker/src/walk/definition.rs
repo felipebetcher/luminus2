@@ -2561,10 +2561,8 @@ fn block_end_said<'s>(
         .iter()
         .any(|diagnostic| diagnostic.code.severity() == luminus_diagnostics::Severity::Error);
     if let (Err(unmet), false) = (&end.comparisons, said) {
-        let place = Place::of_spot(unmet.spot).unwrap_or_else(|| {
-            let run = &check.state;
-            run.place(run.standing_at)
-        });
+        let place = Place::of_spot(unmet.spot)
+            .unwrap_or_else(|| crate::state::checker::standing_place(check));
         let run = &mut check.state;
         run.statement = statements[place.statement as usize];
         run.statement_index = place.statement;

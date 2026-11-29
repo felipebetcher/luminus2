@@ -45,9 +45,7 @@ pub(crate) fn unknown_type(check: &mut Checker<'_>, at: At) -> Stopping<Typed> {
 
 /// Says where what is walked next stands, for the count of uses.
 pub(crate) fn stand_at(check: &mut Checker<'_>, at: luminus_names::names::At) {
-    let run = &mut check.state;
-    run.standing_at = at;
-    let place = run.place(at);
+    let place = check.state.place(at);
     check.at(place.spot());
 }
 

@@ -1653,6 +1653,13 @@ impl<'s> Counting<'s> {
 }
 
 impl<'s> Counting<'s> {
+    /// Where the driver last said what it walks stands (`at`), or where
+    /// the walk taken up stood: none, zero, where it said nothing yet.
+    #[must_use]
+    pub fn standing_spot(&self) -> Spot {
+        self.count.place
+    }
+
     /// Says where what the driver walks next stands in the source: the
     /// place a use, a binder or the end of a path is blamed at.
     /// A mark written inside a type, or at the head of a result, on

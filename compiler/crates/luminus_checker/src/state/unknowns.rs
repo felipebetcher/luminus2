@@ -584,10 +584,7 @@ pub(crate) fn told(check: &mut Checker<'_>) {
     for made in check.take_owed() {
         let place = match made.entry {
             Some(entry) => crate::state::checker::unknowns(check).entry(entry).place,
-            None => {
-                let run = &check.state;
-                run.place(run.standing_at)
-            }
+            None => crate::state::checker::standing_place(check),
         };
         let step = Waiting::new(Waits::Owed(made.owed), place);
         let unknowns = &mut crate::state::checker::unknowns(check);

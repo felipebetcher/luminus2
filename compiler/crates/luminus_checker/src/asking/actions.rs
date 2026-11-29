@@ -116,9 +116,10 @@ pub(crate) fn settle(check: &mut Checker<'_>) {
     let leans = check.take_leans();
     for (leaned, spot) in leans {
         let gives = check.leaned_decided_as(leaned, &acts);
-        let run = &mut check.state;
         // A lean is told where the driver said a part stands.
-        let place = Place::of_spot(spot).unwrap_or_else(|| run.place(run.standing_at));
+        let place =
+            Place::of_spot(spot).unwrap_or_else(|| crate::state::checker::standing_place(check));
+        let run = &mut check.state;
         if gives {
             run.logs.diagnostics.push(Diagnostic::new(
                 Code::CallIsNoTerm,
