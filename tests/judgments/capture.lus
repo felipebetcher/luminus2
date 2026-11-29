@@ -17,6 +17,15 @@ erased = function (v: ghost View, seen: In(v)) -> u64 {
     1
 };
 
+// A call inside a lambda through a binder whose type is known only once
+// the lambda is walked is walked later, where the lambda has ended: what
+// it mentions is still a capture of the lambda it stands in.
+keep_any = function (w: ghost View, seen: In(w)) -> u64 { 0 };
+apply = function (T: Type = _, f: function (g: T) -> u64, x: T) -> u64 { f(g = x) };
+late = function (v: ghost View, seen: In(v)) -> u64 {
+    apply(f = function (g) { g(w = v, seen = seen) }, x = keep_any) //~ ERROR LUS4028
+};
+
 // A view is data: it is captured freely, and so is a type in a type
 // position.
 data = function (v: ghost View, seen: In(v)) -> u64 {

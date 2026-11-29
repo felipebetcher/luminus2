@@ -341,6 +341,8 @@ struct Resuming {
     splice: Option<(u32, u32)>,
     aside: crate::rules::termination::SetAside,
     refined: Option<crate::rules::value::Refinement>,
+    lambda: Option<u32>,
+    types: Option<u32>,
     opened: Opened,
 }
 
@@ -465,8 +467,9 @@ pub(crate) enum Position {
 /// `Check::resumed` once it can. Where it stood is every state the rules
 /// log by: the positions around it, erased and tracked functions and
 /// those the checker runs, the bodies and the entries of labels in work
-/// (`termination.rs`, `Stood`), and the refinement in force; the walk
-/// taken up stands there again, whatever stands where it is taken up.
+/// (`termination.rs`, `Stood`), the refinement in force, and the lambdas
+/// open and the type position around; the walk taken up stands there
+/// again, whatever stands where it is taken up.
 #[derive(Clone, Copy, Debug)]
 #[must_use]
 pub struct Later {
@@ -485,6 +488,11 @@ pub struct Later {
     /// What the branches around it had learned: the walk taken up learns
     /// it again, and no more.
     refined: Option<crate::rules::value::Refinement>,
+    /// The innermost lambda open where it stood, and the type position
+    /// around it: a mention the walk taken up makes is a capture of the
+    /// lambdas it stood in, and of no other.
+    lambda: Option<u32>,
+    types: Option<u32>,
 }
 
 impl Later {
@@ -1145,9 +1153,14 @@ pub(crate) struct Count {
     /// member in work and the place of its call, walked when the block
     /// ends (`copies.rs`).
     pub(crate) demanded: Vec<crate::rules::copies::Demanded>,
-    /// The lambdas open around what is typed now, innermost last, erased
-    /// or not: what a mention inside one captures (`Check::captured`).
+    /// Each lambda begun in the member, by its number: what a mention
+    /// inside one captures (`Check::captured`). A lambda names the one
+    /// around it, so the lambdas open where a walk stood are named by the
+    /// innermost alone, which a walk taken up later stands in again
+    /// (`Later`).
     lambdas: Vec<Lambda>,
+    /// The innermost lambda open around what is typed now, erased or not.
+    lambda: Option<u32>,
     /// How many erased positions stood where the outermost type position
     /// around what is typed now was entered (`Check::enter_type`); none
     /// outside one. A lambda opens with none, but one that stands in a
@@ -1162,16 +1175,19 @@ pub(crate) struct Count {
     pub(crate) read_back: u32,
 }
 
-/// A lambda open around what is typed now: how many locals the region
-/// held where it began, so that a local made before is one it captures,
-/// its kind, the type of its body once the rule has it, and the type
-/// position around it, which its body stands outside of.
+/// A lambda begun: how many locals the region held where it began, so
+/// that a local made before is one it captures, its kind, the type of its
+/// body once the rule has it, the type position around it, which its
+/// body stands outside of, the lambda around it, and how many are open
+/// inside it, itself among them.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Lambda {
     locals: crate::rules::value::LocalsMade,
     kind: Kinded<Unknown>,
     result: Option<Value>,
     types: Option<u32>,
+    around: Option<u32>,
+    open: u32,
 }
 
 /// A mention, inside a lambda, of a local bound outside it, in no type
@@ -1222,7 +1238,11 @@ pub(crate) struct CountMark {
     owed_kinds: usize,
     owed: usize,
     demanded: usize,
-    lambdas: Vec<Lambda>,
+    lambdas: usize,
+    lambda: Option<u32>,
+    /// The result of each lambda open, which the rule of one gives
+    /// inside an attempt (`lambda_result`).
+    results: Vec<(u32, Option<Value>)>,
     types: Option<u32>,
     captures: usize,
     read_back: u32,
@@ -1240,6 +1260,13 @@ pub(crate) struct OwedKind {
 }
 
 impl Count {
+    /// The innermost lambda open around what is typed now. O(1).
+    fn innermost_lambda(&self) -> Option<Lambda> {
+        self.lambda
+            .and_then(|number| self.lambdas.get(number as usize))
+            .copied()
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             events: Vec::new(),
@@ -1280,6 +1307,7 @@ impl Count {
             engine: None,
             demanded: Vec::new(),
             lambdas: Vec::new(),
+            lambda: None,
             types: None,
             read_back: 0,
             captures: Vec::new(),
@@ -1423,6 +1451,7 @@ impl Count {
         self.undecided.clear();
         self.tracked = 0;
         self.lambdas.clear();
+        self.lambda = None;
         self.types = None;
     }
 
@@ -1474,10 +1503,17 @@ impl Count {
             engine: _,
             demanded,
             lambdas,
+            lambda,
             types,
             captures,
             read_back,
         } = self;
+        let mut results = Vec::new();
+        let mut at = *lambda;
+        while let Some(open) = at.and_then(|number| lambdas.get(number as usize)) {
+            results.push((at.unwrap_or_default(), open.result));
+            at = open.around;
+        }
         CountMark {
             events: events.len(),
             records: records.len(),
@@ -1510,7 +1546,9 @@ impl Count {
             owed_kinds: owed_kinds.len(),
             owed: owed.len(),
             demanded: demanded.len(),
-            lambdas: lambdas.clone(),
+            lambdas: lambdas.len(),
+            lambda: *lambda,
+            results,
             types: *types,
             captures: captures.len(),
             read_back: *read_back,
@@ -1615,6 +1653,8 @@ impl Count {
             owed,
             demanded,
             lambdas,
+            lambda,
+            results,
             types,
             // Taken back first, above.
             captures: _,
@@ -1645,7 +1685,13 @@ impl Count {
         self.owed_kinds.truncate(owed_kinds);
         self.owed.truncate(owed);
         self.demanded.truncate(demanded);
-        self.lambdas = lambdas;
+        self.lambdas.truncate(lambdas);
+        for (number, result) in results {
+            if let Some(open) = self.lambdas.get_mut(number as usize) {
+                open.result = result;
+            }
+        }
+        self.lambda = lambda;
         self.types = types;
         self.read_back = read_back;
     }
@@ -2196,7 +2242,7 @@ impl<'s> Check<'s> {
     /// before the innermost began, and it stands in no type position, it
     /// is a capture, erased or not, judged when the member is whole.
     pub(crate) fn captured(&mut self, local: Local, environment: crate::rules::value::Environment) {
-        let Some(&lambda) = self.count.lambdas.last() else {
+        let Some(lambda) = self.count.innermost_lambda() else {
             return;
         };
         if self.count.types.is_some() || local.made_since(lambda.locals) {
@@ -2220,20 +2266,25 @@ impl<'s> Check<'s> {
     /// (`language/syntax.md`, Lambdas). O(1).
     pub fn made_outside_lambda(&self, local: Local) -> bool {
         self.count
-            .lambdas
-            .last()
+            .innermost_lambda()
             .is_some_and(|lambda| !local.made_since(lambda.locals))
     }
 
     /// How many lambdas are open around the walk: a lambda's own body is
     /// where as many are open as where it began, and one more.
     pub fn lambdas_open(&self) -> usize {
-        self.count.lambdas.len()
+        self.count
+            .innermost_lambda()
+            .map_or(0, |lambda| lambda.open as usize)
     }
 
     /// The type of the body of the lambda opened last, under its binders.
     pub(crate) fn lambda_result(&mut self, result: Value) {
-        if let Some(lambda) = self.count.lambdas.last_mut() {
+        if let Some(lambda) = self
+            .count
+            .lambda
+            .and_then(|number| self.count.lambdas.get_mut(number as usize))
+        {
             lambda.result = Some(result);
         }
     }
@@ -2414,6 +2465,8 @@ impl<'s> Check<'s> {
             place: self.count.place,
             stood: self.stood(),
             refined: self.refinement(),
+            lambda: self.count.lambda,
+            types: self.count.types,
         }
     }
 
@@ -2451,6 +2504,8 @@ impl<'s> Check<'s> {
         let checked = std::mem::replace(&mut self.count.checked, later.checked);
         let flows = std::mem::replace(&mut self.count.flows, vec![(later.standing, later.serial)]);
         let place = std::mem::replace(&mut self.count.place, later.place);
+        let lambda = std::mem::replace(&mut self.count.lambda, later.lambda);
+        let types = std::mem::replace(&mut self.count.types, later.types);
         let around = self.raised();
         if let Some((_, record)) = later.splice {
             self.count.writing.push(record);
@@ -2465,6 +2520,8 @@ impl<'s> Check<'s> {
             splice: later.splice,
             aside,
             refined,
+            lambda,
+            types,
             opened: self.bracket_opens(),
         })
     }
@@ -2480,6 +2537,8 @@ impl<'s> Check<'s> {
             splice,
             aside,
             refined,
+            lambda,
+            types,
             opened,
         } = resuming;
         if !self.bracket_closes(opened) {
@@ -2500,6 +2559,8 @@ impl<'s> Check<'s> {
         self.count.checked = checked;
         self.count.flows = flows;
         self.count.place = place;
+        self.count.lambda = lambda;
+        self.count.types = types;
         let gave = WalkGave {
             verdict: self.verdict_since(around),
             members: self.undecided_since(around).to_vec(),
@@ -3158,11 +3219,20 @@ impl<'s> Check<'s> {
             // whole, so it captures nothing (`language/syntax.md`, What no
             // lambda captures).
             let types = self.count.types;
+            let around = self.count.lambda;
+            let open = self
+                .count
+                .innermost_lambda()
+                .map_or(0, |lambda| lambda.open)
+                + 1;
+            self.count.lambda = Some(self.count.lambdas.len() as u32);
             self.count.lambdas.push(Lambda {
                 locals: self.state.region().locals_made(),
                 kind,
                 result: None,
                 types,
+                around,
+                open,
             });
         }
         FunctionMark {
@@ -3181,8 +3251,9 @@ impl<'s> Check<'s> {
         let place = self.count.place;
         self.log(Event::EndFunction { place });
         if begun.lambda
-            && let Some(lambda) = self.count.lambdas.pop()
+            && let Some(lambda) = self.count.innermost_lambda()
         {
+            self.count.lambda = lambda.around;
             self.count.types = lambda.types;
         }
         if kind == Kinded::Is(Kind::Tracked) {
