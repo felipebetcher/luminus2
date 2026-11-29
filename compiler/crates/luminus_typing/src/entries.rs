@@ -27,7 +27,10 @@
 //! conversion met and quote wrote, the driver of a finished term checks it against
 //! the entry's type in the entry's scope, asked aside; a check that waits
 //! on another open entry gives nothing and says what it waits on, so no
-//! value stands whose type no rule showed. The raise makes its
+//! value stands whose type no rule showed. What its rules ask of classes,
+//! as the class of a type given for a `proposition Type` binder, is
+//! judged before the check is taken back; what of it waits on an unknown
+//! is asked again where the block ends (`owed.rs`, `recheck_at_end`). The raise makes its
 //! entry given at once, of the type of what typed its term (`give_part`).
 //! What a checkpoint given up made is given up, and what it gave is taken
 //! back, so what is known only grows outside an attempt.
@@ -376,30 +379,39 @@ impl<'s> Typing<'s> {
         type_: Value,
         environment: Environment,
     ) -> Result<(), Refusal> {
-        self.shown(value, environment, type_)?;
+        let waits = self.shown(value, environment, type_)?;
         self.filled(unknown, value);
+        if waits.is_some() {
+            self.recheck_at_end(unknown);
+        }
         Ok(())
     }
 
     /// Whether a term is of a type in an environment, by the driver
     /// of a finished term, asked aside: everything the check made and logged is taken
-    /// back, and the writer stands where it stood. O(the term).
+    /// back, and the writer stands where it stood. What the rules of the
+    /// term ask of classes is judged before that, as the class of a type
+    /// given for a `proposition Type` binder; the answer is an unknown
+    /// one of them waits on, where one does. O(the term).
     ///
     /// # Errors
     ///
     /// `Given::Type` where the term is of another type, what else checking
     /// it refuses, the bound of the check, and the unknown the check waits
     /// on, which is no value of the region and so leaves the check.
-    fn shown(
+    pub(crate) fn shown(
         &mut self,
         value: Term,
         environment: Environment,
         type_: Value,
-    ) -> Result<(), Refusal> {
+    ) -> Result<Option<Unknown>, Refusal> {
         let trial = self.checkpoint();
+        let owing = self.owing_now();
         // A value given is checked here, and a comparison that waits says
         // what it waits on: none is handed back.
-        let read = self.read_at(value, environment, ReadAs::Checked(type_), false);
+        let read = self
+            .read_at(value, environment, ReadAs::Checked(type_), false)
+            .and_then(|_| self.owed_since(owing));
         // A term that stands is a term of the block: the facts about
         // levels its reading asked are the block's.
         match read {
@@ -407,7 +419,7 @@ impl<'s> Typing<'s> {
             Err(_) => self.rollback(trial),
         }
         match read.map_err(Refusal::bare) {
-            Ok(_) => Ok(()),
+            Ok(waits) => Ok(waits),
             Err(refusal) if refusal.is_mismatch() => Err(Wrong::Given(Given::Type).into()),
             Err(refusal) => Err(refusal),
         }

@@ -23,6 +23,7 @@ use crate::log::Instructed;
 use crate::log::Logged;
 use crate::log::Obligation;
 use crate::log::Opened;
+use crate::log::Owing;
 use crate::log::Position;
 use crate::log::Raised;
 use crate::log::StuckAt;
@@ -186,6 +187,12 @@ pub trait CountingForRules<'s> {
     }
     fn fault(&mut self, kind: FaultKind, local: Option<Local>, other: Option<Spot>) {
         CountingForRules::counting_for_rules_mut(self).fault(kind, local, other)
+    }
+    fn owing_now(&self) -> Owing {
+        CountingForRules::counting_for_rules(self).owing_now()
+    }
+    fn owed_since(&mut self, mark: Owing) -> Rule<Option<Unknown>> {
+        CountingForRules::counting_for_rules_mut(self).owed_since(mark)
     }
     fn take_subject(&mut self, subject: &Subject, kind: SubjectKind) -> Option<u32> {
         CountingForRules::counting_for_rules_mut(self).take_subject(subject, kind)
@@ -364,6 +371,9 @@ pub trait CountingForRules<'s> {
     }
     fn compiled_here(&self) -> bool {
         CountingForRules::counting_for_rules(self).compiled_here()
+    }
+    fn leaves_the_checker(&self) -> bool {
+        CountingForRules::counting_for_rules(self).leaves_the_checker()
     }
     fn function_begins(
         &mut self,

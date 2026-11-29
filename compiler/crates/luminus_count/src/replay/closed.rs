@@ -278,8 +278,8 @@ impl<'s> Counting<'s> {
                 value: Some(value),
                 place,
                 ..
-            }
-            | Event::EnterSubject {
+            } => (type_, value, place),
+            Event::EnterSubject {
                 kind:
                     SubjectKind::Computed {
                         type_,
@@ -307,6 +307,7 @@ impl<'s> Counting<'s> {
                 StuckAt::Local(local) => (Some(local), FaultKind::Stuck),
                 StuckAt::Path(_) => (None, FaultKind::UndecidedPath),
                 StuckAt::Allocated => (None, FaultKind::CheckerMemoryEscapes),
+                StuckAt::UsedOnce => (None, FaultKind::ConstantUsedOnce),
                 StuckAt::Call(_) | StuckAt::Unknown => (None, FaultKind::Stuck),
             };
             self.count.faults.push(Fault {

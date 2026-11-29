@@ -695,7 +695,11 @@ LUS2018.
 
 **One modality.** `constant e` has the type `constant T` when `e` has the type
 `T`, and a value form of `T` fits `constant T` too. A value of `constant T`
-stands wherever a `T` is expected, as its value form. A `T` stands where a
+stands wherever a `T` is expected, as its value form. A constant is copied
+wherever it is read, into every call and every copy, so it is of no type
+used once: a key, a constant or a binder of a function the checker runs
+whose type is known to be used once is LUS2018, and so is a value the
+checker computes at an instance where its type is used once. A `T` stands where a
 `constant T` is expected only where the checker computes it: a term that
 mentions a variable of the program there is LUS2030. `constant` on a term the
 checker already computes, a value form or a term of class `ghost`, changes
@@ -906,8 +910,15 @@ addresses and tokens, at the layouts of the target
 - An allocation never fails. Past the limit of the memory the evaluation stops
   ([Limits](errors.md#limits)). A cell ends where the program ends it.
 - An `external` with no equation is stuck there, and so is `address` or
-  `expose` of an address of the checker's memory. Such an address, and its
-  token, stand only in what the checker runs (LUS2035).
+  `expose` of an address of the checker's memory. Such an address stands
+  only in what the checker runs and in erased positions (LUS2035), and
+  so does every token the checker's computation gives, as the checker's
+  `Heap` and the access to a cell of its own: no constant is of a type
+  used once (LUS2018, One modality). The checker's memory ends wherever a
+  value is counted outside its computation: in a function that runs and
+  in a tracked function, whose tokens code takes. There the value of a
+  call of a function the checker runs is judged as a `constant` is. A
+  token so given would be one made from nothing.
 - A cell holds a value until a view at another type reads it. `retype` is the
   same place at the other type. `bytes_of` turns it into `to_bytes` of its
   value ([`Valid`](proofs.md#valid)), the value kept while no byte is

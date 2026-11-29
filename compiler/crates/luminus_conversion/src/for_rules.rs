@@ -275,6 +275,11 @@ pub trait ConvertingForRules<'s> {
         ConvertingForRules::converting_for_rules_mut(self).stored_of_its_thread(formers)
     }
 
+    // values_of.rs
+    fn values_of(&self, former: Global) -> crate::values_of::ValuesOf {
+        ConvertingForRules::converting_for_rules(self).values_of(former)
+    }
+
     // kinds.rs
     fn kind_now(&mut self, closure: ClosureNode) -> Result<Kinding, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).kind_now(closure)

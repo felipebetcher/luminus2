@@ -297,6 +297,33 @@ impl<'s> Converting<'s> {
         Ok(Some(self.applied_to(mention, values)?))
     }
 
+    /// A member a rule mentions, at a new site of the block in work where
+    /// its block has levels: those levels are then named, and compare
+    /// with those of a mention the program writes as two mentions of the
+    /// program do (`level.rs`). Under the reading `at` (`State::unsited`)
+    /// where its block has no level or is the block in work. O(1).
+    pub(crate) fn mentioned_here(
+        &mut self,
+        global: Global,
+        at: Instance,
+    ) -> Result<crate::value::Mention, Wrong> {
+        let block = match self.state().block_of(global) {
+            Some(block) if block.has_levels() => block,
+            _ => return Ok(self.state_mut().unsited(global, at)?),
+        };
+        let site = self.new_site()?;
+        let target = self
+            .work_mut()
+            .import_at(block, global.member(), Some(site));
+        let root = self.state().root();
+        let Value::Rigid(rigid) =
+            self.evaluating(|machine, work| machine.mention(work, root, target, Some(site)))?
+        else {
+            return Err(Wrong::Malformed);
+        };
+        Ok(self.state().region()[rigid].mention())
+    }
+
     /// A known former alone, as a value: the mention of it by a rule,
     /// read under the reading `at` (`State::unsited`).
     pub(crate) fn known_value(&mut self, global: Global, at: Instance) -> Result<Value, Wrong> {

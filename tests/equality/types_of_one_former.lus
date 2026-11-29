@@ -1,0 +1,49 @@
+// Two applications of one `type` are one where what its constructors hold
+// is: the types of their fields, the equations of their indices, and for a
+// quotient the values its relation joins.
+//~ RULE theory.md#conversion-and-equality/two-applications-of-one-type
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+// A field's type and an index.
+Tagged = type (T: Type, n: Natural) { Mk(value: T): Self(T, Natural.Zero) };
+
+same_index = function (A: Type, B: Type, same: Equal(A, B), n: Natural) -> Equal(Tagged(A, n), Tagged(B, n)) {
+    (same, function (value) { (to = function (p) { p }, back = function (q) { q }) })
+};
+
+// What the equality holds is given back.
+field_back = function (A: Type, B: Type, n: Natural, same: Equal(Tagged(A, n), Tagged(B, n))) -> Equal(A, B) {
+    (value, index) = same;
+    value
+};
+
+// The equation of the index refutes two types whose constructor fixes
+// another index.
+Witnessed = type (n: Natural) { Yes(witness: Unit): Self(Natural.Zero) };
+apart = function (same: Equal(Witnessed(Natural.Zero), Witnessed(Natural.Successor(Natural.Zero)))) -> Empty {
+    (witness, index) = same;
+    match index(witness = .()).to(p = .Reflexivity) { }
+};
+
+// Two relations that join the same values give one quotient.
+Total = function (a: Natural, b: Natural) -> proposition Type { Unit };
+Reflexive = function (a: Natural, b: Natural) -> proposition Type { Equal(a, a) };
+joined = function (a: Natural, b: Natural) -> Equivalent(Reflexive, a, b) { .Step(related = .Reflexivity) };
+joined_back = function (a: Natural, b: Natural) -> Equivalent(Total, a, b) { .Step(related = .()) };
+one_quotient = function (same: Equal(Natural, Natural)) -> Equal(Quotient(Total), Quotient(Reflexive)) {
+    (same, function (x, y) { (to = function (p) { joined(a = x, b = y) }, back = function (q) { joined_back(a = x, b = y) }) })
+};
+
+// The agreement of the relations is given back.
+Apart = function (a: Natural, b: Natural) -> proposition Type { Empty };
+agreement = function (
+    same: Equal(Quotient(Total), Quotient(Apart)),
+    one: Equivalent(Total, Natural.Zero, Natural.Successor(Natural.Zero)),
+) -> Equivalent(Apart, Natural.Zero, Natural.Successor(Natural.Zero)) {
+    (value, related) = same;
+    related(a = Natural.Zero, b = Natural.Successor(Natural.Zero)).to(p = one)
+};

@@ -82,11 +82,10 @@ impl<'s> Converting<'s> {
             Value::Rigid(rigid) => self.state().region()[rigid],
             _ => return Ok(None),
         };
-        // A class of a quotient is no record: only a `match` reads its
-        // value.
-        if self.is_known(former.global(), |known| {
-            matches!(known, luminus_terms::Known::Quotient { .. })
-        }) {
+        // Eta reads a value as its constructor at its fields: only where
+        // values are one by their constructors. A class of a quotient is
+        // no record, and only a `match` reads its value.
+        if self.values_of(former.global()).by_constructors().is_none() {
             return Ok(None);
         }
         // A proof of an equality is read by the fields of what the
@@ -158,93 +157,14 @@ impl<'s> Converting<'s> {
         telescope
     }
 
-    /// The binders of one of the two types a row type is over, anew: those
-    /// of a function type or of a tuple type, or the fields of a
-    /// constructor of a `type` applied, its parameters given. The answer
-    /// holds how many are given.
-    fn side_telescope(
-        &mut self,
-        type_: Value,
-        constructor: Option<u32>,
-    ) -> Result<(Telescope, u32), Wrong> {
-        match (self.weak_head(type_)?, constructor) {
-            (Value::FunctionType(closure) | Value::TupleType(closure), None) => {
-                Ok((self.telescope_of(closure)?, 0))
-            }
-            (Value::Rigid(rigid), Some(number)) => {
-                let node = self.state().region()[rigid];
-                let constructor = self
-                    .state()
-                    .constructor_mention(self.work(), node.mention(), number as usize)
-                    .ok_or(Wrong::Malformed)?;
-                let telescope = self.fields_of(node, constructor)?.0;
-                let telescope = telescope.ok_or(Wrong::Malformed)?;
-                let given = telescope.given;
-                Ok((telescope, given))
-            }
-            _ => Err(Wrong::Malformed),
-        }
-    }
-
-    /// The binders a row type is over: the first of its first type. A
+    /// The binders a row type is over (`equality.rs`, `row_part_binders`). A
     /// proof of it is erased.
     pub(crate) fn over_telescope(&mut self, over: crate::value::Over) -> Result<Telescope, Wrong> {
-        let crate::value::RowNode::Over {
-            left,
-            constructor,
-            upto,
-            ..
-        } = self.state().region()[over]
-        else {
-            return Err(Wrong::Malformed);
-        };
-        let (mut telescope, given) = self.side_telescope(left, constructor)?;
-        telescope.count = given + upto;
+        let node = self.state().region()[over];
+        let mut telescope = self.row_part_binders(node)?.ok_or(Wrong::Malformed)?;
         telescope.kind = Some(Kind::Erased);
         telescope.row = Some(over);
         Ok(telescope)
-    }
-
-    /// What a row type gives once its binders have values: the `Equal`
-    /// of the type of the next binder of its first type and of that of
-    /// its second, whose binders before are given the values cast, or of
-    /// the two results past the last binder. O(the binders).
-    fn over_result(
-        &mut self,
-        telescope: &Telescope,
-        node: crate::value::RowNode,
-    ) -> Result<Value, Wrong> {
-        let crate::value::RowNode::Over {
-            former,
-            sort,
-            left,
-            right,
-            constructor,
-            ..
-        } = node
-        else {
-            return Err(Wrong::Malformed);
-        };
-        let (mut one, given) = self.side_telescope(left, constructor)?;
-        let (mut other, _) = self.side_telescope(right, constructor)?;
-        let values = self.given(telescope);
-        for position in given..values.count() {
-            let value = self.state().region().value(values.start() + position);
-            let value = value.ok_or(Wrong::Malformed)?;
-            let (before, after) = (self.parameter(&one)?, self.parameter(&other)?);
-            let seen = self.cast_value(before, after, value);
-            self.give(&mut one, value)?;
-            self.give(&mut other, seen)?;
-        }
-        let (of_one, of_other) = if one.given < one.count {
-            (self.parameter(&one)?, self.parameter(&other)?)
-        } else {
-            (
-                self.nested(|check| check.result(&one))?,
-                self.nested(|check| check.result(&other))?,
-            )
-        };
-        Ok(self.equal_at(former, sort, of_one, of_other))
     }
 
     fn row_of(&self, telescope: &Telescope) -> Option<crate::value::RowNode> {
@@ -336,7 +256,8 @@ impl<'s> Converting<'s> {
             return Err(Wrong::ArgumentCount);
         }
         if let Some(row @ crate::value::RowNode::Over { .. }) = self.row_of(telescope) {
-            return self.over_result(telescope, row);
+            let given = self.given(telescope);
+            return self.part_past_its_binders(row, Some(given));
         }
         let node = self.state().region()[telescope.closure];
         let (_, _, Some(result)) = self.state().shape(self.work(), node)? else {

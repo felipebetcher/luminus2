@@ -142,8 +142,11 @@ pub enum StuckAt {
     /// holds: the constant was written on a path the checker does not
     /// decide (LUS2034).
     Path(Value),
-    /// An address or a token of the checker's memory (LUS2035).
+    /// An address of the checker's memory (LUS2035).
     Allocated,
+    /// A value of a type used once, which a constant would copy wherever
+    /// it is read (LUS2018).
+    UsedOnce,
 }
 
 /// A part a rule is given after its driver walked it. The driver asks for
@@ -377,6 +380,16 @@ pub enum SubjectKind {
 }
 
 /// What a rule owes of a class, asked again at the replay where it waits.
+/// Where what a reading owes of classes stood: the faults logged, the
+/// events and the obligations owed to the end of the block, by their
+/// counts (`Counting::owing_now`).
+#[derive(Clone, Copy, Debug)]
+pub struct Owing {
+    faults: usize,
+    events: usize,
+    owed: usize,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Obligation {
     Fits {
@@ -417,6 +430,12 @@ pub enum Obligation {
     NotCounted {
         type_: Value,
     },
+    /// A constant, a key or a binder of a function the checker runs, is
+    /// of no type known to be used once: it is copied wherever it is
+    /// read.
+    Copied {
+        type_: Value,
+    },
     /// A binder that writes a default does not run, and where it gives
     /// one is no token.
     Defaulted {
@@ -453,6 +472,7 @@ impl Obligation {
             | Self::NoOpened { type_, .. }
             | Self::InProgram { type_ }
             | Self::NotCounted { type_ }
+            | Self::Copied { type_ }
             | Self::Defaulted { type_, .. }
             | Self::DefaultedField { type_, .. } => Some(type_),
             Self::CalledThrough { .. } => None,
@@ -586,7 +606,8 @@ pub enum Standing {
 /// Which parts the checker computes of a constant standing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Computes {
-    /// Whatever its class: a key, a constant.
+    /// Whatever its class: a key, a constant, the value of a call of a
+    /// function the checker runs where it leaves the checker's memory.
     Always,
     /// Where its type is of class `free`: the value of a definition at
     /// the top level (`language/syntax.md`, Definitions), while its class
@@ -3000,6 +3021,16 @@ impl<'s> Counting<'s> {
         self.count.erased == 0 && self.count.checked == 0 && self.count.tracked == 0
     }
 
+    /// Whether a value the checker computed leaves its memory here
+    /// (`language/values.md`, The checker's memory): it stands where it
+    /// is counted, in code that runs or in a tracked function, whose
+    /// tokens code takes, and in no computation of the checker. The one
+    /// place that says where the checker's memory ends: an address or a
+    /// token of it may stand only where this says no. O(1).
+    pub(crate) fn leaves_the_checker(&self) -> bool {
+        self.count.erased == 0 && self.count.checked == 0
+    }
+
     /// `join` says the function is that of a join point: its body may
     /// read what is around it, but no value used once (`join.rs`).
     pub(crate) fn function_begins(
@@ -3226,6 +3257,56 @@ impl<'s> Counting<'s> {
         }
     }
 
+    /// Where what a reading owes of classes stands now, to judge with
+    /// `owed_since`. O(1).
+    pub(crate) fn owing_now(&self) -> Owing {
+        Owing {
+            faults: self.count.faults.len(),
+            events: self.count.events.len(),
+            owed: self.count.owed.len(),
+        }
+    }
+
+    /// Judges now what a term read aside owed of classes since `mark`,
+    /// before the reading is taken back: the term is given to an open
+    /// entry, so it stands in the block, and what its rules ask holds of
+    /// it as the facts about levels it asked do (`give_entry`). A fault
+    /// logged since refuses, and so does an obligation that judges one
+    /// now, or that reads a `type` lacking constructors, since nothing
+    /// keeps it past the reading. The answer is an unknown one of them
+    /// waits on, where one does: whoever gave the term asks again once
+    /// that is known. O(what was logged since).
+    ///
+    /// # Errors
+    ///
+    /// The fault, and `Given::Type` for an obligation not final.
+    pub(crate) fn owed_since(&mut self, mark: Owing) -> Rule<Option<Unknown>> {
+        if let Some(fault) = self.count.faults.get(mark.faults) {
+            return Err(Wrong::Fault(fault.kind).into());
+        }
+        let waiting = self.count.events.get(mark.events..).unwrap_or_default();
+        let owed = self.count.owed.get(mark.owed..).unwrap_or_default();
+        let obligations: Vec<Obligation> = waiting
+            .iter()
+            .filter_map(|event| match event {
+                Event::Oblige(obligation, _) => Some(*obligation),
+                _ => None,
+            })
+            .chain(owed.iter().map(|(obligation, _)| *obligation))
+            .collect();
+        let mut waits = None;
+        for obligation in obligations {
+            match self.judge_whole(obligation) {
+                Ok(Some(None)) => {}
+                Ok(Some(Some(kind))) => return Err(Wrong::Fault(kind).into()),
+                Ok(None) => return Err(Wrong::Given(luminus_work::run::Given::Type).into()),
+                Err(Refusal::Stuck(unknown)) => waits = waits.or(Some(unknown)),
+                Err(refusal) => return Err(refusal),
+            }
+        }
+        Ok(waits)
+    }
+
     /// What an obligation refuses; none where the answer read a `type`
     /// that lacks constructors, and so is not final.
     pub(crate) fn judge_whole(
@@ -3252,6 +3333,10 @@ impl<'s> Counting<'s> {
                 .class_of(type_)?
                 .known_used_once()
                 .then_some(FaultKind::CountedInGhostFunction),
+            Obligation::Copied { type_ } => self
+                .class_of(type_)?
+                .known_used_once()
+                .then_some(FaultKind::ConstantUsedOnce),
             Obligation::Defaulted { mark, type_, given } => {
                 match self.held(mark, type_, Held::Linear)? {
                     Held::Free | Held::Linear => Some(FaultKind::DefaultWhereItRuns),

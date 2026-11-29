@@ -42,8 +42,11 @@ which holds this layer beneath its own.
   layers of a number.
 - `telescope.rs`, `walk.rs`, `class.rs`, `built.rs`, `judgment.rs`,
   `constructors.rs`, `kinds.rs`, `level.rs`, `mentions.rs`, `unify.rs`,
-  `known.rs`, `goals.rs`, `sites.rs`: what conversion asks of a type and
-  of a value: the telescope, the walk of a type and its properties, the
-  class, what can be built, the judgments, the constructors of a `type`,
-  kinds, levels, mentions, the unification of indices, the names the
-  rules know, the head of a goal, a new site.
+  `known.rs`, `goals.rs`, `sites.rs`, `values_of.rs`: what conversion
+  asks of a type and of a value: the telescope, the walk of a type and its
+  properties, the class, what can be built, the judgments, the
+  constructors of a `type`, kinds, levels, mentions, the unification of
+  indices, the names the rules know, the head of a goal, a new site, and
+  whether two values of a `type` are one by their constructors or by a
+  relation, whose evidence (`ByConstructors`) every rule that takes
+  values apart holds.

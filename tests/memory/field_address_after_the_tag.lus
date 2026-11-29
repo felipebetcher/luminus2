@@ -1,0 +1,16 @@
+// memory.md, A variant in a cell: the address of a field of `.Taken` names
+// that field whatever the cell holds, and a read through it needs an access
+// cut at `.Taken`. Once the cell is written `.Empty`, no token states
+// `.Taken`, and the read is LUS4018.
+(Pointer, Access) = std.memory;
+Seat = type { Empty, Taken(guest: u64, since: u64) };
+
+before = function (p: Pointer(Seat), held: Access(p, Seat.Taken(guest = 1, since = 2))) -> (got: u64, held = _) {
+    g = p.guest.pointer;
+    (got = g.dereference)
+};
+after = function (p: Pointer(Seat), held: Access(p, Seat.Taken(guest = 1, since = 2))) -> (got: u64, held = _) {
+    g = p.guest.pointer;
+    mutable p.dereference = .Empty;
+    (got = g.dereference) //~ ERROR LUS4018
+};

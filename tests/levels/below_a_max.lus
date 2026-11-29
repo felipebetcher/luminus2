@@ -1,0 +1,19 @@
+// A `type` of two fields stands at the `max` of their levels, and two
+// mentions of it at one type stand at one sort: the `Equal` of two values
+// of that sort reads each level of one below the same field of the other.
+//~ RULE theory.md#universes
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Pair = type (A: Type, B: Type) { (first: A, second: B) };
+pairs = function (same: Equal(Pair(Natural, Type), Pair(Natural, Type))) -> Unit { .() };
+
+// The least equivalence of a relation stands at the `max` of its value and
+// of the relation's propositions.
+Total = function (a: Natural, b: Natural) -> proposition Type { Unit };
+classes = function (
+    same: Equal(Equivalent(Total, Natural.Zero, Natural.Zero), Equivalent(Total, Natural.Zero, Natural.Zero)),
+) -> Unit { .() };

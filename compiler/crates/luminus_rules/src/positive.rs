@@ -18,8 +18,10 @@
 //! - a type of the block applied: no occurrence in an argument, so
 //!   `F(Self)` is refused;
 //! - a `type` of another block applied: an argument for a parameter that
-//!   the fields of that `type` use only positively is read on, and any
-//!   other argument holds no occurrence;
+//!   the constructors of that `type` use only positively is read on, and
+//!   any other argument holds no occurrence. A constructor is read alike
+//!   for a type of the block and for a parameter (`constructors_stand`):
+//!   strictly positive in its fields, and in no index of its result;
 //! - a declared former applied: an argument for a binder its declaration
 //!   states `contained` is read on, one it states `unused` holds anything,
 //!   since no value holds it, and any other holds no occurrence. A
@@ -146,34 +148,62 @@ impl<'s> Check<'s> {
                 machine.mention_of(work, root, Target::Own(former), None)
             })?;
             let (node, parameters) = self.at_variables(mention)?;
-            for of in self.state().constructor_mentions(self.work(), mention) {
-                let (mut telescope, declared) = self.fields_of(node, of)?;
-                if let Some(telescope) = &mut telescope {
-                    let mut field = parameters.len() as u32;
-                    while telescope.given() < telescope.count() {
-                        let type_ = self.parameter(telescope)?;
-                        if !self.strictly(&mut reading, type_)? {
-                            return Ok(Some((of.global().member(), Some(field))));
-                        }
-                        self.bind(telescope)?;
-                        field += 1;
+            let broken = self.constructors_stand(&mut reading, node, parameters.len() as u32)?;
+            if broken.is_some() {
+                return Ok(broken);
+            }
+        }
+        Ok(None)
+    }
+
+    /// The first constructor of a `type` applied, at `parameters`
+    /// parameters, that holds what is looked for other than strictly
+    /// positively: in a field, with the number of the field among its
+    /// binders, or, with none, in an index of its result. It is the one
+    /// reading of a `type`, for a type of the block as for a parameter of
+    /// another `type`: a parameter that a constructor gives as an index,
+    /// as `left` of `Equal`, whose `Reflexivity` gives it as `right`, is
+    /// not used positively, as Agda reads one
+    /// (`TypeChecking/Positivity.hs`, an occurrence in the target of a
+    /// constructor). The row of `Equal` at two propositions is a pair of
+    /// functions between them, so `Self` given there would stand to the
+    /// left of an arrow.
+    fn constructors_stand(
+        &mut self,
+        reading: &mut Reading,
+        node: RigidNode,
+        parameters: u32,
+    ) -> Rule<Option<(Member, Option<u32>)>> {
+        for of in self
+            .state()
+            .constructor_mentions(self.work(), node.mention())
+        {
+            let (mut telescope, declared) = self.fields_of(node, of)?;
+            if let Some(telescope) = &mut telescope {
+                let mut field = parameters;
+                while telescope.given() < telescope.count() {
+                    let type_ = self.parameter(telescope)?;
+                    if !self.strictly(reading, type_)? {
+                        return Ok(Some((of.global().member(), Some(field))));
                     }
+                    self.bind(telescope)?;
+                    field += 1;
                 }
-                let result = match &telescope {
-                    Some(telescope) => self.result(telescope)?,
-                    None => declared,
-                };
-                let Value::Rigid(result) = self.weak_head(result)? else {
-                    return Err(Wrong::ConstructorResult.into());
-                };
-                let given = self.state().region()[result]
-                    .arguments()
-                    .unwrap_or(Arguments::NONE);
-                for index in parameters.len() as u32..given.count() {
-                    let index = self.state().region().value(given.start() + index);
-                    if self.occurs(&reading, index.ok_or(Wrong::Malformed)?, false)? {
-                        return Ok(Some((of.global().member(), None)));
-                    }
+            }
+            let result = match &telescope {
+                Some(telescope) => self.result(telescope)?,
+                None => declared,
+            };
+            let Value::Rigid(result) = self.weak_head(result)? else {
+                return Err(Wrong::ConstructorResult.into());
+            };
+            let given = self.state().region()[result]
+                .arguments()
+                .unwrap_or(Arguments::NONE);
+            for index in parameters..given.count() {
+                let index = self.state().region().value(given.start() + index);
+                if self.occurs(reading, index.ok_or(Wrong::Malformed)?, false)? {
+                    return Ok(Some((of.global().member(), None)));
                 }
             }
         }
@@ -547,16 +577,16 @@ impl<'s> Check<'s> {
             reading.leaned = reading.leaned.min(depth);
             return Ok(reading.assumed[depth].1.clone());
         }
-        // The fields of the `type`, or the body of the definition, at
-        // new variables for the parameters.
+        // The constructors of the `type`, or the body of the definition,
+        // at new variables for the parameters.
         enum Read {
-            Fields(RigidNode),
+            Constructors(RigidNode),
             Body(Value),
         }
         let (read, variables) = match self.state().declaration(self.work(), global) {
             Some(Declaration::Former { .. }) => {
                 let (node, variables) = self.at_variables(mention)?;
-                (Read::Fields(node), variables)
+                (Read::Constructors(node), variables)
             }
             _ => match self.body_at_variables(mention)? {
                 Some((body, variables)) => (Read::Body(body), variables),
@@ -580,7 +610,9 @@ impl<'s> Check<'s> {
                 }
                 reading.sought = Sought::Parameter(variable);
                 let stands = match &read {
-                    Read::Fields(node) => self.fields_stand(reading, *node),
+                    Read::Constructors(node) => self
+                        .constructors_stand(reading, *node, variables.len() as u32)
+                        .map(|broken| broken.is_none()),
                     Read::Body(body) => self.strictly(reading, *body),
                 };
                 match stands {
@@ -609,29 +641,6 @@ impl<'s> Check<'s> {
             reading.positive.insert(key, found.clone());
         }
         Ok(found)
-    }
-
-    /// Whether every field of every constructor of a `type` applied
-    /// holds what is looked for only strictly positively.
-    fn fields_stand(&mut self, reading: &mut Reading, node: RigidNode) -> Rule<bool> {
-        for constructor in self
-            .state()
-            .constructor_mentions(self.work(), node.mention())
-        {
-            let (Some(mut telescope), _) = self.fields_of(node, constructor)? else {
-                continue;
-            };
-            let not_strict = self.over_binders(&mut telescope, |check, _, field| {
-                Ok::<_, Refusal>(match check.strictly(reading, field)? {
-                    true => Gives::Variable,
-                    false => Gives::Stops(()),
-                })
-            })?;
-            if not_strict.is_some() {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
 
     /// The body of a definition that is a function, at new variables for

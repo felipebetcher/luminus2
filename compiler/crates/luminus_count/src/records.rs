@@ -51,9 +51,7 @@ impl<'s> Counting<'s> {
         };
         let former = self.state().region()[rigid];
         // A class of a quotient has no field: only a `match` reads it.
-        if self.is_known(former.global(), |known| {
-            matches!(known, luminus_terms::Known::Quotient { .. })
-        }) {
+        if self.values_of(former.global()).by_constructors().is_none() {
             return Ok(None);
         }
         let Some(Declaration::Former { parameters, .. }) =

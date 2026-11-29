@@ -52,3 +52,31 @@ leaked = function () -> constant Option(Pointer(u64)) {
     }
 };
 address = leaked(); //~ ERROR LUS2035
+
+// Nor where a function that runs calls the function the checker runs: its
+// value there is a constant, judged as one.
+inside = function () -> Option(Pointer(u64)) {
+    leaked() //~ ERROR LUS2035
+};
+
+// The checker's `Heap` is a token of its memory: where code runs it would
+// be one made from nothing, as often as it is called. A constant is of no
+// type used once.
+heap_of_the_checker = function () -> (state: Heap) {
+    heap = checker_heap(); //~ ERROR LUS2018
+    (state = heap)
+};
+
+// Nor through a tracked function, whose tokens code takes: a `Heap` from
+// nothing, as many as it is called.
+forge = tracked function () -> (state: Heap) {
+    heap = checker_heap(); //~ ERROR LUS2018
+    (state = heap)
+};
+
+// What a call of a function the checker runs gives where code runs is a
+// value form, and a function value the program holds is none the checker
+// can run: its call is stuck at it.
+half_of = function (f: function (seed: constant u64) -> constant u64, x: u64) -> u64 {
+    f(seed = 4) //~ ERROR LUS2029
+};

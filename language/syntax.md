@@ -679,7 +679,14 @@ contradiction.
 
 `Self` inside an argument of another former follows that former: a `type` by
 whether its body uses the parameter only positively, so `List(Self)` is
-accepted; a declared former by its `#[polarity(...)]`
+accepted. A `type` uses a parameter positively where it stands in its fields
+as `Self` may and in no index of the result of a constructor: the rule above
+holds of a parameter as of `Self`. So `Equal` uses no argument but `T`
+positively, since `Reflexivity` gives `left` as `right`. Its row at two
+propositions is a pair of functions between them
+([Conversion and equality](theory.md#conversion-and-equality)), and with
+`Self` there, `Make(same: Equal(T = proposition Type, Self, Empty))` would
+make a type that is its own negation. A declared former by its `#[polarity(...)]`
 ([What a type is made of](theory.md#what-a-type-is-made-of)): `Self` stands
 in a `contained` argument as in a field, and anywhere in an `unused` one, which
 no value holds. In a `positive` argument it is refused (LUS5004), as in a
@@ -891,12 +898,16 @@ The rules, in the order they are tried:
   ([Conversion and equality](theory.md#conversion-and-equality)).
 - A variable against a term that has it under constructors only: no unifier.
 - One constructor applied twice, or two tuples of one type: an equation per
-  pair of fields, appended in order. Not `.Class` of a quotient, whose two
-  equal values may hold two related values
-  ([Conversion and equality](theory.md#conversion-and-equality), Quotients). A closed `Natural` counts as `.Zero`
+  pair of fields, appended in order. A closed `Natural` counts as `.Zero`
   or `.Successor`.
 - Two different constructors of one type: no unifier. Two constructors of
   two types fit no rule.
+
+The last three read a type whose values are one exactly where one
+constructor builds them of equal fields
+([Conversion and equality](theory.md#conversion-and-equality), Quotients).
+A quotient is not one: two of its equal classes may hold two related values,
+so no rule takes `.Class` apart, tells it apart, or finds a value under it.
 
 Every rule asks first that the two sides of its equation have one type, up
 to conversion: an index is at the type its binder has under the indices

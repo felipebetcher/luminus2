@@ -696,7 +696,10 @@ impl<'s> Facts<'s> {
         Ok(holds)
     }
 
-    /// Keeps a fact, and asks whether it can stand.
+    /// Keeps a fact, and asks whether it can stand. A fact that says
+    /// only that a level is at most itself or above the lowest holds and
+    /// is kept nowhere; one that puts a level above itself is answered
+    /// no here, so no caller skips a fact as trivial by its ends alone.
     fn keep(
         &mut self,
         ranks: &mut dyn Ranks,
@@ -704,6 +707,12 @@ impl<'s> Facts<'s> {
         steps: u32,
         upper: Option<Node>,
     ) -> Result<bool, Wrong> {
+        if lower == upper {
+            return Ok(steps == 0);
+        }
+        if lower.is_none() && steps == 0 {
+            return Ok(true);
+        }
         let before = self.facts.get(&(lower, upper)).copied();
         if before.is_some_and(|kept| kept >= steps) {
             return Ok(true);
@@ -796,25 +805,33 @@ impl<'s> Facts<'s> {
     }
 
     /// The `max` the sort of a `type` is defined as: what is below it,
-    /// through the sorts of the block that are below it.
+    /// through the sorts of the block that are below it. `inside` holds
+    /// the sorts on the way down, each with the steps it stands below the
+    /// first, `depth` for this one: sorts that are each at least the other are one level, and a
+    /// sort met again above itself is a cycle, refused (`Level`), as
+    /// `keep` refuses a level above itself.
     fn defined(
         &mut self,
         sort: Node,
-        inside: &mut Vec<Node>,
+        depth: u32,
+        inside: &mut Vec<(Node, u32)>,
     ) -> Result<Vec<(Option<Node>, u32)>, Wrong> {
         let mut parts: Map<Option<Node>, u32> = Map::default();
-        inside.push(sort);
+        inside.push((sort, depth));
         for (lower, steps) in self.below.get(&sort).cloned().unwrap_or_default() {
             let under = match lower {
                 Some(lower) if self.nodes[lower as usize].definable => {
-                    // Sorts that are each at least the other are one level.
-                    if inside.contains(&lower) {
+                    let below = up(depth, steps)?;
+                    if let Some(&(_, met)) = inside.iter().find(|(node, _)| *node == lower) {
+                        if below > met {
+                            return Err(Wrong::Level);
+                        }
                         continue;
                     }
                     deeper(
                         self,
                         |solver| &mut solver.stack,
-                        |solver| solver.defined(lower, inside),
+                        |solver| solver.defined(lower, below, inside),
                     )
                     .unwrap_or(Err(Wrong::Stack))?
                 }
@@ -854,7 +871,7 @@ impl<'s> Facts<'s> {
         let mut maxes: Map<Node, Vec<(Option<Node>, u32)>> = Map::default();
         for sort in &sorts {
             let blame = Some(self.nodes[*sort as usize].site);
-            let defined = self.defined(*sort, &mut Vec::new());
+            let defined = self.defined(*sort, 0, &mut Vec::new());
             maxes.insert(*sort, defined.map_err(|wrong| (wrong, blame))?);
         }
         for (sort, steps, upper) in self.above.clone() {
@@ -886,9 +903,6 @@ impl<'s> Facts<'s> {
                 }
                 for (level, more) in levels {
                     let steps = up(more, steps).map_err(|wrong| (wrong, blame))?;
-                    if level == upper || level.is_none() && steps == 0 {
-                        continue;
-                    }
                     match self.keep(ranks, level, steps, upper) {
                         Ok(true) => {}
                         Ok(false) => return Err((Wrong::Level, blame)),

@@ -13,15 +13,11 @@ what the compiler says, and where the defect is judged to be. Run one with
   second LUS2001. The compiler stops at the first error of a definition
   (`luminus_checker/definition.rs`: "a definition that fails gives one error"); usage and
   action errors are already gathered, type errors are not.
-- `traits/errors.lus`, `smallest`. errors.md, What a run reports (the
+- `usage/class_errors.lus`, `l`. errors.md, What a run reports (the
   binders of a call are checked in the order of the declaration, and one
-  whose type reads a binder that failed is not): `T = Natural` fails its
-  sort `free Type`, LUS2019; `decidable_order` reads `T` and is not asked.
-  The compiler says LUS2002 for `decidable_order` and nothing of `T`: the
-  class of a binder found is asked after the instances of later binders.
-  `usage/class_errors.lus`, `l`, is the same: `once(T = Token, value =
-  token)` is LUS2019 at `T`, and the compiler also says LUS4001 of `value`,
-  whose type reads `T`.
+  whose type reads a binder that failed is not): `once(T = Token, value =
+  token)` is LUS2019 at `T`, and the compiler also says LUS4001 of
+  `value`, whose type reads `T`.
 - `tokens/opened_not_full.lus`. tokens.md, Cutting and mending: a step
   inside a cell whose content is a variable is opened where `Full` of it
   holds (`known`, accepted) and is LUS4005 where nothing says so
@@ -158,6 +154,18 @@ what the compiler says, and where the defect is judged to be. Run one with
   hole `full` is decided. The checker must decide the holes the read owes
   before it takes `same` apart, or say the hole that fails.
 
+- `memory/field_address_after_the_tag.lus`, `after`. memory.md, A variant
+  in a cell: `p.guest.pointer` names the field of `.Taken` whatever the
+  cell holds, and a read through it needs an access cut at `.Taken`
+  (LUS4018 where none is). After `mutable p.dereference = .Empty;` the
+  whole access states `.Empty`, and the read faults, LUS9003 "the checker
+  wrote a term its own rules refuse: Malformed": the search for tokens
+  proposes the cut of the access at `.Taken` though its content is
+  another constructor, and the rules answer that no rule writes it.
+  Defect: the checker (`luminus_checker_tokens`, where a request at the
+  address of a field cuts the access to its variant), which must cut
+  only at the constructor the content states and say LUS4018 otherwise.
+
 - `memory/padding_read.lus`. tokens.md, Bytes, and proofs.md, The bytes of
   a value: the bytes of a `Packed` cell read whole and read back at its
   type are its value again, `v` (accepted); the bytes of a `Padded` cell
@@ -166,6 +174,45 @@ what the compiler says, and where the defect is judged to be. Run one with
   (LUS2001), and faults at `padded` (LUS9003, "a value whose argument is
   not of the type of its binder": `Array(Byte, 8)` against
   `List(Content(Byte))`).
+
+- `constants/checker_function_local.lus`, `given`, under the rewrite
+  `declared-ahead`. values.md, Functions the checker runs: a local
+  function the checker runs is a definition of its own, decided at its
+  end, and `c = g(a = 4)` is the value form `4`. Where its definition is
+  declared ahead the call stays stuck, `_(4)`, and the rules judge it as
+  every value the checker computes for the program (`luminus_count`,
+  `constant.rs`, One gate), LUS2029. The member the checker lifts out of
+  the body (`luminus_checker/src/local.rs`) is not closed as a cycle of
+  its own before the replay of the statement that binds it reads the
+  call: its cycle must close where its body is given, since it names no
+  local and no member of the open cycle (`luminus_checker_state`,
+  `termination.rs`). Held in `tests/meetings/waits.txt`.
+
+- `traits/instances.lus`, `shows_pair`, under the rewrites
+  `under-waiting-match`, `under-default`, `under-or-pattern` and
+  `binding-with-else`. tokens.md, The table of instances: a premise of an
+  instance that is a key, `inner: constant Shown(T)`, is filled by the
+  table in turn, wherever the call stands. Under a branch the compiler
+  says LUS2034, a constant written on a path it does not decide, and
+  LUS4021: the key premise is written as a constant where the statement
+  stands and not where its branch does. Defect: the checker
+  (`luminus_checker_asking/src/instances.rs`, `from_table`, and the
+  writes of constants of `luminus_checker`). Held in
+  `tests/meetings/waits.txt`.
+
+- `equality/decided_errors.lus`, `held_apart` and `told_apart`.
+  proofs.md, Decided equality, Constructors, and theory.md, Equality:
+  `Equal` at a proposition is `Unit`, so the equality of two proofs says
+  nothing of their fields and no contradiction; the holes fail, LUS3002
+  and LUS3001. The search of decided equality takes the constructors of a
+  proposition apart and tells them apart as data's, and proposes a
+  certificate the rules refuse: LUS2008 (the row of the equality has no
+  field to read) and LUS2014 (unification drops an equation of two
+  proofs, so the `match` with no branch owes `.Reflexivity`). Sound, as
+  the rules decide; the codes are wrong. Defect: the checker
+  (`luminus_checker_search/src/equality.rs`, injectivity and disjointness
+  of constructors), which must read first whether the type is a
+  proposition, as `values_of.rs` is read for a quotient.
 
 ## The library and the examples, checked whole
 

@@ -58,7 +58,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::Stuck | FaultKind::StaticElsewhere => Code::ConstantIsStuck,
         FaultKind::CheckerMemoryEscapes => Code::ComputedValueCannotReachRuntime,
         FaultKind::UndecidedPath => Code::ConstantWrittenOnUndecidedPath,
-        FaultKind::ChosenInProgram => Code::MarkDoesNotFit,
+        FaultKind::ChosenInProgram | FaultKind::ConstantUsedOnce => Code::MarkDoesNotFit,
         FaultKind::StepWhereOpened | FaultKind::OpenedPassed => Code::StepInvariantDoesNotAdmit,
         FaultKind::InstructionNotAdmitted => Code::InstructionInvariantDoesNotAdmit,
         FaultKind::NoLayout => Code::NoLayout,
@@ -102,6 +102,7 @@ pub(crate) fn section(kind: FaultKind) -> &'static str {
         | FaultKind::CheckerMemoryEscapes
         | FaultKind::UndecidedPath
         | FaultKind::ChosenInProgram
+        | FaultKind::ConstantUsedOnce
         | FaultKind::StaticElsewhere => "values.md#constants-and-keys",
         FaultKind::NotInHand => "proofs.md#contents",
         FaultKind::LookedNotHeld | FaultKind::LookedTwice => "tokens.md#a-look",
@@ -206,10 +207,13 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::Stuck => "the checker computes this, and it is stuck at {name}",
         FaultKind::CheckerMemoryEscapes => {
-            "the checker computes this, and it holds an address of the checker's memory, which stands only in what the checker runs: free the cell there and give its value"
+            "the checker computes this, and it holds an address or a token of the checker's memory, which stands only in what the checker runs: end the cell or close the heap there, and give a value"
         }
         FaultKind::ChosenInProgram => {
             "a function type with a key or a `Type` binder has no value in the program: a binder or a result in the program holds none, at any depth; hold it `ghost`, or make it a key"
+        }
+        FaultKind::ConstantUsedOnce => {
+            "a constant is copied wherever it is read, and this type is used once: take the value as a binder that is no key"
         }
         FaultKind::StepWhereOpened => {
             "an invariant is open here, and this runs: while its `Opened` is held, what runs is one atomic instruction, operations on values and calls of tracked functions; close it before, or open it after"
@@ -338,7 +342,10 @@ fn stuck_at<'s, C: Says<'s>>(
             crate::printer::printed(check, call)
         ),
         Some(luminus_rules::StuckAt::Path(_)) => "a branch on a value of the program".to_owned(),
-        Some(luminus_rules::StuckAt::Allocated) => "an address of the checker's memory".to_owned(),
+        Some(luminus_rules::StuckAt::Allocated) => {
+            "an address or a token of the checker's memory".to_owned()
+        }
+        Some(luminus_rules::StuckAt::UsedOnce) => "a value used once".to_owned(),
         Some(luminus_rules::StuckAt::Unknown) | None => "a value not found".to_owned(),
     }
 }
