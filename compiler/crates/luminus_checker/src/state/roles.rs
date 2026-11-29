@@ -38,23 +38,13 @@ use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::{Block, Member, Target};
-use luminus_rules::{Asked, EliminationShape, Fresh, HeadShape, Typed, Value, Wrong};
+use luminus_rules::{Asked, EliminationShape, Fresh, HeadShape, Typed, Value};
 use luminus_syntax::{BinderForm, Expression, Node, Statement, StatementForm, SyntaxTree};
 
 use crate::search::equality::Call;
 use crate::state::checker::{Checker, CheckerState, Stop, Stopping, node as at_node};
 use luminus_names::role_table::Role;
 use luminus_structures::Map;
-
-/// The role whose expected type the walk reads, and the member that
-/// plays it, which its own name in the text stands for.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Reading {
-    pub(crate) role: Role,
-    pub(crate) member: Member,
-    /// A role the text reads that the run does not play.
-    pub(crate) missing: Option<Role>,
-}
 
 /// Every expected type, parsed once in a process: an `external` for each
 /// part, by its role and its constructor.
@@ -253,32 +243,6 @@ pub(crate) fn signatures_agree(
             let written = |sign: &luminus_rules::Sign| sign.asked == Asked::Written;
             expected.mark == declared.mark && written(expected) == written(declared)
         }))
-}
-
-/// A name of the expected type of a role where no binder of the text
-/// binds it: the member that plays the role it names, which is the member
-/// checked for the role read.
-pub(crate) fn mention_in_text(check: &mut Checker<'_>, written: &str) -> Stopping<Typed> {
-    let reading = check.state.reading_role.expect("a text of a role is read");
-    let role = Role::of_name(written);
-    debug_assert!(
-        role.is_some(),
-        "the expected type of `{}` names `{written}`, which is no role",
-        reading.role.name()
-    );
-    let role = role.ok_or(Wrong::Malformed)?;
-    if role == reading.role {
-        return own(check, reading.member);
-    }
-    match role_mention(check, role)? {
-        Some(mention) => Ok(mention),
-        None => {
-            if let Some(reading) = &mut check.state.reading_role {
-                reading.missing.get_or_insert(role);
-            }
-            Err(Wrong::Malformed.into())
-        }
-    }
 }
 
 impl<'s> CheckerState<'s> {

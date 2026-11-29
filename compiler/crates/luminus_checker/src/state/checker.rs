@@ -483,7 +483,6 @@ pub(crate) struct Mark<'s> {
     roles_in_work: usize,
     instances_in_work: usize,
     instances_failed: usize,
-    reading_role: Option<crate::state::roles::Reading>,
     own: TrailMark,
     here: Option<u32>,
     locals: TrailMark,
@@ -554,9 +553,6 @@ pub(crate) struct CheckerState<'s> {
     /// changes no answer.
     pub(crate) held:
         Map<(luminus_names::names::Key, crate::search::decisions::Held), Option<Held<'s>>>,
-    /// The role whose expected type the walk reads, where it reads one
-    /// (`walk/expected_types.rs`, `fits_expected`): its names are roles.
-    pub(crate) reading_role: Option<crate::state::roles::Reading>,
     pub(crate) own: TrailedMap<&'s str, Own>,
     /// Read anywhere; written through `declare_former` and
     /// `declare_constructor` alone.
@@ -584,8 +580,8 @@ pub(crate) struct CheckerState<'s> {
     /// What lives for the statement in work.
     pub(crate) of_statement: OfStatement<'s>,
     /// The definition in work ends (`walk/ends.rs`, `finish`): what is still
-    /// open now is open for good.
-    pub(crate) finishing: bool,
+    /// open now is open for good. Set by `finishing` alone.
+    finishing: bool,
 
     /// The cycles of calls of the block (`state/termination.rs`).
     pub(crate) cycles: crate::state::termination::Cycles,
@@ -642,7 +638,6 @@ impl<'s> CheckerState<'s> {
             instances_in_work: Vec::new(),
             instances_failed: Vec::new(),
             held: Map::default(),
-            reading_role: None,
             statement,
             statement_index: 0,
             names,
@@ -1098,7 +1093,6 @@ impl<'s> CheckerState<'s> {
             roles_in_work,
             instances_in_work,
             instances_failed,
-            reading_role,
             own,
             own_types: _,
             locals,
@@ -1125,7 +1119,6 @@ impl<'s> CheckerState<'s> {
             roles_in_work: roles_in_work.len(),
             instances_in_work: instances_in_work.len(),
             instances_failed: instances_failed.len(),
-            reading_role: *reading_role,
             own: own.mark(),
             here: scope.last().map(|entry| entry.binder),
             locals: locals.mark(),
@@ -1196,7 +1189,6 @@ impl<'s> CheckerState<'s> {
         self.roles_in_work.truncate(mark.roles_in_work);
         self.instances_in_work.truncate(mark.instances_in_work);
         self.instances_failed.truncate(mark.instances_failed);
-        self.reading_role = mark.reading_role;
         self.of_statement.result_parameters = mark.result_parameters;
         self.of_statement.mentions_untyped = mark.mentions_untyped;
         self.finishing = mark.finishing;
@@ -1225,6 +1217,24 @@ impl<'s> CheckerState<'s> {
             .diagnostics
             .push(Diagnostic::new(code, place, message).found_by(section));
         Stop::Reported
+    }
+}
+
+/// Runs `end` where the definition in work ends (`walk/ends.rs`,
+/// `finish`): what is still open there is open for good, so a rule that
+/// refuses for an unknown says it cannot be inferred
+/// (`report/blame.rs`), and not past it.
+pub(crate) fn finishing<'s, L: Layer<'s>, T>(check: &mut L, end: impl FnOnce(&mut L) -> T) -> T {
+    check.checker().state.finishing = true;
+    let answer = end(check);
+    check.checker().state.finishing = false;
+    answer
+}
+
+impl CheckerState<'_> {
+    /// Whether the definition in work ends (`finishing`).
+    pub(crate) fn is_finishing(&self) -> bool {
+        self.finishing
     }
 }
 

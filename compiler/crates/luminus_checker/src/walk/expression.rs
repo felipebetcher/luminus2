@@ -1258,8 +1258,8 @@ fn expected_kind(check: &mut Walking<'_>, expected: Expected) -> Stopping<Option
 fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Token) -> Stopping<Typed> {
     let written = check.state.statement.token_text(name);
     // A name of the expected type of a role is a role (`state/roles.rs`).
-    if check.state.reading_role.is_some() && check.state.find(written).is_none() {
-        return crate::state::roles::mention_in_text(check, written);
+    if check.reading_role.is_some() && check.state.find(written).is_none() {
+        return crate::walk::expected_types::mention_in_text(check, written);
     }
     if crate::walk::loops::loop_named(check, written).is_some() {
         return Err(crate::walk::loops::misplaced_name(check, node, &[]));

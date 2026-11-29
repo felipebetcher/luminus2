@@ -332,7 +332,8 @@ layer, lowest first; a module calls only modules of its folder and of the folder
   shape (`Kept: tracked Type = _`, `kept: Kept = _`, a function binder
   that takes a `Kept`); no name is read.
 - `expected_types`: a declaration that plays a role checked against the
-  role's expected type (`fits_expected`).
+  role's expected type (`fits_expected`), whose names are roles while
+  the walk reads it (`Reading`, `mention_in_text`).
 - `expression`: the walk over an expression, each form asking the
   rule for it; the forms of a module of their own are walked there.
 - `front`: a part that gives a new value, bound in front of its

@@ -2536,7 +2536,7 @@ const ROLE_MENTIONS: &[(&str, &str)] = &[
          its callers give a rule: a callee, a type",
     ),
     (
-        "luminus_checker/src/state/roles.rs",
+        "luminus_checker/src/walk/expected_types.rs",
         "a role read where another's expected type is read, a part the rule of the type takes",
     ),
     (

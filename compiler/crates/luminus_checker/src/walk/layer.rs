@@ -54,6 +54,9 @@ pub(crate) struct Walking<'s> {
     pub(crate) local_members: Vec<LocalMember<'s>>,
     /// The `match`es whose ends meet, in work or decided (`walk/meetings.rs`).
     pub(crate) meetings: Meetings<'s>,
+    /// The role whose expected type the walk reads, where it reads one
+    /// (`walk/expected_types.rs`, `fits_expected`): its names are roles.
+    pub(crate) reading_role: Option<crate::walk::expected_types::Reading>,
     /// What the walk appends over the block.
     pub(crate) logs: Logs,
     /// What lives for the statement in work.
@@ -152,6 +155,7 @@ pub(crate) struct Mark {
     closed: usize,
     local_members: usize,
     meetings: TrailMark,
+    reading_role: Option<crate::walk::expected_types::Reading>,
     logs: LogsMark,
     ends_at: TrailMark,
     signature_holes: usize,
@@ -171,6 +175,7 @@ impl<'s> Walking<'s> {
             closed: Vec::new(),
             local_members: Vec::new(),
             meetings: Meetings::default(),
+            reading_role: None,
             logs: Logs::default(),
             of_statement: OfStatement::default(),
             changes: Trail::new(),
@@ -225,6 +230,7 @@ impl<'s> Walking<'s> {
             closed,
             local_members,
             meetings,
+            reading_role,
             logs,
             of_statement,
             changes,
@@ -249,6 +255,7 @@ impl<'s> Walking<'s> {
             closed: closed.len(),
             local_members: local_members.len(),
             meetings: meetings.mark(),
+            reading_role: *reading_role,
             logs: logs.mark(),
             ends_at: ends_at.mark(),
             signature_holes: signature_holes.len(),
@@ -279,6 +286,7 @@ impl<'s> Walking<'s> {
                 }
             }
         });
+        self.reading_role = mark.reading_role;
         self.shapes.truncate(mark.shapes);
         self.closed.truncate(mark.closed);
         self.local_members.truncate(mark.local_members);

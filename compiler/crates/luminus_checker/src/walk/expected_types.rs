@@ -6,12 +6,12 @@
 //! Time: the walk of the text and one conversion for each part.
 
 use crate::state::checker::{Stopping, node as at_node};
-use crate::state::roles::{Reading, differs, names_fit, not_played, signatures_agree, text};
+use crate::state::roles::{differs, names_fit, not_played, signatures_agree, text};
 use crate::walk::layer::Walking;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
 use luminus_rules::terms::{Member, Read, Term};
-use luminus_rules::{Conversion, Environment, Value, Wrong};
+use luminus_rules::{Conversion, Environment, Typed, Value, Wrong};
 use luminus_syntax::Node;
 
 /// Checks a member that plays a role against the role's expected type
@@ -86,19 +86,24 @@ pub(crate) fn part_fits(
     // What the comparison does is never kept: it only reads whether the
     // two fit.
     let tried = crate::state::checker::attempt(check, |check| {
+        let walk_of_statement = std::mem::take(&mut check.of_statement);
         let run = &mut check.below.state;
         let statement = std::mem::replace(&mut run.statement, statement);
         let of_statement = std::mem::take(&mut run.of_statement);
         let context = std::mem::take(&mut run.context);
-        run.reading_role = Some(Reading {
+        check.reading_role = Some(Reading {
             role,
             member,
             missing: None,
         });
         let first = crate::state::checker::unknowns(check).len();
         let fits = compared(check, node, declared, first, part.is_some());
+        let missing = check
+            .reading_role
+            .take()
+            .and_then(|reading| reading.missing);
+        check.of_statement = walk_of_statement;
         let run = &mut check.below.state;
-        let missing = run.reading_role.take().and_then(|reading| reading.missing);
         // A text that is not checked, but for a role it reads that
         // the run does not play, is a fault of the table, whatever the
         // declaration is: none.
@@ -217,4 +222,40 @@ pub(crate) fn by_binders(
     let (one, other) = (check.result(&expected)?, check.result(&declared)?);
     let next = crate::asking::unify::converted_at_last(check, one, other)?;
     Ok(check.and(answer, next))
+}
+
+/// The role whose expected type the walk reads, and the member that
+/// plays it, which its own name in the text stands for.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Reading {
+    pub(crate) role: Role,
+    pub(crate) member: Member,
+    /// A role the text reads that the run does not play.
+    pub(crate) missing: Option<Role>,
+}
+
+/// A name of the expected type of a role where no binder of the text
+/// binds it: the member that plays the role it names, which is the member
+/// checked for the role read.
+pub(crate) fn mention_in_text(check: &mut Walking<'_>, written: &str) -> Stopping<Typed> {
+    let reading = check.reading_role.expect("a text of a role is read");
+    let role = Role::of_name(written);
+    debug_assert!(
+        role.is_some(),
+        "the expected type of `{}` names `{written}`, which is no role",
+        reading.role.name()
+    );
+    let role = role.ok_or(Wrong::Malformed)?;
+    if role == reading.role {
+        return crate::state::roles::own(check, reading.member);
+    }
+    match crate::state::roles::role_mention(check, role)? {
+        Some(mention) => Ok(mention),
+        None => {
+            if let Some(reading) = &mut check.reading_role {
+                reading.missing.get_or_insert(role);
+            }
+            Err(Wrong::Malformed.into())
+        }
+    }
 }

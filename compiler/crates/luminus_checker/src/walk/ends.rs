@@ -238,10 +238,9 @@ pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
 /// and an unknown made since `first` that has no solution cannot be
 /// inferred.
 pub(crate) fn finish(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
-    check.state.finishing = true;
-    let finished = at_an_end(check, |check| finished(check, first));
     // A declared type finishes before its body is walked: the body is
-    // not at its end.
-    check.state.finishing = false;
-    finished
+    // not at its end once this is done.
+    crate::state::checker::finishing(check, |check| {
+        at_an_end(check, |check| finished(check, first))
+    })
 }
