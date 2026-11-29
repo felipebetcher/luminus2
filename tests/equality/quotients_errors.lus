@@ -44,3 +44,12 @@ taken = ghost function (objective: Objective(Natural), class: Quotient(Alike)) -
     .Class(value) = class; //~ ERROR LUS2060
     value
 };
+
+// Two equal classes say nothing of their values: unification does not take
+// `.Class` apart, so the equality of the classes of two related values
+// refutes nothing.
+Total = function (a: Natural, b: Natural) -> proposition Type { Unit };
+merged: Equal(Quotient(Total).Class(value = Natural.Zero), Quotient(Total).Class(value = Natural.Successor(Natural.Zero))) = Equivalent.Step(related = .());
+refuted = function () -> Empty {
+    match merged { } //~ ERROR LUS2014
+};

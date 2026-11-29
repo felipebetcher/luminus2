@@ -891,7 +891,9 @@ The rules, in the order they are tried:
   ([Conversion and equality](theory.md#conversion-and-equality)).
 - A variable against a term that has it under constructors only: no unifier.
 - One constructor applied twice, or two tuples of one type: an equation per
-  pair of fields, appended in order. A closed `Natural` counts as `.Zero`
+  pair of fields, appended in order. Not `.Class` of a quotient, whose two
+  equal values may hold two related values
+  ([Conversion and equality](theory.md#conversion-and-equality), Quotients). A closed `Natural` counts as `.Zero`
   or `.Successor`.
 - Two different constructors of one type: no unifier. Two constructors of
   two types fit no rule.

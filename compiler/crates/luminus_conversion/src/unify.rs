@@ -21,6 +21,8 @@
 //!   only: no value is its own part, and the constructor does not fit.
 //! - **Injectivity.** One constructor applied twice, or two tuples, of
 //!   one type: an equation for each pair of fields, after the others.
+//!   Not the class of a quotient: two equal classes hold two values
+//!   that are only related.
 //! - **Conflict.** Two constructors of one type: it does not fit.
 //!
 //! Every rule asks first that the two sides have one type, by
@@ -234,6 +236,14 @@ impl<'s> Converting<'s> {
                 };
                 if !self.state().same_global(one.global(), other.global()) {
                     return Ok(Step::Never);
+                }
+                // A class of a quotient is no record: two equal classes
+                // say nothing of their values, which may be two related
+                // values (`language/theory.md`, Quotients).
+                if self.is_known(former, |known| {
+                    matches!(known, luminus_terms::Known::Quotient { .. })
+                }) {
+                    return Ok(Step::Waits);
                 }
                 let parameters = self.state().parameters(self.work(), former)?;
                 let declared =
