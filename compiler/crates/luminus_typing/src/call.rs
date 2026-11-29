@@ -870,7 +870,14 @@ impl<'s> Function {
         // (`language/values.md`, Functions the checker runs): it is judged
         // as a constant is, so an address or a token of the checker's
         // memory never reaches the program.
-        if kind == Kind::Checked && check.leaves_the_checker() {
+        // A call of the static cell runs nowhere: it is a cell of static
+        // memory where it is the whole value of a definition, whose
+        // content is judged there (`brackets.rs`, `definition_ends`), and
+        // is refused anywhere else (`static_mentioned`).
+        if kind == Kind::Checked
+            && check.leaves_the_checker()
+            && !check.is_the_static_cell(function)?
+        {
             let given = check.given(telescope);
             let value = check.evaluating(|machine, work| machine.applied(work, function, given))?;
             let entry = check.enter_constant(result, Computes::Always);

@@ -282,6 +282,13 @@ impl<'s> TermBuilder<'s> {
         self.declare(member, Declaration::Definition { type_, body });
     }
 
+    /// Declares a cell of static memory, or gives one declared ahead its
+    /// call: of a type `Pointer(A)`, made by `call`, the call of the
+    /// static cell at `A` and the content it starts with.
+    pub fn define_static_cell(&mut self, member: Member, type_: Term, call: Term) {
+        self.declare(member, Declaration::StaticCell { type_, call });
+    }
+
     /// Gives a definition a new body, at the same type: the body its
     /// checker rewrote before its cycle closed (`luminus_checker`,
     /// `measure.rs`). It is defined now, on the clock of the block, since
@@ -415,6 +422,7 @@ impl<'s> TermBuilder<'s> {
             declaration,
             Declaration::Definition { .. }
                 | Declaration::External { .. }
+                | Declaration::StaticCell { .. }
                 | Declaration::Former { .. }
         );
         assert!(

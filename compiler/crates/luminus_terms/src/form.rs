@@ -1401,6 +1401,15 @@ pub enum Declaration {
         /// mask. Trusted as the polarities are.
         depth: Option<u8>,
     },
+    /// A cell of static memory (`language/values.md`, `memory.static`):
+    /// a value of its type, `Pointer(A)`, that does not unfold, the
+    /// address the linker gives. `call` is the call of the static cell
+    /// it was written as, whose value is the content the cell holds
+    /// when the program starts.
+    StaticCell {
+        type_: Term,
+        call: Term,
+    },
     /// A `type`. The first `parameters` binders of its type are its
     /// parameters, the same variables in the result of every
     /// constructor; the rest are its indices. `tag` is the width of the
@@ -1425,6 +1434,7 @@ impl Declaration {
             Self::Declared { type_ }
             | Self::Definition { type_, .. }
             | Self::External { type_, .. }
+            | Self::StaticCell { type_, .. }
             | Self::Former { type_, .. }
             | Self::Constructor { type_, .. } => type_,
         }

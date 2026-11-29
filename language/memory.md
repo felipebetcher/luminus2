@@ -22,9 +22,10 @@ size is at any address, so what an access tells of its address (`bounded`,
 Every step of an address, a field, a cell, a range, a view or a `retype`,
 stays inside the allocation it starts from, so what an address is of is read
 off its root below its steps. The cell of a local with an address is an
-allocation of its own, and a value in read-only static data is in one; two
-addresses of two such allocations are apart whatever their types, as the
-address of a local and a string literal are. Two constants with equal values
+allocation of its own, so is each cell of static memory
+([`memory.static`](values.md#constants-and-keys)), and a value in read-only
+static data is in one; two addresses of two such allocations are apart
+whatever their types, as the address of a local and a string literal are. Two constants with equal values
 may share an address ([Constants and keys](values.md#constants-and-keys)), so
 two addresses in read-only static data are not apart by their allocations. Of
 any other root, a parameter or what a call gave, the allocation is not known,

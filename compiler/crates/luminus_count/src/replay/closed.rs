@@ -37,7 +37,7 @@
 
 use super::{Analysis, At, Entered, Paths, Rule, Using};
 use crate::layer::Counting;
-use crate::log::{Event, Fault, StuckAt, SubjectKind};
+use crate::log::{Computes, Event, Fault, StuckAt, SubjectKind};
 use crate::value::Value;
 use crate::value::{Holding, Origin};
 use luminus_conversion::class::Held;
@@ -272,25 +272,32 @@ impl<'s> Counting<'s> {
     /// The end of the outermost constant standing: what its part
     /// computes to is a value form, or it is `Stuck` (`constant.rs`).
     fn constant_whole(&mut self, events: &[Event], event: u32) -> Rule<()> {
-        let (type_, value, place) = match events[event as usize] {
+        let (type_, value, place, content) = match events[event as usize] {
             Event::EnterConstant {
                 type_,
                 value: Some(value),
                 place,
-                ..
-            } => (type_, value, place),
+                computes,
+            } => (type_, value, place, computes == Computes::Content),
             Event::EnterSubject {
                 kind:
                     SubjectKind::Computed {
                         type_,
                         value: Some(value),
+                        content,
                     },
                 place,
                 ..
-            } => (type_, value, place),
+            } => (type_, value, place, content),
             _ => return Ok(()),
         };
-        if let Some(stuck) = self.stuck_at(value, Some(type_))? {
+        // The content a cell of static memory starts with is judged by its
+        // form alone: the cell holds it once, and nothing copies it.
+        let stuck = match content {
+            true => self.stuck_by_form(value, Some(type_))?,
+            false => self.stuck_at(value, Some(type_))?,
+        };
+        if let Some(stuck) = stuck {
             // A call of the static cell where a mention of it was refused
             // rests on that refusal (`static_mentioned`).
             if let StuckAt::Call(call) = stuck

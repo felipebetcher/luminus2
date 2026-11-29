@@ -129,6 +129,10 @@ pub(crate) fn share(mut from: Store) -> Store {
                 polarities,
                 depth,
             },
+            Declaration::StaticCell { type_, call } => Declaration::StaticCell {
+                type_: sharer.term(type_),
+                call: sharer.term(call),
+            },
             Declaration::Former {
                 type_,
                 parameters,

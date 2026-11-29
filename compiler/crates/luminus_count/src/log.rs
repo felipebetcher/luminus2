@@ -375,8 +375,15 @@ pub enum SubjectKind {
     /// A value given to a binder of a type found from the value.
     Held { type_: Value, mark: Option<Class> },
     /// The value of a definition at the top level whose type was found
-    /// from it, which the checker computes where it is of class `free`.
-    Computed { type_: Value, value: Option<Value> },
+    /// from it, which the checker computes where it is of class `free`;
+    /// or, where `content`, the content a cell of static memory starts
+    /// with, of the type it holds, judged by its form alone
+    /// (`Computes::Content`).
+    Computed {
+        type_: Value,
+        value: Option<Value>,
+        content: bool,
+    },
 }
 
 /// What a rule owes of a class, asked again at the replay where it waits.
@@ -616,6 +623,10 @@ pub enum Computes {
     /// Never: the value of a definition at the top level whose type is
     /// `ghost`, a proof or a function of specification, is erased.
     Never,
+    /// The content a cell of static memory starts with, whatever its
+    /// class (`language/values.md`, `memory.static`): judged by its form
+    /// alone, since the cell holds it once and nothing copies it.
+    Content,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2694,6 +2705,24 @@ impl<'s> Counting<'s> {
         });
         self.flow(Standing::Constant { type_, computes });
         entry
+    }
+
+    /// The value of a definition that is a cell of static memory: what
+    /// the checker computes is the content it starts with, of the type it
+    /// holds, judged by its form alone (`Computes::Content`). O(1).
+    pub(crate) fn content_ends(&mut self, entry: Entry, content: Value, held: Value) {
+        if let Some(event) = entry.0
+            && let Some(Event::EnterConstant {
+                value,
+                type_,
+                computes,
+                ..
+            }) = self.count.events.get_mut(event as usize)
+        {
+            *value = Some(content);
+            *type_ = held;
+            *computes = Computes::Content;
+        }
     }
 
     /// What the part of a constant standing computes to, and its type

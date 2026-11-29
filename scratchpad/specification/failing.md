@@ -106,21 +106,7 @@ what the compiler says, and where the defect is judged to be. Run one with
   Where the first, the program is wrong; where the second, the order of
   blocks must stand the block of an instance declared ahead at its
   declaration.
-- `memory/static_cells` and `memory/static_linear`. values.md,
-  `memory.static`, and library.md, `main`: `static` as the whole value of a
-  top-level definition makes a cell, written through its address in `main`;
-  anywhere else it is LUS2029; a linear content left at `main`'s `}` is
-  LUS4006. The compiler is stuck at `static` at the top level (LUS2029),
-  refuses the write as one to a top-level definition (LUS2040). `static`
-  is not built: the whole value of a definition is computed to the
-  call, stuck, where it must be a cell of its own whose name does not
-  unfold. The rules refuse every other mention once (`luminus_count`,
-  `log.rs`, `static_mentioned`, and `definition_computed` for the name
-  alone as the whole value), but a binding with no type of a name to it,
-  `f = static;`, is an alias the checker binds with no term
-  (`luminus_checker`, `statements.rs`, `module_bound`), so no mention
-  reaches the rules: the checker must write such a binding of a member
-  as a mention, as May not end counts one.
+
 - `loops/trace_at_an_exit.lus`. syntax.md, Where paths meet, Logs: a loop
   whose turns do effects and whose exit gives the result of the function
   around it is accepted. The compiler says LUS2001 at the call of the
@@ -212,8 +198,8 @@ what the compiler says, and where the defect is judged to be. Run one with
 
 Every file of `library/` and `examples/` is a program of the suite
 (`tests/CLAUDE.md`, The library and the examples), named by its folder,
-`library/mutex.lus`; an example is built. Of 49, 26 fail: 106 errors and
-warnings stand in their own files, 28 in 16 examples and 78 in 10 files
+`library/mutex.lus`; an example is built. Of 49, 25 fail: 103 errors and
+warnings stand in their own files, 25 in 15 examples and 78 in 10 files
 of the library. A program also says the errors of a module it reaches:
 the 20 of `logical.lus` at `arc`, `mutex`, `arc_shared`, `mutex_counter`
 and `slots`, and those of `rounding.lus` at `error`. Each error was read
@@ -294,8 +280,6 @@ on its own. A class names the program that shows it alone.
   syntax.md, Functions, A lambda's environment.
   `concurrency/content_found_by_fill.lus`. `luminus_checker_tokens`, the
   `Kept` of a call: it is not made of the tokens the body's result finds.
-- **3. `static` is not built** (`memory/static_cells`, above): `counter.lus`
-  20, 29, 33.
 - **3. A `match` with no branch at the end of a branch leaves a token.**
   `mutex.lus` 497, `arc.lus` 759 (behind LUS2002) and 1090, LUS4001:
   syntax.md, `match`, a `match` with no branches agrees with any tokens.
@@ -540,8 +524,7 @@ arrow; the text states the rule in the section before it.
 - LUS4001 of library.md#main (`memory/main_token_left`), syntax.md#functions and syntax.md#match (`usage/count_errors.lus`, `matching/default.lus`), syntax.md#where-paths-meet, theory.md#where-marks-are-written, values.md#literals (`literals/repeated.lus`) and values.md#loop (`loops/carried_on_a_turn.lus`) → theory.md#classes: `luminus_checker_report/usage.rs`, `section`, names Classes for every count that fails, whatever rule the count was asked by.
 
 **The refusal is written, and the compiler does not give it** (each is an
-entry above): library.md#main LUS4006 (`static` is not built),
-tokens.md#the-search-for-tokens LUS4005 (`tokens/opened_not_full.lus`: the compiler faults, LUS9003 "Cut", on the
+entry above): tokens.md#the-search-for-tokens LUS4005 (`tokens/opened_not_full.lus`: the compiler faults, LUS9003 "Cut", on the
 cut of an access whose content is a variable).
 
 

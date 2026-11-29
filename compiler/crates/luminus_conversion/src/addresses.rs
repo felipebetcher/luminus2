@@ -16,8 +16,11 @@
 //! other value holds (each such value one allocation); and a value in
 //! read-only static data, a call of `text_address` or `constant_address`,
 //! where two constants of equal values may share an address, so two of
-//! them are not told apart by this. Any other root, a parameter or what a
-//! call gave, is of an allocation the rules do not know.
+//! them are not told apart by this; and a cell of static memory, the
+//! mention of a member declared one (`Declaration::StaticCell`), whose
+//! name is its address and does not unfold, each member one allocation.
+//! Any other root, a parameter or what a call gave, is of an allocation
+//! the rules do not know.
 //!
 //! Time: O(the fields of the record read); an allocation O(the steps of
 //! the address and the fields of the value its root is a field of).
@@ -157,10 +160,19 @@ impl<'s> Converting<'s> {
             at = of;
         }
         let root = self.read_through(at)?;
-        if let Value::Rigid(rigid) = self.weak_head(root)?
-            && self.known_name(self.state().region()[rigid].global()) == Some(Known::StaticAddress)
-        {
-            return Ok(Some(Allocation::ReadOnly));
+        if let Value::Rigid(rigid) = self.weak_head(root)? {
+            let node = self.state().region()[rigid];
+            if self.known_name(node.global()) == Some(Known::StaticAddress) {
+                return Ok(Some(Allocation::ReadOnly));
+            }
+            if node.arguments().is_none_or(|given| given.count() == 0)
+                && matches!(
+                    self.state().declaration(self.work(), node.global()),
+                    Some(luminus_terms::Declaration::StaticCell { .. })
+                )
+            {
+                return Ok(Some(Allocation::Static(node.global())));
+            }
         }
         let Value::Local(local) = root else {
             return Ok(None);
@@ -199,8 +211,10 @@ impl<'s> Converting<'s> {
 
     /// Whether two addresses are of two allocations (**The
     /// allocation**): two cells of the frame that two statements of `cell`
-    /// bound, or a cell of the frame and a value in read-only static
-    /// data. Such two are apart, whatever their types and their steps.
+    /// bound, two cells of static memory of two members, or two of
+    /// different kinds, a cell of the frame, a cell of static memory and a
+    /// value in read-only static data. Such two are apart, whatever their
+    /// types and their steps.
     /// O(two allocations read).
     ///
     /// # Errors
@@ -209,10 +223,99 @@ impl<'s> Converting<'s> {
     pub fn of_two_allocations(&mut self, one: Value, other: Value) -> Result<bool, Wrong> {
         Ok(match (self.allocation(one)?, self.allocation(other)?) {
             (Some(Allocation::Frame(one)), Some(Allocation::Frame(other))) => one != other,
-            (Some(Allocation::Frame(_)), Some(Allocation::ReadOnly))
-            | (Some(Allocation::ReadOnly), Some(Allocation::Frame(_))) => true,
+            (Some(Allocation::Static(one)), Some(Allocation::Static(other))) => {
+                !self.state().same_global(one, other)
+            }
+            (Some(Allocation::ReadOnly), Some(Allocation::ReadOnly)) | (None, _) | (_, None) => {
+                false
+            }
+            _ => true,
+        })
+    }
+
+    /// Whether a function is the static cell, the declared function that
+    /// plays it (`language/values.md`, `memory.static`), as it stands.
+    /// O(1).
+    pub fn is_the_static_cell(&mut self, function: Value) -> Result<bool, Wrong> {
+        let function = self.evaluating(|machine, work| machine.force(work, function))?;
+        Ok(match function {
+            Value::Rigid(rigid) => {
+                let node = self.state().region()[rigid];
+                node.arguments().is_none()
+                    && self.known_name(node.global()) == Some(Known::StaticCell)
+            }
             _ => false,
         })
+    }
+
+    /// The cell of static memory an address names, the mention of a
+    /// member declared one (`Declaration::StaticCell`): the type it holds
+    /// and the content it starts with, the arguments of the call of the
+    /// static cell it was written as. None for any other value.
+    /// O(evaluating the call).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn cell_of_static_memory(
+        &mut self,
+        address: Value,
+    ) -> Result<Option<(Value, Value)>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(address)? else {
+            return Ok(None);
+        };
+        let node = self.state().region()[rigid];
+        if node.arguments().is_some_and(|given| given.count() > 0) {
+            return Ok(None);
+        }
+        let global = node.global();
+        let Some(luminus_terms::Declaration::StaticCell { call, .. }) =
+            self.state().declaration(self.work(), global)
+        else {
+            return Ok(None);
+        };
+        // Read where the mention reads the member, as its declared type is.
+        let mention = node.mention();
+        let call = self.evaluating(|machine, work| {
+            machine.evaluate(
+                work,
+                mention.reading(),
+                call,
+                crate::value::Environment::EMPTY,
+            )
+        })?;
+        self.static_called(call)
+    }
+
+    /// The type and the content of a call of the static cell
+    /// (`language/values.md`, `memory.static`), the value forced and not
+    /// taken to its weak head: a call of a declared function is rigid as
+    /// soon as it is made, so no definition is unfolded to read it. None
+    /// for any other value. O(1) beside forcing it.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn static_called(&mut self, value: Value) -> Result<Option<(Value, Value)>, Wrong> {
+        let value = self.evaluating(|machine, work| machine.force(work, value))?;
+        let Value::Rigid(rigid) = value else {
+            return Ok(None);
+        };
+        let node = self.state().region()[rigid];
+        if self.known_name(node.global()) != Some(Known::StaticCell) {
+            return Ok(None);
+        }
+        let Some(arguments) = node.arguments().filter(|given| given.count() == 2) else {
+            return Ok(None);
+        };
+        let region = self.state().region();
+        let (Some(held), Some(content)) = (
+            region.value(arguments.start()),
+            region.value(arguments.start() + 1),
+        ) else {
+            return Err(Wrong::Malformed);
+        };
+        Ok(Some((held, content)))
     }
 
     /// A call of `at_offset` or of `retype`, read through, with its
@@ -252,6 +355,8 @@ pub enum Allocation {
     Frame(crate::value::Local),
     /// A value in read-only static data.
     ReadOnly,
+    /// A cell of static memory: the member declared one.
+    Static(crate::value::Global),
 }
 
 /// A step of an address (`Check::address_step`).

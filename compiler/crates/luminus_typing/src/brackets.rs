@@ -138,7 +138,12 @@ impl<'s> Typing<'s> {
             && let Ok(computed) = self.value(value)
         {
             self.definition_computed(computed);
-            self.constant_ends(entry, computed, type_);
+            // A cell of static memory: the checker computes the content
+            // it starts with (`language/values.md`, `memory.static`).
+            match self.static_called(computed) {
+                Ok(Some((held, content))) => self.content_ends(entry, content, held),
+                _ => self.constant_ends(entry, computed, type_),
+            }
         }
         self.leave();
         self.nothing_runs_since(mark);
@@ -167,7 +172,21 @@ impl<'s> Typing<'s> {
         self.take_place(typed)?;
         let type_ = typed.type_();
         let value = self.value(typed).ok();
-        self.take_subject(subject, SubjectKind::Computed { type_, value });
+        // A cell of static memory: the checker computes the content it
+        // starts with (`language/values.md`, `memory.static`).
+        let kind = match value.map(|value| self.static_called(value)) {
+            Some(Ok(Some((held, content)))) => SubjectKind::Computed {
+                type_: held,
+                value: Some(content),
+                content: true,
+            },
+            _ => SubjectKind::Computed {
+                type_,
+                value,
+                content: false,
+            },
+        };
+        self.take_subject(subject, kind);
         self.nothing_runs_since(subject.1);
         Ok(())
     }

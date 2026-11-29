@@ -352,13 +352,19 @@ pub struct Below {
     /// be first written by a module it does not reach, which it never
     /// reads.
     shapes: PersistentMap<usize, Arc<Module>>,
+    /// The cells of static memory the modules below declare
+    /// (`language/values.md`, `memory.static`), each once: the program
+    /// `main` runs holds the access to each (`language/library.md`,
+    /// `main`).
+    cells: Vec<(Arc<Block>, Member)>,
 }
 
 impl Below {
     /// What is below a file that reaches these modules. O(the modules,
     /// and the modules of roles of the run over 64 for each, the modules
-    /// of roles below each, and the shapes below each but the first that
-    /// another holds as well).
+    /// of roles below each, the shapes below each but the first that
+    /// another holds as well, the members of each, and the cells of static
+    /// memory below each, each compared with those found before).
     #[must_use]
     pub fn of(reached: &[Arc<Module>]) -> Self {
         let mut below = Self::default();
@@ -385,6 +391,18 @@ impl Below {
                 below.rows.push(Arc::clone(stated));
             }
         };
+        for module in reached {
+            let theirs = header_cells(module);
+            for (block, member) in theirs {
+                let known = below
+                    .cells
+                    .iter()
+                    .any(|(known, its)| Arc::ptr_eq(known, &block) && *its == member);
+                if !known {
+                    below.cells.push((block, member));
+                }
+            }
+        }
         for module in reached {
             let header = &module.names.header;
             below.rules |= header.below.rules || !module.names.rules.is_empty();
@@ -415,6 +433,12 @@ impl Below {
         self.shapes.get(&block)
     }
 
+    /// The cells of static memory the modules below declare.
+    #[must_use]
+    pub fn cells(&self) -> &[(Arc<Block>, Member)] {
+        &self.cells
+    }
+
     /// Whether the module of roles of this number is below.
     pub fn reaches_roles_of(&self, module: u32) -> bool {
         self.roles
@@ -427,6 +451,19 @@ impl Below {
     pub(crate) fn rows(&self) -> &[Arc<StatedRows>] {
         &self.rows
     }
+}
+
+/// The cells of static memory of a module and of the modules below it.
+/// O(the members of the module and the cells below it).
+fn header_cells(module: &Module) -> Vec<(Arc<Block>, Member)> {
+    let mut cells = module.names.header.below.cells.clone();
+    cells.extend(
+        module
+            .names
+            .cells()
+            .map(|(block, member)| (Arc::clone(block), member)),
+    );
+    cells
 }
 
 /// The names of a file that the blocks checked_block so far give. A lookup
@@ -663,6 +700,23 @@ impl Names {
         table
             .get(&(Arc::as_ptr(block) as usize, member))
             .map(|(reach, text)| (*reach, text.as_str()))
+    }
+
+    /// The cells of static memory the blocks added declare
+    /// (`Declaration::StaticCell`), in the order of the blocks. O(the
+    /// members of the blocks).
+    pub fn cells(&self) -> impl Iterator<Item = (&Arc<Block>, Member)> + '_ {
+        self.blocks.iter().flat_map(|block| {
+            block
+                .members()
+                .filter(|&member| {
+                    matches!(
+                        block.declaration(member),
+                        Some(luminus_rules::terms::Declaration::StaticCell { .. })
+                    )
+                })
+                .map(move |member| (block, member))
+        })
     }
 
     /// Adds the names a block gives. A name the file has already keeps

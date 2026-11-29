@@ -148,17 +148,18 @@ runs are LUS2041: a second run would get a second `Mask` of the first thread
 and a second access to each cell of static memory.
 
 Beside its `Effects`, four kinds of token are in scope in `main` from its first
-statement, with no name. The first three are binders of `main` after its
-`effects`, in this order, so no term makes them and none is made twice; the
-rule of `main` says which binders its type may have, and each once:
+statement, with no name. Each is a binder of `main` after its `effects`, in
+this order, so no term makes them and none is made twice; the rule of `main`
+says which binders its type may have, and each once:
 
 - `Mask(invariant.first, .Top)` ([Invariants](concurrency.md#invariants));
 - `Obligations(first, .Nil)` of the first thread ([Waits](concurrency.md#waits));
 - the whole `Device` of each declared value of type `Pointer(T)`, made with the
   constructor of `device.lus`. No `Access` is at a declared value;
-- the access to each cell of static memory
-  ([Definitions](syntax.md#definitions)), whole, with the content the cell
-  starts with: `memory.static(T = u64, value = 0)` gives `Access(counter, 0)`.
+- the access to each cell of static memory of the program, of the root module
+  and of every module it reaches ([Definitions](syntax.md#definitions)),
+  whole, with the content the cell starts with: `counter =
+  memory.static(T = u64, value = 0);` gives `Access(counter, 0)`.
 
 A `main` whose type is none of the three is given none of them. At its `}`
 these may be left: any token at an address inside a cell of static

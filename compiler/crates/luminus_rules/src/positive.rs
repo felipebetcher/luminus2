@@ -243,7 +243,7 @@ impl<'s> Check<'s> {
                 }
                 // Its body may compute to a type of the block.
                 Some(Declaration::Definition { .. } | Declaration::Declared { .. }) => true,
-                Some(Declaration::External { .. }) | None => false,
+                Some(Declaration::External { .. } | Declaration::StaticCell { .. }) | None => false,
             };
             if found {
                 return Ok(true);

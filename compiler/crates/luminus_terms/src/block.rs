@@ -516,6 +516,13 @@ impl TermBuilder<'_> {
                     },
                     0,
                 ),
+                Declaration::StaticCell { type_, call } => (
+                    Declaration::StaticCell {
+                        type_: root(type_)?,
+                        call: root(call)?,
+                    },
+                    0,
+                ),
                 Declaration::Former {
                     type_,
                     parameters,

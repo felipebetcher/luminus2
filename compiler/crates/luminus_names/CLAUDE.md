@@ -22,7 +22,9 @@ their methods, and a record a run passes along has its fields open.
 - `names`: the names of a file, the module a file is once checked, and
   the modules of a run; what a block gives them (`CheckedBlock`), which
   holds the `Admitted` of the block where it stood, and its block bare
-  where it did not.
+  where it did not; and what a file reaches holds below it (`Below`),
+  the cells of static memory of the program among it, which `main` is
+  entered under.
 - `operations`: the operations of numbers the language reads by the
   traits of the prelude: what a field of an instance holds (`Held`,
   `HELD`), what an operator stands for (`Operation`, `Relation`) and the

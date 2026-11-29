@@ -1,0 +1,14 @@
+//~ BUILD
+//~ RULE library.md#main
+// library.md, `main`: `main` is entered under the access to each cell of
+// static memory of the program, a cell a module below declares too, and
+// a record in a cell of static memory is written field by field.
+(Effects) = std.effects;
+(Access) = std.memory;
+state = app.state;
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_)) {
+    state.bump();
+    state.bump();
+    mutable state.pair.left = 3;
+    (effects = effects)
+};

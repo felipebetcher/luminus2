@@ -1,0 +1,33 @@
+//~ BUILD
+// library.md, `main`, and values.md, `memory.static`: the access to a cell
+// of static memory is in scope in `main` alone, from nothing; any other
+// function writes the cell through an access it is given (LUS4018 where
+// none is). Each definition is a cell of its own, of an allocation of its
+// own, so two cells are never equal, whatever they hold, and their accesses
+// are told apart. `main` runs once: a second run would get a second access
+// to each cell (LUS2041).
+(Effects) = std.effects;
+(Pointer, Access, static) = std.memory;
+counter = static(T = u64, value = 0);
+other = static(T = u64, value = 0);
+without_access = function () {
+    mutable counter.dereference = 1; //~ ERROR LUS4018
+};
+claimed_equal = function () -> Unit {
+    same: counter == other = .Reflexivity; //~ ERROR LUS2001
+    .()
+};
+proved_equal = function () -> Unit {
+    same: counter == other = _; //~ ERROR LUS3001
+    .()
+};
+apart = function (a: ghost u64 = _, b: ghost u64 = _, left: Access(counter, a) = _, right: Access(other, b) = _)
+    -> (left: Access(counter, 1), right: Access(other, b)) {
+    mutable counter.dereference = 1;
+};
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_)) {
+    (effects = effects)
+};
+again = function () {
+    run = main; //~ ERROR LUS2041
+};

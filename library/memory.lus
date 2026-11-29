@@ -1736,14 +1736,15 @@ public close_checker_heap = function (heap: Heap = _) -> constant Unit {
 // ---- Static memory ---------------------------------------------------------
 // A cell that lives as long as the program. `static` runs in the checker: its
 // result is `constant`, and `value` is computed there and holds no token. A call
-// stands as the value of a definition at the top level and nowhere else, and
-// it is no term: each definition is a cell of its own (lang.md 2.2, 2.15).
+// stands as the whole value of a definition at the top level and nowhere else:
+// each definition is a cell of its own, whose name is its address and does not
+// unfold to the call (values.md, `memory.static`).
 //
-//   pub counter = memory.static(value = 0, T = u64);
+//   public counter = memory.static(T = u64, value = 0);
 //
-// The name is the address of the cell, which the linker resolves. The access
-// is not in the result: it is in scope in `main` from its first statement,
-// whole, with the content `value`, and `main` passes it on (lang.md 4.2).
+// The linker resolves the address. The access is not in the result: it is in
+// scope in `main` from its first statement, whole, with the content `value`,
+// and `main` passes it on (library.md, `main`).
 #[role(static)]
 public external static: function (T: linear Type, value: constant T) -> constant Pointer(T);
 

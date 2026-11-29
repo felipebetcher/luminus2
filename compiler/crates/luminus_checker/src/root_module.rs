@@ -8,17 +8,21 @@
 //!
 //! **What the body is entered under** (`language/library.md`, `main`):
 //! the `Mask` of the first thread at `.Top`, what it owes with nothing
-//! owed, and the whole `Device` of each declared value of type
-//! `Pointer(T)` of the module, are binders of `main` with no name, after
-//! its `effects` (`entered`): nothing makes them, so none can be made
-//! twice. The rules decide which binders the type of `main` may have
+//! owed, the whole `Device` of each declared value of type `Pointer(T)`
+//! of the module, and the whole `Access` to each cell of static memory of
+//! the program, the module's and those of the modules below it
+//! (`luminus_names`, `Below::cells`), with the content it starts with,
+//! are binders of `main` with no name, after its `effects` (`entered`):
+//! nothing makes them, so none can be made twice. The rules decide which binders the type of `main` may have
 //! (`Check::main_fits`); the checker proposes those the run plays. At
 //! each exit of the body, a path that leaves it, the checker asks the
 //! search for each token `main` may leave, the `Mask` at `.Top`, the
-//! `Obligations` of the first thread owing anything and the whole
-//! `Device` at each declared address, and the rules end each found
-//! there (`Check::left_in_main`), where the function in work is the body
-//! of `main` and the token is of a type it may leave (`left`). A token
+//! `Obligations` of the first thread owing anything, the whole `Device`
+//! at each declared address and the access to each cell of static
+//! memory, at any part and content, and the rules end each found there
+//! (`Check::left_in_main`), where the function in work is the body of
+//! `main` and the token is of a type it may leave (`left`): a cell of
+//! static memory that holds a content used once is LUS4006 there. A token
 //! none of them takes is left to the count, which refuses it (LUS4001).
 //! Where the run plays no `Mask`, or `main` is of none of the three
 //! types, nothing is entered under.
@@ -243,7 +247,102 @@ pub(crate) fn entered<'s>(
             items.push(Item::Stated(function, device));
         }
     }
+    for cell in static_cells(check)? {
+        if let Some(access) = cell_access(check, function, cell, Open::Starts)? {
+            items.push(Item::Stated(function, access));
+        }
+    }
     Ok(items)
+}
+
+/// The cells of static memory of the program, each the mention of the
+/// member declared one: the module's own, then those of the modules below
+/// it. O(the members of the module and the cells below it).
+fn static_cells(check: &mut Walking<'_>) -> Stopping<Vec<Value>> {
+    let names = check.below.state.names();
+    let cells: Vec<(&std::sync::Arc<luminus_rules::terms::Block>, Member)> = names
+        .cells()
+        .chain(
+            names
+                .header()
+                .below
+                .cells()
+                .iter()
+                .map(|(block, member)| (block, *member)),
+        )
+        .collect();
+    let mut addresses = Vec::with_capacity(cells.len());
+    for (block, member) in cells {
+        let address = check
+            .computed_value(|check| luminus_checker_state::resolve::member(check, block, member))?;
+        addresses.push(address);
+    }
+    Ok(addresses)
+}
+
+/// What the access to a cell of static memory is asked at.
+#[derive(Clone, Copy)]
+enum Open {
+    /// Whole, with the content the cell starts with: what `main` is
+    /// entered under.
+    Starts,
+    /// At any part and any content, which the search finds: what `main`
+    /// leaves at an exit.
+    Found,
+}
+
+/// `Access(T = held, at = cell, content, part)` of a cell of static
+/// memory: whole, with the content it starts with, or with both open.
+/// None where the address is no cell of static memory.
+fn cell_access(
+    check: &mut Walking<'_>,
+    node: Node,
+    cell: Value,
+    open: Open,
+) -> Stopping<Option<Value>> {
+    use luminus_checker_asking::library::{library_value, role_value};
+    let Some((held, starts)) = check.cell_of_static_memory(cell)? else {
+        return Ok(None);
+    };
+    let Some(former) = role_value(check, Role::Access)? else {
+        return Ok(None);
+    };
+    let mut given = vec![(Some("T"), held), (Some("at"), cell)];
+    match open {
+        Open::Starts => {
+            let content = luminus_checker_tokens::pieces::content(check, held, Some(starts))?;
+            given.push((Some("content"), content));
+        }
+        Open::Found => {
+            let Some(content) = library_value(check, Role::Content, &[held])? else {
+                return Ok(None);
+            };
+            let Some(part) = role_value(check, Role::Part)? else {
+                return Ok(None);
+            };
+            for (name, type_) in [("content", content), ("part", part)] {
+                let type_ = check.written_typed(type_)?;
+                let expected = check.as_expected(&type_)?;
+                let (_, value) = luminus_checker_asking::unify::unknown_at(
+                    check,
+                    expected,
+                    luminus_checker_state::checker::node(node),
+                    luminus_checker_state::unknowns::Purpose::Part,
+                )?;
+                given.push((Some(name), check.value(&value)?));
+            }
+        }
+    }
+    let access = check.computed_value(|check: &mut Walking<'_>| {
+        let former = check.written_typed(former)?;
+        let mut operands = Vec::with_capacity(given.len());
+        for (name, value) in &given {
+            let part = check.written_typed(*value)?;
+            operands.push((*name, Operand::Walked { node, part }));
+        }
+        call_written(check, node, former, operands)
+    })?;
+    Ok(Some(access))
 }
 
 /// `Mask(first, .Top)`, where the run plays the three.
@@ -307,7 +406,7 @@ fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<O
 /// address the linker gives, as values with `T`, in the order of their
 /// names.
 /// O(the members of the module).
-fn declared_addresses(check: &mut Walking<'_>) -> Stopping<Vec<(Value, Value)>> {
+fn declared_addresses<'s>(check: &mut Walking<'s>) -> Stopping<Vec<(Value, Value)>> {
     let names = check.below.state.names();
     let mut addresses = Vec::new();
     for named in names.entries().values() {
@@ -320,25 +419,50 @@ fn declared_addresses(check: &mut Walking<'_>) -> Stopping<Vec<(Value, Value)>> 
         ) {
             continue;
         }
-        let address = check.computed_value(|check| {
-            luminus_checker_state::resolve::member(check, block, *member)
-        })?;
-        let Some(type_) = check.type_of_value(address)? else {
-            continue;
+        // Whether it is an address is asked in an attempt given up: the
+        // mention of a declared function may be one its role refuses
+        // there, as `static` is, and the program wrote none.
+        let address = |check: &mut Walking<'s>| {
+            check.computed_value(|check| {
+                luminus_checker_state::resolve::member(check, block, *member)
+            })
         };
-        if let Some((
+        let is_address = luminus_checker_state::checker::attempt(check, |check| {
+            let address = address(check)?;
+            Ok(Tried::<(), bool>::GivenUp(
+                pointee(check, address)?.is_some(),
+            ))
+        })?;
+        if !matches!(is_address, Tried::GivenUp(true)) {
+            continue;
+        }
+        let address = address(check)?;
+        if let Some(pointee) = pointee(check, address)? {
+            addresses.push((address, pointee));
+        }
+    }
+    Ok(addresses)
+}
+
+/// The type a value of type `Pointer(T)` points to; none for a value of
+/// any other type.
+fn pointee(check: &mut Walking<'_>, value: Value) -> Stopping<Option<Value>> {
+    let Some(type_) = check.type_of_value(value)? else {
+        return Ok(None);
+    };
+    Ok(match check.known_applied(type_)? {
+        Some((
             luminus_rules::terms::Known::Former {
                 memory: Some(luminus_rules::terms::Memory::Pointer),
                 ..
             },
             pointee,
-        )) = check.known_applied(type_)?
-            && let [pointee] = pointee[..]
-        {
-            addresses.push((address, pointee));
-        }
-    }
-    Ok(addresses)
+        )) => match pointee[..] {
+            [pointee] => Some(pointee),
+            _ => None,
+        },
+        _ => None,
+    })
 }
 
 /// The whole `Device` at a declared address of type `Pointer(held)`:
@@ -378,12 +502,14 @@ pub(crate) fn left(check: &mut Walking<'_>, node: Node) -> Stopping<()> {
     let addresses = declared_addresses(check)?;
     let mut asked: Vec<Asked> = vec![Asked::Mask, Asked::Obligations];
     asked.extend(addresses.into_iter().map(Asked::Device));
+    asked.extend(static_cells(check)?.into_iter().map(Asked::Cell));
     for asked in asked {
         let found = luminus_checker_state::checker::attempt(check, |check| {
             let type_ = match asked {
                 Asked::Mask => mask_at_top(check, node)?,
                 Asked::Obligations => obligations(check, node, false)?,
                 Asked::Device(address) => whole_device(check, node, address)?,
+                Asked::Cell(cell) => cell_access(check, node, cell, Open::Found)?,
             };
             let Some(type_) = type_ else {
                 return Ok(Tried::GivenUp(()));
@@ -400,7 +526,22 @@ pub(crate) fn left(check: &mut Walking<'_>, node: Node) -> Stopping<()> {
             Ok(Tried::Kept(token))
         })?;
         if let Tried::Kept(token) = found {
-            check.left_in_main(token)?;
+            // A cell of static memory ends with the program, as a cell
+            // ends: a content used once cannot.
+            match check.left_in_main(token) {
+                Ok(()) => {}
+                Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::NotForgettable)) => {
+                    return Err(check.state.error_found_by(
+                        Code::CellCannotDie,
+                        "library.md#main",
+                        luminus_checker_state::checker::node(node),
+                        Message::new(
+                            "a cell of static memory holds a value used once where `main` ends: move it out first",
+                        ),
+                    ));
+                }
+                Err(refusal) => return Err(refusal.into()),
+            }
         }
     }
     Ok(())
@@ -412,6 +553,7 @@ enum Asked {
     Mask,
     Obligations,
     Device((Value, Value)),
+    Cell(Value),
 }
 
 /// Whether a path that leaves to `depth` of the scope leaves the body of

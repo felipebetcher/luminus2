@@ -890,7 +890,11 @@ The block in work is the check's writer (`Check::work`).
   `layout` (`Layout`), `rep` (`Rep`) and the words of the library it
   gives (`RepWord`), a static address (`StaticAddress`, whose call at
   value forms is one), the static cell (`StaticCell`, whose mention in
-  the body of a function is LUS2029, `static_mentioned`), the
+  the body of a function is LUS2029, `static_mentioned`; as the whole
+  value of a definition at the top level its call makes the member a
+  cell of static memory, `Declaration::StaticCell`, whose name does not
+  unfold and whose content the count judges by its form alone,
+  `Computes::Content`), the
   `Obligations` of a thread (`Obligations`, which an `unbounded` join
   point carries), a range of an array and an address at another
   type (`AtOffset`, `Retype`, each checked of the count of binders the
@@ -1209,7 +1213,7 @@ The block in work is the check's writer (`Check::work`).
   address through it (`luminus_checker_asking`, `addresses.rs`), and a step
   added is a variant of `AddressStep` there. `Check::allocation` reads
   what an address is of off its root below its steps, a cell of the
-  frame or a value in read-only static data, and
+  frame, a cell of static memory or a value in read-only static data, and
   `Check::of_two_allocations` is the one rule that tells two addresses
   apart by what they are of, whatever their types; the search reads it
   where two roots do not convert (`luminus_checker_tokens`,

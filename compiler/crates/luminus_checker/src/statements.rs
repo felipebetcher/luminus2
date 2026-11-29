@@ -702,6 +702,16 @@ fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
     let Some(stands) = luminus_checker_state::resolve::stands_for(check, value)? else {
         return Ok(false);
     };
+    // A name bound to a member is the member's: its mention is walked
+    // where the statement stands, so the rules say what they refuse of a
+    // mention there, as of the static cell anywhere but as the whole
+    // value of a definition (`language/values.md`, `memory.static`).
+    if let (Err(_), Stands::Member(..)) = (pattern, stands) {
+        let walked = luminus_rules::Typing::part_apart(check, |check| {
+            crate::expression::infer(check, value)
+        })?;
+        check.given_up(walked);
+    }
     let run = &mut check.below.state;
     match (pattern, stands) {
         (Err(name), stands) => run.bind_alias(source.token_text(name), stands),

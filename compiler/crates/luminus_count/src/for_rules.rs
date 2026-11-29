@@ -287,6 +287,9 @@ pub trait CountingForRules<'s> {
     fn constant_ends(&mut self, entry: Entry, value: Value, type_: Value) {
         CountingForRules::counting_for_rules_mut(self).constant_ends(entry, value, type_)
     }
+    fn content_ends(&mut self, entry: Entry, content: Value, held: Value) {
+        CountingForRules::counting_for_rules_mut(self).content_ends(entry, content, held)
+    }
     fn branch_fields_begin(&mut self, count: usize) {
         CountingForRules::counting_for_rules_mut(self).branch_fields_begin(count)
     }

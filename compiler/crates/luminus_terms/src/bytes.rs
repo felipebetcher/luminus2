@@ -355,6 +355,11 @@ impl Out<'_> {
                 self.word(former.0);
                 self.word(number);
             }
+            Declaration::StaticCell { type_, call } => {
+                self.word(5);
+                self.term(type_);
+                self.term(call);
+            }
         }
     }
 
@@ -845,6 +850,10 @@ impl In<'_> {
                 type_: self.term(nodes)?,
                 former: self.member()?,
                 number: self.word()?,
+            },
+            5 => Declaration::StaticCell {
+                type_: self.term(nodes)?,
+                call: self.term(nodes)?,
             },
             _ => return Err(Unreadable),
         })
