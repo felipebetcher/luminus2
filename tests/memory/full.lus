@@ -47,3 +47,26 @@ read_next = function (at: Pointer(Node), l: List(Pointer(Node)), access: Access(
     got = at.next;
     (got, access = _)
 };
+
+// A content that is the `match` of a scrutinee is full under a `match` on
+// it again, and a read of it too; where one case is `.Uninitialized` it is
+// not.
+Side = type { Left, Right };
+picked = function (s: Side, x: u64) -> Content(u64) {
+    match s {
+        .Left { .Initialized(x) }
+        .Right { .Initialized(0) }
+    }
+};
+by_cases = function (s: Side, x: u64) -> Full(picked(s, x)) { _ };
+read_by_cases = function (s: Side, x: u64, at: Pointer(u64), access: Access(at, picked(s, x))) -> (got: u64, access: Access(at, picked(s, x))) {
+    got = at.dereference;
+    (got, access = _)
+};
+picked_or_empty = function (s: Side, x: u64) -> Content(u64) {
+    match s {
+        .Left { .Initialized(x) }
+        .Right { .Uninitialized }
+    }
+};
+one_case_empty = function (s: Side, x: u64) -> Full(picked_or_empty(s, x)) { _ }; //~ ERROR LUS4005
