@@ -1171,7 +1171,8 @@ fn branches_stand(
     but: Option<ConstructorNumber>,
     count: usize,
 ) -> Result<(), Wrong> {
-    let out = |number: ConstructorNumber| ConstructorNumber::each(count).all(|each| each != number);
+    let last = ConstructorNumber::each(count).next_back();
+    let out = |number: ConstructorNumber| last.is_none_or(|last| number > last);
     if !own.is_sorted_by(|one, other| one < other)
         || own.last().is_some_and(|last| out(*last))
         || but.is_some_and(|but| out(but) || own.binary_search(&but).is_ok())
