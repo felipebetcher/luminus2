@@ -298,3 +298,58 @@ paths, the cell of a local, and the layout.
 | `memory.md#the-number-of-an-address` | rules | `memory.lus` (four functions), `checker_tokens/src/relation.rs` | | searched |
 | `memory.md#bytes` | rules | `checker_search/src/valid.rs` (`Valid`, `Kept`, LUS3005), `conversion/src/rep.rs` (`rep(T, value)`), `checker_tokens/src/reinterpreted.rs` | | searched |
 | `memory.md#what-is-built-in` | no verdict | | Lists the four forms built in; each has its row above. | read |
+
+## proofs.md (43 rules)
+
+A decided hole is searched by a decider of the checker
+(`checker_search`) and written as a `decided` term or a proof the rules
+check (`typing/src/decided.rs`, `work/src/certificate.rs`,
+`writer/src/proof.rs`). That is the architecture's division: the
+search proposes, the rules decide. A row says `rules` where the rules
+check what the search found, and names both.
+
+| Rule | State | Places | What the code does, what is missing | How |
+|---|---|---|---|---|
+| `proofs.md#proofs` | no verdict | | Says what a proposition and a proof are; the rules are `theory.md#rules` (rule 4). | read |
+| `proofs.md#decided-holes` | rules | `checker_search/src/deciders.rs` (one driver: a decider by the role of the goal's head), `typing/src/decided.rs`, `writer/src/proof.rs` | | searched |
+| `proofs.md#decided-holes/one-value` | rules | `conversion/src/convert.rs` `one_value`, `checker_tokens/src/stages.rs` (the stage of the value of a type) | | searched |
+| `proofs.md#decided-holes/one-constructor` | rules | `checker_search/src/deciders.rs` (each field a hole), rules check | | searched |
+| `proofs.md#decided-holes/under-parameters` | rules | `checker_search/src/deciders.rs` (a function type opened into hypotheses) | | searched |
+| `proofs.md#decided-holes/contradiction` | rules | `checker_search/src/deciders.rs` `contradicted` | Used by `checker/src/statements.rs` `contradiction_bound` and the search for tokens (see `theory.md#rules`, where a path has ended). | searched |
+| `proofs.md#decided-holes/cases` | rules | `checker_search/src/cases.rs` (proof by cases, its budget `splits`) | | searched |
+| `proofs.md#decided-holes/disjunction` | rules | `checker_search/src/disjunction.rs` | | searched |
+| `proofs.md#decided-holes/when` | checker | `checker_tokens/src/stages.rs` (the stage of decisions, after unification and before defaults; a hole that waits on an unknown asked again once it is solved) | When a hole is decided is a proposer's schedule. | searched |
+| `proofs.md#decided-holes/failure` | checker | each decider's error (`checker_search`: LUS3001 `decided.rs`, LUS3002 `equality.rs`, LUS3003-3007 `judgment.rs`, LUS3008) | The failure of a search is the checker's to say; nothing is accepted by it. | searched |
+| `proofs.md#decided-holes/the-term` | rules | `typing/src/decided.rs` (the rule of a decided term), `rules`' `asked.rs` (`Wrong::Unread`: a hypothesis no step reads is refused), `work/src/certificate.rs` | | searched |
+| `proofs.md#decided-arithmetic/goals` | rules | `conversion/src/goals.rs` `goal_read` (the one reader of a goal's head), `conversion/src/reading.rs` | | searched |
+| `proofs.md#decided-arithmetic/terms` | rules | `conversion/src/reading.rs` (the reading into a problem; `stated_operation`), `conversion/src/atom_keys.rs` (two atoms that convert are one unknown), `checker_asking/src/views.rs` (a view) | One reading, run by the search and by the rule (architecture.md, Decided holes). | searched |
+| `proofs.md#decided-arithmetic/hypotheses` | rules | `checker_asking/src/unify.rs` `hypotheses_in_scope` (one answerer, `DECIDERS`), `checker_search/src/held.rs` | | searched |
+| `proofs.md#decided-arithmetic/the-facts-of-products` | rules | `checker_search/src/decided.rs`, `decide/src/simplex.rs`; probe `proofs-decided-arithmetic-products.lus`: `2 <= x`, `3 <= y` give `6 <= x * y`; `x * y == y * x` | | searched (probe) |
+| `proofs.md#decided-arithmetic/outcomes` | rules | `checker_search/src/decided.rs` (LUS3001 with a counterexample, LUS3008 not decided); the same probe: over `Rational`, `p < q` gives `p < { p + q } / 2` | "The procedure is complete on both sorts": not checked beyond the probe. | searched (probe) |
+| `proofs.md#contents` | rules | `checker_search/src/contents.rs`, the rules of contents as rules of a goal in the prelude (`Gives`) | | searched |
+| `proofs.md#contents/full` | several | `checker_search/src/contents.rs` (`Full`, LUS4005 `not_full`); `checker/src/cells.rs:422,712`, `checker/src/tags.rs:81` (a read where nothing runs refuses a content that is not `.Initialized` as written) | See `memory.md#access`. | read |
+| `proofs.md#contents/filled` | rules | `checker_search/src/contents.rs` (`Filled`, `FilledCells`) | | searched |
+| `proofs.md#decided-equality` | rules | `checker_search/src/equality.rs` (the congruence closure), `decide/src/closure.rs`, `writer/src/proof.rs` (the explanation written as a term the rules type) | | searched |
+| `proofs.md#decided-equality/two-procedures` | rules | `checker_search/src/equality.rs` and `decided.rs` (equalities shared to a fixpoint) | | searched |
+| `proofs.md#decided-equality/constructors` | rules | `checker_search/src/equality.rs` (constructors taken apart through the rows of `Equal`) | | searched |
+| `proofs.md#decided-equality/inversion` | several | `checker_search/src/equality.rs` (inversion in the closure); `checker_asking/src/unify.rs` (inversion in unification, `syntax.md#application/unification`) | Two implementations of "a call that waits on a `match` whose cases give distinct constructor heads is inverted": the closure's and the solver's. Their conditions were not compared. | searched |
+| `proofs.md#decided-equality/differences` | rules | `checker_search/src/equality.rs` | | searched |
+| `proofs.md#decided-equality/fixed-arguments` | checker | `checker_tokens/src/request.rs` and `address.rs` (an argument a request fixes proved the same by conversion, then by decided equality) | | searched |
+| `proofs.md#no-size/a-tag` | rules | `conversion/src/constructors.rs` `needs_tag` (one place: two constructors that may meet, by the unification of their results); `typing/src/matching.rs` `own_needs_tag`, `count/src/matching.rs` `tagged` read it | | read |
+| `proofs.md#no-size/nosize` | rules | `conversion/src/judgment.rs` (the walk), `checker_search/src/judgment.rs` (premises, LUS3003) | | searched |
+| `proofs.md#equal-types` | checker | `checker_tokens/src/checked.rs` `checked` (the one place a part meets a type it does not fit; the cast written along a proof in scope or a decider), `checker_tokens/src/proof_casts.rs`; LUS2001 `checker_tokens/src/checked.rs:287` | Where a cast is written is the proposer's; the rules type the cast. | searched |
+| `proofs.md#valid` | rules | `checker_search/src/valid.rs` (the hole of `Valid`, LUS3005), checked by the rules as a decided term | | searched |
+| `proofs.md#valid/the-hole` | rules | `checker_search/src/valid.rs` | | searched |
+| `proofs.md#valid/the-bytes-of-a-value` | rules | `bytes.lus` `to_bytes`; `conversion/src/rep.rs` | | searched |
+| `proofs.md#valid/the-bound-of-an-address` | rules | `checker_search/src/valid.rs` (`Bounded`, `held_bounded` role) | | searched |
+| `proofs.md#valid/kept` | rules | `checker_search/src/valid.rs` (`Kept`, `.Alone`, `.Exact`) | | searched |
+| `proofs.md#valid/an-empty-cell-over-bytes` | rules | `bytes.lus` `as_uninitialized`; `checker_search/src/equality.rs` (LUS3002) | | searched |
+| `proofs.md#valid/the-number-of-a-piece` | rules | `bytes.lus` `value_piece`, `frozen_keeps_piece` (laws of the library, not roles: the compiler reads `piece` as a role, `checker_search/src/valid.rs:1549`) | | searched |
+| `proofs.md#valid/plain` | rules | `conversion/src/judgment.rs` (`Plain` by the walk), `checker_search/src/judgment.rs` (LUS3005) | | searched |
+| `proofs.md#valid/the-length` | rules | `checker_search/src/valid.rs`, `contents.rs` `length_step` | | searched |
+| `proofs.md#depth` | rules | `conversion/src/judgment.rs` (`depth` read off a type), `checker_search/src/judgment.rs` (LUS3006) | | searched |
+| `proofs.md#splits` | rules | `conversion/src/judgment.rs`, `checker_search/src/judgment.rs` (LUS4019 for `Splits`) | | read (judgment.rs comment and error table) |
+| `proofs.md#objective` | rules | `conversion/src/judgment.rs`, `checker_search/src/judgment.rs` (LUS3007) | | read (as above) |
+| `proofs.md#capturable` | rules | `conversion/src/judgment.rs`, `count/src/replay/captured.rs` | | searched |
+| `proofs.md#onevalue` | rules | `conversion/src/judgment.rs`, `checker_search/src/judgment.rs` (LUS3004) | | searched |
+| `proofs.md#the-classical-module` | rules | `classical.lus`; LUS4003 for a `match` on a proof of `Or` in code that runs (`count/src/replay/runs.rs`), LUS2029 for a `constant` stuck at choice | | searched |

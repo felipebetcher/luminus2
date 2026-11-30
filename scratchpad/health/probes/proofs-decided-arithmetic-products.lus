@@ -1,0 +1,8 @@
+// proofs.md, Decided arithmetic, The facts of products: "for each `x * y`,
+// each bound of `x` times each bound of `y`". With x >= 2 and y >= 3, the
+// product is at least 6; a product is the same for its factors in any order.
+at_least = ghost function (x: Natural, y: Natural, a: 2 <= x, b: 3 <= y) -> 6 <= x * y { _ };
+commutes = ghost function (x: Natural, y: Natural) -> x * y == y * x { _ };
+// The rational sort: linear over `Rational`.
+(Rational) = std.rationals;
+halves = ghost function (p: Rational, q: Rational, below: p < q) -> p < { p + q } / 2 { _ };
