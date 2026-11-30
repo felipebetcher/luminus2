@@ -46,6 +46,37 @@ type_)?;` leaves `class` and `type_` unused, and `Result::is_err` is a
 disallowed method. Both are refused for their spelling, not for the
 breach: `let _ = (class, type_);` passes.
 
+## What refuses each row now
+
+Items 1 to 11 of "What nothing refuses, ranked" are closed on
+`refactor/no-second-pass`. Each planting below was planted again on the
+closing tip, refused as said, and taken back; the seven programs of
+"The programs accepted" are refused on the clean tip with their codes.
+
+| Row | What refuses it now | Planted again |
+|---|---|---|
+| 44 | **every build**: `statement_ends` keeps the first refusal of the statement's count on the check (`Ended::counted`), and `BlockEnd::refused` refuses the block (LUS7001 where the checker said nothing) | `drop(ended.faults)` in `definition.rs`: `used_twice` is LUS7001 `Fault(UsedTwice)` |
+| 17 | **every build**: a write where nothing runs whose part reaches past it is bound in front of a statement where something is counted, from where nothing is; the count notes it (`front_out_of_place`) and the replay refuses the member as `Misplaced` where nothing else refuses it. `may_write` is asked of the local every write starts from, whole, a field, a path or a cell, so the clean tree says LUS4030 for each (`tests/elaboration/erased_writes.lus`) | the ask skipped in `writes.rs`: `erased_write` and `field_write_erased` are LUS9003; the field, path and index writes of `erased_writes.lus` LUS9003 |
+| 22 | **every build**: `block_ends` takes the leans itself and judges each against the actions the block states (`leaned_actions`, `BlockEnd::leaned`), and refuses the block; the checker says them from there | the leans not said in `block_end_said`: `lean` is LUS7001 |
+| 35 | **compile**: `Typed::holding_taken` and `standing_for_walk` are private, offered through `TypedForRules`, which `luminus_rules` does not re-export | `drop(typed.holding_taken())` in `expression.rs`: E0624 |
+| 3 | **every build**: the subjects open in a record are a stack (`Count::subjects`); one taken while a subject asked after it in its record is open is refused at the replay (`Misplaced`) | `subjects.reverse()` in `expression.rs`: `ghost_field_matched` is LUS9003 |
+| 2 | **compile**: the fields of `Subject` are private | `Subject(None, ..)` in `rows.rs`: E0423 |
+| 9 | **compile**: `raised` and `verdict_since` are the rules' own, and the fields of `Raised` private; whether a part needs a front is `Check::front_needed`, read from the `Began` | `let mark = check.raised()` in `front.rs`: E0624 |
+| 10 | as 9: `stands_leaning` takes the `Began` | |
+| 36 | as 9: the entry of a label holds what it raised from the mark `label_begins` made (`LabelEntry::ends`); the checker no longer calls `held_by_sequence` | |
+| 16 | **lint**: the reader of marks gives a `MarkInside`, not `Copy` nor `Clone` and `#[must_use]`, which only `mark_inside` spends | `let _ = (class, type_);`: `let_underscore_must_use`. An explicit `drop(class)` still passes |
+| 14 | **compile**: `StatementDepth` has private fields and is not `Copy` | the first depth kept for every statement: E0382; `StatementDepth(None, ..)`: E0423 |
+| 11 | **every build**: a `WalkGave` is not `Clone`, `#[must_use]`, and spent by `walk_gives`, `settle_reserved` or `given_nowhere`; the count keeps how many are unspent and the replay refuses a statement that ends with one (`Misplaced`) | `drop(gave)` in `steps.rs`: LUS9003 in 20 of 41 programs of `loops/` |
+| 37 | as 11 | |
+| 31 | **compile**: `Later` is not `Copy`, and `Check::resumed` takes it | a copy resumed first in `steps.rs`: E0382 |
+
+Of the 56 sites that ask a subject, one did not take its subjects
+innermost first: a write through a path (`writes.rs`, `write`) asked one
+for each step in the order of the steps, so the first step took the
+outermost. It asks them outermost first now, as a read of a path does.
+No program of `tests/` has two of its steps taken by rules where
+something is counted, so none changed.
+
 ## The entry points
 
 What the checker crates reach is what is public on the layers and what

@@ -37,8 +37,9 @@
 //!
 //! Time: O(the logs kept) for a statement beside the replay of its
 //! count; for a definition that holds places, the product of those logged
-//! and those stated (`stated_holds`); and what each judgment costs, once
-//! for the block. Space: the logs of the block.
+//! and those stated (`stated_holds`); for the leans, each with the
+//! statements reserved it reaches (`leaned_actions`); and what each
+//! judgment costs, once for the block. Space: the logs of the block.
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;

@@ -122,6 +122,25 @@ why nothing can.
   drives the rules may call is what is public on the layers of `Check`
   and what `luminus_rules` re-exports: what a layer offers only the
   layers above is a trait no driver can name (`<Layer>ForRules`).
+  What the count of uses would take on its driver's word
+  (`scratchpad/health/count-protocol.md`): the faults of a statement and
+  the leans are refused by the end of the block whatever the driver
+  says (`BlockEnd::counted`, `leaned`); a subject is taken only in its
+  turn, a statement in front of one where something is counted is
+  written only from where something is, and a walk's gift is spent
+  before its statement ends, each refused at the replay in every build
+  (`Misplaced`); what a part holds that may not end, the mark of the
+  calls raised and a `Subject`, a `StatementDepth` or a `Later` made
+  by hand do not compile (private, or offered through
+  `TypedForRules`, `BeganForRules`, `SubjectForRules`,
+  `WalkGaveForRules`), nor does a `Later` resumed twice or a depth kept
+  for another statement (not `Copy`); a mark inside a type dropped
+  with `let _` or forgotten fails the lints (`MarkInside`), and a
+  `WalkGave` dropped is refused at the replay. What a review still
+  refuses: an explicit `drop` of a `MarkInside`, a `.clone()` of a
+  depth or a `Later` given where the original belongs, and a write
+  where nothing runs that reaches nothing after it never asked of
+  (`may_write`).
 - **A defect that recurs is a defect of the structure.** A method of
   one layer named as another's on the chain of dereference, which a
   call passes over to where it cannot see the first, is refused by the
