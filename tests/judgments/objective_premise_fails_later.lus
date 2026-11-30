@@ -1,0 +1,21 @@
+// proofs.md, `Objective`: a premise of an instance that reads an unknown
+// nothing fixes yet waits for it, and is decided once the unknown is fixed.
+// Here the next statement fixes `T` at a token, which is not objective: the
+// premise `Objective(T)` of the instance of `Box` fails, LUS3007, where the
+// call left `T` out.
+external Token: tracked Type;
+#[instance]
+external no_mask_of_token: NoMask(Token);
+external Box: function (T: Type) -> tracked Type;
+#[instance]
+external no_mask_of_box: function (T: Type) -> NoMask(Box(T));
+#[instance]
+external box_objective: function (T: Type, objective: Objective(T)) -> Objective(Box(T));
+Tagged = type (T: Type) { Tag };
+wanted = function (T: Type = _, objective: Objective(Box(T)) = _) -> Tagged(T) { .Tag };
+
+fixed_later = function () -> Natural {
+    tagged = wanted(); //~ ERROR LUS3007
+    fixed: Tagged(Token) = tagged;
+    0
+};
