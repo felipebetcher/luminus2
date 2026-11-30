@@ -1416,7 +1416,11 @@ fn by_contradiction(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Opti
     }))
 }
 
-/// A goal opened: its binders, and the decider of its head.
+/// A goal opened: its binders, and the decider of its head. Its wait, a
+/// goal whose head is an unknown not solved yet, is a step of the one
+/// driver, which reads it alone: where the definition ends it still asks
+/// a contradiction in scope, and elsewhere it is the hole's outcome
+/// (`Outcome::Waits`).
 enum Opened<'g> {
     Goal(Goal<'g>, Option<(Role, Decider)>),
     /// The goal is an unknown not solved yet.
@@ -1789,7 +1793,9 @@ pub(crate) fn first_failure(first: Answer, second: Answer) -> Answer {
     }
 }
 
-/// What writing a proof did.
+/// What writing a proof did. Its wait, a proof that may come to hold
+/// the hole, is a step of the one driver, which makes it the hole's
+/// answer (`Answer::Waits`) and weighs it as it does a decider's.
 enum Written {
     Done,
     /// The proof would hold the hole itself.

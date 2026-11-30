@@ -278,7 +278,9 @@ impl CallInWork {
     }
 }
 
-/// What the search found for a binder given last.
+/// What the search found for a binder given last. Its wait, `Deferred`,
+/// carries the token chosen, which the call keeps where its binder is
+/// asked again (`waiting.rs`, `deferred_here`), as `Found::Deferred` does.
 #[derive(Clone)]
 pub(crate) enum Answer {
     Held(Held),
@@ -511,6 +513,9 @@ pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
     while let Some(next) = {
         let mut next = None;
         for (index, &(_, type_)) in asked.iter().enumerate() {
+            if answers[index].is_some() {
+                continue;
+            }
             // One whose count of candidates waits is not known to be
             // answered by one: it is answered in turn with the rest,
             // where its own search waits on what it read (`answered`).
@@ -518,7 +523,7 @@ pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
                 Err(Stop::Waits(_)) => false,
                 by_one => by_one?,
             };
-            if answers[index].is_none() && by_one {
+            if by_one {
                 next = Some(index);
                 break;
             }

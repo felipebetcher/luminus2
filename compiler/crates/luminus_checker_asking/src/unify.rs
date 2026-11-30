@@ -397,7 +397,10 @@ pub fn written_back(
     answered_kept(check, fitted)
 }
 
-/// What solving a pair headed by an unknown comes to.
+/// What solving a pair headed by an unknown comes to. Its wait is no
+/// `Stop::Waits`: a pair that waits stays owed, a row of the rules that
+/// keeps it and is asked again once what it waits on is solved
+/// (`luminus_rules`, `owed.rs`), so the solver goes on to the next pair.
 enum Solving {
     Solved,
     /// It waits on this unknown.
@@ -2185,7 +2188,9 @@ pub fn hypotheses_in_scope(check: &mut Asking<'_>, own: &Own) -> Stopping<Vec<(V
         .collect())
 }
 
-/// What a comparison owed comes to where it is asked at last.
+/// What a comparison owed comes to where it is asked at last. Its wait is
+/// no `Stop::Waits`: a comparison that still waits stays owed, the rules'
+/// row its keeper, and its reader goes on to the next.
 pub enum AtLast {
     /// Conversion found it equal, and the rules discharged it.
     Discharged,

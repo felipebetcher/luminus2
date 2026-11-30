@@ -72,10 +72,13 @@
 //! (`fitted`).
 //!
 //! **What it waits on.** A decision at a call that reads an unknown not
-//! solved yet rules no column out. The measure is searched where its
-//! part ends, and nothing holds the search until later: where no column
-//! nor order goes down, what a column waited on is pressed and the search
-//! made again (`luminus_checker_tokens`, `stages.rs`, `pressed`).
+//! solved yet rules no column out. The measure is searched where the text
+//! has its answer taken: a loop's where its paths meet, its entry, its
+//! calls and its exits walked (`language/values.md`, The carried type),
+//! and a definition's where its cycle ends. Where no column nor order
+//! goes down, what a column waited on is pressed there and the search made
+//! again, LUS2002 where that fixes nothing (`luminus_checker_tokens`,
+//! `stages.rs`, `pressed`, `Boundary`).
 //!
 //! Time: where the lists go down, nothing more. Otherwise, for C
 //! columns and K calls, at most C · K decisions for the columns, and a
@@ -821,7 +824,11 @@ fn measures(check: &mut Walking<'_>, part: &Fuel, column: &[Choice]) -> Stopping
         .collect()
 }
 
-/// Whether a measure goes down at every call.
+/// Whether a measure goes down at every call. Its wait is no
+/// `Stop::Waits`: a column that waits is not ruled out, and every column
+/// is weighed before the measure waits, as every candidate is tried
+/// (`language/values.md`, How it ends); `decide` presses what it waits on
+/// where the text has the measure decided.
 pub(crate) enum Down {
     Every,
     /// It went down at the first `decided` calls and not at the next,
@@ -840,7 +847,8 @@ pub(crate) enum Down {
 /// Holds no value of the region: it may leave an attempt given up.
 impl luminus_checker_state::checker::Leaves for Down {}
 
-/// What a column does at a call where it does not go down.
+/// What a column does at a call where it does not go down. Its wait is a
+/// column's, weighed as `Down`'s is.
 enum NotBelow {
     /// It fails, under the values shown.
     Fails(String),
