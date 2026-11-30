@@ -987,12 +987,14 @@ pub(crate) mod value_open {
                 Purpose::Token { mark, .. } => {
                     luminus_checker_asking::unify::answered_by_search(check, mark, open.type_)?
                 }
-                _ => matches!(
-                    check
-                        .held(None, open.type_, Held::Linear)
-                        .refused_as_none()?,
-                    Some(Held::Tracked)
-                ),
+                // A type whose class waits is read as it stands by the
+                // stages of a value, each of which gives way where it
+                // waits (`one_value`, `from_table`).
+                _ => match check.held(None, open.type_, Held::Linear).refused_as_none() {
+                    Ok(held) => held == Some(Held::Tracked),
+                    Err(super::Stop::Waits(_)) => false,
+                    Err(stop) => return Err(stop),
+                },
             };
             Ok((!searched).then_some(Self(open)))
         }
