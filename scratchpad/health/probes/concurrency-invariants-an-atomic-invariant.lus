@@ -1,0 +1,72 @@
+// concurrency.md, Invariants, An atomic invariant (14-31): cases the tests
+// lack.
+(Pointer, Access) = std.memory;
+(Name) = std.logical;
+(Invariant, Opened, Mask, ThreadId, Stake, open, close) = std.invariant;
+(xor, wrapping_sum) = std.fixed_integers;
+
+// "A step that touches no memory and no token is a machine operation on
+// values, `old + 1`": `xor` and `wrapping_sum` of two words, which no role
+// names an instruction on values. Expected: accepted.
+operations = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    handle: Invariant(name, P, .Atomic, 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    a: u64,
+    b: u64,
+) -> (stake: Stake(name, 1), mask: Mask(thread, .Top), x: u64) {
+    (inside, opened) = open(handle = handle);
+    (result = y) = xor(a = a, b = b);
+    (sum = z) = wrapping_sum(a = y, b = b);
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, x = z)
+};
+
+// "what is no instruction is ... a list literal". Expected: accepted.
+list = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    handle: Invariant(name, P, .Atomic, 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    a: u64,
+) -> (stake: Stake(name, 1), mask: Mask(thread, .Top), x: u64) {
+    (inside, opened) = open(handle = handle);
+    l: ghost List(u64) = [a, a];
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, x = a)
+};
+
+// "a call that runs and takes or gives one [an `Opened`], and the
+// declaration of such a function, are LUS4024": a declared function.
+// Expected: LUS4024.
+external takes: function (name: Name, t: ThreadId, o: Opened(name, .Atomic, t, .Top)) -> Opened(name, .Atomic, t, .Top);
+
+// "nothing runs but one atomic instruction, the resolution of a prophecy,
+// ...": `resolve`, an `external` that runs. Expected: accepted.
+(Prophecy, resolve, end) = std.prophecy;
+resolved = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    handle: Invariant(name, P, .Atomic, 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    future: Name,
+    values: ghost List(u64),
+    prophecy: Prophecy(future, values),
+    a: u64,
+) -> (stake: Stake(name, 1), mask: Mask(thread, .Top), x: u64) {
+    (inside, opened) = open(handle = handle);
+    (prophecy = rest) = resolve(value = a, prophecy = prophecy);
+    close(handle = handle, opened = opened, inside = inside);
+    end(prophecy = rest);
+    (stake = _, mask = _, x = a)
+};

@@ -1,0 +1,39 @@
+// concurrency.md, Invariants, A sequential invariant (33-41): "at an `at`
+// that is one of `cells` by reduction". An address equal to the cell by a
+// hypothesis only is not one by reduction. Expected: LUS4029.
+(Pointer, Part) = std.memory;
+(Name) = std.logical;
+(Invariant, Mask, ThreadId, Stake, open, close) = std.invariant;
+(View, In, At, Seen, SequentialCell, sequential_load) = std.atomic;
+by_hypothesis = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    at: Pointer(u64),
+    other: Pointer(u64),
+    same: Equal(at, other),
+    handle: Invariant(name, P, .Sequential([other]), 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    id: Name,
+    value: ghost u64,
+    part: Part,
+    before: View,
+    cell: SequentialCell(at, id, value),
+    seen: Seen(at, id, part),
+    saw: In(before),
+) -> (
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    now: View,
+    cell: SequentialCell(at, id, value),
+    seen: At(Seen(at, id, part), now),
+    saw: In(now),
+    got: u64,
+) {
+    (inside, opened) = open(handle = handle);
+    (got = got, now = now) = sequential_load(at = at);
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, now = now, cell = _, seen = _, saw = _, got = got)
+};
