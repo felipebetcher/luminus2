@@ -1,0 +1,15 @@
+(Part) = std.memory;
+(Rational) = std.rationals;
+
+// "Without a product the goal holds, or the error is a counterexample (LUS3001): numbers for
+// the atoms that satisfy the hypotheses and break the goal, a natural number for each of the
+// integer sort and `m/n` in lowest terms for each of the rational sort." (language/proofs.md:225-228)
+// Text: the counterexample gives `m/n` for the atom `x` of the rational sort.
+// Compiler: LUS3001 "... where x = _, _ = _" (data values: {"x": "_", "_": "_"}).
+rational_atom = function (x: Rational) -> x < 1 / 2 { _ };
+// Same, two atoms: "x = Rational.Zero, y = _, _ = _".
+rational_atoms = function (x: Rational, y: Rational) -> x <= y { _ };
+// Control: an atom of the rational sort read from `Part` is given as m/n (values {"x": "1/2", ...}).
+part_atom = function (x: Part, h: x < 1) -> x < 1 / 2 { _ };
+// Control: an atom of the integer sort is given as a natural number.
+integer_atom = function (n: Natural, k: Natural, h: n < k) -> n + 1 < k { _ };

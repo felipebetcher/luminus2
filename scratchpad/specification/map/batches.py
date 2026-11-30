@@ -108,6 +108,7 @@ for number, batch in enumerate(batches, 1):
             "lines": rule["lines"],
             "programs_that_name_it": rule["programs"],
             "links_to": rule["links_to_sections"],
+            "modules_of_the_compiler": sorted(modules(rule)),
         })
     name = f"batch-{number:02d}"
     json.dump({"batch": name, "rules": rows}, open(os.path.join(HERE, "audit", f"{name}.input.json"), "w"), indent=1)

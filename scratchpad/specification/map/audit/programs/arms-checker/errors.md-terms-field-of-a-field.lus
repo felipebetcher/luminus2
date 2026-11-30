@@ -1,0 +1,8 @@
+// errors.md, Terms: "An error writes a term so that it resolves where the
+// error stands"; "A message prints a type as written". The expected type below
+// is written `Box(p.inner.value)`.
+Inner = type { (value: Natural) };
+Outer = type { (inner: Inner, other: Natural) };
+Box = type (n: Natural) { Of: Self(n) };
+control = function (p: Outer, n: u8) -> Unit { x: Box(p.other) = n; };       // expected `Box(p.other)`
+field_of_a_field = function (p: Outer, n: u8) -> Unit { x: Box(p.inner.value) = n; };   // expected `Box(p.inner.0)`: `0` is no field of `Inner`

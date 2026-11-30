@@ -1,0 +1,26 @@
+// theory.md, Rules of computation: "`lhs` is a call of a definition or of
+// a declared member on patterns: parameters of the lemma, constructors,
+// types or calls on patterns, and literals ... A lemma to `Computes` whose
+// `lhs` is no such call ... states no rule (LUS2051)."
+// If "types" are the types the language has (a former, a sort, a tuple
+// type, a function type), the three rules below are rules; the compiler
+// reads only a former applied.
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+external weight: function (T: Type) -> Natural;
+
+// Control: a former is a pattern.
+external weight_of_former: Equal(weight(Natural), Natural.Zero);
+former_rule = function () -> Computes(weight(Natural), Natural.Zero) { weight_of_former };
+
+// A sort.
+external weight_of_type: Equal(weight(Type), Natural.Zero);
+sort_rule = function () -> Computes(weight(Type), Natural.Zero) { weight_of_type };
+// A tuple type.
+external weight_of_tuple: Equal(weight((a: Natural, b: Natural)), Natural.Zero);
+tuple_rule = function () -> Computes(weight((a: Natural, b: Natural)), Natural.Zero) { weight_of_tuple };
+// A function type.
+external weight_of_function: Equal(weight(function (a: Natural) -> Natural), Natural.Zero);
+function_rule = function () -> Computes(weight(function (a: Natural) -> Natural), Natural.Zero) { weight_of_function };

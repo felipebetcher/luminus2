@@ -1,0 +1,524 @@
+{
+ "batch": "batch-02",
+ "rules": [
+  {
+   "rule": "library.md#the-stack",
+   "text": "language/library.md:214-234",
+   "lines": 18,
+   "programs_that_name_it": [
+    "tests/memory/alloca.lus",
+    "tests/memory/alloca_moved_out.lus"
+   ],
+   "links_to": [
+    "compilation.md#values",
+    "memory.md#a-local-with-an-address",
+    "syntax.md#blocks",
+    "theory.md#rules"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/cells.rs",
+    "luminus_checker/paths.rs",
+    "luminus_names/role_table.rs"
+   ]
+  },
+  {
+   "rule": "proofs.md#decided-holes/when",
+   "text": "language/proofs.md:107-120",
+   "lines": 13,
+   "programs_that_name_it": [
+    "tests/arithmetic/in_a_loop.lus"
+   ],
+   "links_to": [
+    "memory.md#the-length-of-a-content",
+    "tokens.md#the-search-for-tokens",
+    "values.md#loop"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_tokens/stages.rs"
+   ]
+  },
+  {
+   "rule": "proofs.md#decided-holes/failure",
+   "text": "language/proofs.md:121-123",
+   "lines": 2,
+   "programs_that_name_it": [
+    "tests/arithmetic/integers.lus"
+   ],
+   "links_to": [],
+   "modules_of_the_compiler": []
+  },
+  {
+   "rule": "syntax.md#application/the-callee",
+   "text": "language/syntax.md:306-321",
+   "lines": 13,
+   "programs_that_name_it": [
+    "tests/elaboration/calls.lus"
+   ],
+   "links_to": [
+    "syntax.md#modules-and-visibility",
+    "theory.md#where-marks-are-written"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/call.rs",
+    "luminus_checker/ends.rs",
+    "luminus_checker/expression.rs",
+    "luminus_checker/front.rs",
+    "luminus_checker/functions.rs",
+    "luminus_checker/rows.rs",
+    "luminus_checker/steps.rs",
+    "luminus_checker_report/blame.rs",
+    "luminus_checker_report/usage.rs",
+    "luminus_checker_tokens/called.rs",
+    "luminus_conversion/class.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#application/written-and-implicit",
+   "text": "language/syntax.md:322-326",
+   "lines": 4,
+   "programs_that_name_it": [
+    "tests/elaboration/calls.lus"
+   ],
+   "links_to": [],
+   "modules_of_the_compiler": []
+  },
+  {
+   "rule": "syntax.md#application/one-order",
+   "text": "language/syntax.md:327-335",
+   "lines": 8,
+   "programs_that_name_it": [
+    "tests/elaboration/entries_in_order.lus"
+   ],
+   "links_to": [],
+   "modules_of_the_compiler": [
+    "luminus_checker/call.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#application/names-at-a-callee-that-runs",
+   "text": "language/syntax.md:336-400",
+   "lines": 57,
+   "programs_that_name_it": [
+    "tests/elaboration/calls.lus"
+   ],
+   "links_to": [
+    "syntax.md#match",
+    "syntax.md#tuple-types",
+    "theory.md#classes"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/call.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#application/_-at-a-call",
+   "text": "language/syntax.md:401-407",
+   "lines": 6,
+   "programs_that_name_it": [
+    "tests/elaboration/calls.lus"
+   ],
+   "links_to": [
+    "tokens.md#the-search-for-tokens"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/call.rs",
+    "luminus_checker_tokens/called.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#application/what-is-left-out",
+   "text": "language/syntax.md:408-427",
+   "lines": 19,
+   "programs_that_name_it": [
+    "tests/elaboration/calls.lus",
+    "tests/elaboration/found_where_it_runs.lus"
+   ],
+   "links_to": [
+    "proofs.md#decided-holes",
+    "proofs.md#equal-types",
+    "tokens.md#the-search-for-tokens",
+    "tokens.md#traits-and-instances",
+    "values.md#operators"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_asking/unify.rs",
+    "luminus_checker_tokens/called.rs",
+    "luminus_checker_tokens/stages.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#application/a-proposition-left-out",
+   "text": "language/syntax.md:428-454",
+   "lines": 25,
+   "programs_that_name_it": [
+    "tests/loops/fill.lus",
+    "tests/tokens/two_facts.lus"
+   ],
+   "links_to": [
+    "proofs.md#decided-arithmetic",
+    "syntax.md#blocks",
+    "tokens.md#the-search-for-tokens"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_asking/instances.rs",
+    "luminus_checker_asking/unify.rs",
+    "luminus_checker_tokens/called.rs",
+    "luminus_checker_tokens/facts.rs",
+    "luminus_checker_tokens/stages.rs",
+    "luminus_conversion/equality.rs",
+    "luminus_typing/call.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#application/defaults",
+   "text": "language/syntax.md:455-484",
+   "lines": 28,
+   "programs_that_name_it": [
+    "tests/elaboration/calls.lus"
+   ],
+   "links_to": [
+    "proofs.md#decided-holes",
+    "syntax.md#termination",
+    "values.md#constants-and-keys"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/functions.rs",
+    "luminus_checker/loops.rs",
+    "luminus_checker_tokens/stages.rs",
+    "luminus_conversion/class.rs",
+    "luminus_count/log.rs",
+    "luminus_typing/binders.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#application/keys",
+   "text": "language/syntax.md:485-487",
+   "lines": 2,
+   "programs_that_name_it": [
+    "tests/constants/keys.lus"
+   ],
+   "links_to": [
+    "values.md#constants-and-keys"
+   ],
+   "modules_of_the_compiler": []
+  },
+  {
+   "rule": "syntax.md#application/_-in-a-signature",
+   "text": "language/syntax.md:488-493",
+   "lines": 5,
+   "programs_that_name_it": [
+    "tests/elaboration/signatures.lus"
+   ],
+   "links_to": [],
+   "modules_of_the_compiler": [
+    "luminus_checker/signatures.rs",
+    "luminus_checker_asking/function_drivers.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#application/a-written-log-where-one-is-found",
+   "text": "language/syntax.md:494-501",
+   "lines": 7,
+   "programs_that_name_it": [
+    "tests/meetings/written_log.lus"
+   ],
+   "links_to": [
+    "syntax.md#where-paths-meet"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_asking/log_entries.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#application/some-value-of-a-type",
+   "text": "language/syntax.md:502-521",
+   "lines": 18,
+   "programs_that_name_it": [
+    "tests/inductive/some_types.lus",
+    "tests/meetings/some_types.lus"
+   ],
+   "links_to": [
+    "memory.md#views",
+    "syntax.md#inductive-types",
+    "syntax.md#tuple-types"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/expression.rs",
+    "luminus_checker/some.rs",
+    "luminus_typing/cells.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#application/lambdas",
+   "text": "language/syntax.md:522-531",
+   "lines": 9,
+   "programs_that_name_it": [
+    "tests/elaboration/lambda_waits_for_its_binder.lus",
+    "tests/tokens/lambda_waits_for_its_statement.lus"
+   ],
+   "links_to": [
+    "syntax.md#functions"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/functions.rs",
+    "luminus_checker/statements.rs",
+    "luminus_checker/steps.rs",
+    "luminus_checker_tokens/request.rs",
+    "luminus_count/log.rs",
+    "luminus_count/replay/uses.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#application/constructors",
+   "text": "language/syntax.md:532-545",
+   "lines": 13,
+   "programs_that_name_it": [
+    "tests/elaboration/calls.lus"
+   ],
+   "links_to": [
+    "syntax.md#inductive-types"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/ends.rs",
+    "luminus_checker/expression.rs",
+    "luminus_checker_tokens/called.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#application/a-constructor-with-its-type",
+   "text": "language/syntax.md:546-578",
+   "lines": 31,
+   "programs_that_name_it": [
+    "tests/elaboration/calls.lus",
+    "tests/elaboration/nothing_fixes.lus"
+   ],
+   "links_to": [
+    "proofs.md#decided-equality",
+    "syntax.md#modules-and-visibility",
+    "theory.md#conversion-and-equality"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/constructors.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#application/holes",
+   "text": "language/syntax.md:579-586",
+   "lines": 7,
+   "programs_that_name_it": [
+    "tests/elaboration/unknowns.lus"
+   ],
+   "links_to": [
+    "proofs.md#decided-holes"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/call.rs",
+    "luminus_checker/ends.rs",
+    "luminus_checker_asking/unify.rs",
+    "luminus_checker_report/usage.rs",
+    "luminus_checker_tokens/stages.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#functions",
+   "text": "language/syntax.md:787-808",
+   "lines": 19,
+   "programs_that_name_it": [
+    "tests/elaboration/function_into_a_function.lus",
+    "tests/syntax/forms/types_functions_and_loops.lus"
+   ],
+   "links_to": [
+    "syntax.md#definitions",
+    "theory.md#the-class",
+    "theory.md#where-marks-are-written"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/expression.rs",
+    "luminus_checker/functions.rs",
+    "luminus_checker/signatures.rs",
+    "luminus_checker_report/usage.rs",
+    "luminus_rules/known.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#functions/the-result",
+   "text": "language/syntax.md:809-840",
+   "lines": 27,
+   "programs_that_name_it": [],
+   "links_to": [
+    "syntax.md#blocks",
+    "syntax.md#tuple-types",
+    "theory.md#where-marks-are-written"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/signatures.rs",
+    "luminus_checker/statements.rs",
+    "luminus_checker_tokens/stages.rs",
+    "luminus_typing/binders.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#functions/lambdas",
+   "text": "language/syntax.md:841-867",
+   "lines": 25,
+   "programs_that_name_it": [
+    "tests/usage/tracked_lambda_match.lus"
+   ],
+   "links_to": [
+    "syntax.md#application",
+    "syntax.md#blocks",
+    "values.md#constants-and-keys"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/functions.rs",
+    "luminus_checker/statements.rs",
+    "luminus_checker_tokens/request.rs",
+    "luminus_count/log.rs",
+    "luminus_count/replay/uses.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#functions/a-lambdas-environment",
+   "text": "language/syntax.md:868-882",
+   "lines": 12,
+   "programs_that_name_it": [
+    "tests/concurrency/content_found_by_fill.lus"
+   ],
+   "links_to": [
+    "tokens.md#the-search-for-tokens"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/environment.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#functions/self-in-a-lambda",
+   "text": "language/syntax.md:922-925",
+   "lines": 3,
+   "programs_that_name_it": [
+    "tests/termination/label_in_a_lambda.lus"
+   ],
+   "links_to": [
+    "values.md#loop"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_state/resolve.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#blocks",
+   "text": "language/syntax.md:1187-1221",
+   "lines": 31,
+   "programs_that_name_it": [
+    "tests/elaboration/bindings.lus"
+   ],
+   "links_to": [
+    "syntax.md#application",
+    "syntax.md#functions",
+    "syntax.md#match",
+    "theory.md#rules",
+    "values.md#loop"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/front.rs",
+    "luminus_checker/paths.rs",
+    "luminus_checker/places.rs",
+    "luminus_checker/statements.rs",
+    "luminus_checker/writes.rs",
+    "luminus_checker_report/blame.rs",
+    "luminus_checker_tokens/called.rs",
+    "luminus_checker_tokens/in_front.rs",
+    "luminus_checker_tokens/stages.rs",
+    "luminus_count/log.rs",
+    "luminus_names/blocks.rs",
+    "luminus_typing/forms.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#blocks/writes",
+   "text": "language/syntax.md:1222-1237",
+   "lines": 14,
+   "programs_that_name_it": [
+    "tests/elaboration/erased_writes.lus",
+    "tests/loops/runs.lus"
+   ],
+   "links_to": [
+    "memory.md#a-local-with-an-address",
+    "syntax.md#match",
+    "values.md#loop"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/writes.rs",
+    "luminus_count/log.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#tuple-types/class",
+   "text": "language/syntax.md:1605-1620",
+   "lines": 16,
+   "programs_that_name_it": [
+    "tests/elaboration/tuples.lus"
+   ],
+   "links_to": [
+    "syntax.md#application",
+    "syntax.md#blocks",
+    "syntax.md#match",
+    "theory.md#classes",
+    "theory.md#where-marks-are-written"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/call.rs",
+    "luminus_checker/tuples.rs",
+    "luminus_conversion/class.rs",
+    "luminus_conversion/convert.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#tuple-types/not-a-resource",
+   "text": "language/syntax.md:1621-1622",
+   "lines": 2,
+   "programs_that_name_it": [
+    "tests/elaboration/tuples_by_anyone.lus"
+   ],
+   "links_to": [
+    "tokens.md#private-constructors"
+   ],
+   "modules_of_the_compiler": []
+  },
+  {
+   "rule": "syntax.md#tuple-types/one-field",
+   "text": "language/syntax.md:1623-1648",
+   "lines": 23,
+   "programs_that_name_it": [
+    "tests/arithmetic/in_a_loop.lus"
+   ],
+   "links_to": [
+    "compilation.md#layout",
+    "theory.md#rules",
+    "values.md#loop"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_syntax/parser.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#tuple-types/one-entry",
+   "text": "language/syntax.md:1649-1661",
+   "lines": 11,
+   "programs_that_name_it": [
+    "tests/elaboration/tuples.lus"
+   ],
+   "links_to": [
+    "syntax.md#grammar",
+    "syntax.md#match",
+    "syntax.md#modules-and-visibility",
+    "theory.md#conversion-and-equality"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/call.rs",
+    "luminus_checker/expression.rs",
+    "luminus_checker/tuples.rs"
+   ]
+  }
+ ]
+}

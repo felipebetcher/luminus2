@@ -1,0 +1,29 @@
+(View, In) = std.atomic;
+
+keep = function (v: ghost View, seen: In(v)) { };
+apply = function (f: function (x: u64) -> u64, x: u64) -> u64 { f(x) };
+apply_ghost = function (f: ghost function (x: u64) -> u64, x: u64) -> u64 { x };
+
+// "Such a mention, in the body or in what the checker solved there, is LUS4028, in a
+// lambda of any kind and in a local function of any kind." (language/syntax.md:884-887)
+// Text: LUS4028 for a local function of any kind. A ghost local function whose result
+// is objective is accepted.
+ghost_local_function = function (v: ghost View, seen: In(v), x: u64) -> u64 {
+    g = ghost function (n: u64) -> u64 { keep(v, seen); n };
+    x
+};
+// Control: the same body as a plain local function is refused, LUS4028.
+plain_local_function = function (v: ghost View, seen: In(v), x: u64) -> u64 {
+    g = function (n: u64) -> u64 { keep(v, seen); n };
+    x
+};
+// Control: the same body as a ghost lambda is accepted, by "Capture by the result"
+// (language/syntax.md:906-912), which names an erased lambda only.
+ghost_lambda = function (v: ghost View, seen: In(v), x: u64) -> u64 {
+    apply_ghost(f = function (y) { keep(v, seen); y }, x)
+};
+// Control: a ghost local function whose result is not objective is refused, LUS4028.
+ghost_local_function_result_not_objective = function (v: ghost View, seen: In(v), x: u64) -> u64 {
+    g = ghost function (n: u64) -> In(v) { keep(v, seen); seen };
+    x
+};

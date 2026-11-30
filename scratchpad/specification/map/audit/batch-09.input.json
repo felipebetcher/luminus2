@@ -1,0 +1,388 @@
+{
+ "batch": "batch-09",
+ "rules": [
+  {
+   "rule": "errors.md#limits",
+   "text": "language/errors.md:157-171",
+   "lines": 13,
+   "programs_that_name_it": [],
+   "links_to": [
+    "syntax.md#definitions",
+    "values.md#constants-and-keys"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/definition.rs",
+    "luminus_checker/measure.rs",
+    "luminus_checker/rows.rs",
+    "luminus_checker/servers.rs",
+    "luminus_checker/waits.rs",
+    "luminus_checker_report/blame.rs",
+    "luminus_checker_search/deciders.rs",
+    "luminus_checker_state/attributes.rs",
+    "luminus_checker_state/checker.rs",
+    "luminus_checker_tokens/errors.rs",
+    "luminus_checker_tokens/proof_casts.rs",
+    "luminus_values/evaluate.rs",
+    "luminus_values/limits.rs",
+    "luminus_work/run.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#definitions",
+   "text": "language/syntax.md:159-180",
+   "lines": 18,
+   "programs_that_name_it": [
+    "tests/inductive/declared_types.lus",
+    "tests/elaboration/cycles.lus",
+    "tests/meetings/declared_ahead_used_once.lus"
+   ],
+   "links_to": [
+    "syntax.md#functions",
+    "syntax.md#inductive-types",
+    "values.md#loop"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/definition.rs",
+    "luminus_checker_report/usage.rs",
+    "luminus_checker_state/attributes.rs",
+    "luminus_checker_state/resolve.rs",
+    "luminus_count/log.rs",
+    "luminus_names/blocks.rs",
+    "luminus_syntax/error.rs",
+    "luminus_terms/builder.rs",
+    "luminus_typing/brackets.rs",
+    "luminus_typing/declarations.rs",
+    "luminus_work/run.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#definitions/attributes",
+   "text": "language/syntax.md:181-263",
+   "lines": 78,
+   "programs_that_name_it": [
+    "tests/traits/declared_ahead.lus",
+    "tests/inductive/tags_that_do_not_fit.lus",
+    "tests/concurrency/operation_on_values/main.lus",
+    "tests/elaboration/attributes_ahead.lus",
+    "tests/modules/roles/main.lus"
+   ],
+   "links_to": [
+    "compilation.md#declared-functions",
+    "compilation.md#layout",
+    "concurrency.md#invariants",
+    "errors.md#limits",
+    "library.md#roles",
+    "proofs.md#depth",
+    "proofs.md#no-size",
+    "syntax.md#where-paths-meet",
+    "theory.md#conversion-and-equality",
+    "theory.md#rules",
+    "theory.md#what-a-type-is-made-of",
+    "tokens.md#traits-and-instances",
+    "values.md#constants-and-keys"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/definition.rs",
+    "luminus_checker/logs_declared.rs",
+    "luminus_checker_state/attributes.rs",
+    "luminus_checker_state/roles.rs",
+    "luminus_rules/declaring.rs",
+    "luminus_terms/form.rs",
+    "luminus_typing/declarations.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#definitions/declarations",
+   "text": "language/syntax.md:264-273",
+   "lines": 8,
+   "programs_that_name_it": [
+    "tests/syntax/forms/statements.lus"
+   ],
+   "links_to": [
+    "compilation.md#declared-functions",
+    "theory.md#where-marks-are-written"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_cli/check.rs",
+    "luminus_syntax/parser.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#definitions/declared-types",
+   "text": "language/syntax.md:274-279",
+   "lines": 5,
+   "programs_that_name_it": [
+    "tests/usage/classes.lus"
+   ],
+   "links_to": [
+    "compilation.md#layout",
+    "theory.md#classes"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_typing/declarations.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#definitions/the-top-level",
+   "text": "language/syntax.md:295-303",
+   "lines": 8,
+   "programs_that_name_it": [
+    "tests/constants/checked_convert_literal.lus",
+    "tests/actions/new_values_at_the_top_level.lus"
+   ],
+   "links_to": [
+    "theory.md#rules",
+    "values.md#constants-and-keys",
+    "values.md#literals"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/front.rs",
+    "luminus_count/constant.rs",
+    "luminus_rules/constant.rs",
+    "luminus_typing/declarations.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#inductive-types",
+   "text": "language/syntax.md:587-609",
+   "lines": 18,
+   "programs_that_name_it": [
+    "tests/elaboration/records.lus"
+   ],
+   "links_to": [
+    "syntax.md#definitions"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/constructors.rs",
+    "luminus_checker/definition.rs",
+    "luminus_checker/expression.rs",
+    "luminus_checker_report/blame.rs",
+    "luminus_conversion/class.rs",
+    "luminus_rules/declaring.rs",
+    "luminus_rules/positive.rs",
+    "luminus_syntax/error.rs",
+    "luminus_typing/declarations.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#inductive-types/a-records-constructor-with-no-name",
+   "text": "language/syntax.md:610-629",
+   "lines": 17,
+   "programs_that_name_it": [
+    "tests/elaboration/records.lus"
+   ],
+   "links_to": [],
+   "modules_of_the_compiler": [
+    "luminus_syntax/parser.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#inductive-types/a-type-inside-another-value",
+   "text": "language/syntax.md:630-648",
+   "lines": 18,
+   "programs_that_name_it": [
+    "tests/inductive/in_block.lus",
+    "tests/inductive/shapes_by_their_names.lus",
+    "tests/levels/shape_read_beside.lus"
+   ],
+   "links_to": [
+    "proofs.md#decided-arithmetic"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/definition.rs",
+    "luminus_checker/local.rs",
+    "luminus_rules/admitted.rs",
+    "luminus_terms/form.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#inductive-types/parameters-and-indices",
+   "text": "language/syntax.md:649-669",
+   "lines": 18,
+   "programs_that_name_it": [
+    "tests/inductive/indices.lus"
+   ],
+   "links_to": [
+    "syntax.md#application",
+    "theory.md#classes",
+    "tokens.md#private-constructors"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/definition.rs",
+    "luminus_conversion/class.rs",
+    "luminus_typing/declarations.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#inductive-types/a-declared-type",
+   "text": "language/syntax.md:670-692",
+   "lines": 21,
+   "programs_that_name_it": [
+    "tests/inductive/declared_types.lus"
+   ],
+   "links_to": [
+    "syntax.md#definitions",
+    "theory.md#conversion-and-equality",
+    "theory.md#the-class",
+    "theory.md#universes"
+   ],
+   "modules_of_the_compiler": []
+  },
+  {
+   "rule": "syntax.md#inductive-types/taking-a-value-apart",
+   "text": "language/syntax.md:693-705",
+   "lines": 10,
+   "programs_that_name_it": [
+    "tests/usage/tracked_ghost_type.lus"
+   ],
+   "links_to": [
+    "syntax.md#application",
+    "syntax.md#match"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_conversion/class.rs",
+    "luminus_count/action.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#inductive-types/parameters-left-out",
+   "text": "language/syntax.md:706-712",
+   "lines": 6,
+   "programs_that_name_it": [
+    "tests/inductive/some_types.lus"
+   ],
+   "links_to": [
+    "syntax.md#application",
+    "syntax.md#tuple-types"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/definition.rs"
+   ]
+  },
+  {
+   "rule": "theory.md#classes",
+   "text": "language/theory.md:3-31",
+   "lines": 24,
+   "programs_that_name_it": [
+    "tests/usage/classes.lus",
+    "tests/usage/comparison_in_a_tracked_function.lus"
+   ],
+   "links_to": [
+    "theory.md#conversion-and-equality",
+    "theory.md#the-class",
+    "theory.md#where-marks-are-written"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_report/usage.rs",
+    "luminus_conversion/class.rs",
+    "luminus_count/here.rs",
+    "luminus_count/log.rs",
+    "luminus_count/replay/uses.rs"
+   ]
+  },
+  {
+   "rule": "theory.md#where-marks-are-written",
+   "text": "language/theory.md:70-134",
+   "lines": 58,
+   "programs_that_name_it": [
+    "tests/usage/classes.lus",
+    "tests/usage/linear_at_a_free_instance.lus",
+    "tests/usage/proposition_mark.lus"
+   ],
+   "links_to": [
+    "concurrency.md#atomics",
+    "proofs.md#decided-holes",
+    "syntax.md#blocks",
+    "syntax.md#functions",
+    "syntax.md#inductive-types",
+    "theory.md#conversion-and-equality",
+    "theory.md#rules",
+    "theory.md#the-class"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/definition.rs",
+    "luminus_checker/expression.rs",
+    "luminus_checker_report/blame.rs",
+    "luminus_checker_report/usage.rs",
+    "luminus_conversion/class.rs",
+    "luminus_count/log.rs",
+    "luminus_names/marks.rs",
+    "luminus_typing/declarations.rs",
+    "luminus_writer/writes.rs"
+   ]
+  },
+  {
+   "rule": "theory.md#what-a-type-is-made-of/a-declared-former",
+   "text": "language/theory.md:402-458",
+   "lines": 52,
+   "programs_that_name_it": [
+    "tests/inductive/positivity.lus"
+   ],
+   "links_to": [
+    "concurrency.md#invariants",
+    "proofs.md#depth",
+    "proofs.md#splits",
+    "syntax.md#application",
+    "syntax.md#definitions",
+    "syntax.md#inductive-types",
+    "tokens.md#traits-and-instances"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_asking/instances.rs",
+    "luminus_checker_state/attributes.rs",
+    "luminus_conversion/judgment.rs",
+    "luminus_conversion/walk.rs"
+   ]
+  },
+  {
+   "rule": "theory.md#the-class",
+   "text": "language/theory.md:459-544",
+   "lines": 79,
+   "programs_that_name_it": [
+    "tests/matching/branch_types.lus",
+    "tests/propositions/function_to_a_proposition.lus",
+    "tests/propositions/proof_at_the_top_level.lus",
+    "tests/propositions/tracked_function_to_a_proposition.lus",
+    "tests/usage/stuck_match_class.lus"
+   ],
+   "links_to": [
+    "memory.md#addresses",
+    "memory.md#arrays",
+    "proofs.md#decided-holes",
+    "proofs.md#no-size",
+    "syntax.md#definitions",
+    "syntax.md#inductive-types",
+    "theory.md#rules",
+    "theory.md#universes",
+    "theory.md#where-marks-are-written",
+    "tokens.md#the-search-for-tokens"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/rows.rs",
+    "luminus_checker_asking/unify.rs",
+    "luminus_checker_report/usage.rs",
+    "luminus_conversion/class.rs",
+    "luminus_count/here.rs"
+   ]
+  },
+  {
+   "rule": "tokens.md#private-constructors",
+   "text": "language/tokens.md:3-23",
+   "lines": 18,
+   "programs_that_name_it": [
+    "tests/modules/visibility/main.lus"
+   ],
+   "links_to": [
+    "syntax.md#functions",
+    "syntax.md#inductive-types",
+    "syntax.md#modules-and-visibility",
+    "theory.md#classes",
+    "theory.md#rules",
+    "tokens.md#the-search-for-tokens"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_names/names.rs"
+   ]
+  }
+ ]
+}

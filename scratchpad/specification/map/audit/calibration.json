@@ -1,0 +1,410 @@
+{
+ "batch": "calibration",
+ "rules": [
+  {
+   "rule": "syntax.md#functions/what-no-lambda-captures",
+   "cases": 12,
+   "shown_as_the_text_says": 10,
+   "divergences": [
+    {
+     "sentence": "in a lambda of any kind and in a local function of any kind",
+     "where_in_text": "language/syntax.md:886-887",
+     "program": "scratchpad/specification/map/audit/programs/calibration/syntax.md#functions-what-no-lambda-captures.lus",
+     "statement": "ghost_local_function",
+     "text_says": "LUS4028 (a mention of `seen`, an `In`, in a local function of any kind)",
+     "compiler_says": "accepted, nothing printed for the statement; `g = ghost function (n: u64) -> u64 { keep(v, seen); n }` captures `seen` with no error",
+     "kind": "accepts what the text refuses",
+     "control": "plain_local_function, the same body without `ghost`: LUS4028 '`seen` is a fact that `Capturable` does not say any thread holds'. ghost_local_function_result_not_objective, a ghost local function whose result is `In(v)`: LUS4028. ghost_lambda, the same body as a ghost lambda: accepted, as 'Capture by the result' (language/syntax.md:906-912, which names an erased lambda only) says. So the compiler applies the exception of the lambda to a local function."
+    }
+   ],
+   "not_shown": [
+    {
+     "case": "A mention in the motive or in the branch hypotheses of a `match` is no capture",
+     "why": "a hypothesis of a branch mentions the scrutinee, and a scrutinee that names a fact is itself a mention in a value position; no program separates the two. The type of a binder, of a local function, its result type, the expected type of a binding that holds a `match` (the motive), a `cast` family and the `ap` family were shown accepted."
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "proofs.md#objective",
+   "cases": 14,
+   "shown_as_the_text_says": 12,
+   "divergences": [
+    {
+     "sentence": "A hole that fails is LUS3007, which names the token and where it stands",
+     "where_in_text": "language/proofs.md:783-785",
+     "program": "scratchpad/specification/map/audit/programs/calibration/proofs.md#objective.lus",
+     "statement": "token_reads_an_earlier_field",
+     "text_says": "LUS3007 whose message names the token and where it stands",
+     "compiler_says": "LUS3007 '`_`, a part of `(n: Natural, a: ghost u64, acc: Access(at, .Initialized(a)))`, depends on what a thread has seen ...'; data part=\"_\" (the token is not named). The same with a `type` of constructors (holder_reads_an_earlier_field: part=\"_\"), and for `ArrayList(T = u64, items = .Nil)` (part=\"_\")",
+     "kind": "the message lacks what the text says",
+     "control": "token_reads_no_field: the same tuple whose token reads no earlier field gives part=\"Access(at, .Uninitialized)\"; holder_reads_no_field gives part=\"Access(at, .Uninitialized)\"; token_alone gives the token. Only a token whose type reads an earlier field of the record is shown as `_`."
+    }
+   ],
+   "not_shown": [
+    {
+     "case": "A move between threads with no memory order asks `Objective` of what it moves",
+     "why": "needs a program of the atomics of the library that moves a token between threads with no memory order; not written. `create` and `close` (invariant content) were shown instead: LUS3007 for a content with no instance, accepted under `At` and for `.Local`."
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "proofs.md#capturable",
+   "cases": 5,
+   "shown_as_the_text_says": 4,
+   "divergences": [
+    {
+     "sentence": "A fact `Capturable` or `Objective` in scope answers for a part not decided",
+     "where_in_text": "language/proofs.md:801-802 with 777-779 (the facts in scope are the hypotheses of a hole, so an erased field of a record in scope is one)",
+     "program": "scratchpad/specification/map/audit/programs/calibration/proofs.md#capturable.lus",
+     "statement": "by_field",
+     "text_says": "accepted: the lambda captures `x: S`, and the fact `Objective(S)` is the erased field `held.plain` of a record `held` in scope",
+     "compiler_says": "LUS4028 at `x`: '`x` is a fact that `Capturable` does not say any thread holds, as an `In`: take it as a binder of the lambda'. The same with the record `Law(S)` of `std.logical` and with a tuple `ghost (plain: Objective(S), n: u64)`",
+     "kind": "refuses what the text accepts",
+     "control": "by_binder, the fact as a binder: accepted. hole_reads_the_field, a hole `Objective(S)` with `held: Held(S)` in scope: accepted (the field answers there). by_pattern, the field bound by a pattern `(plain = p, n = m) = held`: accepted. no_fact, a record with no such field: LUS4028. The repository's tests/judgments/objective_in_a_field.lus states this program accepted."
+    }
+   ],
+   "not_shown": [],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "tokens.md#traits-and-instances",
+   "cases": 5,
+   "shown_as_the_text_says": 4,
+   "divergences": [
+    {
+     "sentence": "An **instance** is a value of the trait, `.(...)` where the trait is expected and `Order(u64).(...)` where nothing gives it.",
+     "where_in_text": "language/tokens.md:540-541",
+     "program": "scratchpad/specification/map/audit/programs/calibration/tokens.md#traits-and-instances.lus",
+     "statement": "shown_of_fixed",
+     "text_says": "accepted: `Shown(Fixed).(show = ...)` is an instance where nothing gives its type",
+     "compiler_says": "LUS9003 'a fault of the compiler: what the compiler reads at `luminus_count/src/replay/compiled.rs:186` is malformed', at the statement `shown_of_fixed = Shown(Fixed).(show = function (item) { item.value });` (also with `#[instance]` on it, and with `function (item: Fixed) -> u32 { ... }`)",
+     "kind": "a fault of the compiler (LUS9003, LUS9004)",
+     "control": "typed: the same expression with the declared type `Shown(Fixed)`: accepted. inside: the same expression in the body of a function: accepted. expected: `.(show = ...)` where the type is expected: accepted. A trait with no function field (`Measured(Fixed).(size = 1)`) is accepted at the top level too."
+    }
+   ],
+   "not_shown": [],
+   "text_does_not_decide": [
+    {
+     "sentences": "language/tokens.md:539-540 'A trait with an operation that runs is a `free type`: in the program it is its code addresses' and the class rule of language/theory.md (Where marks are written): a `ghost` value used where a value must exist is LUS4001",
+     "program": "scratchpad/specification/map/audit/programs/calibration/tokens.md#traits-and-instances.lus (statements call_through_a_ghost_trait, bound_from_a_ghost_trait)",
+     "compiler_says": "a `ghost type` trait with a running operation: the call `inst.show(item)` in a function that runs is accepted; the same operation bound to a name, `x = inst.show; x(item)`, is LUS4001 '`inst.show` is of `Ghosted(u32)`, whose class is `ghost`, and is used here where a value must exist'. No sentence of the rule says what a ghost trait with an operation that runs is told."
+    }
+   ]
+  },
+  {
+   "rule": "syntax.md#match/refinement",
+   "cases": 8,
+   "shown_as_the_text_says": 7,
+   "divergences": [],
+   "not_shown": [
+    {
+     "case": "A hole reads a call that is no term as the call, with the hypothesis of the branch",
+     "why": "the call cannot be written in the goal of a hole: a call that is no term in a type is LUS4021 (shown), and the name the elaborator gives it cannot be written, so no hole of the program can mention it."
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "syntax.md#match/the-hypotheses-of-a-branch",
+   "cases": 11,
+   "shown_as_the_text_says": 10,
+   "divergences": [],
+   "not_shown": [
+    {
+     "case": "`Equal` and `Empty` of the hypotheses are those of their roles, whatever the file binds the names to; a run where no declaration plays them states no hypothesis",
+     "why": "every run loads the prelude, which declares the roles, so a run with none cannot be written; a file that rebinds `Equal` and `Empty` to types of its own did not separate the two readings (the hole was decided in both)."
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "proofs.md#decided-arithmetic/outcomes",
+   "cases": 7,
+   "shown_as_the_text_says": 6,
+   "divergences": [
+    {
+     "sentence": "a natural number for each of the integer sort and `m/n` in lowest terms for each of the rational sort",
+     "where_in_text": "language/proofs.md:225-228",
+     "program": "scratchpad/specification/map/audit/programs/calibration/proofs.md#decided-arithmetic-outcomes.lus",
+     "statement": "rational_atom",
+     "text_says": "LUS3001 with a counterexample that gives `m/n` in lowest terms for the atom `x` of the rational sort",
+     "compiler_says": "LUS3001 '... does not follow from the hypotheses in scope: they hold and it does not where x = _, _ = _; the hypotheses read are none' (data values {\"x\": \"_\", \"_\": \"_\"}). For two atoms (rational_atoms): 'x = Rational.Zero, y = _, _ = _'",
+     "kind": "the message lacks what the text says",
+     "control": "part_atom, the same goal over a `Part`: LUS3001 with values {\"x\": \"1/2\", \"std.memory.part_top(x)\": \"1\", \"std.memory.part_bottom(x)\": \"2\"}. integer_atom: LUS3001 with n = 0, k = 1. (A `Rational` goal with hypotheses, `0 < x -> x < 1`, gives 'x = 1'.)"
+    }
+   ],
+   "not_shown": [],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "proofs.md#decided-arithmetic/the-facts-of-products",
+   "cases": 5,
+   "shown_as_the_text_says": 4,
+   "divergences": [
+    {
+     "sentence": "each fact that names a product or a factor, a fact that holds under a condition with its condition, times each proper divisor of the product",
+     "where_in_text": "language/proofs.md:216-219",
+     "program": "scratchpad/specification/map/audit/programs/calibration/proofs.md#decided-arithmetic-the-facts-of-products.lus",
+     "statement": "condition_fact",
+     "text_says": "accepted: with `b <= a`, `truncated_difference(a, b)` is `a - b`, a fact that holds under a condition that names the factor; times the divisor `b` it gives `t * b + b * b == a * b`",
+     "compiler_says": "LUS3008 'a product of numbers that are not closed is in play' (values a = 0, b = 0; product \"0 * 0 is not 1\"). The unconditional fact `truncated_difference(a, b) <= a` gives the same: unconditional_fact, LUS3008 (a = 0, b = 1)",
+     "kind": "refuses what the text accepts",
+     "control": "atom_condition, an atom `t` with the fact `t + b == a` stated as a hypothesis: accepted (`t * b + b * b == a * b`). atom_bound, `t <= a`: accepted (`t * b <= a * b`). half_product and quotient_product, which use the facts of `half` and `/`: accepted. Only the facts of `truncated_difference` are not multiplied."
+    }
+   ],
+   "not_shown": [],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "values.md#constants-and-keys/computing",
+   "cases": 6,
+   "shown_as_the_text_says": 4,
+   "divergences": [
+    {
+     "sentence": "An array literal is a value form of the array type when its length is that of the type, by computation or by a cast of Equal types.",
+     "where_in_text": "language/values.md:756-758",
+     "program": "scratchpad/specification/map/audit/programs/calibration/values.md#constants-and-keys-computing.lus",
+     "statement": "by_a_cast",
+     "text_says": "accepted: the literal has length 3 and `Array(u64, n)` has length `n`, with `h: Equal(n, 3)` in scope (a cast of Equal types)",
+     "compiler_says": "LUS2029 'the checker computes this, and it is stuck at a value not found' (data name \"a value not found\"); the same with `n` a key (by_a_cast_key)",
+     "kind": "refuses what the text accepts",
+     "control": "by_computation, `Array(u64, 1 + 2)`: accepted. cast_without_constant, the same cast in a `ghost` binding: accepted (no mismatch). Without the proof (`n: Natural` alone) it is LUS2001 mismatch."
+    },
+    {
+     "sentence": "Otherwise it is LUS2029, naming the head that stopped it: \"stuck at `puts`, an external with no equation\", \"stuck at `spin`, which may not end\"",
+     "where_in_text": "language/values.md:758-761",
+     "program": "scratchpad/specification/map/audit/programs/calibration/values.md#constants-and-keys-computing.lus",
+     "statement": "stuck_external (and stuck_may_not_end)",
+     "text_says": "LUS2029 whose message names the head and which of the causes stopped it: an external with no equation, or a function that may not end",
+     "compiler_says": "LUS2029 'stuck at `puts_like(1)`, a call that does not unfold: a declared function with no equation, a definition that may not end, or an action', and the same sentence for `spin(1)`: the call is named, not the head, and the three causes are listed, not told apart",
+     "kind": "the message lacks what the text says",
+     "control": "stuck_fit: the fourth cause is told by itself, 'stuck at `200 + 100`, an operation whose result does not fit'. (Also: 'stuck at `input`, a parameter' is not produced: `constant x` is LUS2030, see text_does_not_decide.)"
+    }
+   ],
+   "not_shown": [],
+   "text_does_not_decide": [
+    {
+     "sentences": "language/values.md:759 'stuck at `input`, a parameter' (LUS2029) against language/values.md:714-715 'a term that mentions a variable of the program there is LUS2030'",
+     "program": "scratchpad/specification/map/audit/programs/calibration/values.md#constants-and-keys-computing.lus (statement constant_of_a_parameter)",
+     "compiler_says": "`c = constant x` with `x` a parameter: LUS2030 '`x` is a variable of the program, and the checker computes this: give a key or a constant a closed term'"
+    },
+    {
+     "sentences": "language/values.md:758 'Otherwise it is LUS2029' against language/proofs.md:473-474 'On failure the error is the type mismatch, LUS2001' for an array literal whose length is not that of the type",
+     "program": "scratchpad/specification/map/audit/programs/calibration/values.md#constants-and-keys-computing.lus (statement wrong_length)",
+     "compiler_says": "`a: constant Array(u64, 4) = [1, 2, 3]`: LUS2001 'expected `Array(u64, 4)`, found `Array(u64, 3)`'"
+    },
+    {
+     "sentences": "language/values.md:763-764 'A call that is no term runs where it is written, in the order of its block, whatever its binder' against LUS2029 stuck 'or an action' for `constant e` of such a call",
+     "program": "scratchpad/specification/map/audit/programs/calibration/values.md#constants-and-keys-computing.lus (statements constant_of_an_action, action_to_a_key)",
+     "compiler_says": "`c = constant eat(resource = make(word = Word.Of(bits = 1)))`: LUS4001 '`make(word = Word.Of(bits = 1))` is used once, and a path ends without using it'; the same call given to a key binder is accepted"
+    }
+   ]
+  },
+  {
+   "rule": "values.md#constants-and-keys/keys",
+   "cases": 11,
+   "shown_as_the_text_says": 9,
+   "divergences": [
+    {
+     "sentence": "Mentioning a variable of the caller it is LUS2030: \"`n` is a key: give it a constant\", listing the instances in scope for an instance.",
+     "where_in_text": "language/values.md:829-830",
+     "program": "scratchpad/specification/map/audit/programs/calibration/values.md#constants-and-keys-keys.lus",
+     "statement": "variable_instance",
+     "text_says": "LUS2030 whose message lists the instances in scope (here `fixed_order`) where the key is an instance",
+     "compiler_says": "LUS2030 '`f` is a variable of the program, and the checker computes this: give a key or a constant a closed term' (data {\"name\": \"f\"}, notes []): no instance is listed. A second error, LUS4021 'the type of the function calls through this binder', stands at the same call. The wording for a non-instance key (variable_flag) is the same sentence, not '`n` is a key: give it a constant'",
+     "kind": "the message lacks what the text says",
+     "control": "table_instance, the instance named `fixed_order`: accepted. variable_flag, a variable of the caller given to a key: LUS2030 as the text says (message wording aside)."
+    }
+   ],
+   "not_shown": [
+    {
+     "case": "Every call through a key is direct",
+     "why": "a property of the code the backend writes; `check` shows no code, and no verdict of the checker depends on it."
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "proofs.md#valid/the-length",
+   "cases": 9,
+   "shown_as_the_text_says": 7,
+   "divergences": [
+    {
+     "sentence": "The hole owes `Equal(length(bytes), size(T))` first ... (LUS3005, with the counterexample of Decided arithmetic).",
+     "where_in_text": "language/proofs.md:663-666",
+     "program": "scratchpad/specification/map/audit/programs/calibration/proofs.md#valid-the-length.lus",
+     "statement": "length_unknown",
+     "text_says": "LUS3005 with the counterexample of Decided arithmetic: numbers for the atoms",
+     "compiler_says": "LUS3005 '`Valid` fails: the length of the bytes is not shown to be the size of the type'; data {asked, reason} only, no values",
+     "kind": "the message lacks what the text says",
+     "control": "length_goal, the arithmetic goal `Equal(length(bytes), 4)`: LUS3001 with values bytes = List.Nil. length_unknown_numbers (`contents(numbers(values))`): LUS3005 with data values {\"values\": \"List.Nil\"} (not in the message text)."
+    },
+    {
+     "sentence": "Bytes before the first stretch whose count is no number are read at their place; past it, nothing is, except where the stretch is `contents(numbers(values))` and ends the list: its numbers are read in order, an integer from the numbers at its place, a `Byte` the number there",
+     "where_in_text": "language/proofs.md:669-674",
+     "program": "scratchpad/specification/map/audit/programs/calibration/proofs.md#valid-the-length.lus",
+     "statement": "prefix_then_numbers",
+     "text_says": "accepted: one byte `x` before a `contents(numbers(values))` that ends the list, read at a `Array(Byte, 3)` with `length(numbers(values)) == 2` (and, prefix_then_numbers_integer, a `u32` from `number(1)` and three numbers)",
+     "compiler_says": "LUS3005 '`Valid` fails: the bytes are not read as a value of this type' for both",
+     "kind": "refuses what the text accepts",
+     "control": "numbers_alone_byte and numbers_alone_integer, the stretch alone: accepted. prefix_then_numbers_record, the same prefix at a record `(a: u8, b: u8, c: u8, d: u8)`: accepted."
+    }
+   ],
+   "not_shown": [],
+   "text_does_not_decide": [
+    {
+     "sentences": "language/proofs.md:669-670 'Bytes before the first stretch whose count is no number are read at their place; past it, nothing is' does not say whether a count the hypotheses fix at a number is a number",
+     "program": "scratchpad/specification/map/audit/programs/calibration/proofs.md#valid-the-length.lus (statements count_fixed_by_a_hypothesis, count_unfixed)",
+     "compiler_says": "`append([.Uninitialized; k], [two numbers])` as a `u16` with `small: k < 1` in scope: accepted (the bytes after the stretch are read, as if `k` were 0); with `[.Initialized(number(1)); k]` and `k == 2`: LUS3005"
+    }
+   ]
+  },
+  {
+   "rule": "proofs.md#valid/plain",
+   "cases": 14,
+   "shown_as_the_text_says": 14,
+   "divergences": [],
+   "not_shown": [],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "proofs.md#valid/the-bytes-of-a-value",
+   "cases": 12,
+   "shown_as_the_text_says": 11,
+   "divergences": [
+    {
+     "sentence": "A byte no rule reads fails the hole, and the error names it.",
+     "where_in_text": "language/proofs.md:581 (and language/tokens.md:485)",
+     "program": "scratchpad/specification/map/audit/programs/calibration/proofs.md#valid-the-bytes-of-a-value.lus",
+     "statement": "empty_byte (and padding_read)",
+     "text_says": "LUS3005 naming the byte no rule reads",
+     "compiler_says": "LUS3005 '`Valid` fails: the bytes are not read as a value of this type', data {asked: \"Valid\", reason: \"the bytes are not read as a value of this type\"}: no byte is named, for an empty byte at `u8` and for the padding byte of a record read at `u32`",
+     "kind": "the message lacks what the text says",
+     "control": "full_byte, `[.Initialized(number(n = 1))]` at `u8`: accepted. padding_at_its_type and no_padding: accepted. (The error of `Bounded` in the same family names the address and its type: data value=\"at\", type=\"Pointer(u64)\".)"
+    }
+   ],
+   "not_shown": [],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "proofs.md#decided-equality/constructors",
+   "cases": 13,
+   "shown_as_the_text_says": 12,
+   "divergences": [],
+   "not_shown": [
+    {
+     "case": "No value is its own part, only at fields whose type reads no other field",
+     "why": "a cycle through a field whose type reads another field needs a recursive `type` with a dependent field that can hold itself; no such type was built, so the restriction was not exercised."
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "theory.md#conversion-and-equality/equality",
+   "cases": 19,
+   "shown_as_the_text_says": 15,
+   "divergences": [
+    {
+     "sentence": "| a proposition | `Unit` |",
+     "where_in_text": "language/theory.md:692",
+     "program": "scratchpad/specification/map/audit/programs/calibration/theory.md#conversion-and-equality-equality.lus",
+     "statement": "proposition_bare_constructor",
+     "text_says": "`Equal(p, q)` at a proposition is `Unit`, so `.()` is a proof of it",
+     "compiler_says": "LUS2024 '`Equal(p, q)` has no constructor with no name; its constructors are .Reflexivity'",
+     "kind": "refuses what the text accepts",
+     "control": "proposition_unit_constructor, `Unit.()` at the same type: accepted. proposition_unit_value, a `Unit` value: accepted. unit_bare_constructor, `.()` at `Unit`: accepted."
+    },
+    {
+     "sentence": "`Equal(List(A), List(B))` gives `Equal(A, B)` because a field is of type `A`, and a `type` whose fields do not name a parameter says nothing of it.",
+     "where_in_text": "language/theory.md:735-737 (with 730-733: for one `type` at two runs of arguments, what its constructors hold)",
+     "program": "scratchpad/specification/map/audit/programs/calibration/theory.md#conversion-and-equality-equality.lus",
+     "statement": "phantom_hole",
+     "text_says": "`Equal(Phantom(A), Phantom(B))` for `Phantom = type (T: Type) { Mk }` holds, since the constructor holds nothing, and a hole of it is decided (a tuple of no fields)",
+     "compiler_says": "LUS3002 '`Phantom(A)` and `Phantom(B)` are not proved equal by the equations in scope: they differ at argument 1' for the hole `_`; while `.Reflexivity` proves the same statement (phantom_reflexivity: accepted) and a `Phantom(B)` is refused where a `Phantom(A)` is expected (LUS2001)",
+     "kind": "refuses what the text accepts",
+     "control": "opt_by_place, `Equal(Opt(A), Opt(B))` taken by place gives `Equal(A, B)`: accepted, as the text says. opt_hole, the hole for `Equal(Opt(A), Opt(B))`: LUS3002 (the field names `T`, so the equality of `A` and `B` is owed)."
+    }
+   ],
+   "not_shown": [
+    {
+     "case": "A field whose type mentions earlier fields is compared as a dependent pair: cast along `ap` of its type, and equal there",
+     "why": "a dependent record whose equality is read by its fields needs a statement that uses the cast field by name; the fields of the equality are unnamed for two applications and my attempts to take the second by place left it unresolved (`found _`)."
+    },
+    {
+     "case": "Floats, addresses and arrays are compared as the types they stand for",
+     "why": "the equality of two floats or arrays is not told apart by any verdict of `check` that I could write; only its internal reading changes."
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "proofs.md#decided-holes/one-constructor",
+   "cases": 4,
+   "shown_as_the_text_says": 4,
+   "divergences": [],
+   "not_shown": [],
+   "text_does_not_decide": [
+    {
+     "sentences": "language/proofs.md:45-47 'The equations of its indices are decided (Decided equality), and each field is a hole' does not say what the hole of a field is that an index equation fixes (`Mk(v, below): Self(v)` at `Fin(k)`)",
+     "program": "scratchpad/specification/map/audit/programs/calibration/proofs.md#decided-holes-one-constructor.lus (statement index_is_a_field)",
+     "compiler_says": "LUS2002 'nothing fixes the value of this `_`: write it' (the same for a field of data with no index, data_field); index_fixed, an index the type fixes, is accepted"
+    }
+   ]
+  },
+  {
+   "rule": "theory.md#universes/variance",
+   "cases": 17,
+   "shown_as_the_text_says": 6,
+   "divergences": [],
+   "not_shown": [
+    {
+     "case": "Every level of an `external` is irrelevant",
+     "why": "a level is erased and shows only as a cycle (LUS2006); no program separates an irrelevant level from another class."
+    },
+    {
+     "case": "A level only in the types of the leading binders is invariant elsewhere than in a call that gives every argument",
+     "why": "no program written makes a binder level of a definition given whole meet two levels; `Twice(Id, u64)` and `Twice(Id, Type)` are accepted either way."
+    },
+    {
+     "case": "A level anywhere else is invariant",
+     "why": "an invariant level separates from a covariant one only by a refusal of a fit; none of the programs written found one."
+    },
+    {
+     "case": "Two calls of one definition are one 'binder levels aside where both are calls'; those equalities join the constraints",
+     "why": "constraints are not reported, only a cycle."
+    },
+    {
+     "case": "Only otherwise do two calls unfold",
+     "why": "unfolding is internal; no verdict depends on it."
+    },
+    {
+     "case": "A lemma is compared by its body, though no call of it unfolds",
+     "why": "no verdict of `check` separates a comparison by the body from one by the type."
+    },
+    {
+     "case": "A function type or a tuple type stands at the `max` of the levels of its parts, the lowest for none",
+     "why": "a program that needs a function type below the max to cycle was not found."
+    },
+    {
+     "case": "Conversion makes two sorts it meets one level",
+     "why": "only visible through a cycle that I could not construct."
+    },
+    {
+     "case": "A mark on `Type` other than `lowest` does not change its level; belonging to `c Type` is by class",
+     "why": "a mark changes the class verdicts (LUS2019), not a level a program can observe."
+    },
+    {
+     "case": "`proposition Type` has levels as `Type` has; no sort is impredicative",
+     "why": "`x: proposition Type = proposition Type` is accepted as `Type` is, but no cycle separates the readings."
+    },
+    {
+     "case": "The equality a `cast` is along, and its `ap`, add no constraint",
+     "why": "a constraint added would show only as a cycle through a `cast`; none was constructed."
+    }
+   ],
+   "text_does_not_decide": []
+  }
+ ]
+}

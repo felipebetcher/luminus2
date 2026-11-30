@@ -1,0 +1,207 @@
+{
+ "batch": "batch-07",
+ "rules": [
+  {
+   "rule": "memory.md#access",
+   "text": "language/memory.md:88-143",
+   "lines": 45,
+   "programs_that_name_it": [
+    "tests/memory/full_variant.lus"
+   ],
+   "links_to": [
+    "syntax.md#application",
+    "syntax.md#blocks",
+    "tokens.md#the-search-for-tokens"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/cells.rs",
+    "luminus_checker/places.rs",
+    "luminus_checker/tags.rs",
+    "luminus_checker_search/contents.rs",
+    "luminus_conversion/equation.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#paths",
+   "text": "language/memory.md:155-183",
+   "lines": 26,
+   "programs_that_name_it": [
+    "tests/memory/binders.lus",
+    "tests/memory/index_through_a_dependent_field.lus"
+   ],
+   "links_to": [
+    "memory.md#a-record-in-a-cell",
+    "proofs.md#decided-arithmetic"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/cells.rs",
+    "luminus_checker/places.rs",
+    "luminus_typing/cells.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#a-record-in-a-cell",
+   "text": "language/memory.md:254-267",
+   "lines": 11,
+   "programs_that_name_it": [
+    "tests/memory/fields.lus"
+   ],
+   "links_to": [
+    "tokens.md#the-search-for-tokens"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/cells.rs",
+    "luminus_checker/places.rs",
+    "luminus_checker_tokens/address.rs",
+    "luminus_checker_tokens/pieces.rs",
+    "luminus_conversion/addresses.rs",
+    "luminus_terms/form.rs",
+    "luminus_typing/cells.rs",
+    "luminus_work/run.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#views",
+   "text": "language/memory.md:281-310",
+   "lines": 25,
+   "programs_that_name_it": [
+    "tests/memory/views.lus"
+   ],
+   "links_to": [
+    "compilation.md#layout"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_tokens/checked.rs",
+    "luminus_checker_tokens/viewed.rs",
+    "luminus_terms/form.rs",
+    "luminus_typing/cell_views.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#the-length-of-a-content",
+   "text": "language/memory.md:495-507",
+   "lines": 11,
+   "programs_that_name_it": [
+    "tests/arithmetic/in_a_signature.lus"
+   ],
+   "links_to": [
+    "proofs.md#decided-arithmetic"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_search/contents.rs",
+    "luminus_terms/form.rs",
+    "luminus_typing/cells.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#vectors",
+   "text": "language/memory.md:742-770",
+   "lines": 24,
+   "programs_that_name_it": [
+    "tests/literals/vectors.lus"
+   ],
+   "links_to": [
+    "compilation.md#layout",
+    "values.md#constants-and-keys"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/literals.rs",
+    "luminus_conversion/equation.rs",
+    "luminus_terms/form.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#rationals",
+   "text": "language/memory.md:792-804",
+   "lines": 9,
+   "programs_that_name_it": [
+    "tests/operators/rationals.lus"
+   ],
+   "links_to": [
+    "proofs.md#decided-arithmetic"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_conversion/reading.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#one-address-at-another-type",
+   "text": "language/memory.md:805-820",
+   "lines": 12,
+   "programs_that_name_it": [
+    "tests/memory/address_laws.lus"
+   ],
+   "links_to": [],
+   "modules_of_the_compiler": [
+    "luminus_checker_tokens/reinterpreted.rs",
+    "luminus_conversion/addresses.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#the-record-of-a-field",
+   "text": "language/memory.md:821-833",
+   "lines": 9,
+   "programs_that_name_it": [
+    "tests/memory/outer.lus"
+   ],
+   "links_to": [],
+   "modules_of_the_compiler": [
+    "luminus_conversion/calls.rs",
+    "luminus_work/run.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#the-number-of-an-address",
+   "text": "language/memory.md:834-883",
+   "lines": 42,
+   "programs_that_name_it": [
+    "tests/memory/aligned.lus",
+    "tests/memory/the_number_of_an_address.lus"
+   ],
+   "links_to": [
+    "proofs.md#decided-arithmetic",
+    "theory.md#rules",
+    "tokens.md#the-search-for-tokens",
+    "values.md#operators"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_tokens/relation.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#bytes",
+   "text": "language/memory.md:884-936",
+   "lines": 48,
+   "programs_that_name_it": [
+    "tests/memory/address_laws.lus",
+    "tests/memory/padding_read.lus"
+   ],
+   "links_to": [
+    "proofs.md#valid",
+    "tokens.md#the-search-for-tokens"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_asking/library.rs",
+    "luminus_checker_search/valid.rs",
+    "luminus_checker_tokens/reinterpreted.rs",
+    "luminus_conversion/rep.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#what-is-built-in",
+   "text": "language/memory.md:937-955",
+   "lines": 17,
+   "programs_that_name_it": [
+    "tests/memory/variant_starts.lus"
+   ],
+   "links_to": [
+    "README.md#principle",
+    "memory.md#a-variant-in-a-cell",
+    "memory.md#views",
+    "theory.md#where-marks-are-written",
+    "tokens.md#the-search-for-tokens"
+   ],
+   "modules_of_the_compiler": []
+  }
+ ]
+}

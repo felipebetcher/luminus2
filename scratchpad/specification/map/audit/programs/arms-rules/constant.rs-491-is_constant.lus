@@ -1,0 +1,20 @@
+// values.md, What is closed: "A name a pattern binds out of a closed value
+// is closed: a `match` on a key is decided in each copy." `f(k)` mentions
+// only the key `k`, so it is closed, and `x` is bound out of it.
+Flag = free type { Yes, No };
+Opt = free type { None, Some(v: Flag) };
+f = function (k: constant Flag) -> Opt { match k { .Yes { .None } .No { .Some(v = .Yes) } } };
+pick = function (flag: constant Flag) -> Flag { flag };
+// A pattern on the key itself: accepted (tests/constants/pattern_of_key.lus).
+on_the_key = function (k: constant Flag) -> Flag {
+    match k { .Yes { .Yes } .No { pick(flag = k) } }
+};
+// A pattern on a call of the key: the name is closed by the text.
+on_a_call = function (k: constant Flag) -> Flag {
+    match f(k) { .None { .Yes } .Some(v = x) { pick(flag = x) } }
+};
+// The same through a name bound to the call.
+on_a_name = function (k: constant Flag) -> Flag {
+    y = f(k);
+    match y { .None { .Yes } .Some(v = x) { pick(flag = x) } }
+};

@@ -1,0 +1,49 @@
+external puts_like: function (n: u64) -> u64;
+// A function that may not end; its own LUS4018 (no Obligations given to the loop) is the one other error of this file.
+spin = function (n: u64) -> u64 { loop forever unbounded { forever() } };
+
+// "An array literal is a value form of the array type when its length is that of the type,
+// by computation or by a cast of [Equal types]." (language/values.md:756-758)
+// Text: accepted, the length 3 is that of `Array(u64, n)` by `h: Equal(n, 3)`, a cast of Equal types.
+// Compiler: LUS2029 "the checker computes this, and it is stuck at a value not found".
+by_a_cast = function (n: Natural, h: Equal(n, 3), x: u64) -> u64 { a: constant Array(u64, n) = [1, 2, 3]; x };
+// The same with the length a key.
+by_a_cast_key = function (n: constant Natural, h: Equal(n, 3), x: u64) -> u64 { a: constant Array(u64, n) = [1, 2, 3]; x };
+// Control: by computation, accepted.
+by_computation = function (x: u64) -> u64 { a: constant Array(u64, 1 + 2) = [1, 2, 3]; x };
+// Control: the cast is made where nothing is computed (a `ghost` binding), accepted.
+cast_without_constant = function (n: Natural, h: Equal(n, 3), x: u64) -> u64 { a: ghost Array(u64, n) = [1, 2, 3]; x };
+
+// "Otherwise it is LUS2029, naming the head that stopped it: "stuck at `puts`, an external with
+// no equation", "stuck at `spin`, which may not end", ..." (language/values.md:758-761)
+// Text: the message says which of the causes stopped it. Compiler: the same message for an
+// external and for a function that may not end, listing all three causes:
+// "stuck at `puts_like(1)`, a call that does not unfold: a declared function with no equation,
+// a definition that may not end, or an action" (data name: that text; call: "puts_like(1)").
+stuck_external = function (x: u64) -> u64 { c = constant puts_like(n = 1); c };
+stuck_may_not_end = function (x: u64) -> u64 { c = constant spin(n = 1); c };
+// Control: the fourth cause names itself, "stuck at `200 + 100`, an operation whose result does not fit".
+stuck_fit = function (x: u8) -> u8 { c: u8 = constant { 200 + 100 }; c };
+
+// text_does_not_decide: "stuck at `input`, a parameter" (language/values.md:759) says a
+// parameter in `constant` is LUS2029; "a term that mentions a variable of the program there is
+// LUS2030" (language/values.md:714-715) says LUS2030. Compiler: LUS2030 "`x` is a variable of the program".
+constant_of_a_parameter = function (x: u64) -> u64 { c = constant x; c };
+
+// text_does_not_decide: an array literal whose length is not that of the type: "Otherwise it is
+// LUS2029" (language/values.md:758) and "On failure the error is the type mismatch, LUS2001"
+// (language/proofs.md:473-474). Compiler: LUS2001 expected `Array(u64, 4)`, found `Array(u64, 3)`.
+wrong_length = function (x: u64) -> u64 { a: constant Array(u64, 4) = [1, 2, 3]; x };
+
+// text_does_not_decide: `constant` of a call that is no term. "A call that is no term runs
+// where it is written, in the order of its block, whatever its binder." (language/values.md:763-764)
+// says it runs; "stuck ... or an action" (the message of LUS2029) says it is stuck. Compiler: LUS4001
+// "`make(word = Word.Of(bits = 1))` is used once, and a path ends without using it".
+Word = free type { Of(bits: u64) };
+Resource = linear type { Of(bits: u64) };
+external make: function (word: Word) -> Resource;
+external eat: function (resource: Resource) -> u8;
+pick8 = function (n: constant u8) -> u8 { n };
+constant_of_an_action = function (w: Word) -> u8 { c = constant eat(resource = make(word = Word.Of(bits = 1))); c };
+// Control: the same call given to a key runs where it is written, accepted.
+action_to_a_key = function (w: Word) -> u8 { pick8(n = eat(resource = make(word = Word.Of(bits = 1)))) };

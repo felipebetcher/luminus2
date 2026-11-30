@@ -1,0 +1,38 @@
+(Valid, numbers, number) = std.bytes;
+
+// "The hole owes `Equal(length(bytes), size(T))` first, a goal of Decided arithmetic, ... (LUS3005,
+// with the counterexample of Decided arithmetic)." (language/proofs.md:663-666)
+// Text: LUS3005 with the counterexample of Decided arithmetic: numbers for the atoms.
+// Compiler: LUS3005 "the length of the bytes is not shown to be the size of the type" with no
+// values in the data (data: asked, reason only).
+length_unknown = function (bytes: List(Content(Byte))) -> Valid(u32, bytes) { _ };
+// Control: the goal of Decided arithmetic itself gives its counterexample (LUS3001, values bytes = List.Nil).
+length_goal = function (bytes: List(Content(Byte))) -> Equal(length(bytes), 4) { _ };
+// Control: a variable list under `numbers` has it in the data (values {"values": "List.Nil"}) though not in the message text.
+length_unknown_numbers = function (values: List(u8)) -> Valid(u32, contents(numbers(values))) { _ };
+
+// "...except where the stretch is `contents(numbers(values))` and ends the list: its numbers are
+// read in order, an integer from the numbers at its place, a `Byte` the number there..."
+// and "Bytes before the first stretch whose count is no number are read at their place"
+// (language/proofs.md:669-674)
+// Text: bytes before the stretch are read at their place, and the stretch that ends the list is
+// read in order: accepted. Compiler: LUS3005 "the bytes are not read as a value of this type".
+prefix_then_numbers = function (values: List(u8), x: u8, long: length(numbers(values)) == 2)
+    -> Valid(Array(Byte, 3), append([.Initialized(number(n = x))], contents(numbers(values)))) { _ };
+prefix_then_numbers_integer = function (values: List(u8), long: length(numbers(values)) == 3)
+    -> Valid(u32, append([.Initialized(number(n = 1))], contents(numbers(values)))) { _ };
+// Control: the stretch alone, an array of `Byte`, is accepted.
+numbers_alone_byte = function (values: List(u8), long: length(numbers(values)) == 2) -> Valid(Array(Byte, 2), contents(numbers(values))) { _ };
+// Control: the stretch alone, an integer, is accepted.
+numbers_alone_integer = function (values: List(u8), long: length(numbers(values)) == 4) -> Valid(u32, contents(numbers(values))) { _ };
+// Control: a prefix before the stretch, at a record of `u8` fields, is accepted.
+prefix_then_numbers_record = function (values: List(u8), long: length(numbers(values)) == 3)
+    -> Valid((a: u8, b: u8, c: u8, d: u8), append([.Initialized(number(n = 1))], contents(numbers(values)))) { _ };
+
+// text_does_not_decide: "Bytes before the first stretch whose count is no number are read at their
+// place; past it, nothing is" (language/proofs.md:669-670) does not say whether a count that the
+// hypotheses fix, `k < 1`, is a number. Compiler: the bytes after the stretch are read (accepted).
+count_fixed_by_a_hypothesis = function (k: Natural, small: k < 1)
+    -> Valid(u16, append([.Uninitialized; k], [.Initialized(number(n = 1)), .Initialized(number(n = 0))])) { _ };
+// Control: a count no hypothesis fixes below the bytes, at the front, is refused (LUS3005).
+count_unfixed = function (k: Natural, two: k == 2) -> Valid(u16, [.Initialized(number(n = 1)); k]) { _ };

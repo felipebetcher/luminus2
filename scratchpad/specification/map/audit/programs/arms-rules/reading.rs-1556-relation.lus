@@ -1,0 +1,5 @@
+// proofs.md: "`Not(Not(P))` is read as `P`" (Hypotheses). With
+// `P = Not(Equal(a, b))`, three negations are one. At `Natural` the
+// hypothesis is read; at `u64`, where `relation` reads a view, it is not.
+at_natural = function (a: Natural, b: Natural, h: Not(Not(Not(Equal(a, b))))) -> Not(Equal(a, b)) { _ };
+at_a_view = function (a: u64, b: u64, h: Not(Not(Not(Equal(a, b))))) -> Not(Equal(a, b)) { _ };
