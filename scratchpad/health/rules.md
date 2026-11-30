@@ -212,6 +212,48 @@ the checker's alone and no rule checks it after:
 - No program was found for the fallbacks of LUS9004 at
   `checker/src/definition.rs:2383` and `expression.rs:1527`.
 
+## The compiler's own list of what it lacks (LUS9004)
+
+Every place that reports `NotBuiltYet`, found by `grep` for `not_built(`,
+`waits_not_yet(` and `Code::NotBuiltYet` outside the tests, at
+`e30b22be4`: 21 sites. Each was read. `todo!` and `unimplemented!`
+appear nowhere in the compiler. A site is a **gap** where a program the
+text accepts reaches it, and a **fallback** where only a tree the parser
+does not give reaches it (an `Error` node, or a form the parser refuses
+before).
+
+| Site | Form refused | Rule of the text | Kind |
+|---|---|---|---|
+| `checker/src/definition.rs:803` | `#[log]` before a forward declaration | `syntax.md#definitions/attributes` | gap: probe `syntax-definitions-attributes.lus` |
+| `checker/src/definition.rs:1024` | a declared type on a `type` declared ahead | `syntax.md#inductive-types` | gap (same form as the next) |
+| `checker/src/definition.rs:1049` | a declared type on a `type`, `Flag: Type = type { ... }` | `syntax.md#inductive-types` | gap: probe `syntax-inductive-types.lus` |
+| `checker/src/definition.rs:1112` | a statement of a block at the top of a file | `syntax.md#definitions` | fallback: the parser says LUS0005 first |
+| `checker/src/definition.rs:2380` | a field of a constructor that is no binder (`...` or a bare name) | `syntax.md#inductive-types` | fallback: `BinderForm::Variadic`, `Given` and `Error`; the parser allows `...` only in an external's type |
+| `checker/src/signatures.rs:182` | a binder that is `...` or an error node in a written signature | `syntax.md#functions` | fallback, as above |
+| `checker/src/statements.rs:669` | a statement of the top level in a block | `syntax.md#blocks` | fallback: LUS0005 first |
+| `checker/src/expression.rs:434` | an expression the walk does not infer: only `Expression::Error` reaches the arm | `syntax.md#grammar` | fallback |
+| `checker/src/expression.rs:898` | `constant e` in a part whose type was found late (`front::constant` fails) | `values.md#constants-and-keys/grammar` | gap: a program was not found |
+| `checker/src/expression.rs:1108` | a step after a constructor written with no type, `.Some(value = 1).value` | `syntax.md#application/constructors` (the text says LUS2025) | gap: probe `syntax-application-constructors.lus` |
+| `checker/src/expression.rs:1524` | a postfix after `Self(...)`, a member at closed locals called | `syntax.md#inductive-types/a-type-inside-another-value` | gap: a program was not found |
+| `checker/src/expression.rs:1709` | a postfix after an operand that is no step, call or `.(`: only `Postfix::Error` | `syntax.md#grammar` | fallback |
+| `checker/src/operators.rs:369` | an operation with no operand | `values.md#operators` | fallback: the parser gives none |
+| `checker/src/operators.rs:432` | an operation of one operand | `values.md#operators` | fallback |
+| `checker/src/operators.rs:649` | a chain of arithmetic with no operand, inside a comparison | `values.md#operators` | fallback |
+| `checker/src/operators.rs:973` | `!=` deciding two numbers where no relation is found and the domain is a number system | `values.md#operators/propositions-over-numbers` | gap: probe `values-operators-propositions.lus` did not reach it |
+| `checker/src/measure.rs:710` | an inferred measure whose column read an unknown not solved yet | `values.md#loop/how-it-ends` | gap: the measure is searched where its part ends and cannot wait |
+| `checker_tokens/src/lib.rs:942` | a request at a meeting that must wait on an unknown | `tokens.md#the-search-for-tokens/a-request-that-waits` ("Where paths meet ... the error is LUS2002") | gap: no statement to reserve the moves in |
+| `checker_tokens/src/lib.rs:961` | a token found now (`found`) whose request must wait | `tokens.md#the-search-for-tokens/a-request-that-waits` | gap |
+| `checker_tokens/src/waiting.rs:156,171` | a request that must wait where nothing runs, or where no statement has begun to reserve in (`may_reserve`, `keep_moves`) | `tokens.md#the-search-for-tokens/a-request-that-waits` | gap: the text has a request wait in any position |
+| `checker_tokens/src/pieces.rs:709` | a proof of a field of a mended record that waits on an unknown | `tokens.md#the-search-for-tokens/by-field` | gap |
+| `checker_tokens/src/reinterpreted.rs:409` | the proof of a move of a cell at another type that waits on an unknown | `tokens.md#the-search-for-tokens/bytes` | gap |
+
+So the compiler names twelve gaps and nine fallbacks. The gaps are of
+four kinds: two forms of a definition (`log` ahead, a declared type on a
+`type`), a step after a constructor or after `Self`, one comparison of
+numbers, and the places where something must wait on an unknown and the
+checker cannot wait there (`constant` found late, the measure, five of
+the search for tokens).
+
 ## How the table was made
 
 - The rules are those `compiler/crates/luminus_cli/tests/coverage.rs`
