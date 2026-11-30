@@ -671,8 +671,7 @@ fn keep(check: &mut Tokens<'_>, postponed: Postponed<TokensStep>, on: Unknown, a
 /// (`in_front::reserved`): code runs there, and a sequence stands to take
 /// it.
 pub(crate) fn may_reserve(check: &Tokens<'_>) -> bool {
-    !matches!(check.standing(), luminus_rules::Standing::Erased)
-        && crate::in_front::statement_began(check).is_some()
+    !check.position_here().erased() && crate::in_front::statement_began(check).is_some()
 }
 
 /// Keeps the moves of a request until `on` is solved, in a statement

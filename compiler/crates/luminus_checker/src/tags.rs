@@ -71,12 +71,7 @@ pub(crate) fn in_cell(
             }
         }
     }
-    let Some(Some(value)) = luminus_checker_asking::heads::content_value(
-        check,
-        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
-        content,
-    )?
-    else {
+    let Some(value) = crate::cells::full_value(check, node, of, content)? else {
         return Err(check.state.error_found_by(
             Code::ReadOfCellNotFull,
             "memory.md",

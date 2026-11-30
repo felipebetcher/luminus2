@@ -69,18 +69,13 @@ pub enum Purpose {
     /// The value of a binding the end of the block decides
     /// (`in_front::decided_late`): no comparison solves it.
     Late,
-    /// A `_` of the source. `owed` is the mark and the type of the binder
-    /// it is given to, where how that binder holds a value waited on an
-    /// unknown: it must not run.
-    Hole {
-        owed: Option<(Option<Class>, Value)>,
-    },
+    /// A `_` of the source, or a hole the checker makes for a proof.
+    Hole,
     /// A binder a call leaves out, with its default as a value at that
-    /// call. `owed` is as for a hole.
+    /// call.
     Binder {
         name: Option<String>,
         default: Option<Value>,
-        owed: Option<(Option<Class>, Value)>,
     },
     /// A token a call leaves out, or a `_` given to one, or a binder
     /// given last whose type was not known where the search ran: no

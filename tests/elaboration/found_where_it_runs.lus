@@ -1,0 +1,47 @@
+//~ RULE syntax.md#application/what-is-left-out
+// A binder that runs is never found, and a hole stands in an erased
+// position only (syntax.md, Application, What is left out, Holes). The
+// verdict is the same whether the class of the binder is known where the
+// call is read or only once unification has fixed it, and whatever fixes
+// the value: an argument after it, or the type expected.
+
+Same = type (T: Type, x: T) { Yes };
+f = function (T: free Type = _, x: T) -> (r: u64, s: Same(T, x)) { (r = 0, s = .Yes) };
+pick = function (x: u64, s: Same(u64, x)) -> u64 { x };
+
+known = function () -> (r: u64, s: Same(u64, 5)) {
+    f(x = 5)
+};
+
+// `x` runs once `T` is `u64`, which only the type expected says.
+found = function () -> (r: u64, s: Same(u64, 5)) {
+    f() //~ ERROR LUS2008
+};
+
+// The class of `x` is known where the call is read.
+given = function () -> (r: u64, s: Same(u64, 5)) {
+    f(T = u64) //~ ERROR LUS2008
+};
+
+// Unification fixes `x` from the argument after it, where it runs.
+fixed_after = function () -> u64 {
+    pick(s = Same(u64, 5).Yes) //~ ERROR LUS2008
+};
+
+// The same call where nothing runs: `x` does not run there, and is found.
+erased = function () -> u64 {
+    kept: ghost u64 = pick(s = Same(u64, 5).Yes);
+    hole: ghost u64 = pick(x = _, s = Same(u64, 5).Yes);
+    0
+};
+
+// A hole in a field of the result runs, though the field after it fixes it.
+result_field = function () -> (r: u64, s: Same(u64, r)) {
+    (r = _, s = Same(u64, 5).Yes) //~ ERROR LUS2021 value="5"
+};
+
+// A hole nothing fixes, where a value runs: the hole is refused where it
+// stands, before nothing filling it is said.
+open = function () -> u64 {
+    pick(x = _, s = _) //~ ERROR LUS2021
+};

@@ -65,7 +65,7 @@
 
 use luminus_checker_asking::heads::Handed;
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Held, Standing, Typed, Value};
+use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Held, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 
 use crate::expression::{call_with, check_against};
@@ -235,7 +235,7 @@ pub(crate) fn comes_back<'s>(
     name: &str,
     postfixes: &[Postfix<'s>],
 ) -> Stopping<Option<Typed>> {
-    let nothing_runs = check.kind_here() != luminus_rules::terms::Kind::Runs;
+    let nothing_runs = check.position_here().kind() != luminus_rules::terms::Kind::Runs;
     let ([Postfix::Call(entries)], true) = (postfixes, nothing_runs) else {
         return Ok(None);
     };
@@ -312,7 +312,7 @@ pub(crate) fn misplaced_name<'s>(
 /// The error of a jump of a loop where it ends no path (LUS5002): a call
 /// in code that runs, which comes back nowhere, or a `break` anywhere.
 pub(crate) fn not_a_jump(check: &mut Walking<'_>, node: Node) -> Stop {
-    let message = match check.kind_here() == luminus_rules::terms::Kind::Runs {
+    let message = match check.position_here().kind() == luminus_rules::terms::Kind::Runs {
         false => Message::new(
             "`name.break(...)` is a jump: it stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
         ),
@@ -569,9 +569,9 @@ pub(crate) fn loop_<'s>(
     // What the loop hands out is what is read after it. Where nothing
     // runs a call of it may come back, after which every written
     // variable is read (`comes_back`).
-    let handed_written = match check.standing() {
-        Standing::Erased => written.clone(),
-        _ => read_after(check, node, &written),
+    let handed_written = match check.position_here().nothing_runs() {
+        true => written.clone(),
+        false => read_after(check, node, &written),
     };
     let handed = (handed_written, handed_out(check, node, &carried)?);
     // At an end of another part a loop that jumps to a loop around it
@@ -671,11 +671,11 @@ fn join_point<'s>(
     body: Node,
 ) -> Stopping<InWork<'s>> {
     let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
-        return Err(check.state.error_found_by(
-            Code::CallIsNoTerm,
-            "theory.md#rules",
-            at_node(node),
-            Message::new("a loop runs, and nothing runs here"),
+        return Err(crate::front::no_statement_takes(
+            check,
+            node,
+            "a loop where no statement stands in front",
+            "values.md#loop",
         ));
     };
     let statement = writing.statement;
@@ -722,7 +722,7 @@ fn join_in<'s>(
     let interned = check.rules.name(name);
     // A join point is code of the function around it, and of its kind
     // where it stands.
-    let kind = check.kind_here();
+    let kind = check.position_here().kind();
     let mut made = None;
     let fuel = fueled.then_some(&mut made);
     let declaring = check.join_begins(Fresh::NEW, Some(interned));
@@ -1603,7 +1603,7 @@ fn owed_at_entry(
     use luminus_checker_state::checker::Tried;
     use luminus_names::role_table::Role;
     if matches!(
-        check.kind_here(),
+        check.position_here().kind(),
         luminus_rules::terms::Kind::Erased | luminus_rules::terms::Kind::Tracked
     ) || !luminus_checker_asking::library::role_in_scope(check, Role::Obligations)
     {

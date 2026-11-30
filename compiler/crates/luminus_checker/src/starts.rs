@@ -140,7 +140,7 @@ pub(crate) fn binding(
     declared_type: Node,
     value: Node,
 ) -> Stopping<bool> {
-    if matches!(check.standing(), luminus_rules::Standing::Erased) {
+    if check.position_here().erased() {
         return Ok(false);
     }
     let (mark, constant, type_node) = crate::constructors::marked_type(check, declared_type);

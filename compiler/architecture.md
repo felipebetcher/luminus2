@@ -1038,6 +1038,29 @@ finding the kinds wakes it. A block is written once. Freezing writes each kind f
 term, so a frozen block states every kind and the rules read it as
 stated.
 
+What a position is has one answer (`luminus_count`, `here.rs`, `Here`):
+a rule enters the position of each part before it asks for it, and
+every reader asks the count where the walk stands, the rules and the
+checker alike, as Idris 2 passes the multiplicity of a position to its
+elaborator and Agda keeps it in its environment. Each question is its
+own field or method: whether anything is counted, whether a type stands
+around, how a value given there is held, what code stands there (that
+runs, tracked, of a function the checker runs), what the checker
+computes around it, whether a call that is no term may stand there. The
+checker asks whether a statement stands in front to bind a part into,
+which is its own state, only after the rules' answer: where none may
+stand the part stays in place and the rules refuse it (rule 6), and
+where code stands and no statement takes the part, the checker says it
+does not build that form (`luminus_checker`, `front.rs`,
+`no_statement_takes`). A value the checker finds for a `_` or a binder a
+call leaves out is made by the rules (`Typing::found_value`), which
+refuse it where the program asks a value, at once where the class is
+known and at the replay where it waits, whatever fills it; an unknown
+still open where the definition ends is said as that refusal first
+(`Counting::found_refused`). Whether a content is full is asked where
+nothing runs as where code runs, of the stages (`luminus_checker`,
+`cells.rs`, `full_value`).
+
 The count of uses is a log (`log.rs`) and its replay (`replay.rs`): one
 engine over the paths, and analyses that each keep their own state, the
 count among them. A rule of typing

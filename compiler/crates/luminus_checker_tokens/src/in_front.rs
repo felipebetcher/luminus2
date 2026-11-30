@@ -17,8 +17,8 @@ use luminus_diagnostics::{Code, Message};
 use luminus_rules::terms::Class;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{
-    Began, Expected, Fresh, Local, Refusal, RestStep, Sequence, SplitStep, Standing,
-    StatementDepth, Typed, Value,
+    Began, Expected, Fresh, Local, Refusal, RestStep, Sequence, SplitStep, StatementDepth, Typed,
+    Value,
 };
 use luminus_syntax::{Node, Statement, Token};
 
@@ -209,7 +209,7 @@ pub fn opened_local(
     local: luminus_rules::Local,
     count: usize,
 ) -> Stopping<Option<Vec<Value>>> {
-    if matches!(check.standing(), Standing::Erased) && !erased_statement_here(check) {
+    if check.position_here().erased() && !erased_statement_here(check) {
         return Ok(None);
     }
     let Some(mut writing) = take(check) else {
@@ -405,7 +405,7 @@ pub(crate) fn reserved_local(
     began: Began,
     placeholder: &Typed,
 ) -> Stopping<Option<(luminus_rules::Local, Reservation)>> {
-    if matches!(check.standing(), Standing::Erased) {
+    if check.position_here().erased() {
         check.began_unused(began)?;
         return Ok(None);
     }

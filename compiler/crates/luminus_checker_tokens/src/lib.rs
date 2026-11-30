@@ -1122,7 +1122,7 @@ fn refuted_in_front(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
                 check,
                 asked,
                 at_node(node),
-                Purpose::Hole { owed: None },
+                Purpose::Hole,
             )?;
             decided = luminus_checker_search::deciders::contradicted(
                 check,

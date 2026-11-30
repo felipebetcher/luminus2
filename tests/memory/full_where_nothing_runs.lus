@@ -1,0 +1,42 @@
+//~ RULE proofs.md#contents/full
+// A read of a cell asks that its content is full (memory.md, Access;
+// proofs.md, Contents, `Full`). Where nothing runs a local with an address
+// is the content of its cell (theory.md, Rules 1), and whether that
+// content is full has the one answer it has where code runs: a content
+// `refill` gives back is no constructor, and `Full` of it is in scope.
+
+(Pointer, Access) = std.memory;
+external refill: function (at: Pointer(u64), access: Access(at, .Uninitialized) = _)
+    -> (c: ghost Content(u64), full: Full(c), access: Access(at, c));
+external unknown: function (at: Pointer(u64), access: Access(at, .Uninitialized) = _)
+    -> (c: ghost Content(u64), access: Access(at, c));
+
+runs = function () -> u64 {
+    x: u64 = 0;
+    (c, full) = refill(at = x.pointer);
+    y = x;
+    y
+};
+
+erased = function () -> u64 {
+    x: u64 = 0;
+    (c, full) = refill(at = x.pointer);
+    y: ghost u64 = x;
+    0
+};
+
+// Nothing says the content is full: refused where code runs and where
+// nothing does alike.
+not_shown_runs = function () -> u64 {
+    x: u64 = 0;
+    (c) = unknown(at = x.pointer);
+    y = x; //~ ERROR LUS4005
+    y
+};
+
+not_shown_erased = function () -> u64 {
+    x: u64 = 0;
+    (c) = unknown(at = x.pointer);
+    y: ghost u64 = x; //~ ERROR LUS4005
+    0
+};

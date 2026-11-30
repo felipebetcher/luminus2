@@ -1015,7 +1015,7 @@ pub fn hole_quietly(
         check,
         expected,
         at,
-        luminus_checker_state::unknowns::Purpose::Hole { owed: None },
+        luminus_checker_state::unknowns::Purpose::Hole,
     )?;
     let outcome = in_own_scope(check, hole, |check, own| {
         run(check, own, goal, at, When::Quietly, None)

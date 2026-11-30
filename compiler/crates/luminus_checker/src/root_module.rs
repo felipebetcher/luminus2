@@ -108,10 +108,7 @@ fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
 pub(crate) fn mentioned(check: &mut Walking<'_>, name: Token) {
     let run = &check.below.state;
     let written = run.statement().token_text(name);
-    if !run.names().header().root_module
-        || written != MAIN
-        || matches!(check.standing(), luminus_rules::Standing::Erased)
-    {
+    if !run.names().header().root_module || written != MAIN || check.position_here().erased() {
         return;
     }
     let of_file = match luminus_checker_state::resolve::resolve(run, written, false) {
@@ -143,7 +140,7 @@ pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
     if !run.names().header().root_module
         || !defines_main
         || check.of_statement.defining != Some(member)
-        || matches!(check.standing(), luminus_rules::Standing::Erased)
+        || check.position_here().erased()
     {
         return;
     }

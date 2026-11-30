@@ -373,6 +373,7 @@ impl<'s> Analysis<'s> for Uses {
                 other,
                 stuck: None,
                 type_: None,
+                found: None,
             });
         };
         // A function closes over what is erased alone, and a key, which
@@ -476,6 +477,7 @@ impl<'s> Analysis<'s> for Uses {
                 other,
                 stuck: None,
                 type_: None,
+                found: None,
             });
         };
         for token in tokens {
@@ -632,6 +634,7 @@ impl Uses {
                 other: Some(place),
                 stuck: None,
                 type_: None,
+                found: None,
             });
         }
         Ok(())
@@ -711,6 +714,7 @@ impl Uses {
                 other,
                 stuck: None,
                 type_: None,
+                found: None,
             });
         }
         Ok(())
@@ -832,6 +836,7 @@ impl Uses {
                     other: Some(end),
                     stuck: None,
                     type_: None,
+                    found: None,
                 });
             }
         }

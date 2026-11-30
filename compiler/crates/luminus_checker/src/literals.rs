@@ -71,7 +71,7 @@
 //! constructors of the lanes.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_rules::{Expected, Fresh, Numeric, Standing, Typed, Value, enumerations};
+use luminus_rules::{Expected, Fresh, Numeric, Typed, Value, enumerations};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node, Token};
 
@@ -223,7 +223,7 @@ pub(crate) fn number(
         }
         // No integer type is the default: where nothing runs the
         // number is of the numbers the checker reasons with.
-        if !matches!(check.standing(), Standing::Erased) {
+        if !check.position_here().erased() {
             return Err(check.state.error_found_by(
                 Code::CannotInfer,
                 "values.md#literals",
@@ -613,7 +613,7 @@ pub(crate) fn string<'s>(
     token: luminus_syntax::Token,
 ) -> Stopping<Typed> {
     let bytes = luminus_syntax::string_bytes(check.state.statement().token_text(token));
-    let name = if matches!(check.standing(), luminus_rules::Standing::Erased) {
+    let name = if check.position_here().erased() {
         Role::TextOf
     } else {
         Role::TextAddress

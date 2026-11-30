@@ -19,8 +19,8 @@ use crate::layer::Tokens;
 use luminus_checker_asking::instances::ByStages;
 use luminus_checker_asking::layer::ReachesAsking;
 use luminus_checker_asking::unify::{
-    AtLast, Own, Since, answered_by_search, at_an_end, candidates, compare, hole_runs,
-    in_own_scope, owed_at_last,
+    AtLast, Own, Since, answered_by_search, at_an_end, candidates, compare, in_own_scope,
+    owed_at_last,
 };
 use luminus_checker_report::blame::blame;
 use luminus_checker_search::deciders::{Decision, When};
@@ -104,13 +104,6 @@ pub fn stages(check: &mut Tokens<'_>, over: Over, ending: Ending) -> Stopping<()
         let end = over.count(check);
         if begin >= end {
             return Ok(());
-        }
-        if matches!(ending, Ending::Statement | Ending::Definition) {
-            for n in begin..end {
-                if let Some(index) = over.index(check, n) {
-                    held_hole(check, index)?;
-                }
-            }
         }
         let mut answered = vec![false; end - begin];
         for stage in STAGES {
@@ -409,7 +402,7 @@ pub fn propositions_with_unknowns(check: &mut Tokens<'_>, since: usize) -> Stopp
         if check.entry_given_up(entry.unknown)
             || !matches!(
                 entry.role,
-                Purpose::Binder { default: None, .. } | Purpose::Hole { .. }
+                Purpose::Binder { default: None, .. } | Purpose::Hole
             )
             || check.writer().solution(entry.unknown).is_some()
         {
@@ -764,7 +757,7 @@ pub(crate) fn takes(ending: Ending, stage: Stage, role: &Purpose) -> bool {
             ..
         }
     );
-    let left_out = matches!(role, Purpose::Binder { .. } | Purpose::Hole { .. });
+    let left_out = matches!(role, Purpose::Binder { .. } | Purpose::Hole);
     match stage {
         Stage::Token => {
             matches!(ending, Ending::Statement | Ending::Taken)
@@ -907,64 +900,27 @@ impl Over {
     }
 }
 
-/// LUS2021 for a `_` given to a binder whose mark says it runs, whatever
-/// a stage would give it.
-pub(crate) fn held_hole(check: &mut Tokens<'_>, index: usize) -> Stopping<()> {
-    let entry = luminus_checker_state::checker::unknowns(check)
-        .at(index)
-        .clone();
-    if let (
-        false,
-        Purpose::Hole {
-            owed: Some((mark, type_)),
-        },
-    ) = (check.entry_given_up(entry.unknown), &entry.role)
-    {
-        let (unknown, at, mark, type_) = (entry.unknown, entry.place.at, *mark, *type_);
-        if let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear) {
-            return Err(hole_runs(check, unknown, at));
-        }
-    }
-    Ok(())
-}
-
 /// What a statement says of an unknown it made that no stage answered:
 /// a token the search did not find, or a value of the program left out.
 pub(crate) fn unanswered(check: &mut Tokens<'_>, index: usize) -> Stopping<()> {
     let Some(open) = Open::at(check, index)? else {
         return Ok(());
     };
-    let at = open.at;
-    let (owed, code) = match open.role {
+    // A value of the program left out, or a `_` where one is asked, the
+    // rules refuse where it stands (`Typing::found_value`); what else is
+    // open is said where the definition ends.
+    if let Purpose::Token { name, .. } = open.role {
         // A request that waited for the end of its statement and that no
         // token, as it stands, answers there (`language/tokens.md`, Where
         // the search runs).
-        Purpose::Token { name, .. } => {
-            return Err(check.state.error_found_by(
-                Code::CannotInfer,
-                "tokens.md#the-search-for-tokens",
-                at,
-                Message::new(
-                    "no token in scope, as it stands where the statement ends, answers `{name}`: give it by name",
-                )
-                .with("name", Named::Text(name.unwrap_or_default())),
-            ));
-        }
-        Purpose::Binder {
-            default: None,
-            owed,
-            ..
-        } => (owed, Code::WrongNumberOfArguments),
-        Purpose::Hole { owed } => (owed, Code::HoleInRuntimePosition),
-        _ => return Ok(()),
-    };
-    if let Some((mark, type_)) = owed
-        && let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear)
-    {
-        return Err(check.state.error(
-            code,
-            at,
-            Message::new("a value of the program is asked here: write it"),
+        return Err(check.state.error_found_by(
+            Code::CannotInfer,
+            "tokens.md#the-search-for-tokens",
+            open.at,
+            Message::new(
+                "no token in scope, as it stands where the statement ends, answers `{name}`: give it by name",
+            )
+            .with("name", Named::Text(name.unwrap_or_default())),
         ));
     }
     Ok(())
@@ -1050,6 +1006,6 @@ pub(crate) fn decides(role: &Purpose) -> bool {
     // left out is.
     matches!(
         role,
-        Purpose::Hole { .. } | Purpose::Binder { default: None, .. } | Purpose::Token { .. }
+        Purpose::Hole | Purpose::Binder { default: None, .. } | Purpose::Token { .. }
     )
 }

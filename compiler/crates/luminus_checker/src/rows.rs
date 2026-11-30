@@ -1450,7 +1450,7 @@ impl Rows {
         (names, texts, carried, facts): JoinBinders<'_, 's>,
         (expected, meeting): (Expected, Option<usize>),
     ) -> Stopping<Value> {
-        let kind = check.kind_here();
+        let kind = check.position_here().kind();
         let all: Vec<Option<&'s str>> = texts
             .iter()
             .map(|text| Some(*text))
@@ -1887,7 +1887,7 @@ impl Rows {
             .map(|text| Some(*text))
             .chain(carried.iter().map(|handed| handed.name))
             .collect();
-        let kind = check.kind_here();
+        let kind = check.position_here().kind();
         let expected = check.sequence_type(&mut writing.sequence)?;
         let node = self.node;
         let mark = check.raised();

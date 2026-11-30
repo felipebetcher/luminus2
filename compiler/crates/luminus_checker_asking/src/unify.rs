@@ -73,7 +73,7 @@
 //! variables in the context of extensible unification", 1992): what a
 //! solution wakes is what waited on it, with no scan of what sleeps.
 
-use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_diagnostics::{Code, Message};
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Class, Known, Read as _, Unknown};
 use luminus_rules::{
@@ -2252,18 +2252,6 @@ pub fn waits_not_yet(check: &mut Asking<'_>, on: Unknown, at: At) -> Stop {
     )
 }
 
-/// LUS2021: a `_` where a value of the program is asked, with the value
-/// unification gave it, "write `head` here" (`language/syntax.md`,
-/// Holes).
-pub fn hole_runs(check: &mut Asking<'_>, unknown: Unknown, at: At) -> Stop {
-    let message = match luminus_checker_report::printer::printed_solution(check, unknown) {
-        Some(value) => Message::new("a value of the program is asked here: write `{value}` here")
-            .with("value", Named::Text(value)),
-        None => Message::new("a value of the program is asked here: write it"),
-    };
-    check.state.error(Code::HoleInRuntimePosition, at, message)
-}
-
 /// That the walk stands where an unknown was made (`in_own_scope`). A
 /// stage that reads the hypotheses or the locals of a scope to decide an
 /// unknown takes one, so it reads that unknown's scope and no other.
@@ -2340,11 +2328,31 @@ pub fn unknown_at(
     role: Purpose,
 ) -> Stopping<(Unknown, Typed)> {
     let (unknown, typed) = check.hole(expected)?;
-    let computed = check.computed_here();
+    noted(check, unknown, at, role);
+    Ok((unknown, typed))
+}
+
+/// As `unknown_at`, for what the source leaves to the checker: a `_` it
+/// wrote, or a binder a call leaves out. The rules refuse it where the
+/// program asks a value (`Typing::found_value`); the checker proposes
+/// what fills it, and says nothing of where it stands.
+pub fn found_at(
+    check: &mut Asking<'_>,
+    expected: Expected,
+    at: At,
+    (role, found): (Purpose, luminus_rules::FoundFor),
+) -> Stopping<(Unknown, Typed)> {
+    let (unknown, typed) = check.found_value(expected, found)?;
+    noted(check, unknown, at, role);
+    Ok((unknown, typed))
+}
+
+/// Notes what an unknown is for and where it was made.
+fn noted(check: &mut Asking<'_>, unknown: Unknown, at: At, role: Purpose) {
+    let computed = check.position_here().computed();
     let place = check.state.place(at);
     let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
     (entry.role, entry.place, entry.computed) = (role, place, computed);
-    Ok((unknown, typed))
 }
 
 /// Whether the head of a type has a decider, read a step at a time as a

@@ -25,7 +25,7 @@
 
 use luminus_diagnostics::{Code, Message};
 
-use luminus_rules::{Expected, Fresh, Shape, Standing, Typed, Value};
+use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Pattern, StatementForm, Token};
 
 use crate::constructors::marked_type;
@@ -360,8 +360,7 @@ pub(crate) fn contradiction_bound(check: &mut Walking<'_>, node: Node) -> Stoppi
         let mut decided = false;
         let mut walk = |check: &mut Walking<'_>| {
             let asked = check.as_expected(&empty)?;
-            let (hole, proof) =
-                unknown_at(check, asked, at_node(node), Purpose::Hole { owed: None })?;
+            let (hole, proof) = unknown_at(check, asked, at_node(node), Purpose::Hole)?;
             decided = luminus_checker_search::deciders::contradicted(
                 check,
                 hole,
@@ -428,10 +427,8 @@ fn bound_by_name(check: &mut Walking<'_>, value: Node) -> Stopping<ByName> {
             false => ByName::Value,
         });
     }
-    if matches!(
-        check.standing(),
-        luminus_rules::Standing::Erased | luminus_rules::Standing::Constant { .. }
-    ) || !in_front
+    if !check.position_here().in_code()
+        || !in_front
         || !matches!(
             statement.expression(value),
             Expression::Function { body: Some(_), .. }
@@ -907,11 +904,7 @@ fn bind_with<'s>(
         _ => (constant, value),
     };
     // Where nothing runs, `constant` changes nothing.
-    let constant = constant
-        && !matches!(
-            check.standing(),
-            Standing::Erased | Standing::Constant { .. }
-        );
+    let constant = constant && check.position_here().in_code();
     // The declared type is filled as at the end of a statement before
     // the value is read against it, as a signature is.
     let since = Since::begin(check);

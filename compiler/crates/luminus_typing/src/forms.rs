@@ -1082,7 +1082,7 @@ impl<'s> Typing<'s> {
             self.evaluating(|machine, work| machine.mention_of(work, root, target, site))?;
         let global = mention.global();
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
-        if !self.in_erased()
+        if !self.position_here().erased()
             && let Value::FunctionType(closure) = self.weak_head(type_)?
         {
             let node = self.state().region()[closure];
@@ -1096,7 +1096,7 @@ impl<'s> Typing<'s> {
         }
         // A declared value whose name holds it erased is mentioned where
         // nothing runs.
-        if !self.in_erased()
+        if !self.position_here().erased()
             && let Some(Declaration::External {
                 mark: Some(mark), ..
             }) = self.state().declaration(self.work(), global)
@@ -1767,7 +1767,7 @@ impl<'s> Typing<'s> {
         // found for it elsewhere says nothing of its uses here.
         // A signature's rule is walked, since it binds the parameters.
         if signature.is_none()
-            && self.in_erased()
+            && self.position_here().erased()
             && self.limits().tuning.shortcuts.types
             && let Some(kept) = {
                 let (memos, work) = self.memos_and_writer();

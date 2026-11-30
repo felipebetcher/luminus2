@@ -262,7 +262,6 @@ pub(crate) fn applied(
                 let role = luminus_checker_state::unknowns::Purpose::Binder {
                     name,
                     default: None,
-                    owed: None,
                 };
                 let (unknown, typed) = crate::unify::unknown_at(check, expected, at, role)?;
                 let value = check.value(&typed)?;

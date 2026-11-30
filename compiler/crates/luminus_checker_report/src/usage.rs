@@ -52,6 +52,8 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::BareType => Code::BareType,
         FaultKind::DeclaredValueNothingGives => Code::DeclaredValueNothingGives,
         FaultKind::DefaultWhereItRuns => Code::DefaultDoesNotFit,
+        FaultKind::LeftOutWhereItRuns => Code::WrongNumberOfArguments,
+        FaultKind::HoleWhereItRuns => Code::HoleInRuntimePosition,
         FaultKind::Waits => Code::CannotInfer,
         FaultKind::NotClosed => Code::TermNotClosed,
         FaultKind::NotInHand => Code::ReadOfCellNotFull,
@@ -96,7 +98,10 @@ pub(crate) fn section(kind: FaultKind) -> &'static str {
         FaultKind::QuotientRead => "syntax.md#match",
         FaultKind::ClassDoesNotBelong => "theory.md#the-class",
         FaultKind::BareType | FaultKind::DeclaredValueNothingGives => "syntax.md#definitions",
-        FaultKind::DefaultWhereItRuns | FaultKind::Waits => "syntax.md#application",
+        FaultKind::DefaultWhereItRuns
+        | FaultKind::Waits
+        | FaultKind::LeftOutWhereItRuns
+        | FaultKind::HoleWhereItRuns => "syntax.md#application",
         FaultKind::NotClosed
         | FaultKind::Stuck
         | FaultKind::CheckerMemoryEscapes
@@ -202,6 +207,10 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
             "a default stands on a binder that does not run, and a token takes `= _` alone: a call would get a hidden argument"
         }
         FaultKind::Waits => "nothing fixes the class of a type here",
+        FaultKind::LeftOutWhereItRuns => {
+            "a binder that runs is left out, and is never found: a value of the program is asked here, and no entry gives it"
+        }
+        FaultKind::HoleWhereItRuns => "a value of the program is asked here: write it",
         FaultKind::NotClosed => {
             "`{name}` is a variable of the program, and the checker computes this: give a key or a constant a closed term"
         }
@@ -421,6 +430,14 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
                     .with("class", Named::Text(class.to_owned()))
                     .reworded(reworded);
             }
+        }
+        // A hole says the value unification gave it, where it gave one
+        // (`language/syntax.md`, Holes).
+        if let (FaultKind::HoleWhereItRuns, Some(unknown)) = (fault.kind, fault.found)
+            && let Some(value) = crate::printer::printed_solution(check, unknown)
+        {
+            message = Message::new("a value of the program is asked here: write `{value}` here")
+                .with("value", Named::Text(value));
         }
         if let (FaultKind::NothingToLookAt, Some(type_)) = (fault.kind, fault.type_) {
             let type_ = crate::printer::printed(check, type_);

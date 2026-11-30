@@ -171,7 +171,7 @@ pub(crate) fn label<'s>(
     let own = unknown_type(check, at_node(node))?;
     let own = check.as_expected(&own)?;
     let statement = writing.statement;
-    let kind = check.kind_here();
+    let kind = check.position_here().kind();
     let names: Vec<Option<&'s str>> = written
         .iter()
         .map(|name| Some(*name))

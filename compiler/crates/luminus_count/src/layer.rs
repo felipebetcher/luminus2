@@ -76,17 +76,6 @@ impl<'s> Counting<'s> {
         logged
     }
 
-    /// Whether the walk stands in an erased position. O(1).
-    pub(crate) fn in_erased(&self) -> bool {
-        self.count.erased > 0
-    }
-
-    /// Whether the walk stands in a position where nothing runs: erased,
-    /// or held `tracked`. O(1).
-    pub(crate) fn nothing_runs_here(&self) -> bool {
-        self.count.erased > 0 || self.count.tracked > 0
-    }
-
     /// Whether the walk stands inside the record of a statement that
     /// declares types, which are not whole until it ends. O(1).
     pub(crate) fn declares(&mut self, declaring: bool) {
@@ -111,10 +100,7 @@ impl<'s> Counting<'s> {
     /// A term written back is read, or its reading ended: nothing in it
     /// is counted. O(1).
     pub(crate) fn reading_back(&mut self, begins: bool) {
-        match begins {
-            true => self.count.read_back += 1,
-            false => self.count.read_back -= 1,
-        }
+        self.count.positions.reading_back(begins);
     }
 
     /// The copies the replays of the block demanded since they were last
@@ -141,8 +127,8 @@ impl<'s> Counting<'s> {
     /// function may have keys. What it answers is given back to
     /// `definition_value_ends`. O(1).
     pub(crate) fn definition_value_begins(&mut self) -> Option<(usize, u32)> {
-        let standing = (self.count.flows.len(), self.count.erased);
-        self.count.definition.replace(standing)
+        let depth = self.count.positions.depth();
+        self.count.definition.replace(depth)
     }
 
     /// The value of a definition at the top level ended. O(1).
@@ -153,12 +139,14 @@ impl<'s> Counting<'s> {
     /// A statement in front of the statement that began at `began`
     /// begins, where nothing is erased: its events stand there. O(1).
     pub(crate) fn front_begins(&mut self, began: Option<u32>) -> Option<u32> {
-        began.filter(|_| self.count.erased == 0).map(|began| {
-            self.count.push(crate::log::Event::Front { began });
-            let front = self.count.events.len() as u32 - 1;
-            self.count.fronts.push((began, front));
-            front
-        })
+        began
+            .filter(|_| self.count.positions.counted())
+            .map(|began| {
+                self.count.push(crate::log::Event::Front { began });
+                let front = self.count.events.len() as u32 - 1;
+                self.count.fronts.push((began, front));
+                front
+            })
     }
 
     /// The statement in front ended. O(1).
@@ -187,7 +175,7 @@ impl<'s> Counting<'s> {
     /// said once a walk taken up later gives the part; none where the
     /// walk stands erased. O(1).
     pub(crate) fn holding_slot(&mut self) -> Option<u32> {
-        (self.count.erased == 0).then(|| {
+        self.count.positions.counted().then(|| {
             self.count.push(crate::log::Event::Holding);
             self.count.events.len() as u32 - 1
         })

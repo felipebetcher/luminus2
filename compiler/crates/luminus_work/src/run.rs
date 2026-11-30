@@ -678,6 +678,12 @@ pub enum FaultKind {
     /// A `match` that runs looks at a value that is not in the program,
     /// whose type has several constructors.
     NothingToLookAt,
+    /// A binder that runs is left out of its call, and the checker found
+    /// it (`language/syntax.md`, Application, What is left out).
+    LeftOutWhereItRuns,
+    /// A `_` stands where the program asks a value (`language/syntax.md`,
+    /// Application, Holes).
+    HoleWhereItRuns,
     /// A call that is no term stands where nothing runs: in an erased
     /// position, at the top level, or, for an action that runs, in a
     /// tracked function.

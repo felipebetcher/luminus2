@@ -26,7 +26,7 @@
 //! Time: O(the items) for a literal, O(1) beside its parts for a list
 //! seen as an array.
 
-use luminus_rules::{Expected, Fresh, Standing, Typed, Value};
+use luminus_rules::{Expected, Fresh, Typed, Value};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node};
 
@@ -40,14 +40,7 @@ use luminus_names::role_table::Role;
 
 /// Whether nothing runs where the part in work stands.
 fn erased_here(check: &Walking<'_>) -> bool {
-    matches!(
-        check.standing(),
-        Standing::Erased
-            | Standing::Held {
-                mark: Some(luminus_rules::terms::Class::Ghost),
-                ..
-            }
-    )
+    check.position_here().erased()
 }
 
 /// `List(Content(held))`, the type of the cells of an array of `held`.

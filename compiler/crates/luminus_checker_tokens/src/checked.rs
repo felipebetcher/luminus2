@@ -43,7 +43,7 @@ pub(crate) fn placeholder_at(
     at: At,
 ) -> Stopping<(Unknown, Typed)> {
     let (unknown, typed) = check.walk_waits(expected)?;
-    let computed = check.computed_here();
+    let computed = check.position_here().computed();
     let place = check.state.place(at);
     let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
     (entry.role, entry.place, entry.computed) = (Purpose::Part, place, computed);
@@ -395,7 +395,7 @@ pub(crate) fn contents_of(check: &mut Tokens<'_>, node: Node, items: Typed) -> S
             (_, kept) => {
                 items = kept;
                 let asked = parameter.expected;
-                Ok(unknown_at(check, asked, at, Purpose::Hole { owed: None })?.1)
+                Ok(unknown_at(check, asked, at, Purpose::Hole)?.1)
             }
         }
     })
@@ -426,7 +426,7 @@ pub fn sized(
         SizedPart::Cells => Ok(cells.take().ok_or(luminus_rules::Wrong::Malformed)?),
         SizedPart::Length => {
             let asked = luminus_checker_asking::parts::asked(expected)?;
-            Ok(unknown_at(check, asked, at, Purpose::Hole { owed: None })?.1)
+            Ok(unknown_at(check, asked, at, Purpose::Hole)?.1)
         }
     })
 }

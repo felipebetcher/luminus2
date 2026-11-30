@@ -36,7 +36,7 @@ impl<'s> Typing<'s> {
     /// the mention may run: a member of the block in work by its name, and
     /// any other where it is an action.
     pub(crate) fn mention_runs(&mut self, global: Global) -> Rule<()> {
-        if self.nothing_runs_here() || self.given_whole() {
+        if self.position_here().nothing_runs() || self.given_whole() {
             return Ok(());
         }
         let acts = self.acts_of(global)?;

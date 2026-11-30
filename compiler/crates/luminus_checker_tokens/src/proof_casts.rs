@@ -588,7 +588,7 @@ pub(crate) fn waiting_proof(
         check,
         goal,
         at_node(node),
-        luminus_checker_state::unknowns::Purpose::Hole { owed: None },
+        luminus_checker_state::unknowns::Purpose::Hole,
     )?;
     check.fails_saying(
         hole,
