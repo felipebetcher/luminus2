@@ -86,6 +86,17 @@ What fails now: the class order).
   The compiler faults, LUS9003, "the checker wrote a term its own rules
   refuse: Cut", as at `opened_not_full`: the search cuts a content the
   rules do not cut (`luminus_typing`, `cells.rs`, `cut_pieces`).
+- `traits/operators_through_an_instance_where_nothing_runs.lus`.
+  values.md, Where an operator stands: wherever nothing runs the
+  operation is erased, and only a type the table gives no instance of
+  the trait is LUS2001, so `one + one` at a type with an instance of
+  `Addition` stands in a `ghost` binding, a tracked function, a
+  `constant`, the top level and a function the checker runs. The
+  compiler says LUS2001, "takes two numbers", at each: where nothing
+  runs, an operator at a type that is no number of the table is refused
+  whatever the table gives it (`luminus_checker`, `operators.rs`,
+  `arithmetic`), where it should be the field of the instance, as the
+  fix of LUS2016 writes it where code runs.
 - `tokens/opened_not_full.lus`. tokens.md, Cutting and mending: a step
   inside a cell whose content is a variable is opened where `Full` of it
   holds (`known`, accepted) and is LUS4005 where nothing says so

@@ -1,0 +1,28 @@
+//~ RULE values.md#operators/where-an-operator-stands
+// values.md, Where an operator stands: the operation of an operator is
+// erased wherever nothing runs: in an erased position, in a tracked
+// function, in what the checker computes, the top level among it, and in
+// a function the checker runs (values.md, Literals, `loop`, Functions the
+// checker runs). There an operator at a type to which the table gives no
+// instance of its trait is LUS2001, not LUS2016.
+external Token: tracked Type;
+Colour = free type { Red, Green };
+red: Colour = .Red;
+
+at_the_top: Colour = red + red; //~ ERROR LUS2001
+found_at_the_top = red + red; //~ ERROR LUS2001
+in_a_ghost = function (a: Colour, b: Colour) -> Colour {
+    kept: ghost Colour = a + b; //~ ERROR LUS2001
+    a
+};
+in_a_constant = function (a: Colour) -> Colour {
+    k = constant { red + red }; //~ ERROR LUS2001
+    a
+};
+in_a_tracked = tracked function (token: Token, a: ghost Colour, b: ghost Colour)
+    -> (token: Token, c: Colour) {
+    (token, c = a + b) //~ ERROR LUS2001
+};
+in_a_checked = function (a: constant Colour, b: constant Colour) -> constant Colour {
+    a + b //~ ERROR LUS2001
+};
