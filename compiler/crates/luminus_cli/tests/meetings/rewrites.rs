@@ -399,8 +399,11 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
                 },
                 _ => continue,
             };
-            // A `type` is read only as the value of a definition.
-            if statement.kind(value) == NodeKind::Type {
+            // A `type`, marked or not, is named only as the whole value
+            // of a definition: under a wrapper it is one that nothing
+            // binds.
+            let under = luminus_names::marks::marking(statement, value).operand(value);
+            if statement.kind(under) == NodeKind::Type {
                 continue;
             }
             // A start is a form of the binding, not a value: its
@@ -1149,7 +1152,7 @@ fn mentions_declared_ahead(
 /// A top-level definition that can be declared ahead: one that states
 /// its type, or one whose value is a function that writes its result,
 /// which is its type but for the body. It has no attribute, is not
-/// `public`, is no `type`, and is not declared ahead already.
+/// `public`, and is not declared ahead already.
 struct Declarable<'tree> {
     name: &'tree str,
     /// The type as the declaration writes it.
@@ -1198,7 +1201,7 @@ fn declarable<'tree>(
             StatementForm::Declaration { .. }
         ) && name_of(other) == name_of(statement)
     });
-    if declared || statement.kind(value) == NodeKind::Type {
+    if declared {
         return None;
     }
     let (stated, written) = match declared_type {

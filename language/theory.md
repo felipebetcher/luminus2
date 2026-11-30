@@ -448,8 +448,9 @@ The class of a type is found after substitution, on the type as applied:
 - a `type` is used once when a field is, and in the program when a field is,
   or when it is used once and needs a tag, having more than one constructor
   whose result types unify ([No size](proofs.md#no-size)). So with no field in
-  the program or used once it is `ghost`. A mark before `type` states the
-  class instead ([Inductive types](syntax.md#inductive-types));
+  the program or used once it is `ghost`. A mark before `type`, or else the
+  class the sort of its declared type writes, states the class instead
+  ([Inductive types](syntax.md#inductive-types));
 - a tuple type has the class its fields give;
 - a field is read as its mark holds it: a field marked `tracked` over a
   `ghost type` whose fields, as applied, may be used once is used once, as
