@@ -218,7 +218,10 @@ step_keeps_validity_beside_frame = function (
 
 // The algebra of a state machine. Its join is that of the pieces, and the core
 // of every piece is the empty one. So a Law adds nothing to what is assumed.
+// The lambdas capture the Law, whose pieces `plain` says are objective: it is
+// bound by name, where `Capturable` reads it.
 public algebra = function (S: ghost Type = _, law: Law(S)) -> Algebra(S) {
+    plain = law.plain;
     .(
         law.join,
         function (piece) { Admits(law, piece) },
@@ -262,6 +265,7 @@ public step = tracked function (
     stepped: Objective(law.Step(from, to)) = _,
     token: Token(law, name, from) = _,
 ) -> (token: Token(law, name, to)) {
+    plain = law.plain;
     (own = moved) = update(
         framed = function (frame, valid) { step_keeps_validity_beside_frame(from, to, frame, by, valid) },
     );

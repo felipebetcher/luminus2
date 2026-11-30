@@ -1,8 +1,12 @@
-(** The mutex of [library/mutex.lus], with one state and its tickets.
+(** A spin lock over a flag, with one state and its tickets.
+
+    [library/mutex.lus] is a ticket lock, proved in Luminus: this file is
+    not its algorithm. Its mutex has a [lock] that is a compare-and-exchange
+    in a loop, and its proof checks that the lemmas of [shared.v] compose.
 
     The flag is a cell of [shared.v]. Its rule: 0 is [Open], and any other
     value is [Held]. So the flag has a state, the value of its last write,
-    and the content of the invariant is that of the library:
+    and the content of the invariant is:
 
       [(state: 0 u64, w: 0 Write, flag: Cell(flag, id, rule, state, w),
         held: At(match is_zero(state) { .Yes { the data } .No { a ticket } },
@@ -32,9 +36,7 @@
     | [unlock] | [mutex_unlock] | [shared_store_held], at [Write AcqRel] |
     | [cancel] | [mutex_cancel] | [shared_cancel] |
 
-    [library/mutex.lus] has no external: it is proved in Luminus over
-    [atomic.lus] and [invariant.lus]. This file writes the same algorithm in
-    the language of the machine, a check that the lemmas of [shared.v]
+    This file writes the algorithm in the language of the machine, a check that the lemmas of [shared.v]
     compose into a program with no undefined behaviour. [mutex_client_safe]:
     two threads add to a cell under the mutex, by a load and a store that are
     not atomic, with a ticket each; the first joins the second, cancels with

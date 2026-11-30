@@ -357,11 +357,9 @@ What fails now: the class order).
 
 Every file of `library/` and `examples/` is a program of the suite
 (`tests/CLAUDE.md`, The library and the examples), named by its folder,
-`library/mutex.lus`; an example is built. Of 49, 24 fail: 85 errors and
-warnings stand in their own files, 23 in 14 examples and 62 in 10 files
-of the library. A program also says the errors of a module it reaches:
-the 20 of `logical.lus` at `arc`, `mutex`, `arc_shared`, `mutex_counter`
-and `slots`, and those of `rounding.lus` at `error`. Each error was read
+`library/mutex.lus`; an example is built. Of 49, 22 fail. A program also
+says the errors of a module it reaches: the 16 of `logical.lus` at `arc`,
+`arc_shared` and `slots`, and those of `rounding.lus` at `error`. Each error was read
 against its passage, and each the files said against the text is fixed:
 the order of the binders of a thread's run in three examples, the entries
 of `system.lus` with no name, `May` without its thread in `stream.lus`
@@ -374,8 +372,8 @@ marks an error judged from its line and the class's program, not reduced
 on its own. A class names the program that shows it alone.
 
 - **16. The certificate of a congruence of two calls captures what it
-  does not change.** `logical.lus` 1239, 1405, 1411, 1417, 1423, 1429,
-  1435, 1441, 1468, 1478, 1489, 1499, 1510, 1521, 1533, 1899 at a read:
+  does not change.** `logical.lus` 1243, 1409, 1415, 1421, 1427, 1433,
+  1439, 1445, 1472, 1482, 1493, 1503, 1514, 1525, 1537, 1903 at a read:
   holes of `Equal` at a type variable, LUS4028. The program writes no
   lambda (proofs.md, Decided equality). `equality/
   congruence_at_a_type_variable.lus`, `calls`; its `nodes`, of a
@@ -393,22 +391,23 @@ on its own. A class names the program that shows it alone.
   `stream.lus` and `loops/server_read.lus`, which reach them, are kept
   out of every run
   (`tests/CLAUDE.md`, Kept out). What each was read to cost is below.
-- **5. A name standing unapplied at a state used once.** `arc_shared.lus`
-  79, `flag.lus` 156, `mutex_counter.lus` 93 (LUS2001, `ThreadId`, found
-  `Signal`), `halves.lus` 87 (LUS7001) and 93 (LUS2057): a run given to
-  `threads.start` or `spawn` by its name. values.md, A name standing
+- **2. A name standing unapplied at a state used once.** `arc_shared.lus`
+  79, `flag.lus` 156 (LUS2001, `Mask(_, .Top)`): a run given to
+  `threads.start` or `spawn` by its name, whose binders write no default.
+  `mutex_counter.lus` and `concurrency/lock_two_threads.lus` write them
+  with defaults, as `concurrency/spawned.lus` does, and pass. values.md, A name standing
   unapplied: the lambda calls it with every argument.
   `operators/unapplied_with_a_linear_state.lus`. `luminus_checker`,
   `expression.rs`, `unapplied`: the name does not fit as it stands where
   the state is used once, and the lambda then passes only the binders of
   the type expected that write no default, by position.
-- **4. A fact in a field of a record in scope does not answer
-  `Capturable`.** `logical.lus` 225, 226, 266 (2), LUS4028: `law.plain`
-  answers for `S` (proofs.md, `Objective`, written in this round).
-  `judgments/objective_in_a_field.lus`. `luminus_checker_search`,
-  `judgment.rs`: a part not decided is asked of the binders in scope, not
-  of the hypotheses a hole reads. `linked_list.lus` binds
-  `A.objective_instance` to a local for this.
+- **A fact in a field of a record in scope does not answer
+  `Capturable`.** `law.plain` answers for `S` (proofs.md, `Objective`,
+  written in this round). `judgments/objective_in_a_field.lus`.
+  `luminus_checker_search`, `judgment.rs`: a part not decided is asked of
+  the binders in scope, not of the hypotheses a hole reads.
+  `linked_list.lus` binds `A.objective_instance` to a local for this, and
+  `algebra` and `step` of `logical.lus` bind `law.plain` so.
 - **4. A comparison in a `tracked` function is read as one that runs.**
   `arc.lus` 796, 1094, and 1103, 1126 at a read, LUS4001, "erased, and
   used where a value must exist". values.md, `loop`, In erased or tracked code.
@@ -427,8 +426,9 @@ on its own. A class names the program that shows it alone.
   where `Array(u64, 8)` is the binder's type; and 43 (LUS2029), 48 and 60
   (LUS4005), which rest on it and are said all the same
   (`elaboration/errors_apart.lus`, above).
-- **3. The content of an invariant from what `fill` finds.** `flag.lus`
-  74, `mutex.lus` 161, `arc.lus` 667, LUS4018: `fill = function () { }`.
+- **2. The content of an invariant from what `fill` finds.** `flag.lus`
+  74, `arc.lus` 667, LUS4018: `fill = function () { }`. `mutex.lus`
+  builds its contents and names the binders of `fill`.
   syntax.md, Functions, A lambda's environment.
   `concurrency/content_found_by_fill.lus`. `luminus_checker_tokens`, the
   `Kept` of a call: it is not made of the tokens the body's result finds.
@@ -467,16 +467,39 @@ on its own. A class names the program that shows it alone.
   stuck at `_`. values.md, Constants and keys.
   `constants/key_copy_of_a_library_call.lus`. `luminus_rules`,
   `copies.rs`, not read further.
-- **1. `lock` spins `unbounded`** (A turn that waits, below):
-  `mutex_counter.lus` 61, LUS4018.
 - **1. The bound of an address in hand.** `tagged.lus` 41, LUS4005:
   `at = cell.pointer` is in hand (memory.md, Arrays), and the checker says
   `held_bounded` stands on a value in hand alone. Not reduced.
 
+**Written around in `mutex.lus`, each refused where the text accepts,
+not reduced to a program of `tests/`:**
+
+- A loop with a measure whose body opens one invariant inside another:
+  LUS2002 "nothing fixes the type this reads" at the loop. One open
+  passes, and so do two outside a loop. The smallest:
+  `loop turn { (inside = x) = open(handle = outer); (inside = y) =
+  open(handle = inner); close(handle = inner, inside = y); close(handle =
+  outer, inside = x); .Yes = left > 0 else { .No { } }; mutable left =
+  left - 1; turn() }`. `mutex.lus` writes the step of a turn as a
+  function of its own, `look_at_turn`, which the loop calls.
+- A token in a result whose type is a `match` on a decision the same call
+  that runs gives, taken apart in the branches of a `match` on that
+  decision: LUS4001, "used by one branch and not by another", at the
+  call. Passed through a tracked function first it is accepted:
+  `what_the_turn_gave`.
+- `mutable word.dereference = 0` after `sequential_unshare` in `cancel`:
+  LUS2002 "nothing fixes the value of this `_`". In a function of its
+  own, `zero_the_word`, it is accepted.
+- A binding with a pattern that names some fields of a call's result and
+  leaves the rest: a token left out may not be found after it, or a
+  hole of the call stays open (LUS2002). `make`, `lock` and the steps
+  name every result they use after.
+
 **Faults, each its own, not reduced** (LUS9003): "reads what is not
 known yet" at a binding with `else` whose branch is a `match` with no
 branch, `arc.lus` 414, `linked_list.lus` 498, 643 (the message of
-`elaboration/nothing_fixes.lus`), and at `halves.lus` 81, where the proof
+`elaboration/nothing_fixes.lus`), at `halves.lus` 96, the `match` on
+what `spawn` made, read now that the thread's state checks, and at `halves.lus` 81, where the proof
 `long: length(items) == n` the call of `sum_of` leaves out reads the
 `items` the token found fixes; "Malformed", `array_list.lus` 671 (the
 mend of `clear`) and `lanes.lus` 260; "an unknown given a value it may
@@ -499,7 +522,7 @@ token; were it found, the rules would refuse it where it runs,
 LUS2008); `linked_list.lus` 236 (LUS4023), 340, 391 (LUS2002,
 `tail` and `front`, which the token found for `more` fixes: tokens.md,
 Where the search runs; a small program passes), 420 (LUS4001, `nodes`
-left out of a pattern), 608 (LUS4020); `logical.lus` 2158 (LUS2001: after
+left out of a pattern), 608 (LUS4020); `logical.lus` 2162 (LUS2001: after
 `.Reflexivity` on `Equal(keys.at(key), at)`, `at` is solved and the
 expected type reads `keys.at(key)`, syntax.md, `match`, Unification).
 Behind LUS4008: `binary_search.lus` 161 (LUS3001 at the last `.Step` of
@@ -614,25 +637,9 @@ checker does not ask yet, and so stays unverified:
   public function over them gives `Effects(append(_, done))`, whose `did`
   no turn reads (`tests/loops/server_read.lus`). A server whose turns count
   their reads needs a public read that writes its events.
-- `library/mutex.lus`'s `lock` still spins `unbounded`. A turn that waits
-  is read now (`tests/concurrency/turn_that_waits.lus`), but `lock` is no
-  such loop. Its turns wait on the thread that holds the mutex, and each
-  thread that takes it is another holder, with a signal of its own: the
-  set of signals is not one the loop can name at its entry, and a waiter
-  may see one holder after another without end, which a fair scheduler
-  does not prevent. Its compare and exchange, where it fails, gives the
-  value of some write, which need not be the state, so the step cannot
-  show the holder's signal unset either. The text is sound here; `lock`
-  can end as a turn that waits only as a lock that serves in order, as a
-  ticket lock, whose waiter names at its entry the signals of the tickets
-  before its own and reads a sequential cell. That changes what `lock`
-  runs, and is the owner's to choose.
-- `Below` at a wait is a hole the arithmetic decides as written; whether
-  `join` is the only wait that asks it is not checked of `mutex.lus`.
-- `examples/mutex_counter.lus`: a thread `spawn` makes owes its end until
-  it ends, so it cannot take a mutex whose loop is `unbounded`, and the
-  example is refused there (LUS4018). The text is sound here; it waits on
-  `lock` above.
+- `Below` at a wait is a hole the arithmetic decides as written; `join`
+  asks it, and `lock` of `mutex.lus` asks `Clear`, from which its turns
+  show it.
 - The externals added (`Obligations`, `make_signal`, `set_signal`,
   `level_of`) have no lemma in `model/` yet (README.md, What is trusted).
 - library.md, `main`: the body of `main` is entered under the `Device` of

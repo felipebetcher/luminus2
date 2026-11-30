@@ -1,54 +1,140 @@
 // mutex.lus
-// A mutex: a flag, and an invariant that holds what the flag guards.
-// prelude.lus and fixed_integers.lus are in scope.
+// A mutex: a lock that serves in order, a ticket lock, and an invariant that
+// holds what it guards. prelude.lus and fixed_integers.lus are in scope.
 //
-// The flag is an atomic cell of a u64 that the caller gives: it holds 0 where
-// the mutex is free. What the mutex protects is a token of some type `P`,
-// which the caller chooses: the access to a cell, with what holds of its
-// content, or anything else that has no bytes. `lock` gives the `P` and a
-// guard, and `unlock` takes both. Between the two the thread holds the `P` as
-// its own.
+// What the mutex protects is a token of some type `P`, which the caller
+// chooses: the access to a cell, with what holds of its content, or anything
+// else that has no bytes. `lock` gives the `P` and a guard, and `unlock` takes
+// both. Between the two the thread holds the `P` as its own.
 //
-//   mutex.lock(flag, shared = m);         // the P and the guard are in scope;
-//                                         // it asks the thread's Obligations
+//   mutex.lock(word);                     // the P and the guard are in scope;
+//                                         // the thread owes one signal more
 //   ...
-//   mutex.unlock(flag, shared = m);       // both go
+//   mutex.unlock(word);                   // both go, and the signal is set
 //
-// A mutex has a number of tickets, fixed by `make`. A thread that locks gives
-// one, which stays in the invariant while the mutex is taken, and `unlock`
-// gives it back. So the holder of every ticket knows that no thread holds the
-// mutex: `cancel` takes them all, and gives the `P`.
+// ---- The algorithm ---------------------------------------------------------
+// A ticket lock (Mellor-Crummey and Scott, "Algorithms for Scalable
+// Synchronization on Shared-Memory Multiprocessors", TOCS 1991, the ticket
+// lock with proportional backoff, here with none). A thread takes the next
+// ticket and waits until the ticket served is its own; `unlock` serves the
+// next. So the mutex is taken in the order the tickets were taken, and a
+// thread that waits has a finite number of tickets before its own.
 //
-// The flag is in the content of an .Atomic invariant, with the `P` under the
-// view of the write of 0 (lang.md 4.10). Each thread that uses the mutex holds
-// the fact of the invariant, a part of its Stake and a part of the Seen of the
-// flag: `lock` and `unlock` take any part of each, and give it back. A thread
-// that locks holds a ticket too.
+// The two counters are the two halves of one word, the word the caller gives,
+// as the ticket spinlock of Linux has them (`arch_spinlock_t`, head and tail
+// in one word): the ticket served, modulo pow2 of 32, in the high half, and
+// the number of tickets out, the holder's and those that wait, in the low
+// half. One word, so that `try_lock` sees both at once, and its compare and
+// exchange takes the mutex only where no ticket is out: with two words it
+// would take a ticket on a count it read before, which pow2 of 64 tickets
+// between the two reads make equal again.
 //
-// `lock` is a compare and exchange from 0 to 1 at .Acquire, in a loop: where
-// it succeeds it read the last write, so its thread has seen what that write
-// published, and takes the `P`. `unlock` is a store of 0 at .Release: its
-// write carries what its thread has seen, and so the `P` that the thread gives
-// back. Nothing else runs: every other line moves tokens.
+//   lock      one add of 1, which takes a ticket: the ticket is the served
+//             count plus the tickets out it found. Where none was out, it
+//             holds the mutex. Else a loop of loads until the high half is its
+//             ticket, modulo pow2 of 32
+//   unlock    one add of pow2 of 32 minus 1, which wraps: the served count
+//             goes up by one, with no carry out of the word, and the tickets
+//             out go down by one
+//   try_lock  a load, and where no ticket is out a compare and exchange of
+//             that word for the word with one ticket out
+//
+// The number of tickets out is at most the number of seats of the mutex
+// (below), which `make` asks is below pow2 of 32: so the low half never
+// carries into the high half, and the tickets out are fewer than pow2 of 32,
+// so a ticket that waits is equal to the one served, modulo pow2 of 32, only
+// where it is that one. The counts of the proof are Naturals: the proof holds
+// for any number of locks taken over the life of the mutex.
+//
+// Time: `lock` is one add, and one load for each turn of its loop; `unlock`
+// one add; `try_lock` a load and at most one compare and exchange. Space: one
+// word. Everything else is ghost: none of it is code.
+//
+// ---- Why it ends -----------------------------------------------------------
+// The loop of `lock` is a loop whose every turn waits (concurrency.md, A turn
+// that waits), after Reinhard and Jacobs, "Ghost Signals: Verifying
+// Termination of Busy Waiting", CAV 2021, and the proof of a lock that queues
+// of D'Osualdo, Sutherland, Farzan and Gardner, "TaDA Live: Compositional
+// Reasoning for Termination of Fine-grained Concurrent Programs", TOPLAS 2021,
+// which says that a ticket lock ends under a fair scheduler and holders that
+// unlock, with nothing asked of how often others lock. Its shape is that of
+// VeriFast's `examples/busywaiting/clhlock/clhlock_as_ticketlock.c` (Fasse
+// and Jacobs, 2023): each waiter waits on the one before it.
+//
+// - The thread that takes ticket `t` makes a signal of the level
+//   `.(level, t)` and owes it until it unlocks. It puts the signal in a
+//   handoff, an invariant of its own made in the step that takes the ticket,
+//   where the signal is not set until the unlock of ticket `t`, which sets it.
+// - The thread of ticket `t + 1` is given that handoff in the same step, by
+//   the content of the mutex, which keeps the handoff of the last ticket taken.
+//   Its loop names that one signal at its entry. Each turn loads the word,
+//   and where the high half is not its ticket, it observes the signal unset in
+//   the handoff and waits. The level `.(level, t)` is below `.(level, t + 1)`,
+//   which it owes, and below every level it owed before, whose first is above
+//   `level`: `lock` asks that, `Clear`.
+// - Where the handoff is passed, the ticket served is `t + 1` at least, and
+//   the waiter's ticket says it is at most `t + 1`: the high half is its
+//   ticket, and it does not turn again.
+//
+// ---- The orders --------------------------------------------------------------
+// The load of a turn reads the last write of the word: where the ticket
+// served is not its own, the ticket before its own is not unlocked, and the
+// step observes its signal unset. A load at .Acquire of an atomic cell gives
+// the value of some write, which need not be the last: after the handoff is
+// passed it may give an older one, and the turn would wait on no signal
+// unset (model/README.md, The rule of waits). Of the loads of `atomic.lus`,
+// only that of a sequential cell reads the last write, so the word is a
+// sequential cell, and every access to a sequential cell is at seq_cst. What
+// each instruction needs at least, beside that:
+//
+//   lock, the add      reads the last write, as every update in place
+//                      does, and acquires its view where it takes the mutex
+//                      at once: .Acquire
+//   lock, the load     reads the last write, and acquires its view where
+//                      it takes the mutex: the load of a sequential cell
+//   unlock, the add    releases the `P` with its write: .Release
+//   try_lock           its load decides nothing that a stale value would
+//                      break, .Relaxed; its compare and exchange acquires
+//                      where it takes the mutex: .Acquire
+//
+// So none is weaker than seq_cst while the word is one cell. On x86 a load at
+// seq_cst is a load and an add is the add with `lock`, as at .Acquire and
+// .Release; on arm64 the target adds its barriers (model/README.md, Where
+// the machine is stronger than C11).
+//
+// ---- The proof -------------------------------------------------------------
+// The content of an .Atomic invariant holds the sequential cell, with what its
+// state guards under the view of its last write (atomic.lus, A sequential
+// cell): the `P`, with the right to hold the mutex at the ticket served, or the
+// ticket of the thread that holds it. A ledger of ghost state says which
+// tickets are out and which one is served (Jung et al., "Iris from the Ground
+// Up", JFP 2018, the ticket lock of its examples, whose set of tickets is the
+// list of slots here): the content holds the counters, and each thread that
+// waits or holds the mutex the slot of its ticket.
 
 logical = std.logical;
-(Name) = std.logical;
-(Pointer, Access) = std.memory;
-(Obligations) = std.threads;
+(Name, Variable, Admits) = std.logical;
+(Pointer, Part, Access) = std.memory;
+threads = std.threads;
+(Signal, Level, LevelBelow, Obligations, Unset, WaitsOn) = std.threads;
 invariant = std.invariant;
-(ThreadId, Bound, Below, Mask, Invariant, Stake) = std.invariant;
+(ThreadId, Bound, Below, Mask, Invariant, Stake, Permanent) = std.invariant;
 atomic = std.atomic;
-(Phase, Write, View, Cell, Seen, Turn, At, In, Exchanged, view, none) = std.atomic;
+(Write, View, SequentialCell, Seen, At, In, view) = std.atomic;
 
-// ---- The tickets -----------------------------------------------------------
-// The tickets are ghost state: a counter, whose pieces join by `sum`, the `+`
-// of Natural (lang.md 4.9). The number of tickets is a parameter of the Law, and the invariant of
-// the Law keeps every state at or below it. A ticket moves and is never made,
-// so there is no step.
+// ---- The seats -------------------------------------------------------------
+// A mutex has a number of seats, fixed by `make`. A thread that locks gives
+// one, which stays in the content while its ticket is out, and `unlock` gives
+// it back. So the seats bound the tickets out at once, and the holder of every
+// seat knows that no ticket is out: `cancel` takes them all, and gives the
+// `P`. They are ghost state: a counter, whose pieces join by `sum`, the `+` of
+// Natural (lang.md 4.9). The number of seats is a parameter of the Law, and
+// the invariant of the Law keeps every state at or below it. A seat moves and
+// is never made, so there is no step.
 
-public issued = function (total: Natural) -> logical.Law(Natural) {
+public seats_law = function (total: Natural) -> logical.Law(Natural) {
     .(
-        sum,
+        function (a, b) { a + b },
         0,
         function (count) { count <= total },
         function (from, to) { Empty },
@@ -60,482 +146,2205 @@ public issued = function (total: Natural) -> logical.Law(Natural) {
     )
 };
 
-// `count` of the `total` tickets of the ghost state `book`.
-public Tickets = function (book: Name, total: Natural, count: Natural) -> tracked Type {
-    logical.Token(issued(total), book, count)
+// `count` of the `total` seats of the ghost state `seating`.
+public Seats = function (seating: Name, total: Natural, count: Natural) -> tracked Type {
+    logical.Token(seats_law(total), seating, count)
 };
 
-// ---- The flag --------------------------------------------------------------
+// ---- The ledger of tickets ---------------------------------------------------
+// Ghost state of four fields (lang.md 4.9). `counters` is a variable, which the
+// content holds: how many tickets are served and how many were taken. `tickets`
+// is a slot for each ticket, a variable each: a piece holds the slots of the
+// tickets it has. `least` is a lower bound of the tickets served, which grows,
+// so it is copied. `holding` is a variable: the right to hold the mutex at the
+// ticket served, which the content holds while that ticket has not taken the
+// mutex, and its holder after.
 
-// The rule of the flag. From 0 any thread writes, by the compare and exchange
-// of `lock`. From any other value the holder of the Turn writes, by the store
-// of `unlock`: a compare and exchange that leaves 1 gives the Turn to its
-// thread.
-public rule = function (value: u64) -> Phase {
-    match value == 0 {
-        .Yes { .Open }
-        .No { .Held }
+public Counters = ghost type {
+    public (served: Natural, issued: Natural),
+};
+
+public Ledger = ghost type {
+    public (counters: Variable(Counters), tickets: List(Variable(Unit)), least: Natural, holding: Variable(Natural)),
+};
+
+// The slots of two pieces, slot by slot.
+slots_join = function (a: List(Variable(Unit)), b: List(Variable(Unit))) -> List(Variable(Unit)) {
+    match a {
+        .Nil { b }
+        .Prepend(x, rest) {
+            match b {
+                .Nil { a }
+                .Prepend(y, more) { .Prepend(logical.variable_join(x, y), self(rest, more)) }
+            }
+        }
     }
 };
 
-// What a state of the flag guards: the `P` where the flag holds 0, and the
-// ticket of the thread that holds the mutex where it does not. No tag tells
-// the two apart: a tracked function takes one apart, with the fact that says
-// which it is.
-public Guarded = tracked type (P: tracked Type, book: Name, tickets: Natural, state: u64) {
-    Free(inner: P = _, zero: state == 0 = _),
-    Taken(ticket: Tickets(book, tickets, 1) = _, busy: rule(state) == .Held = _),
+slots_join_is_associative = function (a: List(Variable(Unit)), b: List(Variable(Unit)), c: List(Variable(Unit)))
+    -> slots_join(slots_join(a, b), c) == slots_join(a, slots_join(b, c)) {
+    match a {
+        .Nil { .Reflexivity }
+        .Prepend(x, rest) {
+            match b {
+                .Nil { .Reflexivity }
+                .Prepend(y, more) {
+                    match c {
+                        .Nil { .Reflexivity }
+                        .Prepend(z, last) {
+                            heads = logical.variable_join_is_associative(x, y, z);
+                            tails = self(rest, more, last);
+                            _
+                        }
+                    }
+                }
+            }
+        }
+    }
 };
 
-// The content of the invariant: the flag, with its state and its last write,
-// and what the state guards, under the view of that write. It is objective: a
-// Cell is, and an At is whatever it holds.
-public Inside = function (P: tracked Type, flag: Pointer(u64), id: Name, book: Name, tickets: Natural)
-    -> tracked Type {
-    (
-        state: ghost u64 = _,
-        w: Write = _,
-        cell: Cell(flag, id, rule, state, w) = _,
-        held: At(Guarded(P, book, tickets, state), view(w)),
+slots_join_is_commutative = function (a: List(Variable(Unit)), b: List(Variable(Unit)))
+    -> slots_join(a, b) == slots_join(b, a) {
+    match a {
+        .Nil {
+            match b {
+                .Nil { .Reflexivity }
+                .Prepend(_, _) { .Reflexivity }
+            }
+        }
+        .Prepend(x, rest) {
+            match b {
+                .Nil { .Reflexivity }
+                .Prepend(y, more) {
+                    heads = logical.variable_join_is_commutative(x, y);
+                    tails = self(rest, more);
+                    _
+                }
+            }
+        }
+    }
+};
+
+// The slot of ticket `i`.
+slot = function (tickets: List(Variable(Unit)), i: Natural) -> Variable(Unit) {
+    match tickets {
+        .Nil { .Free }
+        .Prepend(x, rest) {
+            match i {
+                .Zero { x }
+                .Successor(j) { self(rest, j) }
+            }
+        }
+    }
+};
+
+slot_of_join = function (a: List(Variable(Unit)), b: List(Variable(Unit)), i: Natural)
+    -> slot(slots_join(a, b), i) == logical.variable_join(slot(a, i), slot(b, i)) {
+    match a {
+        .Nil { .Reflexivity }
+        .Prepend(x, rest) {
+            match b {
+                .Nil {
+                    match i {
+                        .Zero {
+                            match x {
+                                .Free { .Reflexivity }
+                                .Held(_) { .Reflexivity }
+                                .Clash { .Reflexivity }
+                            }
+                        }
+                        .Successor(j) {
+                            match slot(rest, j) {
+                                .Free { .Reflexivity }
+                                .Held(_) { .Reflexivity }
+                                .Clash { .Reflexivity }
+                            }
+                        }
+                    }
+                }
+                .Prepend(y, more) {
+                    match i {
+                        .Zero { .Reflexivity }
+                        .Successor(j) { self(rest, more, j) }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// The slots of ticket `t` alone.
+single = function (t: Natural) -> List(Variable(Unit)) {
+    match t {
+        .Zero { .Prepend(.Held(.()), .Nil) }
+        .Successor(j) { .Prepend(.Free, self(j)) }
+    }
+};
+
+slot_of_single_here = function (t: Natural) -> slot(single(t), t) == .Held(.()) {
+    match t {
+        .Zero { .Reflexivity }
+        .Successor(j) { self(j) }
+    }
+};
+
+slot_of_single_elsewhere = function (t: Natural, i: Natural, apart: Not(i == t)) -> slot(single(t), i) == .Free {
+    match t {
+        .Zero {
+            match i {
+                .Zero { absurd(e = apart(.Reflexivity)) }
+                .Successor(j) { .Reflexivity }
+            }
+        }
+        .Successor(u) {
+            match i {
+                .Zero { .Reflexivity }
+                .Successor(j) { self(u, j, function (same) { apart(_) }) }
+            }
+        }
+    }
+};
+
+// Where ticket `i` stands, with `served` tickets served and `issued` taken:
+// its slot is held while it is out, and free before and after.
+public Place = ghost type (tickets: List(Variable(Unit)), served: Natural, issued: Natural, i: Natural) {
+    Before(low: i < served, empty: slot(tickets, i) == .Free),
+    Inside(low: served <= i, high: i < issued, held: slot(tickets, i) == .Held(.())),
+    After(high: issued <= i, empty: slot(tickets, i) == .Free),
+};
+
+// A ticket taken stands at the end.
+issue_keeps_places = function (
+    tickets: List(Variable(Unit)),
+    served: Natural,
+    issued: Natural,
+    ordered: served <= issued,
+    i: Natural,
+    before: Place(tickets, served, issued, i),
+) -> Place(slots_join(single(issued), tickets), served, .Successor(issued), i) {
+    joined = slot_of_join(single(issued), tickets, i);
+    match before {
+        .Before(low, empty) {
+            apart = slot_of_single_elsewhere(issued, i, function (same) { absurd() });
+            .Before(low, _)
+        }
+        .Inside(low, high, held) {
+            apart = slot_of_single_elsewhere(issued, i, function (same) { absurd() });
+            .Inside(low, _, _)
+        }
+        .After(high, empty) {
+            match i == issued {
+                .Yes(proof = same) {
+                    here = slot_of_single_here(issued);
+                    .Inside(_, _, _)
+                }
+                .No(refutation = apart_proof) {
+                    apart = slot_of_single_elsewhere(issued, i, apart_proof);
+                    .After(_, _)
+                }
+            }
+        }
+    }
+};
+
+// The ticket served is out.
+served_is_out = function (
+    tickets: List(Variable(Unit)),
+    served: Natural,
+    issued: Natural,
+    mine: Place(slots_join(single(served), tickets), served, issued, served),
+) -> served < issued {
+    here_joined = slot_of_join(single(served), tickets, served);
+    here = slot_of_single_here(served);
+    match mine {
+        .Before(low, empty) { absurd() }
+        .Inside(low, high, held) { high }
+        .After(high, empty) {
+            match slot(tickets, served) {
+                .Free { absurd() }
+                .Held(_) { absurd() }
+                .Clash { absurd() }
+            }
+        }
+    }
+};
+
+// The ticket served goes, and the next is served.
+serve_keeps_places = function (
+    tickets: List(Variable(Unit)),
+    served: Natural,
+    issued: Natural,
+    i: Natural,
+    before: Place(slots_join(single(served), tickets), served, issued, i),
+    mine: Place(slots_join(single(served), tickets), served, issued, served),
+) -> Place(tickets, .Successor(served), issued, i) {
+    joined = slot_of_join(single(served), tickets, i);
+    here_joined = slot_of_join(single(served), tickets, served);
+    here = slot_of_single_here(served);
+    match mine {
+        .Before(low, empty) { absurd() }
+        .After(high, empty) {
+            match slot(tickets, served) {
+                .Free { absurd() }
+                .Held(_) { absurd() }
+                .Clash { absurd() }
+            }
+        }
+        .Inside(low_mine, high_mine, held_mine) {
+            match i == served {
+                .Yes(proof = same) {
+                    match slot(tickets, served) {
+                        .Free { .Before(_, _) }
+                        .Held(_) { absurd() }
+                        .Clash { absurd() }
+                    }
+                }
+                .No(refutation = apart_proof) {
+                    apart = slot_of_single_elsewhere(served, i, apart_proof);
+                    match before {
+                        .Before(low, empty) { .Before(_, _) }
+                        .Inside(low, high, held) { .Inside(_, high, _) }
+                        .After(high, empty) { .After(high, _) }
+                    }
+                }
+            }
+        }
+    }
+};
+
+ledger_join = function (a: Ledger, b: Ledger) -> Ledger {
+    .(
+        logical.variable_join(a.counters, b.counters),
+        slots_join(a.tickets, b.tickets),
+        a.least + truncated_difference(b.least, a.least),
+        logical.variable_join(a.holding, b.holding),
     )
 };
 
-// The guard of the mutex: the Turn of its flag, and that its thread has seen
-// the write that took the mutex. Only `lock` makes one, and only its holder
-// stores 0.
-public Guard = tracked type (flag: Pointer(u64), id: Name) {
-    (w: Write = _, turn: Turn(flag, id, w) = _, saw: In(view(w)) = _),
+ledger_join_is_associative = function (a: Ledger, b: Ledger, c: Ledger)
+    -> ledger_join(ledger_join(a, b), c) == ledger_join(a, ledger_join(b, c)) {
+    counters_same = logical.variable_join_is_associative(a.counters, b.counters, c.counters);
+    tickets_same = slots_join_is_associative(a.tickets, b.tickets, c.tickets);
+    holding_same = logical.variable_join_is_associative(a.holding, b.holding, c.holding);
+    _
+};
+
+ledger_join_is_commutative = function (a: Ledger, b: Ledger) -> ledger_join(a, b) == ledger_join(b, a) {
+    counters_same = logical.variable_join_is_commutative(a.counters, b.counters);
+    tickets_same = slots_join_is_commutative(a.tickets, b.tickets);
+    holding_same = logical.variable_join_is_commutative(a.holding, b.holding);
+    _
+};
+
+empty_ledger_is_unit_of_join = function (a: Ledger = _) -> ledger_join(.(.Free, .Nil, 0, .Free), a) == a {
+    match a {
+        .(_, _, _, _) { .Reflexivity }
+    }
+};
+
+// What holds of the whole state: the tickets out are those between the
+// served and the taken, the bound is below the served, and the right to hold
+// the mutex is at the ticket served.
+public Holds = ghost type (tickets: List(Variable(Unit)), least: Natural, holding: Variable(Natural), served: Natural, issued: Natural) {
+    public (
+        ordered: served <= issued,
+        places: function (i: Natural) -> Place(tickets, served, issued, i),
+        below: least <= served,
+        held: holding == .Held(served),
+    ),
+};
+
+public Kept = function (ledger: Ledger) -> ghost Type {
+    match ledger.counters {
+        .Free { Empty }
+        .Held(counters) { Holds(ledger.tickets, ledger.least, ledger.holding, counters.served, counters.issued) }
+        .Clash { Empty }
+    }
+};
+
+// The transitions, each on the counters:
+//   Issue   a ticket is taken, and its slot is made
+//   Serve   the ticket served goes, with the right to hold the mutex, which
+//           comes back at the next ticket
+//   Note    a lower bound of the tickets served is made
+public Moves = ghost type (from: Ledger, to: Ledger) {
+    Issue(served: Natural = _, issued: Natural = _): Self(
+        .(.Held(.(served, issued)), .Nil, 0, .Free),
+        .(.Held(.(served, .Successor(issued))), single(issued), 0, .Free),
+    ),
+    Serve(served: Natural = _, issued: Natural = _): Self(
+        .(.Held(.(served, issued)), single(served), 0, .Held(served)),
+        .(.Held(.(.Successor(served), issued)), .Nil, 0, .Held(.Successor(served))),
+    ),
+    Note(served: Natural = _, issued: Natural = _): Self(
+        .(.Held(.(served, issued)), .Nil, 0, .Free),
+        .(.Held(.(served, issued)), .Nil, served, .Free),
+    ),
+};
+
+// Each transition keeps the invariant, whatever the other pieces are: they
+// hold no counters, since two counters clash, and where the right to hold the
+// mutex moves, they do not hold it either.
+moves_keep = function (from: Ledger = _, to: Ledger = _, rest: Ledger, step: Moves(from, to), invariant_holds: Kept(ledger_join(from, rest)))
+    -> Kept(ledger_join(to, rest)) {
+    match rest {
+        .(counters, tickets, least, holding) {
+            match counters {
+                .Free {
+                    match step {
+                        .Issue(served = s, issued = n) {
+                            .(ordered, places, below, held) = invariant_holds;
+                            .(_, function (i) { issue_keeps_places(tickets, s, n, ordered, i, places(i)) }, below, held)
+                        }
+                        .Serve(served = s, issued = n) {
+                            .(ordered, places, below, held) = invariant_holds;
+                            out = served_is_out(tickets, s, n, places(s));
+                            match holding {
+                                .Free {
+                                    .(_, function (i) { serve_keeps_places(tickets, s, n, i, places(i), places(s)) }, _, .Reflexivity)
+                                }
+                                .Held(_) { match held { } }
+                                .Clash { match held { } }
+                            }
+                        }
+                        .Note(served = s, issued = n) {
+                            .(ordered, places, below, held) = invariant_holds;
+                            .(ordered, places, _, held)
+                        }
+                    }
+                }
+                .Held(_) {
+                    match step {
+                        .Issue { match invariant_holds { } }
+                        .Serve { match invariant_holds { } }
+                        .Note { match invariant_holds { } }
+                    }
+                }
+                .Clash {
+                    match step {
+                        .Issue { match invariant_holds { } }
+                        .Serve { match invariant_holds { } }
+                        .Note { match invariant_holds { } }
+                    }
+                }
+            }
+        }
+    }
+};
+
+public ledger_law: logical.Law(Ledger) = .(
+    ledger_join,
+    .(.Free, .Nil, 0, .Free),
+    Kept,
+    Moves,
+    _,
+    ledger_join_is_associative,
+    ledger_join_is_commutative,
+    empty_ledger_is_unit_of_join,
+    function (from, to, rest, step, invariant_holds) { moves_keep(rest, step, invariant_holds) },
+);
+
+// The pieces of the ledger.
+public counted = function (served: Natural, issued: Natural) -> Ledger { .(.Held(.(served, issued)), .Nil, 0, .Free) };
+public ticket = function (t: Natural) -> Ledger { .(.Free, single(t), 0, .Free) };
+public at_least = function (least: Natural) -> Ledger { .(.Free, .Nil, least, .Free) };
+public holding = function (served: Natural) -> Ledger { .(.Free, .Nil, 0, .Held(served)) };
+
+// The counters of the ledger `ledger`: `served` tickets are served of the
+// `issued` taken.
+public Counted = function (ledger: Name, served: Natural, issued: Natural) -> tracked Type {
+    logical.Token(ledger_law, ledger, counted(served, issued))
+};
+
+// Ticket `t`, out.
+public Ticket = function (ledger: Name, t: Natural) -> tracked Type {
+    logical.Token(ledger_law, ledger, ticket(t))
+};
+
+// At least `least` tickets are served.
+public Served = function (ledger: Name, least: Natural) -> tracked Type {
+    logical.Token(ledger_law, ledger, at_least(least))
+};
+
+// The right to hold the mutex at ticket `served`.
+public Holding = function (ledger: Name, served: Natural) -> tracked Type {
+    logical.Token(ledger_law, ledger, holding(served))
+};
+
+// A ticket and the counters: the ticket is out.
+ticket_is_out = function (
+    served: Natural = _,
+    issued: Natural = _,
+    t: Natural = _,
+    fits: Admits(ledger_law, ledger_join(counted(served, issued), ticket(t))),
+) -> (low: served <= t, high: t < issued) {
+    .(rest, holds) = fits;
+    match rest {
+        .(counters, tickets, least, holding) {
+            match counters {
+                .Free {
+                    .(ordered, places, below, held) = holds;
+                    joined = slot_of_join(single(t), tickets, t);
+                    here = slot_of_single_here(t);
+                    match places(t) {
+                        .Inside(low, high, held_slot) { (low, high) }
+                        .Before(low, empty) {
+                            match slot(tickets, t) {
+                                .Free { absurd() }
+                                .Held(_) { absurd() }
+                                .Clash { absurd() }
+                            }
+                        }
+                        .After(high, empty) {
+                            match slot(tickets, t) {
+                                .Free { absurd() }
+                                .Held(_) { absurd() }
+                                .Clash { absurd() }
+                            }
+                        }
+                    }
+                }
+                .Held(_) { match holds { } }
+                .Clash { match holds { } }
+            }
+        }
+    }
+};
+
+// A ticket is held once.
+ticket_is_once = function (t: Natural = _, fits: Admits(ledger_law, ledger_join(ticket(t), ticket(t)))) -> Empty {
+    .(rest, holds) = fits;
+    match rest {
+        .(counters, tickets, least, holding) {
+            match counters {
+                .Free { match holds { } }
+                .Held(c) {
+                    .(ordered, places, below, held) = holds;
+                    twice = slot_of_join(single(t), single(t), t);
+                    joined = slot_of_join(slots_join(single(t), single(t)), tickets, t);
+                    here = slot_of_single_here(t);
+                    match places(t) {
+                        .Inside(low, high, held_slot) {
+                            match slot(tickets, t) {
+                                .Free { absurd() }
+                                .Held(_) { absurd() }
+                                .Clash { absurd() }
+                            }
+                        }
+                        .Before(low, empty) {
+                            match slot(tickets, t) {
+                                .Free { absurd() }
+                                .Held(_) { absurd() }
+                                .Clash { absurd() }
+                            }
+                        }
+                        .After(high, empty) {
+                            match slot(tickets, t) {
+                                .Free { absurd() }
+                                .Held(_) { absurd() }
+                                .Clash { absurd() }
+                            }
+                        }
+                    }
+                }
+                .Clash { match holds { } }
+            }
+        }
+    }
+};
+
+// A bound and the counters: the bound is below the tickets served.
+served_at_least = function (
+    served: Natural = _,
+    issued: Natural = _,
+    least: Natural = _,
+    fits: Admits(ledger_law, ledger_join(counted(served, issued), at_least(least))),
+) -> least <= served {
+    .(rest, holds) = fits;
+    match rest {
+        .(counters, tickets, more, holding) {
+            match counters {
+                .Free {
+                    .(ordered, places, below, held) = holds;
+                    _
+                }
+                .Held(_) { match holds { } }
+                .Clash { match holds { } }
+            }
+        }
+    }
+};
+
+// The right to hold and the counters: it is at the ticket served.
+holding_is_served = function (
+    served: Natural = _,
+    issued: Natural = _,
+    at: Natural = _,
+    fits: Admits(ledger_law, ledger_join(counted(served, issued), holding(at))),
+) -> at == served {
+    .(rest, holds) = fits;
+    match rest {
+        .(counters, tickets, least, more) {
+            match counters {
+                .Free {
+                    .(ordered, places, below, held) = holds;
+                    match more {
+                        .Free { match held { .Reflexivity { .Reflexivity } } }
+                        .Held(_) { match held { } }
+                        .Clash { match held { } }
+                    }
+                }
+                .Held(_) { match holds { } }
+                .Clash { match holds { } }
+            }
+        }
+    }
+};
+
+// The counters alone: no more tickets are served than taken.
+counted_is_ordered = function (
+    served: Natural = _,
+    issued: Natural = _,
+    fits: Admits(ledger_law, counted(served, issued)),
+) -> served <= issued {
+    .(rest, holds) = fits;
+    match rest {
+        .(counters, tickets, least, more) {
+            match counters {
+                .Free {
+                    .(ordered, places, below, held) = holds;
+                    ordered
+                }
+                .Held(_) { match holds { } }
+                .Clash { match holds { } }
+            }
+        }
+    }
+};
+
+// The right to hold the mutex is held once.
+holding_is_once = function (at: Natural = _, fits: Admits(ledger_law, ledger_join(holding(at), holding(at)))) -> Empty {
+    .(rest, holds) = fits;
+    match rest {
+        .(counters, tickets, least, more) {
+            match counters {
+                .Free { match holds { } }
+                .Held(_) {
+                    .(ordered, places, below, held) = holds;
+                    match more {
+                        .Free { match held { } }
+                        .Held(_) { match held { } }
+                        .Clash { match held { } }
+                    }
+                }
+                .Clash { match holds { } }
+            }
+        }
+    }
+};
+
+// ---- Levels ----------------------------------------------------------------
+// The signal of ticket `t` is of the level `.(level, t)`, `level` that of the
+// mutex. A thread locks while every level it owes is above `level` in its
+// first: `Clear`. Then every signal of the mutex is below what it owed
+// before, and the signal of the ticket before its own is below its own.
+
+public Clear = function (level: Natural, owed: List(Signal)) -> proposition Type {
+    match owed {
+        .Nil { Unit }
+        .Prepend(head, tail) { (above: level < head.level.first, rest: self(level, tail)) }
+    }
+};
+
+clear_gives_below = function (level: Natural, owed: List(Signal), clear: Clear(level, owed), wait: Level, low: wait.first <= level)
+    -> threads.Below(wait, owed) {
+    match owed {
+        .Nil { .() }
+        .Prepend(head, tail) {
+            (above, rest) = clear;
+            (.Left(_), self(level, tail, rest, wait, low))
+        }
+    }
+};
+
+// The signal of ticket `t` is below the level of ticket `t + 1`.
+below_the_next = function (level: Natural, t: Natural, signal: Signal, leveled: Equal(signal.level, .(first = level, second = t)))
+    -> LevelBelow(signal.level, .(first = level, second = .Successor(t))) {
+    match signal {
+        .(name, at) {
+            match leveled {
+                .Reflexivity { .Right((.Reflexivity, _)) }
+            }
+        }
+    }
+};
+
+// A wait on the signal of the ticket before its own, by the thread of ticket
+// `t`, which owes its own signal and what it owed before.
+wait_is_below = function (
+    level: Natural,
+    t: Natural,
+    before: Signal,
+    mine: Signal,
+    owed: List(Signal),
+    clear: Clear(level, owed),
+    leveled: Equal(mine.level, .(first = level, second = t)),
+    below: LevelBelow(before.level, .(first = level, second = t)),
+) -> threads.Below(before.level, .Prepend(mine, owed)) {
+    low: before.level.first <= level = match below {
+        .Left(proof = less) { _ }
+        .Right(proof = (same, lower)) { _ }
+    };
+    (cast(Family = function (to) { LevelBelow(before.level, to) }, value = below, equal = symmetry(leveled)), clear_gives_below(level, owed, clear, before.level, low))
+};
+
+// ---- The handoff -----------------------------------------------------------
+// What the thread of ticket `next - 1` leaves to the thread of ticket `next`:
+// while it has not unlocked, that its signal is not set; after, that at least
+// `next` tickets are served. Each is the content of an invariant of its own,
+// made in the step that takes the ticket and kept for ever.
+
+public Handoff = tracked type (ledger: Name, next: Natural, signal: Signal) {
+    Waiting(unset: Unset(signal) = _),
+    Passed(after: Served(ledger, next) = _),
+};
+
+// The handoff of the last ticket taken, which the content of the mutex keeps
+// for the thread that takes the next one, with its signal, whose level is
+// below that of the next ticket.
+public Link = ghost type (level: Natural, ledger: Name, next: Natural) {
+    public (
+        signal: Signal,
+        under_next: LevelBelow(signal.level, .(first = level, second = next)),
+        name: Name,
+        handle: Invariant(name, Handoff(ledger, next, signal), .Atomic, 1),
+        permanent: Permanent(name),
+    ),
+};
+
+// ---- The word --------------------------------------------------------------
+
+// What the word guards: the `P` and the right to hold the mutex at the ticket
+// served, or the ticket of the thread that holds it. No tag tells the two
+// apart: a tracked function takes one apart, with the ledger, which says
+// which it is.
+public Guarded = tracked type (P: tracked Type, ledger: Name, served: Natural) {
+    Free(inner: P = _, right: Holding(ledger, served) = _),
+    Taken(ticket: Ticket(ledger, served) = _),
+};
+
+// The content of the invariant: the word, with its state and its last write;
+// the counters of the ledger, which the halves of the state say, modulo pow2
+// of 32 for the served; a seat for each ticket out; the handoff of the last
+// ticket taken; and what the word guards, under the view of its last write.
+// It is objective: a SequentialCell is, a token of ghost state is, and an At is
+// whatever it holds.
+public Inside = tracked type (P: tracked Type, word: Pointer(u64), id: Name, ledger: Name, seating: Name, seats: Natural, level: Natural) {
+    (
+        state: ghost u64 = _,
+        w: Write = _,
+        cell: SequentialCell(word, id, state, w) = _,
+        served: ghost Natural = _,
+        issued: ghost Natural = _,
+        packed: natural(state) == natural_total_remainder(served, 4294967296) * 4294967296 + truncated_difference(issued, served) = _,
+        counters: Counted(ledger, served, issued) = _,
+        out: Seats(seating, seats, truncated_difference(issued, served)) = _,
+        small: seats < 4294967296 = _,
+        handoffs: 1 < level = _,
+        tail: Link(level, ledger, issued) = _,
+        held: At(Guarded(P, ledger, served), view(w)),
+    ),
+};
+
+// The guard of the mutex: the right to hold it at the ticket of its thread,
+// and the handoff of that ticket, whose signal it sets where it unlocks. Only
+// `lock` and `try_lock` make one.
+public Guard = tracked type (word: Pointer(u64), id: Name, ledger: Name, level: Natural, signal: Signal) {
+    (
+        served: ghost Natural = _,
+        right: Holding(ledger, served) = _,
+        name: Name = _,
+        handle: Invariant(name, Handoff(ledger, .Successor(served), signal), .Atomic, 1) = _,
+        permanent: Permanent(name) = _,
+    ),
+};
+
+// The level `.(0, 0)` is below the level of every ticket of a mutex.
+lowest_level_is_below = function (level: Natural, handoffs: 1 < level)
+    -> LevelBelow(.(first = 0, second = 0), .(first = level, second = 0)) {
+    .Left(_)
+};
+
+// The handoff before the first ticket: passed, with no ticket served. Its
+// signal is none that a thread owes, and nobody waits on it.
+handoff_before_the_first = tracked function (
+    ledger: Name,
+    level: Natural,
+    handoffs: 1 < level,
+    thread: ThreadId = _,
+    bound: Bound,
+    above_one: Below(1, bound),
+    none_served: Served(ledger, 0) = _,
+    mask: Mask(thread, bound) = _,
+) -> (link: Link(level, ledger, 0), mask = _) {
+    nobody: Signal = .(ledger, .(first = 0, second = 0));
+    lower = lowest_level_is_below(level, handoffs);
+    (name = made, handle = fact, left = whole, mask = back) = invariant.create(
+        P = function (name) { Handoff(ledger, 0, nobody) },
+        Left = function (name) { Stake(name, 1) },
+        Kept = Served(ledger, 0),
+        kind = .Atomic,
+        level = 1,
+        thread = thread,
+        bound = bound,
+        above = above_one,
+        kept = none_served,
+        fill = function (name = here, stake = whole_here, kept = given) { (inside = .Passed(after = given), left = whole_here) },
+        mask = mask,
+    );
+    lasting = invariant.make_permanent(stake = whole);
+    (link = .(nobody, lower, made, fact, lasting), mask = back)
+};
+
+// A level below the bound of a Mask is above 1, so the handoffs open under it.
+handoffs_below = function (level: Natural, bound: Bound, above: Below(level, bound), handoffs: 1 < level) -> Below(1, bound) {
+    match bound {
+        .Top { .() }
+        .At(b) { _ }
+    }
 };
 
 // ---- make ------------------------------------------------------------------
-// Makes a mutex from the whole access to its flag, which holds 0, and from
-// what it protects, with `tickets` tickets. It gives the name of the flag, the
-// fact of the invariant, its whole Stake, the whole Seen of the flag, and the
-// name of the tickets with all of them: the threads that use the mutex take
-// parts of the Stake and of the Seen, and a ticket each. `deep` says that the
-// level is above what `P` reaches, and `plain` that `P` mentions no Mask, as
-// the content of an invariant owes (lang.md 4.8). Nothing fixes `P` but the
-// call, so it writes it.
+// Makes a mutex from the whole access to its word, which holds 0, and from
+// what it protects, with `seats` seats. It gives the name of the word, the
+// fact of the invariant, its whole Stake, the whole Seen of the word, the
+// names of the ledger and of the seats, and every seat: the threads that use
+// the mutex take parts of the Stake and of the Seen, and a seat each. `deep`
+// says that the level is above what `P` reaches, and `plain` that `P`
+// mentions no Mask, as the content of an invariant owes (lang.md 4.8). The
+// handoffs are invariants of level 1, which open inside the mutex's: its level
+// is above 1. Nothing fixes `P` but the call, so it writes it.
 
 public make = tracked function (
     P: tracked Type,
-    flag: Pointer(u64),
+    word: Pointer(u64),
     level: Natural,
     thread: ThreadId = _,
     bound: Bound = _,
     deep: depth(P) < level = _,
     plain: NoMask(P) = _,
     above: Below(level, bound) = _,
-    tickets: Natural,
-    some: 0 < tickets = _,
-    access: Access(flag, 0) = _,
+    handoffs: 1 < level = _,
+    seats: Natural,
+    some: 0 < seats = _,
+    small: seats < 4294967296 = _,
+    access: Access(word, 0) = _,
     inner: P = _,
     mask: Mask(thread, bound) = _,
 ) -> (
     id: Name,
     name: Name = _,
-    book: Name,
-    shared: Invariant(name, Inside(P, flag, id, book, tickets), .Atomic, level) = _,
+    ledger: Name,
+    seating: Name,
+    shared: Invariant(name, Inside(P, word, id, ledger, seating, seats, level), .Atomic, level) = _,
     stake: Stake(name, 1) = _,
-    seen: Seen(flag, id, 1) = _,
-    all: Tickets(book, tickets, tickets),
+    seen: Seen(word, id, 1) = _,
+    all: Seats(seating, seats, seats),
     mask = _,
 ) {
-    // Every ticket is out, and the mutex holds none.
-    (name = issue, token = whole) = logical.start(law = issued(tickets), state = tickets);
-    // The flag becomes atomic, and the `P` goes under the view of its first
-    // write. A write of 0 leaves no Turn.
-    (id = flag_id, w = first) = atomic.share(
-        at = flag,
-        rule,
-        P = Guarded(P, issue, tickets, 0),
-        publish = .Free,
+    // Every seat is out, and the content holds none.
+    (name = chairs, token = every_seat) = logical.start(law = seats_law(seats), state = seats);
+    (left = none_out, right = every) = logical.cut(a = 0, b = seats, own = every_seat);
+    // The ledger: no ticket served and none taken, and the right to hold the
+    // mutex at ticket 0, which the word guards with the `P`.
+    (name = book, token = whole) = logical.start(
+        law = ledger_law,
+        state = .(.Held(.(0, 0)), .Nil, 0, .Held(0)),
+        holds = .(_, function (i) { .After(_, .Reflexivity) }, _, .Reflexivity),
     );
-    // The kept part is the Cell and what `share` published. `fill` has an
-    // empty body: where it ends, the content is built from the two, and the
-    // Stake is what is left.
-    invariant.create(
-        P = function (name) { Inside(P, flag, flag_id, issue, tickets) },
+    (left = counters_and_bound, right = first_right) = logical.cut(a = counted(0, 0), b = holding(0), own = whole);
+    (left = counters, right = none_served) = logical.cut(a = counted(0, 0), b = at_least(0), own = counters_and_bound);
+    // The handoff before the first ticket, passed. Its signal is never waited
+    // on: the first ticket is served when it is taken.
+    below_one = handoffs_below(level, bound, above, handoffs);
+    (link = first, mask = back) = handoff_before_the_first(ledger = book, level = level, handoffs = handoffs, thread = thread, bound = bound, above_one = below_one, none_served = none_served, mask = mask);
+    // The word becomes sequential, and the `P` goes under the view of its
+    // first write, with the right to hold the mutex.
+    (id = word_id, w = first_write, cell = word_cell, seen = whole_seen, publishing = guarded) = atomic.sequential_share(
+        at = word,
+        value = 0,
+        P = Guarded(P, book, 0),
+        access = access,
+        publish = .Free(inner = inner, right = first_right),
+    );
+    // The content is built here, and `fill` gives it as it is.
+    content_made: Inside(P, word, word_id, book, chairs, seats, level) = .(
+        state = 0,
+        w = first_write,
+        cell = word_cell,
+        served = 0,
+        issued = 0,
+        packed = _,
+        counters = counters,
+        out = none_out,
+        small = small,
+        handoffs = handoffs,
+        tail = first,
+        held = guarded,
+    );
+    (name = made, handle = fact, left = whole_stake, mask = done) = invariant.create(
+        P = function (name) { Inside(P, word, word_id, book, chairs, seats, level) },
         Left = function (name) { Stake(name, 1) },
+        Kept = Inside(P, word, word_id, book, chairs, seats, level),
         kind = .Atomic,
-        fill = function () { },
+        level = level,
+        thread = thread,
+        bound = bound,
+        kept = content_made,
+        fill = function (name = here, stake = right_here, kept = built) { (inside = built, left = right_here) },
+        mask = back,
     );
-    (id = flag_id, book = issue, all = whole)
+    (id = word_id, name = made, ledger = book, seating = chairs, shared = fact, stake = whole_stake, seen = whole_seen, all = every, mask = done)
 };
 
 // ---- lock ------------------------------------------------------------------
 
-// The two cases of the compare and exchange of `lock`, before the invariant is
-// closed. It gives the content that goes back: the Cell and what its state
-// guards. Where the exchange succeeded it gives the `P` and the guard too, and
-// where it failed the ticket back.
-//
-// Where it succeeded the state was 0, so what it guarded is the `P`. The new
-// write carries the view of the write of 0, and its thread, which read at
-// .Acquire, has seen it: the `P` and the Turn come out of their stamps, and
-// `.Taken` stays under the view of the new write, with the ticket. Where it
-// failed nothing was written, and the content is as it was.
-settle = tracked function (
-    P: tracked Type = _,
-    flag: Pointer(u64),
-    id: Name,
-    book: Name = _,
-    tickets: Natural = _,
-    thread: ThreadId,
-    old: ghost u64 = _,
-    last: Write,
-    here: View = _,
-    found: ghost u64 = _,
-    ok: Decision(found == 0),
-    saw: In(here) = _,
-    held: At(Guarded(P, book, tickets, old), view(last)) = _,
-    ticket: Tickets(book, tickets, 1) = _,
-    outcome: tracked Exchanged(
-        flag,
-        id,
-        rule,
-        old,
-        last,
-        1,
-        .Acquire,
-        .Acquire,
-        thread,
-        none,
-        here,
-        ok,
-    ) = _,
+// A word of two halves.
+halves = function (word: Natural, high: Natural, low: Natural, small: low < 4294967296, packed: word == high * 4294967296 + low)
+    -> (quotient: natural_total_quotient(word, 4294967296) == high, remainder: natural_total_remainder(word, 4294967296) == low) {
+    (_, _)
+};
+
+// The ticket served plus the tickets out is the next ticket, modulo pow2 of
+// 32 as well.
+next_turn = function (served: Natural, issued: Natural, ordered: served <= issued)
+    -> natural_total_remainder(natural_total_remainder(served, 4294967296) + truncated_difference(issued, served), 4294967296)
+        == natural_total_remainder(issued, 4294967296) {
+    _
+};
+
+// Fewer tickets out than seats, and fewer seats than pow2 of 32.
+fewer_than_a_half = function (count: Natural = _, rest: Natural = _, seats: Natural = _, holds: count + rest <= seats, small: seats < 4294967296)
+    -> count < 4294967296 {
+    _
+};
+
+// Two numbers less than pow2 of 32 apart, of one remainder, are one.
+same_remainder_is_same = function (
+    a: Natural,
+    b: Natural,
+    low: a <= b,
+    close: b < a + 4294967296,
+    same: natural_total_remainder(a, 4294967296) == natural_total_remainder(b, 4294967296),
+) -> a == b {
+    _
+};
+
+// For a ticket out, the high half of the word is its turn, modulo pow2 of 32,
+// exactly where it is the ticket served: the tickets out are fewer than pow2
+// of 32.
+turn_is_served = function (
+    word: Natural,
+    high: Natural,
+    served: Natural,
+    issued: Natural,
+    t: Natural,
+    few: truncated_difference(issued, served) < 4294967296,
+    packed: word == natural_total_remainder(served, 4294967296) * 4294967296 + truncated_difference(issued, served),
+    high_is: high == natural_total_quotient(word, 4294967296),
+    low: served <= t,
+    out: t < issued,
 ) -> (
-    state: ghost u64 = _,
-    w: Write = _,
-    cell: Cell(flag, id, rule, state, w) = _,
-    held: At(Guarded(P, book, tickets, state), view(w)) = _,
-    got: match ok {
-        .Yes { (inner: P = _, guard: Guard(flag, id)) }
-        .No { (ticket: Tickets(book, tickets, 1)) }
-    },
+    served_is: function (same: high == natural_total_remainder(t, 4294967296)) -> served == t,
+    turn_is: function (same: served == t) -> high == natural_total_remainder(t, 4294967296),
 ) {
-    match ok {
-        .Yes {
-            (
-                same = was_free,
-                next = written,
-                above = carried,
-            ) = outcome;
-            .Reflexivity = was_free;
-            (saw = seen_written) = atomic.in_mono(saw = saw);
-            // A ticket is ghost state, which is objective: it goes under any
-            // stamp (lang.md 3.8).
-            (kept = ticket_at) = atomic.at_plain(
-                P = Tickets(book, tickets, 1),
-                v = view(written),
-                held = ticket,
-            );
-            (kept = moved) = atomic.at_mono(less_or_equal = carried, kept = held);
-            (kept = both) = atomic.at_pair(left = moved, right = ticket_at);
-            (kept = parted) = atomic.at_step(
-                Q = (left: P = _, right: Guarded(P, book, tickets, 1)),
-                kept = both,
-                step = function (held = (left = flag)) {
-                    // The state was 0, so the flag was not held.
-                    .Free = flag else {
-                        .Taken(busy = held_flag) { match held_flag { } }
-                    };
-                    (got = (right = .Taken))
-                },
-            );
-            (left = inner_at) = atomic.at_unpair();
-            atomic.at_elimination(kept = inner_at);
-            atomic.at_elimination(saw = saw);
-            // The Cell is the one the exchange left, the `P` and the Turn are
-            // in scope, and the guard is built around the Turn.
-            (got = (guard = .(saw = seen_written)))
-        }
-        .No {
-            (got = (ticket))
+    (quotient = high_of) = halves(
+        word,
+        natural_total_remainder(served, 4294967296),
+        truncated_difference(issued, served),
+        few,
+        packed,
+    );
+    (
+        function (same) { same_remainder_is_same(served, t, low, _, _) },
+        function (same) { _ },
+    )
+};
+
+
+
+// The halves of the word: the high half is the ticket served, modulo pow2 of
+// 32, and the low half the tickets out. So the high half plus the low half
+// is the next ticket, modulo pow2 of 32.
+turn_of_ticket = function (
+    word: Natural,
+    high: Natural,
+    low: Natural,
+    sum: Natural,
+    turn: Natural,
+    served: Natural,
+    issued: Natural,
+    ordered: served <= issued = _,
+    few: truncated_difference(issued, served) < 4294967296 = _,
+    packed: word == natural_total_remainder(served, 4294967296) * 4294967296 + truncated_difference(issued, served) = _,
+    high_is: high == natural_total_quotient(word, 4294967296) = _,
+    low_is: low == natural_total_remainder(word, 4294967296) = _,
+    sum_is: sum == high + low = _,
+    turn_is: turn == natural_total_remainder(sum, 4294967296) = _,
+) -> turn == natural_total_remainder(issued, 4294967296) {
+    (quotient = high_of, remainder = low_of) = halves(
+        word,
+        natural_total_remainder(served, 4294967296),
+        truncated_difference(issued, served),
+        few,
+        packed,
+    );
+    wraps = next_turn(served, issued, ordered);
+    _
+};
+
+
+
+// The count of seats out, written another way.
+recount = tracked function (seating: Name = _, seats: Natural = _, from: Natural = _, to: Natural, same: from == to, out: Seats(seating, seats, from))
+    -> (out: Seats(seating, seats, to)) {
+    match same {
+        .Reflexivity { (out = out) }
+    }
+};
+
+// The ticket served is the thread's own: it takes the `P` and the right to
+// hold the mutex, and gives its ticket, which the word guards in their
+// place. Where the ticket served is taken
+// already, two tickets are one, which the ledger refutes.
+claim = tracked function (
+    P: tracked Type = _,
+    ledger: Name = _,
+    served: Natural = _,
+    t: Natural,
+    same: served == t,
+    held: Guarded(P, ledger, served),
+    mine: Ticket(ledger, t),
+) -> (inner: P, right: Holding(ledger, t), mine: Ticket(ledger, served)) {
+    match same {
+        .Reflexivity {
+            match held {
+                .Free(inner = data, right = holder) { (inner = data, right = holder, mine = mine) }
+                .Taken(ticket = other) {
+                    (own = both) = logical.join(left = other, right = mine);
+                    (fact = fits) = logical.valid(own = both);
+                    match ticket_is_once(fits = fits) { }
+                }
+            }
         }
     }
 };
 
-// Takes the mutex, for a ticket. It gives what the mutex protects, and the
-// guard. It comes back only with the mutex: the loop has no bound. It waits on
-// the thread that holds the mutex, and each thread that takes it is another
-// holder: the signals it would wait on are no set it names at its entry, so
-// no turn of it waits (concurrency.md, A turn that waits), and a waiter may
-// meet one holder after another without end. Its loop is `unbounded`, so it
-// asks the `Obligations` of its thread with nothing owed and gives it back
-// (syntax.md, May not end).
-public lock = function (
+// The ticket served is not the thread's own: the handoff of the ticket before
+// it is not passed, since a passed one says that the thread's ticket is
+// served at least, and its ticket says it is served at most. It gives what
+// the handoff holds.
+still_waiting = tracked function (
+    ledger: Name = _,
+    signal: Signal = _,
+    served: Natural = _,
+    issued: Natural = _,
+    t: Natural,
+    apart: Not(served == t),
+    handoff: Handoff(ledger, t, signal),
+    counters: Counted(ledger, served, issued),
+    mine: Ticket(ledger, t),
+) -> (
+    unset: Unset(signal),
+    counters: Counted(ledger, served, issued),
+    mine: Ticket(ledger, t),
+) {
+    match handoff {
+        .Waiting(unset = signal_unset) {
+            (unset = signal_unset, counters = counters, mine = mine)
+        }
+        .Passed(after = bound) {
+            (own = with_ticket) = logical.join(left = counters, right = mine);
+            (own = still_with_ticket, fact = ticket_fits) = logical.valid(own = with_ticket);
+            (low, high) = ticket_is_out(fits = ticket_fits);
+            (left = counters_back) = logical.cut(a = counted(served, issued), b = ticket(t), own = still_with_ticket);
+            (own = with_bound) = logical.join(left = counters_back, right = bound);
+            (fact = bound_fits) = logical.valid(own = with_bound);
+            reached = served_at_least(fits = bound_fits);
+            match apart(_) { }
+        }
+    }
+};
+
+// The ghost part of the step that takes ticket `issued`: the ledger issues
+// it, the thread makes its signal and the handoff of its ticket, which it
+// keeps for ever, and the seat it gave is counted out.
+issue = tracked function (
+    ledger: Name = _,
+    seating: Name = _,
+    seats: Natural = _,
+    level: Natural,
+    thread: ThreadId = _,
+    served: Natural = _,
+    issued: Natural = _,
+    handoffs: 1 < level,
+    ordered: served <= issued,
+    counters: Counted(ledger, served, issued),
+    out: Seats(seating, seats, truncated_difference(issued, served) + 1),
+    owed: List(Signal) = _,
+    obligations: Obligations(thread, owed),
+    mask: Mask(thread, .At(level)),
+) -> (
+    counters: Counted(ledger, served, .Successor(issued)),
+    ticket: Ticket(ledger, issued),
+    out: Seats(seating, seats, truncated_difference(.Successor(issued), served)),
+    signal: Signal,
+    leveled: Equal(signal.level, .(first = level, second = issued)),
+    obligations: Obligations(thread, .Prepend(signal, owed)),
+    under_next: LevelBelow(signal.level, .(first = level, second = .Successor(issued))),
+    name: Name,
+    handle: Invariant(name, Handoff(ledger, .Successor(issued), signal), .Atomic, 1),
+    permanent: Permanent(name),
+    mask: Mask(thread, .At(level)),
+) {
+    (token = stepped) = logical.step(law = ledger_law, by = .Issue, token = counters);
+    (left = new_counters, right = new_ticket) = logical.cut(a = counted(served, .Successor(issued)), b = ticket(issued), own = stepped);
+    (signal = mine, leveled = mine_level, obligations = owing, unset = mine_unset) = threads.make_signal(
+        level = .(first = level, second = issued),
+        obligations = obligations,
+    );
+    mine_below = below_the_next(level, issued, mine, mine_level);
+    (name = mine_name, handle = mine_handle, left = mine_stake, mask = made_mask) = invariant.create(
+        P = function (name) { Handoff(ledger, .Successor(issued), mine) },
+        Left = function (name) { Stake(name, 1) },
+        Kept = Unset(mine),
+        kind = .Atomic,
+        level = 1,
+        thread = thread,
+        bound = .At(level),
+        kept = mine_unset,
+        fill = function (name = here, stake = whole, kept = unset) { (inside = .Waiting(unset = unset), left = whole) },
+        mask = mask,
+    );
+    mine_permanent = invariant.make_permanent(stake = mine_stake);
+    (out = new_out) = recount(to = truncated_difference(.Successor(issued), served), same = _, out = out);
+    (
+        counters = new_counters,
+        ticket = new_ticket,
+        out = new_out,
+        signal = mine,
+        leveled = mine_level,
+        obligations = owing,
+        under_next = mine_below,
+        name = mine_name,
+        handle = mine_handle,
+        permanent = mine_permanent,
+        mask = made_mask,
+    )
+};
+
+// No ticket was out where the thread took ticket `t`: it is served, and the
+// thread takes the `P` and the right to hold the mutex in the same step,
+// having seen the last write. Its ticket goes under the view of that write
+// in their place.
+claim_at_once = tracked function (
     P: tracked Type = _,
-    flag: Pointer(u64),
+    ledger: Name = _,
+    served: Natural = _,
+    t: Natural,
+    same: served == t,
+    v: View = _,
+    saw: In(v),
+    held: At(Guarded(P, ledger, served), v),
+    mine: Ticket(ledger, t),
+) -> (inner: P, right: Holding(ledger, t), held: At(Guarded(P, ledger, served), v)) {
+    (held = guarded_value) = atomic.at_elimination(saw = saw, kept = held);
+    (inner = data, right = holder, mine = left_ticket) = claim(t = t, same = same, held = guarded_value, mine = mine);
+    (kept = ticket_held) = atomic.at_plain(P = Ticket(ledger, served), v = v, held = left_ticket);
+    (kept = taken_held) = atomic.at_step(
+        Q = Guarded(P, ledger, served),
+        kept = ticket_held,
+        step = function (held = given) { (got = .Taken(ticket = given)) },
+    );
+    (inner = data, right = holder, held = taken_held)
+};
+
+// One turn of `lock` where a ticket was out: one atomic step, which loads
+// the word, with the content of the mutex and the handoff of the ticket
+// before `t` open. Where the ticket served is the thread's own, `t`, it takes
+// the `P` and the right to hold the mutex, and leaves its ticket in their
+// place. Where it is not, the handoff is not passed, and the step observes
+// its signal unset: it gives the observation and the ticket back.
+look_at_turn = function (
+    P: tracked Type = _,
+    word: Pointer(u64),
     id: Name = _,
     name: Name = _,
-    book: Name = _,
-    tickets: Natural = _,
+    ledger: Name = _,
+    seating: Name = _,
+    seats: Natural = _,
     level: Natural = _,
     thread: ThreadId = _,
     bound: Bound = _,
-    shared: Invariant(name, Inside(P, flag, id, book, tickets), .Atomic, level) = _,
+    shared: Invariant(name, Inside(P, word, id, ledger, seating, seats, level), .Atomic, level) = _,
     above: Below(level, bound) = _,
-    stake: Stake(name, _) = _,
-    seen: Seen(flag, id, _) = _,
-    ticket: Tickets(book, tickets, 1) = _,
+    stake_part: Part = _,
+    seen_part: Part = _,
+    stake: Stake(name, stake_part) = _,
+    seen: Seen(word, id, seen_part) = _,
     mask: Mask(thread, bound) = _,
-    obligations: Obligations(thread, .Nil) = _,
-) -> (inner: P, guard: Guard(flag, id) = _, stake = _, seen = _, mask = _, obligations = _) {
-    // The exchange reads at .Acquire and does not release: its write
-    // publishes nothing.
-    atomic.in_none();
-    atomic.released_none(thread);
-    // The Stake, the Seen and the Mask are captured: each turn takes them and
-    // gives them back as they were. The ticket is a state: the exchange that
-    // succeeds puts it in the content, so it does not leave that exit as the
-    // loop found it (lang.md 2.14).
-    loop take (ticket: Tickets(book, tickets, 1)) unbounded {
-        // The Cell and the Mask at the level are in scope with no name.
-        (inside = (w = last)) = invariant.open(handle = shared);
-        // The one atomic instruction.
-        (ok = ok, saw = seen_here, outcome = exchanged) = atomic.compare_exchange(
-            at = flag,
-            expected = 0,
-            desired = 1,
-            success = .Acquire,
-            failure = .Acquire,
-        );
-        // The two cases, before the close. The outcome is named: its type
-        // is a `match` on `ok`, which has no former the search reads.
-        (held = fresh, got = taken) = settle(
-            flag = flag,
-            id = id,
-            thread = thread,
-            last = last,
-            ok = ok,
-            saw = seen_here,
-            outcome = exchanged,
-        );
-        invariant.close(handle = shared, inside = (held = fresh));
-        // The part of the Seen is the thread's again.
-        atomic.at_elimination();
-        match ok {
-            .Yes {
-                // The `P` and the guard leave the loop, with the Stake, the
-                // Seen and the Mask.
-                (inner = data) = taken;
-                (inner = data)
-            }
-            .No {
-                (ticket = back) = taken;
-                take()
-            }
-        }
-    }
-};
-
-// Takes the mutex where it is free, for a ticket, with one compare and
-// exchange. `ok` says whether it did: then it gives what the mutex protects
-// and the guard, and otherwise the ticket back. It does not wait, so it asks
-// no `Obligations`.
-public try_lock = function (
-    P: tracked Type,
-    flag: Pointer(u64),
-    id: Name,
-    name: Name,
-    book: Name,
-    tickets: Natural,
-    level: Natural,
-    thread: ThreadId,
-    bound: Bound,
-    shared: Invariant(name, Inside(P, flag, id, book, tickets), .Atomic, level),
-    above: Below(level, bound),
-    stake: Stake(name, _),
-    seen: Seen(flag, id, _),
-    ticket: Tickets(book, tickets, 1),
-    mask: Mask(thread, bound),
+    t: ghost Natural,
+    turn: u64,
+    turn_is: natural(turn) == natural_total_remainder(t, 4294967296),
+    pred: Signal,
+    pred_name: Name,
+    pred_handle: Invariant(pred_name, Handoff(ledger, t, pred), .Atomic, 1),
+    pred_permanent: Permanent(pred_name),
+    held_ticket: Ticket(ledger, t),
 ) -> (
-    found: ghost u64,
-    ok: Decision(found == 0),
-    got: match ok {
-        .Yes { (inner: P, guard: Guard(flag, id)) }
-        .No { (ticket: Tickets(book, tickets, 1)) }
+    high: u64,
+    ok: Decision(high == turn),
+    outcome: match ok {
+        .Yes { (inner: P, right: Holding(ledger, t)) }
+        .No { (observed: threads.Observed(pred), ticket: Ticket(ledger, t)) }
     },
     stake = _,
     seen = _,
     mask = _,
 ) {
-    atomic.in_none();
-    atomic.released_none(thread);
-    (inside = (w = last)) = invariant.open(handle = shared);
-    (found, ok, saw = seen_here, outcome = exchanged) = atomic.compare_exchange(
-        at = flag,
-        expected = 0,
-        desired = 1,
-        success = .Acquire,
-        failure = .Acquire,
+    (saw = before_load) = atomic.in_none();
+    (inside = content_now, opened = opened_now, stake = stake_now, mask = open_mask_now) = invariant.open(
+        handle = shared,
+        stake = stake,
+        mask = mask,
     );
-    (held = fresh, got = taken) = settle(
-        flag = flag,
-        id = id,
-        thread = thread,
-        last = last,
-        ok = ok,
-        saw = seen_here,
-        outcome = exchanged,
+    // The fact that the handoffs are below the mutex is left in the
+    // content unnamed: it is found where the content is built again.
+    .(
+        state = state,
+        w = last_now,
+        cell = cell_now,
+        served = served_now,
+        issued = issued_now,
+        packed = packed_now,
+        counters = counters_now,
+        out = out_now,
+        small = small_now,
+        tail = tail_now,
+        held = held_now,
+    ) = content_now;
+    (inside = handoff, opened = opened_handoff, mask = handoff_mask) = invariant.open_permanent(
+        handle = pred_handle,
+        permanent = pred_permanent,
+        mask = open_mask_now,
     );
-    invariant.close(handle = shared, inside = (held = fresh));
-    atomic.at_elimination();
-    (found, ok, got = taken)
+    // The one atomic instruction.
+    (got = got, same = read_now, now = after_load, cell = cell_after, seen = lent, saw = seen_load, read = acquired, mask = load_mask) =
+        atomic.sequential_load(at = word, id = id, part = seen_part, cell = cell_now, seen = seen, saw = before_load, mask = handoff_mask);
+    (quotient = high, same = high_is) = fixed_integer_quotient(a = got, b = 4294967296);
+    // The tickets out are at most the seats, and the thread's ticket is one
+    // of them.
+    (own = out_back, fact = out_fits) = logical.valid(own = out_now);
+    .(not_out, out_holds) = out_fits;
+    (own = with_mine) = logical.join(left = counters_now, right = held_ticket);
+    (own = still_with_mine, fact = mine_fits) = logical.valid(own = with_mine);
+    (low = mine_low, high = mine_high) = ticket_is_out(fits = mine_fits);
+    (left = counters_back, right = mine_back) = logical.cut(a = counted(served_now, issued_now), b = ticket(t), own = still_with_mine);
+    (served_is, turn_is_turn) = turn_is_served(
+        word = natural(got),
+        high = natural(high),
+        served = served_now,
+        issued = issued_now,
+        t = t,
+        few = fewer_than_a_half(holds = out_holds, small = small_now),
+        packed = transitivity(congruence(function (x) { natural(x) }, read_now), packed_now),
+        high_is = high_is,
+        low = mine_low,
+        out = mine_high,
+    );
+    match high == turn {
+        .Yes(proof = equal_turns) {
+            // The ticket served is the thread's own: it takes the mutex.
+            // The load read the last write, so the thread has seen it.
+            is_mine = served_is(transitivity(congruence(function (x) { natural(x) }, equal_turns), turn_is));
+            (saw = sees_last) = atomic.in_mono(less_or_equal = acquired, saw = seen_load);
+            (held = guarded_value) = atomic.at_elimination(saw = sees_last, kept = held_now);
+            (inner = data, right = holder, mine = left_ticket) = claim(t = t, same = is_mine, held = guarded_value, mine = mine_back);
+            (kept = ticket_held) = atomic.at_plain(P = Ticket(ledger, served_now), v = view(last_now), held = left_ticket);
+            (kept = taken_held) = atomic.at_step(
+                Q = Guarded(P, ledger, served_now),
+                kept = ticket_held,
+                step = function (held = given) { (got = .Taken(ticket = given)) },
+            );
+            (mask = handoff_closed) = invariant.close(handle = pred_handle, opened = opened_handoff, inside = handoff, mask = load_mask);
+            (mask = closed_mask) = invariant.close(
+                handle = shared,
+                opened = opened_now,
+                inside = .(
+                    state = state,
+                    w = last_now,
+                    cell = cell_after,
+                    served = served_now,
+                    issued = issued_now,
+                    packed = packed_now,
+                    counters = counters_back,
+                    out = out_back,
+                    small = small_now,
+                    handoffs = _,
+                    tail = tail_now,
+                    held = taken_held,
+                ),
+                mask = handoff_closed,
+            );
+            (held = seen_after) = atomic.at_elimination(saw = seen_load, kept = lent);
+            (high = high, ok = .Yes(proof = equal_turns), outcome = (inner = data, right = holder), stake = stake_now, seen = seen_after, mask = closed_mask)
+        }
+        .No(refutation = not_mine) {
+            // The ticket served is not the thread's own: the handoff before
+            // it holds its signal unset, which the step observes.
+            apart: Not(served_now == t) = function (same) {
+                not_mine(equal_naturals_give_equal_unsigned(a = high, b = turn, same = transitivity(turn_is_turn(same), symmetry(turn_is))))
+            };
+            (unset = before_unset, counters = counters_kept, mine = mine_kept) = still_waiting(
+                t = t,
+                apart = apart,
+                handoff = handoff,
+                counters = counters_back,
+                mine = mine_back,
+            );
+            (unset = unset_back, observed = observed) = threads.observe(unset = before_unset);
+            (mask = handoff_closed) = invariant.close(
+                handle = pred_handle,
+                opened = opened_handoff,
+                inside = .Waiting(unset = unset_back),
+                mask = load_mask,
+            );
+            (mask = closed_mask) = invariant.close(
+                handle = shared,
+                opened = opened_now,
+                inside = .(
+                    state = state,
+                    w = last_now,
+                    cell = cell_after,
+                    served = served_now,
+                    issued = issued_now,
+                    packed = packed_now,
+                    counters = counters_kept,
+                    out = out_back,
+                    small = small_now,
+                    handoffs = _,
+                    tail = tail_now,
+                    held = held_now,
+                ),
+                mask = handoff_closed,
+            );
+            (held = seen_after) = atomic.at_elimination(saw = seen_load, kept = lent);
+            (high = high, ok = .No(refutation = not_mine), outcome = (observed = observed, ticket = mine_kept), stake = stake_now, seen = seen_after, mask = closed_mask)
+        }
+    }
+};
+
+// What a step of `look_at_turn` gives, as a token of its own: the match on
+// the decision that runs takes it apart.
+what_the_turn_gave = tracked function (
+    P: tracked Type = _,
+    ledger: Name = _,
+    t: Natural = _,
+    pred: Signal = _,
+    high: u64,
+    turn: u64,
+    ok: Decision(high == turn),
+    outcome: match ok {
+        .Yes { (inner: P, right: Holding(ledger, t)) }
+        .No { (observed: threads.Observed(pred), ticket: Ticket(ledger, t)) }
+    },
+) -> (
+    outcome: match ok {
+        .Yes { (inner: P, right: Holding(ledger, t)) }
+        .No { (observed: threads.Observed(pred), ticket: Ticket(ledger, t)) }
+    },
+) {
+    (outcome = outcome)
+};
+
+// The turns of `lock` where a ticket was out, each a step of `look_at_turn`,
+// until the ticket served is the thread's own, `t`. The loop names at its
+// entry the one signal it waits on, that of the ticket before `t`, and a
+// turn waits on it where the step observed it unset.
+wait_for_turn = function (
+    P: tracked Type = _,
+    word: Pointer(u64),
+    id: Name = _,
+    name: Name = _,
+    ledger: Name = _,
+    seating: Name = _,
+    seats: Natural = _,
+    level: Natural = _,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    shared: Invariant(name, Inside(P, word, id, ledger, seating, seats, level), .Atomic, level) = _,
+    above: Below(level, bound) = _,
+    stake: Stake(name, _) = _,
+    seen: Seen(word, id, _) = _,
+    mask: Mask(thread, bound) = _,
+    t: ghost Natural,
+    turn: u64,
+    turn_is: natural(turn) == natural_total_remainder(t, 4294967296),
+    pred: Signal,
+    pred_name: Name,
+    pred_handle: Invariant(pred_name, Handoff(ledger, t, pred), .Atomic, 1),
+    pred_permanent: Permanent(pred_name),
+    held_ticket: Ticket(ledger, t),
+    mine: Signal,
+    owed: List(Signal) = _,
+    obligations: Obligations(thread, .Prepend(mine, owed)) = _,
+    waits_below: threads.Below(pred.level, .Prepend(mine, owed)),
+) -> (inner: P, right: Holding(ledger, t), stake = _, seen = _, mask = _, obligations = _) {
+    loop wait (waits: WaitsOn([pred]), waiting_ticket: Ticket(ledger, t)) {
+        (high = high, ok = ok, outcome = given) = look_at_turn(
+            word = word,
+            t = t,
+            turn = turn,
+            turn_is = turn_is,
+            pred = pred,
+            pred_name = pred_name,
+            pred_handle = pred_handle,
+            pred_permanent = pred_permanent,
+            held_ticket = waiting_ticket,
+        );
+        (outcome = outcome) = what_the_turn_gave(high = high, turn = turn, ok = ok, outcome = given);
+        match ok {
+            .Yes {
+                (inner = data, right = holder) = outcome;
+                (inner = data, right = holder)
+            }
+            .No {
+                (ticket = back) = outcome;
+                wait(waiting_ticket = back)
+            }
+        }
+    }
+};
+
+// Takes the mutex, for a seat. It gives what the mutex protects, the guard,
+// and a signal the thread owes until it unlocks: the signal of its ticket,
+// at the level `.(level, t)`. Every level the thread owed before is above
+// `level` in its first (`Clear`), so the waits below are below all it owes.
+//
+// The update in place takes a ticket. Where no ticket was out, the ticket is
+// served, and the thread takes the mutex in the same step. Else the loop waits
+// on the signal of the ticket before its own, which the step gave it, and
+// each turn loads the word until the ticket served is its own.
+public lock = function (
+    P: tracked Type = _,
+    word: Pointer(u64),
+    id: Name = _,
+    name: Name = _,
+    ledger: Name = _,
+    seating: Name = _,
+    seats: Natural = _,
+    level: Natural = _,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    shared: Invariant(name, Inside(P, word, id, ledger, seating, seats, level), .Atomic, level) = _,
+    above: Below(level, bound) = _,
+    stake: Stake(name, _) = _,
+    seen: Seen(word, id, _) = _,
+    seat: Seats(seating, seats, 1) = _,
+    mask: Mask(thread, bound) = _,
+    owed: List(Signal) = _,
+    obligations: Obligations(thread, owed) = _,
+    clear: Clear(level, owed) = _,
+) -> (
+    inner: P,
+    signal: Signal,
+    ranked: signal.level.first == level = _,
+    guard: Guard(word, id, ledger, level, signal) = _,
+    stake = _,
+    seen = _,
+    mask = _,
+    obligations: Obligations(thread, .Prepend(signal, owed)) = _,
+) {
+    // ---- The step that takes a ticket.
+    (saw = before_take) = atomic.in_none();
+    (
+        inside = .(
+            state = old_state,
+            w = last,
+            cell = word_cell,
+            served = s,
+            issued = n,
+            packed = old_packed,
+            counters = old_counters,
+            out = old_out,
+            small = small,
+            handoffs = handoffs,
+            tail = before,
+            held = guarded,
+        ),
+        opened = opened,
+        stake = stake_back,
+        mask = open_mask,
+    ) = invariant.open(handle = shared);
+    // The seat goes in: the tickets out, with this one, are at most the seats.
+    (own = joined_seats) = logical.join(left = old_out, right = seat);
+    (own = more_seats, fact = room) = logical.valid(own = joined_seats);
+    .(others, fits_seats) = room;
+    (own = counters_now, fact = counters_fit) = logical.valid(own = old_counters);
+    ordered = counted_is_ordered(fits = counters_fit);
+    // The one atomic instruction: the tickets out go up by one.
+    (
+        old = old,
+        same = read_old,
+        new = new_state,
+        updated = grew,
+        next = written,
+        now = after_take,
+        cell = new_cell,
+        seen = lent_take,
+        saw = seen_after_take,
+        above = moved,
+        behind = shown,
+        mask = after_mask,
+    ) = atomic.sequential_read_modify_write(at = word, by = 1, operation = .Sum, cell = word_cell, seen = seen, saw = before_take, mask = open_mask);
+    // The ticket `n` is taken.
+    (
+        counters = new_counters,
+        ticket = mine_ticket,
+        out = new_out,
+        signal = mine,
+        leveled = mine_level,
+        obligations = owing,
+        under_next = mine_below,
+        name = mine_name,
+        handle = mine_handle,
+        permanent = mine_permanent,
+        mask = made_mask,
+    ) = issue(level = level, handoffs = handoffs, ordered = ordered, counters = counters_now, out = more_seats, obligations = obligations, mask = after_mask);
+    (kept = moved_held) = atomic.at_mono(less_or_equal = moved, kept = guarded);
+    low = old % 4294967296;
+    match low == 0 {
+        .Yes(proof = none_out) {
+            // No ticket was out: `n` is served, and the thread takes the
+            // mutex. The update read the last write, so the thread has seen
+            // it.
+            served_now: s == n = _;
+            (saw = sees_written) = atomic.in_mono(less_or_equal = shown, saw = seen_after_take);
+            (inner = data, right = holder, held = taken_held) = claim_at_once(
+                t = n,
+                same = served_now,
+                saw = sees_written,
+                held = moved_held,
+                mine = mine_ticket,
+            );
+            (mask = closed_mask) = invariant.close(
+                handle = shared,
+                opened = opened,
+                inside = .(
+                    state = new_state,
+                    w = written,
+                    cell = new_cell,
+                    served = s,
+                    issued = .Successor(n),
+                    packed = _,
+                    counters = new_counters,
+                    out = new_out,
+                    small = small,
+                    handoffs = handoffs,
+                    tail = .(mine, mine_below, mine_name, mine_handle, mine_permanent),
+                    held = taken_held,
+                ),
+                mask = made_mask,
+            );
+            (held = seen_back) = atomic.at_elimination(saw = seen_after_take, kept = lent_take);
+            (
+                inner = data,
+                signal = mine,
+                guard = .(served = n, right = holder, name = mine_name, handle = mine_handle, permanent = mine_permanent),
+                stake = stake_back,
+                seen = seen_back,
+                mask = closed_mask,
+                obligations = owing,
+            )
+        }
+        .No {
+            (mask = waiting_mask) = invariant.close(
+                handle = shared,
+                opened = opened,
+                inside = .(
+                    state = new_state,
+                    w = written,
+                    cell = new_cell,
+                    served = s,
+                    issued = .Successor(n),
+                    packed = _,
+                    counters = new_counters,
+                    out = new_out,
+                    small = small,
+                    handoffs = handoffs,
+                    tail = .(mine, mine_below, mine_name, mine_handle, mine_permanent),
+                    held = moved_held,
+                ),
+                mask = made_mask,
+            );
+            (held = seen_waiting) = atomic.at_elimination(saw = seen_after_take, kept = lent_take);
+            // The ticket served, modulo pow2 of 32, that is the thread's own.
+            high_old = old / 4294967296;
+            sum_old = high_old + low;
+            mine_turn = sum_old % 4294967296;
+            turn_is_mine = turn_of_ticket(
+                word = natural(old),
+                high = natural(high_old),
+                low = natural(low),
+                sum = natural(sum_old),
+                turn = natural(mine_turn),
+                served = s,
+                issued = n,
+            );
+            (inner = data, right = holder, stake = stake_turned, seen = seen_turned, mask = mask_turned, obligations = owes_turned) = wait_for_turn(
+                word = word,
+                shared = shared,
+                above = above,
+                stake = stake_back,
+                seen = seen_waiting,
+                mask = waiting_mask,
+                t = n,
+                turn = mine_turn,
+                turn_is = turn_is_mine,
+                pred = before.signal,
+                pred_name = before.name,
+                pred_handle = before.handle,
+                pred_permanent = before.permanent,
+                held_ticket = mine_ticket,
+                mine = mine,
+                owed = owed,
+                obligations = owing,
+                waits_below = wait_is_below(level, n, before.signal, mine, owed, clear, mine_level, before.under_next),
+            );
+            (
+                inner = data,
+                signal = mine,
+                guard = .(served = n, right = holder, name = mine_name, handle = mine_handle, permanent = mine_permanent),
+                stake = stake_turned,
+                seen = seen_turned,
+                mask = mask_turned,
+                obligations = owes_turned,
+            )
+        }
+    }
 };
 
 // ---- unlock ----------------------------------------------------------------
 
-// The guard is of the last write of the flag, and its thread has seen it.
-// `busy` says that the flag is held.
-turn_holder_sees_mutex_held = tracked function (
-    flag: Pointer(u64),
-    id: Name = _,
-    old: ghost u64 = _,
-    last: Write = _,
-    r: Write = _,
-    saw: In(view(r)) = _,
-    cell: Cell(flag, id, rule, old, last) = _,
-    turn: Turn(flag, id, r) = _,
-) -> (cell = _, turn: Turn(flag, id, last) = _, saw: In(view(last)), busy: rule(old) == .Held) {
-    (same = is_last, held = held_flag) = atomic.turn_last(at = flag);
-    .Reflexivity = is_last;
-    (saw, busy = held_flag)
+// The word after `unlock`: the served count goes up by one, modulo pow2 of
+// 32 in the high half, with no carry out of the word, and the tickets out
+// go down by one.
+unlock_word = function (
+    old: Natural,
+    new: Natural,
+    served: Natural,
+    issued: Natural,
+    out: served < issued,
+    few: truncated_difference(issued, served) < 4294967296,
+    packed: old == natural_total_remainder(served, 4294967296) * 4294967296 + truncated_difference(issued, served),
+    updated: new == natural_total_remainder(old + 4294967295, power_of_two(64)),
+) -> new == natural_total_remainder(.Successor(served), 4294967296) * 4294967296 + truncated_difference(issued, .Successor(served)) {
+    _
 };
 
-// A state that is held guards the ticket of the thread that holds the mutex:
-// the `P` is with the guard.
-was_held = tracked function (
+// The word guards the ticket of the thread that holds the mutex: the `P`
+// is with that thread, with the right to hold it, which is held once.
+taken_ticket = tracked function (
     P: tracked Type = _,
-    book: Name = _,
-    tickets: Natural = _,
-    old: ghost u64 = _,
-    busy: rule(old) == .Held,
-    held: Guarded(P, book, tickets, old) = _,
-) -> (ticket: Tickets(book, tickets, 1) = _) {
+    ledger: Name = _,
+    served: Natural = _,
+    held: Guarded(P, ledger, served),
+    right: Holding(ledger, served),
+) -> (ticket: Ticket(ledger, served), right: Holding(ledger, served)) {
     match held {
-        .Free(zero = is_zero) {
-            .Reflexivity = is_zero;
-            match busy { }
+        .Free(right = other) {
+            (own = both) = logical.join(left = other, right = right);
+            (fact = fits) = logical.valid(own = both);
+            match holding_is_once(at = served, fits = fits) { }
         }
-        .Taken { }
+        .Taken(ticket = taken) { (ticket = taken, right = right) }
     }
 };
 
-// Gives the mutex back, with what it protects, and gives the ticket back. It
-// takes the guard: only the thread that locked unlocks.
-public unlock = function (
-    P: tracked Type = _,
-    flag: Pointer(u64),
-    id: Name = _,
-    name: Name = _,
-    book: Name = _,
-    tickets: Natural = _,
-    level: Natural = _,
-    thread: ThreadId = _,
-    bound: Bound = _,
-    shared: Invariant(name, Inside(P, flag, id, book, tickets), .Atomic, level),
-    above: Below(level, bound) = _,
-    stake: Stake(name, _) = _,
-    seen: Seen(flag, id, _) = _,
-    guard: Guard(flag, id) = _,
-    inner: P = _,
-    mask: Mask(thread, bound) = _,
-) -> (stake = _, seen = _, ticket: Tickets(book, tickets, 1) = _, mask = _) {
-    .() = guard;
-    // The `P` goes under a view that the thread has seen, which the store
-    // takes as the view before it.
-    (saw = seen_shown) = atomic.at_introduction(P = Guarded(P, book, tickets, 0), held = .Free);
-    (inside = (held = stale)) = invariant.open(handle = shared);
-    (saw = seen_last, busy = held_flag) = turn_holder_sees_mutex_held(flag);
-    // The one atomic instruction. A write of 0 leaves no Turn.
-    (
-        seen = lent,
-        saw = seen_here,
-        turn = spent,
-        after = grew,
-        carries = carried,
-    ) = atomic.store(
-        at = flag,
-        value = 0,
-        order = .Release,
-        released = none,
-        saw = seen_shown,
-        did = .(),
-    );
-    // The store has .Release, so the view of its write is above what the
-    // thread had seen: the `P` is under it.
-    (less_or_equal = reaches) = atomic.natural_less_or_equal_is_transitive(left = grew, right = carried);
-    (kept = fresh) = atomic.at_mono(less_or_equal = reaches);
-    invariant.close(handle = shared, inside = (held = fresh));
-    atomic.at_elimination(kept = lent);
-    atomic.at_objective(kept = spent);
-    // A store does not carry the view of the write before it: what the old
-    // state guarded is still under its old stamp, which the thread has seen.
-    // The flag was held, so it is the ticket.
-    atomic.at_elimination();
-    was_held(busy = held_flag);
-};
-
-// ---- cancel ----------------------------------------------------------------
-
-// The holder of every ticket finds the mutex free. Where it is taken the
-// content holds a ticket too, and `tickets + 1` tickets admit no state: the
-// invariant of the Law keeps the count at or below `tickets`.
-all_tickets_find_mutex_free = tracked function (
-    P: tracked Type = _,
-    book: Name = _,
-    tickets: Natural = _,
-    state: ghost u64 = _,
-    all: Tickets(book, tickets, tickets),
-    held: Guarded(P, book, tickets, state),
-) -> (zero: state == 0 = _, inner: P = _) {
-    match held {
-        .Free {
-            logical.forget(own = all);
-        }
-        .Taken(ticket = one) {
-            (own = joined) = logical.join(left = one, right = all);
-            (fact = fits) = logical.valid(own = joined);
-            .(rest, holds) = fits;
+// The handoff of the ticket served is not passed: a passed one says that
+// the next ticket is served already. It gives its signal, to be set.
+waiting_of = tracked function (
+    ledger: Name = _,
+    served: Natural = _,
+    issued: Natural = _,
+    signal: Signal = _,
+    counters: Counted(ledger, served, issued),
+    handoff: Handoff(ledger, .Successor(served), signal),
+) -> (unset: Unset(signal), counters: Counted(ledger, served, issued)) {
+    match handoff {
+        .Waiting(unset = signal_unset) { (unset = signal_unset, counters = counters) }
+        .Passed(after = before) {
+            (own = with_bound) = logical.join(left = counters, right = before);
+            (fact = bound_fits) = logical.valid(own = with_bound);
+            reached = served_at_least(fits = bound_fits);
             match absurd(T = Empty) { }
         }
     }
 };
 
-// Ends the mutex, with the whole Stake, the whole Seen and every ticket. The
-// flag comes back as a cell that is not atomic, with its state in it, which is
-// 0, and with what the mutex protected. The holder of the whole Seen has seen
-// every write of the flag, so what the last one published is its own.
-
-public cancel = tracked function (
+// Gives the mutex back, with what it protects, and gives the seat back. It
+// takes the guard, and the signal of its ticket in front of what the thread
+// owes, which it sets: only the thread that locked unlocks, and a thread sets
+// its signals the last made first.
+//
+// The update in place serves the next ticket. The right to hold the mutex
+// is at the ticket served, so that ticket is the thread's own: the word
+// guards its ticket, which goes with the right to the ledger, and the next
+// ticket is served. The `P` goes under the view of the write, with the right
+// to hold the mutex at the next ticket. The handoff of the thread's ticket
+// is passed, and its signal is set, in the same step.
+public unlock = function (
     P: tracked Type = _,
-    flag: Pointer(u64),
+    word: Pointer(u64),
     id: Name = _,
     name: Name = _,
-    book: Name = _,
-    tickets: Natural = _,
+    ledger: Name = _,
+    seating: Name = _,
+    seats: Natural = _,
     level: Natural = _,
     thread: ThreadId = _,
     bound: Bound = _,
-    shared: Invariant(name, Inside(P, flag, id, book, tickets), .Atomic, level),
+    shared: Invariant(name, Inside(P, word, id, ledger, seating, seats, level), .Atomic, level) = _,
+    above: Below(level, bound) = _,
+    stake_part: Part = _,
+    seen_part: Part = _,
+    stake: Stake(name, stake_part) = _,
+    seen: Seen(word, id, seen_part) = _,
+    signal: Signal = _,
+    guard: Guard(word, id, ledger, level, signal) = _,
+    inner: P = _,
+    mask: Mask(thread, bound) = _,
+    rest: List(Signal) = _,
+    obligations: Obligations(thread, .Prepend(signal, rest)) = _,
+) -> (stake = _, seen = _, seat: Seats(seating, seats, 1) = _, mask = _, obligations: Obligations(thread, rest) = _) {
+    .(served = t, right = holder, name = mine_name, handle = mine_handle, permanent = mine_permanent) = guard;
+    // The `P` goes under a view that the thread has seen, which the update
+    // takes as the view before it.
+    (v = shown, saw = seen_shown, kept = inner_shown) = atomic.at_introduction(P = P, held = inner);
+    (inside = content_now, opened = opened_now, stake = stake_now, mask = open_mask) = invariant.open(
+        handle = shared,
+        stake = stake,
+        mask = mask,
+    );
+    .(
+        state = state,
+        w = last,
+        cell = cell_now,
+        served = s,
+        issued = n,
+        packed = packed_now,
+        counters = counters_now,
+        out = out_now,
+        small = small_now,
+        tail = tail_now,
+        held = held_now,
+    ) = content_now;
+    (inside = handoff, opened = opened_handoff, mask = handoff_mask) = invariant.open_permanent(
+        handle = mine_handle,
+        permanent = mine_permanent,
+        mask = open_mask,
+    );
+    // The right to hold the mutex is at the ticket served: it is the
+    // thread's.
+    (own = with_right) = logical.join(left = counters_now, right = holder);
+    (own = still_with_right, fact = right_fits) = logical.valid(own = with_right);
+    is_served = holding_is_served(fits = right_fits);
+    .Reflexivity = is_served;
+    (left = counters_cut, right = holder_back) = logical.cut(a = counted(s, n), b = holding(t), own = still_with_right);
+    // The handoff of the thread's ticket is not passed: its signal is not
+    // set.
+    (unset = mine_unset, counters = counters_back) = waiting_of(counters = counters_cut, handoff = handoff);
+    (own = out_counted, fact = out_fits) = logical.valid(own = out_now);
+    .(not_out, out_holds) = out_fits;
+    // The one atomic instruction.
+    (
+        old = old,
+        same = read_old,
+        new = new_state,
+        updated = grew,
+        next = written,
+        now = after,
+        cell = new_cell,
+        seen = lent,
+        saw = seen_after,
+        after = moved_on,
+        above = above_last,
+        carries = carried,
+        behind = shown_written,
+        mask = after_mask,
+    ) = atomic.sequential_read_modify_write(
+        at = word,
+        by = 4294967295,
+        operation = .WrappingSum,
+        id = id,
+        part = seen_part,
+        cell = cell_now,
+        seen = seen,
+        saw = seen_shown,
+        mask = handoff_mask,
+    );
+    // The update read the last write, so the thread has seen it: the word
+    // guards the thread's ticket.
+    (less_or_equal = reaches_last) = atomic.natural_less_or_equal_is_transitive(left = above_last, right = shown_written);
+    (saw = sees_last) = atomic.in_mono(less_or_equal = reaches_last, saw = seen_after);
+    (held = guarded_value) = atomic.at_elimination(saw = sees_last, kept = held_now);
+    (ticket = served_ticket, right = right_back) = taken_ticket(held = guarded_value, right = holder_back);
+    (own = with_ticket) = logical.join(left = counters_back, right = served_ticket);
+    (own = still_with_ticket, fact = ticket_fits) = logical.valid(own = with_ticket);
+    (low = served_low, high = served_out) = ticket_is_out(fits = ticket_fits);
+    // The ticket served goes, and the next is served.
+    (own = to_serve) = logical.join(left = right_back, right = still_with_ticket);
+    (token = served_next) = logical.step(law = ledger_law, by = .Serve, token = to_serve);
+    (left = counters_next, right = right_next) = logical.cut(a = counted(.Successor(s), n), b = holding(.Successor(s)), own = served_next);
+    (token = noted) = logical.step(law = ledger_law, by = .Note, token = counters_next);
+    (left = counters_after, right = bound_next) = logical.cut(a = counted(.Successor(s), n), b = at_least(.Successor(s)), own = noted);
+    // The handoff of the thread's ticket is passed, and its signal set.
+    passed: Handoff(ledger, .Successor(s), signal) = .Passed(after = bound_next);
+    (obligations = owing) = threads.set_signal(signal = signal, obligations = obligations, unset = mine_unset);
+    // The seat comes back.
+    (out = out_recounted) = recount(to = truncated_difference(n, .Successor(s)) + 1, same = _, out = out_counted);
+    (left = out_after, right = seat_back) = logical.cut(a = truncated_difference(n, .Successor(s)), b = 1, own = out_recounted);
+    // The `P` goes under the view of the write, with the right to hold the
+    // mutex at the next ticket.
+    (less_or_equal = shown_before) = atomic.natural_less_or_equal_is_transitive(left = moved_on, right = carried);
+    (kept = inner_written) = atomic.at_mono(less_or_equal = shown_before, kept = inner_shown);
+    (kept = right_written) = atomic.at_plain(P = Holding(ledger, .Successor(s)), v = view(written), held = right_next);
+    (kept = both_written) = atomic.at_pair(left = inner_written, right = right_written);
+    (kept = free_written) = atomic.at_step(
+        Q = Guarded(P, ledger, .Successor(s)),
+        kept = both_written,
+        step = function (held = given) {
+            (left = data, right = holding_right) = given;
+            (got = .Free(inner = data, right = holding_right))
+        },
+    );
+    packed_next = unlock_word(
+        old = natural(old),
+        new = natural(new_state),
+        served = s,
+        issued = n,
+        out = served_out,
+        few = fewer_than_a_half(holds = out_holds, small = small_now),
+        packed = transitivity(congruence(function (x) { natural(x) }, read_old), packed_now),
+        updated = grew,
+    );
+    (mask = handoff_closed) = invariant.close(handle = mine_handle, opened = opened_handoff, inside = passed, mask = after_mask);
+    (mask = closed_mask) = invariant.close(
+        handle = shared,
+        opened = opened_now,
+        inside = .(
+            state = new_state,
+            w = written,
+            cell = new_cell,
+            served = .Successor(s),
+            issued = n,
+            packed = packed_next,
+            counters = counters_after,
+            out = out_after,
+            small = small_now,
+            handoffs = _,
+            tail = tail_now,
+            held = free_written,
+        ),
+        mask = handoff_closed,
+    );
+    (held = seen_back) = atomic.at_elimination(saw = seen_after, kept = lent);
+    (stake = stake_now, seen = seen_back, seat = seat_back, mask = closed_mask, obligations = owing)
+};
+
+// ---- try_lock --------------------------------------------------------------
+
+// What `try_lock` gives where it took the mutex, and where it did not.
+public Tried = function (
+    P: tracked Type,
+    word: Pointer(u64),
+    id: Name,
+    ledger: Name,
+    seating: Name,
+    seats: Natural,
+    level: Natural,
+    thread: ThreadId,
+    owed: List(Signal),
+    took: Bool,
+) -> tracked Type {
+    match took {
+        .Yes {
+            (
+                inner: P,
+                signal: Signal,
+                ranked: signal.level.first == level,
+                guard: Guard(word, id, ledger, level, signal),
+                obligations: Obligations(thread, .Prepend(signal, owed)),
+            )
+        }
+        .No { (seat: Seats(seating, seats, 1), obligations: Obligations(thread, owed)) }
+    }
+};
+
+// Takes the mutex where no ticket is out, for a seat: a load of the word, and
+// where its low half is 0 a compare and exchange of that word for the word
+// with one ticket out. It does not wait, so it asks nothing of the levels the
+// thread owes; where it takes the mutex, the thread owes the signal of its
+// ticket, as after `lock`. `found` is the word the compare and exchange
+// found, or that the load found where it was taken; `expected` is the word
+// with no ticket out; `ok` says whether they are one, and so whether it took
+// the mutex. Where it did not, the seat comes back. One word holds both
+// counters, so the word it found is the word with no ticket out only where
+// none is out.
+public try_lock = function (
+    P: tracked Type = _,
+    word: Pointer(u64),
+    id: Name = _,
+    name: Name = _,
+    ledger: Name = _,
+    seating: Name = _,
+    seats: Natural = _,
+    level: Natural = _,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    shared: Invariant(name, Inside(P, word, id, ledger, seating, seats, level), .Atomic, level) = _,
+    above: Below(level, bound) = _,
+    stake_part: Part = _,
+    seen_part: Part = _,
+    stake: Stake(name, stake_part) = _,
+    seen: Seen(word, id, seen_part) = _,
+    seat: Seats(seating, seats, 1) = _,
+    mask: Mask(thread, bound) = _,
+    owed: List(Signal) = _,
+    obligations: Obligations(thread, owed) = _,
+) -> (
+    found: u64,
+    expected: u64,
+    ok: Decision(found == expected),
+    got: Tried(P, word, id, ledger, seating, seats, level, thread, owed, match ok { .Yes { .Yes } .No { .No } }),
+    stake = _,
+    seen = _,
+    mask = _,
+) {
+    // ---- A load of the word.
+    (saw = before_load) = atomic.in_none();
+    (inside = content_now, opened = opened_now, stake = stake_now, mask = open_mask) = invariant.open(
+        handle = shared,
+        stake = stake,
+        mask = mask,
+    );
+    .(
+        state = state,
+        w = last,
+        cell = cell_now,
+        served = s,
+        issued = n,
+        packed = packed_now,
+        counters = counters_now,
+        out = out_now,
+        small = small_now,
+        tail = tail_now,
+        held = held_now,
+    ) = content_now;
+    (got = looked, same = read_now, cell = cell_after, seen = lent, saw = seen_load, mask = load_mask) =
+        atomic.sequential_load(at = word, id = id, part = seen_part, cell = cell_now, seen = seen, saw = before_load, mask = open_mask);
+    (mask = closed_mask) = invariant.close(
+        handle = shared,
+        opened = opened_now,
+        inside = .(
+            state = state,
+            w = last,
+            cell = cell_after,
+            served = s,
+            issued = n,
+            packed = packed_now,
+            counters = counters_now,
+            out = out_now,
+            small = small_now,
+            handoffs = _,
+            tail = tail_now,
+            held = held_now,
+        ),
+        mask = load_mask,
+    );
+    (held = seen_loaded) = atomic.at_elimination(saw = seen_load, kept = lent);
+    out = looked % 4294967296;
+    none_left = looked - out;
+    match out == 0 {
+        .No(refutation = some_out) {
+            // A ticket is out: it does not try.
+            (
+                found = looked,
+                expected = none_left,
+                ok = .No(refutation = function (same) { some_out(_) }),
+                got = (seat = seat, obligations = obligations),
+                stake = stake_now,
+                seen = seen_loaded,
+                mask = closed_mask,
+            )
+        }
+        .Yes(proof = none_out) {
+            // No ticket was out where it loaded: the compare and exchange
+            // takes ticket `n` where the word is still the one it loaded.
+            desired = looked + 1;
+            (saw = before_swap) = atomic.in_none();
+            (inside = content_swap, opened = opened_swap, stake = stake_swap, mask = swap_mask) = invariant.open(
+                handle = shared,
+                stake = stake_now,
+                mask = closed_mask,
+            );
+            .(
+                state = state_swap,
+                w = last_swap,
+                cell = cell_swap,
+                served = s_swap,
+                issued = n_swap,
+                packed = packed_swap,
+                counters = counters_swap,
+                out = out_swap,
+                small = small_swap,
+                handoffs = handoffs_swap,
+                tail = tail_swap,
+                held = held_swap,
+            ) = content_swap;
+            // The one atomic instruction.
+            (
+                found = found,
+                ok = swapped,
+                same = found_state,
+                last = written,
+                now = after_swap,
+                cell = cell_swapped,
+                seen = lent_swap,
+                saw = seen_swap,
+                above = above_swap,
+                behind = behind_swap,
+                wrote = wrote_swap,
+                mask = after_mask,
+            ) = atomic.sequential_compare_exchange(
+                at = word,
+                expected = looked,
+                desired = desired,
+                id = id,
+                part = seen_part,
+                cell = cell_swap,
+                seen = seen_loaded,
+                saw = before_swap,
+                mask = swap_mask,
+            );
+            match swapped {
+                .Yes(proof = same_word) {
+                    // It wrote: the word was the one it loaded, with no
+                    // ticket out, so ticket `n` is served, and the thread
+                    // takes the mutex in the same step.
+                    (own = joined_seats) = logical.join(left = out_swap, right = seat);
+                    (own = more_seats, fact = room) = logical.valid(own = joined_seats);
+                    .(others, fits_seats) = room;
+                    (own = counters_now, fact = counters_fit) = logical.valid(own = counters_swap);
+                    ordered = counted_is_ordered(fits = counters_fit);
+                    served_now: s_swap == n_swap = _;
+                    (
+                        counters = new_counters,
+                        ticket = mine_ticket,
+                        out = new_out,
+                        signal = mine,
+                        obligations = owing,
+                        under_next = mine_below,
+                        name = mine_name,
+                        handle = mine_handle,
+                        permanent = mine_permanent,
+                        mask = made_mask,
+                    ) = issue(
+                        level = level,
+                        handoffs = handoffs_swap,
+                        ordered = ordered,
+                        counters = counters_now,
+                        out = more_seats,
+                        obligations = obligations,
+                        mask = after_mask,
+                    );
+                    (less_or_equal = reaches_written) = atomic.natural_less_or_equal_is_transitive(left = above_swap, right = behind_swap);
+                    (saw = sees_last) = atomic.in_mono(less_or_equal = reaches_written, saw = seen_swap);
+                    (inner = data, right = holder, held = taken_held) = claim_at_once(
+                        t = n_swap,
+                        same = served_now,
+                        saw = sees_last,
+                        held = held_swap,
+                        mine = mine_ticket,
+                    );
+                    (kept = taken_written) = atomic.at_mono(less_or_equal = above_swap, kept = taken_held);
+                    (mask = closed_swap) = invariant.close(
+                        handle = shared,
+                        opened = opened_swap,
+                        inside = .(
+                            state = desired,
+                            w = written,
+                            cell = cell_swapped,
+                            served = s_swap,
+                            issued = .Successor(n_swap),
+                            packed = _,
+                            counters = new_counters,
+                            out = new_out,
+                            small = small_swap,
+                            handoffs = handoffs_swap,
+                            tail = .(mine, mine_below, mine_name, mine_handle, mine_permanent),
+                            held = taken_written,
+                        ),
+                        mask = made_mask,
+                    );
+                    (held = seen_back) = atomic.at_elimination(saw = seen_swap, kept = lent_swap);
+                    (
+                        found = found,
+                        expected = looked,
+                        ok = .Yes(proof = same_word),
+                        got = (
+                            inner = data,
+                            signal = mine,
+                            guard = .(served = n_swap, right = holder, name = mine_name, handle = mine_handle, permanent = mine_permanent),
+                            obligations = owing,
+                        ),
+                        stake = stake_swap,
+                        seen = seen_back,
+                        mask = closed_swap,
+                    )
+                }
+                .No(refutation = other_word) {
+                    // Another thread wrote the word since the load: nothing
+                    // is written, and the seat comes back.
+                    .Reflexivity = wrote_swap;
+                    (mask = closed_swap) = invariant.close(
+                        handle = shared,
+                        opened = opened_swap,
+                        inside = .(
+                            state = state_swap,
+                            w = last_swap,
+                            cell = cell_swapped,
+                            served = s_swap,
+                            issued = n_swap,
+                            packed = packed_swap,
+                            counters = counters_swap,
+                            out = out_swap,
+                            small = small_swap,
+                            handoffs = handoffs_swap,
+                            tail = tail_swap,
+                            held = held_swap,
+                        ),
+                        mask = after_mask,
+                    );
+                    (held = seen_back) = atomic.at_elimination(saw = seen_swap, kept = lent_swap);
+                    (
+                        found = found,
+                        expected = looked,
+                        ok = .No(refutation = other_word),
+                        got = (seat = seat, obligations = obligations),
+                        stake = stake_swap,
+                        seen = seen_back,
+                        mask = closed_swap,
+                    )
+                }
+            }
+        }
+    }
+};
+
+// ---- cancel ----------------------------------------------------------------
+
+// With every seat, no ticket is out: the seats out and every seat are at
+// most the seats.
+no_ticket_out = function (out: Natural = _, seats: Natural = _, rest: Natural, holds: out + seats + rest <= seats) -> out == 0 {
+    _
+};
+
+// With no ticket out, the word guards the `P`: the ticket of a holder would
+// be out.
+nobody_holds = tracked function (
+    P: tracked Type = _,
+    ledger: Name = _,
+    served: Natural = _,
+    issued: Natural = _,
+    none_out: issued <= served,
+    counters: Counted(ledger, served, issued),
+    held: Guarded(P, ledger, served),
+) -> (inner: P, right: Holding(ledger, served), counters: Counted(ledger, served, issued)) {
+    match held {
+        .Free(inner = data, right = holder) { (inner = data, right = holder, counters = counters) }
+        .Taken(ticket = taken) {
+            (own = with_ticket) = logical.join(left = counters, right = taken);
+            (fact = fits) = logical.valid(own = with_ticket);
+            (low, high) = ticket_is_out(fits = fits);
+            match absurd(T = Empty) { }
+        }
+    }
+};
+
+// The word, plain again, holds 0.
+zero_the_word = function (word: Pointer(u64), value: ghost u64 = _, access: Access(word, value)) -> (access: Access(word, 0) = _) {
+    mutable word.dereference = 0;
+};
+
+// Ends the mutex, with the whole Stake, the whole Seen and every seat. The
+// word comes back as a cell that is not atomic, with 0 stored in it, and
+// with what the mutex protected. The holder of the whole Seen has seen every
+// write of the word, so what the last one published is its own. The word
+// holds the ticket served in its high half: the store of 0 makes it the word
+// `make` takes.
+public cancel = function (
+    P: tracked Type = _,
+    word: Pointer(u64),
+    id: Name = _,
+    name: Name = _,
+    ledger: Name = _,
+    seating: Name = _,
+    seats: Natural = _,
+    level: Natural = _,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    shared: Invariant(name, Inside(P, word, id, ledger, seating, seats, level), .Atomic, level),
     above: Below(level, bound) = _,
     stake: Stake(name, 1) = _,
-    seen: Seen(flag, id, 1) = _,
-    all: Tickets(book, tickets, tickets),
+    seen: Seen(word, id, 1) = _,
+    all: Seats(seating, seats, seats),
     mask: Mask(thread, bound) = _,
-) -> (state: ghost u64 = _, access: Access(flag, state) = _, zero: state == 0 = _, inner: P = _, mask = _) {
-    (inside = (w = last)) = invariant.cancel(handle = shared);
-    (saw = seen_last) = atomic.whole_seen(at = flag);
-    (held = guarded) = atomic.at_elimination();
-    atomic.unshare(at = flag);
-    all_tickets_find_mutex_free(all, held = guarded);
+) -> (state: ghost u64 = _, access: Access(word, state) = _, zero: state == 0 = _, inner: P = _, mask = _) {
+    (inside = content, mask = back) = invariant.cancel(handle = shared, stake = stake, mask = mask);
+    .(
+        state = old_state,
+        w = last,
+        cell = cell,
+        served = s,
+        issued = n,
+        packed = packed,
+        counters = counters,
+        out = out,
+        small = small,
+        handoffs = handoffs,
+        tail = tail,
+        held = held,
+    ) = content;
+    (own = with_all) = logical.join(left = out, right = all);
+    (own = every_seat, fact = fits) = logical.valid(own = with_all);
+    .(rest, holds) = fits;
+    none_out = no_ticket_out(out = truncated_difference(n, s), seats = seats, rest = rest, holds = holds);
+    (cell = whole_cell, seen = whole_seen, saw = sees_last) = atomic.sequential_whole_seen(at = word, cell = cell, seen = seen);
+    (held = guarded_value) = atomic.at_elimination(saw = sees_last, kept = held);
+    (inner = data, right = holder, counters = counters_left) = nobody_holds(none_out = _, counters = counters, held = guarded_value);
+    logical.forget(own = every_seat);
+    logical.forget(own = holder);
+    logical.forget(own = counters_left);
+    (access = plain) = atomic.sequential_unshare(at = word, cell = whole_cell, seen = whole_seen);
+    (access = zeroed) = zero_the_word(word = word, access = plain);
+    (state = 0, access = zeroed, zero = .Reflexivity, inner = data, mask = back)
 };
 
 // ---- What the backend sees -------------------------------------------------
-// The flag is one u64, and a mutex is nothing more: the invariant, the Stake,
-// the Seen, the tickets, the guard and the `P` have no bytes.
-// lock is a loop on one compare and exchange of 0 for 1, at acquire on success
-// and relaxed on failure. unlock is one store of 0 at release.
-// make and cancel are nothing.
+// The word is one u64, and a mutex is nothing more: the invariants, the
+// Stake, the Seen, the ledger, the seats, the signals, the handoffs, the guard
+// and the `P` have no bytes. lock is an add of 1 at seq_cst and, where a
+// ticket was out, a loop of loads at seq_cst. unlock is an add of pow2 of 32
+// minus 1 at seq_cst. try_lock is a load at seq_cst and at most one compare
+// and exchange at seq_cst. make is nothing; cancel is one store of 0.

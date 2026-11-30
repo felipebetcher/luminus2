@@ -89,7 +89,8 @@ thread ([Masks](#invariants)).
 
 - `spawn` alone splits it. The child gets
   `Obligations(child, .Prepend(end, given))`, and gives back
-  `Obligations(child, [end])`, with `end` the signal its end sets.
+  `Obligations(child, [end])`, with `end` the signal its end sets, of the
+  level `spawn` is given, which the child is told.
 - `make_signal(level)` adds a signal to `owed`. `set_signal` removes one.
 
 **Levels.** A signal has a level. A level is a pair of naturals, in
@@ -132,6 +133,25 @@ the signal are then one step. Anywhere else, in a tracked function too,
 which runs no instruction, it is LUS4031. A turn that waits spends one, and
 is a wait ([A wait](#waits)).
 
+**The library's lock.** `lock` of `mutex.lus` is a ticket lock (Mellor-Crummey
+and Scott): a thread takes the next ticket and waits until the ticket served
+is its own, and `unlock` serves the next. The thread that takes ticket `t`
+makes a signal of the level `.(level, t)`, `level` that of the mutex, and owes
+it until it unlocks, which sets it. Its loop names the signal of ticket
+`t - 1`, below its own, and each turn that does not take the mutex observes
+that signal unset and waits. So `lock` asks that every level the thread owes
+is above `level` in its first, `Clear`, a hole of
+[Decided arithmetic](proofs.md#decided-arithmetic): a thread that owes one at
+`level` or below does not lock. A thread that holds the mutex owes the signal
+of its ticket, so its second `lock` of the same mutex, which would wait on
+its own ticket, is refused so too. A thread that ends holding the mutex owes
+more than its end, which is all it may owe where it ends
+([Obligations](#waits)). The word of the
+mutex is a sequential cell ([Atomics](#atomics)): a load of it reads its last
+write, so a turn that does not take the mutex reads a ticket served before
+its own, and the step observes the signal of the ticket before its own while
+it is unset. `try_lock` does not wait.
+
 A loop whose every turn does one or the other ends under a fair scheduler
 ([What is guaranteed](README.md#what-is-guaranteed)). Without the bound on the
 turn after a wait it need not: a definition that waits, raises its loop's
@@ -168,5 +188,16 @@ instruction admits is in `atomic.lus`.
 - PulseCore and VerusBelt. [Invariants](#invariants).
 - Reinhard and Jacobs, *Ghost Signals: Verifying Termination of Busy
   Waiting*, CAV 2021. [Waits](#waits).
+- Mellor-Crummey and Scott, *Algorithms for Scalable Synchronization on
+  Shared-Memory Multiprocessors*, TOCS 1991, the ticket lock. The library's
+  lock.
+- D'Osualdo, Sutherland, Farzan and Gardner, *TaDA Live: Compositional
+  Reasoning for Termination of Fine-grained Concurrent Programs*, TOPLAS
+  2021: a lock that queues ends under a fair scheduler and holders that
+  unlock, and a spin lock only under a bound on how often others take it.
+  The library's lock.
+- Fasse and Jacobs, `examples/busywaiting/clhlock/clhlock_as_ticketlock.c`
+  of VeriFast, 2023: each waiter waits on the one before it. The library's
+  lock.
 - Dang, Jourdan, Kaiser and Dreyer, *RustBelt Meets Relaxed Memory*, POPL
   2020; gpfsl; Compass. [Atomics](#atomics).

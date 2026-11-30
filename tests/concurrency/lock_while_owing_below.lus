@@ -1,0 +1,44 @@
+// concurrency.md, Waits, The library's lock: a thread locks only while every
+// level it owes is above the level of the mutex in its first, since a wait
+// for the mutex is on a signal of that level. Here the thread owes a signal
+// of the level `.(2, 0)`, and the mutex is of the level 2: the hole of `Clear`
+// fails (LUS3001, proofs.md, Decided arithmetic).
+//~ RULE concurrency.md#waits/the-librarys-lock
+mutex = std.mutex;
+(Name) = std.logical;
+(Pointer) = std.memory;
+(Signal, Obligations) = std.threads;
+(ThreadId, Bound, Below, Mask, Invariant, Stake) = std.invariant;
+(Seen) = std.atomic;
+
+Data = tracked type { (nothing: Unit = _) };
+
+owing_below = function (
+    word: Pointer(u64),
+    id: Name = _,
+    name: Name = _,
+    ledger: Name = _,
+    seating: Name = _,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    shared: Invariant(name, mutex.Inside(Data, word, id, ledger, seating, 1, 2), .Atomic, 2) = _,
+    above: Below(2, bound) = _,
+    stake: Stake(name, 1) = _,
+    seen: Seen(word, id, 1) = _,
+    seat: mutex.Seats(seating, 1, 1) = _,
+    mask: Mask(thread, bound) = _,
+    held: Signal,
+    leveled: Equal(held.level, .(first = 2, second = 0)) = _,
+    obligations: Obligations(thread, [held]) = _,
+) -> (
+    inner: Data,
+    signal: Signal,
+    ranked: signal.level.first == 2,
+    guard: mutex.Guard(word, id, ledger, 2, signal),
+    stake = _,
+    seen = _,
+    mask = _,
+    obligations: Obligations(thread, .Prepend(signal, [held])),
+) {
+    mutex.lock(word) //~ ERROR LUS3001
+};

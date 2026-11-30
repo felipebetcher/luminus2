@@ -1,0 +1,106 @@
+// concurrency.md, Waits, The library's lock: two threads lock and unlock one
+// mutex and end. `lock` is no `unbounded` loop: a thread that waits for the
+// mutex waits on the signal of the ticket before its own, below every level
+// it owes, so each thread may lock while it owes its end. The levels are
+// pairs in lexicographic order: each end is of `.(3, 0)`, above every
+// ticket's `.(2, t)`.
+//~ RULE concurrency.md#waits/the-librarys-lock
+//~ RULE concurrency.md#waits/levels
+mutex = std.mutex;
+logical = std.logical;
+(Name) = std.logical;
+(Pointer, Part, Access) = std.memory;
+(Event, Effects) = std.effects;
+(Signal, Obligations, start, finish) = std.threads;
+(ThreadId, Mask, Invariant, Stake) = std.invariant;
+(Seen) = std.atomic;
+
+// What the mutex protects: a counter.
+Counter = function (at: Pointer(u64)) -> tracked Type {
+    (value: ghost u64, access: Access(at, value))
+};
+
+// What a thread is spawned with, and gives back. The names of the mutex are
+// parameters of the two types, so what comes back names them and not the
+// state.
+Worker = function (at: Pointer(u64), id: Name, name: Name, ledger: Name, seating: Name) -> Type {
+    (
+        word: Pointer(u64),
+        same: Equal(word, at) = _,
+        counter: Pointer(u64),
+        shared: Invariant(name, mutex.Inside(Counter(counter), word, id, ledger, seating, 2, 2), .Atomic, 2) = _,
+        stake: Stake(name, 1/2) = _,
+        seen: Seen(word, id, 1/2) = _,
+        seat: mutex.Seats(seating, 2, 1),
+    )
+};
+
+Back = function (at: Pointer(u64), id: Name, name: Name, seating: Name) -> Type {
+    (
+        stake: Stake(name, 1/2),
+        seen: Seen(at, id, 1/2),
+        seat: mutex.Seats(seating, 2, 1),
+    )
+};
+
+// A part of the Seen of the word, at the address the type names.
+seen_at = tracked function (from: ghost Pointer(u64) = _, to: ghost Pointer(u64) = _, id: Name = _, part: Part = _, same: Equal(from, to), seen: Seen(from, id, part))
+    -> (seen: Seen(to, id, part)) {
+    match same {
+        .Reflexivity { (seen = seen) }
+    }
+};
+
+// Locks, adds one where it fits, and unlocks: the thread owes its end, of a
+// level above the mutex's, and owes the signal of its ticket between the two.
+add_one = function (
+    at: ghost Pointer(u64) = _,
+    id: Name = _,
+    name: Name = _,
+    ledger: Name = _,
+    seating: Name = _,
+    state: Worker(at, id, name, ledger, seating),
+    thread: ThreadId = _,
+    done: List(Event) = _,
+    effects: Effects(done) = _,
+    root: Mask(thread, .Top) = _,
+    end: Signal,
+    leveled: Equal(end.level, .(first = 3, second = 0)) = _,
+    obligations: Obligations(thread, [end]) = _,
+) -> (effects: Effects(append(_, done)) = _, root = _, obligations = _, result: Back(at, id, name, seating) = _) {
+    (word, same = here, counter, shared = fact) = state;
+    mutex.lock(word);
+    old = counter.dereference;
+    next: u64 = match checked_sum(a = old, b = 1) {
+        .Ok(value = (sum = more)) { more }
+        .Error { old }
+    };
+    mutable counter.dereference = next;
+    (seen = back) = mutex.unlock(word, shared = fact);
+    // What comes back is at the address the type names.
+    (seen = moved) = seen_at(same = here, seen = back);
+    (result = (seen = moved))
+};
+
+// Two threads use one mutex, and both end: the mutex is cancelled.
+both = function (
+    word: Pointer(u64),
+    counter: Pointer(u64),
+    access_word: Access(word, 0),
+    value: ghost u64,
+    access_counter: Access(counter, value),
+    thread: ThreadId = _,
+    done: List(Event) = _,
+    effects: Effects(done) = _,
+    root: Mask(thread, .Top) = _,
+    obligations: Obligations(thread, .Nil) = _,
+) -> (effects: Effects(append(_, done)) = _, root = _, obligations = _, access_word: Access(word, 0) = _, held: Counter(counter) = _) {
+    (id = cell, name = held_in, ledger = book, seating = chairs, shared = fact, all = both) = mutex.make(P = Counter(counter), word = word, level = 2, seats = 2);
+    (left = one, right = other) = logical.cut(algebra = logical.algebra(mutex.seats_law(2)), a = 1, b = 1, own = both);
+    (running = first) = start(S = Worker(word, cell, held_in, book, chairs), state = (word = word, counter = counter, seat = one), level = .(first = 3, second = 0), run = add_one);
+    (running = second) = start(S = Worker(word, cell, held_in, book, chairs), state = (word = word, counter = counter, seat = other), level = .(first = 3, second = 0), run = add_one);
+    (seat = one_back) = finish(running = first).result;
+    (seat = other_back) = finish(running = second).result;
+    (own = all) = logical.join(left = one_back, right = other_back);
+    mutex.cancel(word = word, shared = fact, all);
+};

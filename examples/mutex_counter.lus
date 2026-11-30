@@ -1,15 +1,20 @@
 // mutex_counter.lus
 // Two threads add one to a counter, under a mutex.
 //
-// The counter and the flag of the mutex are two locals of main. What the mutex
-// protects is the access to the counter, whatever the counter holds: a thread
-// has it between `lock` and `unlock`, and nowhere else (mutex.lus). The mutex
-// has two tickets. Each thread takes, in the state it is spawned with, a half
-// of the Stake of the mutex, a half of the Seen of its flag and one ticket, and
-// gives them back in its result. After the two joins main holds the three
-// whole: no thread holds the mutex, so `cancel` gives the access to the
-// counter back, with no test. Where no thread can be made, `spawn` gives the
-// state back, and main adds one itself (lang.md 4.2).
+// The counter and the word of the mutex are two locals of main. What the
+// mutex protects is the access to the counter, whatever the counter holds: a
+// thread has it between `lock` and `unlock`, and nowhere else (mutex.lus).
+// The mutex has two seats. Each thread takes, in the state it is spawned
+// with, a half of the Stake of the mutex, a half of the Seen of its word and
+// one seat, and gives them back in its result. After the two joins main holds
+// the three whole: no thread holds the mutex, so `cancel` gives the access to
+// the counter back, with no test. Where no thread can be made, `spawn` gives
+// the state back, and main adds one itself (lang.md 4.2).
+//
+// The mutex is of level 2, and each thread's end of the level `.(3, 0)`: a
+// thread locks while it owes its end, which is above the mutex, and waits on
+// the other thread's ticket, whose signal is of the level `.(2, t)`. The lock
+// ends: no loop here is `unbounded`.
 //
 // The program exits with the counter, 2.
 
@@ -29,36 +34,46 @@ Counter = function (at: Pointer(u64)) -> tracked Type {
 };
 
 // What a thread is spawned with: the two addresses, the fact of the mutex, a
-// half of what opens it, and a ticket.
+// half of what opens it, and a seat.
 Worker = (
-    flag: Pointer(u64),
+    word: Pointer(u64),
     counter: Pointer(u64),
     id: Name = _,
     name: Name = _,
-    book: Name = _,
-    shared: Invariant(name, mutex.Inside(Counter(counter), flag, id, book, 2), .Atomic, 1) = _,
+    ledger: Name = _,
+    seating: Name = _,
+    shared: Invariant(name, mutex.Inside(Counter(counter), word, id, ledger, seating, 2, 2), .Atomic, 2) = _,
     stake: Stake(name, 1/2) = _,
-    seen: Seen(flag, id, 1/2) = _,
-    ticket: mutex.Tickets(book, 2, 1),
+    seen: Seen(word, id, 1/2) = _,
+    seat: mutex.Seats(seating, 2, 1),
 );
 
-Back = function (state: Worker) -> Type {
+Back = function (state: ghost Worker) -> Type {
     (
         stake: Stake(state.name, 1/2),
-        seen: Seen(state.flag, state.id, 1/2),
-        ticket: mutex.Tickets(state.book, 2, 1),
+        seen: Seen(state.word, state.id, 1/2),
+        seat: mutex.Seats(state.seating, 2, 1),
     )
 };
 
 // A lock, a load, a checked add, a store and an unlock. A counter that is full
 // stays as it is.
-add_one = function (state: Worker, thread: ThreadId, end: Signal, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), obligations: Obligations(thread, [end]))
+add_one = function (
+    state: Worker,
+    thread: ThreadId = _,
+    end: Signal,
+    done: List(Event) = _,
+    effects: Effects(done) = _,
+    root: Mask(thread, .Top) = _,
+    obligations: Obligations(thread, [end]) = _,
+    leveled: Equal(end.level, .(first = 3, second = 0)) = _,
+)
     -> (effects: Effects(append(_, done)) = _, root = _, obligations = _, result: Back(state) = _) {
-    (flag, counter, shared = fact) = state;
-    // The ticket goes into the mutex, and the access to the counter and the
-    // guard are in scope, with no name. The lock waits on the other thread, so
-    // it takes this thread's `Obligations` and gives it back.
-    mutex.lock(flag);
+    (word, counter, shared = fact) = state;
+    // The seat goes into the mutex, and the access to the counter and the
+    // guard are in scope, with no name. The lock may wait on the other
+    // thread: the thread owes the signal of its ticket until it unlocks.
+    mutex.lock(word);
     old = counter.dereference;
     next: u64 = match checked_sum(a = old, b = 1) {
         .Ok(value = (sum = more)) { more }
@@ -66,43 +81,38 @@ add_one = function (state: Worker, thread: ThreadId, end: Signal, done: List(Eve
     };
     mutable counter.dereference = next;
     // What the mutex protects is built from the access as the write left it,
-    // and the ticket comes back.
-    mutex.unlock(flag, shared = fact);
+    // the seat comes back, and the signal is set.
+    mutex.unlock(word, shared = fact);
 };
 
 main = function (effects: Effects(.Nil)) -> Exited {
-    flag: u64 = 0;
+    word: u64 = 0;
     counter: u64 = 0;
-    // The accesses to the two locals go into the mutex, which has a ticket for
+    // The accesses to the two locals go into the mutex, which has a seat for
     // each thread.
-    (shared = fact, all = both) = mutex.make(
+    (id = cell, name = held_in, ledger = book, seating = chairs, shared = fact, all = both) = mutex.make(
         P = Counter(counter.pointer),
-        flag = flag.pointer,
-        level = 1,
-        tickets = 2,
+        word = word.pointer,
+        level = 2,
+        seats = 2,
     );
     (left = one, right = other) = logical.cut(
-        algebra = logical.algebra(mutex.issued(2)),
+        algebra = logical.algebra(mutex.seats_law(2)),
         a = 1,
         b = 1,
         own = both,
     );
-    (running = first) = threads.start(
-        state = (flag = flag.pointer, counter = counter.pointer, ticket = one),
-        level = .(first = 1, second = 0),
-        run = add_one,
-    );
-    (running = second) = threads.start(
-        state = (flag = flag.pointer, counter = counter.pointer, ticket = other),
-        level = .(first = 1, second = 0),
-        run = add_one,
-    );
-    (ticket = one_back) = threads.finish(running = first).result;
-    (ticket = other_back) = threads.finish(running = second).result;
-    // The two halves and the two tickets are back. With every ticket no thread
-    // holds the mutex: the flag is a plain cell again, and what the mutex
-    // protected is main's.
+    // Each state is named before it goes, so that what comes back names it.
+    for_first: Worker = (word = word.pointer, counter = counter.pointer, id = cell, name = held_in, ledger = book, seating = chairs, seat = one);
+    for_second: Worker = (word = word.pointer, counter = counter.pointer, id = cell, name = held_in, ledger = book, seating = chairs, seat = other);
+    (running = first) = threads.start(state = for_first, level = .(first = 3, second = 0), run = add_one);
+    (running = second) = threads.start(state = for_second, level = .(first = 3, second = 0), run = add_one);
+    (seat = one_back) = threads.finish(running = first).result;
+    (seat = other_back) = threads.finish(running = second).result;
+    // The two halves and the two seats are back. With every seat no thread
+    // holds the mutex: the word is a plain cell again, holding 0, and what the
+    // mutex protected is main's.
     (own = all) = logical.join(left = one_back, right = other_back);
-    mutex.cancel(flag = flag.pointer, shared = fact, all);
+    mutex.cancel(word = word.pointer, shared = fact, all);
     exit(status = counter)
 };

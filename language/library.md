@@ -38,7 +38,9 @@ checked at the type of its own machine ([`match`](syntax.md#match)).
 | `atomic.lus` | [Atomics](concurrency.md#atomics) |
 | `classical.lus`, which no other file of the library imports | [The classical module](proofs.md#the-classical-module) |
 
-The other files of the library are programs over these.
+The other files of the library are programs over these. `mutex.lus` is
+one: its lock is a ticket lock over a sequential cell of `atomic.lus`, whose
+turns wait ([The library's lock](concurrency.md#waits)).
 
 ## Roles
 

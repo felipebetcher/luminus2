@@ -1,0 +1,36 @@
+// concurrency.md, Waits, The library's lock: a thread that holds a mutex
+// owes the signal of its ticket, of the level of the mutex in its first, so
+// it does not lock the same mutex again: the second `lock` would wait on its
+// own ticket, which nothing serves before it unlocks. The hole of `Clear` of
+// the second lock fails (LUS3001).
+//~ RULE concurrency.md#waits/the-librarys-lock
+mutex = std.mutex;
+(Name) = std.logical;
+(Pointer) = std.memory;
+(Signal, Obligations) = std.threads;
+(ThreadId, Bound, Below, Mask, Invariant, Stake) = std.invariant;
+(Seen) = std.atomic;
+
+Data = tracked type { (nothing: Unit = _) };
+
+twice = function (
+    word: Pointer(u64),
+    id: Name = _,
+    name: Name = _,
+    ledger: Name = _,
+    seating: Name = _,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    shared: Invariant(name, mutex.Inside(Data, word, id, ledger, seating, 2, 2), .Atomic, 2) = _,
+    above: Below(2, bound) = _,
+    stake: Stake(name, 1) = _,
+    seen: Seen(word, id, 1) = _,
+    first: mutex.Seats(seating, 2, 1),
+    second: mutex.Seats(seating, 2, 1),
+    mask: Mask(thread, bound) = _,
+    obligations: Obligations(thread, .Nil) = _,
+) -> (stake = _, seen = _, mask = _) {
+    (inner = data, signal = mine) = mutex.lock(word, seat = first);
+    (inner = again) = mutex.lock(word, seat = second); //~ ERROR LUS3001
+    match absurd(T = Empty) { }
+};

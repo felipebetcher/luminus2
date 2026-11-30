@@ -1,0 +1,56 @@
+// concurrency.md, Waits, Obligations and The library's lock: a thread that
+// locks owes the signal of its ticket until it unlocks, and a thread ends
+// owing only its end. This thread locks and ends with the mutex: it gives
+// what the mutex protects and the guard to the thread that joins it, but it
+// still owes the signal of its ticket, and no `Obligations` that owes only its
+// end is in scope where it ends (LUS4018).
+//~ RULE concurrency.md#waits/the-librarys-lock
+mutex = std.mutex;
+(Name) = std.logical;
+(Pointer) = std.memory;
+(Event, Effects) = std.effects;
+(Signal, Obligations) = std.threads;
+(ThreadId, Mask, Invariant, Stake) = std.invariant;
+(Seen) = std.atomic;
+
+Data = tracked type { (nothing: Unit = _) };
+
+// What the thread is spawned with.
+Holder = (
+    word: Pointer(u64),
+    id: Name = _,
+    name: Name = _,
+    ledger: Name = _,
+    seating: Name = _,
+    shared: Invariant(name, mutex.Inside(Data, word, id, ledger, seating, 1, 2), .Atomic, 2) = _,
+    stake: Stake(name, 1/2) = _,
+    seen: Seen(word, id, 1/2) = _,
+    seat: mutex.Seats(seating, 1, 1),
+);
+
+// What it gives back: the stake, the seen, what the mutex protects and the
+// guard, with no seat.
+Held = function (state: ghost Holder) -> Type {
+    (
+        stake: Stake(state.name, 1/2),
+        seen: Seen(state.word, state.id, 1/2),
+        inner: Data,
+        signal: Signal,
+        guard: mutex.Guard(state.word, state.id, state.ledger, 2, signal),
+    )
+};
+
+keeps_it = function (
+    state: Holder,
+    thread: ThreadId = _,
+    done: List(Event) = _,
+    effects: Effects(done) = _,
+    root: Mask(thread, .Top) = _,
+    end: Signal,
+    obligations: Obligations(thread, [end]) = _,
+    leveled: Equal(end.level, .(first = 3, second = 0)) = _,
+) -> (effects: Effects(append(_, done)) = _, root = _, obligations = _, result: Held(state) = _) {
+    (word, shared = fact) = state;
+    (inner = data, signal = mine) = mutex.lock(word);
+    (result = (inner = data, signal = mine)) //~ ERROR LUS4018
+};
