@@ -40,8 +40,8 @@
 //!   where the value it computes holds them;
 //! - what the checker computes around it (`computes`, `computed`,
 //!   `uses_counted`): a key, a constant, or the value of a definition at
-//!   the top level, its type written or found from it, where nothing runs
-//!   and a call that is no term never stands (`new_value_stands`);
+//!   the top level, its type written or found from it, which is where only
+//!   terms stand (`new_value_stands`);
 //! - whether the walk reads a term written back (`read_back`), which is no
 //!   position of the program.
 //!
@@ -127,7 +127,8 @@ struct Counted {
 impl Here {
     /// Whether nothing is counted here: a type, an argument for a binder
     /// held `ghost`, the value of a binding written `ghost`, the body of
-    /// an erased function. Nothing runs here either.
+    /// an erased function. This is erased or tracked code, and where only
+    /// terms stand (`language/theory.md`, Rules, 6).
     #[must_use]
     pub fn erased(&self) -> bool {
         self.counted.is_none()
@@ -168,9 +169,10 @@ impl Here {
         }
     }
 
-    /// Whether nothing here runs: erased, or in the body of a tracked
-    /// function (rule 6 of `language/theory.md`, Rules): a mention gives
-    /// no reason to be an action, and what may not end is refused.
+    /// Whether this is erased or tracked code (rule 6 of
+    /// `language/theory.md`, Rules): erased, or in the body of a tracked
+    /// function. A mention gives no reason to be an action, and what may
+    /// not end is refused.
     #[must_use]
     pub fn nothing_runs(&self) -> bool {
         self.kind() != Kind::Runs
@@ -232,9 +234,10 @@ impl Here {
         !self.erased() && self.computes().is_none()
     }
 
-    /// Whether a call that is no term may stand here (rule 6 of
-    /// `language/theory.md`, Rules): where something is counted, but in
-    /// the value of a definition at the top level, where nothing runs.
+    /// Whether a call that is no term may stand here: this is not where
+    /// only terms stand (rule 6 of `language/theory.md`, Rules), erased or
+    /// in the value of a definition at the top level or the content of a
+    /// cell of static memory.
     #[must_use]
     pub fn new_value_stands(&self) -> bool {
         !self.erased() && !self.computes().is_some_and(Computes::at_the_top_level)
@@ -574,8 +577,8 @@ impl Positions {
 
 impl Computes {
     /// Whether the part computed is the value of a definition at the top
-    /// level, or the content of a cell of static memory, where nothing
-    /// runs.
+    /// level, or the content of a cell of static memory: where only terms
+    /// stand.
     #[must_use]
     pub fn at_the_top_level(self) -> bool {
         !matches!(self, Computes::Always)

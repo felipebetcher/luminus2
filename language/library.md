@@ -225,6 +225,6 @@ the stack pointer at its `}`, so the frame does not grow from turn to turn
 Where the call is the whole value of a binding by name, `buffer = alloca(T =
 u8, count = n);`, the local is that name. Anywhere else the local has no
 name, and the call is the root of the path it heads: `alloca(T = u8, count =
-n).pointer` is its address, and the call read as a value reads the cell. Where
-nothing runs a call of it is an action that runs, which stands nowhere there
-(rule 6 of [Rules](theory.md#rules)).
+n).pointer` is its address, and the call read as a value reads the cell. A
+call of it is an action that runs, which stands nowhere in erased or tracked
+code and nowhere where only terms stand (rule 6 of [Rules](theory.md#rules)).

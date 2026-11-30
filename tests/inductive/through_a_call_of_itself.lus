@@ -26,6 +26,7 @@ Sized = type { (size: Natural) };
 OfAField = type { Make(sized: Sized, children: Tuple(n = sized.size, T = Self)) };
 OfACall = type { Make(size: function (x: Natural) -> Natural, children: Tuple(n = size(x = 0), T = Self)) };
 ArrowOfAField = type { Make(sized: Sized, children: Arrow(n = sized.size, T = Self)) }; //~ ERROR LUS5004
+ArrowOfACall = type { Make(size: function (x: Natural) -> Natural, children: Arrow(n = size(x = 0), T = Self)) }; //~ ERROR LUS5004
 
 // A field of the call.
 Pairs = function (n: Natural, T: Type) -> (left: Type, right: Type) {

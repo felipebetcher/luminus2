@@ -292,8 +292,8 @@ on a binder ([Where marks are written](theory.md#where-marks-are-written)),
 and these rules read the class so held: `external page: ghost u64;` is an
 erased constant.
 
-**The top level.** Nothing runs at the top level. A definition of class `free`
-there is computed by the checker as `constant` computes
+**The top level.** Only terms stand at the top level. A definition of
+class `free` there is computed by the checker as `constant` computes
 ([Constants and keys](values.md#constants-and-keys)), written `constant` or
 not, with its type written ([Literals](values.md#literals)). So a call that is
 no term stands nowhere in it (rule 6 of [Rules](theory.md#rules)). No
@@ -361,8 +361,8 @@ a position that runs or is tracked and the value given there is in the
 program: held `free` or `linear` there, by its mark, its type as the call
 applies it and the value it is a part of
 ([Counting](theory.md#classes)). So whether it runs may be known only once
-unification fixes its type, and a binder of a call that stands where
-nothing runs, in a type or in a binding written `ghost`, does not run. A
+unification fixes its type, and a binder of a call that stands in an
+erased position, a type or a binding written `ghost`, does not run. A
 written binder that does not run may be left out, and is then found as a
 `= _` one is. Entries run in the order written, which is
 the order of the declaration. A
@@ -772,9 +772,9 @@ is read so too, in the scope it was made in: each variable of that scope it
 reads is the value it was made with, which every call of it inside its body
 shares, and each of its parameters is a variable. An argument for such a
 parameter is checked by these rules; any other argument holds nothing being
-defined. Where the body names a type being defined, or a variable whose
-place these rules read, it is read once more with each parameter a
-variable. So `Rose(count: Natural, children: Tuple(count, Self))`, with
+defined. Where the body names a type being defined, or a parameter of a
+`type` these rules read that a local function closes over, it is read once
+more with each parameter a variable. So `Rose(count: Natural, children: Tuple(count, Self))`, with
 `Tuple(n, T)` a `match` on `n` building tuples of `T`, is accepted. What a
 definition gives is read as a type is: a record of types field by field, and
 a family of types by its result, with nothing being defined in the type of a
@@ -1105,8 +1105,8 @@ otherwise, as above).
   `p` it reads the tag through a shell, where [A variant in a cell](memory.md#a-variant-in-a-cell)
   allows it. It takes nothing: it is a [look](tokens.md#a-look) where code
   runs, so the access is in hand where the load runs, taken by no use on its
-  path before it. Where nothing runs it reads the value the access's type
-  names, and nothing of the access.
+  path before it. In an erased position it reads the value the access's
+  type names, and nothing of the access.
 - The scrutinee is `v`, erased. Each branch refines `v` with
   `Equal(v, .C(fields))`, so the access states `.C(fields)` there. A `v`
   that is not a name, a path or a constructor is LUS2013: no branch could
@@ -1233,7 +1233,7 @@ bound outside it makes the local a written variable of the loop
 
 A write in an erased position (the value of a binding written `ghost`, an
 argument for a `ghost` binder or a type) changes nothing after it, since
-nothing there runs: a write there to a local bound outside it is LUS4030.
+what is erased does not run: a write there to a local bound outside it is LUS4030.
 
 **Bindings.** `name: T = e;` declares a type; a mark at the head of `T` is the
 binder's ([Where marks are written](theory.md#where-marks-are-written)). The
@@ -1243,10 +1243,10 @@ tables of [Classes](theory.md#classes), so `y: u64 = z` with `z: linear u64`
 uses `z` as `plus(z, z)` does. Without `ghost` the value is code whatever the
 class of its type: a call there runs, and a `match` there on a value in the
 program takes it apart, each counting what it is given by its own binders and
-patterns. Written `ghost`, the value is an erased position, where nothing runs
-or is counted: a call that is no term is not there (rule 6 of
-[Rules](theory.md#rules)), and nor is what may not end
-([Termination](#termination)).
+patterns. Written `ghost`, the value is an erased position, where nothing is
+counted. Only terms stand there, so a call that is no term is not there (rule
+6 of [Rules](theory.md#rules)), and it is erased or tracked code, so nor is
+what may not end ([Termination](#termination)).
 
 A statement `e;` discards its value: a `linear` value is a usage error, and a
 `free` or `ghost` one is dropped. A call used as a statement, or bound by a
@@ -1389,7 +1389,7 @@ Every occurrence of `self`, a label, or a forward-declared name in its own
 cycle is a call: the name is not a value there (LUS5001). This holds wherever
 the name stands: in the body, in the declared type of a member, in a type
 written in either, and in what the checker writes, as the parameter of
-`.Shown` that the type expected gives. A place where nothing runs is no
+`.Shown` that the type expected gives. An erased position is no
 exception, since conversion computes inside types and there unfolds what it
 meets. A declared type that is a function type as written is read as the body
 is: its binders are the parameters, at the positions of those of the function

@@ -1,7 +1,7 @@
-// concurrency.md, A turn that waits: a turn waits where it observed that a
-// signal is unset in the same atomic step as the read that decides to turn
-// again. Here the observation was made before the loop, outside the step of
-// any read of its turns: no turn waits, and none makes a measure go down.
+// concurrency.md, A turn that waits: a turn waits where it spends an
+// observation made since the loop's entry. Here the only observation was
+// made before the loop, and the loop carries it: no turn waits, and none
+// makes a measure go down.
 //~ RULE concurrency.md#waits/a-turn-that-waits
 (Observed) = std.threads;
 threads = std.threads;

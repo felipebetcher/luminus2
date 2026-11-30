@@ -26,12 +26,12 @@ below (**Floats**).
 - Any contradiction in scope decides the hole ([Decided holes](proofs.md#decided-holes)). So where no value reaches, a literal that
   does not fit is no error. A number of more than 64 bits fits no integer
   type, and its fit is decided the same way.
-- No integer type is the default. In code that runs, a literal that nothing
-  gives a type is LUS2002, "cannot infer".
+- No integer type is the default. Outside an erased position, a literal that
+  nothing gives a type is LUS2002, "cannot infer".
 - A literal whose type is an unknown waits for the end of its definition, as
   any unknown does ([Application](syntax.md#application)). Its hole is
   decided then.
-- Where nothing runs, a literal that nothing gives a type is a `Natural`, or
+- In an erased position, a literal that nothing gives a type is a `Natural`, or
   an `Integer` where it is negative. This holds in a comparison too: `1 < 2`
   there is the order of two naturals. At the end of a definition the
   literals are decided first, then the binders that the table of instances
@@ -165,16 +165,17 @@ operator is, where it may stand, and what no instance says.
 
 **Where an operator stands.** An operator stands only where its operation is
 erased or is one instruction ([Declared functions](compilation.md#declared-functions)). Its operation
-is erased at `Natural`, `Integer`, `Part` and `Rational`, and wherever nothing
-runs. It is one instruction at the eight integer types and the two float
-types, and for `==` and `!=` on two addresses. Elsewhere it is LUS2016, whose
+is erased at `Natural`, `Integer`, `Part` and `Rational`, and in erased or
+tracked code ([Rules](theory.md#rules), 6), in what the checker computes, the
+top level among it, and in a function the checker runs. It is one
+instruction at the eight integer types and the two float types, and for `==` and `!=` on two addresses. Elsewhere it is LUS2016, whose
 fix writes the call: `addition.sum(a = a, b = b)`. So `==` and `!=` where code
 runs, at a type outside these, are LUS2016, whose fix writes
 `instance.decide(a, b)` of an instance of `DecidableEquality`. Where code
 runs this comes first: the operator is LUS2016 whether or not the table
 gives the type an instance, and the fix is written where it gives one.
-Where nothing runs, an operator at a type to which the table gives no
-instance of its trait is LUS2001: an order of a type that has none is
+Where its operation is erased, an operator at a type to which the table gives
+no instance of its trait is LUS2001: an order of a type that has none is
 LUS2001.
 
 **What it owes.** What an operator owes is a hole, decided by
@@ -236,9 +237,9 @@ them. With `y` of a type a later statement fixes at `u8`, `y == 3` is read at
 `u8`. Where the definition ends and nothing gave one, the operands are numbers
 by the rules above.
 
-Where nothing runs, arguments that meet in one binder whose type is still open
-meet by the same rule, whichever comes first: the binder is solved from all of
-them. In code that runs, two types stay a type error. In a proposition, an
+In an erased position, arguments that meet in one binder whose type is still
+open meet by the same rule, whichever comes first: the binder is solved from
+all of them. Elsewhere two types stay a type error. In a proposition, an
 operator of arithmetic whose leaves are all literals is a number at once:
 `40 * 40 == 1600` is the equality of the product of two naturals and `1600`.
 
@@ -298,8 +299,8 @@ mid = lower + t2;                  // e3: mid == lower + t2
   written, erased.
 
 In what the checker computes, the top level among it
-([Constants and keys](#constants-and-keys)), nothing runs: the call stands in
-place and computes.
+([Constants and keys](#constants-and-keys)), nothing is bound in front: the
+call stands in place and computes.
 
 ## `loop`
 
@@ -371,9 +372,9 @@ inside it. `self` names the innermost `function`, never a loop
   argument, inside a lambda or under `constant`, is LUS5002: it would read as
   a call that comes back, and it would not. A loop's name is no value, and
   `break` is its only field (LUS2011).
-- **Where nothing runs**, in an erased or a tracked function or an erased
-  position, `name()` may also stand where any call may. It then comes back. It
-  is a run of the loop from the current values, which gives the value of the
+- **In erased or tracked code** ([Rules](theory.md#rules), 6), in an erased
+  or a tracked function or an erased position, `name()` may also stand where
+  any call may. It then comes back. It is a run of the loop from the current values, which gives the value of the
   loop, and after it the written variables hold what that run left, as after
   the loop. It ends by the measure as any call does. `name.break(...)` ends
   its path there too.
@@ -568,9 +569,8 @@ other is accepted by the first that holds:
    ruled out. Where none goes down and one stopped at a limit, the error is
    that limit's ([Limits](errors.md#limits)).
 3. **Turns that wait.** Each turn either makes a measure of 1 or 2 go down,
-   or waits. A turn waits where, in the same atomic step as the read that
-   decides to turn again, it observed that a signal is unset, one the loop
-   names at its entry. The turn after it may have any measure below that of
+   or waits: it spends an observation that a signal the loop names is unset
+   ([A turn that waits](concurrency.md#waits)). The turn after it may have any measure below that of
    the call that entered the loop, in the order of their cycle, and any
    measure where the loop is alone in its cycle
    ([Waits](concurrency.md#waits)). The loop names the signals it may
@@ -735,7 +735,7 @@ nothing.
   those three: a symbol and a constant offset, which the linker resolves.
 
 A closed index is a number the checker knows inside the array. The address is
-then `at_cell(table.pointer, 3)` itself, and nothing runs. A vector literal
+then `at_cell(table.pointer, 3)` itself, and no instruction computes it. A vector literal
 with an item that is not closed is built when the program runs
 ([Vectors](memory.md#vectors)).
 
@@ -859,7 +859,7 @@ function that runs are chosen where a definition is compiled:
   a definition at the top level, made where the block binds it, whose first
   binders are the locals of the scope it names: a key stays a key, and any
   other becomes an erased binder. Its name stands only as a callee (LUS2018).
-  Where nothing runs, it is never compiled and no error.
+  In erased or tracked code it is never compiled, and is no error.
 - A function type with a key or a `Type` binder has no value in the program. A
   value of it is held at `ghost`, or is a key or a field of a key. A binder or
   result in the program of a type that holds one, at any depth, is LUS2018.
