@@ -981,15 +981,15 @@ The lead-in is lines 9-12.
 
 | Case of the text | Code that decides it | Probe |
 |---|---|---|
-| While the `Opened` of an `.Atomic`, a `.Sequential` or a kind not known is held (14-15) | `region.rs:125-155` (`bound`: the kind read by the number of its constructor, `Some((1, _))` `.Local`, `Some((2, fields))` `.Sequential`, anything else `.Atomic`) | tests |
-| ... nothing runs but one atomic instruction (15-16) | `region.rs:212-244` (`called`: `Instruction::Atomic` or `Sequential` spends the one instruction); which calls are instructions: the roles `Load`, `Store`, `CompareExchange`, `ReadModifyWrite`, `Fence`, `RiseLoad`, `RiseStore` and the sequential four (`checker/src/definition.rs:1487-1499`) | tests `concurrency/atomic_region.lus` |
+| While the `Opened` of an `.Atomic`, a `.Sequential` or a kind not known is held (14-15) | `region.rs:127-155` (`bound`: the kind read by the number of its constructor, `Some((1, _))` `.Local`, `Some((2, fields))` `.Sequential`, anything else `.Atomic`, 145-148) | tests |
+| ... nothing runs but one atomic instruction (15-16) | `region.rs:194-246` (`called`: `Instruction::Atomic` or `Sequential` spends the one instruction); which calls are instructions: the roles `Load`, `Store`, `CompareExchange`, `ReadModifyWrite`, `Fence`, `RiseLoad`, `RiseStore` and the sequential four (`checker/src/definition.rs:1487-1499`) | tests `concurrency/atomic_region.lus` |
 | ... the resolution of a prophecy (16) | **no code**: `resolve` (`prophecy.lus:57`) is an `external` that runs, with no role among the instructions, so a call of it is a call that runs | `concurrency-invariants-an-atomic-invariant.lus` `resolved`: LUS4024 |
-| ... what is no instruction: calls of tracked and erased functions, constructors, statements on erased or tracked values, a binding with a pattern one constructor fits, a list literal, the address of a local or of a field (16-20) | `region.rs:200-210` (only an `Event::Call` with `runs: true` is asked) | `list` (a list literal) accepted; tests `concurrency/region_steps.lus` (a pattern) |
-| A step that touches no memory and no token: a machine operation on values, `old + 1`, and a `match` on a value in the program (21-24) | `region.rs:224-226` (`Instruction::Value` costs nothing); **only the roles listed** at `checker/src/definition.rs:1500-1515` are `Instruction::Value`: the sum, difference, product, quotient and remainder of a fixed integer, its four decisions, the four operations of a float, and three of addresses | `operations`: `xor` and `wrapping_sum` of two words under the `Opened`: LUS4024 each. A `match` on a value in the program: tests (`steps`) |
-| Any other call that runs, a loop, a read or a write of a cell, the frame of a local cell are LUS4024, naming the statement and where the `Opened` was given (24-26) | `region.rs:225-232`, 240-243 (`StepWhereOpened` with the place `given_at`) | tests (`read_inside`, `loop_inside`) |
-| The rule holds from the call that gives the `Opened` to the call that takes it, at each statement (26-27) | `region.rs:125-155` (held from its binder), 157-190 (`used`: no longer held) | tests |
+| ... what is no instruction: calls of tracked and erased functions, constructors, statements on erased or tracked values, a binding with a pattern one constructor fits, a list literal, the address of a local or of a field (16-20) | `region.rs:200-206` (only an `Event::Call` with `runs: true` is asked) | `list` (a list literal) accepted; tests `concurrency/region_steps.lus` (a pattern) |
+| A step that touches no memory and no token: a machine operation on values, `old + 1`, and a `match` on a value in the program (21-24) | `region.rs:215` (`Instruction::Value` costs nothing); **only the roles listed** at `checker/src/definition.rs:1500-1515` are `Instruction::Value`: the sum, difference, product, quotient and remainder of a fixed integer, its four decisions, the four operations of a float, and three of addresses | `operations`: `xor` and `wrapping_sum` of two words under the `Opened`: LUS4024 each. A `match` on a value in the program: tests (`steps`) |
+| Any other call that runs, a loop, a read or a write of a cell, the frame of a local cell are LUS4024, naming the statement and where the `Opened` was given (24-26) | `region.rs:216-225` (`StepWhereOpened` with the place `given_at`) | tests (`read_inside`, `loop_inside`) |
+| The rule holds from the call that gives the `Opened` to the call that takes it, at each statement (26-27) | `region.rs:127-155` (held from its binder), 157-192 (`used`: no longer held) | tests |
 | One count covers every `Opened` held, nested ones included (29-30) | `region.rs:68-73` (`State::spent`, one for all held) | not probed |
-| Only tracked functions pass one on: a call that runs and takes or gives one, and the declaration of such a function, are LUS4024 (30-31) | `region.rs:176-189` (a use given to a binder of a function that runs); `typing/src/declarations.rs` (`Obligation::NoOpened`) | tests (`passes`); `takes` (a declared function that runs and takes an `Opened`): LUS4024 |
+| Only tracked functions pass one on: a call that runs and takes or gives one, and the declaration of such a function, are LUS4024 (30-31) | `region.rs:176-190` (a use given to a binder of a function that runs); `typing/src/declarations.rs` (`Obligation::NoOpened`) | tests (`passes`); `takes` (a declared function that runs and takes an `Opened`): LUS4024 |
 
 **Verdict: partial.** Two cases of the text are not built:
 - the resolution of a prophecy is refused under an `Opened` (probe
@@ -1002,9 +1002,9 @@ The lead-in is lines 9-12.
   the code decides by the name of a function of the library.
 
 The kind of an invariant is read by the number of its constructor
-(`region.rs:139-144`: `Some((1, _))`, `Some((2, fields))`), and the cells
+(`region.rs:145-146`: `Some((1, _))`, `Some((2, fields))`), and the cells
 of a `.Sequential` by `List`'s constructor `1` and two fields
-(`region.rs:325-335`, `among`), bare numbers past the table of
+(`region.rs:337-350`, `among`), bare numbers past the table of
 `luminus_values/src/enumerations.rs`, which has `ListForm` and nothing for
 `Kind`. A library that reordered `Kind` would change what is admitted.
 
@@ -1012,12 +1012,12 @@ of a `.Sequential` by `List`'s constructor `1` and two fields
 
 | Case of the text | Code that decides it | Probe |
 |---|---|---|
-| While the `Opened` of a `.Sequential(cells)` invariant is held, its one instruction is a sequential load, store, compare and exchange, or read, modify and write (33-35) | `region.rs:233-238` (`Instruction::Sequential { at }`); the four roles (`definition.rs:1494-1499`) | tests `concurrency/sequential_region.lus` (`load_inside`; `load_atomic` LUS4029) |
-| ... at an `at` that is one of `cells` by reduction, and of each such `Opened` held (35-36) | `region.rs:245-262` (each held `.Sequential` asks `among`, conversion as it stands, 320-336) | `concurrency-invariants-a-sequential-invariant.lus` (an address equal to the cell by a hypothesis only): LUS4029, as "by reduction" says; tests (`load_elsewhere`) |
-| Any other instruction on memory there is LUS4029 (36-37) | `region.rs:255-259` (`InstructionNotAdmitted`) | tests |
-| The kind and the place are asked of the one instruction the count admits: a second instruction is LUS4024 (37-39) | `region.rs:240-244` (the count first, then the cells) | tests (`load_twice`) |
-| A kind not written `.Sequential(cells)` follows `.Atomic` (39-40) | `region.rs:142-144` | not probed |
-| The `Opened` of a `.Local` invariant asks nothing of what runs (40-41) | `region.rs:140-141` | tests (`local`) |
+| While the `Opened` of a `.Sequential(cells)` invariant is held, its one instruction is a sequential load, store, compare and exchange, or read, modify and write (33-35) | `region.rs:219-221` (`Instruction::Sequential { at }`); the four roles (`definition.rs:1494-1499`) | tests `concurrency/sequential_region.lus` (`load_inside`; `load_atomic` LUS4029) |
+| ... at an `at` that is one of `cells` by reduction, and of each such `Opened` held (35-36) | `region.rs:226-244` (each held `.Sequential` asks `among`, conversion as it stands, 337-350) | `concurrency-invariants-a-sequential-invariant.lus` (an address equal to the cell by a hypothesis only): LUS4029, as "by reduction" says; tests (`load_elsewhere`) |
+| Any other instruction on memory there is LUS4029 (36-37) | `region.rs:240` (`InstructionNotAdmitted`) | tests |
+| The kind and the place are asked of the one instruction the count admits: a second instruction is LUS4024 (37-39) | `region.rs:222-226` (the count first, then the cells) | tests (`load_twice`) |
+| A kind not written `.Sequential(cells)` follows `.Atomic` (39-40) | `region.rs:147-148` | not probed |
+| The `Opened` of a `.Local` invariant asks nothing of what runs (40-41) | `region.rs:145` | tests (`local`) |
 
 **Verdict: whole.** The same reading of `Kind` and `List` by bare
 numbers as above.
