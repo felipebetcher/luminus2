@@ -156,14 +156,16 @@ impl<'s> State<'s> {
                         found.push((index, WHOLE));
                     }
                 }
-                Form::Projection { value, field } => match self.form(work, instance, value) {
-                    Form::Variable(index) => {
-                        if let Some(index) = inside.outside(index) {
-                            found.push((index, field));
+                Form::Projection { value, field } => {
+                    match self.form(work, instance, value.term()) {
+                        Form::Variable(index) => {
+                            if let Some(index) = inside.outside(index) {
+                                found.push((index, field));
+                            }
                         }
+                        _ => pending.push((value.term(), inside)),
                     }
-                    _ => pending.push((value, inside)),
-                },
+                }
                 Form::Unknown { unknown, under } => {
                     keeps = false;
                     match work.solution(unknown) {

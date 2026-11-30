@@ -213,7 +213,7 @@ pub(crate) fn tuple_of<'s>(
             let term = quote_naming(check, type_, QuoteTarget::Here, &naming, &mut named)
                 .map_err(escaped)?;
             let environment = check.writer().environment_now();
-            let typed = check.infer(term, environment)?;
+            let typed = check.infer_written(term, environment)?;
             let type_value = check.value(&typed)?;
             types.push(type_value);
             // A field whose value is a local held `ghost` is marked so,

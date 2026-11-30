@@ -236,7 +236,7 @@ impl Parts for Decided {
             node,
             goal_value,
             None,
-            |builder| builder.decided(goal_term, locals, &certificate),
+            |builder| builder.decided(goal_term, locals, &certificate).term(),
         )))
     }
 }

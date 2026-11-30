@@ -32,7 +32,7 @@ use luminus_names::names::{At, Place};
 pub(crate) fn in_cell(
     check: &mut Walking<'_>,
     node: Node,
-    typed: &Typed,
+    typed: &Typed<luminus_rules::terms::Inferable>,
 ) -> Stopping<Option<(Typed, Value)>> {
     let Some(of) = check.pointed(typed.type_())? else {
         return Ok(None);

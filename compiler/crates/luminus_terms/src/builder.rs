@@ -26,6 +26,7 @@ use crate::form::{
     Import, Kind, Kinded, Known, Member, Polarities, Primitive, Read, Site, Stated, Target, Term,
     Termination, Unknown, Written,
 };
+use crate::inferable::{Checkable, Inferable, sealed::TOKEN};
 use crate::scope::{BinderLevel, Depth};
 use crate::store::{
     Entry, Node, OPEN, Store, TAKE, Tag, WAITS, pack_class, pack_kind, pack_mark,
@@ -63,16 +64,17 @@ pub enum Bound {
         constant: bool,
         value: Term,
     },
-    /// Binds `count` names, one for each field of a value.
-    Open { value: Term, count: u32 },
+    /// Binds `count` names, one for each field of a value, which the
+    /// rules infer.
+    Open { value: Inferable, count: u32 },
     /// Binds `count` names, one for each field of the constructor of
     /// that number, where the value is of it, then one for each
     /// hypothesis, whose types are `hypotheses`; `others` and `default`
     /// are the branches of the other constructors, as in a `match`.
     /// `type_` is the type of the sequence, under the names before the
-    /// statement, as the motive of a `match`.
+    /// statement, as the motive of a `match`. The value is inferred.
     Take {
-        value: Term,
+        value: Inferable,
         type_: Term,
         constructor: ConstructorNumber,
         count: u32,
@@ -273,19 +275,29 @@ impl<'s> TermBuilder<'s> {
     ///
     /// When the member is declared already, here and in the declarations
     /// below.
-    pub fn declare_ahead(&mut self, member: Member, type_: Term) {
+    pub fn declare_ahead(&mut self, member: Member, type_: impl Into<Term>) {
+        let type_ = type_.into();
         self.declare(member, Declaration::Declared { type_ });
     }
 
     /// Declares a definition, or gives the body of one declared ahead.
-    pub fn define(&mut self, member: Member, type_: Term, body: Term) {
+    pub fn define(&mut self, member: Member, type_: impl Into<Term>, body: impl Into<Term>) {
+        let type_ = type_.into();
+        let body = body.into();
         self.declare(member, Declaration::Definition { type_, body });
     }
 
     /// Declares a cell of static memory, or gives one declared ahead its
     /// call: of a type `Pointer(A)`, made by `call`, the call of the
     /// static cell at `A` and the content it starts with.
-    pub fn define_static_cell(&mut self, member: Member, type_: Term, call: Term) {
+    pub fn define_static_cell(
+        &mut self,
+        member: Member,
+        type_: impl Into<Term>,
+        call: impl Into<Term>,
+    ) {
+        let type_ = type_.into();
+        let call = call.into();
         self.declare(member, Declaration::StaticCell { type_, call });
     }
 
@@ -298,7 +310,8 @@ impl<'s> TermBuilder<'s> {
     /// # Panics
     ///
     /// When the member is no definition.
-    pub fn rewrite_body(&mut self, member: Member, body: Term) {
+    pub fn rewrite_body(&mut self, member: Member, body: impl Into<Term>) {
+        let body = body.into();
         self.clock += 1;
         let clock = self.clock;
         let Some(entry) = &mut self.store.members[member.index()] else {
@@ -313,7 +326,8 @@ impl<'s> TermBuilder<'s> {
 
     /// Declares a member with a type and no body. One declared ahead keeps
     /// its type and is assumed.
-    pub fn external(&mut self, member: Member, type_: Term) {
+    pub fn external(&mut self, member: Member, type_: impl Into<Term>) {
+        let type_ = type_.into();
         self.external_held(member, type_, None, None, (Polarities::MIXED, None, false));
     }
 
@@ -324,11 +338,12 @@ impl<'s> TermBuilder<'s> {
     pub fn external_held(
         &mut self,
         member: Member,
-        type_: Term,
+        type_: impl Into<Term>,
         mark: Option<Class>,
         variadic: Option<u32>,
         (polarities, depth, on_values): (Polarities, Option<u8>, bool),
     ) {
+        let type_ = type_.into();
         self.declare(
             member,
             Declaration::External {
@@ -370,10 +385,11 @@ impl<'s> TermBuilder<'s> {
     pub fn former(
         &mut self,
         member: Member,
-        type_: Term,
+        type_: impl Into<Term>,
         parameters: u32,
         tag: Option<crate::form::TagWidth>,
     ) {
+        let type_ = type_.into();
         self.declare(
             member,
             Declaration::Former {
@@ -389,7 +405,8 @@ impl<'s> TermBuilder<'s> {
     /// # Panics
     ///
     /// When `former` is not declared a former.
-    pub fn constructor(&mut self, member: Member, former: Member, type_: Term) {
+    pub fn constructor(&mut self, member: Member, former: Member, type_: impl Into<Term>) {
+        let type_ = type_.into();
         let constructors = match &mut self.store.members[former.index()] {
             Some(Entry {
                 declaration: Declaration::Former { .. },
@@ -529,7 +546,8 @@ impl<'s> TermBuilder<'s> {
     /// such integers are equal. `lemma` is a mention of it, at a site of
     /// its own where its block has levels. The rules read those
     /// stated and no other.
-    pub fn state_rule(&mut self, lemma: Term) {
+    pub fn state_rule(&mut self, lemma: impl Into<Term>) {
+        let lemma = lemma.into();
         self.rules.push(lemma);
     }
 
@@ -688,14 +706,14 @@ impl<'s> TermBuilder<'s> {
     /// # Panics
     ///
     /// When fewer binders stand around.
-    pub fn at(&mut self, level: BinderLevel) -> Term {
+    pub fn at(&mut self, level: BinderLevel) -> Inferable {
         let index = self
             .depth()
             .variable_of(level)
             .expect("a variable is mentioned under its binder")
             .0;
         let node = self.node(Tag::Variable, index + 1, index);
-        self.small(node)
+        Inferable::known(self.small(node))
     }
 
     /// A mention of an open binder.
@@ -703,7 +721,7 @@ impl<'s> TermBuilder<'s> {
     /// # Panics
     ///
     /// When the binder is closed.
-    pub fn variable(&mut self, variable: Variable) -> Term {
+    pub fn variable(&mut self, variable: Variable) -> Inferable {
         assert!(
             variable
                 .level
@@ -723,51 +741,54 @@ impl<'s> TermBuilder<'s> {
         self.store.mention_at(site.0.word(), import);
     }
 
-    pub fn mention(&mut self, target: Target, site: Option<Site>) -> Term {
+    pub fn mention(&mut self, target: Target, site: Option<Site>) -> Inferable {
         let site = site.map_or(0, |site| site.0.word());
         if let (Target::Imported(import), true) = (target, site != 0) {
             self.store.mention_at(site, import);
         }
         let node = self.node(Tag::Mention, pack_target(target), site);
-        self.small(node)
+        Inferable::known(self.small(node))
     }
 
     /// A sort of a class at the level of `site`, or at the lowest level
     /// where it has none.
-    pub fn sort(&mut self, class: Option<Class>, site: Option<Site>) -> Term {
+    pub fn sort(&mut self, class: Option<Class>, site: Option<Site>) -> Inferable {
         let node = self.node(
             Tag::Sort,
             pack_class(class),
             site.map_or(0, |site| site.0.word()),
         );
-        self.small(node)
+        Inferable::known(self.small(node))
     }
 
     /// A term written at `written`, as it stands at the depth now: itself
     /// where it names no binder or no binder was opened since, and
     /// otherwise the mention here of a new unknown of `written`'s
-    /// binders, which whoever writes the term solves to it. Freezing
-    /// writes the solution raised by the binders opened between
-    /// (`block.rs`). O(1).
-    pub fn standing_here(&mut self, term: Term, written: Depth) -> (Term, Option<Unknown>) {
-        if self.depth() == written || self.store.free_range(term.0) == 0 {
+    /// binders, solved to the term as it is made, so the mention is of
+    /// the term's class (`inferable.rs`). Freezing writes the solution
+    /// raised by the binders opened between (`block.rs`). O(1).
+    pub fn standing_here<C: Checkable>(&mut self, term: C, written: Depth) -> (C, Option<Unknown>) {
+        let whole: Term = term.into();
+        if self.depth() == written || self.store.free_range(whole.0) == 0 {
             return (term, None);
         }
         let detached = self.detach(written);
         let (unknown, _) = self.unknown();
+        self.solutions[unknown.index()] = Some(whole);
         self.attach(detached);
-        (self.unknown_mention(unknown), Some(unknown))
+        let mention = self.unknown_mention(unknown).term();
+        (C::of_same_form(mention, TOKEN), Some(unknown))
     }
 
     /// A term written at `written`, as it stands at `at`, which stands
     /// between `written` and the depth now (`standing_here`); none where
     /// it does not. O(1).
-    pub fn standing_at(
+    pub fn standing_at<C: Checkable>(
         &mut self,
-        term: Term,
+        term: C,
         written: Depth,
         at: Depth,
-    ) -> Option<(Term, Option<Unknown>)> {
+    ) -> Option<(C, Option<Unknown>)> {
         if !at.encloses(written) || !self.depth().encloses(at) {
             return None;
         }
@@ -779,7 +800,7 @@ impl<'s> TermBuilder<'s> {
 
     /// A new unknown of the binders open now, and the term that mentions
     /// it here.
-    pub fn unknown(&mut self) -> (Unknown, Term) {
+    pub fn unknown(&mut self) -> (Unknown, Inferable) {
         let unknown = Unknown(u32::try_from(self.solutions.len()).expect("too many unknowns"));
         self.store.unknowns.push(self.depth().0);
         self.unknown_binders.push(self.innermost_serial());
@@ -802,14 +823,14 @@ impl<'s> TermBuilder<'s> {
     /// # Panics
     ///
     /// When fewer binders are open than when it was made.
-    pub fn unknown_mention(&mut self, unknown: Unknown) -> Term {
+    pub fn unknown_mention(&mut self, unknown: Unknown) -> Inferable {
         let depth = self.depth();
         assert!(
             depth.encloses(self.unknown_depth(unknown)),
             "an unknown is mentioned under the binders it was made under"
         );
         let node = self.node(Tag::Unknown, depth.0, unknown.0);
-        self.small(node)
+        Inferable::known(self.small(node))
     }
 
     /// The binders that were open when an unknown was made: those it
@@ -820,11 +841,14 @@ impl<'s> TermBuilder<'s> {
     }
 
     /// Solves an unknown to a term under the binders it was made under.
+    /// An unknown stands wherever a term does, where the rules infer too,
+    /// so its solution is a term that infers (`inferable.rs`).
     ///
     /// # Panics
     ///
     /// When the term mentions a binder opened after the unknown was made.
-    pub fn solve(&mut self, unknown: Unknown, solution: Term) {
+    pub fn solve(&mut self, unknown: Unknown, solution: Inferable) {
+        let solution = solution.term();
         assert!(
             self.store.free_range(solution.0) <= self.unknown_depth(unknown).0,
             "a solution stands under the binders of its unknown"
@@ -837,8 +861,10 @@ impl<'s> TermBuilder<'s> {
         self.solutions[unknown.index()] = None;
     }
 
-    /// A call of `function` that gives every argument.
-    pub fn application(&mut self, function: Term, arguments: &[Term]) -> Term {
+    /// A call of `function`, whose type the rules find, that gives every
+    /// argument.
+    pub fn application(&mut self, function: Inferable, arguments: &[Term]) -> Inferable {
+        let function = function.term();
         let start = self.store.extra.len();
         let mut range = self.store.free_range(function.0);
         self.store.extra.push(function.0.word());
@@ -847,7 +873,7 @@ impl<'s> TermBuilder<'s> {
             range = range.max(self.store.free_range(argument.0));
             self.store.extra.push(argument.0.word());
         }
-        Term(self.large(Tag::Application, range, start), 0)
+        Inferable::known(Term(self.large(Tag::Application, range, start), 0))
     }
 
     /// A function type, which closes its binders.
@@ -860,21 +886,24 @@ impl<'s> TermBuilder<'s> {
         &mut self,
         kind: impl Into<Kinded<Unknown>>,
         binders: &[(Variable, Binder)],
-        result: Term,
-    ) -> Term {
-        Term(
+        result: impl Into<Term>,
+    ) -> Inferable {
+        let result = result.into();
+        Inferable::known(Term(
             self.binding(Tag::FunctionType, kind.into(), binders, Some(result)),
             0,
-        )
+        ))
     }
 
-    /// A function, which closes its binders.
+    /// A function, which closes its binders. It only checks
+    /// (`inferable.rs`).
     pub fn function(
         &mut self,
         kind: impl Into<Kinded<Unknown>>,
         binders: &[(Variable, Binder)],
-        body: Term,
+        body: impl Into<Term>,
     ) -> Term {
+        let body = body.into();
         Term(
             self.binding(Tag::Function, kind.into(), binders, Some(body)),
             0,
@@ -902,14 +931,15 @@ impl<'s> TermBuilder<'s> {
     }
 
     /// A tuple type, which closes its binders: they are its fields.
-    pub fn tuple_type(&mut self, binders: &[(Variable, Binder)]) -> Term {
-        Term(
+    pub fn tuple_type(&mut self, binders: &[(Variable, Binder)]) -> Inferable {
+        Inferable::known(Term(
             self.binding(Tag::TupleType, Kinded::Is(Kind::Runs), binders, None),
             0,
-        )
+        ))
     }
 
-    /// A value of a tuple type, one term for each field.
+    /// A value of a tuple type, one term for each field. It only checks
+    /// (`inferable.rs`).
     pub fn tuple(&mut self, fields: &[Term]) -> Term {
         let start = self.store.extra.len();
         let mut range = 0;
@@ -927,7 +957,13 @@ impl<'s> TermBuilder<'s> {
     /// # Panics
     ///
     /// Where the magnitude ends in a zero word, or zero is negative.
-    pub fn number(&mut self, type_: Term, negative: bool, magnitude: &[u32]) -> Term {
+    pub fn number(
+        &mut self,
+        type_: impl Into<Term>,
+        negative: bool,
+        magnitude: &[u32],
+    ) -> Inferable {
+        let type_ = type_.into();
         assert!(magnitude.last() != Some(&0), "a number has one spelling");
         assert!(!negative || !magnitude.is_empty(), "zero has no sign");
         let start = self.store.extra.len();
@@ -936,7 +972,7 @@ impl<'s> TermBuilder<'s> {
             .extra
             .extend([type_.0.word(), u32::from(negative), count(magnitude.len())]);
         self.store.extra.extend_from_slice(magnitude);
-        Term(self.large(Tag::Number, range, start), 0)
+        Inferable::known(Term(self.large(Tag::Number, range, start), 0))
     }
 
     /// A closed number above zero more than a value, at the type of
@@ -945,7 +981,14 @@ impl<'s> TermBuilder<'s> {
     /// # Panics
     ///
     /// Where the number is zero or ends in a zero word.
-    pub fn offset(&mut self, type_: Term, by: &[u32], rest: Term) -> Term {
+    pub fn offset(
+        &mut self,
+        type_: impl Into<Term>,
+        by: &[u32],
+        rest: impl Into<Term>,
+    ) -> Inferable {
+        let type_ = type_.into();
+        let rest = rest.into();
         assert!(
             by.last().is_some_and(|&high| high != 0),
             "a number above zero, in its one spelling"
@@ -959,11 +1002,12 @@ impl<'s> TermBuilder<'s> {
             .extra
             .extend([type_.0.word(), rest.0.word(), count(by.len())]);
         self.store.extra.extend_from_slice(by);
-        Term(self.large(Tag::Offset, range, start), 0)
+        Inferable::known(Term(self.large(Tag::Offset, range, start), 0))
     }
 
     /// The list of some values, at a type.
-    pub fn list(&mut self, type_: Term, items: &[Term]) -> Term {
+    pub fn list(&mut self, type_: impl Into<Term>, items: &[Term]) -> Inferable {
+        let type_ = type_.into();
         let start = self.store.extra.len();
         let mut range = self.store.free_range(type_.0);
         self.store
@@ -973,16 +1017,69 @@ impl<'s> TermBuilder<'s> {
             range = range.max(self.store.free_range(item.0));
             self.store.extra.push(item.0.word());
         }
-        Term(self.large(Tag::List, range, start), 0)
+        Inferable::known(Term(self.large(Tag::List, range, start), 0))
     }
 
     /// An operation only the checker writes, of the type it states, with
-    /// its parts.
+    /// its parts, each of which the rules infer: every primitive but an
+    /// array (`array`) and a list of cells seen as one (`sized`).
     ///
     /// # Panics
     ///
-    /// Where the primitive takes another count of parts.
-    pub fn primitive(&mut self, primitive: Primitive, type_: Term, parts: &[Term]) -> Term {
+    /// Where the primitive takes another count of parts, and for an array
+    /// or a list of cells seen as one.
+    pub fn primitive(
+        &mut self,
+        primitive: Primitive,
+        type_: impl Into<Term>,
+        parts: &[Inferable],
+    ) -> Inferable {
+        let type_ = type_.into();
+        assert!(
+            !matches!(primitive, Primitive::Array { .. } | Primitive::Sized),
+            "an array and a list of cells seen as one have parts that only check"
+        );
+        let parts: Vec<Term> = parts.iter().map(|part| part.term()).collect();
+        self.primitive_of(primitive, type_, &parts)
+    }
+
+    /// The values of an array where code runs (`Primitive::Array`): the
+    /// type of its cells, then its items, each checked against it.
+    pub fn array(
+        &mut self,
+        repeated: bool,
+        type_: impl Into<Term>,
+        cells: impl Into<Term>,
+        items: &[Term],
+    ) -> Inferable {
+        let type_ = type_.into();
+        let cells = cells.into();
+        let parts: Vec<Term> = std::iter::once(cells)
+            .chain(items.iter().copied())
+            .collect();
+        self.primitive_of(Primitive::Array { repeated }, type_, &parts)
+    }
+
+    /// A list of cells seen as an array (`Primitive::Sized`): the cells
+    /// and the mention that states their length, which the rules infer,
+    /// and the proof of it.
+    pub fn sized(
+        &mut self,
+        type_: impl Into<Term>,
+        cells: Inferable,
+        proof: impl Into<Term>,
+        statement: Inferable,
+    ) -> Inferable {
+        let type_ = type_.into();
+        let proof = proof.into();
+        self.primitive_of(
+            Primitive::Sized,
+            type_,
+            &[cells.term(), proof, statement.term()],
+        )
+    }
+
+    fn primitive_of(&mut self, primitive: Primitive, type_: Term, parts: &[Term]) -> Inferable {
         assert!(primitive.takes(parts.len()), "a primitive has its parts");
         let start = self.store.extra.len();
         let mut range = self.store.free_range(type_.0);
@@ -994,38 +1091,89 @@ impl<'s> TermBuilder<'s> {
             range = range.max(self.store.free_range(part.0));
             self.store.extra.push(part.0.word());
         }
-        Term(self.large(Tag::Primitive, range, start), 0)
+        Inferable::known(Term(self.large(Tag::Primitive, range, start), 0))
     }
 
-    /// The field `field`, counted from zero, of a value.
-    pub fn projection(&mut self, value: Term, field: u32) -> Term {
+    /// The field `field`, counted from zero, of a value whose type the
+    /// rules find.
+    pub fn projection(&mut self, value: Inferable, field: u32) -> Inferable {
+        let value = value.term();
         let start = self.store.extra.len();
         let range = self.store.free_range(value.0);
         self.store.extra.extend([value.0.word(), field]);
-        Term(self.large(Tag::Projection, range, start), 0)
+        Inferable::known(Term(self.large(Tag::Projection, range, start), 0))
     }
 
-    /// A value of the type `from` seen at the type `to`, along a proof
-    /// that the two are equal.
-    pub fn cast(&mut self, from: Term, to: Term, proof: Term, value: Term) -> Term {
-        Term(self.four(Tag::Cast, [from, to, proof, value]), 0)
+    /// A value of the type `from` seen at the type `to`, along a proof,
+    /// whose type the rules find, that the two are equal.
+    pub fn cast(
+        &mut self,
+        from: impl Into<Term>,
+        to: impl Into<Term>,
+        proof: Inferable,
+        value: impl Into<Term>,
+    ) -> Inferable {
+        let from = from.into();
+        let to = to.into();
+        let value = value.into();
+        Inferable::known(Term(
+            self.four(Tag::Cast, [from, to, proof.term(), value]),
+            0,
+        ))
     }
 
-    /// The proof that a family gives equal types at two equal values.
-    pub fn ap(&mut self, family: Term, left: Term, right: Term, proof: Term) -> Term {
-        Term(self.four(Tag::Ap, [family, left, right, proof]), 0)
+    /// The proof that a family, whose type the rules find, gives equal
+    /// types at two equal values.
+    pub fn ap(
+        &mut self,
+        family: Inferable,
+        left: impl Into<Term>,
+        right: impl Into<Term>,
+        proof: impl Into<Term>,
+    ) -> Inferable {
+        let left = left.into();
+        let right = right.into();
+        let proof = proof.into();
+        Inferable::known(Term(
+            self.four(Tag::Ap, [family.term(), left, right, proof]),
+            0,
+        ))
+    }
+
+    /// The one way from a term that only checks to one that infers
+    /// (`inferable.rs`): the name of a sequence that binds `value` with
+    /// `type_`, `{ x: type_ = value; x }`, written where the builder
+    /// stands. O(1).
+    pub fn bound_with_type(&mut self, value: impl Into<Term>, type_: impl Into<Term>) -> Inferable {
+        let value = value.into();
+        let type_ = type_.into();
+        let variable = self.bind();
+        let name = self.variable(variable).term();
+        let statement = Bound::Bind {
+            type_,
+            mark: None,
+            constant: false,
+            value,
+        };
+        Inferable::known(self.sequence(&[statement], &[(variable, None)], name))
     }
 
     /// A hole the checker decided (`language/proofs.md`, Proofs): its
     /// closed goal, the function type over the `locals` it reads and its
     /// hypotheses, and the words of the certificate (`arithmetic.rs`).
-    pub fn decided(&mut self, goal: Term, locals: u32, certificate: &[u32]) -> Term {
+    pub fn decided(
+        &mut self,
+        goal: impl Into<Term>,
+        locals: u32,
+        certificate: &[u32],
+    ) -> Inferable {
+        let goal = goal.into();
         let start = self.store.extra.len();
         let range = self.store.free_range(goal.0);
         self.store.extra.extend([goal.0.word(), locals]);
         self.store.extra.push(count(certificate.len()));
         self.store.extra.extend_from_slice(certificate);
-        Term(self.large(Tag::Decided, range, start), 0)
+        Inferable::known(Term(self.large(Tag::Decided, range, start), 0))
     }
 
     fn four(&mut self, tag: Tag, parts: [Term; 4]) -> Id<Node> {
@@ -1051,8 +1199,9 @@ impl<'s> TermBuilder<'s> {
         &mut self,
         statements: &[Bound],
         names: &[(Variable, Option<Name>)],
-        result: Term,
+        result: impl Into<Term>,
     ) -> Term {
+        let result = result.into();
         self.close(names.iter().map(|(variable, _)| *variable));
         let start = self.store.extra.len();
         let mut range = self.under(result, names.len());
@@ -1074,6 +1223,7 @@ impl<'s> TermBuilder<'s> {
                     ref others,
                     default,
                 } => {
+                    let value = value.term();
                     range = range
                         .max(self.under(value, before))
                         .max(self.under(type_, before));
@@ -1159,6 +1309,7 @@ impl<'s> TermBuilder<'s> {
                     value,
                     count: fields,
                 } => {
+                    let value = value.term();
                     range = range.max(self.under(value, before));
                     self.store
                         .extra
@@ -1216,7 +1367,8 @@ impl<'s> TermBuilder<'s> {
 
     /// A branch of a `match` or its motive, which closes the binders of its
     /// names.
-    pub fn branch(&mut self, names: &[(Variable, Option<Name>)], body: Term) -> Branch {
+    pub fn branch(&mut self, names: &[(Variable, Option<Name>)], body: impl Into<Term>) -> Branch {
+        let body = body.into();
         self.branch_with(names, &[], body)
     }
 
@@ -1230,8 +1382,9 @@ impl<'s> TermBuilder<'s> {
         &mut self,
         names: &[(Variable, Option<Name>)],
         hypotheses: &[Term],
-        body: Term,
+        body: impl Into<Term>,
     ) -> Branch {
+        let body = body.into();
         self.close(names.iter().map(|(variable, _)| *variable));
         let start = self.store.extra.len();
         let mut range = self.under(body, names.len());
@@ -1261,11 +1414,11 @@ impl<'s> TermBuilder<'s> {
     /// When two branches are of one constructor.
     pub fn match_(
         &mut self,
-        scrutinee: Term,
+        scrutinee: Inferable,
         motive: Branch,
         branches: &[(ConstructorNumber, Branch)],
         default: Option<Branch>,
-    ) -> Term {
+    ) -> Inferable {
         self.match_respecting(scrutinee, motive, branches, default, None)
     }
 
@@ -1277,12 +1430,13 @@ impl<'s> TermBuilder<'s> {
     /// When two branches are of one constructor.
     pub fn match_respecting(
         &mut self,
-        scrutinee: Term,
+        scrutinee: Inferable,
         motive: Branch,
         branches: &[(ConstructorNumber, Branch)],
         default: Option<Branch>,
         respects: Option<Branch>,
-    ) -> Term {
+    ) -> Inferable {
+        let scrutinee = scrutinee.term();
         let start = self.store.extra.len();
         let mut range = self
             .store
@@ -1298,7 +1452,7 @@ impl<'s> TermBuilder<'s> {
             range = range.max(self.store.free_range(branch.0));
         }
         range = range.max(self.branches(branches, 0));
-        Term(self.large(Tag::Match, range, start), 0)
+        Inferable::known(Term(self.large(Tag::Match, range, start), 0))
     }
 
     /// Writes the count of some branches, then each with the number of

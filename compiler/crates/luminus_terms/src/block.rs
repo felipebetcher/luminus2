@@ -1077,7 +1077,7 @@ impl Freezer<'_> {
     /// solutions, to a function that runs nowhere, of at most as many
     /// binders as it is given arguments: the body of that function under
     /// the arguments, and how many it takes. The solution may be the
-    /// function bound with its type (`Check::with_its_type`), a sequence
+    /// function bound with its type (`TermBuilder::bound_with_type`), a sequence
     /// of the one statement whose result is its name. None for any other
     /// term, and for a function the program wrote.
     /// O(the solutions on the way and the arguments taken).

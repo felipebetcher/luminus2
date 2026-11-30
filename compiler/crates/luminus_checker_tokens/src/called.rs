@@ -172,6 +172,7 @@ pub fn fill_and_call<'s, L: crate::layer::ReachesTokens<'s>>(
     entry: WalkEntry<'_, L>,
 ) -> Stopping<Typed> {
     let count = signs.len();
+    let function = crate::checked::inferred_here(check.tokens(), function)?;
     let callee = check.tokens().value(&function)?;
     let telescope = check.tokens().telescope(function.type_())?;
     let left_out: Vec<bool> = filled
@@ -644,6 +645,7 @@ pub fn refuted_body(
             return Ok(Tried::GivenUp(()));
         }
         let subject = check.subject();
+        let proof = crate::checked::inferred_here(check, proof)?;
         let asking = check.eliminate(Fresh::NEW, proof, &subject, Vec::new(), false)?;
         let mut step: luminus_rules::SplitStep<luminus_rules::OfMatch> =
             asking.answer(check, luminus_rules::Motive::Constant(expected))?;
@@ -770,6 +772,7 @@ pub fn constructed(check: &mut Tokens<'_>, node: Node, expected: Expected) -> St
     let mut left_out_at = vec![parameters.is_none(); count.min(count_all)];
     left_out_at.resize(count_all, true);
     let last = crate::given_last(check, &telescope, &left_out_at)?;
+    let head = crate::checked::inferred_here(check, head)?;
     let step = check.call(Fresh::NEW, head, &subject, count_all)?;
     let built = crate::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;

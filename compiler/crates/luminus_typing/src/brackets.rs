@@ -383,10 +383,10 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// What the walk refused.
-    pub fn part_apart<D: Driver<'s>, E>(
+    pub fn part_apart<D: Driver<'s>, C: luminus_terms::Checkable, E>(
         driver: &mut D,
-        walk: impl FnOnce(&mut D) -> Result<Typed, E>,
-    ) -> Result<Typed, E> {
+        walk: impl FnOnce(&mut D) -> Result<Typed<C>, E>,
+    ) -> Result<Typed<C>, E> {
         let apart = driver.check().apart_begins(false);
         let walked = walk(driver);
         driver.check().part_ends(apart, walked)
@@ -616,11 +616,11 @@ impl Later {
 impl<'s> Typing<'s> {
     /// Closes the record of a part, with what its walk answered: the
     /// part carries the record (`Check::part`).
-    pub(crate) fn part_ends<E>(
+    pub(crate) fn part_ends<C: luminus_terms::Checkable, E>(
         &mut self,
         apart: Apart,
-        walked: Result<Typed, E>,
-    ) -> Result<Typed, E> {
+        walked: Result<Typed<C>, E>,
+    ) -> Result<Typed<C>, E> {
         let walked = walked.map(|mut typed| {
             if let Some(inner) = typed.made.logged.take() {
                 self.stands(inner);

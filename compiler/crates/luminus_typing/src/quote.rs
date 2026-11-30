@@ -46,17 +46,24 @@
 //! stands at the depth of the unknown's scope and each variable is checked
 //! against that scope in O(1) (`luminus_checker_state`, `checker.rs`).
 //!
+//! A value written where the rules infer, as what an elimination takes
+//! apart, is of the class of a term that infers (`luminus_terms`,
+//! `inferable.rs`): a local written as its value that only checks, and the
+//! family of an `ap` that is a function, are bound with their types, and
+//! anything else that only checks there is refused (`of_class`).
+//!
 //! Time: O(the size of the value as a tree), and for each variable and
-//! each unknown O(1); a `match` written over its variable again adds the
-//! values of the frames copied, and a neutral opened to leave a scope
-//! what it opens to, once. Space: the term, and the neutrals that
-//! escaped.
+//! each unknown O(1); the class of a term written where the rules infer,
+//! O(the statements down the results of its sequences); a `match` written
+//! over its variable again adds the values of the frames copied, and a
+//! neutral opened to leave a scope what it opens to, once. Space: the
+//! term, and the neutrals that escaped.
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{
-    Binder, BinderLevel, Bound, Default, JoinEnds, Kind, Primitive, Site, Target as Mention, Term,
-    TermBuilder, Unknown,
+    Binder, BinderLevel, Bound, Default, Inferable, JoinEnds, Kind, Primitive, Read as _, Site,
+    Target as Mention, Term, TermBuilder, Unknown,
 };
 use luminus_work::for_rules::WorkForRules;
 
@@ -547,7 +554,7 @@ impl Quote {
             && check.occurs_as(value, scrutinee)?
         {
             self.occurred = true;
-            return Ok(Self::builder(check).at(level));
+            return Ok(Self::builder(check).at(level).term());
         }
         check.nested(|check| self.of_shape(check, value))
     }
@@ -564,7 +571,7 @@ impl Quote {
                 // as each of its levels (`Converting::sort_written`). A
                 // sort at the lowest level has no site.
                 if level == luminus_conversion::level::Found::LOWEST {
-                    return Ok(Self::builder(check).sort(class, None));
+                    return Ok(Self::builder(check).sort(class, None).term());
                 }
                 let written = check
                     .one_level(level)
@@ -581,7 +588,7 @@ impl Quote {
                         site
                     }
                 };
-                Ok(Self::builder(check).sort(class, Some(site)))
+                Ok(Self::builder(check).sort(class, Some(site)).term())
             }
             Shape::FunctionType => self.binders(check, value, Binders::FunctionType),
             Shape::Function => self.binders(check, value, Binders::Function),
@@ -595,12 +602,12 @@ impl Quote {
             Shape::Literal(literal) => match check.literal(literal) {
                 LiteralShape::Natural { of, words } => {
                     let type_ = self.value(check, of)?;
-                    Ok(Self::builder(check).number(type_, false, &words))
+                    Ok(Self::builder(check).number(type_, false, &words).term())
                 }
                 LiteralShape::Offset { of, by, rest } => {
                     let type_ = self.value(check, of)?;
                     let rest = self.value(check, rest)?;
-                    Ok(Self::builder(check).offset(type_, &by, rest))
+                    Ok(Self::builder(check).offset(type_, &by, rest).term())
                 }
                 LiteralShape::Word {
                     of,
@@ -608,7 +615,7 @@ impl Quote {
                     words,
                 } => {
                     let type_ = self.value(check, of)?;
-                    Ok(Self::builder(check).number(type_, negative, &words))
+                    Ok(Self::builder(check).number(type_, negative, &words).term())
                 }
                 LiteralShape::List {
                     of,
@@ -629,27 +636,27 @@ impl Quote {
                             )))?;
                         terms = vec![*item; count];
                     }
-                    Ok(Self::builder(check).list(type_, &terms))
+                    Ok(Self::builder(check).list(type_, &terms).term())
                 }
             },
             Shape::Rigid(mentioned, arguments) => {
                 let head = self.mention(check, mentioned);
                 match arguments {
-                    None => Ok(head),
-                    Some(arguments) => self.application(check, head, arguments),
+                    None => Ok(head.term()),
+                    Some(arguments) => Ok(self.application(check, head, arguments)?.term()),
                 }
             }
             Shape::Local(local) => match self.local(check, local) {
                 Err(Escape::OutOfScope) => match check.local_value(local) {
-                    Some(bound_to) => self.by_value(check, local, bound_to),
+                    Some(bound_to) => Ok(self.by_value(check, local, bound_to)?.term()),
                     None => Err(Escape::OutOfScope),
                 },
-                term => term,
+                term => Ok(term?.term()),
             },
             Shape::Unknown {
                 unknown,
                 environment,
-            } => self.unknown(check, unknown, environment),
+            } => Ok(self.unknown(check, unknown, environment)?.term()),
             Shape::Neutral(neutral) => {
                 if self.escaped.contains(&Value::Neutral(neutral)) {
                     return Err(Escape::OutOfScope);
@@ -780,9 +787,11 @@ impl Quote {
         let kind = check.kind_written(&telescope)?;
         let builder = Self::builder(check);
         Ok(match (of, inside) {
-            (Binders::FunctionType, Some(result)) => builder.function_type(kind, &binders, result),
+            (Binders::FunctionType, Some(result)) => {
+                builder.function_type(kind, &binders, result).term()
+            }
             (Binders::Function, Some(body)) => builder.function(kind, &binders, body),
-            _ => builder.tuple_type(&binders),
+            _ => builder.tuple_type(&binders).term(),
         })
     }
 
@@ -860,12 +869,20 @@ impl Quote {
         let zero = form.closed().iter().all(|&word| word == 0);
         let type_ = self.value(check, Value::Rigid(of))?;
         Ok(match form.rest() {
-            None => Some(Self::builder(check).number(type_, false, form.closed())),
+            None => Some(
+                Self::builder(check)
+                    .number(type_, false, form.closed())
+                    .term(),
+            ),
             Some(rest) if zero && rest != value => Some(self.value(check, rest)?),
             Some(_) if zero => None,
             Some(rest) => {
                 let rest = self.value(check, rest)?;
-                Some(Self::builder(check).offset(type_, form.closed(), rest))
+                Some(
+                    Self::builder(check)
+                        .offset(type_, form.closed(), rest)
+                        .term(),
+                )
             }
         })
     }
@@ -967,7 +984,7 @@ impl Quote {
                     names,
                     bindings,
                 } => {
-                    let value = self.value(check, value)?;
+                    let value = self.inferring(check, value)?;
                     let count = bindings.len() as u32;
                     let written = Bound::Open { value, count };
                     (written, names.into_iter().zip(bindings).collect())
@@ -983,7 +1000,7 @@ impl Quote {
                     default,
                     arms,
                 } => {
-                    let value = self.value(check, value)?;
+                    let value = self.inferring(check, value)?;
                     let type_ = self.value(check, type_)?;
                     let inside = self.bound.len();
                     let mut written = Vec::with_capacity(others.len());
@@ -1156,21 +1173,35 @@ impl Quote {
         }
         let type_ = check.nested(|check| self.value(check, type_))?;
         let cells = check.nested(|check| self.value(check, of))?;
-        terms.insert(0, cells);
-        let array = Primitive::Array {
-            repeated: repeated.is_some(),
-        };
-        Ok(Self::builder(check).primitive(array, type_, &terms))
+        Ok(Self::builder(check)
+            .array(repeated.is_some(), type_, cells, &terms)
+            .term())
     }
 
     fn application<'s>(
         &mut self,
         check: &mut Typing<'s>,
-        head: Term,
+        head: Inferable,
         arguments: Arguments,
-    ) -> Result<Term, Escape> {
+    ) -> Result<Inferable, Escape> {
         let terms = self.arguments(check, arguments)?;
         Ok(Self::builder(check).application(head, &terms))
+    }
+
+    /// A value written where the rules infer: its term, of that class
+    /// (`luminus_terms`, `inferable.rs`).
+    fn inferring<'s>(&mut self, check: &mut Typing<'s>, value: Value) -> Result<Inferable, Escape> {
+        let term = self.value(check, value)?;
+        Self::of_class(check, term)
+    }
+
+    /// A term quote wrote where the rules infer, of that class. One that
+    /// only checks is refused there as the rules refuse it: no type is at
+    /// hand to bind it with, as there is for a local written as its value
+    /// (`by_value`) or the family of an `ap` (`family`). O(the
+    /// statements of the sequences down its results).
+    fn of_class(check: &Typing<'_>, term: Term) -> Result<Inferable, Escape> {
+        Ok(check.inferring_term(term)?)
     }
 
     /// The site a mention is written at, from the reading of its block
@@ -1195,7 +1226,7 @@ impl Quote {
         Some(Self::builder(check).path(path, site))
     }
 
-    fn mention<'s>(&mut self, check: &mut Typing<'s>, mentioned: Mentioned<'s>) -> Term {
+    fn mention<'s>(&mut self, check: &mut Typing<'s>, mentioned: Mentioned<'s>) -> Inferable {
         let site = Self::written_site(check, mentioned.reading);
         let target = match mentioned.block {
             None => {
@@ -1207,7 +1238,7 @@ impl Quote {
         Self::builder(check).mention(target, site)
     }
 
-    fn local<'s>(&mut self, check: &mut Typing<'s>, local: Local) -> Result<Term, Escape> {
+    fn local<'s>(&mut self, check: &mut Typing<'s>, local: Local) -> Result<Inferable, Escape> {
         let level = match self.bound.iter().rposition(|(bound, _)| *bound == local) {
             Some(position) => {
                 if position < self.naming {
@@ -1244,7 +1275,7 @@ impl Quote {
 
     /// A local with a value, written as that value where it is
     /// mentioned. A local with none escapes.
-    fn defined<'s>(&mut self, check: &mut Typing<'s>, local: Local) -> Result<Term, Escape> {
+    fn defined<'s>(&mut self, check: &mut Typing<'s>, local: Local) -> Result<Inferable, Escape> {
         let Some(value) = check.local_value(local) else {
             return Err(Escape::OutOfScope);
         };
@@ -1256,59 +1287,45 @@ impl Quote {
         term
     }
 
-    /// A local written as its value where it is mentioned. A tuple and a
-    /// function have no type of their own, which the driver of a finished term
-    /// finds only against one: such a value is the name of a sequence
-    /// that binds it with the type of the local, as the solution of an
-    /// unknown is (`Writer::bound_with_type`).
+    /// A local written as its value where it is mentioned, which stands
+    /// where the local did, where the rules may infer: a value whose term
+    /// only checks, a tuple or a function, is bound with the type of the
+    /// local (`TermBuilder::bound_with_type`).
     fn by_value<'s>(
         &mut self,
         check: &mut Typing<'s>,
         local: Local,
         value: Value,
-    ) -> Result<Term, Escape> {
-        let checked_only = matches!(check.force(value)?, Value::Tuple(_) | Value::Function(_));
+    ) -> Result<Inferable, Escape> {
         let term = self.value(check, value)?;
-        if !checked_only {
-            return Ok(term);
+        match check.work().inferable(term) {
+            Ok(term) => Ok(term),
+            Err(term) => {
+                let type_ = check.local_type(local);
+                let type_term = self.value(check, type_)?;
+                Ok(Self::builder(check).bound_with_type(term, type_term))
+            }
         }
-        let type_ = check.local_type(local);
-        let type_term = self.value(check, type_)?;
-        Ok(Self::bound_with_type(check, term, type_term))
-    }
-
-    /// A term the driver of a finished term only checks, a function or a tuple,
-    /// written where it infers: the name of a sequence that binds it with
-    /// its type (`Writer::bound_with_type`). O(1).
-    fn bound_with_type(check: &mut Typing<'_>, term: Term, type_term: Term) -> Term {
-        let builder = Self::builder(check);
-        let variable = builder.bind();
-        let name = builder.variable(variable);
-        let statement = Bound::Bind {
-            type_: type_term,
-            mark: None,
-            constant: false,
-            value: term,
-        };
-        builder.sequence(&[statement], &[(variable, None)], name)
     }
 
     /// The family of an `ap`, which its rule infers. A family is a
-    /// function of one binder to a type, and a function has no type of
-    /// its own (`Check::inferable_term`): where the family is written as
-    /// one, it is bound with the function type of its binder to the sort
-    /// of the family at `left`, as the checker writes the family of a
-    /// cast it makes (`casts.rs`, `family_of`). O(the family as a term).
+    /// function of one binder to a type, and a function only checks:
+    /// where the family is written as one, it is bound with the function
+    /// type of its binder to the sort of the family at `left`
+    /// (`TermBuilder::bound_with_type`), as the checker writes the family
+    /// of a cast it makes (`casts.rs`, `family_of`). O(the family as a
+    /// term).
     fn family<'s>(
         &mut self,
         check: &mut Typing<'s>,
         family: Value,
         left: Value,
-    ) -> Result<Term, Escape> {
+    ) -> Result<Inferable, Escape> {
         let term = check.nested(|check| self.value(check, family))?;
-        if check.inferable_term(term) {
-            return Ok(term);
-        }
+        let term = match check.work().inferable(term) {
+            Ok(term) => return Ok(term),
+            Err(term) => term,
+        };
         let luminus_terms::Form::Function { kind, binders, .. } =
             luminus_terms::Read::form(check.work(), term)
         else {
@@ -1326,7 +1343,7 @@ impl Quote {
         let builder = Self::builder(check);
         let variable = builder.bind();
         let type_term = builder.function_type(kind, &[(variable, binder)], sort);
-        Ok(Self::bound_with_type(check, term, type_term))
+        Ok(builder.bound_with_type(term, type_term))
     }
 
     fn unknown<'s>(
@@ -1334,7 +1351,7 @@ impl Quote {
         check: &mut Typing<'s>,
         unknown: Unknown,
         environment: Environment,
-    ) -> Result<Term, Escape> {
+    ) -> Result<Inferable, Escape> {
         // A term closed over the locals of its scope writes them as its
         // own binders, and an unknown of that scope is solved over the
         // locals themselves: its type and its solution would read the
@@ -1387,7 +1404,7 @@ impl Quote {
         check: &mut Typing<'s>,
         unknown: Unknown,
         solved: Unknown,
-    ) -> Result<Term, Escape> {
+    ) -> Result<Inferable, Escape> {
         let type_ = check.entries().type_of(unknown).ok_or(Wrong::malformed())?;
         quote(check, type_, Target::ScopeOf(solved))?;
         let restricted = check.unknown_beside(solved, type_)?;
@@ -1452,8 +1469,7 @@ impl Quote {
                     .evaluating(|machine, work| machine.constructor_of(work, opened))?
                     .is_some();
             if written {
-                let value = check.field_of(opened, field)?;
-                return self.value(check, value);
+                return self.settled_field(check, (of, opened), field);
             }
         }
         // A `match` on a variable that now stands for a value is written
@@ -1478,7 +1494,7 @@ impl Quote {
         let inner = match shape.of {
             Some(_) if let Some(level) = abstracted => {
                 self.occurred = true;
-                Self::builder(check).at(level)
+                Self::builder(check).at(level).term()
             }
             Some(of) => check.nested(|check| self.of_neutral(check, of))?,
             // The scrutinee at the head of a call is its binder, as it is
@@ -1488,15 +1504,15 @@ impl Quote {
                 && Value::Local(*local) == scrutinee =>
             {
                 self.occurred = true;
-                Self::builder(check).at(level)
+                Self::builder(check).at(level).term()
             }
             None => match shape.head {
-                HeadShape::Local(local) => self.local(check, local)?,
+                HeadShape::Local(local) => self.local(check, local)?.term(),
                 HeadShape::Unknown {
                     unknown,
                     environment,
-                } => self.unknown(check, unknown, environment)?,
-                HeadShape::Definition(mentioned) => self.mention(check, mentioned),
+                } => self.unknown(check, unknown, environment)?.term(),
+                HeadShape::Definition(mentioned) => self.mention(check, mentioned).term(),
                 HeadShape::Member(member) => self.value(check, member)?,
                 HeadShape::Join { sequence, cursor } => {
                     let mut reader = check.stopped_sequence(sequence, cursor)?;
@@ -1542,14 +1558,16 @@ impl Quote {
                     match seen {
                         Some(Seen::Sized(statement)) => {
                             let statement = part(check, statement)?;
-                            Self::builder(check).primitive(
-                                Primitive::Sized,
-                                to,
-                                &[value, proof, statement],
-                            )
+                            let cells = Self::of_class(check, value)?;
+                            let statement = Self::of_class(check, statement)?;
+                            Self::builder(check).sized(to, cells, proof, statement)
                         }
-                        _ => Self::builder(check).cast(from, to, proof, value),
+                        _ => {
+                            let proof = Self::of_class(check, proof)?;
+                            Self::builder(check).cast(from, to, proof, value)
+                        }
                     }
+                    .term()
                 }
                 HeadShape::Ap {
                     family,
@@ -1563,7 +1581,7 @@ impl Quote {
                     };
                     let left = part(check, left)?;
                     let (right, proof) = (part(check, right)?, part(check, proof)?);
-                    Self::builder(check).ap(family, left, right, proof)
+                    Self::builder(check).ap(family, left, right, proof).term()
                 }
                 // A cut or a mend: its parts, evaluated where it stood,
                 // written back.
@@ -1587,7 +1605,13 @@ impl Quote {
                         })?;
                         written.push(check.nested(|check| self.value(check, value))?);
                     }
-                    Self::builder(check).primitive(primitive, written[0], &written[1..])
+                    let mut inferred = Vec::with_capacity(written.len() - 1);
+                    for part in &written[1..] {
+                        inferred.push(Self::of_class(check, *part)?);
+                    }
+                    Self::builder(check)
+                        .primitive(primitive, written[0], &inferred)
+                        .term()
                 }
                 // Its goal, closed, written back as the type it is, with
                 // its certificate as it is, and read again in the block it
@@ -1614,15 +1638,20 @@ impl Quote {
                     check.decided_reads(value, locals, &certificate)?;
                     let goal = check.nested(|check| self.value(check, value))?;
                     let builder = Self::builder(check);
-                    builder.decided(goal, locals, &certificate)
+                    builder.decided(goal, locals, &certificate).term()
                 }
             },
         };
+        // What an elimination takes apart, the rules infer.
         match shape.elimination {
             None => Ok(inner),
-            Some(EliminationShape::Apply(arguments)) => self.application(check, inner, arguments),
+            Some(EliminationShape::Apply(arguments)) => {
+                let inner = Self::of_class(check, inner)?;
+                Ok(self.application(check, inner, arguments)?.term())
+            }
             Some(EliminationShape::Project(field)) => {
-                Ok(Self::builder(check).projection(inner, field))
+                let inner = Self::of_class(check, inner)?;
+                Ok(Self::builder(check).projection(inner, field).term())
             }
             Some(EliminationShape::Match(closure)) => {
                 // Where the value the `match` takes apart is the scrutinee
@@ -1638,6 +1667,7 @@ impl Quote {
                     }
                     _ => None,
                 };
+                let inner = Self::of_class(check, inner)?;
                 self.match_written(check, (inner, over), closure)
             }
             Some(EliminationShape::Address(type_, field)) => {
@@ -1650,7 +1680,10 @@ impl Quote {
                     constructor: field.constructor(),
                     field: field.field(),
                 };
-                Ok(Self::builder(check).primitive(primitive, type_, &[inner]))
+                let inner = Self::of_class(check, inner)?;
+                Ok(Self::builder(check)
+                    .primitive(primitive, type_, &[inner])
+                    .term())
             }
             Some(EliminationShape::View(type_, values)) => {
                 let node = check.state().region()[type_];
@@ -1658,9 +1691,13 @@ impl Quote {
                     machine.argument(work, node.instance(), node.term(), node.environment())
                 })?;
                 let type_ = check.nested(|check| self.value(check, type_))?;
-                let mut parts = vec![inner];
-                parts.extend(self.arguments(check, values)?);
-                Ok(Self::builder(check).primitive(Primitive::View, type_, &parts))
+                let mut parts = vec![Self::of_class(check, inner)?];
+                for value in self.arguments(check, values)? {
+                    parts.push(Self::of_class(check, value)?);
+                }
+                Ok(Self::builder(check)
+                    .primitive(Primitive::View, type_, &parts)
+                    .term())
             }
             // The statement stands for the neutral: its value is written
             // by the reader, which reads it where the sequence stopped.
@@ -1669,6 +1706,33 @@ impl Quote {
                 self.sequence(check, reader)
             }
         }
+    }
+
+    /// A field of a value written with a constructor at its weak head, in
+    /// a message: the value of the field, which stands where its neutral
+    /// did, where the rules may infer, as the function of a call: a value
+    /// that only checks, a function, is bound with the type of the field
+    /// (`TermBuilder::bound_with_type`), which a message writes as the
+    /// value (`luminus_checker_report`, `printer.rs`). Where that type is
+    /// not on the head of the value, it is written as it is, and refused
+    /// where the rules infer it (`of_class`). O(the value as a term).
+    fn settled_field<'s>(
+        &mut self,
+        check: &mut Typing<'s>,
+        (of, opened): (Value, Value),
+        field: u32,
+    ) -> Result<Term, Escape> {
+        let value = check.field_of(opened, field)?;
+        let term = self.value(check, value)?;
+        if check.work().inferable(term).is_ok() {
+            return Ok(term);
+        }
+        let Some(record) = check.type_of_value(of)? else {
+            return Ok(term);
+        };
+        let (_, type_) = check.field_type(record, opened, field)?;
+        let type_term = self.value(check, type_)?;
+        Ok(Self::builder(check).bound_with_type(term, type_term).term())
     }
 
     /// A `match` written back on a scrutinee already written, its motive
@@ -1682,7 +1746,7 @@ impl Quote {
     fn match_written<'s>(
         &mut self,
         check: &mut Typing<'s>,
-        (scrutinee, over): (Term, Option<Value>),
+        (scrutinee, over): (Inferable, Option<Value>),
         closure: Closure,
     ) -> Result<Term, Escape> {
         let bound = self.bound.len();
@@ -1739,7 +1803,8 @@ impl Quote {
         Ok(check
             .work_mut()
             .builder
-            .match_respecting(scrutinee, motive, &branches, default, respects))
+            .match_respecting(scrutinee, motive, &branches, default, respects)
+            .term())
     }
 
     /// A `match` that takes apart a variable that now stands for a value
@@ -1795,7 +1860,7 @@ impl Quote {
         let call = builder.variable(name);
         let call = builder.application(call, &[argument]);
         let statement = Bound::Bind {
-            type_: function_type,
+            type_: function_type.term(),
             mark: None,
             constant: false,
             value: function,
@@ -1846,7 +1911,7 @@ impl Quote {
         let call = builder.variable(name);
         let call = builder.application(call, &[argument]);
         let statement = Bound::Bind {
-            type_: function_type,
+            type_: function_type.term(),
             mark: None,
             constant: false,
             value: function,

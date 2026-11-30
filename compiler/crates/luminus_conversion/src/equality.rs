@@ -174,7 +174,7 @@ fn fields_with_no_name(count: usize) -> OwnBlock {
         let fields: Vec<_> = (0..count)
             .map(|_| {
                 let field = Binder {
-                    type_: nothing,
+                    type_: nothing.term(),
                     name: None,
                     mark: None,
                     constant: false,
@@ -223,13 +223,13 @@ fn conjunction(count: usize) -> OwnBlock {
             .iter()
             .map(|type_| {
                 let variable = builder.variable(*type_);
-                (builder.bind(), unnamed(variable))
+                (builder.bind(), unnamed(variable.term()))
             })
             .collect();
         let tuple = builder.tuple_type(&fields);
         let binders: Vec<_> = types
             .iter()
-            .map(|type_| (*type_, unnamed(nothing)))
+            .map(|type_| (*type_, unnamed(nothing.term())))
             .collect();
         let function = builder.function(Kind::Erased, &binders, tuple);
         let member = builder.reserve();
@@ -266,9 +266,9 @@ fn both_ways() -> &'static (Arc<Block>, Term) {
             let from = builder.variable(from);
             let variable = builder.bind();
             let to = builder.variable(to);
-            let binder = binder(builder, name, from);
+            let binder = binder(builder, name, from.term());
             let arrow = builder.function_type(Kind::Erased, &[(variable, binder)], to);
-            binder_of(builder, field, arrow)
+            binder_of(builder, field, arrow.term())
         };
         fn binder_of(builder: &mut TermBuilder, name: &str, type_: Term) -> Binder {
             Binder {
@@ -285,8 +285,8 @@ fn both_ways() -> &'static (Arc<Block>, Term) {
         let back_field = builder.bind();
         let both = builder.tuple_type(&[(to_field, to), (back_field, back)]);
         let binders = [
-            (first, binder(&mut builder, "A", nothing)),
-            (second, binder(&mut builder, "B", nothing)),
+            (first, binder(&mut builder, "A", nothing.term())),
+            (second, binder(&mut builder, "B", nothing.term())),
         ];
         let function = builder.function(Kind::Erased, &binders, both);
         let member = builder.reserve();

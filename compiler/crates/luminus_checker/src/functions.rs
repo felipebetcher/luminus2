@@ -571,7 +571,8 @@ pub(crate) fn lambda<'s>(
                             return Err(luminus_rules::Wrong::malformed().into());
                         };
                         let typed = luminus_rules::Typing::part_apart(check, |check| {
-                            check.variable(Fresh::NEW, binder)
+                            let variable = check.variable(Fresh::NEW, binder)?;
+                            luminus_checker_tokens::checked::inferred_here(check, variable)
                         })?;
                         let mut writing = writing(check)?;
                         writing.new_statement();

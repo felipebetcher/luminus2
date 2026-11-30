@@ -295,6 +295,25 @@ it again (`Check::take_owed`). What the checker
 searches, the solution of an unknown, it writes through quote too, and
 the rules check it against the unknown's type as they give it (Unknowns).
 
+A term is of one of two classes (`luminus_terms`, `inferable.rs`), as an
+`ITerm` and a `CTerm` are two types in Löh, McBride and Swierstra's
+tutorial implementation of a dependently typed calculus: every term is
+checked against a type, and an `Inferable` is one whose type the rules
+find from it. A function, a tuple and a sequence that takes a value apart
+only check. Where the rules infer a value, the principal part of an
+elimination (the function of a call, the value a field is read of or a
+statement opens or takes apart, the scrutinee of a `match`), the family of
+an `ap`, the proof of a `cast` and the parts of a primitive, the builder
+takes an `Inferable`, the form read back gives one, and the rule a driver
+gives the part to takes a `Typed<Inferable>`. An unknown stands wherever a
+term does, so its solution is one too. The one way from a term that only
+checks to one that infers is the sequence that binds it with its type and
+gives its name, `{ x: T = e; x }`: one function writes it
+(`TermBuilder::bound_with_type`), and one rule types it over the term
+written, for a part a driver gives where the rules infer
+(`Check::with_its_type`, `luminus_writer`). A type stays a term of any
+class: the rules check that it is one.
+
 ## The checker
 
 The checker reads what a block is read from in `luminus_names` (the

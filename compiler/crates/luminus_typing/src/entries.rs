@@ -53,7 +53,7 @@
 
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::Unknown;
-use luminus_terms::{BinderLevel, Depth, Read as _, Term};
+use luminus_terms::{BinderLevel, Depth, Inferable, Read as _, Term};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Typing;
@@ -344,10 +344,10 @@ impl<'s> Typing<'s> {
     pub(crate) fn give_entry(
         &mut self,
         unknown: Unknown,
-        value: Term,
+        value: Inferable,
         showing: Showing<'_>,
     ) -> Result<(), Refusal> {
-        let (type_, environment, refined) = self.open_entry(unknown, value)?;
+        let (type_, environment, refined) = self.open_entry(unknown, value.term())?;
         let shown = match showing.0 {
             Shows::Nothing => {
                 return self.refined_as(refined, |check| {
@@ -375,11 +375,11 @@ impl<'s> Typing<'s> {
     fn checked_given(
         &mut self,
         unknown: Unknown,
-        value: Term,
+        value: Inferable,
         type_: Value,
         environment: Environment,
     ) -> Result<(), Refusal> {
-        let waits = self.shown(value, environment, type_)?;
+        let waits = self.shown(value.term(), environment, type_)?;
         self.filled(unknown, value);
         if waits.is_some() {
             self.recheck_at_end(unknown);
@@ -454,8 +454,13 @@ impl<'s> Typing<'s> {
     /// Writes the value of an entry and notes it given, for a checkpoint
     /// to take back: the one writer of a value, behind `give_entry` and
     /// `give_part`. O(1).
-    fn filled(&mut self, unknown: Unknown, value: Term) {
+    fn filled(&mut self, unknown: Unknown, value: Inferable) {
         self.work_mut().fill(unknown, value);
+        self.noted_given(unknown);
+    }
+
+    /// Notes an entry given, for a checkpoint to take back. O(1).
+    fn noted_given(&mut self, unknown: Unknown) {
         let attempts = self.attempts();
         self.entries_mut().note_given(unknown, attempts);
     }
@@ -487,7 +492,7 @@ impl<'s> Typing<'s> {
         self.reading_back(true);
         let typed = match read {
             ReadAs::Checked(expected) => self.check_term(term, environment, expected),
-            ReadAs::Inferred => self.infer(term, environment),
+            ReadAs::Inferred => self.infer_written(term, environment),
             ReadAs::Signature(signature) => self.infer_signature(term, environment, signature),
         };
         if let Ok(typed) = &typed {
@@ -499,9 +504,10 @@ impl<'s> Typing<'s> {
         typed
     }
 
-    /// Reads a value written back as an operand where the part stands, at
-    /// the type expected where one is and the term is not inferable: what
-    /// its comparisons leave blocked is handed back, as `read_at` says.
+    /// Reads a value written back as an operand where the part stands:
+    /// inferred where its class is that of a term whose type the rules
+    /// find, and checked against the type expected otherwise: what its
+    /// comparisons leave blocked is handed back, as `read_at` says.
     pub(crate) fn operand_read(
         &mut self,
         term: Term,
@@ -509,29 +515,25 @@ impl<'s> Typing<'s> {
         expected: Option<Value>,
     ) -> Result<crate::typed::Typed, Refusal> {
         let around = std::mem::replace(&mut self.reading_back, true);
-        let typed = match expected {
-            Some(expected) if !self.inferable_term(term) => {
-                self.check_term(term, environment, expected)
-            }
-            _ => self.infer(term, environment),
+        let typed = match (self.work().inferable(term), expected) {
+            (Ok(inferable), _) => self
+                .infer(inferable, environment)
+                .map(crate::typed::Typed::from),
+            (Err(term), Some(expected)) => self.check_term(term, environment, expected),
+            (Err(term), None) => self.infer_written(term, environment),
         };
         self.reading_back = around;
         typed
     }
 
     /// Gives an entry the writer made to stand for a term under fewer
-    /// binders (`Work::raise`) that term: its row is the term's type
+    /// binders (`Work::raise`), which the builder solved to that term as
+    /// it made it, of the class of the term: its row is the term's type
     /// in the term's environment, and what typed the term there shows it
     /// (a part, a statement a rule wrote), so the term is not read again.
     /// It is new, so it is open, and the raise made it at the term's own
     /// depth. O(1).
-    pub(crate) fn give_part(
-        &mut self,
-        unknown: Unknown,
-        term: Term,
-        type_: Value,
-        environment: Environment,
-    ) {
+    pub(crate) fn give_part(&mut self, unknown: Unknown, type_: Value, environment: Environment) {
         // Given at once, so no solution is ever written over its depth:
         // its row is the part's, and `entry_made`'s check is for an entry
         // that stays open.
@@ -544,6 +546,6 @@ impl<'s> Typing<'s> {
                 refined,
             },
         );
-        self.filled(unknown, term);
+        self.noted_given(unknown);
     }
 }

@@ -8,8 +8,9 @@
 use std::sync::Arc;
 
 use luminus_terms::{
-    Acts, Block, Branch, BranchForm, Declaration, Depth, Form, FreezeError, Import, Known, Member,
-    Name, Read, Site, Target, Term, TermBuilder, Unknown, Variable, Written,
+    Acts, Block, Branch, BranchForm, Checkable, Declaration, Depth, Form, FreezeError, Import,
+    Inferable, Known, Member, Name, Read, Site, Target, Term, TermBuilder, Unknown, Variable,
+    Written,
 };
 
 use crate::value::Environment;
@@ -38,7 +39,7 @@ impl<'s> Writer<'s> {
         self.builder.unsolve(unknown);
     }
 
-    pub fn fill(&mut self, unknown: Unknown, value: Term) {
+    pub fn fill(&mut self, unknown: Unknown, value: Inferable) {
         self.builder.solve(unknown, value);
     }
 
@@ -90,21 +91,22 @@ impl<'s> Writer<'s> {
         }
     }
 
-    /// A term written at `written`, as it stands where the writer stands:
-    /// where it is the mention of a new unknown, the rule gives the
-    /// unknown the term (`Check::give_part`).
-    pub fn raise(&mut self, term: Term, written: Depth) -> (Term, Option<Unknown>) {
+    /// A term written at `written`, as it stands where the writer stands,
+    /// of its class: where it is the mention of a new unknown, solved to
+    /// the term as it is made, the rule makes the unknown's row
+    /// (`Check::give_part`).
+    pub fn raise<C: Checkable>(&mut self, term: C, written: Depth) -> (C, Option<Unknown>) {
         self.builder.standing_here(term, written)
     }
 
     /// A term written at `written`, as it stands at `at` (`raise`); none
     /// where `at` does not stand between `written` and the writer.
-    pub fn raise_to(
+    pub fn raise_to<C: Checkable>(
         &mut self,
-        term: Term,
+        term: C,
         written: Depth,
         at: Depth,
-    ) -> Option<(Term, Option<Unknown>)> {
+    ) -> Option<(C, Option<Unknown>)> {
         self.builder.standing_at(term, written, at)
     }
 
@@ -126,7 +128,7 @@ impl<'s> Writer<'s> {
         *self.stated.entry(target).or_insert_with(|| {
             let mention = self.builder.mention(target, site);
             self.builder.state_rule(mention);
-            mention
+            mention.term()
         })
     }
 

@@ -1,8 +1,13 @@
 //! The rules that write a term beside the node of a rule: a value written
-//! back where a node states it, a hole, and a part bound in front of the
-//! statement in work.
+//! back where a node states it, a hole, a part bound in front of the
+//! statement in work, and a term that only checks bound with its type
+//! where the rules infer (`luminus_terms`, `inferable.rs`): a solution
+//! (`solution_of`) and a part (`with_its_type`).
 //!
-//! Time: each is O(1) beside the quote of the value it writes back.
+//! Time: each is O(1) beside the quote of the value it writes back; the
+//! class of a term written where the rules infer is read down the results
+//! of its sequences, O(their statements), and one that only checks is
+//! bound at the cost of its type written back.
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
@@ -10,7 +15,7 @@ use luminus_typing::for_rules::TypingForRules;
 use luminus_work::entries::Leaned;
 use luminus_work::for_rules::WorkForRules;
 
-use luminus_terms::{Bound, Term, Unknown};
+use luminus_terms::{Bound, Inferable, Read as _, Term, Unknown};
 
 use crate::layer::Writing;
 use crate::value::{Environment, Value};
@@ -29,6 +34,16 @@ use luminus_typing::waiting::Fitted;
 use luminus_work::entries::Verdict;
 use luminus_work::run::{Refusal, Wrong};
 
+/// A writing that escaped, as a rule answers it: the unknown it waits
+/// on, or why it is refused.
+fn escaped(escape: Escape) -> Refusal {
+    match escape {
+        Escape::Waits(on) => Refusal::Stuck(on),
+        Escape::Wrong(wrong) => wrong.into(),
+        Escape::OutOfScope | Escape::Occurs => Wrong::malformed().into(),
+    }
+}
+
 /// A constructor of a `type` at its arguments: the types of its fields
 /// asked, and its value where every field was given.
 pub struct ConstructorAt {
@@ -40,8 +55,8 @@ impl<'s> Writing<'s> {
     /// The rule of a solution: an unknown is the value a comparison found
     /// it equals, written in the unknown's scope, through `renaming`
     /// where the unknown is read in another environment than its own.
-    /// A function and a tuple are written as the name of a sequence that
-    /// binds them with the type of the unknown (`bound_with_type`). What
+    /// A term that only checks is written as the name of a sequence that
+    /// binds it with the type of the unknown (`solution_of`). What
     /// writing did on the way is given up where the value cannot be
     /// written, and the answer then says why. Conversion is untyped, so
     /// nothing shows that the value has the type of the unknown: the
@@ -119,13 +134,14 @@ impl<'s> Writing<'s> {
     /// of its type (`Check::give_entry`). `mentions` is how many
     /// mentions of the block in work quote had written before it.
     fn give_written(&mut self, unknown: Unknown, term: Term, mentions: u64) -> Result<(), Escape> {
-        let term = self.with_its_type(unknown, term);
+        let type_ = self.entries().type_of(unknown).ok_or(Wrong::malformed())?;
+        let term = self.solution_of(unknown, term, type_)?;
         // No rule walked the solution where the unknown stands: what it
         // mentions of the block in work is logged as the driver of a finished term
         // logs it there.
         if self.own_written() != mentions {
             let home = self.entry_environment(unknown).ok_or(Wrong::malformed())?;
-            self.written_read(term, home)?;
+            self.written_read(term.term(), home)?;
         }
         Ok(self.give_entry(unknown, term, Showing::nothing())?)
     }
@@ -215,31 +231,49 @@ impl<'s> Writing<'s> {
         {
             arguments.push(quote_within(self, value, unknown, outer)?);
         }
-        Ok(self.work_mut().builder.application(callee, &arguments))
+        Ok(self
+            .work_mut()
+            .builder
+            .application(callee, &arguments)
+            .term())
     }
 
-    /// A term the driver of a finished term only checks (`Check::inferable`) that
-    /// solves an unknown, with the type of the unknown: written in its
-    /// scope where the type can be, and as it is otherwise. O(the type)
-    /// for such a term, and the results of its sequences otherwise.
-    fn with_its_type(&mut self, unknown: Unknown, term: Term) -> Term {
-        if self.inferable_term(term) {
-            return term;
-        }
-        let Some(type_) = self.entries().type_of(unknown) else {
-            return term;
+    /// A term written in the scope of an unknown, to solve it, of type
+    /// `type_` there, as a term that infers: an unknown stands wherever a
+    /// term does, where the rules infer too (`luminus_terms`,
+    /// `inferable.rs`). One that only checks is the name of a sequence
+    /// that binds it with that type, written in the unknown's scope
+    /// (`TermBuilder::bound_with_type`). O(the type) for a term that only
+    /// checks, and the results of its sequences otherwise.
+    ///
+    /// # Errors
+    ///
+    /// What writing the type in the unknown's scope refuses: the term
+    /// then solves nothing.
+    pub(crate) fn solution_of(
+        &mut self,
+        unknown: Unknown,
+        term: Term,
+        type_: Value,
+    ) -> Result<Inferable, Escape> {
+        let term = match self.work().inferable(term) {
+            Ok(term) => return Ok(term),
+            Err(term) => term,
         };
         let trial = self.checkpoint();
-        match quote(self, type_, Target::ScopeOf(unknown)) {
-            Ok(type_term) => {
-                self.commit(trial);
-                self.bound_with_type(unknown, term, type_term)
-            }
-            Err(_) => {
+        let type_term = match quote(self, type_, Target::ScopeOf(unknown)) {
+            Ok(type_term) => type_term,
+            Err(escape) => {
                 self.rollback(trial);
-                term
+                return Err(escape);
             }
-        }
+        };
+        self.commit(trial);
+        let builder = &mut self.work_mut().builder;
+        let detached = builder.detach(builder.unknown_depth(unknown));
+        let bound = builder.bound_with_type(term, type_term);
+        builder.attach(detached);
+        Ok(bound)
     }
 }
 
@@ -253,7 +287,7 @@ impl<'s> Writing<'s> {
     pub fn unknown_read_here(&mut self, unknown: Unknown) -> Result<Value, Wrong> {
         let term = self.work_mut().builder.unknown_mention(unknown);
         let environment = self.work().environment_now();
-        self.evaluate(term, environment)
+        self.evaluate(term.term(), environment)
     }
 
     /// The rule of the unknown that stands for a part whose walk waits
@@ -437,9 +471,11 @@ impl<'s> Writing<'s> {
             }
         };
         let fitted = Fitted::owed_now(self, (), waiting);
-        // A function or a tuple is bound with the unknown's type, which
+        // A term that only checks is bound with the unknown's type, which
         // the part fits.
-        let term = self.with_its_type(unknown, part.term());
+        let term = self
+            .solution_of(unknown, part.term(), type_)
+            .map_err(escaped)?;
         self.give_entry(unknown, term, Showing::of_type(type_))?;
         // What the part holds is taken where the unknown was.
         let holding = part.holding_taken();
@@ -490,35 +526,6 @@ impl<'s> Writing<'s> {
             }
         };
         Ok(Fitted::owed_now(self, (), waiting))
-    }
-
-    /// A function or a tuple that solves an unknown, as the name of a
-    /// sequence that binds it with the type of the unknown, written in
-    /// the unknown's scope: an unknown stands wherever a term does, and a
-    /// function and a tuple have no type of their own. The type is
-    /// written by quote in that scope; where it cannot be, the term is
-    /// as it was. O(the type) for a function or a tuple, and nothing
-    /// otherwise.
-    pub(crate) fn bound_with_type(
-        &mut self,
-        unknown: Unknown,
-        term: Term,
-        type_term: Term,
-    ) -> Term {
-        let builder = &mut self.work_mut().builder;
-        let depth = builder.unknown_depth(unknown);
-        let detached = builder.detach(depth);
-        let variable = builder.bind();
-        let name = builder.variable(variable);
-        let statement = Bound::Bind {
-            type_: type_term,
-            mark: None,
-            constant: false,
-            value: term,
-        };
-        let bound = builder.sequence(&[statement], &[(variable, None)], name);
-        builder.attach(detached);
-        bound
     }
 
     /// A value that is a type, written back and typed by the rules over
@@ -622,20 +629,89 @@ impl<'s> Writing<'s> {
         closed: &[ClosedBinder],
         signature: AwaitedSignature,
     ) -> Result<Typed, Refusal> {
-        let term = match quote_over_locals(self, type_, closed) {
-            Ok(term) => term,
-            Err(Escape::Waits(on)) => return Err(Refusal::Stuck(on)),
-            Err(Escape::Wrong(wrong)) => return Err(wrong.into()),
-            Err(Escape::OutOfScope | Escape::Occurs) => return Err(Wrong::malformed().into()),
-        };
+        let term = quote_over_locals(self, type_, closed).map_err(escaped)?;
         self.written_read_back(term, ReadAs::Signature(signature))
+    }
+
+    /// The rule of a part given where the rules infer, as the function of
+    /// a call, the value a field is read of or a statement opens or takes
+    /// apart, or the scrutinee of a `match` (`luminus_terms`,
+    /// `inferable.rs`): the part as it is where its term infers, and
+    /// otherwise the sequence that binds it with its type and gives its
+    /// name (`with_its_type_bound`). `began` is where its walk began. A
+    /// part walked apart stays apart: the sequence stands where a rule
+    /// takes it, as the part would have. O(the statements of the
+    /// sequences down its results), and the type written back where it is
+    /// bound.
+    ///
+    /// # Errors
+    ///
+    /// What binding it refuses.
+    pub fn with_its_type(
+        &mut self,
+        part: Typed,
+        began: luminus_count::log::Began,
+    ) -> Result<Typed<Inferable>, Refusal> {
+        let part = match self.inferred(part) {
+            Ok(inferred) => {
+                self.began_unused(began)?;
+                return Ok(inferred);
+            }
+            Err(part) => part,
+        };
+        match part.standing_anywhere() {
+            Ok(walked) => {
+                luminus_typing::layer::Typing::part_apart(self, move |check: &mut Self| {
+                    check.with_its_type_bound(walked, began)
+                })
+            }
+            Err(part) => self.with_its_type_bound(part, began),
+        }
+    }
+
+    /// A part that only checks, given where the rules infer: the sequence
+    /// that binds it with its type and gives its name, `{ x: T = part; x
+    /// }`, which the one writer of it writes where the writer stands
+    /// (`TermBuilder::bound_with_type`), typed by the rules of a sequence
+    /// over that term: the part bound in front of the name, from where
+    /// its walk `began` (`bind_in_front`), and the name. The answer is the
+    /// name's part, whose type the rules find. O(the type written back).
+    fn with_its_type_bound(
+        &mut self,
+        part: Typed,
+        began: luminus_count::log::Began,
+    ) -> Result<Typed<Inferable>, Refusal> {
+        let stated = self.stated_value(part.type_(), Value::sort(None), &[])?;
+        let value = self.here(&part);
+        let term = self.work_mut().builder.bound_with_type(value, stated);
+        let environment = self.work().environment_now();
+        let node = luminus_work::builder::Fresh::read(term.term(), environment);
+        let mut sequence = self.sequence(node, None, 1);
+        let binding = self.bind_in_front(&mut sequence, (part, began), None, false)?;
+        let (Value::Local(local), luminus_terms::Form::Sequence { result, .. }) =
+            (binding, self.work().form(term.term()))
+        else {
+            return Err(Wrong::malformed().into());
+        };
+        let inside = self.opened(&mut sequence)?.inside();
+        let name = luminus_work::builder::Fresh::read(result, inside);
+        let name = self.variable(name, local)?;
+        let typed = match self.sequence_ends(node, sequence, name)? {
+            luminus_typing::waiting::Next::Step(typed) => typed,
+            // No type is expected of the sequence, so its result is
+            // compared with none.
+            luminus_typing::waiting::Next::Waits(_) => return Err(Wrong::malformed().into()),
+        };
+        self.inferred(typed).map_err(|_| Wrong::malformed().into())
     }
 
     /// The rule of a part bound in front of the statement in work: a
     /// statement of the sequence that binds a name, unnamed in the
     /// source, to the part, of the type the rule found for it, which the
     /// statement states. The answer is the binding; the name's binder is
-    /// open in the writer, and the scope stands inside it. A `constant`
+    /// open in the writer, and the scope stands inside it, where the
+    /// sequence is written; where the rules read one written already, the
+    /// name's statement is read in it (`with_its_type_bound`). A `constant`
     /// is a part the checker computed (`Check::computed`). `began` is
     /// where the walk of the part began: the name is closed where what
     /// was walked since is, as the rules read the statement, and what was
@@ -665,7 +741,11 @@ impl<'s> Writing<'s> {
         let holding = part.holding_taken();
         self.take(&part)?;
         let type_ = part.type_();
-        let stated = self.stated_value(type_, Value::sort(None), &[])?;
+        let writes = self.opened(sequence)?.writes();
+        let stated = match writes {
+            true => Some(self.stated_value(type_, Value::sort(None), &[])?),
+            false => None,
+        };
         let value = self.value(&part)?;
         self.room(sequence, 1);
         let sequence = self.opened(sequence)?;
@@ -678,17 +758,19 @@ impl<'s> Writing<'s> {
             members,
         )?;
         self.local_holds(binding, holding);
-        let at = sequence.next_at();
-        let stated = self.statement_written(at, stated, Value::sort(None))?;
-        let value = self.statement_part(at, 0, &part)?;
-        sequence.push_written(Bound::Bind {
-            type_: stated,
-            mark: None,
-            constant,
-            value,
-        });
-        let name = name.map(|name| self.work_mut().builder.name(name));
-        self.named_in(sequence, name);
+        if let Some(stated) = stated {
+            let at = sequence.next_at();
+            let stated = self.statement_written(at, stated, Value::sort(None))?;
+            let value = self.statement_part(at, 0, &part)?;
+            sequence.push_written(Bound::Bind {
+                type_: stated,
+                mark: None,
+                constant,
+                value,
+            });
+            let name = name.map(|name| self.work_mut().builder.name(name));
+            self.named_in(sequence, name);
+        }
         sequence.hold(self, verdict, members);
         self.bound_since(mark);
         Ok(binding)
@@ -781,32 +863,36 @@ impl<'s> Writing<'s> {
         let depth = self.work().builder.unknown_depth(reserved.value);
         // The binder of the name, the innermost of the scope of the value.
         let name = depth.innermost().ok_or(Wrong::Misplaced)?;
+        // The name and the part are each of the type of the name, at
+        // which `reserve` made the entry: the statement shows it.
+        let shown = self.state().region()[local].type_();
         let detached = self.work_mut().builder.detach(depth);
         let term = match verdict {
             // A new value: nothing read the value of the name, which had
             // none, and the value of the name is the name itself.
             Verdict::NoTerm => {
                 self.state_mut().values().set_value(local, None);
-                Some(self.work_mut().builder.at(name))
+                Ok(self.work_mut().builder.at(name))
             }
             Verdict::Term | Verdict::Undecided => {
                 let (term, made) = self.work_mut().raise(reserved.part, name.outside());
                 if let Some(made) = made {
-                    let type_ = self.state().region()[local].type_();
-                    self.give_part(made, reserved.part, type_, reserved.environment);
+                    self.give_part(made, shown, reserved.environment);
                     self.made_as(made, luminus_work::entries::MadeAs::Raised);
                 }
-                Some(term)
+                Err(term)
             }
         };
         self.work_mut().builder.attach(detached);
-        let term = term.ok_or(Wrong::Misplaced)?;
+        let term = match term {
+            Ok(name) => name,
+            Err(part) => self
+                .solution_of(reserved.value, part, shown)
+                .map_err(escaped)?,
+        };
         if verdict == Verdict::Undecided {
             self.lean_binding(local, members);
         }
-        // The name and the part are each of the type of the name, at
-        // which `reserve` made the entry: the statement shows it.
-        let shown = self.state().region()[local].type_();
         self.give_entry(reserved.value, term, Showing::of_type(shown))?;
         self.reserved_gave(reserved.value, verdict, members);
         Ok(())
@@ -870,16 +956,18 @@ impl<'s> Writing<'s> {
             .members
             .iter()
             .any(|leaned| self.leaned_decided_as(*leaned, acts));
+        // The name and its value are each of the type of the binding, at
+        // which `decide_late` made the entry: the binding shows it.
+        let shown = self.state().region()[late.local].type_();
         let term = match new_value {
             true => {
                 self.state_mut().values().set_value(late.local, None);
                 late.name
             }
-            false => late.value,
+            false => self
+                .solution_of(late.unknown, late.value, shown)
+                .map_err(escaped)?,
         };
-        // The name and its value are each of the type of the binding, at
-        // which `decide_late` made the entry: the binding shows it.
-        let shown = self.state().region()[late.local].type_();
         self.give_entry(late.unknown, term, Showing::of_type(shown))
     }
 }
@@ -894,7 +982,7 @@ pub struct Late {
     local: crate::value::Local,
     members: Vec<Leaned>,
     value: Term,
-    name: Term,
+    name: Inferable,
     unknown: Unknown,
 }
 

@@ -40,11 +40,13 @@ fn identity_type(builder: &mut TermBuilder) -> luminus_terms::Term {
     let t_term = builder.variable(t);
     let value = builder.bind();
     let result = builder.variable(t);
-    builder.function_type(
-        Kind::Runs,
-        &[(t, binder(type_)), (value, binder(t_term))],
-        result,
-    )
+    builder
+        .function_type(
+            Kind::Runs,
+            &[(t, binder(type_.term())), (value, binder(t_term.term()))],
+            result,
+        )
+        .term()
 }
 
 #[test]
@@ -59,13 +61,13 @@ fn one_structure_is_one_term() {
         let result = builder.variable(t);
         builder.function_type(
             Kind::Runs,
-            &[(t, binder(type_)), (value, binder(t_term))],
+            &[(t, binder(type_.term())), (value, binder(t_term.term()))],
             result,
         )
     };
     let (first, second) = (build(&mut builder), build(&mut builder));
     assert_eq!(first, second);
-    assert_eq!(builder.free_range(first), depth(0));
+    assert_eq!(builder.free_range(first.term()), depth(0));
 
     // Another site is another term.
     let other_site = builder.site();
@@ -78,9 +80,9 @@ fn a_variable_is_counted_from_the_innermost_binder() {
     let (outer, inner) = (builder.bind(), builder.bind());
     let outer_term = builder.variable(outer);
     let inner_term = builder.variable(inner);
-    assert!(is_variable(builder.form(outer_term), 1));
-    assert!(is_variable(builder.form(inner_term), 0));
-    assert_eq!(builder.free_range(outer_term), depth(2));
+    assert!(is_variable(builder.form(outer_term.term()), 1));
+    assert!(is_variable(builder.form(inner_term.term()), 0));
+    assert_eq!(builder.free_range(outer_term.term()), depth(2));
 }
 
 #[test]
@@ -182,8 +184,8 @@ fn an_unknown_freezes_as_its_solution_raised_by_the_binders_between() {
     let (unknown, unknown_here) = builder.unknown();
     let value = builder.bind();
     let result = builder.variable(t);
-    let inner = builder.function_type(Kind::Runs, &[(value, binder(unknown_here))], result);
-    let outer = builder.function_type(Kind::Runs, &[(t, binder(type_))], inner);
+    let inner = builder.function_type(Kind::Runs, &[(value, binder(unknown_here.term()))], result);
+    let outer = builder.function_type(Kind::Runs, &[(t, binder(type_.term()))], inner);
     builder.external(member, outer);
 
     // The solution is written under the binders of the unknown, after
@@ -225,8 +227,8 @@ fn a_mention_of_an_unknown_under_more_binders_is_raised_by_them() {
     let (unknown, _) = builder.unknown();
     let value = builder.bind();
     let deeper = builder.unknown_mention(unknown);
-    let inner = builder.function_type(Kind::Runs, &[(value, binder(type_))], deeper);
-    let outer = builder.function_type(Kind::Runs, &[(t, binder(type_))], inner);
+    let inner = builder.function_type(Kind::Runs, &[(value, binder(type_.term()))], deeper);
+    let outer = builder.function_type(Kind::Runs, &[(t, binder(type_.term()))], inner);
     builder.external(member, outer);
     let detached = builder.detach(depth(1));
     let solution = builder.at(level(0));
@@ -262,7 +264,7 @@ fn a_solution_inside_a_raised_term_keeps_its_own_binders() {
     let t = builder.bind();
     let x = builder.bind();
     let (v, v_here) = builder.unknown();
-    let raised = builder.function_type(Kind::Runs, &[(x, binder(type_))], v_here);
+    let raised = builder.function_type(Kind::Runs, &[(x, binder(type_.term()))], v_here);
     let detached = builder.detach(builder.unknown_depth(v));
     let solution = builder.at(level(1));
     builder.attach(detached);
@@ -273,8 +275,8 @@ fn a_solution_inside_a_raised_term_keeps_its_own_binders() {
     builder.attach(detached);
     builder.solve(u, raised);
     let deeper = builder.unknown_mention(u);
-    let inner = builder.function_type(Kind::Runs, &[(y, binder(type_))], deeper);
-    let outer = builder.function_type(Kind::Runs, &[(t, binder(type_))], inner);
+    let inner = builder.function_type(Kind::Runs, &[(y, binder(type_.term()))], deeper);
+    let outer = builder.function_type(Kind::Runs, &[(t, binder(type_.term()))], inner);
     builder.external(member, outer);
 
     let block = builder.freeze().unwrap();
@@ -295,7 +297,9 @@ fn a_solution_inside_a_raised_term_keeps_its_own_binders() {
 
 /// The result of `function (T: Type, a: Type, b: Type) -> ?(b, a)`, with
 /// `?` made under `T` and solved to a function of `kind` of two binders
-/// `(x, y)` whose body `body` writes, given the level of `T`, `x` and `y`.
+/// `(x, y)` whose body `body` writes, given the level of `T`, `x` and `y`,
+/// bound with a function type of its binders, as every solution that only
+/// checks is (`TermBuilder::bound_with_type`).
 fn frozen_applied(
     kind: Kind,
     body: impl FnOnce(&mut TermBuilder, [BinderLevel; 3]) -> luminus_terms::Term,
@@ -310,10 +314,14 @@ fn frozen_applied(
     let b = builder.bind();
     let (b_term, a_term) = (builder.variable(b), builder.variable(a));
     let mention = builder.unknown_mention(unknown);
-    let applied = builder.application(mention, &[b_term, a_term]);
+    let applied = builder.application(mention, &[b_term.term(), a_term.term()]);
     let result = builder.function_type(
         Kind::Runs,
-        &[(t, binder(type_)), (a, binder(type_)), (b, binder(type_))],
+        &[
+            (t, binder(type_.term())),
+            (a, binder(type_.term())),
+            (b, binder(type_.term())),
+        ],
         applied,
     );
     builder.external(member, result);
@@ -321,7 +329,18 @@ fn frozen_applied(
     let x = builder.bind();
     let y = builder.bind();
     let written = body(&mut builder, [level(0), level(1), level(2)]);
-    let solution = builder.function(kind, &[(x, binder(type_)), (y, binder(type_))], written);
+    let solution = builder.function(
+        kind,
+        &[(x, binder(type_.term())), (y, binder(type_.term()))],
+        written,
+    );
+    let (x, y) = (builder.bind(), builder.bind());
+    let of = builder.function_type(
+        kind,
+        &[(x, binder(type_.term())), (y, binder(type_.term()))],
+        type_,
+    );
+    let solution = builder.bound_with_type(solution, of);
     builder.attach(detached);
     builder.solve(unknown, solution);
     let block = builder.freeze().unwrap();
@@ -340,13 +359,13 @@ fn frozen_applied(
 #[test]
 fn an_unknown_solved_to_a_function_and_applied_freezes_computed() {
     // `?(b, a)` with `? = function (x, y) { y }` is `a`.
-    let (block, result) = frozen_applied(Kind::Erased, |builder, [_, _, y]| builder.at(y));
+    let (block, result) = frozen_applied(Kind::Erased, |builder, [_, _, y]| builder.at(y).term());
     assert!(is_variable(block.form(result), 1));
     // With `? = function (x, y) { (T, x) }`, `(T, b)`: `T` is raised by
     // the binders between and `x` is the argument.
     let (block, result) = frozen_applied(Kind::Erased, |builder, [t, x, _]| {
         let (t, x) = (builder.at(t), builder.at(x));
-        builder.tuple(&[t, x])
+        builder.tuple(&[t.term(), x.term()])
     });
     let Form::Tuple { fields } = block.form(result) else {
         panic!("the body is a tuple");
@@ -360,14 +379,14 @@ fn an_unknown_solved_to_a_function_and_applied_freezes_computed() {
         let type_ = builder.sort(None, Some(site));
         let z = builder.bind();
         let x = builder.at(x);
-        builder.function(Kind::Erased, &[(z, binder(type_))], x)
+        builder.function(Kind::Erased, &[(z, binder(type_.term()))], x)
     });
     let Form::Function { body, .. } = block.form(result) else {
         panic!("the body is a function");
     };
     assert!(is_variable(block.form(body), 1));
     // A function that runs is written as it was, applied.
-    let (block, result) = frozen_applied(Kind::Runs, |builder, [_, _, y]| builder.at(y));
+    let (block, result) = frozen_applied(Kind::Runs, |builder, [_, _, y]| builder.at(y).term());
     assert!(matches!(block.form(result), Form::Application { .. }));
 }
 
@@ -385,8 +404,8 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
     let a = builder.bind();
     let a_term = builder.variable(a);
     let b = builder.bind();
-    let tuple_type = builder.tuple_type(&[(a, binder(sort)), (b, binder(a_term))]);
-    let tuple = builder.tuple(&[sort, outer_term]);
+    let tuple_type = builder.tuple_type(&[(a, binder(sort.term())), (b, binder(a_term.term()))]);
+    let tuple = builder.tuple(&[sort.term(), outer_term.term()]);
 
     let pair = builder.bind();
     let pair_term = builder.variable(pair);
@@ -395,13 +414,13 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
     let result = builder.variable(second);
     let projected = builder.projection(pair_term, 1);
     assert!(matches!(
-        builder.form(projected),
+        builder.form(projected.term()),
         Form::Projection { field: 1, .. }
     ));
     let sequence = builder.sequence(
         &[
             Bound::Bind {
-                type_: tuple_type,
+                type_: tuple_type.term(),
                 mark: None,
                 constant: false,
                 value: tuple,
@@ -416,7 +435,7 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
     );
     // The sequence sees the binder outside it and none of its own names.
     assert_eq!(builder.free_range(sequence), depth(1));
-    let function = builder.function(Kind::Runs, &[(outer, binder(sort))], sequence);
+    let function = builder.function(Kind::Runs, &[(outer, binder(sort.term()))], sequence);
     let member = builder.reserve();
     builder.define(member, sort, function);
     let block = builder.freeze().expect("the block is closed");
@@ -449,7 +468,7 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
         panic!("the second statement opens");
     };
     assert_eq!(names.len(), 2);
-    assert!(is_variable(block.form(value), 0));
+    assert!(is_variable(block.form(value.term()), 0));
 }
 
 #[test]
@@ -596,8 +615,8 @@ fn a_block_holds_a_structure_once_and_its_sites_beside_it() {
         let pair = |builder: &mut TermBuilder| {
             let (left, right) = (builder.site(), builder.site());
             let fields = [
-                builder.sort(None, Some(left)),
-                builder.sort(None, Some(right)),
+                builder.sort(None, Some(left)).term(),
+                builder.sort(None, Some(right)).term(),
             ];
             builder.tuple(&fields)
         };

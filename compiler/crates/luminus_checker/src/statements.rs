@@ -878,6 +878,7 @@ pub(crate) fn opened_statement<'s>(
     let opened = (|| {
         let subject = check.subject();
         let part = check.variable(Fresh::NEW, whole)?;
+        let part = luminus_checker_tokens::checked::inferred_here(check, part)?;
         bindings = check.open_statement(&mut writing.sequence, part, &subject, &interned)?;
         Ok::<_, Stop>(())
     })();

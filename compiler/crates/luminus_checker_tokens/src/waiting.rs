@@ -698,6 +698,7 @@ impl TokensStep {
             Self::Kept { binder, field, .. } => {
                 let subject = check.subject();
                 let whole = check.variable(luminus_rules::Fresh::NEW, binder)?;
+                let whole = crate::checked::inferred_here(check, whole)?;
                 Ok(check.projection(luminus_rules::Fresh::NEW, whole, &subject, field)?)
             }
             Self::View {

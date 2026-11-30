@@ -5,6 +5,7 @@ mod block;
 mod builder;
 mod bytes;
 mod form;
+mod inferable;
 mod levels;
 mod scope;
 mod share;
@@ -21,6 +22,7 @@ pub use form::{
     SequenceStatement, Site, Stated, StatementCursor, Statements, Stating, Table, TagWidth, Target,
     Term, Termination, Terms, Unknown, Written,
 };
+pub use inferable::{Checkable, Inferable};
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};
 pub use luminus_structures::Name;
 pub use scope::{Among, BinderLevel, Depth, Index, Inside, Named, Opened};

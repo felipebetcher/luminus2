@@ -27,6 +27,23 @@ only way to make one, and the block a finished one is frozen into.
   depth, and `detach_into` to stand in the scope of an unknown; each
   binder keeps the one it was opened inside, so the binders set aside
   are still known by their serials (`binder_serial`).
+- A term is of one of two classes (`inferable.rs`): every term checks
+  against a type, and an `Inferable` is one whose type the rules find
+  from it, which only this crate makes. Where the rules infer a value,
+  the function of a call, the value a field is read of, the scrutinee of
+  a `match`, the value a statement opens or takes apart, the family of an
+  `ap`, the proof of a `cast` and the parts of a primitive but those of
+  an array and a list's proof, the builder takes an `Inferable`, and the
+  form read back gives one, but for a primitive, whose parts every walk
+  reads alike. A constructor of a form that infers gives one; a
+  function, a tuple and a sequence give a `Term`, and `Read::inferable`
+  reads the class of a term by its form. The one way from a term that
+  only checks to one that infers is the sequence that binds it with its
+  type and gives its name (`TermBuilder::bound_with_type`). An unknown
+  is solved to an `Inferable` (`solve`), and one that stands for a term
+  under fewer binders (`standing_here`) is of that term's class, solved
+  to it as it is made. A type stays a `Term`. The class is held nowhere:
+  no word of a node, no table, and no byte of a block.
 - A sequence is one term: statements that each bind names for those
   after them, then a result. A statement binds one name to a value of a
   type, or one name for each field of a value, or one name for each

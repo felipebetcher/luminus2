@@ -161,7 +161,7 @@ fn names_parameter(block: &Arc<Block>, term: Term, binders: u32) -> bool {
                 function,
                 arguments,
             } => {
-                work.push(function);
+                work.push(function.term());
                 work.extend(arguments.iter());
             }
             Form::List { type_, items } => {
@@ -241,7 +241,7 @@ pub fn list_constructors(block: &Arc<Block>, type_: Term) -> Option<[Symbol; 2]>
     let Form::Application { function, .. } = block.form(type_) else {
         return None;
     };
-    let Form::Mention(target, _) = block.form(function) else {
+    let Form::Mention(target, _) = block.form(function.term()) else {
         return None;
     };
     let (of, former) = named(block, target);
@@ -274,7 +274,7 @@ fn stated(block: &Arc<Block>, type_: Term) -> Option<(u32, Term, Option<Term>)> 
     else {
         return None;
     };
-    let Form::Mention(target, _) = block.form(function) else {
+    let Form::Mention(target, _) = block.form(function.term()) else {
         return None;
     };
     let (of, member) = named(block, target);
@@ -312,7 +312,7 @@ impl Rule {
         let (_, lhs, _) = stated(block, type_)?;
         let target = match block.form(lhs) {
             Form::Mention(target, _) => target,
-            Form::Application { function, .. } => match block.form(function) {
+            Form::Application { function, .. } => match block.form(function.term()) {
                 Form::Mention(target, _) => target,
                 _ => return None,
             },
@@ -399,7 +399,7 @@ impl Rule {
                 Form::Application {
                     function,
                     arguments,
-                } => match block.form(function) {
+                } => match block.form(function.term()) {
                     Form::Mention(target, _) => (target, Some(arguments)),
                     _ => return None,
                 },
@@ -480,7 +480,7 @@ impl Rule {
     #[must_use]
     pub fn of_a_judgment(&self) -> bool {
         let target = match self.lemma.form(self.lhs) {
-            Form::Application { function, .. } => match self.lemma.form(function) {
+            Form::Application { function, .. } => match self.lemma.form(function.term()) {
                 Form::Mention(target, _) => target,
                 _ => return false,
             },

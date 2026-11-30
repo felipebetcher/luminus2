@@ -183,7 +183,7 @@ impl<'s> Typing<'s> {
 /// projections).
 fn callee_root<T: Read>(reader: &T, mut callee: Term) -> Term {
     while let Form::Projection { value, .. } = reader.form(callee) {
-        callee = value;
+        callee = value.term();
     }
     callee
 }
@@ -213,7 +213,7 @@ pub fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
         }
         let form = reader.form(term);
         if let Form::Application { function, .. } = form
-            && let Form::Variable(index) = reader.form(callee_root(reader, function))
+            && let Form::Variable(index) = reader.form(callee_root(reader, function.term()))
             && let Some(out) = inside.outside(index)
             && let Among::Binder(position) = out.among(before)
         {

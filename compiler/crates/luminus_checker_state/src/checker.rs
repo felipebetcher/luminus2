@@ -570,7 +570,7 @@ impl NeverWaits for luminus_rules::Unrefuted {}
 impl NeverWaits for luminus_rules::Mismatched {}
 impl NeverWaits for luminus_rules::NotFrozen {}
 /// A part a rule handed back, as a cast that was not written does.
-impl NeverWaits for luminus_rules::Typed {}
+impl<C> NeverWaits for luminus_rules::Typed<C> {}
 /// What a reader says of why it did not read, as words.
 impl NeverWaits for String {}
 /// The name a pattern of a binding is, where it is no pattern.

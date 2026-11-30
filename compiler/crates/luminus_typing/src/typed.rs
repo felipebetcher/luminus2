@@ -60,12 +60,21 @@
 //! too, so a value that holds a mark is no field and crosses to no thread
 //! (`judgment.rs`). One flag is read for each part taken, O(1).
 //!
+//! **The class of a part** is that of its term (`luminus_terms`,
+//! `inferable.rs`): a `Typed<Inferable>` is a part whose type the rules
+//! find from its term, which a rule takes where it infers. Only this crate
+//! says a part is of that class: by reading its term (`Check::inferred`),
+//! or where its rule read a term of that class (`Check::infer`). A rule
+//! whose part comes by the step any part answers reads the class where it
+//! writes the part (`Check::here_inferred`).
+//!
 //! Time and space: a typed term is a term, a value and its place, some
 //! fifty bytes, held on the stack of the walk; taking a part is O(the
-//! refinements in force), and raising it O(1).
+//! refinements in force), raising it O(1), and reading its class O(the
+//! statements down the results of its sequences).
 
 use luminus_count::for_rules::CountingForRules;
-use luminus_terms::{Form, Read, Term, TermBuilder, Unknown};
+use luminus_terms::{Checkable, Form, Inferable, Read, Term, TermBuilder, Unknown};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::holds::Holding;
@@ -88,10 +97,14 @@ use luminus_work::run::Wrong;
 pub struct HoldsWhat(Option<Box<Holding>>);
 
 /// A term of the block in work that a rule typed, its type, and where it
-/// was made. Only a rule makes one (the top of this module).
+/// was made. Only a rule makes one (the top of this module). Its class is
+/// that of its term (`luminus_terms`, `inferable.rs`): a `Typed<Inferable>`
+/// is a part whose type the rules find from its term, which a rule takes
+/// where it infers, as the function of a call; only the rules make one
+/// (`Check::inferred`, and `Check::with_its_type` of the writer).
 #[must_use]
-pub struct Typed {
-    pub(crate) term: Term,
+pub struct Typed<C = Term> {
+    pub(crate) term: C,
     pub(crate) type_: Value,
     pub(crate) made: Made,
     /// Its value, once a rule asked it, with the count of drops of the
@@ -106,7 +119,7 @@ pub struct Typed {
     holding: Option<Box<Holding>>,
 }
 
-impl std::fmt::Debug for Typed {
+impl<C: std::fmt::Debug> std::fmt::Debug for Typed<C> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("Typed")
@@ -156,7 +169,7 @@ fn stood_where_nothing_counts(made: &Made) -> bool {
     made.position == Position::Erased && made.logged.is_none_or(Logged::is_empty)
 }
 
-impl Typed {
+impl<C: Checkable> Typed<C> {
     /// The attempt the part was made in (`Attempts`). O(1).
     #[must_use]
     pub fn attempt(&self) -> u32 {
@@ -195,8 +208,21 @@ impl Typed {
 
     /// Its term, to read. A term alone is no part of any rule.
     #[must_use]
-    pub fn term(&self) -> Term {
+    pub fn term(&self) -> C {
         self.term
+    }
+
+    /// The same part with a term of another class: the same term, which
+    /// only this crate says is of that class.
+    pub(crate) fn with_class<D: Checkable>(self, term: D) -> Typed<D> {
+        debug_assert!(term.into() == self.term.into(), "a part keeps its term");
+        Typed {
+            term,
+            type_: self.type_,
+            made: self.made,
+            value: self.value,
+            holding: self.holding,
+        }
     }
 
     /// What may not end its value holds (`holds.rs`).
@@ -247,6 +273,14 @@ impl Typed {
     /// or to the name it is bound to.
     pub fn holding_taken(&mut self) -> Option<Box<Holding>> {
         self.holding.take()
+    }
+}
+
+/// A part whose type the rules find, which stands wherever a part does.
+impl From<Typed<Inferable>> for Typed {
+    fn from(part: Typed<Inferable>) -> Self {
+        let term = part.term.term();
+        part.with_class(term)
     }
 }
 
@@ -455,7 +489,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Misplaced` where it was walked in another position.
-    pub(crate) fn take(&mut self, part: &Typed) -> Result<(), Wrong> {
+    pub(crate) fn take<C: Checkable>(&mut self, part: &Typed<C>) -> Result<(), Wrong> {
         self.take_frame(part, false)
     }
 
@@ -467,7 +501,11 @@ impl<'s> Typing<'s> {
     ///
     /// As `take`, and `Misplaced` for a part that holds a mark taken by
     /// a rule that takes none.
-    pub(crate) fn take_frame(&mut self, part: &Typed, takes_frame: bool) -> Result<(), Wrong> {
+    pub(crate) fn take_frame<C: Checkable>(
+        &mut self,
+        part: &Typed<C>,
+        takes_frame: bool,
+    ) -> Result<(), Wrong> {
         self.take_place_frame(part, takes_frame)?;
         // What may not end it holds stands where it is taken.
         self.part_holds_taken(part)
@@ -476,16 +514,23 @@ impl<'s> Typing<'s> {
     /// A part a rule takes to read a field of it or to call it, which
     /// gives what it holds that may not end to what the rule makes
     /// (`holds.rs`).
-    pub(crate) fn take_passing(&mut self, part: &Typed) -> Result<Option<Box<Holding>>, Wrong> {
+    pub(crate) fn take_passing<C: Checkable>(
+        &mut self,
+        part: &Typed<C>,
+    ) -> Result<Option<Box<Holding>>, Wrong> {
         self.take_place(part)?;
         Ok(part.holding.clone())
     }
 
-    pub(crate) fn take_place(&mut self, part: &Typed) -> Result<(), Wrong> {
+    pub(crate) fn take_place<C: Checkable>(&mut self, part: &Typed<C>) -> Result<(), Wrong> {
         self.take_place_frame(part, false)
     }
 
-    fn take_place_frame(&mut self, part: &Typed, takes_frame: bool) -> Result<(), Wrong> {
+    fn take_place_frame<C: Checkable>(
+        &mut self,
+        part: &Typed<C>,
+        takes_frame: bool,
+    ) -> Result<(), Wrong> {
         if part.made.check != self.identity() {
             return Err(Wrong::Misplaced);
         }
@@ -523,7 +568,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn value(&mut self, typed: &Typed) -> Result<Value, Wrong> {
+    pub fn value<C: Checkable>(&mut self, typed: &Typed<C>) -> Result<Value, Wrong> {
         let now = self.state().region().dropped();
         let root = self.state().root();
         if let Some((value, found)) = typed.value.get() {
@@ -534,7 +579,7 @@ impl<'s> Typing<'s> {
                 || matches!(value, Value::Suspended(suspended)
                 if self.state().region().still(suspended).is_some_and(|node| {
                     let closure = node.closure();
-                    closure.term() == typed.term
+                    closure.term() == typed.term.into()
                         && closure.environment() == typed.made.environment
                         && closure.instance() == root
                 }));
@@ -543,27 +588,67 @@ impl<'s> Typing<'s> {
             }
         }
         let value = self.evaluating(|machine, work| {
-            machine.argument(work, root, typed.term, typed.made.environment)
+            machine.argument(work, root, typed.term.into(), typed.made.environment)
         })?;
         typed.value.set(Some((value, now)));
         Ok(value)
     }
 
     /// The term of a part as it stands under the binders open now, for
-    /// the node of the rule that takes it. O(1).
-    pub(crate) fn here(&mut self, typed: &Typed) -> Term {
-        let (term, made) = self.work_mut().raise(typed.term, typed.made.depth);
+    /// the node of the rule that takes it, of the part's class. O(1).
+    pub(crate) fn here<C: Checkable>(&mut self, typed: &Typed<C>) -> C {
+        self.raised_from(typed.term, typed)
+    }
+
+    /// The term of a part a rule writes where the rules find its type, as
+    /// `here`, from a part that comes by a step any part answers: a
+    /// constructor of the term of a cast or an `ap`, of a primitive. The
+    /// part's class is read off its term, and a part that only checks,
+    /// which its driver should have bound with its type
+    /// (`Check::with_its_type`), is refused as the driver of a finished
+    /// term refuses it. O(1) beside the reading of its class.
+    ///
+    /// # Errors
+    ///
+    /// `FunctionUnexpected`, `TupleUnexpected` or `SequenceUnexpected`
+    /// where the part only checks.
+    pub(crate) fn here_inferred(&mut self, part: &Typed) -> Result<Inferable, Wrong> {
+        let term = self.inferring_term(part.term)?;
+        Ok(self.raised_from(term, part))
+    }
+
+    /// A term of a part, of its class, raised from where the part was
+    /// made to the binders open now; where that makes an unknown, its row
+    /// is the part's (`Check::give_part`). O(1).
+    fn raised_from<C: Checkable, D: Checkable>(&mut self, term: C, part: &Typed<D>) -> C {
+        let (term, made) = self.work_mut().raise(term, part.made.depth);
         if let Some(unknown) = made {
-            self.give_part(unknown, typed.term, typed.type_, typed.made.environment);
+            self.give_part(unknown, part.type_, part.made.environment);
             self.made_as(unknown, luminus_work::entries::MadeAs::Raised);
         }
         term
     }
 
+    /// The part as one whose type the rules find, where its term is of
+    /// that class (`luminus_terms`, `inferable.rs`), to give where a rule
+    /// infers; given back where it only checks, to be bound with its
+    /// type (`Check::with_its_type`). O(the statements of the sequences
+    /// down its results).
+    ///
+    /// # Errors
+    ///
+    /// The part, where it only checks.
+    pub(crate) fn inferred(&self, part: Typed) -> Result<Typed<Inferable>, Typed> {
+        match self.work().inferable(part.term) {
+            Ok(term) => Ok(part.with_class(term)),
+            Err(_) => Err(part),
+        }
+    }
+
     /// Places the record of a part here, inside the position a rule
     /// entered for it, where the rule leaves the position before it
     /// gives the part on: whoever takes it later places nothing. O(1).
-    pub(crate) fn stands_inside(&mut self, part: &Typed) {
+    pub(crate) fn stands_inside<C: Checkable>(&mut self, part: &Typed<C>) {
         if let Some(logged) = part.made.logged {
             self.stands(logged);
         }
@@ -587,7 +672,7 @@ impl<'s> Typing<'s> {
     /// statement, solved by a stage or said open where the statement
     /// ends, as any other. A part walked in place has no events to give
     /// up. O(the locals the walk used and their uses).
-    pub fn given_up(&mut self, part: Typed) {
+    pub fn given_up<C: Checkable>(&mut self, part: Typed<C>) {
         if let Some(logged) = part.made.logged {
             self.placed_nowhere(logged);
         }
@@ -646,7 +731,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Misplaced` where the part was walked where its uses count.
-    pub fn again(&self, typed: &Typed) -> Result<Typed, Wrong> {
+    pub fn again<C: Checkable>(&self, typed: &Typed<C>) -> Result<Typed<C>, Wrong> {
         if !stood_where_nothing_counts(&typed.made) {
             return Err(Wrong::Misplaced);
         }
@@ -666,12 +751,12 @@ impl<'s> Typing<'s> {
     /// event of its own, so it is a walk apart of none, taken where the
     /// branch puts it: as the value of the binding of a name, a row there
     /// that names the scrutinee.
-    pub(crate) fn given_back(
+    pub(crate) fn given_back<C: Checkable>(
         &mut self,
-        term: Term,
+        term: C,
         type_: Value,
         environment: Environment,
-    ) -> Typed {
+    ) -> Typed<C> {
         let mut part = self.part_now(term, type_, environment);
         part.made.logged = Some(Logged::NOTHING);
         part
@@ -694,8 +779,8 @@ impl<'s> Typing<'s> {
     /// the ones outside it are those of the part's scope too. A part made
     /// under a binder closed since, or at a level past the scope now, is
     /// not. O(1) beside the levels set aside it walks.
-    pub(crate) fn in_its_scope(&self, part: &Typed) -> bool {
-        if self.work().is_closed(part.term) {
+    pub(crate) fn in_its_scope<C: Checkable>(&self, part: &Typed<C>) -> bool {
+        if self.work().is_closed(part.term.into()) {
             return true;
         }
         let Some(level) = part.made.depth.innermost() else {
@@ -707,7 +792,12 @@ impl<'s> Typing<'s> {
     /// A part of a term a rule wrote under the binders open now, read in
     /// an environment, which holds nothing that may not end: no mention
     /// of a definition stands in it as a part.
-    pub(crate) fn part_now(&mut self, term: Term, type_: Value, environment: Environment) -> Typed {
+    pub(crate) fn part_now<C: Checkable>(
+        &mut self,
+        term: C,
+        type_: Value,
+        environment: Environment,
+    ) -> Typed<C> {
         let depth = self.work().depth();
         Typed {
             term,
