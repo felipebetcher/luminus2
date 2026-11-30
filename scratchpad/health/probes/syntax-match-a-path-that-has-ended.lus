@@ -1,0 +1,41 @@
+// syntax.md, `match`, A path that has ended; values.md, `loop`, Exits: "A
+// loop with no exit has any type and agrees with any tokens, as a `match`
+// with no branch does." The count of uses ends a path at a call of a join
+// point whose function never returned (`count/src/replay.rs`, `JoinEnds`,
+// `JoinCalled`); the meeting of the branches reads its ends in
+// `checker/src/meetings.rs` (`ended_since`).
+external Token: tracked Type;
+#[instance]
+external no_mask_of_token: NoMask(Token);
+external spend: function (t: Token) -> u64;
+external die: function (code: i32) -> Empty;
+Choice = free type { Left, Right };
+// A loop whose one path dies: it has no exit and calls nothing.
+at_a_meeting = function (t: Token, c: Choice) -> u64 {
+    match c {
+        .Left { spend(t = t) }
+        .Right { loop stop { match die(code = 1) { } } } // expected: accepted
+    }
+};
+alone = function (t: Token) -> u64 {
+    loop stop { match die(code = 1) { } } // expected: accepted
+};
+// A function written in a body that calls itself is a join point too.
+// None of its paths returns: each dies or calls itself.
+by_function = function (t: Token, c: Choice) -> u64 {
+    stop = function (n: u64) -> u64 {
+        .No = n == 0 else { .Yes { match die(code = 1) { } } };
+        self(n = n - 1)
+    };
+    match c {
+        .Left { spend(t = t) }
+        .Right { stop(n = 3) } // expected: accepted, as the loop above
+    }
+};
+function_alone = function (t: Token) -> u64 {
+    stop = function (n: u64) -> u64 {
+        .No = n == 0 else { .Yes { match die(code = 1) { } } };
+        self(n = n - 1)
+    };
+    stop(n = 3) // the count alone: excused or not
+};

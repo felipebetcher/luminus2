@@ -1,0 +1,19 @@
+// theory.md, Rules, rule 5: "A `match` whose value is not in the program
+// ... runs where one of its branches runs ... One whose branches run
+// nothing runs nothing, and on a value not in the program it is allowed
+// whatever its constructors; one whose branches run is LUS4003 there."
+Choice = type { Left, Right };
+external Token: tracked Type;
+#[instance]
+external no_mask_of_token: NoMask(Token);
+external spend: function (t: Token) -> u64;
+nothing = function (c: Choice, n: u64) -> u64 {
+    match c { .Left { } .Right { } };   // a statement whose value is dropped, branches run nothing: accepted
+    n
+};
+runs = function (c: Choice, t: Token) -> u64 {
+    match c {                            // expected LUS4003: a branch runs
+        .Left { spend(t = t) }
+        .Right { spend(t = t) }
+    }
+};
