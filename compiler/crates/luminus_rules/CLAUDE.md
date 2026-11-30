@@ -690,7 +690,12 @@ The block in work is the check's writer (`Check::work`).
   the replay refuses the member, where nothing else refuses it, as
   `Misplaced` (`Counting::front_begins`, `front_out_of_place`). So a
   write where nothing runs that the driver did not ask of
-  (`Counting::may_write`) reaches nothing after it.
+  (`Counting::may_write`) reaches nothing after it. Whether a part
+  needs a statement in front at all is the rules' answer, read from the
+  mark of the calls raised that the part's `Began` holds
+  (`Check::front_needed`, `stands_leaning`), and the entry of a label
+  holds what it raised in its sequence from the mark `label_begins` made
+  (`LabelEntry::ends`): no driver holds such a mark (`Raised`).
   A statement reserved in front (`Check::reserve`, `writer/writes.rs`)
   binds its name before its part is walked: its value is an unknown of
   the scope where it stands, and the name's value is a second unknown,

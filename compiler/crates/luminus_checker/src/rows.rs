@@ -1918,7 +1918,6 @@ impl Rows {
         let kind = check.position_here().kind();
         let expected = check.sequence_type(&mut writing.sequence)?;
         let node = self.node;
-        let mark = check.raised();
         let mut bound = Vec::with_capacity(all.len());
         // The entry takes the subject the statement entered, so the label
         // stands in front from inside it.
@@ -1960,7 +1959,6 @@ impl Rows {
                 }
             }
         }
-        check.held_by_sequence(&mut writing.sequence, mark)?;
         Ok(())
     }
 

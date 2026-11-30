@@ -255,8 +255,10 @@ enum BeganBy {
 }
 
 impl Began {
-    /// The calls that are no term typed before the part was walked.
-    pub fn raised(&self) -> Raised {
+    /// The calls that are no term typed before the part was walked: the
+    /// mark the rules read what was typed since by
+    /// (`Check::front_needed`, `stands_leaning`, `bind_in_front`).
+    pub(crate) fn raised(&self) -> Raised {
         self.1
     }
 
@@ -359,19 +361,34 @@ impl Holds {
 /// How many calls that are no term were typed and are not bound yet, and
 /// how many members not decided yet the calls typed lean on: a mark to
 /// compare with later, made only by the rules (`Check::raised`), with
-/// the attempt it was made in. A driver that spends one
-/// (`Check::held_by_sequence`, `Check::stands_leaning`) is refused one
-/// made in an attempt given up, whose counts name calls taken back; one
-/// older than it should be binds more calls there, which refuses more
-/// or, for a sequence, moves calls typed inside it and no others.
+/// the attempt it was made in. No driver holds one: the rules read the
+/// mark a `Began`, a subject or a rule of their own made where the part
+/// began, so none is made later than the part, and one made in an
+/// attempt given up, whose counts name calls taken back, is refused
+/// (`alive`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Raised {
-    pub new: u32,
-    pub undecided: u32,
-    pub attempt: u32,
+    pub(crate) new: u32,
+    pub(crate) undecided: u32,
+    pub(crate) attempt: u32,
     /// The captures noted before the mark: those after it were noted by
     /// what was walked since (`capture_narrowed`).
-    pub captures: u32,
+    pub(crate) captures: u32,
+}
+
+impl Raised {
+    /// How many calls that are no term were typed, and how many members
+    /// not decided yet they leaned on, where the mark was made.
+    #[must_use]
+    pub fn counts(self) -> (u32, u32) {
+        (self.new, self.undecided)
+    }
+
+    /// The attempt it was made in (`Attempts`).
+    #[must_use]
+    pub fn attempt(self) -> u32 {
+        self.attempt
+    }
 }
 
 /// Where a part is walked: where nothing is counted, or in the counted
@@ -1796,7 +1813,7 @@ impl<'s> Counting<'s> {
     /// How many calls that are no term are typed and not bound: a mark
     /// for `verdict_since` and `bound_since`. O(1).
     #[must_use]
-    pub fn raised(&self) -> Raised {
+    pub(crate) fn raised(&self) -> Raised {
         Raised {
             new: self.count.new_values,
             undecided: self.count.undecided.len() as u32,
@@ -1809,7 +1826,7 @@ impl<'s> Counting<'s> {
     /// and is not bound: it gives a new value, it does where a member not
     /// decided yet is an action, or it is a term. O(1).
     #[must_use]
-    pub fn verdict_since(&self, mark: Raised) -> Verdict {
+    pub(crate) fn verdict_since(&self, mark: Raised) -> Verdict {
         if self.count.new_values > mark.new {
             Verdict::NoTerm
         } else if self.count.undecided.len() as u32 > mark.undecided {
@@ -1837,17 +1854,35 @@ impl<'s> Counting<'s> {
         self.count.undecided.truncate(mark.undecided as usize);
     }
 
-    /// Says that what was typed since `mark`, which leans on members not
-    /// decided yet and holds no call that is no term, stands where it is:
-    /// each member it leans on is leaned on at `spot`, refused where the
-    /// end of the block finds it an action. O(those members).
+    /// Whether the part walked since it `began` needs a statement in
+    /// front of the statement in work to name what it gives: `Term`
+    /// where it stands where it is, since it holds no call that is no
+    /// term or none may stand here, where the rules refuse it in place
+    /// (rule 6 of `language/theory.md`, Rules); `NoTerm` where it gives a
+    /// new value; `Undecided` where it does where a member not decided
+    /// yet is an action. Read from the mark the `Began` holds, so the
+    /// answer is of the part and of nothing typed before it. O(1).
+    #[must_use]
+    pub fn front_needed(&self, began: &Began) -> Verdict {
+        if !self.position_here().new_value_stands() {
+            return Verdict::Term;
+        }
+        self.verdict_since(began.raised())
+    }
+
+    /// Says that what was typed since the part `began`, which leans on
+    /// members not decided yet and holds no call that is no term, stands
+    /// where it is: each member it leans on is leaned on at `spot`,
+    /// refused where the end of the block finds it an action. O(those
+    /// members).
     ///
     /// # Errors
     ///
     /// `NewValueInsideExpression` where a call that is no term was typed
-    /// since: that one needs a name; `Misplaced` where the mark was made
-    /// in an attempt given up.
-    pub fn stands_leaning(&mut self, mark: Raised, spot: Spot) -> Result<(), Wrong> {
+    /// since: that one needs a name; `Misplaced` where the part began in
+    /// an attempt given up.
+    pub fn stands_leaning(&mut self, began: &Began, spot: Spot) -> Result<(), Wrong> {
+        let mark = began.raised();
         self.alive(mark.attempt)?;
         if self.verdict_since(mark) == Verdict::NoTerm {
             return Err(Wrong::NewValueInsideExpression);

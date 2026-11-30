@@ -125,12 +125,11 @@ fn named_or_kept(
     began: Began,
     typed: Typed,
 ) -> Stopping<(Typed, Option<Began>)> {
-    let mark = began.raised();
-    let verdict = check.verdict_since(mark);
-    // Where no call that is no term may stand, the rules refuse it where
-    // it stands (rule 6 of `language/theory.md`, Rules): it is left in
-    // place.
-    if verdict == Verdict::Term || !check.position_here().new_value_stands() {
+    // The rules say whether the part needs a statement in front: where
+    // no call that is no term may stand, they refuse it where it stands
+    // (rule 6 of `language/theory.md`, Rules), and it is left in place.
+    let verdict = check.front_needed(&began);
+    if verdict == Verdict::Term {
         return Ok((typed, Some(began)));
     }
     // Code stands here: what is left is whether a statement stands to
@@ -140,7 +139,7 @@ fn named_or_kept(
             // It stands where it is: refused where a member it leans on
             // is an action.
             let spot = check.state.place(at_node(node)).spot();
-            check.stands_leaning(mark, spot)?;
+            check.stands_leaning(&began, spot)?;
             return Ok((typed, Some(began)));
         }
         return Err(check.state.error_found_by(

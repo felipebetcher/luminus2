@@ -179,7 +179,6 @@ pub(crate) fn label<'s>(
         .chain(carried.iter().map(|handed| handed.name))
         .collect();
     let mut bound = Vec::with_capacity(names.len());
-    let mark = check.raised();
     let outcome =
         luminus_checker_tokens::in_front::write_in_front(check, statement, (), |check, ()| {
             let binding = label_bound(check, &mut writing.sequence, |check| {
@@ -231,13 +230,8 @@ pub(crate) fn label<'s>(
             }
         }
     }
-    // The entry gives the value of the sequence: what its calls give
-    // that is a new value, the sequence gives, and not the statement in
-    // work, which takes the label's parameter.
-    let held = check.held_by_sequence(&mut writing.sequence, mark);
     luminus_checker_tokens::in_front::put(check, writing);
     outcome?;
-    held?;
     stand_at(check, at_node(node));
     let Some(&(_, Value::Local(value))) = bound.get(written.len()) else {
         return Err(luminus_rules::Wrong::malformed().into());

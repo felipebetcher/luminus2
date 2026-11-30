@@ -1263,7 +1263,7 @@ impl<'s> Typing<'s> {
             held: None,
             opened_at: {
                 let raised = self.raised();
-                (raised.new, raised.undecided)
+                raised.counts()
             },
         };
         InAttempt::made(self, sequence)
@@ -3151,15 +3151,15 @@ impl<'s> Typing<'s> {
     /// `Misplaced` where the mark was made in an attempt given up, or
     /// before the sequence was opened: the calls it would move were not
     /// typed in the sequence.
-    pub fn held_by_sequence(
+    pub(crate) fn held_by_sequence(
         &mut self,
-        sequence: &mut InAttempt<Sequence>,
+        sequence: &mut Sequence,
         mark: Raised,
     ) -> Result<(), Wrong> {
-        self.alive(mark.attempt)?;
-        let sequence = sequence.open(self)?;
+        self.alive(mark.attempt())?;
         let (new, undecided) = sequence.opened_at;
-        if mark.new < new || mark.undecided < undecided {
+        let (marked_new, marked_undecided) = mark.counts();
+        if marked_new < new || marked_undecided < undecided {
             return Err(Wrong::Misplaced);
         }
         let verdict = self.verdict_since(mark);

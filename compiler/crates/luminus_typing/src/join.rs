@@ -94,7 +94,7 @@ use crate::waiting::Compared;
 use crate::waiting::GoesOn;
 use crate::waiting::Next;
 use crate::waiting::Waiting;
-use luminus_count::log::Given;
+use luminus_count::log::{Given, Raised};
 use luminus_work::builder::Fresh;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -140,6 +140,9 @@ pub struct LabelBinding {
     at: StatementAt,
     written: Option<luminus_terms::Term>,
     result: crate::typed::Expected,
+    /// The calls raised where the label began: what its entry raises
+    /// since is the sequence's (`LabelEntry::ends`).
+    raised: Raised,
 }
 
 impl LabelBinding {
@@ -178,6 +181,8 @@ pub struct DeclaringLabel {
     name: Option<Name>,
     /// The type of its sequence.
     result: Value,
+    /// The calls raised where it began.
+    raised: Raised,
 }
 
 /// The type of a join point or of a label, walked in the position its
@@ -288,6 +293,7 @@ impl InAttempt<DeclaringLabel> {
             parameters,
             written,
             result,
+            raised: declaring.raised,
         };
         match check.fit_or_waits(gives, result)? {
             Compared::Holds => Ok(Next::Step(InAttempt::made(check, typed))),
@@ -471,6 +477,7 @@ pub struct LabelTyped {
     parameters: u32,
     written: Typed,
     result: Value,
+    raised: Raised,
 }
 
 impl InAttempt<LabelTyped> {
@@ -492,6 +499,7 @@ impl InAttempt<LabelTyped> {
             parameters,
             written,
             result,
+            raised,
         } = self.taken(check)?;
         let sequence = sequence.open(check)?;
         let entry = check.entry();
@@ -520,6 +528,7 @@ impl InAttempt<LabelTyped> {
             at,
             written,
             result: check.expected(result),
+            raised,
         };
         Ok(InAttempt::made(check, binding))
     }
@@ -639,6 +648,10 @@ impl InAttempt<LabelEntry> {
         check.label_entered(&bound);
         check.enter_result(binding.result.type_());
         sequence.opened.push(Opened::Label(LabelFrame { kind }));
+        // What the entry raised gives the value of the sequence from here,
+        // and not the statement in work, which takes the label's
+        // parameter.
+        check.held_by_sequence(sequence, binding.raised)?;
         Ok(bound)
     }
 }
@@ -710,10 +723,12 @@ impl<'s> Typing<'s> {
         let result = self.asked_at(expected)?;
         let inside = self.work().environment(node);
         self.enter_type();
+        let raised = self.raised();
         let declaring = DeclaringLabel {
             inside,
             name,
             result,
+            raised,
         };
         Ok(InAttempt::made(self, declaring))
     }

@@ -10,7 +10,7 @@
 //! bound at the cost of its type written back.
 
 use luminus_conversion::for_rules::ConvertingForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::for_rules::{BeganForRules, CountingForRules};
 use luminus_typing::for_rules::{TypedForRules, TypingForRules};
 use luminus_work::entries::Leaned;
 use luminus_work::for_rules::WorkForRules;

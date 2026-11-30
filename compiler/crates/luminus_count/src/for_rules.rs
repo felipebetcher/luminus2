@@ -46,6 +46,19 @@ use luminus_work::run::Rule;
 use luminus_work::run::Spot;
 use luminus_work::run::Wrong;
 
+/// What a `Began` offers the layers above the count and no one else.
+pub trait BeganForRules {
+    /// The calls that are no term typed before the part was walked
+    /// (`Began::raised`).
+    fn raised(&self) -> Raised;
+}
+
+impl BeganForRules for Began {
+    fn raised(&self) -> Raised {
+        Began::raised(self)
+    }
+}
+
 /// What a subject offers the layers above the count and no one else: a
 /// driver hands it to a rule whole.
 pub trait SubjectForRules {
@@ -196,6 +209,14 @@ pub trait CountingForRules<'s> {
     }
     fn count_resumed(&mut self, resumed: CountResumed) {
         CountingForRules::counting_for_rules_mut(self).count_resumed(resumed)
+    }
+    #[must_use]
+    fn raised(&self) -> Raised {
+        CountingForRules::counting_for_rules(self).raised()
+    }
+    #[must_use]
+    fn verdict_since(&self, mark: Raised) -> Verdict {
+        CountingForRules::counting_for_rules(self).verdict_since(mark)
     }
     #[must_use]
     fn undecided_since<'a>(&'a self, mark: Raised) -> &'a [Leaned]
