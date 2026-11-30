@@ -1331,7 +1331,7 @@ const DECIDERS: &[Decider] = &[
                 "the proof of a pair of a cast, where the walk stands",
             ),
             (
-                "luminus_checker_tokens/src/request.rs free decide_goal",
+                "luminus_checker_tokens/src/request.rs free prove",
                 "what the search for tokens asks where it stands",
             ),
             (
@@ -2594,6 +2594,14 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
                 "the keeper of a request of a call: its moves kept in a place, or the request where its binder is asked again",
             ),
             (
+                "luminus_checker_tokens/src/facts.rs free facts_answering",
+                "inside a loop whose head waits the search reads where it stands, and a step woken there is taken up only where the loop's statement ends (`request.rs`, `not_known_inside_a_loop`)",
+            ),
+            (
+                "luminus_checker_tokens/src/lib.rs free contradicts",
+                "inside a loop whose head waits the search reads where it stands, and a step woken there is taken up only where the loop's statement ends (`request.rs`, `not_known_inside_a_loop`)",
+            ),
+            (
                 "luminus_checker_tokens/src/lib.rs free contradicts_where_paths_meet",
                 "where paths meet a path is reached by no value only where its hypotheses are proved to contradict (`language/tokens.md`, Where the hypotheses contradict)",
             ),
@@ -2640,10 +2648,6 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
             (
                 "luminus_checker_tokens/src/request.rs free decided",
                 "asked whether two are apart, one not proved the same is asked that next: proved apart, the wait does not matter",
-            ),
-            (
-                "luminus_checker_tokens/src/request.rs free prove",
-                "inside a loop whose head waits the search reads where it stands, and a step woken there is taken up only where the loop's statement ends (`scratchpad/specification/failing.md`)",
             ),
             (
                 "luminus_checker_tokens/src/request.rs free same_part",

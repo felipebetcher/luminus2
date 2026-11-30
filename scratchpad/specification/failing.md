@@ -59,10 +59,12 @@ What fails now: the class order).
   fixes the type this reads" (`tokens/a_request_fixed_later.lus`,
   `later`, written in `loop l { l.break({ ... }) }`). So inside a loop
   whose head waits, a decision of the search that waits is read as not
-  proved (`luminus_checker_tokens`, `request.rs`, `prove`, listed in
-  `WAITS` of `luminus_cli/tests/structure.rs`): LUS4008 at an address in
-  doubt (`loops/address_and_part.lus`, `started`), a fact not taken
-  (`loops/opened_parts.lus`). Passed up, the request waits there and is
+  known where it reads an address, a contradiction or a fact
+  (`luminus_checker_tokens`, `request.rs`, `not_known_inside_a_loop`,
+  listed in `WAITS` of `luminus_cli/tests/structure.rs`): LUS4008 at an
+  address in doubt (`loops/address_and_part.lus`, `started`), a fact not
+  taken (`loops/opened_parts.lus`). A move's proof inside such a loop
+  waits (`tokens/a_move_proof_fixed_later.lus` under `through-loop`). Passed up, the request waits there and is
   refused at the loop's head, LUS2002. The step must be taken up where it
   woke, inside the loop; then that exception goes.
 - A wait of the checker is one value, `Stop::Waits`, which `?` passes up

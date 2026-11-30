@@ -350,9 +350,14 @@ pub(super) struct Undecided {
 
 impl Undecided {
     /// A decision that waited on `on`: where no token answers, the
-    /// request waits for it (`language/syntax.md`, Unification).
-    fn waited(&mut self, on: luminus_rules::terms::Unknown) {
-        self.waits.get_or_insert(on);
+    /// request waits for it (`language/syntax.md`, Unification); inside a
+    /// loop whose head waits it is in doubt (`not_known_inside_a_loop`).
+    fn waited(&mut self, check: &Tokens<'_>, on: luminus_rules::terms::Unknown) {
+        if crate::request::not_known_inside_a_loop(check) {
+            self.why.get_or_insert_with(String::new);
+        } else {
+            self.waits.get_or_insert(on);
+        }
     }
 }
 
@@ -479,7 +484,7 @@ pub(super) fn compare(
     // request waits on it where no token answers (`by_address`).
     let relation = match crate::relation::relation(check, node, &asked_address, &held_address) {
         Err(Stop::Waits(on)) => {
-            doubt.waited(on);
+            doubt.waited(check, on);
             return Ok(());
         }
         relation => relation?,
@@ -523,7 +528,7 @@ pub(super) fn compare(
         // A decision that waits is read again once what it waits on is
         // solved, where no token answers now.
         Err(Stop::Waits(on)) => {
-            doubt.waited(on);
+            doubt.waited(check, on);
             return Ok(());
         }
         compared => compared?,

@@ -51,7 +51,17 @@ pub(super) fn facts_answering(
                 }
                 continue;
             }
-            match same_argument(check, node, asked.types[position], theirs, argument, false)? {
+            // A comparison that waits makes the fact wait, but inside a
+            // loop whose head waits, where it is not known
+            // (`request.rs`, `not_known_inside_a_loop`).
+            let compared =
+                match same_argument(check, node, asked.types[position], theirs, argument, false) {
+                    Err(Stop::Waits(_)) if crate::request::not_known_inside_a_loop(check) => {
+                        continue 'facts;
+                    }
+                    compared => compared?,
+                };
+            match compared {
                 Same::Converts => {}
                 Same::Proved(_) => {
                     target = check.replaced(

@@ -519,25 +519,7 @@ pub(crate) enum Proved {
 /// Decides a goal quietly, from the hypotheses where the search stands:
 /// its proof, or what was found against it. Where what it read waits on
 /// an unknown not solved yet, it waits on it (`Stop::Waits`).
-///
-/// But inside a loop whose head waits: there the search reads where it
-/// stands, a part of the head it rested on kept already
-/// (`heads::where_it_stands`), and what it still waits on is read as not
-/// proved, since a step woken there is taken up only where the statement
-/// of the loop ends, after its head is decided
-/// (`scratchpad/specification/failing.md`, a place inside a loop). The one
-/// reading of a wait as an answer in the search for tokens.
 pub(crate) fn prove(check: &mut Tokens<'_>, node: Node, goal: Value) -> Stopping<Proved> {
-    match decide_goal(check, node, goal) {
-        Err(Stop::Waits(_)) if luminus_checker_asking::heads::any_waits(check) => {
-            Ok(Proved::No(String::new()))
-        }
-        proved => proved,
-    }
-}
-
-/// `prove`, a wait passed up.
-fn decide_goal(check: &mut Tokens<'_>, node: Node, goal: Value) -> Stopping<Proved> {
     use luminus_checker_search::deciders::Quietly;
     let values = |check: &mut luminus_checker_search::layer::Searching<'_>,
                   refutation: luminus_checker_search::deciders::Refutation| {
@@ -557,4 +539,17 @@ fn decide_goal(check: &mut Tokens<'_>, node: Node, goal: Value) -> Stopping<Prov
             Quietly::NoAnswer => Proved::No(String::new()),
         },
     )
+}
+
+/// Whether a decision of the search that waits is read as not known: inside
+/// a loop whose head waits the search reads where it stands, a part of the
+/// head it rested on kept already (`heads::where_it_stands`), and what it
+/// still waits on is read as not known, since a step woken there is taken
+/// up only where the statement of the loop ends, after its head is decided
+/// (`scratchpad/specification/failing.md`, a place inside a loop). Asked
+/// of the address a request compares (`address.rs`, `Undecided`), of a
+/// contradiction (`contradicts`) and of a fact (`facts.rs`), as before
+/// waits were passed up; the step taken up where it woke would end it.
+pub(crate) fn not_known_inside_a_loop(check: &Tokens<'_>) -> bool {
+    luminus_checker_asking::heads::any_waits(check)
 }
