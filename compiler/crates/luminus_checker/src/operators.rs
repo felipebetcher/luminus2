@@ -486,7 +486,10 @@ fn arithmetic<'s>(
                 // The function over any instance of its trait.
                 return function_called(check, node, block, member, left, right);
             }
-            if !check.position_here().erased() {
+            // Where code runs the operation would be a call the operator
+            // hides; wherever nothing runs it is erased (`language/values.md`,
+            // Where an operator stands).
+            if check.position_here().compiled_code() {
                 let (trait_, field) = operation.trait_and_field();
                 return Err(beyond_numbers(
                     check,
@@ -928,7 +931,7 @@ pub(crate) fn compared<'s>(
         // no number: a call the operator would hide.
         if !proposition
             && domain.is_none()
-            && !check.position_here().erased()
+            && check.position_here().compiled_code()
             && let Some(type_) = operands.iter().find_map(|operand| match operand {
                 Operand::Walked { part, .. } => Some(part.type_()),
                 _ => None,

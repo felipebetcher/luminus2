@@ -1087,7 +1087,7 @@ impl<'s> AskingBody {
             check.leave();
         }
         check.work_mut().stand_in(node, environment);
-        let ran = check.function_ends(kind, begun);
+        let ran = check.function_ends(begun);
         let body = check.here(&body);
         let written_kind = kind;
         let typed = check.typed(node, expected.type_(), None, |builder| {

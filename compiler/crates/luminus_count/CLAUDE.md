@@ -24,9 +24,10 @@ typing's, and the count holds only where the part stood
 - `here.rs` is what a position is (`Here`): the one answer to whether
   anything is counted there, whether a type stands around, how a value
   given there is held, what code stands there and what the checker
-  computes around it. The rules make it as they enter a position; its
-  state is private to the module, and every reader, in the rules and
-  in the checker, asks `Counting::position_here`.
+  computes around it. The rules make it as they enter a position, and
+  the replay makes it again from the log with every class known; its
+  state is private to the module, and every reader, in the rules, in
+  the replay and in the checker, asks `Here`.
 - `for_rules.rs` is what this layer offers the layers above it and no
   one else (`CountingForRules`): a trait that `luminus_rules` does not re-export,
   so whoever drives the rules cannot name it. A public method of

@@ -386,43 +386,6 @@ fn in_front(
     }
 }
 
-/// The value a content of type `Content(of)` holds, read where nothing
-/// runs, where a local with an address is the content of its cell
-/// (`language/theory.md`, Rules 1): the value of a content written
-/// `.Initialized(v)`, and of any other the field `value` of a proof that
-/// it is full, `Full(content)`, which a hole asks of the stages as the
-/// binder `full` of a read asks where code runs, a hypothesis in scope or
-/// the decider of `Full` (`language/proofs.md`, Contents). So whether a
-/// content is full has one answer wherever it is read. None for a content
-/// `.Uninitialized`, which holds no value.
-pub(crate) fn full_value(
-    check: &mut Walking<'_>,
-    node: Node,
-    of: Value,
-    content: Value,
-) -> Stopping<Option<Value>> {
-    match luminus_checker_asking::heads::content_value(
-        check,
-        luminus_checker_asking::shapes::Stands::WhereTheStepStands,
-        content,
-    )? {
-        Some(value) => Ok(value),
-        None => {
-            let Some(full) =
-                luminus_checker_asking::library::library_value(check, Role::Full, &[of, content])?
-            else {
-                return Err(luminus_rules::Wrong::Malformed.into());
-            };
-            let asked = check.as_type(full)?;
-            let hole = luminus_checker_state::unknowns::Purpose::Hole;
-            let (_, proof) =
-                luminus_checker_asking::unify::unknown_at(check, asked, at_node(node), hole)?;
-            let proof = check.value(&proof)?;
-            Ok(Some(check.field_of(proof, 0)?))
-        }
-    }
-}
-
 /// The cell a local is the address of; none for any other.
 pub(crate) fn cell_of(check: &Walking<'_>, local: Local) -> Option<Cell> {
     check.logs.cells.get(&local).copied()
@@ -447,7 +410,8 @@ pub(crate) fn read(
                 Message::new("no access to the cell of this local is in scope"),
             ));
         };
-        let Some(value) = full_value(check, node, cell.held, held)? else {
+        let Some(value) = luminus_checker_asking::heads::full_value(check, node, cell.held, held)?
+        else {
             return Err(check.state.error_found_by(
                 Code::ReadOfCellNotFull,
                 "memory.md",
@@ -732,7 +696,7 @@ pub(crate) fn content_field(
     let Some(record) = check.cell_record(of)? else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
-    let Some(value) = full_value(check, node, of, content)? else {
+    let Some(value) = luminus_checker_asking::heads::full_value(check, node, of, content)? else {
         return Err(check.state.error_found_by(
             Code::ReadOfCellNotFull,
             "memory.md",

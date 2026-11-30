@@ -1,0 +1,35 @@
+// Nothing runs at the top level: a call that is no term stands nowhere in
+// the value of a definition, whether its type is written or found from the
+// value, at any depth of it, and in a part walked once its type is known.
+// The body of a function there is code, where it stands.
+//~ RULE syntax.md#definitions/the-top-level
+
+Word = free type { Of(bits: u64) };
+Resource = linear type { Of(bits: u64) };
+external make: function (word: Word) -> Resource;
+external eat: function (resource: Resource) -> u64;
+external zeroed: function () -> Word;
+external add: function (left: Word, right: Word) -> Word;
+external both: function (T: Type = _, a: T, b: T) -> T;
+fresh = function (word: Word) -> Word { .Of(bits = eat(resource = make(word))) };
+fresh_bits = function (word: Word) -> u64 { eat(resource = make(word)) };
+
+typed: Word = fresh(word = zeroed()); //~ ERROR LUS4021
+found = fresh(word = zeroed()); //~ ERROR LUS4021
+
+typed_inside: Word = add(left = fresh(word = zeroed()), right = zeroed()); //~ ERROR LUS4021
+found_inside = add(left = fresh(word = zeroed()), right = zeroed()); //~ ERROR LUS4021
+
+typed_in_a_block: Word = add(left = zeroed(), right = { kept = fresh(word = zeroed()); kept }); //~ ERROR LUS4021
+found_in_a_block = add(left = zeroed(), right = { kept = fresh(word = zeroed()); kept }); //~ ERROR LUS4021
+
+// `.Of` waits for the type `both` gives it, which `b` fixes.
+typed_later: Word = both(a = .Of(bits = fresh_bits(word = zeroed())), b = zeroed()); //~ ERROR LUS4021
+found_later = both(a = .Of(bits = fresh_bits(word = zeroed())), b = zeroed()); //~ ERROR LUS4021
+
+typed_function: function (word: Word) -> Word = function (word: Word) -> Word {
+    add(left = fresh(word), right = both(a = .Of(bits = fresh_bits(word)), b = word))
+};
+found_function = function (word: Word) -> Word {
+    add(left = fresh(word), right = both(a = .Of(bits = fresh_bits(word)), b = word))
+};

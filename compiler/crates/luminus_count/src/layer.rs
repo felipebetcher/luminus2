@@ -136,6 +136,29 @@ impl<'s> Counting<'s> {
         self.count.definition = around;
     }
 
+    /// Enters the value of a definition at the top level whose type is
+    /// found from it: the checker computes it where its type is `free`
+    /// (`Computes::WhereFree`). The rule that takes the value says it is
+    /// that (`SubjectKind::Computed`), which the replay reads; the walk
+    /// stands in it meanwhile. Whether something was counted, for
+    /// `found_definition_ends`. O(1).
+    pub(crate) fn found_definition_begins(&mut self) -> bool {
+        let counted = self.count.positions.counted();
+        if counted {
+            self.count.positions.enter(crate::here::Standing::Constant {
+                computes: crate::log::Computes::WhereFree,
+            });
+        }
+        counted
+    }
+
+    /// The walk of the value `found_definition_begins` entered ended.
+    pub(crate) fn found_definition_ends(&mut self, counted: bool) {
+        if counted {
+            self.count.positions.leave_counted();
+        }
+    }
+
     /// A statement in front of the statement that began at `began`
     /// begins, where nothing is erased: its events stand there. O(1).
     pub(crate) fn front_begins(&mut self, began: Option<u32>) -> Option<u32> {

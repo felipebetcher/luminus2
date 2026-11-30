@@ -235,10 +235,16 @@ const DECIDERS: &[Decider] = &[
     (
         "positions.here(",
         "luminus_",
-        &[(
-            "luminus_count/src/log.rs method position_here",
-            "the one answer to what the position the walk stands at is",
-        )],
+        &[
+            (
+                "luminus_count/src/log.rs method position_here",
+                "the one answer to what the position the walk stands at is",
+            ),
+            (
+                "luminus_count/src/replay.rs method here",
+                "the same answer where the replay stands, made from the log by the same calls",
+            ),
+        ],
     ),
     // A value found where the program asks one, for a `_` or a binder
     // left out, is refused by the rules (`Obligation::Found`); the checker
@@ -317,7 +323,8 @@ const DECIDERS: &[Decider] = &[
             ),
             (
                 "luminus_checker_tokens/src/mend.rs free mended_at",
-                "a record mended whole from a shell whose content is no constructor: not moved onto `full_value` yet",
+                "a record mended whole where a field in the program holds no value: emptied since \
+                 the cut, or not given where the shell's content is `.Uninitialized`",
             ),
             (
                 "luminus_checker_report/src/usage.rs free code",

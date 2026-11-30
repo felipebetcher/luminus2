@@ -1,0 +1,39 @@
+//~ RULE memory.md#the-mend
+// memory.md, The mend: where no content is asked, the record is the
+// constructor applied to the fields as they are, and an erased field
+// whose type has not changed is the shell's. The content the cut was made
+// at is read only for a field the cells do not give.
+(Pointer, Access) = std.memory;
+
+Pair = type { (first: u64, second: u64) };
+
+// Every field written: the record is of the cells alone.
+both = function (at: Pointer(Pair), v: ghost Pair, held: Access(at, v))
+    -> (held: Access(at, .(first = 1, second = 2))) {
+    mutable at.first = 1;
+    mutable at.second = 2;
+    (held = _)
+};
+
+// One field written: the other is what the shell's content holds.
+one = function (at: Pointer(Pair), v: ghost Pair, held: Access(at, v))
+    -> (held: Access(at, .(first = 1, second = v.second))) {
+    mutable at.first = 1;
+    (held = _)
+};
+
+// An empty cell, written field by field.
+empty = function (at: Pointer(Pair), held: Access(at, .Uninitialized))
+    -> (held: Access(at, .(first = 3, second = 4))) {
+    mutable at.first = 3;
+    mutable at.second = 4;
+    (held = _)
+};
+
+// The erased field is the shell's; the one in the program is the cell's.
+Sized = type { (count: u64, bound: ghost u64) };
+sized = function (at: Pointer(Sized), v: ghost Sized, held: Access(at, v))
+    -> (held: Access(at, .(count = 5, bound = v.bound))) {
+    mutable at.count = 5;
+    (held = _)
+};

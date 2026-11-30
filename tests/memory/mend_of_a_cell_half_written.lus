@@ -1,0 +1,13 @@
+//~ RULE memory.md#the-mend
+// memory.md, The mend: an empty access is cut into empty accesses, so a
+// record is built in its cell field by field; asked whole with a field in
+// the program not written, it holds no record (LUS4005).
+(Pointer, Access) = std.memory;
+
+Pair = type { (first: u64, second: u64) };
+
+half = function (at: Pointer(Pair), held: Access(at, .Uninitialized))
+    -> (held: Access(at, .(first = 3, second = 4))) {
+    mutable at.first = 3;
+    (held = _) //~ ERROR LUS4005
+};

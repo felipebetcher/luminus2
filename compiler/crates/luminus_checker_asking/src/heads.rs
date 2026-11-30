@@ -645,6 +645,43 @@ pub fn content_value(
     }
 }
 
+/// The value a content of type `Content(of)` holds where it is read as a
+/// value: where nothing runs, where a local with an address is the
+/// content of its cell (`language/theory.md`, Rules 1), and at a mend,
+/// which reads the shell's content (`luminus_checker_tokens`, `mend.rs`).
+/// The value of a content written `.Initialized(v)`, and of any other the
+/// field `value` of a proof that it is full, `Full(content)`, which a hole
+/// asks of the stages as the binder `full` of a read asks where code
+/// runs, a hypothesis in scope or the decider of `Full`
+/// (`language/proofs.md`, Contents). So whether a content is full has one
+/// answer wherever it is read. None for a content `.Uninitialized`, which
+/// holds no value.
+pub fn full_value(
+    check: &mut Asking<'_>,
+    node: Node,
+    of: Value,
+    content: Value,
+) -> Stopping<Option<Value>> {
+    match content_value(check, crate::shapes::Stands::WhereTheStepStands, content)? {
+        Some(value) => Ok(value),
+        None => {
+            let Some(full) = crate::library::library_value(
+                check,
+                luminus_names::role_table::Role::Full,
+                &[of, content],
+            )?
+            else {
+                return Err(luminus_rules::Wrong::Malformed.into());
+            };
+            let asked = check.as_type(full)?;
+            let hole = luminus_checker_state::unknowns::Purpose::Hole;
+            let (_, proof) = crate::unify::unknown_at(check, asked, at_node(node), hole)?;
+            let proof = check.value(&proof)?;
+            Ok(Some(check.field_of(proof, 0)?))
+        }
+    }
+}
+
 /// The constructor a content holds at the cell of type `of`
 /// (`Check::content_constructor`), read where the step stands
 /// (`where_it_stands`): the one reader of it in the checker.

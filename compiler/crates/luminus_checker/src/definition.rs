@@ -2121,19 +2121,21 @@ fn definition_of<'s>(
                     signature: Some(signature),
                 };
                 let subject = check.subject();
-                luminus_rules::Typing::definition_walk(check, |check| {
-                    function(
-                        check,
-                        form,
-                        kind,
-                        crate::functions::Before::Declare(&mut declare),
-                        awaited,
-                    )
-                })
-                .and_then(|written| {
-                    check.defined(&subject, &written.typed)?;
-                    finish(check, first).map(|()| written)
-                })
+                luminus_rules::Typing::found_definition(
+                    check,
+                    &subject,
+                    |check| {
+                        function(
+                            check,
+                            form,
+                            kind,
+                            crate::functions::Before::Declare(&mut declare),
+                            awaited,
+                        )
+                    },
+                    |written| &written.typed,
+                )
+                .and_then(|written| finish(check, first).map(|()| written))
             })?;
         if member.is_none() || written.signature.is_none() {
             return Err(Wrong::Malformed.into());
@@ -2151,8 +2153,12 @@ fn definition_of<'s>(
     }
     let subject = check.subject();
     let walked = luminus_rules::Typing::definition_body(check, reserved, |check, _, awaited| {
-        let typed = luminus_rules::Typing::definition_walk(check, |check| infer(check, value))?;
-        check.defined(&subject, &typed)?;
+        let typed = luminus_rules::Typing::found_definition(
+            check,
+            &subject,
+            |check| infer(check, value),
+            |typed| typed,
+        )?;
         finish(check, first)?;
         // The type found is the declared type of the member.
         let found = typed.type_();

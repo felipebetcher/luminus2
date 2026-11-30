@@ -176,7 +176,7 @@ impl<'s> Analysis<'s> for Region {
         }
         // Given to a binder of a function that runs, inside the parts
         // of a value built for it.
-        for entered in paths.positions.iter().rev() {
+        for entered in paths.entered.iter().rev() {
             match events[entered.event as usize] {
                 Event::EnterHeld { to, .. } if to.is_argument() => {
                     check.count.place = using.place;
@@ -184,7 +184,7 @@ impl<'s> Analysis<'s> for Region {
                     break;
                 }
                 Event::EnterHeld { to, .. } if to.builds() => {}
-                _ if matches!(entered.at, At::Project { .. }) => {}
+                _ if matches!(entered.at, Some(At::Project { .. })) => {}
                 _ => break,
             }
         }

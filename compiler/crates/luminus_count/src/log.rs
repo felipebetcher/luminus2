@@ -585,14 +585,18 @@ impl Given {
 
     /// How the value the part is a part of holds it: a part a value is
     /// built of, or a field of a tuple, is held inside the value it
-    /// builds, which a field held `tracked` holds so (`enclosing_tracked`);
-    /// any other part is held alone. In a tracked function every part
-    /// but an argument of a callee is held as the field of a value held
-    /// `tracked`, and so is an argument of a tracked callee.
-    pub fn held_inside(self, in_tracked_function: bool, enclosing_tracked: bool) -> Held {
+    /// builds, as `enclosing` says that is held: at `ghost` where it is
+    /// not held, `tracked` where it is held so; any other part is held
+    /// alone. In a tracked function every part but an argument of a
+    /// callee is held as the field of a value held `tracked`, and so is
+    /// an argument of a tracked callee.
+    pub fn held_inside(self, in_tracked_function: bool, enclosing: Held) -> Held {
+        if self.builds() && enclosing == Held::Ghost {
+            return Held::Ghost;
+        }
         let tracked = self.0 == GivenTo::TrackedBinder
             || (in_tracked_function && self.0 != GivenTo::Binder)
-            || (self.builds() && enclosing_tracked);
+            || (self.builds() && enclosing == Held::Tracked);
         match tracked {
             true => Held::Tracked,
             false => Held::Linear,
@@ -1953,11 +1957,14 @@ impl<'s> Counting<'s> {
         }
     }
 
-    /// Nothing runs at the top level: a call that is no term in the value
-    /// of a definition is refused (`language/syntax.md`, Definitions).
+    /// Nothing runs at the top level (`language/syntax.md`, Definitions):
+    /// a call that is no term in the value of a definition is refused by
+    /// the replay where it stands, as anywhere no such call may stand
+    /// (`replay/runs.rs`), and one that leans on members not decided yet
+    /// leans on them here.
     pub(crate) fn nothing_runs_since(&mut self, mark: Raised) {
         match self.verdict_since(mark) {
-            Verdict::NoTerm => self.fault(FaultKind::NoTermWhereNothingRuns, None, None),
+            Verdict::NoTerm => {}
             Verdict::Undecided => {
                 let place = self.count.place;
                 for member in self.undecided_since(mark).to_vec() {
@@ -2248,42 +2255,129 @@ impl<'s> Counting<'s> {
         to: Given,
     ) -> Result<(), Wrong> {
         if self.count.positions.counted() {
-            let inside = self.held_inside(to)?;
-            match self.held(mark, type_, inside) {
-                Ok(Held::Ghost) if to.erases_ghost(mark) => {}
-                Ok(_) | Err(Refusal::Stuck(_)) => {
-                    self.count.push(Event::EnterHeld { type_, mark, to });
-                    self.flow(Standing::Held {
-                        type_,
-                        mark,
-                        inside,
-                    });
-                    return Ok(());
-                }
+            let in_tracked = self.count.positions.in_tracked();
+            // Where the class of the value around waits, it is held alone
+            // here; the replay asks again once it is known.
+            let enclosing = match self.enclosing(self.count.positions.innermost(), to) {
+                Ok(held) => held,
+                Err(Refusal::Stuck(_)) => Held::Linear,
                 Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
+            };
+            let standing = match self.held_standing(in_tracked, enclosing, type_, mark, to) {
+                Ok(standing) => standing.map(|(standing, _)| standing),
+                Err(Refusal::Stuck(_)) => Some(Standing::Held {
+                    type_,
+                    mark,
+                    inside: to.held_inside(in_tracked, enclosing),
+                }),
+                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
+            };
+            if let Some(standing) = standing {
+                self.count.push(Event::EnterHeld { type_, mark, to });
+                self.flow(standing);
+                return Ok(());
             }
         }
         self.count.positions.enter_erased();
         Ok(())
     }
 
-    /// How the value a part given `to` is a part of holds it
-    /// (`Given::held_inside`), the part it is given inside where the walk
-    /// stands. The replay asks the same of its position (`held_position`).
-    fn held_inside(&mut self, to: Given) -> Result<Held, Wrong> {
-        let enclosing_tracked = match self.count.positions.innermost() {
-            Some(Standing::Held {
+    /// How the value a part given `to` is a part of holds it, where the
+    /// innermost position around stands so: a part a value is built of
+    /// is held as that value is, and any other alone. The walk asks it as
+    /// a rule enters the position, and the replay again where every class
+    /// is known (`replay.rs`).
+    ///
+    /// # Errors
+    ///
+    /// What reading the class refuses, `Stuck` where it waits.
+    pub(crate) fn enclosing(&mut self, around: Option<Standing>, to: Given) -> Rule<Held> {
+        match around {
+            // What the checker computes counts nothing of its parts, and
+            // holds each as its class says.
+            Some(Standing::Constant { .. }) | None => Ok(Held::Linear),
+            Some(standing) if to.builds() => self.held_at(standing),
+            Some(_) => Ok(Held::Linear),
+        }
+    }
+
+    /// How a value given at a position that stands so is held, where it
+    /// is not found from the value: `ghost` where the checker computes it,
+    /// and alone where nothing says yet.
+    pub(crate) fn held_at(&mut self, standing: Standing) -> Rule<Held> {
+        match standing {
+            Standing::Constant { .. } => Ok(Held::Ghost),
+            Standing::Held {
                 type_,
                 mark,
                 inside,
-            }) if to.builds() => match self.held(mark, type_, inside) {
-                Ok(held) => held == Held::Tracked,
-                Err(Refusal::Stuck(_)) => false,
-                Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
+            } => self.held(mark, type_, inside),
+            Standing::Result { type_, inside } => self.held(None, type_, inside),
+            Standing::Untyped => Ok(Held::Linear),
+        }
+    }
+
+    /// Where a part given `to` a binder of `type_` and `mark` stands, in
+    /// a position where something is counted, inside a value held as
+    /// `enclosing` says: none where nothing is counted of it, else the
+    /// position it enters and how a value given there is held. A part of
+    /// a value that is not held is not held either, and is counted: a
+    /// call there runs. The walk asks it as a rule enters the position,
+    /// and the replay again where every class is known (`replay.rs`).
+    ///
+    /// # Errors
+    ///
+    /// What reading the class refuses, `Stuck` where it waits.
+    pub(crate) fn held_standing(
+        &mut self,
+        in_tracked: bool,
+        enclosing: Held,
+        type_: Value,
+        mark: Option<Class>,
+        to: Given,
+    ) -> Rule<Option<(Standing, Held)>> {
+        let inside = to.held_inside(in_tracked, enclosing);
+        let held = self.held(mark, type_, inside)?;
+        let unheld = to.builds() && enclosing == Held::Ghost;
+        if held == Held::Ghost && to.erases_ghost(mark) && !unheld {
+            return Ok(None);
+        }
+        Ok(Some((
+            Standing::Held {
+                type_,
+                mark,
+                inside,
             },
-            _ => false,
+            held,
+        )))
+    }
+
+    /// The position of the body of a function of result `type_`, in the
+    /// body of a tracked function or not: its result is held as the
+    /// field of a value held `tracked` there.
+    pub(crate) fn result_standing(in_tracked: bool, type_: Value) -> Standing {
+        let inside = if in_tracked {
+            Held::Tracked
+        } else {
+            Held::Linear
         };
-        Ok(to.held_inside(self.count.positions.in_tracked(), enclosing_tracked))
+        Standing::Result { type_, inside }
+    }
+
+    /// What a part the checker computes of a type computes: the value of
+    /// a definition at the top level is computed where its type is
+    /// `free`, and erased where it is `ghost` (`Computes::WhereFree`).
+    ///
+    /// # Errors
+    ///
+    /// What reading the class refuses, `Stuck` where it waits.
+    pub(crate) fn computes_of(&mut self, type_: Value, computes: Computes) -> Rule<Computes> {
+        Ok(match computes {
+            Computes::WhereFree if self.held(None, type_, Held::Linear)? == Held::Ghost => {
+                Computes::Never
+            }
+            other => other,
+        })
     }
 
     /// Enters the position of the body of a function.
@@ -2291,7 +2385,8 @@ impl<'s> Counting<'s> {
         if self.count.positions.counted() {
             let place = self.count.place;
             self.count.push(Event::EnterResult { type_, place });
-            self.flow(Standing::Result { type_ });
+            let in_tracked = self.count.positions.in_tracked();
+            self.flow(Self::result_standing(in_tracked, type_));
         } else {
             self.count.positions.enter_erased();
         }
@@ -2320,7 +2415,7 @@ impl<'s> Counting<'s> {
                 mark,
                 inside,
             }) => self.held(mark, type_, inside),
-            Some(Standing::Result { type_ }) => self.held(None, type_, Held::Linear),
+            Some(Standing::Result { type_, inside }) => self.held(None, type_, inside),
             Some(Standing::Untyped) => self.held(None, type_, Held::Linear),
         }
     }
@@ -2674,17 +2769,8 @@ impl<'s> Counting<'s> {
             self.count.positions.enter_erased();
             return Entry(None);
         }
-        // The value of a definition is computed where its type is `free`,
-        // and erased where it is `ghost`; where its class waits, the
-        // replay reads it.
-        let computes = match computes {
-            Computes::WhereFree
-                if matches!(self.held(None, type_, Held::Linear), Ok(Held::Ghost)) =>
-            {
-                Computes::Never
-            }
-            other => other,
-        };
+        // Where the class of the type waits, the replay reads it.
+        let computes = self.computes_of(type_, computes).unwrap_or(computes);
         let entry = Entry(Some(self.count.events.len() as u32));
         let place = self.count.place;
         self.count.push(Event::EnterConstant {
@@ -2693,7 +2779,7 @@ impl<'s> Counting<'s> {
             computes,
             place,
         });
-        self.flow(Standing::Constant { type_, computes });
+        self.flow(Standing::Constant { computes });
         entry
     }
 
@@ -3144,7 +3230,7 @@ impl<'s> Counting<'s> {
     /// The end of a function: what its body ran, for a call through it.
     /// The calls of its body are those of the function, not of what
     /// holds it.
-    pub(crate) fn function_ends(&mut self, kind: Kinded<Unknown>, begun: FunctionMark) -> Ran {
+    pub(crate) fn function_ends(&mut self, begun: FunctionMark) -> Ran {
         let place = self.count.place;
         self.log(Event::EndFunction { place });
         self.count.main = begun.around_main;
@@ -3154,7 +3240,7 @@ impl<'s> Counting<'s> {
             self.count.lambda = lambda.around;
             self.count.positions.lambda_ends(lambda.types);
         }
-        self.count.positions.function_ends(kind, begun.erased);
+        self.count.positions.function_ends();
         self.bound_since(begun.raised);
         if self.count.acted > begun.surely {
             Ran::Action
@@ -3171,10 +3257,10 @@ impl<'s> Counting<'s> {
     /// The end of the rest of a sequence a label made its body: what it
     /// runs is what the sequence runs, so its calls stay those of the
     /// sequence.
-    pub(crate) fn rest_ends(&mut self, kind: Kinded<Unknown>, begun: FunctionMark) {
+    pub(crate) fn rest_ends(&mut self) {
         let place = self.count.place;
         self.log(Event::EndFunction { place });
-        self.count.positions.function_ends(kind, begun.erased);
+        self.count.positions.function_ends();
     }
 
     /// The members not decided yet of a range of those leaned on.
