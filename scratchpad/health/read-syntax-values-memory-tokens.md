@@ -288,3 +288,51 @@ inside a block is LUS9004 (`statements.rs:669-674`).
 | 1298-1300: a value used once with nowhere to go is LUS4001: an `Allocation` left there is a leak | the count (`count/src/replay/uses.rs`, not read here) | `tests/` (`usage/`) |
 
 **Verdict: whole.**
+
+### `syntax.md#termination/when-a-definition-unfolds`
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 1352-1355: the cycle of a definition is whole at the statement that writes the last body among its own and those of every definition of its block it mentions, in body or declared type, through others too | **the checker**: `checker_state/src/termination.rs:6-19` (the strongly connected parts of "the type or the body of `a` mentions `b`", closed where every definition reached has its body), :285 (`writer.close_cycle`); the rules hold it as stated (`rules/src/declaring.rs:140-150`, `close_cycle`) and check it where the block ends against the mentions logged (`stated_termination`, `typing/src/termination.rs:36-41`, not read) | — |
+| 1355-1356: from the next statement on it unfolds, in its block and outside | `rules/src/declaring.rs:147-150` (`position_moved`); the machine reads `termination(global)` of the block in work or of a frozen block (`values/src/evaluate.rs:3375-3381`) | `syntax-termination-when-a-definition-unfolds.lus` (`closed_numbers`: `ackermann(1, 1) == 3` by `.Reflexivity`) |
+| 1356-1359: before, a call of it is compared as written, inside its own body and in a statement of its block before the last body | no termination stated until `close_cycle`, so no unfolding | same probe (`inside`: `self(n = .Zero) == .Zero` inside the body, LUS2001) |
+| 1360-1362: a statement between a declaration and its definition that the cycle does not mention back stands after it; the definition unfolds there | `names/src/blocks.rs` (the block is the strongly connected part; not read) | same probe (`uses_double`: `double(n = 2) == 4` written before the body of `double`, accepted) |
+| 1362-1365: a call of a function whose list holds a parameter does not unfold where the argument there is a projection or an application of a variable, alone or under more | `values/src/evaluate.rs:3348-3393` (`measured`: the next argument at a parameter of the list) | `syntax-termination-fuel.lus` (`unknown`) |
+| 1366-1367: a function with a fuel computes on a fuel that is known; `ackermann(.Zero, n)` computes for a variable `n` | the same | `syntax-termination-when-a-definition-unfolds.lus` (`on_zero`, accepted); `syntax-termination-fuel.lus` (`known`, accepted) |
+
+`rules.md` names `terms`, `Check::close_cycle` and conversion. Where a
+cycle is whole is found by the checker (`checker_state/src/termination.rs`)
+and stated to the rules, which check the statement.
+
+**Verdict: whole** (the check of what the checker states, in
+`stated_termination`, was not read).
+
+### `syntax.md#termination/fuel`
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 1369-1373: a fuel is a value of the `Accessible` role, one constructor of `ghost` fields only, so code that runs may take it apart and nothing remains at runtime | no code by the role: a `type` whose fields are all erased is taken apart where code runs by rule 5 (`theory.md`), as any other. The role is read only by the checker's inferred fuel (`checker/src/measure.rs:99-116`) | the text's `log2` block (checked by `coverage.rs`) |
+| 1373-1374: a function that calls itself with `fuel.below(less)` recurses structurally on its fuel | `typing/src/termination.rs:21-28`: a piece applied to arguments is a piece, whatever its type | `syntax-termination-fuel.lus` (`log2`) |
+| 1374-1376: a written fuel is a parameter with a default, which a caller leaves out, and is part of the function's type | the default of a binder (`syntax.md#application`), nothing of its own | `syntax-termination-fuel.lus` (`called`: `log2(n)`) |
+| 1376-1377: a fuel the checker infers is not part of the type | `checker/src/measure.rs` (`again_part`), not read | not probed |
+| 1377: such a function does not unfold on a fuel that is not known | `values/src/evaluate.rs:3348-3393` | `syntax-termination-fuel.lus`: `log2(n = 4, fuel = fuel) == 2` with `fuel` a binder is LUS2001 (`log2(2) + 1` left); `log2(n = 4) == 2` accepted |
+
+**Verdict: whole.**
+
+### `syntax.md#termination/in-a-record`
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 1416-1418: a name held in a field of a constructor or a tuple runs nothing; a record that holds what may not end ends itself | `typing/src/holds.rs` (a field of what the definition holds logs the path, not a mention; module comment :14-26) | `tests/loops/may_not_end.lus` |
+| 1418: and may be a key | **refused**: a key is a `constant`, where code has to end, and there the next bullet makes the record a mention | `syntax-termination-in-a-record.lus` (`as_key`: `keyed(k = Ops.(forge = wait, size = 1), x)` with `k: constant Ops` is LUS5003). The text contradicts itself here: 1418 says the record may be a key, 1423-1426 that in a `constant` it stands only as an argument of a former or the base of a projection |
+| 1418-1421: followed through a definition's value and a function's result, at any depth, over all branches, and what a call they give back holds | `holds.rs` (paths as a grammar, `luminus_terms::Holds`; the check that each place logged is covered by a stated one) | `tests/loops/may_not_end.lus` (nested, through a cycle) |
+| 1423-1428: where code has to end, the record stands as an argument of a type former and as the base of a projection of a field that ends; a projection of a field that may not end, or the record elsewhere, is LUS5003 | `holds.rs` (an argument of a former stands, a projection narrows the path, anywhere else a mention) | `tests/loops/may_not_end.lus` (`sized`, `forged`) |
+| 1429: where it runs, a call through such a field is a call of what may not end | `holds.rs` (a mention where the part is taken) | `tests/loops/may_not_end.lus` (`called`) |
+| 1430-1434: a binding is transparent; `f = wait;` is a mention, and `f` given to a key or to a binder whose type calls through it is LUS5003 | `holds.rs:18-20` (`holds_bound`) | `tests/termination/bound_then_given.lus` |
+| 1435-1437: a field of a function type that runs and takes or gives a value used once counts for none of this | `holds.rs:24-26` | `syntax-termination-in-a-record.lus` (`sized`: `with_linear(start).size` in a `ghost function`, accepted) |
+| 1437-1438: the type is read as the constructor declares it: a field of a parameter type `G` is never such a field | as above | `syntax-termination-in-a-record.lus`: `generic(start).size` accepted, `generic(start).held(start)` LUS5003 |
+| 1439-1442: a projection of it is still a mention of what it holds; a definition that runs and mentions the record may call such a field, so the mention counts every field; an erased or tracked one counts as an erased position | `holds.rs` (not followed to the lines) | not probed |
+
+**Verdict: whole**, with a contradiction in the text (a record that
+holds what may not end as a key), which the code answers by the later
+bullet.
