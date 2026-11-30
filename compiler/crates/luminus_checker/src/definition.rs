@@ -2294,7 +2294,7 @@ fn type_over(
     written: (At, Option<luminus_rules::terms::Class>, Node),
     first: usize,
     constructors: &mut Vec<Constructor>,
-    ahead: (Option<Member>, Option<(Value, At)>),
+    declaration: (Option<Member>, Option<(Value, At)>),
     closed: (&[luminus_checker_asking::function_drivers::Item], bool),
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
@@ -2305,7 +2305,15 @@ fn type_over(
             .map(|(at, _)| at)
     };
     let around = labelled(check);
-    let outcome = type_labelled(check, written, first, constructors, ahead, closed, tag);
+    let outcome = type_labelled(
+        check,
+        written,
+        first,
+        constructors,
+        declaration,
+        closed,
+        tag,
+    );
     if labelled(check) != around {
         check.frames.pop::<crate::local::TypeLabel<'_>>()?;
     }
