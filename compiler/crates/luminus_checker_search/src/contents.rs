@@ -17,8 +17,16 @@
 //!   whose layout holds no array, `has_array(layout(T)) == .No` a part,
 //!   by `value_without_array_is_filled`; an array, whose `Filled`
 //!   computes to `FilledCells` of its cells (`luminus_rules`, `rep.rs`),
-//!   that a part; a value in hand by `held`, which the rules take of a
-//!   value in hand alone (`Check::in_hand`).
+//!   that a part; a record, a tuple or a `type` of several constructors
+//!   at one of them whose layout computes, field by field (`by_fields`):
+//!   the goal computes to a tuple of a pair for each link of the layout
+//!   with bytes, `rep` of the value to the tuple of `rep(T_i, x_i)` of
+//!   those fields, each `Filled(T = T_i, x_i)` a part, and the proof the
+//!   tuple of their proofs along the links, which the rules check
+//!   against the goal as it computes; at `Unaligned(U)`, `Filled(T = U,
+//!   unpack(v))` a part, which the goal computes to; a value in hand by
+//!   `held`, which the rules take of a value in hand alone
+//!   (`Check::in_hand`).
 //! - `FilledCells(cells)`: a fact; the cells of an array in hand by
 //!   `held`; a list written out, read in a loop to the first rest that is
 //!   no constructor, each cell `.Initialized(x)` with `Filled(x)` a part
@@ -37,7 +45,9 @@
 //!
 //! Time: O(the hypotheses) for a fact, beside the weak heads of the type
 //! and of the content; a list written out, O(its cells) parts in a loop;
-//! a step of a length, O(1) beside the reading of `array_length`.
+//! a record, O(the links of its layout) parts in a loop, beside the weak
+//! heads of the goal and of `rep` at each link; a step of a length, O(1)
+//! beside the reading of `array_length`.
 
 use luminus_rules::{ProofPart, ProofStep, StandsFor, Value};
 
@@ -170,10 +180,155 @@ pub(crate) fn filled_goal(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppin
             Err(_) => steps.clear(),
         }
     }
+    // A record, a tuple, a value at `Unaligned(U)`: field by field.
+    let by_fields = match by_fields(check, goal, held, value, &mut steps)? {
+        Ok(proof) => return Ok(proved(steps, proof)),
+        Err(Answer::Waits(on)) => return Ok(Answer::Waits(on)),
+        Err(answer) => answer,
+    };
     if let Some(proof) = held_value(check, held, value, asked)? {
         return Ok(Answer::Proved(Proof::value(proof)));
     }
-    Ok(not_full())
+    Ok(match by_fields {
+        Answer::NotMine => not_full(),
+        answer => failed(answer),
+    })
+}
+
+/// `Filled` of a value field by field (`language/proofs.md`, `Filled`):
+/// where `T` is `Unaligned(U)`, `Filled(T = U, unpack(value))`, which the
+/// goal computes to; where the layout of `T` computes to a record, the
+/// goal computes to a tuple, a pair for each link of the layout with
+/// bytes and `Unit` at its end, and `rep` of the value to the tuple of
+/// `rep(T_i, x_i)` of each field with bytes, read off the value by
+/// projection or off its constructor. Each field is then
+/// `Filled(T = T_i, x_i)`, a part of the goal, whatever proves it; the
+/// proof is the tuple of the parts' proofs along the links, which the
+/// rules check against the goal as it computes. `NotMine` where the
+/// layout does not compute to a record, as at a type not known.
+/// O(the links), each a part.
+fn by_fields(
+    check: &mut Searching<'_>,
+    goal: &Goal<'_>,
+    held: Value,
+    value: Value,
+    steps: &mut Vec<ProofStep>,
+) -> Stopping<Result<Value, Answer>> {
+    if let Some(read) = luminus_checker_asking::library::library_call(
+        check,
+        luminus_checker_asking::shapes::Stands::AsItStands,
+        held,
+        &[Role::Unaligned],
+    )? && let [inner] = read[..]
+    {
+        let Some(unpacked) = library_value(check, Role::Unpack, &[inner, value])? else {
+            return Ok(Err(Answer::NotMine));
+        };
+        let Some(asked) = library_value(check, Role::Filled, &[inner, unpacked])? else {
+            return Ok(Err(Answer::NotMine));
+        };
+        return goal.named_part(check, asked, &[], steps);
+    }
+    let Some(rep) = library_value(check, Role::Rep, &[held, value])? else {
+        return Ok(Err(Answer::NotMine));
+    };
+    let mut reps = check.weak_head(rep)?;
+    // A type of several constructors, at one of them: `rep` is the record
+    // of that constructor inside the sides of the choices before it, and
+    // the goal computes through them to `Filled` of that record.
+    while let Some(inside) = side_of_choice(check, reps)? {
+        reps = check.weak_head(inside)?;
+    }
+    let mut asked = check.weak_head(goal.type_())?;
+    let mut links = Vec::new();
+    while luminus_checker_asking::shapes::kind(
+        check,
+        luminus_checker_asking::shapes::Stands::AsItStands,
+        asked,
+    )? == luminus_checker_asking::shapes::Kind::TupleType
+    {
+        let Value::Tuple(_) = reps else {
+            return Ok(Err(Answer::NotMine));
+        };
+        let Some((fields, _)) = luminus_checker_report::printer::field_signs(check, asked)? else {
+            return Ok(Err(Answer::NotMine));
+        };
+        let (2, Some(mut telescope)) = (fields.count, fields.telescope) else {
+            return Ok(Err(Answer::NotMine));
+        };
+        let field_rep = check.field_of(reps, 0)?;
+        let Some(read) = luminus_checker_asking::library::library_call(
+            check,
+            luminus_checker_asking::shapes::Stands::AsItStands,
+            field_rep,
+            &[Role::Rep],
+        )?
+        else {
+            return Ok(Err(Answer::NotMine));
+        };
+        let [field_type, field] = read[..] else {
+            return Ok(Err(Answer::NotMine));
+        };
+        let Some(field_goal) = library_value(check, Role::Filled, &[field_type, field])? else {
+            return Ok(Err(Answer::NotMine));
+        };
+        let head = match goal.named_part(check, field_goal, &[], steps)? {
+            Ok(head) => head,
+            Err(answer) => return Ok(Err(answer)),
+        };
+        match luminus_checker_asking::unify::give_fitted(check, &mut telescope, head) {
+            Ok(()) => {}
+            Err(
+                luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Unfitted)
+                | luminus_rules::Refusal::Differs(luminus_rules::Wrong::Unfitted, _),
+            ) => return Ok(Err(Answer::NotMine)),
+            Err(refusal) => return Err(refusal.into()),
+        }
+        let tail = check.parameter(&telescope)?;
+        links.push((asked, head));
+        asked = check.weak_head(tail)?;
+        let rest = check.field_of(reps, 1)?;
+        reps = check.weak_head(rest)?;
+    }
+    let Some(mut proof) = check.one_value(asked).refused_as_none()?.flatten() else {
+        return Ok(Err(Answer::NotMine));
+    };
+    for (pair, head) in links.into_iter().rev() {
+        proof = luminus_checker_asking::unify::tuple_at(check, pair, &[head, proof])?;
+    }
+    Ok(Ok(proof))
+}
+
+/// What a side of a choice of `rep` holds: the value of an `.Ok`, or the
+/// reason of an `.Error`, of the `Result` the prelude plays; none for any
+/// other value.
+fn side_of_choice(check: &mut Searching<'_>, value: Value) -> Stopping<Option<Value>> {
+    let Some((block, result)) = check.state.role(Role::Result) else {
+        return Ok(None);
+    };
+    let Some(sides) = check.state.constructors(Some(block), result) else {
+        return Ok(None);
+    };
+    let sides: Vec<_> = sides.iter().map(|side| side.member).collect();
+    Ok(
+        match luminus_checker_asking::shapes::called(
+            check,
+            luminus_checker_asking::shapes::Stands::AsItStands,
+            value,
+        )? {
+            // The two types of the `Result`, then what the side holds.
+            Some((written, Some(fields)))
+                if sides.contains(&written.member)
+                    && written
+                        .block
+                        .is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
+                    && fields.count() == 3 =>
+            {
+                Some(check.argument_at(fields, 2)?)
+            }
+            _ => None,
+        },
+    )
 }
 
 /// The decider of `FilledCells(cells)` (`deciders.rs`): a fact, the cells

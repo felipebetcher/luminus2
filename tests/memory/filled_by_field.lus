@@ -1,0 +1,55 @@
+//~ RULE proofs.md#contents/filled
+// A tuple or a `type` whose layout computes is read field by field, at
+// any depth, each field by whatever proves `Filled` of it: a fact, the
+// array written out, a rule, a value in hand. `pack(x)` at `Unaligned(U)`
+// is read at `U`.
+(Pointer, Access) = std.memory;
+(Unaligned, pack, unpack) = std.bytes;
+
+Pairing = type { (cells: Array(u8, 2), b: u8) };
+by_fact = ghost function (cells: ghost Array(u8, 2), full: Filled(cells)) -> Filled(Pairing.(cells = cells, b = 3)) { _ };
+written_out = ghost function (x: u8) -> Filled(Pairing.(cells = [x, 2], b = 3)) { _ };
+by_projection = ghost function (p: ghost Pairing, full: Filled(p.cells)) -> Filled(p) { _ };
+one_cell_empty = ghost function (x: u8) -> Filled(Pairing.(cells = [.Initialized(x), .Uninitialized], b = 3)) { _ }; //~ ERROR LUS4005
+no_fact = ghost function (p: ghost Pairing) -> Filled(p) { _ }; //~ ERROR LUS4005
+
+// Two deep: a record in a record, an array of records, a tuple in a record.
+Outer = type { (inner: Pairing, more: Array(Pairing, 2), pair: (x: Array(u16, 1), y: u8)) };
+nested = ghost function (p: ghost Pairing, inner: Filled(p.cells), q: ghost Array(Pairing, 2), more: Filled(q), x: ghost Array(u16, 1), pair: Filled(x))
+    -> Filled(Outer.(inner = p, more = q, pair = (x = x, y = 1))) { _ };
+nested_not_shown = ghost function (p: ghost Pairing, q: ghost Array(Pairing, 2), more: Filled(q), x: ghost Array(u16, 1), pair: Filled(x))
+    -> Filled(Outer.(inner = p, more = q, pair = (x = x, y = 1))) { _ }; //~ ERROR LUS4005
+tuple = ghost function (cells: ghost Array(u8, 2), full: Filled(cells)) -> Filled(T = (x: Array(u8, 2), y: u8), (x = cells, y = 4)) { _ };
+array_of_records = ghost function (cells: ghost Array(u8, 2), full: Filled(cells))
+    -> Filled(T = Array(Pairing, 2), [Pairing.(cells = cells, b = 1), Pairing.(cells = cells, b = 2)]) { _ };
+
+// A `type` of several constructors, at one of them.
+Shape = type { Empty, Cells(cells: Array(u8, 2), b: u8) };
+chosen = ghost function (cells: ghost Array(u8, 2), full: Filled(cells)) -> Filled(Shape.Cells(cells = cells, b = 1)) { _ };
+chosen_not_shown = ghost function (cells: ghost Array(u8, 2)) -> Filled(Shape.Cells(cells = cells, b = 1)) { _ }; //~ ERROR LUS4005
+
+// At `Unaligned`: what `unpack` gives, at its type.
+packed_array = ghost function (cells: ghost Array(u8, 2), full: Filled(cells)) -> Filled(pack(item = cells)) { _ };
+Packed = type { (head: u8, body: Unaligned(Pairing)) };
+packed_in_a_field = ghost function (cells: ghost Array(u8, 2), full: Filled(cells))
+    -> Filled(Packed.(head = 1, body = pack(item = Pairing.(cells = cells, b = 3)))) { _ };
+unpacked = ghost function (u: ghost Unaligned(Array(u8, 2)), full: Filled(unpack(item = u))) -> Filled(u) { _ };
+
+// A type whose layout is not known needs a fact, and so does a record of it.
+Wrap = type (T: Type) { (item: T, n: u8) };
+not_known = ghost function (T: Type, v: ghost T, full: Filled(v)) -> Filled(v) { _ };
+not_known_no_fact = ghost function (T: Type, v: ghost T) -> Filled(v) { _ }; //~ ERROR LUS4005
+not_known_in_a_record = ghost function (T: Type, v: ghost T, full: Filled(Wrap(T).(item = v, n = 2))) -> Filled(Wrap(T).(item = v, n = 2)) { _ };
+
+// A read of a whole record that holds an array: `Full` of its content is
+// found field by field.
+read = function (at: Pointer(Pairing), p: ghost Pairing, full: Filled(p.cells), access: Access(at, p))
+    -> (got: Pairing, access: Access(at, p)) {
+    got = at.dereference;
+    (got, access = _)
+};
+read_not_shown = function (at: Pointer(Pairing), p: ghost Pairing, access: Access(at, p))
+    -> (got: Pairing, access: Access(at, p)) {
+    got = at.dereference; //~ ERROR LUS4005
+    (got, access = _)
+};
