@@ -1,0 +1,39 @@
+// values.md, loop, The translation: the code after each `match` on the
+// path to a call is a local function called at each end (a label).
+// `labels.rs` says of itself: "Not read yet: a token given back in the
+// entry of a label, which does not reach the label's body". Here the
+// access to the cell of `x` is carried through the label after the
+// `match`, whose one branch leaves the loop, and read after it.
+// Expected: accepted.
+carried = function (n: u64, small: natural(n) < 100) -> u64 {
+    x: u64 = 5;
+    at = x.pointer;
+    i: u64 = 0;
+    loop turn (below: natural(i) <= natural(n) = _) {
+        .Yes = i < n else { .No { turn.break(x) } };
+        match i == 2 {
+            .Yes { turn.break(x) }
+            .No { }
+        };
+        y = x;
+        mutable i = i + 1;
+        turn()
+    }
+};
+// The same, the `match` giving back a value read in each branch.
+// Expected: accepted.
+read_in_branches = function (n: u64, small: natural(n) < 100) -> u64 {
+    x: u64 = 5;
+    at = x.pointer;
+    i: u64 = 0;
+    loop turn (below: natural(i) <= natural(n) = _) {
+        .Yes = i < n else { .No { turn.break(x) } };
+        z = match i == 2 {
+            .Yes { turn.break(x) }
+            .No { x }
+        };
+        mutable x = z;
+        mutable i = i + 1;
+        turn()
+    }
+};

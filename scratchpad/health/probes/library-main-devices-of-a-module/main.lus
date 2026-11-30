@@ -1,0 +1,14 @@
+//~ BUILD
+// library.md, main: `main` is entered under "the whole `Device` of each
+// declared value of type `Pointer(T)`", of the root module and of every
+// module it reaches. `UART0` is declared in `board.registers`, which the
+// root module reaches through `poke` and does not import itself.
+// Expected: accepted. A build, which only the net of programs checks: run
+// it as a test of several files under `tests/` (`luminus check` makes no
+// build). It is LUS4018 at `poke()`; with `UART0` imported it is accepted.
+(Effects, exit, Exited) = std.effects;
+(poke) = board.registers;
+main = function (effects: Effects(.Nil)) -> Result((effects: Effects(_)), Exited) {
+    poke();
+    .Ok(value = (effects = effects))
+};

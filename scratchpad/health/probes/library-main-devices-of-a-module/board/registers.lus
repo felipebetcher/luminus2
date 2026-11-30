@@ -1,0 +1,7 @@
+(Pointer) = std.memory;
+(Device, write) = std.device;
+external UART0: Pointer(u32);
+public poke = function (device: Device(at = UART0) = _) -> (device) {
+    (device) = write(at = UART0, value = 1);
+    (device = device)
+};

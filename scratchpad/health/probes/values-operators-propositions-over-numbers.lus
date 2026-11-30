@@ -1,0 +1,28 @@
+// values.md, Operators, Propositions over numbers: `!=` that decides two
+// numbers. `luminus_checker`, `operators.rs`, has LUS9004 "`!=` deciding
+// two numbers" where no relation is found at a domain of numbers.
+// Expected: accepted, each, but `mixed`.
+words = function (x: u64, y: u64) -> u64 {
+    match x != y {
+        .Yes { 1 }
+        .No { 0 }
+    }
+};
+signed = function (x: i32, y: i32) -> u64 {
+    .Yes = x != y else { .No { 0 } };
+    1
+};
+naturals = ghost function (n: Natural, m: Natural) -> Natural {
+    match n != m {
+        .Yes { 1 }
+        .No { 0 }
+    }
+};
+// `natural` is erased, so where code runs this is LUS4002, and that one
+// error: the compiler also says LUS2029 on the same term.
+mixed = function (x: u64) -> u64 {
+    match natural(x) != 3 {
+        .Yes { 1 }
+        .No { 0 }
+    }
+};
