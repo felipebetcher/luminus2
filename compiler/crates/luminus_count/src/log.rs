@@ -176,6 +176,30 @@ pub enum StuckAt {
 #[must_use]
 pub struct Subject(pub(crate) Option<u32>, pub(crate) Raised, pub(crate) u32);
 
+/// A mark read where it stands inside a type: the term keeps no trace of
+/// it, so what the class of the type owes of it is owed only where a
+/// rule takes it (`Check::mark_inside`). Whoever reads the marks of a
+/// source makes one (`luminus_names`, `marks.rs`), and it is neither
+/// `Copy` nor `Clone` and must be used: a reader that forgets it, or
+/// drops it with `let _`, does not pass the lints of the checker
+/// (`let_underscore_must_use`, `drop_non_drop`).
+#[derive(Debug, PartialEq, Eq)]
+#[must_use]
+pub struct MarkInside(Class);
+
+impl MarkInside {
+    /// The mark `class` read where it stands.
+    pub fn read(class: Class) -> Self {
+        Self(class)
+    }
+
+    /// Its class.
+    #[must_use]
+    pub fn class(&self) -> Class {
+        self.0
+    }
+}
+
 /// How many brackets stood open where one opened (`Driver`). Brackets
 /// nest by the scopes of their functions; a checkpoint takes back those
 /// opened since it, as the rest of the count, and a bracket whose
@@ -1732,17 +1756,19 @@ impl<'s> Counting<'s> {
         self.count.place
     }
 
-    /// Says where what the driver walks next stands in the source: the
-    /// place a use, a binder or the end of a path is blamed at.
     /// A mark written inside a type, or at the head of a result, on
     /// `type_`: refused where it changes the class, judged at the replay
-    /// where the class waits.
+    /// where the class waits. It takes the mark as the reader of marks
+    /// gave it, the one way to spend one.
     ///
     /// # Errors
     ///
     /// What the class refuses.
-    pub fn mark_inside(&mut self, mark: Class, type_: Value) -> Result<(), Wrong> {
-        self.oblige(Obligation::Unchanged { mark, type_ })
+    pub fn mark_inside(&mut self, mark: MarkInside, type_: Value) -> Result<(), Wrong> {
+        self.oblige(Obligation::Unchanged {
+            mark: mark.0,
+            type_,
+        })
     }
 
     /// Says where the driver stands: the spot the count blames from

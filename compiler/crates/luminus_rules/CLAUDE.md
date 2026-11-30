@@ -452,7 +452,8 @@ The block in work is the check's writer (`Check::work`).
   the telescopes, a function against its type and the row of `Equal`
   ask it. A mark written inside a type is owed of its class
   (`Check::mark_inside`, `TypeClass::changed_by`) and leaves no trace in
-  the term.
+  the term: the reader of marks gives it as a `MarkInside`, which only
+  that rule spends.
 - `log.rs` is the log of the count of uses. A rule of typing says
   where each part stands before it asks its driver for the part, and logs
   what it binds, what is used and each call. It says the kind of the code

@@ -14,11 +14,13 @@
 //!
 //! Time and space: O(1).
 
+use luminus_rules::MarkInside;
 use luminus_rules::terms::{Class, Kind};
 use luminus_syntax::{Expression, Mark, Node, Statement};
 
-/// What the prefixes at the head of a node say.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// What the prefixes at the head of a node say. Not `Copy`: a mark that
+/// stands inside a type is a `MarkInside`, which one rule takes.
+#[derive(PartialEq, Eq, Debug)]
 pub enum Marking {
     /// No prefix: the node itself.
     Plain,
@@ -36,9 +38,10 @@ pub enum Marking {
     Constant(Node),
     /// Any other mark, with or without `constant`: the class of the
     /// binder or the statement whose type it heads, which no other place
-    /// takes.
+    /// takes, and inside a type a mark the class of the type owes
+    /// (`Check::mark_inside`).
     Holding {
-        class: Class,
+        class: MarkInside,
         constant: bool,
         operand: Node,
     },
@@ -46,14 +49,14 @@ pub enum Marking {
 
 impl Marking {
     /// The node under the prefixes.
-    pub fn operand(self, node: Node) -> Node {
+    pub fn operand(&self, node: Node) -> Node {
         match self {
             Self::Plain => node,
             Self::Sort(_, _, operand)
             | Self::Kind(_, operand)
             | Self::Type(_, operand)
             | Self::Constant(operand)
-            | Self::Holding { operand, .. } => operand,
+            | Self::Holding { operand, .. } => *operand,
         }
     }
 
@@ -71,7 +74,7 @@ impl Marking {
                 class,
                 constant,
                 operand,
-            } => (Some(class), constant, operand),
+            } => (Some(class.class()), constant, operand),
         }
     }
 }
@@ -102,7 +105,7 @@ pub fn marking(statement: Statement<'_>, node: Node) -> Marking {
         (Some(mark), false, Expression::Type { .. }) => Marking::Type(class_of(mark), operand),
         (None, _, _) => Marking::Constant(operand),
         (Some(mark), constant, _) => Marking::Holding {
-            class: class_of(mark),
+            class: MarkInside::read(class_of(mark)),
             constant,
             operand,
         },
