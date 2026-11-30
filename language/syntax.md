@@ -764,16 +764,25 @@ Node = type { (kind: Kind, box: Pointer(MailOf(kind))) };
 ```
 
 **Through a definition that calls itself.** A call of a definition is opened
-and its body read by these rules. A call of it inside its own body is read
-by the parameters it uses positively: those that, with each parameter a
-variable, stand only where `Self` may, found by starting from all and taking
-away each that fails until none does. A local function is read with the
-values it was made with as variables. An argument for such a parameter is
-checked by these rules; any other argument holds nothing being defined.
-Where the body names a type being defined, it is read once more with each
-parameter a variable. So `Rose(count: Natural, children: Tuple(count,
-Self))`, with `Tuple(n, T)` a `match` on `n` building tuples of `T`, is
-accepted.
+and its body read by these rules, whatever its arguments. A call of it inside
+its own body is read by the parameters it uses positively: those that, with
+each parameter a variable, stand only where `Self` may, found by starting
+from all and taking away each that fails until none does. A local function
+is read so too, in the scope it was made in: each variable of that scope it
+reads is the value it was made with, which every call of it inside its body
+shares, and each of its parameters is a variable. An argument for such a
+parameter is checked by these rules; any other argument holds nothing being
+defined. Where the body names a type being defined, or a variable whose
+place these rules read, it is read once more with each parameter a
+variable. So `Rose(count: Natural, children: Tuple(count, Self))`, with
+`Tuple(n, T)` a `match` on `n` building tuples of `T`, is accepted. What a
+definition gives is read as a type is: a record of types field by field, and
+a family of types by its result, with nothing being defined in the type of a
+binder. So what stands over a call of it inside its own body is read with
+the call: a field of it holds what the call holds, a call of what it gives
+holds what it holds where its arguments hold nothing being defined, and a
+`match` on it is read as a `match` that does not reduce. Anything else over
+it holds nothing being defined.
 
 ## Functions
 

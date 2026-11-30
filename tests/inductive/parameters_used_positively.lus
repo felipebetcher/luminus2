@@ -1,0 +1,76 @@
+//~ RULE syntax.md#inductive-types/through-a-definition-that-calls-itself
+// syntax.md, Inductive types, Through a definition that calls itself: an
+// argument for a parameter the definition uses positively is checked by
+// the rules of positivity; any other argument holds nothing being
+// defined.
+
+Held = type (T: Type) { (value: T) };
+
+// `Kept` stands where `Self` may, at every level; `Given` on the left of a
+// function type.
+Mixed = function (n: Natural, Kept: Type, Given: Type) -> Type {
+    match n {
+        .Zero { Unit }
+        .Successor(k) {
+            (kept: Kept, given: function (g: Given) -> Unit, rest: self(n = k, Kept = Kept, Given = Given))
+        }
+    }
+};
+KeptSelf = type { Make(count: Natural, items: Mixed(n = count, Kept = Self, Given = Unit)) };
+GivenSelf = type { Make(count: Natural, items: Mixed(n = count, Kept = Unit, Given = Self)) }; //~ ERROR LUS5004
+
+// The same where a `type` of another block takes what the definition
+// gives, from outside it and from inside it.
+HeldKept = type { Make(count: Natural, items: Held(Mixed(n = count, Kept = Self, Given = Unit))) };
+HeldGiven = type { Make(count: Natural, items: Held(Mixed(n = count, Kept = Unit, Given = Self))) }; //~ ERROR LUS5004
+Boxed = function (n: Natural, Kept: Type, Given: Type) -> Type {
+    match n {
+        .Zero { Unit }
+        .Successor(k) {
+            (kept: Kept, given: function (g: Given) -> Unit, rest: Held(self(n = k, Kept = Kept, Given = Given)))
+        }
+    }
+};
+BoxedKept = type { Make(count: Natural, items: Boxed(n = count, Kept = Self, Given = Unit)) };
+BoxedGiven = type { Make(count: Natural, items: Boxed(n = count, Kept = Unit, Given = Self)) }; //~ ERROR LUS5004
+
+// A parameter used positively only where the other is: each call of
+// itself gives `Kept` where `Given` was, so neither is used positively,
+// which the greatest set that reads so finds by taking `Given` away first.
+Swapped = function (n: Natural, Kept: Type, Given: Type) -> Type {
+    match n {
+        .Zero { Unit }
+        .Successor(k) {
+            (kept: Kept, given: function (g: Given) -> Unit, rest: self(n = k, Kept = Given, Given = Kept))
+        }
+    }
+};
+SwappedKept = type { Make(count: Natural, items: Swapped(n = count, Kept = Self, Given = Unit)) }; //~ ERROR LUS5004
+
+// The same in a local function.
+LocalKept = type {
+    Make(count: Natural, items: {
+        mixed = function (n: Natural, Kept: Type, Given: Type) -> Type {
+            match n {
+                .Zero { Unit }
+                .Successor(k) {
+                    (kept: Kept, given: function (g: Given) -> Unit, rest: self(n = k, Kept = Kept, Given = Given))
+                }
+            }
+        };
+        Held(mixed(n = count, Kept = Self, Given = Unit))
+    })
+};
+LocalGiven = type {
+    Make(count: Natural, items: { //~ ERROR LUS5004
+        mixed = function (n: Natural, Kept: Type, Given: Type) -> Type {
+            match n {
+                .Zero { Unit }
+                .Successor(k) {
+                    (kept: Kept, given: function (g: Given) -> Unit, rest: self(n = k, Kept = Kept, Given = Given))
+                }
+            }
+        };
+        Held(mixed(n = count, Kept = Unit, Given = Self))
+    })
+};

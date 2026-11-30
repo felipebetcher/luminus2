@@ -1407,7 +1407,8 @@ The block in work is the check's writer (`Check::work`).
 - `positive.rs` is positivity, asked of the formers of a block together
   once each is declared: one read of the value of each field, with the
   parameters a `type` or a definition uses only positively found as the
-  greatest set that reads so, a declared former read by the polarity its
+  greatest set that reads so, a local function that calls itself read
+  as a definition in the scope it was made in, a declared former read by the polarity its
   declaration states of each binder, and no type of the block in an
   index.
 - `mentions.rs` answers whether a value mentions a variable or a member,

@@ -8,8 +8,8 @@
 //! this is no property of that walk: it reads a type as written, forced
 //! and not at its weak head, and opens the definitions it calls one at a
 //! time, so that it tells a definition met inside its own opening, which
-//! it reads by the parameters the definition uses positively. A field's type is read as a value, with what is
-//! suspended computed and the definitions it calls opened one at a time,
+//! it reads by the parameters the definition uses positively. A field's
+//! type is read as a value, with what is suspended computed and the definitions it calls opened one at a time,
 //! by its head:
 //!
 //! - a function type: no occurrence in the type of a binder, and the
@@ -37,13 +37,30 @@
 //!   scrutinee, the types of the variables the scrutinee reads and its
 //!   motive hold no occurrence, and no constructor of the block, each
 //!   branch is read on, with the call or the field applied to it. Then no
-//!   value being defined chooses the branch;
-//! - a call of a definition: opened, and read on. A call of a definition
-//!   inside its own opening is not opened again: an argument for a
-//!   parameter the definition uses only positively is read on, any other
-//!   holds no occurrence, and the body of the definition is read once
-//!   with each parameter a variable, so that an occurrence it holds at
-//!   other arguments than those opened is seen;
+//!   value being defined chooses the branch. The hypotheses of a branch
+//!   equate the scrutinee and the indices of its type with the
+//!   constructor, at that type, so what they hold is in the types the
+//!   scrutinee reads. A `match` on an address reads the value in a cell
+//!   through the token at it, and holds no occurrence in its branches;
+//! - a call of a definition, a member of a block or a function written
+//!   in a body that calls itself, which is a join point (`luminus_typing`,
+//!   `join.rs`): its head opened, what stands over it run on that, and
+//!   read on. A call of it inside its own opening is not opened again: an
+//!   argument for a parameter it uses only positively is read on, any
+//!   other holds no occurrence, and its body is read once with each
+//!   parameter a variable, so that an occurrence it holds at other
+//!   arguments than those opened is seen. A join point is read in the
+//!   scope it was made in, which every call of it inside its function
+//!   shares, so its body may name a variable looked for as well as a type
+//!   of the block. What the call gives holds an occurrence only as a
+//!   type does, so a field of it, and a call of it on arguments that hold
+//!   none, are read so too; a `match` on it is read as any `match` that
+//!   waits, and anything else over it holds no occurrence. Agda reads an
+//!   argument past the arity of a definition as `Mixed`, and a projection
+//!   as a call of the projection, strictly positive in the record
+//!   (`TypeChecking/Positivity/OccurrenceAnalysis.hs`, `Def`);
+//! - a tuple, field by field, and a function, as a function type: what a
+//!   definition gives may be a record of types or a family of them;
 //! - anything else holds no occurrence: a variable applied, or a field
 //!   of one, says nothing of how it uses its argument.
 //!
@@ -52,11 +69,16 @@
 //! taken away until none does, the set assumed for a mention of the same
 //! `type` or definition met on the way. Agda finds the same by a graph
 //! of occurrences (`TypeChecking/Positivity.hs`), under
-//! `--occurrence-analysis` for a function; Lean and Rocq read a nested
-//! `type` by checking its constructors again at the argument
-//! (`kernel/inductive.cpp`, `elim_nested_inductive`; `kernel/indtypes.ml`,
+//! `--occurrence-analysis` for a function, where a local function is
+//! one lifted to the top level, the variables it closes over its leading
+//! parameters; Lean and Rocq read a nested `type` by checking its
+//! constructors again at the argument (`kernel/inductive.cpp`,
+//! `elim_nested_inductive`; `kernel/indtypes.ml`,
 //! `check_positivity_nested`) and refuse an occurrence under a `match`
-//! that waits.
+//! that waits, or under a fixpoint that does not reduce. A join point
+//! here is read with what it closes over as the values it was made
+//! with: every call of it inside its function reads the same, so this
+//! reads more than Agda's lifting and no less soundly.
 //!
 //! An occurrence in an index is refused wherever it stands: with a
 //! function that tells whether a type has a value, `c: C(f(C(.No)))`
@@ -69,10 +91,13 @@
 //!
 //! Time: one read of each field's type, as deep as its value, and one
 //! walk of each part that may hold no occurrence. The positive
-//! parameters of a `type` or of a definition cost at most one more read
-//! of its fields, or of its body, than it has parameters, once for each
-//! check. Space: the answers kept for each `type` and each definition
-//! met.
+//! parameters of a `type`, of a definition, or of a join point in the
+//! scope it was made in, are found once for each check: at most one
+//! more round than it has parameters, each round a read of its fields,
+//! or of its body, for each parameter still assumed. The body of a
+//! definition that calls itself is read once more for each thing looked
+//! for where a call of it inside its opening is met. Space: the answers
+//! kept for each `type`, each definition and each join point met.
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::layer::{Aside, Gives};
@@ -82,22 +107,47 @@ use luminus_work::for_rules::WorkForRules;
 use crate::check::Check;
 use crate::evaluate::Arm;
 use crate::value::{
-    Arguments, ClosureNode, Elimination, Environment, Global, Head, Local, Mention, Neutral,
+    Arguments, ClosureNode, Elimination, Environment, Head, Instance, Local, Mention, Neutral,
     RigidNode, Value,
 };
 use luminus_conversion::mentions::{Mentions, Met, Walk};
 use luminus_structures::Map;
+use luminus_terms::{Form, Primitive, Term};
 use luminus_work::layer::Nesting;
 use luminus_work::run::Rule;
 use luminus_work::run::{Refusal, Wrong};
 
 /// What is looked for.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Sought {
     /// A type of the block in work.
     Block,
     /// A parameter of a `type` or of a definition, as a variable.
     Parameter(Local),
+}
+
+/// A definition that calls itself: a member of a block, or a function
+/// written in a body that calls itself, which is a join point
+/// (`luminus_typing`, `join.rs`) read in the scope it was made in.
+#[derive(Clone, Copy)]
+enum Itself {
+    Member(Mention),
+    /// The join point: its head alone, which every call of it inside
+    /// its function is a call of, and the sequence and the cursor of the
+    /// statement that binds it.
+    Join {
+        head: Neutral,
+        sequence: crate::value::Closure,
+        cursor: u32,
+    },
+}
+
+/// What an answer is kept for: a member of a block, or a join point by
+/// its statement and the scope it was made in.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Key {
+    Member(crate::value::Source, Member),
+    Join(Instance, Term, Environment, u32),
 }
 
 /// The state of one check of positivity.
@@ -106,20 +156,20 @@ struct Reading {
     block: Vec<Member>,
     sought: Sought,
     /// The definitions opened on the way to what is read now.
-    opened: Vec<Global>,
+    opened: Vec<Itself>,
     /// The `match`es that wait whose branches are being read.
     matches: Vec<ClosureNode>,
     /// The parameters each `type` and each definition uses only
     /// positively, once found.
-    positive: Map<(crate::value::Source, Member), Vec<bool>>,
+    positive: Map<Key, Vec<bool>>,
     /// Those being found, outermost first, with what is assumed of each.
-    assumed: Vec<((crate::value::Source, Member), Vec<bool>)>,
+    assumed: Vec<(Key, Vec<bool>)>,
     /// The outermost of them that an answer leaned on since it was last
     /// raised: an answer found while leaning on an outer one is not kept.
     leaned: usize,
     /// Whether the body of a definition, with each parameter a variable,
-    /// holds a type of the block only strictly positively.
-    bodies: Map<(crate::value::Source, Member), bool>,
+    /// holds what is looked for only strictly positively.
+    bodies: Map<(Key, Sought), bool>,
 }
 
 impl<'s> Check<'s> {
@@ -265,7 +315,9 @@ impl<'s> Check<'s> {
                 Some(value) => check.strictly(reading, value),
                 None => Ok(true),
             },
-            Value::FunctionType(closure) => {
+            // A function is read as a function type: what a definition
+            // gives may be a family of types, which a call applies.
+            Value::FunctionType(closure) | Value::Function(closure) => {
                 let mut telescope = check.telescope_of(closure)?;
                 let stopped = check.over_binders(&mut telescope, |check, _, binder| {
                     Ok::<_, Refusal>(match check.occurs(reading, binder, false)? {
@@ -293,12 +345,22 @@ impl<'s> Check<'s> {
                 let node = check.state().region()[rigid];
                 check.strictly_applied(reading, type_, node)
             }
+            // A tuple is read field by field: what a definition gives may
+            // be a record of types, of which a projection takes one.
+            Value::Tuple(tuple) => {
+                let fields = check.state().region()[tuple].fields();
+                for position in 0..fields.count() {
+                    let field = check.state().region().value(fields.start() + position);
+                    if !check.strictly(reading, field.ok_or(Wrong::malformed())?)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
             Value::Neutral(neutral) => check.strictly_waiting(reading, neutral),
-            Value::Function(_)
-            | Value::Tuple(_)
-            | Value::Suspended(_)
-            | Value::Over(_)
-            | Value::Literal(_) => Ok(!check.occurs(reading, type_, false)?),
+            Value::Suspended(_) | Value::Over(_) | Value::Literal(_) => {
+                Ok(!check.occurs(reading, type_, false)?)
+            }
         })
     }
 
@@ -325,7 +387,7 @@ impl<'s> Check<'s> {
                 let positive = if of_block {
                     Vec::new()
                 } else {
-                    self.positive_parameters(reading, node.mention())?
+                    self.positive_parameters(reading, Itself::Member(node.mention()))?
                 };
                 for position in 0..given.count() {
                     let value = argument(self, position)?;
@@ -384,52 +446,20 @@ impl<'s> Check<'s> {
                 Err(Refusal::Stuck(self.state().region()[flexible].unknown()))
             }
             Head::Definition(mention) => {
-                let global = mention.global();
-                let inside = reading
-                    .opened
-                    .iter()
-                    .any(|opened| self.state().same_global(*opened, global));
-                if inside {
-                    // A call of a definition inside its own opening.
-                    let arguments = match chain[..] {
-                        [(_, None), (_, Some(Elimination::Apply(arguments)))] => arguments,
-                        _ => return Ok(!self.occurs(reading, whole, false)?),
-                    };
-                    if matches!(reading.sought, Sought::Block)
-                        && !self.body_stands(reading, mention)?
-                    {
-                        return Ok(false);
-                    }
-                    let positive = self.positive_parameters(reading, mention)?;
-                    for position in 0..arguments.count() {
-                        let value = self.state().region().value(arguments.start() + position);
-                        let value = value.ok_or(Wrong::malformed())?;
-                        let stands = if positive.get(position as usize).copied().unwrap_or(false) {
-                            self.strictly(reading, value)?
-                        } else {
-                            !self.occurs(reading, value, false)?
-                        };
-                        if !stands {
-                            return Ok(false);
-                        }
-                    }
-                    return Ok(true);
-                }
-                match self.evaluating(|machine, work| machine.unfolded(work, neutral))? {
-                    Some(opened) => {
-                        reading.opened.push(global);
-                        let stands = self.strictly(reading, opened);
-                        reading.opened.pop();
-                        stands
-                    }
-                    // A member declared ahead with no body yet, or an
-                    // action.
-                    None => Ok(!self.occurs(reading, whole, false)?),
-                }
+                self.strictly_called(reading, neutral, &chain, Itself::Member(mention))
+            }
+            Head::Join(sequence, cursor) => {
+                let (head, _) = *chain.first().ok_or(Wrong::malformed())?;
+                let callee = Itself::Join {
+                    head,
+                    sequence,
+                    cursor,
+                };
+                self.strictly_called(reading, neutral, &chain, callee)
             }
             // A cast, or a proof the checker wrote: a type of the block
             // stands nowhere in it.
-            Head::Cast(_) | Head::Ap(_) | Head::Decided(_) | Head::Join(..) | Head::Unopened(_) => {
+            Head::Cast(_) | Head::Ap(_) | Head::Decided(_) | Head::Unopened(_) => {
                 Ok(!self.occurs(reading, whole, false)?)
             }
             Head::Local(local) => {
@@ -446,6 +476,162 @@ impl<'s> Check<'s> {
             Head::Member(rigid) => {
                 self.strictly_on_chain(reading, whole, &chain, Some(Value::Rigid(rigid)))
             }
+        }
+    }
+
+    /// A call of a definition that calls itself, with what stands over
+    /// it: opened and read on, or, inside its own opening, read by the
+    /// parameters it uses positively (`strictly_inside`).
+    fn strictly_called(
+        &mut self,
+        reading: &mut Reading,
+        neutral: Neutral,
+        chain: &[(Neutral, Option<Elimination>)],
+        callee: Itself,
+    ) -> Rule<bool> {
+        let whole = Value::Neutral(neutral);
+        let key = self.key(callee);
+        let inside = reading
+            .opened
+            .iter()
+            .any(|opened| self.same_itself(*opened, callee, key));
+        if inside {
+            return self.strictly_inside(reading, whole, chain, callee);
+        }
+        match self.opened_call(neutral, chain)? {
+            Some(opened) => {
+                reading.opened.push(callee);
+                let stands = self.strictly(reading, opened);
+                reading.opened.pop();
+                stands
+            }
+            // A member declared ahead with no body yet, an action, or a
+            // join point that is `unbounded`.
+            None => Ok(!self.occurs(reading, whole, false)?),
+        }
+    }
+
+    /// A call opened: the head alone opened, then what stands over it
+    /// run on that. The head opens wherever evaluation would open the
+    /// call but for the guard of the measure, which keeps a call on a
+    /// field of a variable shut so that computing it does not open the
+    /// next call without end (`evaluate.rs`, `measured`): a reading opens
+    /// no call of a definition inside its own opening, so it needs no
+    /// guard. A label, whose head opens only where it is called, is
+    /// opened so.
+    fn opened_call(
+        &mut self,
+        neutral: Neutral,
+        chain: &[(Neutral, Option<Elimination>)],
+    ) -> Rule<Option<Value>> {
+        let (head, _) = *chain.first().ok_or(Wrong::malformed())?;
+        let Some(mut opened) = self.evaluating(|machine, work| machine.unfolded(work, head))?
+        else {
+            return Ok(self.evaluating(|machine, work| machine.unfolded(work, neutral))?);
+        };
+        for &(_, elimination) in &chain[1..] {
+            let elimination = elimination.ok_or(Wrong::malformed())?;
+            opened = self
+                .evaluating(|machine, work| machine.eliminate_value(work, opened, elimination))?;
+        }
+        Ok(Some(opened))
+    }
+
+    /// A call of a definition inside its own opening, whatever stands
+    /// over it. Its arguments are read by the parameters it uses
+    /// positively, and its body once with each parameter a variable where
+    /// it may name what is looked for (`body_stands`). Then what it gives
+    /// holds what is looked for only strictly positively, as a type, a
+    /// record of them or a family of them (`strictly`): a field of it
+    /// does too, and so does a call of it on arguments that hold none.
+    /// A `match` on it, or on a field of it, is read as any `match` that
+    /// waits (`strictly_on_chain`); anything else over it holds none.
+    fn strictly_inside(
+        &mut self,
+        reading: &mut Reading,
+        whole: Value,
+        chain: &[(Neutral, Option<Elimination>)],
+        callee: Itself,
+    ) -> Rule<bool> {
+        let [
+            (_, None),
+            (_, Some(Elimination::Apply(arguments))),
+            over @ ..,
+        ] = chain
+        else {
+            return Ok(!self.occurs(reading, whole, false)?);
+        };
+        if over
+            .iter()
+            .any(|(_, elimination)| matches!(elimination, Some(Elimination::Match(_))))
+        {
+            return self.strictly_on_chain(reading, whole, chain, None);
+        }
+        let mut applied = Vec::new();
+        for (_, elimination) in over {
+            match elimination {
+                Some(Elimination::Project(_)) => {}
+                Some(Elimination::Apply(arguments)) => applied.push(*arguments),
+                _ => return Ok(!self.occurs(reading, whole, false)?),
+            }
+        }
+        let names = match (callee, reading.sought) {
+            // A member names no variable of the reading.
+            (Itself::Member(_), Sought::Block) | (Itself::Join { .. }, _) => true,
+            (Itself::Member(_), Sought::Parameter(_)) => false,
+        };
+        if names && !self.body_stands(reading, callee)? {
+            return Ok(false);
+        }
+        let positive = self.positive_parameters(reading, callee)?;
+        for position in 0..arguments.count() {
+            let value = self.state().region().value(arguments.start() + position);
+            let value = value.ok_or(Wrong::malformed())?;
+            let stands = if positive.get(position as usize).copied().unwrap_or(false) {
+                self.strictly(reading, value)?
+            } else {
+                !self.occurs(reading, value, false)?
+            };
+            if !stands {
+                return Ok(false);
+            }
+        }
+        for arguments in applied {
+            for position in 0..arguments.count() {
+                let value = self.state().region().value(arguments.start() + position);
+                if self.occurs(reading, value.ok_or(Wrong::malformed())?, false)? {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// What an answer about a definition that calls itself is kept for.
+    fn key(&self, callee: Itself) -> Key {
+        match callee {
+            Itself::Member(mention) => {
+                let global = mention.global();
+                Key::Member(global.source(), global.member())
+            }
+            Itself::Join {
+                sequence, cursor, ..
+            } => {
+                let node = self.state().region()[sequence];
+                Key::Join(node.instance(), node.term(), node.environment(), cursor)
+            }
+        }
+    }
+
+    /// Whether two definitions that call themselves are one: a member of
+    /// one block, or a join point of one statement made in one scope.
+    fn same_itself(&self, one: Itself, other: Itself, key: Key) -> bool {
+        match (one, other) {
+            (Itself::Member(one), Itself::Member(other)) => {
+                self.state().same_global(one.global(), other.global())
+            }
+            (Itself::Join { .. }, Itself::Join { .. }) => self.key(one) == key,
+            _ => false,
         }
     }
 
@@ -525,7 +711,21 @@ impl<'s> Check<'s> {
             .matches
             .iter()
             .any(|met| self.state().same_term(*met, node));
-        let Some(former) = former.filter(|_| !chooses && !again) else {
+        // A `match` on an address reads the value in a cell, through the
+        // token at it: what is looked for stands in none of its branches
+        // (`language/syntax.md`, Under a `match` that does not reduce).
+        let in_cell = match self.state().form(self.work(), node.instance(), node.term()) {
+            Form::Match { scrutinee, .. } => matches!(
+                self.state()
+                    .form(self.work(), node.instance(), scrutinee.term()),
+                Form::Primitive {
+                    primitive: Primitive::Tag,
+                    ..
+                }
+            ),
+            _ => return Err(Wrong::malformed().into()),
+        };
+        let Some(former) = former.filter(|_| !chooses && !again && !in_cell) else {
             return Ok(!self.occurs(reading, whole, false)?);
         };
         let constructors = self
@@ -567,9 +767,8 @@ impl<'s> Check<'s> {
 
     /// The parameters a `type`, or a definition that is a function, uses
     /// only positively.
-    fn positive_parameters(&mut self, reading: &mut Reading, mention: Mention) -> Rule<Vec<bool>> {
-        let global = mention.global();
-        let key = (global.source(), global.member());
+    fn positive_parameters(&mut self, reading: &mut Reading, callee: Itself) -> Rule<Vec<bool>> {
+        let key = self.key(callee);
         if let Some(known) = reading.positive.get(&key) {
             return Ok(known.clone());
         }
@@ -583,28 +782,45 @@ impl<'s> Check<'s> {
             Constructors(RigidNode),
             Body(Value),
         }
-        let (read, variables) = match self.state().declaration(self.work(), global) {
-            Some(Declaration::Former { .. }) => {
+        let former = match callee {
+            Itself::Member(mention) => matches!(
+                self.state().declaration(self.work(), mention.global()),
+                Some(Declaration::Former { .. })
+            )
+            .then_some(mention),
+            Itself::Join { .. } => None,
+        };
+        let (read, variables) = match former {
+            Some(mention) => {
                 let (node, variables) = self.at_variables(mention)?;
-                (Read::Constructors(node), variables)
+                (
+                    Read::Constructors(node),
+                    variables.into_iter().map(Some).collect(),
+                )
             }
-            _ => match self.body_at_variables(mention)? {
+            None => match self.body_at_variables(callee)? {
                 Some((body, variables)) => (Read::Body(body), variables),
                 None => return Ok(Vec::new()),
             },
         };
         let depth = reading.assumed.len();
-        reading.assumed.push((key, vec![true; variables.len()]));
+        // A binder that gives no variable is read as one that holds
+        // nothing being defined.
+        let assumed = variables.iter().map(Option::is_some).collect();
+        reading.assumed.push((key, assumed));
         let sought = reading.sought;
         let opened = std::mem::take(&mut reading.opened);
         let matches = std::mem::take(&mut reading.matches);
         if let Read::Body(_) = read {
-            reading.opened.push(global);
+            reading.opened.push(callee);
         }
         let mut outcome = Ok(());
         'stable: loop {
             let mut changed = false;
-            for (position, &variable) in variables.iter().enumerate() {
+            for (position, variable) in variables.iter().enumerate() {
+                let Some(variable) = *variable else {
+                    continue;
+                };
                 if !reading.assumed[depth].1[position] {
                     continue;
                 }
@@ -644,43 +860,58 @@ impl<'s> Check<'s> {
     }
 
     /// The body of a definition that is a function, at new variables for
-    /// its parameters. None where it has no body or is no function.
-    fn body_at_variables(&mut self, mention: Mention) -> Rule<Option<(Value, Vec<Local>)>> {
-        let Some(Declaration::Definition { body, .. }) =
-            self.state().declaration(self.work(), mention.global())
-        else {
-            return Ok(None);
+    /// its parameters, each the variable its binder gives. None where it
+    /// has no body or is no function. A join point is read in the scope
+    /// it was made in: what its function reads of that scope is the value
+    /// it was made with.
+    fn body_at_variables(&mut self, callee: Itself) -> Rule<Option<(Value, Vec<Option<Local>>)>> {
+        let function = match callee {
+            Itself::Member(mention) => {
+                let Some(Declaration::Definition { body, .. }) =
+                    self.state().declaration(self.work(), mention.global())
+                else {
+                    return Ok(None);
+                };
+                self.evaluating(|machine, work| {
+                    machine.evaluate(work, mention.reading(), body, Environment::EMPTY)
+                })?
+            }
+            Itself::Join { head, .. } => {
+                match self.evaluating(|machine, work| machine.unfolded(work, head))? {
+                    Some(function) => function,
+                    None => return Ok(None),
+                }
+            }
         };
-        let function = self.evaluating(|machine, work| {
-            machine.evaluate(work, mention.reading(), body, Environment::EMPTY)
-        })?;
         let Value::Function(closure) = self.weak_head(function)? else {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
         let mut variables = Vec::with_capacity(telescope.count() as usize);
         while telescope.given() < telescope.count() {
-            if let Value::Local(local) = self.bind(&mut telescope)? {
-                variables.push(local);
-            }
+            variables.push(match self.bind(&mut telescope)? {
+                Value::Local(local) => Some(local),
+                _ => None,
+            });
         }
         Ok(Some((self.result(&telescope)?, variables)))
     }
 
     /// Whether the body of a definition, with each parameter a variable,
-    /// holds a type of the block only strictly positively.
-    fn body_stands(&mut self, reading: &mut Reading, mention: Mention) -> Rule<bool> {
-        let global = mention.global();
-        let key = (global.source(), global.member());
+    /// holds what is looked for only strictly positively. A member names
+    /// a type of the block and no variable of the reading; a join point
+    /// may name either, as the scope it was made in does.
+    fn body_stands(&mut self, reading: &mut Reading, callee: Itself) -> Rule<bool> {
+        let key = (self.key(callee), reading.sought);
         if let Some(known) = reading.bodies.get(&key) {
             return Ok(*known);
         }
         // A call of it met while its body is read adds nothing.
         reading.bodies.insert(key, true);
-        let Some((body, _)) = self.body_at_variables(mention)? else {
+        let Some((body, _)) = self.body_at_variables(callee)? else {
             return Ok(true);
         };
-        let opened = std::mem::replace(&mut reading.opened, vec![global]);
+        let opened = std::mem::replace(&mut reading.opened, vec![callee]);
         let matches = std::mem::take(&mut reading.matches);
         let stands = self.strictly(reading, body);
         reading.opened = opened;

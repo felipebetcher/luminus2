@@ -1,0 +1,138 @@
+//~ RULE syntax.md#inductive-types/through-a-definition-that-calls-itself
+// syntax.md, Inductive types, Through a definition that calls itself: a
+// local function that calls itself is read as a definition is, with the
+// values it was made with as its variables, and a call of it inside its
+// own body by the parameters it uses positively.
+
+// Made in the type of a field, the type given to a parameter it uses only
+// positively.
+Rose = type {
+    Make(count: Natural, children: {
+        tuples = function (n: Natural, T: Type) -> Type {
+            match n {
+                .Zero { Unit }
+                .Successor(k) { (first: T, rest: self(n = k, T = T)) }
+            }
+        };
+        tuples(n = count, T = Self)
+    })
+};
+
+// The parameter on the left of a function type.
+Arrows = type {
+    Make(count: Natural, children: { //~ ERROR LUS5004
+        arrows = function (n: Natural, T: Type) -> Type {
+            match n {
+                .Zero { Unit }
+                .Successor(k) { function (t: T) -> self(n = k, T = T) }
+            }
+        };
+        arrows(n = count, T = Self)
+    })
+};
+
+// The paradox through the call of itself: each level holds the type of
+// the level before as a field, and the second level a function from the
+// type being defined.
+Growing = type {
+    Make(count: Natural, children: { //~ ERROR LUS5004
+        growing = function (n: Natural, T: Type) -> Type {
+            match n {
+                .Zero { Unit }
+                .Successor(k) { (first: T, rest: self(n = k, T = function (t: T) -> Unit)) }
+            }
+        };
+        growing(n = count, T = Self)
+    })
+};
+
+// It closes over a variable of the constructor.
+Leaves = type {
+    Make(Leaf: Type, count: Natural, children: {
+        tuples = function (n: Natural, T: Type) -> Type {
+            match n {
+                .Zero { Leaf }
+                .Successor(k) { (first: T, rest: self(n = k, T = T)) }
+            }
+        };
+        tuples(n = count, T = Self)
+    })
+};
+
+// It closes over a value made beside it that holds a function from the
+// type: the first level reads no such value, the second does.
+Closing = type {
+    Make(count: Natural, children: { //~ ERROR LUS5004
+        Back = function (t: Self) -> Unit;
+        last = function (n: Natural) -> Type {
+            match n {
+                .Zero { Back }
+                .Successor(k) { (first: Unit, rest: self(n = k)) }
+            }
+        };
+        last(n = .Successor(count))
+    })
+};
+
+// A `type` whose parameter a local function closes over uses it as the
+// function does at every level.
+Covered = type (T: Type) {
+    Make(count: Natural, children: {
+        last = function (n: Natural) -> Type {
+            match n {
+                .Zero { T }
+                .Successor(k) { (first: Unit, rest: self(n = k)) }
+            }
+        };
+        last(n = .Successor(count))
+    })
+};
+Uncovered = type (T: Type) {
+    Make(count: Natural, children: {
+        last = function (n: Natural) -> Type {
+            match n {
+                .Zero { function (t: T) -> Unit }
+                .Successor(k) { (first: Unit, rest: self(n = k)) }
+            }
+        };
+        last(n = .Successor(count))
+    })
+};
+InCovered = type { Make(inner: Covered(Self)) };
+InUncovered = type { Make(inner: Uncovered(Self)) }; //~ ERROR LUS5004
+
+// Two local functions, one calling the other.
+Forest = type {
+    Make(count: Natural, trees: {
+        row = function (n: Natural, T: Type) -> Type {
+            match n {
+                .Zero { Unit }
+                .Successor(k) { (first: T, rest: self(n = k, T = T)) }
+            }
+        };
+        rows = function (n: Natural, T: Type) -> Type {
+            match n {
+                .Zero { Unit }
+                .Successor(k) { (row: row(n = k, T = T), rest: self(n = k, T = T)) }
+            }
+        };
+        rows(n = count, T = Self)
+    })
+};
+Thicket = type {
+    Make(count: Natural, trees: { //~ ERROR LUS5004
+        row = function (n: Natural, T: Type) -> Type {
+            match n {
+                .Zero { Unit }
+                .Successor(k) { (first: function (t: T) -> Unit, rest: self(n = k, T = T)) }
+            }
+        };
+        rows = function (n: Natural, T: Type) -> Type {
+            match n {
+                .Zero { Unit }
+                .Successor(k) { (row: row(n = k, T = T), rest: self(n = k, T = T)) }
+            }
+        };
+        rows(n = count, T = Self)
+    })
+};

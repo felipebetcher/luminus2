@@ -1,0 +1,14 @@
+// syntax.md, Inductive types, Under a `match` that does not reduce: `Self`
+// stands in the branches of none that is a `match` on an address, which
+// reads the value in a cell through the token at it (LUS5004), though the
+// same `match` on the value the token names may hold it.
+(Pointer, Access) = std.memory;
+Kind = type { A, B };
+OnTheValue = tracked type { //~ RULE syntax.md#inductive-types/positivity
+    Done,
+    More(p: Pointer(Kind), v: ghost Kind, held: Access(p, .Initialized(v)), next: match v { .A { Self } .B { Self } }),
+};
+OnTheAddress = tracked type {
+    Done,
+    More(p: Pointer(Kind), v: ghost Kind, held: Access(p, .Initialized(v)), next: match p { .A { Self } .B { Self } }), //~ ERROR LUS5004
+};

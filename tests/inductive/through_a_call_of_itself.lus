@@ -1,0 +1,136 @@
+//~ RULE syntax.md#inductive-types/through-a-definition-that-calls-itself
+// syntax.md, Inductive types, Through a definition that calls itself: a
+// call of the definition inside its own body is read by the parameters it
+// uses positively, whatever stands over the call. What it gives holds an
+// argument for such a parameter only strictly positively, as a type, a
+// record of types or a family of them, so a field of it does too, and so
+// does a call of it on arguments that hold nothing being defined.
+
+Kind = type { Flat, Deep };
+
+// A call is opened whatever its arguments: a field of a variable, or a
+// call of one, which the measure of the definition goes down by.
+Tuple = function (n: Natural, T: Type) -> Type {
+    match n {
+        .Zero { Unit }
+        .Successor(k) { (first: T, rest: self(n = k, T = T)) }
+    }
+};
+Arrow = function (n: Natural, T: Type) -> Type {
+    match n {
+        .Zero { Unit }
+        .Successor(k) { function (t: T) -> self(n = k, T = T) }
+    }
+};
+Sized = type { (size: Natural) };
+OfAField = type { Make(sized: Sized, children: Tuple(n = sized.size, T = Self)) };
+OfACall = type { Make(size: function (x: Natural) -> Natural, children: Tuple(n = size(x = 0), T = Self)) };
+ArrowOfAField = type { Make(sized: Sized, children: Arrow(n = sized.size, T = Self)) }; //~ ERROR LUS5004
+
+// A field of the call.
+Pairs = function (n: Natural, T: Type) -> (left: Type, right: Type) {
+    match n {
+        .Zero { (left = Unit, right = Unit) }
+        .Successor(k) { (left = (first: T, rest: self(n = k, T = T).left), right = Unit) }
+    }
+};
+Branch = type { Make(count: Natural, children: Pairs(n = count, T = Self).left) };
+
+// The paradox through a field: the second level holds a function from the
+// type being defined.
+GrowingPairs = function (n: Natural, T: Type) -> (left: Type, right: Type) {
+    match n {
+        .Zero { (left = Unit, right = Unit) }
+        .Successor(k) {
+            (left = (first: T, rest: self(n = k, T = function (t: T) -> Unit).left), right = Unit)
+        }
+    }
+};
+GrowingBranch = type { Make(count: Natural, children: GrowingPairs(n = count, T = Self).left) }; //~ ERROR LUS5004
+
+// A field of a field of the call.
+Quads = function (n: Natural, T: Type) -> (outer: (inner: Type, other: Type), right: Type) {
+    match n {
+        .Zero { (outer = (inner = Unit, other = Unit), right = Unit) }
+        .Successor(k) {
+            (outer = (inner = (first: T, rest: self(n = k, T = T).outer.inner), other = Unit), right = Unit)
+        }
+    }
+};
+Deep = type { Make(count: Natural, children: Quads(n = count, T = Self).outer.inner) };
+GrowingQuads = function (n: Natural, T: Type) -> (outer: (inner: Type, other: Type), right: Type) {
+    match n {
+        .Zero { (outer = (inner = Unit, other = Unit), right = Unit) }
+        .Successor(k) {
+            (
+                outer = (
+                    inner = (first: T, rest: self(n = k, T = function (t: T) -> Unit).outer.inner),
+                    other = Unit,
+                ),
+                right = Unit,
+            )
+        }
+    }
+};
+GrowingDeep = type { Make(count: Natural, children: GrowingQuads(n = count, T = Self).outer.inner) }; //~ ERROR LUS5004
+
+// A call of what the call gives, a family of types.
+Family = function (n: Natural, T: Type) -> { function (m: Natural) -> Type } {
+    match n {
+        .Zero { function (m) { Unit } }
+        .Successor(k) { function (m) { (first: T, rest: self(n = k, T = T)(m = m)) } }
+    }
+};
+Families = type { Make(count: Natural, children: Family(n = count, T = Self)(m = count)) };
+GrowingFamily = function (n: Natural, T: Type) -> { function (m: Natural) -> Type } {
+    match n {
+        .Zero { function (m) { Unit } }
+        .Successor(k) { function (m) { (first: T, rest: self(n = k, T = function (t: T) -> Unit)(m = m)) } }
+    }
+};
+GrowingFamilies = type { Make(count: Natural, children: GrowingFamily(n = count, T = Self)(m = count)) }; //~ ERROR LUS5004
+
+// A `match` on a field of the call, which holds nothing being defined: no
+// value being defined chooses the branch.
+Layers = function (n: Natural, T: Type) -> (kind: Kind, carried: Type) {
+    match n {
+        .Zero { (kind = .Flat, carried = Unit) }
+        .Successor(k) {
+            (kind = .Deep, carried = match self(n = k, T = Unit).kind {
+                .Flat { T }
+                .Deep { (first: T, rest: self(n = k, T = T).carried) }
+            })
+        }
+    }
+};
+Layered = type { Make(count: Natural, layers: Layers(n = count, T = Self).carried) };
+
+// One that holds the parameter chooses the branch with it, so the
+// parameter is not used positively.
+Chosen = function (n: Natural, T: Type) -> (kind: Kind, carried: Type) {
+    match n {
+        .Zero { (kind = .Flat, carried = Unit) }
+        .Successor(k) {
+            (kind = .Deep, carried = match self(n = k, T = T).kind {
+                .Flat { T }
+                .Deep { (first: T, rest: self(n = k, T = T).carried) }
+            })
+        }
+    }
+};
+ChosenLayers = type { Make(count: Natural, layers: Chosen(n = count, T = Self).carried) }; //~ ERROR LUS5004
+
+// The paradox under that `match`: a branch holds a function from the
+// parameter.
+Backward = function (n: Natural, T: Type) -> (kind: Kind, carried: Type) {
+    match n {
+        .Zero { (kind = .Flat, carried = Unit) }
+        .Successor(k) {
+            (kind = .Deep, carried = match self(n = k, T = Unit).kind {
+                .Flat { function (t: T) -> Unit }
+                .Deep { (first: T, rest: self(n = k, T = T).carried) }
+            })
+        }
+    }
+};
+BackwardLayers = type { Make(count: Natural, layers: Backward(n = count, T = Self).carried) }; //~ ERROR LUS5004

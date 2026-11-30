@@ -1,0 +1,16 @@
+// syntax.md, Inductive types, Under a `match` that does not reduce: no
+// type of the cycle stands in the hypotheses of its branches. A branch's
+// hypotheses equate the scrutinee, and the indices of its type, with the
+// constructor over its fields, at the type of the scrutinee: they hold a
+// type of the cycle where that type does, which is a type of what the
+// scrutinee reads. So the sentence refuses what the reading of those
+// types refuses: here `Equal(x, .Some(value))` is at `Option(Self)`, the
+// type of `x` (LUS5004).
+Read = type { //~ RULE syntax.md#inductive-types/positivity
+    Leaf,
+    Fork(x: Option(Natural), y: match x { .None { Self } .Some { (first: Self, second: Self) } }),
+};
+Chosen = type {
+    Leaf,
+    Fork(x: Option(Self), y: match x { .None { Self } .Some { (first: Self, second: Self) } }), //~ ERROR LUS5004
+};
