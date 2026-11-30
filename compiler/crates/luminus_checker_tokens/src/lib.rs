@@ -975,6 +975,27 @@ pub fn found(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<Optio
     }
 }
 
+/// A proof a move owes, left to the deciders where its statement ends, as
+/// a binder the call of a move leaves out is (`stages.rs`): a hole of
+/// `goal`, which waits there on what it reads, so a move's proof is never
+/// pressed where the move is written, and which says `failing`, in the
+/// section given, where it fails. O(1) beside the goal written.
+pub(crate) fn owed_proof(
+    check: &mut Tokens<'_>,
+    node: Node,
+    goal: Value,
+    (code, section, message): (Code, &'static str, Message),
+) -> Stopping<Value> {
+    let goal = check.as_type(goal)?;
+    let (hole, typed) =
+        luminus_checker_asking::unify::unknown_at(check, goal, at_node(node), Purpose::Hole)?;
+    check.fails_saying(
+        hole,
+        luminus_checker_search::deciders::Failing::Said(code, section, message),
+    );
+    Ok(check.value(&typed)?)
+}
+
 /// What the search found, as a step that must have it where it stands
 /// reads it: the token, none, or what it waits on, which for a request
 /// a claim keeps waiting is what the request that claimed waits on.
@@ -1040,11 +1061,41 @@ pub(crate) fn find_among(
     if let Some((on, _)) = blocking(check, node, &asked)? {
         return Ok(Found::Blocked(on));
     }
+    // A decision the choice or a move rests on that reads an unknown not
+    // solved yet refuses for it (`reinterpreted.rs`, `valid_proof`;
+    // `moves.rs`, `content_proved`): the moves written before it are taken
+    // back, and the request waits for that unknown, its moves then written
+    // whole in their place (`waiting.rs`).
+    let tried = luminus_checker_state::checker::attempt(check, |check| {
+        match chosen(check, node, (type_, &asked), moves, taken) {
+            Ok(found) => Ok(luminus_checker_state::checker::Tried::Kept(found)),
+            Err(Stop::Refusal(luminus_rules::Refusal::Stuck(on))) => {
+                Ok(luminus_checker_state::checker::Tried::GivenUp(on))
+            }
+            Err(stop) => Err(stop),
+        }
+    })?;
+    Ok(match tried {
+        luminus_checker_state::checker::Tried::Kept(found) => found,
+        luminus_checker_state::checker::Tried::GivenUp(on) => Found::Blocked(on),
+    })
+}
+
+/// The token the search chooses for a request no claim blocks, with the
+/// moves it takes written in front where `moves` allows them, no token in
+/// `taken` among its candidates.
+fn chosen(
+    check: &mut Tokens<'_>,
+    node: Node,
+    (type_, asked): (Value, &Asked),
+    moves: bool,
+    taken: &[Held],
+) -> Stopping<Found> {
     let answer = |check: &mut Tokens<'_>| match asked.roles.address {
         Some(at) => by_address(
             check,
             node,
-            (type_, &asked),
+            (type_, asked),
             at,
             HowAsked {
                 moves,
@@ -1056,7 +1107,7 @@ pub(crate) fn find_among(
         None => {
             let (mut live, spent) = candidates(check, asked.key())?;
             live.retain(|held| !taken.iter().any(|other| same_token(other, held)));
-            by_arguments(check, node, &asked, live, &spent, moves)
+            by_arguments(check, node, asked, live, &spent, moves)
         }
     };
     let mut found = answer(check)?;
@@ -1104,7 +1155,7 @@ pub(crate) fn find_among(
             return Err(missing(
                 check,
                 node,
-                Some((request, read, asked.head)),
+                Some((request, read, asked.head.clone())),
                 went,
             ));
         }

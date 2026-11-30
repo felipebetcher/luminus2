@@ -332,13 +332,13 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
         let term = walk(check)?;
         let check = check.tokens();
         let named = match check.value(&term)? {
-            Value::Local(local) => {
+            Value::Local(_) => {
                 check.began_unused(began)?;
-                First::Named(Some(local), term)
+                First::Named(term)
             }
             _ if apart => {
                 check.began_unused(began)?;
-                First::Named(None, term)
+                First::Named(term)
             }
             _ => {
                 let stands = node.map(at_node);
@@ -347,18 +347,16 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
                 First::Bound(local)
             }
         };
-        let is = match &named {
-            First::Named(local, _) => *local,
-            First::Bound(local) => Some(*local),
-        };
-        let mut left = left_in_place(check, depth)?;
-        left.retain(|held| Some(held.local) != is);
         let mut first = Some(named);
         crate::checked::tupled(check, expected, 2, |check, parameter| {
             let part = match first.take() {
-                Some(First::Named(_, term)) => term,
+                Some(First::Named(term)) => term,
                 Some(First::Bound(local)) => check.variable(Fresh::NEW, local)?,
+                // What the block leaves, read once its first field took
+                // the step's term: a token that term is, or holds, is
+                // spent by then, whatever name the term goes by.
                 None => {
+                    let left = left_in_place(check, depth)?;
                     let mut types = Vec::with_capacity(left.len());
                     for held in &left {
                         types.push(held.type_);
@@ -381,7 +379,7 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
 /// name or a token the step names, a part apart, or the name the block
 /// bound it to.
 enum First {
-    Named(Option<Local>, Typed),
+    Named(Typed),
     Bound(Local),
 }
 
@@ -408,7 +406,13 @@ fn fitted(
 /// kept inside it whose type is not known yet, which holds the tokens its
 /// own block will leave.
 fn left_in_place(check: &mut Tokens<'_>, depth: usize) -> Stopping<Vec<Held>> {
-    let mut left: Vec<Held> = luminus_checker_asking::unify::live_held(check)?
+    // A token the block binds is used only inside it, and every use there
+    // is on the path to its end: the search reads it so, and not where
+    // the step stood, where the path ends before the block's own uses.
+    let stood = luminus_checker_state::path_index::stand_at(check, None);
+    let live = luminus_checker_asking::unify::live_held(check);
+    luminus_checker_state::path_index::stand_back(check, stood);
+    let mut left: Vec<Held> = live?
         .into_iter()
         .filter(|(position, _)| *position >= depth)
         .map(|(_, held)| held)

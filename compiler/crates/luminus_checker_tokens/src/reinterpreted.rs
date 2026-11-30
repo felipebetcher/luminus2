@@ -124,14 +124,18 @@ pub(super) fn cut_by(
             &[size, count],
         )?
         .ok_or(luminus_rules::Wrong::Malformed)?;
-        let fits = proof_of(
+        let printed = luminus_checker_report::printer::printed(check, fits);
+        let fits = crate::owed_proof(
             check,
             node,
             fits,
             (
                 Code::ArithmeticHoleFails,
-                "the cell asked is larger than the bytes it is seen over: `{goal}` fails",
-                "the cell asked is larger than the bytes it is seen over: `{goal}` fails: {why}",
+                "proofs.md#decided-arithmetic",
+                Message::new(
+                    "the cell asked is larger than the bytes it is seen over: `{goal}` fails",
+                )
+                .with("goal", Named::Text(printed)),
             ),
         )?;
         let address = luminus_checker_asking::library::library_value(
@@ -382,9 +386,9 @@ fn from_bytes<'s>(
         given.push(("bytes", value_operand(check, node, cells)?));
         given.push(("part", value_operand(check, node, bytes.part)?));
         // The value the cell holds is the one `Valid` reads off the
-        // bytes, which the type of the cell names: it is found here, where
-        // the move is written, and `kept` and `aligned` where its
-        // statement ends.
+        // bytes, which the type of the cell names, and the rest of the
+        // request compares: it is found here, where the move is written,
+        // and `kept` and `aligned` where its statement ends.
         let valid = valid_proof(check, node, to, cells)?;
         given.push(("valid", value_operand(check, node, valid)?));
         "as_value"
@@ -394,50 +398,35 @@ fn from_bytes<'s>(
     held_local(check, made[0])
 }
 
-/// The proof of a goal where the move is written, by the deciders: the
-/// error `code` says, with what they found, where it fails.
-fn proof_of(
-    check: &mut Tokens<'_>,
-    node: Node,
-    goal: Value,
-    (code, said, said_why): (Code, &'static str, &'static str),
-) -> Stopping<Value> {
-    // The move is written where it stands, so what its proof waits on
-    // is pressed there (`stages.rs`, `pressed`).
-    let proved = crate::stages::pressed(check, |check| {
-        luminus_rules::Typing::aside(check, |check| {
-            Ok::<_, Stop>(match prove(check, node, goal)? {
-                Ready::Now(Proved::Yes(proof)) => Ready::Now(Ok(proof)),
-                Ready::Now(Proved::Stopped(spent)) => return Err(budget(check, node, spent)),
-                Ready::Now(Proved::No(why)) => Ready::Now(Err(why)),
-                Ready::Waits(on) => Ready::Waits(on),
-            })
-        })
-    })?;
-    proved.map_err(|why| {
-        let goal = luminus_checker_report::printer::printed(check, goal);
-        let message = match why.is_empty() {
-            true => Message::new(said),
-            false => Message::new(said_why).with("why", Named::Text(why)),
-        };
-        reported(check, node, code, message.with("goal", Named::Text(goal)))
-    })
-}
-
 /// The proof that `bytes` are a value of `of`, by the decider of `Valid`
-/// (`luminus_checker_search`, `valid.rs`): LUS3005 where they are none, with what it found.
+/// (`luminus_checker_search`, `valid.rs`), where the move is written:
+/// LUS3005 where they are none, with what it found. Where what it reads
+/// waits on an unknown, the request waits for it (`Refusal::Stuck`, which
+/// the search takes back to where the request began: `lib.rs`,
+/// `find_among`), since the value is what the rest of the request reads.
 fn valid_proof(check: &mut Tokens<'_>, node: Node, of: Value, bytes: Value) -> Stopping<Value> {
     let goal = luminus_checker_search::valid::goal(check, of, bytes)?;
-    proof_of(
+    let proved = luminus_rules::Typing::aside(check, |check| prove(check, node, goal))?;
+    let why = match proved {
+        Ready::Now(Proved::Yes(proof)) => return Ok(proof),
+        Ready::Now(Proved::Stopped(spent)) => return Err(budget(check, node, spent)),
+        Ready::Waits(on) => return Err(Stop::Refusal(luminus_rules::Refusal::Stuck(on))),
+        Ready::Now(Proved::No(why)) => why,
+    };
+    let goal = luminus_checker_report::printer::printed(check, goal);
+    let message = match why.is_empty() {
+        true => Message::new("the bytes asked as a cell are no value of its type: `{goal}` fails"),
+        false => Message::new(
+            "the bytes asked as a cell are no value of its type: `{goal}` fails: {why}",
+        )
+        .with("why", Named::Text(why)),
+    };
+    Err(reported(
         check,
         node,
-        goal,
-        (
-            Code::ValidFails,
-            "the bytes asked as a cell are no value of its type: `{goal}` fails",
-            "the bytes asked as a cell are no value of its type: `{goal}` fails: {why}",
-        ),
-    )
+        Code::ValidFails,
+        message.with("goal", Named::Text(goal)),
+    ))
 }
 
 /// Whether the cells of an array of type `of` are `[.Uninitialized; n]`,

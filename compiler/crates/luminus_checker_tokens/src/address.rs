@@ -353,9 +353,10 @@ impl Undecided {
     /// A decision that waited on `on`. Inside a loop whose head waits,
     /// the search reads where it stands, and a part of the head it rested
     /// on was kept already (`heads::where_it_stands`): what it still waits
-    /// on is read as not known, as `heads::is_whole` reads it, since the
-    /// head is decided only where the loop's paths meet. Elsewhere the
-    /// request waits for it (`language/syntax.md`, Unification).
+    /// on is read as not known, as `heads::is_whole` reads it, since a
+    /// step woken there is taken up only where the statement of the loop
+    /// ends, after its head is decided. Elsewhere the request waits for it
+    /// (`language/syntax.md`, Unification).
     fn waited(&mut self, check: &mut Tokens<'_>, on: luminus_rules::terms::Unknown) {
         if luminus_checker_asking::heads::any_waits(check) {
             self.why.get_or_insert_with(String::new);

@@ -702,37 +702,21 @@ fn record_of_cell(
                 let mark = signs.get(field as usize).and_then(|sign| sign.mark);
                 let was = old_types.get(field as usize).copied();
                 match (unwritten(check, mark, type_, was)?, inner_before) {
-                    // Decided where it is a proposition.
-                    // The record is mended where it stands, so what the
-                    // decision waits on is pressed there (`stages.rs`,
-                    // `pressed`).
-                    (Unwritten::Decided, _) => match crate::stages::pressed(check, |check| {
-                        crate::prove(check, node, type_)
-                    })? {
-                        crate::Proved::Yes(proof) => proof,
-                        // A budget passed is no answer: the limit refuses.
-                        crate::Proved::Stopped(budget) => {
-                            return Err(check.state.error_found_by(
-                                luminus_diagnostics::Code::BudgetPassed,
-                                "errors.md#limits",
-                                luminus_checker_state::checker::node(node),
-                                luminus_checker_state::checker::passed(
-                                    "the decision of a fact of a record mended",
-                                    budget,
-                                ),
-                            ));
-                        }
-                        crate::Proved::No(_) => {
-                            return Err(check.state.error_found_by(
-                                luminus_diagnostics::Code::ArithmeticHoleFails,
-                                "proofs.md#decided-arithmetic",
-                                luminus_checker_state::checker::node(node),
-                                luminus_diagnostics::Message::new(
-                                    "a record is mended from the fields as they are, and a fact of it does not hold of them",
-                                ),
-                            ));
-                        }
-                    },
+                    // Decided where it is a proposition, by the deciders
+                    // where the statement ends, which wait on what it
+                    // reads (`owed_proof`).
+                    (Unwritten::Decided, _) => crate::owed_proof(
+                        check,
+                        node,
+                        type_,
+                        (
+                            luminus_diagnostics::Code::ArithmeticHoleFails,
+                            "proofs.md#decided-arithmetic",
+                            luminus_diagnostics::Message::new(
+                                "a record is mended from the fields as they are, and a fact of it does not hold of them",
+                            ),
+                        ),
+                    )?,
                     (Unwritten::AsItWas, Some(inner_before)) if was.is_some() => {
                         check.field_of(inner_before, field)?
                     }

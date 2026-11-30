@@ -1444,7 +1444,11 @@ the comparisons on it asked at last and its defaults given, the step asked
 again, and LUS2002 for that unknown where pressing fixes nothing, as Lean
 elaborates with `postpone := .no`. The other steps that still press have
 no place to wait in yet, and press where the text would have them wait:
-a move's proof and the measure (`scratchpad/specification/failing.md`).
+the measure (`scratchpad/specification/failing.md`). A move whose proof
+waits makes its request wait: what the request wrote is taken back and
+its moves are kept in a place (`luminus_checker_tokens`, `find_among`),
+or the proof is a hole the stages decide where its statement ends
+(`owed_proof`).
 
 The checker reads a member of another block as it was proposed, and
 every such read goes through one function of the rules, which keeps the

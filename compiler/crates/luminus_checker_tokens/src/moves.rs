@@ -680,9 +680,10 @@ fn content_proved(
         Same::Proved(_) if moves => cast_to(check, node, held, asked, &[position]),
         Same::Proved(_) => Err(no_room(check, node)),
         Same::Stopped(spent) => Err(budget(check, node, spent)),
-        Same::Apart | Same::Doubt(_) | Same::Waits(_) => {
-            Err(content_differs(check, node, wanted, has, &held))
-        }
+        // Not decided yet: the request waits for what the decision read
+        // (`lib.rs`, `find_among`).
+        Same::Waits(on) => Err(Stop::Refusal(luminus_rules::Refusal::Stuck(on))),
+        Same::Apart | Same::Doubt(_) => Err(content_differs(check, node, wanted, has, &held)),
     }
 }
 

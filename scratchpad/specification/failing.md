@@ -43,12 +43,35 @@ What fails now: the class order).
   unknown, waits the same, where it was LUS4008 (`later`), but inside a
   loop whose head waits, where the search reads as it stands and a wait
   is read as not known (`address.rs`, `Undecided::waited`).
+- A move's proof now waits (`tokens/a_move_proof_fixed_later.lus`): the
+  fact of a record mended is a hole the stages decide where its statement
+  ends (`luminus_checker_tokens`, `owed_proof`), and `Valid` of bytes read
+  as a cell, which the rest of the request reads, refuses for what it
+  waits on, so the request's moves are taken back and kept in a place
+  (`find_among`). A content compared that waits does the same.
+- What a place leaves is read once its first field took the step's
+  term, on the path to the end of its block (`waiting.rs`,
+  `left_in_place`); before, a token the term held under another name was
+  left twice (LUS4001 at a read of bytes that waited).
+- A place inside a loop: a step woken inside the loop is taken up only
+  where the statement of the loop ends, after the loop's head is decided,
+  which then reads the place's second name with no type: LUS2002 "nothing
+  fixes the type this reads" (`tokens/a_request_fixed_later.lus`,
+  `later`, written in `loop l { l.break({ ... }) }`). So inside a loop
+  whose head waits, a decision of an address that waits is still read as
+  not known, LUS4008 (`address.rs`, `Undecided::waited`;
+  `tokens/an_address_fixed_later.lus` under `through-loop`,
+  `tests/meetings/waits.txt`): the request would wait and be refused at
+  the head. The step must be taken up where it woke, inside the loop.
+- Waits still read as no where the search compares a fixed argument of a
+  candidate with no address (`request.rs`, `answering`, a wait is "does
+  not answer"), a fact (`facts.rs`), the pieces that hold a part
+  (`address.rs`, `taken`), `relation.rs`'s `same_number` and
+  `proved_order`, and the readers of a token at an address
+  (`address.rs`, `at_address`, `token_of_field`; `frozen.rs`). No program
+  of the text was written for them.
 - What still presses where the text has it wait, each with no place to
   wait in yet (`luminus_checker_tokens`, `stages.rs`, `pressed`):
-  - the proof of a fact of a record mended (`pieces.rs`,
-    `record_of_cell`) and of `Valid` of a cell read off its bytes
-    (`reinterpreted.rs`, `proof_of`): a move whose proof waits must make
-    the request wait. No program reaches either yet.
   - the inferred measure (`luminus_checker/measure.rs`, `decide`). Not
     read further: a program whose hypothesis at the call reads an
     unknown was written and is refused LUS5005 with the unknown written
