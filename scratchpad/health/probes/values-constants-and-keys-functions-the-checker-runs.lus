@@ -1,0 +1,18 @@
+// values.md, Constants and keys, Functions the checker runs (940-958).
+Flag = free type { On, Off };
+square = function (n: u64) -> constant u64 { n };
+// 941-943: each binder of class `free` is a `constant`, written or not:
+// a variable of the program given to it is LUS2030.
+given_variable = function (x: u64) -> u64 { square(n = x) }; // expected LUS2030
+// 943-945: a call writes no constant of its caller and stands on any
+// path, a branch on a subject the checker does not compute among them.
+on_a_path = function (f: Flag) -> u64 {
+    match f {
+        .On { square(n = 3) }
+        .Off { 0 }
+    }
+};
+// 955-956: a lambda whose result is `constant U` is no such function:
+// LUS2018 (Keys: on a lambda they are LUS2018).
+apply = function (g: function (n: u64) -> u64) -> u64 { g(n = 1) };
+lambda = function () -> u64 { apply(g = function (n: u64) -> constant u64 { n }) }; // expected LUS2018

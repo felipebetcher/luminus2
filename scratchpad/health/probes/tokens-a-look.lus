@@ -1,0 +1,21 @@
+// tokens.md, A look (493-529): the cases the tests lack.
+(Pointer, Access, Part, bounded) = std.memory;
+external Key: tracked Type;
+// 501-503: a value made where the look stands. Written here in a binding
+// that runs, the call is no look (code runs there) and leaves the access
+// it gives unused: LUS4001. Where nothing runs, the call of `fresh` would
+// be LUS4021 by itself, so the case could not be told apart.
+external fresh: function (at: Pointer(u64), v: ghost u64) -> Access(at, v);
+made_here = function (at: Pointer(u64), v: ghost u64) -> u64 {
+    fact: 1 <= 1 = bounded(T = u64, at = at, content = _, part = 1, sized = _, access = fresh(at, v)).fact; // LUS4001, see above
+    0
+};
+// 495-497: a tracked function that gives a token back at another type is
+// no look: where nothing runs it takes its token, so a later use of it is
+// LUS4001.
+external Other: tracked Type;
+external change: tracked function (k: Key) -> (o: Other, seen: Equal(1, 1));
+not_a_look = function (k: Key) -> Key {
+    seen: ghost Equal(1, 1) = change(k).seen; // expected an error: no look, a call that is no term where nothing runs
+    k
+};

@@ -1,0 +1,14 @@
+// memory.md, Floats (709-741): on literals an operation with outcome
+// `.Bits(n)` computes to the literal of `n`; one with outcome `.Nan` is
+// stuck in a `constant` (LUS2029).
+(f64, bits_of) = std.floats;
+sum = function () -> f64 {
+    x: f64 = 0.1 + 0.2;
+    bits: bits_of(x) == 4599075939470750516 = .Reflexivity;
+    x
+};
+keyed = function (x: constant f64) -> f64 { x };
+nan = function () -> f64 {
+    zero: f64 = 0.0;
+    keyed(x = zero / zero) // expected LUS2029
+};

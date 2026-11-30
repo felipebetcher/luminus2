@@ -1,0 +1,25 @@
+// syntax.md, Inductive types, Positivity and Under a `match` that does not
+// reduce: the cases the tests lack.
+
+// 684-689: `Self` in an argument of `Equal` other than `T` is refused.
+Own = proposition type { Make(same: Equal(T = proposition Type, left = Self, right = Empty)) }; // expected LUS5004
+
+// 692-697: a `negative` argument, and a binder the declaration does not
+// name (mixed), are refused.
+#[polarity(T = negative)]
+external Sink: function (T: Type) -> free Type;
+Back = type { Make(back: Sink(Self)) }; // expected LUS5004
+#[polarity(T = contained)]
+external Two: function (T: Type, U: Type) -> free Type;
+Mixed = type { Make(pair: Two(T = u64, U = Self)) }; // expected LUS5004: U is not named
+
+// 680: `Self` inside an argument of another former of the cycle, at a
+// parameter that former uses only positively. The text says "another
+// former" follows that former, and refuses only an index.
+Forest: Type;
+Wrap: function (T: Type) -> Type;
+Forest = type { Make(trees: Wrap(Forest)) };
+Wrap = type (T: Type) { Leaf, Hold(held: T, rest: Forest) };
+
+// 707-709: a variable applied in a field type that holds Self is refused.
+Apply = type (F: function (T: Type) -> Type) { Make(inside: F(Self(F))) }; // expected LUS5004

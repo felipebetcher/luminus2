@@ -1,0 +1,17 @@
+// syntax.md, Functions, Capture by the result (851-858).
+(View, In) = std.atomic;
+external P: proposition Type;
+apply_erased = function (v: ghost View, f: ghost function (n: u64) -> In(v)) -> u64 { 1 };
+apply_runs = function (f: function (n: u64) -> u64) -> u64 { f(n = 1) };
+keep = function (v: ghost View, seen: In(v)) { };
+
+// An erased lambda whose result is not objective (an `In`) captures by
+// the rules above: LUS4028.
+passed = function (v: ghost View, seen: In(v)) -> u64 {
+    apply_erased(v, f = function (n) { seen }) // expected LUS4028
+};
+// A lambda that runs captures by the rules above even where it gives a
+// proposition.
+gives_proposition = function (v: ghost View, seen: In(v), p: P) -> u64 {
+    apply_runs(f = function (n) { keep(v, seen); n }) // expected LUS4028
+};

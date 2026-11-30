@@ -1,0 +1,32 @@
+// syntax.md, Blocks, Patterns in a binding (1223-1229).
+Flag = free type { On, Off };
+Vector = ghost type (n: Natural) { Empty: Self(.Zero), More(m: Natural, rest: Self(m)): Self(.Successor(m)) };
+
+// One constructor of two unifies: accepted.
+first = function (n: Natural, v: Vector(.Successor(n))) -> Natural {
+    .More(m, rest) = v;
+    m
+};
+// Two constructors unify: LUS2014.
+two = function (f: Flag) -> u64 {
+    .On = f; // expected LUS2014
+    1
+};
+// The constructor of the pattern does not unify, and another does: the
+// text says LUS2014 ("exactly one constructor can unify ... otherwise").
+none = function (v: Vector(.Zero)) -> Natural {
+    .More(m, rest) = v; // expected LUS2014
+    m
+};
+// With `else`, the branches cover the other constructors, each a value of
+// the enclosing block.
+with_else = function (f: Flag) -> u64 {
+    .On = f else { .Off { 2 } };
+    1
+};
+// An `else` that misses a constructor: LUS2014.
+Three = free type { A, B, C };
+missing = function (t: Three) -> u64 {
+    .A = t else { .B { 2 } }; // expected LUS2014
+    1
+};
