@@ -7,13 +7,23 @@ assumes. What each file holds is at the top of the file.
 
 ## Building
 
-Rocq is not on the `PATH`. The opam switch `luminus-model` holds the exact
-versions of `luminus-model.opam`; run every tool through it:
+Rocq is installed with opam, as Rocq and Iris say to install it: the opam
+switch `luminus-model` holds the exact versions of `luminus-model.opam`.
+In a terminal whose shell opam set up (The switch, below), `rocq` is on the
+`PATH` and the build is `make`, from `model/`:
 
 ```
-opam exec --switch=luminus-model -- make -j6          # from model/
-opam exec --switch=luminus-model -- make theories/access.vo   # one file and what it needs
-opam exec --switch=luminus-model -- make clean
+make -j6                  # everything
+make theories/access.vo   # one file and what it needs
+make clean
+```
+
+A shell that does not read the profile (a script, an agent's command, a
+container) has no `rocq` on its `PATH`. There opam's own command runs a
+tool in the switch:
+
+```
+opam exec --switch=luminus-model -- make -j6
 ```
 
 A whole build takes about six minutes at `-j6` on a machine of ten cores,
@@ -31,18 +41,23 @@ it imports. `_CoqProject` is a link to it.
 
 ## The switch
 
-To make it again (needs `opam` 2.1 or newer; edits no shell file):
+To make it on a new machine (needs `opam` 2.1 or newer):
 
 ```
-opam init --bare --no-setup
-opam repo add coq-released https://coq.inria.fr/opam/released --dont-select
+opam init --bare --shell-setup --enable-shell-hook
+opam repo add rocq-released https://rocq-prover.org/opam/released --dont-select
 opam repo add iris-dev https://gitlab.mpi-sws.org/iris/opam.git --dont-select
-opam switch create luminus-model --empty --repos default,coq-released,iris-dev
+opam switch create luminus-model --empty --repos default,rocq-released,iris-dev
 opam install --switch=luminus-model --deps-only ./model
 ```
 
-The last line runs from the root of the repository and compiles OCaml, Rocq,
-std++, Iris and gpfsl. On macOS `zarith` needs `brew install gmp pkgconf`
+The first line adds opam's line to the shell's profile (`~/.zshrc` or
+`~/.profile`), which puts the tools of the selected switch on the `PATH` of
+every new terminal; on a machine where opam is already initialised,
+`opam init --shell-setup --enable-shell-hook` adds it and changes nothing
+else. `rocq --version` in a new terminal then says 9.2. The last line runs
+from the root of the repository and compiles OCaml, Rocq, std++, Iris and
+gpfsl. On macOS `zarith` needs `brew install gmp pkgconf`
 first; on Debian `apt-get install libgmp-dev`. In a container with no `bwrap`
 or as root, give `opam init` `--disable-sandboxing` and set `OPAMROOTISOK=1`.
 
