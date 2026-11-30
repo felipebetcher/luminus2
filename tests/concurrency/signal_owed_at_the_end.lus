@@ -1,0 +1,24 @@
+// concurrency.md, Waits, Obligations: a thread ends owing only its end. This
+// thread makes two signals and sets the first made, which the second stands
+// in front of, but not the second: it still owes it, and no `Obligations`
+// that owes only its end is in scope where it ends (LUS4018).
+//~ RULE concurrency.md#waits/obligations
+(Event, Effects) = std.effects;
+(Signal, Obligations, make_signal, set_signal) = std.threads;
+(ThreadId, Mask) = std.invariant;
+
+leaves_one = function (
+    state: Unit,
+    thread: ThreadId = _,
+    done: List(Event) = _,
+    effects: Effects(done) = _,
+    root: Mask(thread, .Top) = _,
+    end: Signal,
+    obligations: Obligations(thread, [end]) = _,
+    leveled: Equal(end.level, .(first = 3, second = 0)) = _,
+) -> (effects: Effects(append(_, done)) = _, root = _, obligations = _, result: Unit) {
+    (signal = early) = make_signal(level = .(first = 1, second = 0));
+    (signal = late) = make_signal(level = .(first = 1, second = 1));
+    set_signal(signal = early, before = [late]);
+    (result = .()) //~ ERROR LUS4018
+};

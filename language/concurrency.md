@@ -91,7 +91,10 @@ thread ([Masks](#invariants)).
   `Obligations(child, .Prepend(end, given))`, and gives back
   `Obligations(child, [end])`, with `end` the signal its end sets, of the
   level `spawn` is given, which the child is told.
-- `make_signal(level)` adds a signal to `owed`. `set_signal` removes one.
+- `make_signal(level)` adds a signal to `owed`, in front. `set_signal`
+  removes one, wherever it stands: the call says what stands in front of
+  it, as no function finds a signal in a list by comparing, and the rest of
+  `owed` keeps its order. So a thread sets the signals it owes in any order.
 
 **Levels.** A signal has a level. A level is a pair of naturals, in
 lexicographic order: well founded, and with no largest.
@@ -137,10 +140,12 @@ is a wait ([A wait](#waits)).
 and Scott): a thread takes the next ticket and waits until the ticket served
 is its own, and `unlock` serves the next. The thread that takes ticket `t`
 makes a signal of the level `.(level, t)`, `level` that of the mutex, and owes
-it until it unlocks, which sets it. Its loop names the signal of ticket
-`t - 1`, below its own, and each turn that does not take the mutex observes
-that signal unset and waits. So `lock` asks that every level the thread owes
-is above `level` in its first, `Clear`, a hole of
+it until it unlocks, which sets it where it stands in what the thread owes
+([Obligations](#waits)): a thread that holds two mutexes unlocks them in any
+order. Its loop names the signal of ticket `t - 1`, below its own, and each
+turn that does not take the mutex observes that signal unset and waits. So
+`lock` asks that every level the thread owes is above `level` in its first,
+`Clear`, a hole of
 [Decided arithmetic](proofs.md#decided-arithmetic): a thread that owes one at
 `level` or below does not lock. A thread that holds the mutex owes the signal
 of its ticket, so its second `lock` of the same mutex, which would wait on

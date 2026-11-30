@@ -1,0 +1,33 @@
+// concurrency.md, Waits, Obligations: `set_signal` removes a signal the
+// thread owes, at the place the caller names by what stands in front of it.
+// A signal the thread does not owe, or one with something else in front of
+// it, is in no place of what the thread holds: the `Obligations` it asks is
+// not the one in scope (LUS2001).
+//~ RULE concurrency.md#waits/obligations
+(ThreadId) = std.invariant;
+(Signal, Obligations, Unset, make_signal, set_signal) = std.threads;
+
+// The signal is not one the thread owes, though its `Unset` is in scope.
+not_owed = function (other: Signal, unset: Unset(other), thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> (obligations = _) {
+    (signal = mine) = make_signal(level = .(first = 1, second = 0));
+    set_signal(signal = other, unset = unset); //~ ERROR LUS2001
+    match absurd(T = Empty) { }
+};
+
+// The signal made last stands in front of the one made first, and the call
+// says the first one is in front of itself.
+wrong_before = function (thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> (obligations = _) {
+    (signal = early) = make_signal(level = .(first = 1, second = 0));
+    (signal = late) = make_signal(level = .(first = 1, second = 1));
+    set_signal(signal = early, before = [early]); //~ ERROR LUS2001
+    match absurd(T = Empty) { }
+};
+
+// The call says nothing is in front of the signal made first, where the one
+// made last is.
+nothing_before = function (thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> (obligations = _) {
+    (signal = early) = make_signal(level = .(first = 1, second = 0));
+    (signal = late) = make_signal(level = .(first = 1, second = 1));
+    set_signal(signal = early); //~ ERROR LUS2001
+    match absurd(T = Empty) { }
+};

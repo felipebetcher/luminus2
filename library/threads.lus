@@ -77,11 +77,21 @@ public external make_signal: tracked function (level: Level, thread: ThreadId = 
 // (library.md, main).
 public external forget_unset: tracked function (signal: Signal = _, unset: Unset(signal) = _);
 
-// Sets the signal in front of what the thread owes, and owes it no more: a
-// thread sets its signals the last made first. The cell a waiter reads is
-// written beside it, by an atomic instruction.
-public external set_signal: tracked function (signal: Signal, thread: ThreadId = _, rest: List(Signal) = _, obligations: Obligations(thread, .Prepend(signal, rest)) = _, unset: Unset(signal) = _)
-    -> (obligations: Obligations(thread, rest));
+// Sets a signal the thread owes, and owes it no more: the thread owes
+// `before`, then the signal, then `after`, and then owes `before` and
+// `after`. A thread sets its signals in any order. The caller says what stands
+// in front of the signal, `before`, for no function finds a signal in a list:
+// `append` over a list written out computes, so the type is the list the
+// thread holds. A signal in front has nothing before it, the default. The
+// cell a waiter reads is written beside it, by an atomic instruction.
+public external set_signal: tracked function (
+    signal: Signal,
+    thread: ThreadId = _,
+    before: List(Signal) = .Nil,
+    after: List(Signal) = _,
+    obligations: Obligations(thread, append(before, .Prepend(signal, after))) = _,
+    unset: Unset(signal) = _,
+) -> (obligations: Obligations(thread, append(before, after)));
 
 // ---- A turn that waits -------------------------------------------------------
 // A call of a loop's name from its own body makes the loop's measure go down,

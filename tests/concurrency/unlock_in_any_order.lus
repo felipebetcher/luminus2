@@ -1,0 +1,65 @@
+// concurrency.md, Waits, The library's lock: a thread that holds two mutexes
+// unlocks them in any order. It locks the mutex of level 2, then the one of
+// level 1, below every level it owes then. `unlock` sets the signal of the
+// ticket where it stands in what the thread owes: the caller says what
+// stands in front of it, and the mutex locked last needs nothing said.
+//~ RULE concurrency.md#waits/the-librarys-lock
+//~ RULE concurrency.md#waits/obligations
+mutex = std.mutex;
+(Name) = std.logical;
+(Pointer) = std.memory;
+(Obligations) = std.threads;
+(ThreadId, Mask, Invariant, Stake) = std.invariant;
+(Seen) = std.atomic;
+
+Data = tracked type { (nothing: Unit = _) };
+
+// One mutex of one seat, at a level, with what a thread needs to lock it.
+Held = function (level: Natural) -> Type {
+    (
+        word: Pointer(u64),
+        id: Name = _,
+        name: Name = _,
+        ledger: Name = _,
+        seating: Name = _,
+        shared: Invariant(name, mutex.Inside(Data, word, id, ledger, seating, 1, level), .Atomic, level) = _,
+        stake: Stake(name, 1) = _,
+        seen: Seen(word, id, 1) = _,
+        seat: mutex.Seats(seating, 1, 1),
+    )
+};
+
+// Unlocks in the order it locked: the outer mutex first, whose signal stands
+// behind the inner one's.
+in_the_order_locked = function (
+    outer: Held(2),
+    inner: Held(1),
+    thread: ThreadId = _,
+    mask: Mask(thread, .Top) = _,
+    obligations: Obligations(thread, .Nil) = _,
+) -> (mask = _, obligations = _, outer: Held(2), inner: Held(1)) {
+    (word = outer_word, shared = outer_shared, stake = outer_stake, seen = outer_seen, seat = outer_seat) = outer;
+    (word = inner_word, shared = inner_shared, stake = inner_stake, seen = inner_seen, seat = inner_seat) = inner;
+    (inner = outer_data, signal = outer_signal) = mutex.lock(word = outer_word, shared = outer_shared, stake = outer_stake, seen = outer_seen, seat = outer_seat);
+    (inner = inner_data, signal = inner_signal) = mutex.lock(word = inner_word, shared = inner_shared, stake = inner_stake, seen = inner_seen, seat = inner_seat);
+    (stake = outer_back, seen = outer_seen_back, seat = outer_seat_back) = mutex.unlock(word = outer_word, shared = outer_shared, inner = outer_data, before = [inner_signal]);
+    (stake = inner_back, seen = inner_seen_back, seat = inner_seat_back) = mutex.unlock(word = inner_word, shared = inner_shared, inner = inner_data);
+    (outer = (word = outer_word, shared = outer_shared, stake = outer_back, seen = outer_seen_back, seat = outer_seat_back), inner = (word = inner_word, shared = inner_shared, stake = inner_back, seen = inner_seen_back, seat = inner_seat_back))
+};
+
+// Unlocks in the reverse order: each signal is in front where it is set.
+in_the_reverse_order = function (
+    outer: Held(2),
+    inner: Held(1),
+    thread: ThreadId = _,
+    mask: Mask(thread, .Top) = _,
+    obligations: Obligations(thread, .Nil) = _,
+) -> (mask = _, obligations = _, outer: Held(2), inner: Held(1)) {
+    (word = outer_word, shared = outer_shared, stake = outer_stake, seen = outer_seen, seat = outer_seat) = outer;
+    (word = inner_word, shared = inner_shared, stake = inner_stake, seen = inner_seen, seat = inner_seat) = inner;
+    (inner = outer_data, signal = outer_signal) = mutex.lock(word = outer_word, shared = outer_shared, stake = outer_stake, seen = outer_seen, seat = outer_seat);
+    (inner = inner_data, signal = inner_signal) = mutex.lock(word = inner_word, shared = inner_shared, stake = inner_stake, seen = inner_seen, seat = inner_seat);
+    (stake = inner_back, seen = inner_seen_back, seat = inner_seat_back) = mutex.unlock(word = inner_word, shared = inner_shared, inner = inner_data);
+    (stake = outer_back, seen = outer_seen_back, seat = outer_seat_back) = mutex.unlock(word = outer_word, shared = outer_shared, inner = outer_data);
+    (outer = (word = outer_word, shared = outer_shared, stake = outer_back, seen = outer_seen_back, seat = outer_seat_back), inner = (word = inner_word, shared = inner_shared, stake = inner_back, seen = inner_seen_back, seat = inner_seat_back))
+};

@@ -698,7 +698,7 @@ concurrency.
 | `Obligations` | name | `t ↪[threads] th`, the signals the thread owes | `waits/logic.v` | | |
 | `level_of` | name | the level a spawn gives the signal of the child's end | `waits/logic.v` | | |
 | `make_signal` | move | `wp_make` | `waits/logic.v` | less: the lemma names the flag of the new signal, which the program allocated, and spends its metadata token; the library makes a signal of no flag. Its `Unset` is the lemma's `unset sg` | |
-| `set_signal` | move | `wp_set` | `waits/logic.v` | less: the lemma carries the atomic store that sets the flag, as one step with the set; the library sets the signal with no store. It takes the `Unset`, as the lemma takes `unset sg` | |
+| `set_signal` | move | `wp_set` | `waits/logic.v` | less: the lemma carries the atomic store that sets the flag, as one step with the set; the library sets the signal with no store. It takes the `Unset`, as the lemma takes `unset sg`. The lemma asks `sg ∈ owed` and gives `filter (λ o, o ≠ sg) owed`, every place of the signal taken out; the library is given `append(before, .Prepend(signal, after))` and gives `append(before, after)`, the one place named taken out. The two are one list where the signal stands once in `owed`. In a run of the model it does: `step_make` gives the next number, made once, and `spawn` only splits what a thread owes. No lemma states that, so this part is less too | |
 | `Unset` | name | `unset sg`, the status of the signal at `false`, whole | `waits/logic.v` | | |
 | `no_mask_of_unset` | fact |  |  | none: `NoMask` is `True` in the model (`prelude.lus`) | |
 | `objective_of_unset` | fact |  |  | none: the status of a signal is ghost state of the system, which no view reads | |

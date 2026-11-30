@@ -1793,9 +1793,11 @@ waiting_of = tracked function (
 };
 
 // Gives the mutex back, with what it protects, and gives the seat back. It
-// takes the guard, and the signal of its ticket in front of what the thread
-// owes, which it sets: only the thread that locked unlocks, and a thread sets
-// its signals the last made first.
+// takes the guard, and the signal of its ticket where it stands in what the
+// thread owes, which it sets: only the thread that locked unlocks. The caller
+// says what stands in front of that signal, `before`, as `set_signal` asks:
+// a thread unlocks the mutexes it holds in any order, and the one it locked
+// last needs nothing said.
 //
 // The update in place serves the next ticket. The right to hold the mutex
 // is at the ticket served, so that ticket is the thread's own: the word
@@ -1824,9 +1826,10 @@ public unlock = function (
     guard: Guard(word, id, ledger, level, signal) = _,
     inner: P = _,
     mask: Mask(thread, bound) = _,
-    rest: List(Signal) = _,
-    obligations: Obligations(thread, .Prepend(signal, rest)) = _,
-) -> (stake = _, seen = _, seat: Seats(seating, seats, 1) = _, mask = _, obligations: Obligations(thread, rest) = _) {
+    before: List(Signal) = .Nil,
+    after: List(Signal) = _,
+    obligations: Obligations(thread, append(before, .Prepend(signal, after))) = _,
+) -> (stake = _, seen = _, seat: Seats(seating, seats, 1) = _, mask = _, obligations: Obligations(thread, append(before, after)) = _) {
     .(served = t, right = holder, name = mine_name, handle = mine_handle, permanent = mine_permanent) = guard;
     // The `P` goes under a view that the thread has seen, which the update
     // takes as the view before it.
@@ -1910,7 +1913,7 @@ public unlock = function (
     (left = counters_after, right = bound_next) = logical.cut(a = counted(.Successor(s), n), b = at_least(.Successor(s)), own = noted);
     // The handoff of the thread's ticket is passed, and its signal set.
     passed: Handoff(ledger, .Successor(s), signal) = .Passed(after = bound_next);
-    (obligations = owing) = threads.set_signal(signal = signal, obligations = obligations, unset = mine_unset);
+    (obligations = owing) = threads.set_signal(signal = signal, before = before, obligations = obligations, unset = mine_unset);
     // The seat comes back.
     (out = out_recounted) = recount(to = truncated_difference(n, .Successor(s)) + 1, same = _, out = out_counted);
     (left = out_after, right = seat_back) = logical.cut(a = truncated_difference(n, .Successor(s)), b = 1, own = out_recounted);

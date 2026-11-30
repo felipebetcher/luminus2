@@ -1,0 +1,34 @@
+// concurrency.md, Waits, Obligations: `set_signal` removes any signal the
+// thread owes, wherever it stands. The caller says what stands in front of
+// it; one in front needs nothing said.
+//~ RULE concurrency.md#waits/obligations
+(ThreadId) = std.invariant;
+(Signal, Obligations, make_signal, set_signal) = std.threads;
+
+// Two signals are made, and set the first made first: it stands behind the
+// second, which is said in front of it.
+first_made_first = function (thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> (obligations = _) {
+    (signal = early) = make_signal(level = .(first = 1, second = 0));
+    (signal = late) = make_signal(level = .(first = 1, second = 1));
+    set_signal(signal = early, before = [late]);
+    set_signal(signal = late);
+};
+
+// The last made first, each in front.
+last_made_first = function (thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) -> (obligations = _) {
+    (signal = early) = make_signal(level = .(first = 1, second = 0));
+    (signal = late) = make_signal(level = .(first = 1, second = 1));
+    set_signal(signal = late);
+    set_signal(signal = early);
+};
+
+// The signal in the middle of three, with what the thread owed before them
+// behind: what stays is the list with that one place taken out.
+middle = function (thread: ThreadId = _, owed: List(Signal) = _, obligations: Obligations(thread, owed) = _) -> (obligations: Obligations(thread, owed) = _) {
+    (signal = one) = make_signal(level = .(first = 1, second = 0));
+    (signal = two) = make_signal(level = .(first = 1, second = 1));
+    (signal = three) = make_signal(level = .(first = 1, second = 2));
+    set_signal(signal = two, before = [three]);
+    set_signal(signal = one, before = [three]);
+    set_signal(signal = three);
+};
