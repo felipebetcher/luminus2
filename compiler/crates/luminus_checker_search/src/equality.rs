@@ -2865,7 +2865,7 @@ fn head_of<'s>(
             };
             match former_declaration {
                 Some(luminus_rules::terms::Declaration::Former { parameters, .. }) => {
-                    indices_read(check, reader, parameters as usize, of)?
+                    indices_read(check, reader, (block, former), parameters as usize, of)?
                 }
                 _ => Vec::new(),
             }
@@ -2903,17 +2903,20 @@ fn head_of<'s>(
     Ok(head)
 }
 
-/// The nodes of the indices of a type, each read at its type: the
-/// arguments of its former past its parameters. None for a type with
-/// no index. O(the indices).
+/// The nodes of the indices of a type of the former `former`, each read
+/// at its type: the arguments of the former past its parameters. None for
+/// a type with no index, and for one whose weak head shows not that
+/// former applied, whose constructors are then read with the fields their
+/// result reads fixed. O(the indices).
 fn indices_read(
     check: &mut Searching<'_>,
     reader: &mut Reader,
+    (block, former): (Option<&std::sync::Arc<luminus_rules::terms::Block>>, Member),
     parameters: usize,
     of: Value,
 ) -> Stopping<Vec<Node>> {
     let of = check.weak_head(of)?;
-    let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
+    let Some((mentioned, Some(arguments))) = luminus_checker_asking::shapes::called(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
         of,
@@ -2921,7 +2924,13 @@ fn indices_read(
     else {
         return Ok(Vec::new());
     };
-    if arguments.count() as usize <= parameters {
+    let address = |block: Option<&std::sync::Arc<luminus_rules::terms::Block>>| {
+        block.map(std::sync::Arc::as_ptr)
+    };
+    if mentioned.member != former
+        || address(mentioned.block) != address(block)
+        || arguments.count() as usize <= parameters
+    {
         return Ok(Vec::new());
     }
     let Some(former_type) = check.head_type(of)? else {
@@ -2984,10 +2993,12 @@ fn read_head<'s>(
         }
         _ => None,
     };
-    // A binder the result reads is fixed: of a constructor, the
-    // parameters of its type, since the indices its result reads are those
-    // of the type its node is read at, which its head holds (`head_of`).
-    // One that later binders read is compared, and those are its
+    // A binder the result reads is fixed: of a constructor read at the
+    // indices of its type, the parameters of its type alone, since the
+    // indices its result reads are those its head holds (`head_of`). Where
+    // the type its node is read at shows no index, as one that waits, the
+    // fields its result reads stay fixed, so no two values at two indices
+    // meet. One that later binders read is compared, and those are its
     // dependents, which a congruence takes with it: a proposition is
     // skipped, and a binder whose type reads earlier ones that are not
     // fixed is a cast position, where the argument of one call is cast to
@@ -2998,8 +3009,8 @@ fn read_head<'s>(
     for (position, type_) in types.iter().enumerate() {
         propositions.push(check.is_proposition(*type_)?);
         fixed.push(match constructor {
-            Some((_, _, parameters)) => position < parameters,
-            None => check.names_any_through(result, &[locals[position]], &[])?,
+            Some((_, _, parameters)) if indexed => position < parameters,
+            _ => check.names_any_through(result, &[locals[position]], &[])?,
         });
     }
     let mut positions = Vec::with_capacity(types.len());
