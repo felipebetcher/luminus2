@@ -26,8 +26,9 @@ What the compiler did (the kind of a row):
 
 The 58 rows that are no defect of the compiler have kind L (the library,
 the model or an example was wrong), T (the text or the table of codes),
-I (tooling), or none (a landing of a fix already counted); the 9 of the
-text whose change moved a verdict keep the kind of that verdict.
+I (tooling), or none (a landing of a fix already counted). A row of the
+text keeps the kind of what the compiler said where the text moved it: R,
+S or W.
 
 ## Causes ranked by count
 
