@@ -72,22 +72,36 @@ What fails now: the class order).
   of the text was written for them.
 - What still presses where the text has it wait, each with no place to
   wait in yet (`luminus_checker_tokens`, `stages.rs`, `pressed`):
-  - the inferred measure (`luminus_checker/measure.rs`, `decide`). Not
-    read further: a program whose hypothesis at the call reads an
-    unknown was written and is refused LUS5005 with the unknown written
-    too, so it does not show the wait.
+  - the inferred measure (`luminus_checker/measure.rs`, `decide`). Read
+    no further. A loop `i + d` with `fact: natural(d) == step(?k)`, `?k`
+    fixed by a later `seen(n = 0, tag = t)`, does not reach it: written
+    with `.Yes = d <= limit - i else { .No { i } }` the binding with
+    `else` faults first, LUS9003 "reads what is not known yet", a step
+    that cannot wait reading the decision of `limit - i`; written with
+    `match i < limit { .Yes { mutable i = i + d; again() } .No { i } }`
+    it faults the same at the branch even with `k = 0` written. Both are
+    defects of their own, before the measure.
+- A read presses what it left open before it takes its equation apart
+  (`luminus_checker/places.rs`, `known_read`): the read is bound in front,
+  a statement of its own (`language/syntax.md`, Blocks), and what it
+  presses are its own unknowns, the stages its statement's end runs. It
+  is the end of a statement, as the text has it.
 - `no_room` (LUS2002, 26 places in `luminus_checker_tokens`) and the
   LUS9004 of `front::no_statement_takes` are now reached only where a
   step taken up has no place: one that stood where nothing runs, whose
   moves are values where it stands. Whether a program reaches them now
   is not read.
 - A request in an entry of a tuple whose type a later argument fixes,
-  whose move splits a token (`kept(at = at, p = 1/3)` given as a field
-  of `first_of(T = _, v = (a = ..., b = 0), w = ...)`): the tuple is
-  walked in its place, and what the split leaves is not found by the
-  next request, LUS4018 at `left = _`. Not read further; the place's
-  block is taken up more than once (attempts), and the last leaves
-  nothing.
+  whose move splits a token, was said to leave the next request nothing
+  (LUS4018), the place taken up several times. Not reproduced: written
+  as said, `first_of(T = _, v = (a = kept(at = at, p = 1/3), b = 0), w =
+  pair)` with `pair` the later argument, it is accepted, at the start of
+  this round too. A step kept is taken out of its table once
+  (`Tokens::take_step`, `Walking::take_walk`), and no step woken is taken
+  up inside an attempt (`luminus_checker_state`, `unknowns.rs`, `Floor`),
+  so a place is written once. The tokens a place left were read leaving
+  out the step's own name, which left twice a token the term held under
+  another name (above); that is closed.
 
 - `elaboration/errors_apart.lus`, `two` and `kept`. errors.md, What a run
   reports: every error that rests on no other is reported; a binding
