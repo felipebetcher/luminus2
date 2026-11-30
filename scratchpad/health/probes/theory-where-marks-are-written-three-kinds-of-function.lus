@@ -1,0 +1,49 @@
+// theory.md, Where marks are written, Three kinds of function (135-181).
+external Token: tracked Type;
+external spend: function (token: Token) -> Unit;
+move = tracked function (t: Token) -> Token { t };
+
+// a. "Where a function type is expected, a function that writes no kind
+//    mark has the kind of that type" (168-171): a function with no `->`
+//    (no kind mark) where an erased function type is expected.
+//    Expected by 168-171: accepted. (160 says a function *type* with no
+//    `->` runs.)
+take_erased = function (f: ghost function (n: u64) -> Unit) -> u64 { 1 };
+no_arrow = function () -> u64 { take_erased(f = function (n: u64) { Unit.() }) };
+
+// b. "A kind mark written on the function asks for its kind, and where
+//    that is not the kind expected it is LUS2001" (176-177).
+marked = function () -> u64 { take_erased(f = tracked function (n: u64) -> Unit { Unit.() }) };
+
+// c. "`free` and `linear` before `function` state none, the function
+//    runs, and the mark is read as on any other type" (125-127).
+free_marked: free function (n: u64) -> u64 = function (n: u64) -> u64 { n };
+free_used = function (n: u64) -> u64 { free_marked(n = n) };
+
+// d. "a tracked function is called only where code runs or is tracked"
+//    (179-180): a call of a tracked function in a binding written
+//    `ghost`. A tracked function that gives its token back is a look
+//    there (tokens.md, A look), so the probe takes one that does not.
+//    Expected: LUS4021 (rule 6: such a call "never [stands in] a `ghost`
+//    binding").
+external burn: tracked function (t: Token) -> Unit;
+tracked_in_ghost = function (t: Token) -> Unit {
+    u: ghost Unit = burn(t = t);
+    spend(token = t)
+};
+
+// e. "A binder of a class not known, `a: T` with `T: Type`, does not make
+//    it run" (140-142): such a function is erased, so a call of it where
+//    code runs is LUS4002.
+Natural = type { Zero, Successor(predecessor: Self) };
+erased_by_class = function (T: Type, a: T) -> Natural { .Zero };
+//    Mentioned in a binding that its type holds `ghost`: nothing runs
+//    there. Expected: accepted.
+mentioned = function (w: u64) -> u64 {
+    f = erased_by_class;
+    w
+};
+//    Given where a function that runs is expected, which holds a code
+//    address: expected LUS4002 or LUS2001.
+Holder = free type { (call: function (T: Type, a: T) -> Natural, w: u64) };
+held = function (w: u64) -> Holder { Holder.(call = erased_by_class, w = w) };

@@ -1,0 +1,70 @@
+// theory.md, Classes, Counting (lines 32-61): cases the tests lack.
+external Token: tracked Type;
+external take: function (token: Token) -> u64;
+external spend: function (token: Token) -> Unit;
+Choice = free type { Left, Right };
+Pair = linear type { Of(a: u64, b: u64) };
+
+// 1. "the value of a binding written ghost" is erased: the token is
+//    mentioned there and used once after. Expected: accepted.
+ghost_binding = function (token: Token) -> Unit {
+    seen: ghost Token = token;
+    spend(token)
+};
+
+// 2. "in `y: u64 = take(token)` the token is used once, and `y` is
+//    copied". Expected: accepted.
+copied_result = function (token: Token) -> (a: u64, b: u64) {
+    y: u64 = take(token);
+    (a = y, b = y)
+};
+
+// 3. "The body of a lambda for a tracked function type is tracked
+//    wherever the lambda stands": a lambda in a ghost binding that drops
+//    its token. Expected: LUS4001.
+tracked_lambda_in_ghost = function () -> Unit {
+    f: tracked function (t: Token) -> Unit = tracked function (t: Token) -> Unit { Unit.() };
+    Unit.()
+};
+
+// 4. "a field of the tuple written as its result counts 1": a linear
+//    value given to a free field of the result tuple. Expected: accepted.
+result_field = function (v: linear u64) -> (out: u64) { (out = v) };
+
+// 5. "Any other value built in the body holds its fields at their
+//    classes": `.Some(value = v)` copies `v`. Expected: LUS4001.
+Option = type (T: Type) { None, Some(value: T) };
+built_field = function (v: linear u64) -> Option(u64) { .Some(value = v) };
+
+// 6. "used by one branch and not another". Expected: LUS4001.
+one_branch = function (choice: Choice, token: Token) -> Unit {
+    match choice {
+        .Left { spend(token) }
+        .Right { Unit.() }
+    }
+};
+
+// 7. A scrutinee in the program in an erased position counts 0: a
+//    `match` on a linear record inside a ghost binding. Expected:
+//    accepted, the pair used once after.
+erased_scrutinee = function (pair: Pair) -> Pair {
+    n: ghost u64 = match pair { .Of(a, b) { a } };
+    pair
+};
+
+// 8. "every binder a term there brings is held ghost": a lambda for a
+//    ghost binder mentions the token twice. Expected: accepted.
+erased_lambda = function (token: Token) -> Unit {
+    f: ghost function (n: u64) -> (x: Token, y: Token) = function (n: u64) -> (x: Token, y: Token) { (x = token, y = token) };
+    spend(token)
+};
+
+// 6b. The same with a `linear` value in place of a token. Expected:
+//     LUS4001.
+external drop_pair: function (pair: Pair) -> Unit;
+one_branch_linear = function (choice: Choice, pair: Pair) -> Unit {
+    match choice {
+        .Left { drop_pair(pair) }
+        .Right { Unit.() }
+    }
+};
