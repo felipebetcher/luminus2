@@ -634,3 +634,39 @@ rational sort: no failing goal there is ever LUS3001. The text's "a
 natural number for each of the integer sort" is contradicted by an
 `Integer` counterexample `-1`; the text is likely what is wrong there.
 
+### `proofs.md#contents`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| Before a goal is decided and a read checked, each cell read off a list of contents and each length of one is brought to a constructor where it can (236-238) | conversion with the rules of no condition (`conversion/src/computation.rs`); the decided procedures with the rules with a condition (`checker_search/src/conditional.rs`); `contents.rs:452-506` (`length_steps`: the length of a list of type `Array(T, n)` is `n`) | tests `computation/computed_as_defined.lus` |
+| By the rules of computation the library states over lists, each condition a hole decided where the rule is read (238-241) | `conditional.rs` (the driver of goals and the steps of `decided.rs`) | `proofs-contents.lus` `both_sides` |
+| A condition neither decided nor refuted: the goal is checked under each case and holds where both hold; otherwise the error shows the failing side (241-243) | `cases.rs` `split_decision` (738), named by `conditional.rs` (`deciders::Split::Condition`) | `both_sides` (the content at `j` after a write at `i`, 7 either way) accepted; `one_side` LUS3002 |
+| A cell out of range reads `.Uninitialized`, and a write out of range changes nothing (243-244) | the library's definitions of `content_at` and `update` (`prelude.lus:2915-2938`), read by computation on a list written out; **no rule of the library** gives either for a list not written out | `written_out` accepted; `out_of_range` and `write_past` (a list `c` with `length(c) <= i`): LUS3002 |
+
+**Verdict: partial.** "A cell out of range reads `.Uninitialized`, and a
+write out of range changes nothing" holds only where the list is written
+out to its end, by the definitions. Of a list not written out, with its
+length below the index in scope, neither is decided: the library states
+no rule for it (the rules of `update` at another index and at its own,
+`prelude.lus:2976-3010`, ask `i < length(c)` or `i != j`). The missing
+piece is two lemmas of the library, not code of the compiler.
+
+### `proofs.md#contents/filled`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `Filled(value)`: every cell of every array in `value`, at any depth, is full; defined over the layout (267-269) | `prelude.lus` `Filled`, `FilledRep`; the decider `checker_search/src/contents.rs:113-174` (`filled_goal`) | tests `memory/filled.lus` |
+| At a type that holds no array, every value is filled; what holds an array (272-274) | `contents.rs:143-153` (`ValueWithoutArrayIsFilled`, `has_array(layout(T)) == .No` a part) | tests |
+| At an array, the cells read as the list is written, each `.Initialized(x)` with `x` filled; `.Uninitialized` fails (275-277) | `contents.rs:155-165` (an array: `FilledCells` of its cells), `filled_cells` 176-276 (a list written out, folded by `PrependKeepsCellsFilled`) | tests (`replicated`, `empty_cell`) |
+| A tuple or a `type` whose layout computes is read field by field, and `pack(x)` at `Unaligned(U)` at `U` (278-279) | **no code**: `filled_goal` has no case for a record or a tuple; a closed value computes whole | `proofs-contents-filled.lus`: `by_field` (a record whose array field is filled by a fact) LUS4005; `tuple` LUS4005; `written` (closed) accepted |
+| A rule the library states gives `Filled` or `FilledCells` under a condition (280-287) | the rules of a goal (`conditional.rs`), asked where the decider does not prove it | tests (`element`, `updated`, `taken`) |
+| A fact `Filled(v)`, `FilledCells(cells)`, or `function (value: T) -> Filled(value)` answers; a value in hand by `held(value)` (288-291) | `contents.rs:131-141` (`fact`, `Solid` as a fact over parameters), 166-168 and 198-205 (`held_value`) | tests (`by_fact`, `by_solid`, `in_hand`, `not_in_hand`) |
+| A type whose layout is not known may hold an array, and needs a fact (292) | the lemma fails where `has_array` does not compute | tests (`unknown_layout`) |
+| `Solid(T)` is `Filled` of every value, decided where `T` holds no array; it holds at a `linear` type (298-300) | `Solid` is a function type to `Filled`: decided under its binder | tests (`solid_array`, `solid_linear`) |
+
+**Verdict: partial.** A tuple or a record that holds an array, as a value
+not written out, is not read field by field: `filled_goal` asks a fact,
+`Solid`, one value, the lemma for a type with no array, the cells of an
+array, and a value in hand, and fails (LUS4005). `pack(x)` at
+`Unaligned(U)` was not probed.
+
