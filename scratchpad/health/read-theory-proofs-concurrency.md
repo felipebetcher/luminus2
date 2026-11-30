@@ -142,3 +142,137 @@ positivity has its code.
 variable renamed alike is the same mention (`renamed_alike`, 986-1062),
 which the text states only under Depth (`proofs.md`).
 
+### `theory.md#universes`
+
+The lead-in is lines 528-541 (the paragraphs before **Blocks.**).
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `Type` has levels, inferred and never written; each `Type` an unknown level; checking collects `a + k <= b` (528-530) | `conversion/src/level.rs:74-104` (`fact`, kept by `levels/src/facts.rs:209-216` `Keeping::fact`); the ranks are found by the proposer and checked by `levels/src/check.rs` `check_table` | tests |
+| A `Type` used as a value of a `Type` lives one level up (530-531) | `level.rs:383-397` (`type_of_sort`: raised by 1) | tests |
+| A type at one level is a type at every level above (531) | `level.rs:247-318` (`levels_at_most`: a found level at most the expected) | `theory-universes-parameters.lus` `up` accepted |
+| A `type` is at the `max` of the levels of its fields, the lowest for none; its parameters do not count (531-532) | `level.rs:427-454` (`fields_at_most`: each field's level a part of the sort's `max`), 156-165 (`sort_definable`); parameters are not read there | `theory-universes-parameters.lus`: `Phantom(Type)` is at the lowest level (accepted), `Holder(Type)` is not (LUS2006) |
+| The types the checker writes (a binding left to inference, a parameter left out, a cell) count as the program's (532-534) | `level.rs:182-206` (`sort_written`: each level of the value at most the site the rule writes) | not probed |
+| A lowest level below every level; a sort marked `lowest` is at it (536-537) | `level.rs:9-14` (no site, `Found::LOWEST`), 388-389 | `theory-universes-lowest.lus` (earlier pass) |
+| A value of it that holds a type is LUS2006 (537-538) | `level.rs:12-14` (`level + 1 <= lowest`, a cycle), `fact` with `upper = None` | `theory-universes-parameters.lus` `holder_lowest`: LUS2006 |
+| A constraint that goes up a level into a level at most the lowest one closes a cycle (540-541) | `levels/src/facts.rs:209-216` → `Facts::fact` (not read through) | as above |
+
+**Verdict: whole.** Every case has code. One place refuses more than the
+text, by its own comment: below a `max` that is no single level, a level
+is kept at most the part of the same sort (`level.rs:20-27`, `same_sort`
+at 320-334), and "where no part is such a sort the fact is refused, which
+refuses more than the least levels would". The text (`theory.md:565-566`)
+says a block's levels "are the least that refuse no program". No probe
+reached that place: an expected `max` arises only where the expected type
+is the sort of a `type`, and I did not find a program that writes one.
+
+### `theory.md#universes/variance`
+
+Where each site stands is one walk of the block (`levels/src/variance.rs`
+`places`, 167-475); how two mentions made one compare is `relation`
+(28-35), and a level read under a mention `under_mention` (47-62).
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| *Irrelevant*: only in a proof (571) | `variance.rs:270-290` (the application of a member that gives a proof, `ap`), 293-303 (the proof of a `cast`), 314 (`decided`), the types of hypotheses in a `match` and a `Take` (`form.hypotheses`) | not probed |
+| ... in the sort, the parameters or the indices of a `type` (571-572) | `variance.rs:178-180` (a former's type), 185-210 (a constructor's parameters and its result irrelevant) | `theory-universes-parameters.lus` (`Phantom(Type)` at the lowest level) |
+| ... or at an irrelevant level of another mention (572) | `variance.rs:49-50`, 57 | not probed |
+| Every level of an `external` is irrelevant (572-573) | `variance.rs:178-180` (`Declaration::External`) | not probed |
+| *Binder*: only in the types of the leading binders of the function a definition's body is, or of its declared type (574-575) | `variance.rs:212-240` (`Standing::Binder(member)` for each binder of the declared type and of the body) | not probed |
+| Irrelevant in a call that gives every argument, invariant elsewhere (575-576) | `variance.rs:51-53` (`place.called && of == target`); `called` is set for a mention applied (`variance.rs:325-328`), not checked to be given every argument | not probed |
+| The global of a `type` statement is its former applied to its parameters, whose binders are read nowhere (576-577) | no code found that reads this sentence apart; a former's type is irrelevant whole (178-180) | not probed |
+| *Covariant*: only as a sort at a covariant place: the body of a definition, the type of a field, the result of a function type at such a place, a covariant level of another mention (578-580) | body: `variance.rs:236-245` (covariant, irrelevant for a lemma); field: 196-200; result: 351 (`work.push((result, standing, false))`); another mention: 59; a part that is no sort at a covariant place is invariant (`Standing::inside`, 156-162) | not probed |
+| *Invariant*: anywhere else (581) | `variance.rs:38-44` (`join`), 241 (the declared type of a definition) | not probed |
+| Two calls of one definition are one where their arguments are one and their levels not irrelevant are equal, binder levels aside where both are calls (583-585) | `conversion/src/convert.rs:1937-1943` (`OneKind::Calls` where both are calls); `variance.rs:28-35` (`relation`: binder unrelated for calls) | not probed |
+| Those equalities join the constraints; only otherwise do they unfold (585-586) | `conversion/src/level.rs:399-425` (`mentions_one` keeps the link), the caller unfolds where it is refused (not read) | not probed |
+| Two mentions of a `type`, its former or a constructor are one where their arguments and their invariant and covariant levels are one; one fits another where its covariant levels are at most the other's (586-588) | `convert.rs:3623-3643` (`rigids_one`, `OneKind::Fits` for a former where fitting); `variance.rs:32` | not probed |
+| A lemma is compared by its body, though no call of it unfolds (588-589) | a lemma's body is irrelevant (`variance.rs:240-244`); no unfolding: `values/src/evaluate.rs:3175`. What "compared by its body" decides was not found | not probed |
+| A function type or a tuple type stands at the `max` of its parts, the lowest for none (591-593) | `typing/src/binders.rs:457-459` (tuple type), 547-550 (function type, the result among the parts) | tests |
+| A term fits where its own type is that type at levels as low or lower, a function type by its result (593-594) | `convert.rs:3033-3039` (two sorts: `levels_at_most` where fitting); `typing/src/forms.rs:987` | `theory-universes-parameters.lus` `up` |
+| Conversion makes two sorts it meets one level (594-595) | `convert.rs:3036-3038` (`levels_equal` where not fitting) | not probed |
+| A mark on `Type` other than `lowest` does not change its level; belonging to `c Type` is by class, not conversion (595-597) | `convert.rs:3039` (`left == right` compares the class of the two sorts); belonging: the count's `Obligation::Belongs` (LUS2019) | `theory-what-a-type-is-made-of.lus` `nest_token` (LUS2019) |
+| `proposition Type` has levels as `Type` has; no sort is impredicative (597-598) | the sort's level does not read its class; a function type takes the `max` of its binders too (`binders.rs:547-550`) | not probed |
+| The equality a `cast` is along, and its `ap`, add no constraint (598-600) | `variance.rs:293-313` (the proof of a cast and every part of an `ap` irrelevant) | not probed |
+
+**Verdict: partial.** Two sentences have no code I could find: "the
+global of a `type` statement is its former applied to its parameters,
+whose binders are read nowhere", and what "a lemma is compared by its
+body" decides. Both may be descriptions with no verdict of their own; the
+text does not say what a program would show. The binder variance is made
+irrelevant at any applied mention, not checked to give every argument
+(`variance.rs:325-328`); a call here always gives every argument, so this
+reads the same.
+
+### `theory.md#conversion-and-equality`
+
+The lead-in is lines 604-621.
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| Two terms convert when computation brings them to one form, up to the rules below (604-605) | `conversion/src/convert.rs` (the machine, module comment 1-160); evaluation `values/src/evaluate.rs` (`unfold`, 3030-3200) | tests |
+| Computation unfolds a definition where its cycle is whole and no argument it goes down on waits (605-607) | `evaluate.rs:3100-3115` (`measured`: the argument a call goes down on is opened first, and the call waits with it), 3180-3190 (a definition of the block in work whose cycle is not `whole` is kept). Also kept: a call of an action (3162-3165), of a function the checker runs (3166-3171), one that may not end (3172-3174), a lemma (3175-3178) | not probed |
+| ... takes a `match` on a constructor, calls a lambda, reads a field written out, reduces the externals of constants and keys on literals (607-609) | evaluation (`evaluate.rs`, not read through: the machine's eliminations) | tests |
+| The names of binders, their defaults, which are implicit and whether an entry is named are not compared; a mark is part of a type (610-611) | `convert.rs:1150-1190` (two binders compared by their types and `marks_one`, `class.rs:359-380`); nothing reads a name or a default there | `theory-conversion-and-equality.lus`: `names`, `defaults` accepted; `marks` LUS2001 |
+| A comparison works within the budgets of Limits (611-612) | the machine counts steps (`state_mut().step()`) | not probed |
+| A term whose type does not convert with the type asked, and is not cast to it, is LUS2001 (612-614) | the rules answer `Wrong::Mismatch`; the cast is the checker's (`checker_tokens/src/checked.rs`, see `proofs.md#equal-types`, not in this reading) | tests |
+| `#[unfolds_only_when_closed]` unfolds only where its arguments are closed (616-618) | `evaluate.rs:3070-3085` (opened where closed as they stand); `convert.rs:3756-3790` (`held_call`: closed once computed, `is_closed`) | `closed` accepted; `open` (`double(n)` against `n + n`) LUS2001, as written |
+| ... or where conversion compares it with a value of another head (618-619) | `convert.rs:168-186` (comment), `held_step` with `anyway` (3746-3754); the caller at `convert.rs:2043` | `other_head` accepted |
+| A number is no such value: a call on open arguments is an atom (619-621) | `convert.rs:3710-3730` (`held_against_number`: waits on an unknown, else an atom), `atom_keys.rs:280` | `open` |
+
+**Verdict: whole.** A stale line: the module comment of `convert.rs`
+(line 121) says "Arithmetic and the rules of computation are not here
+yet", while `arithmetic.rs` and `computation.rs` are read by conversion
+(see the rows below). The comment is wrong, not the code.
+
+### `theory.md#conversion-and-equality/eta`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `f` converts with `function (x) { f(x) }` (623) | `conversion/src/convert.rs:2246-2248`, `compare_with_function` 2352-2376 (the body at new variables against the value applied) | `theory-conversion-and-equality-eta.lus` (earlier pass) `eta` |
+| A value of a tuple type, or of a `type` of one constructor and no index other than a quotient, converts with that constructor applied to its projections, where there is a field (623-626) | `convert.rs:2208-2312` (`compare_with_waiting_by_eta`: a tuple or a constructor against a value that waits, field by field, `eta_next`); `telescope.rs:73-125` (`record`: no quotient by `values_of`, no index, one constructor) | earlier probe `record` |
+| A type of one constructor with no field, or a tuple type of none, has one value: `u: Unit` is `Unit.()` (626-627) | `convert.rs:2296-2299` (no field: equal); two values that wait: `unless_one_value` (4015, by the walk `OneValue`) | earlier probe `units`, `dones` |
+| A function type into a type of one value has one value, by eta (628-629) | the walk of `OneValue` enters the result of a function type (`judgment.rs:864-867`), asked by `unless_one_value` | earlier probe `into_one` |
+| Having one value is one property, read the same wherever it is asked (629-631) | `judgment.rs` `OneValue`, asked by conversion with no fact (`single_type` 3546-3560, `unless_one_value`), the cut and the mend (module comment of `judgment.rs`, 51-62) | not probed |
+
+**Verdict: whole.** A second reader exists beside the property:
+`telescope.rs:284-330` (`one_value`) builds the value of a type of one
+value for a binder left out, and reads a record and its fields by its own
+walk (`one_value_inside`, with its own cycle test by `Global`). It answers
+another question (the value, not whether one exists), and returns none for
+a proposition, a token or a function type, which `proofs.md#decided-holes/one-value`
+says are found otherwise. The two are not shown to disagree.
+
+### `theory.md#conversion-and-equality/propositions`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| Two proofs of one proposition convert (633-634) | `conversion/src/convert.rs:3507-3560` (`single`: a variable of a proposition by its class, what a lemma or `decided`/`ap` gives); `unless_one_value` 4015 for a proof with no bit | `theory-conversion-and-equality-propositions.lus` `two_proofs` accepted |
+| Conversion skips arguments declared of a proposition (634-635) | `convert.rs:1289-1300` (`arguments_begin`), 3600-3609 (`skips`: not compared unless an unknown) | `skipped` accepted |
+| ... fields and items declared of a proposition (635) | a field: compared, then equal by `single`/`unless_one_value` (not skipped); items: not found apart | `fields` accepted |
+| Two `match`es on proofs of one proposition by motive and branches only (635-636) | no code apart: two such `match`es are proofs, equal by `single`/`unless_one_value` before any branch is read | not probed |
+| Two closures of one body compared by their captures, skipping those whose type is a proposition (636-638) | two functions: `convert.rs:1532-1590` (`compare_functions`, the bodies at shared variables, not their captures); a `match` closure: `values/src/reads.rs` (what a term reads of its environment). A capture of a proposition is equal by `single` | not probed |
+| Two `match`es of one term that do not reduce are one where they wait on the same value and read the same of their scope, a variable read only through fields compared at those fields (638-640) | `convert.rs:150-153` (comment), `values/src/reads.rs` (`TermReads`, fields read) | `one_term` accepted |
+| Two `match`es of two terms that wait on one value are one where motives and branches are one under the same new variables (640-642) | `convert.rs:2820-2852` (arms under shared variables, `arms_next` 2887-2908) | not probed |
+| A pair of the same two terms met again inside its own branches is not one; two functions of one shape that call themselves are not one at a variable (642-645) | `convert.rs:2854-2876` (`matches_begin`, `matches_in_work`) | `same_shape`: LUS2001, as written |
+
+**Verdict: whole.** The text's mechanism (skip proofs among captures,
+compare `match`es on proofs by motive and branches) is not written as
+such; proof irrelevance at the head (`single`, `unless_one_value`) makes
+the same comparisons equal before those parts are reached. Nothing found
+that the text accepts and the code refuses.
+
+### `theory.md#conversion-and-equality/lemmas`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| A function whose result type is a proposition is a lemma (647) | `rules/src/ends.rs:395-418` (`statement_closes`: a member whose type is of class `proposition` is stated `gives_proof`) | not probed |
+| A call of it never unfolds: what uses it depends on its type alone (647-648) | `values/src/evaluate.rs:3175-3178` (kept); `conversion/src/convert.rs` `single` (a call of it is a proof) | not probed: a call of a lemma is a proof, and two proofs convert, so no program tells unfolding from not |
+
+**Verdict: whole.** The class `proposition` of a function type is that of
+one that does not run (`class.rs:870-890`), so a function that runs and
+gives a proposition is not stated a lemma and would unfold; such a
+function takes a value used once, is an action, and never reduces
+(`evaluate.rs:3162-3165`). A function written in a body (a lambda) is no
+member and is not stated; its calls reduce by beta, which proof
+irrelevance makes invisible.
+

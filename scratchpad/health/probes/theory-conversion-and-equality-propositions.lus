@@ -1,0 +1,27 @@
+// theory.md, Conversion and equality, Propositions (633-645).
+
+// "Two proofs of one proposition convert". Expected: accepted.
+two_proofs = ghost function (P: proposition Type, a: P, b: P) -> Equal(a, b) { .Reflexivity };
+
+// "Conversion skips arguments ... declared of a proposition". Expected:
+// accepted.
+Small = type (n: Natural, small: n < 10) { Make };
+skipped = ghost function (n: Natural, p: n < 10, q: n < 10) -> Equal(Small(n, p), Small(n, q)) { .Reflexivity };
+
+// "... fields ... declared of a proposition": two records that differ in a
+// proof field. Expected: accepted.
+Checked = type { (value: Natural, small: value < 10) };
+fields = ghost function (n: Natural, p: n < 10, q: n < 10) -> Equal(Checked.(value = n, small = p), Checked.(value = n, small = q)) { .Reflexivity };
+
+// "two functions of one shape that call themselves are not one at a
+// variable, which only induction shows". Expected: LUS2001.
+f: function (n: Natural) -> Natural;
+f = function (n: Natural) -> Natural { match n { .Zero { .Zero } .Successor(m) { f(m) } } };
+g: function (n: Natural) -> Natural;
+g = function (n: Natural) -> Natural { match n { .Zero { .Zero } .Successor(m) { g(m) } } };
+same_shape = ghost function (x: Natural) -> Equal(f(x), g(x)) { .Reflexivity };
+
+// "Two `match`es of one term that do not reduce are one where they wait on
+// the same value": one function called twice at a variable. Expected:
+// accepted.
+one_term = ghost function (x: Natural) -> Equal(f(x), f(x)) { .Reflexivity };
