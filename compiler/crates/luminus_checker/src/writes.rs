@@ -5,7 +5,12 @@
 //! type of the local it hides read over the current values of the names
 //! the loops and parts in work write (`telescoped`), for the rest of its
 //! block. Where nothing is counted, a write to a local bound where it is
-//! counted is LUS4030, by the count's verdict (`Counting::may_write`). A part of a
+//! counted is LUS4030, by the count's verdict (`Counting::may_write`),
+//! asked of the local a write starts from whatever the write reaches of
+//! it: the local whole, a field, a cell. A write that is not asked is
+//! still no write after its position: the part that holds it is bound in
+//! front of the statement in work, and the rules refuse such a statement
+//! written from where nothing is counted (`Counting::front_begins`). A part of a
 //! statement that writes a local bound outside it, a block or a `match`,
 //! gives the tuple of the values its writes leave and of its own value,
 //! and the statement in front opens it: the names written are bound again
@@ -838,6 +843,21 @@ pub(crate) fn write<'s>(
     let statement = check.state.statement();
     let text = statement.token_text(name);
     let steps: Vec<Postfix<'s>> = steps.map(|step| statement.postfix(step)).collect();
+    // Where nothing runs, a write to a local bound where something is
+    // counted changes nothing after it, whatever it writes of the local:
+    // the local whole, a field, or a cell through it.
+    if let Some((Value::Local(local), _)) = local_of(check, text)
+        && let Err(luminus_rules::Wrong::ErasedWriteToOuter) = check.may_write(local)
+    {
+        return Err(check.state.error(
+            Code::ErasedWriteToOuterLocal,
+            at_token(name),
+            Message::new(
+                "nothing runs here, so a write changes nothing after it: `{name}` is bound outside",
+            )
+            .with("name", luminus_checker_report::blame::text(text)),
+        ));
+    }
     // A write through a path writes the place it names (`places.rs`).
     // A top-level name that is an address, as a cell of static memory, is
     // the root of a path that writes the cell there; the name itself is
@@ -866,16 +886,6 @@ pub(crate) fn write<'s>(
     // A local with an address is written through its cell.
     if crate::cells::cell_of(check, local).is_some() {
         return crate::cells::written(check, item, local, value);
-    }
-    if let Err(luminus_rules::Wrong::ErasedWriteToOuter) = check.may_write(local) {
-        return Err(check.state.error(
-            Code::ErasedWriteToOuterLocal,
-            at_token(name),
-            Message::new(
-                "nothing runs here, so a write changes nothing after it: `{name}` is bound outside",
-            )
-            .with("name", luminus_checker_report::blame::text(text)),
-        ));
     }
     // A write to a constant is a constant (`language/values.md`,
     // Constants that change).

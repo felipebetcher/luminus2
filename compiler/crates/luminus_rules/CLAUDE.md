@@ -684,6 +684,12 @@ The block in work is the check's writer (`Check::work`).
   `Check::in_front`: the replay stands its events where the statement
   began, as the rules walk it among the statements of its sequence
   (`Event::Front`). It is a bracket, as every other (`Driver`).
+  One written from where nothing is counted in front of a statement
+  where something is would run in its sequence and be counted nowhere:
+  the replay refuses the member, where nothing else refuses it, as
+  `Misplaced` (`Counting::front_begins`, `front_out_of_place`). So a
+  write where nothing runs that the driver did not ask of
+  (`Counting::may_write`) reaches nothing after it.
   A statement reserved in front (`Check::reserve`, `writer/writes.rs`)
   binds its name before its part is walked: its value is an unknown of
   the scope where it stands, and the name's value is a second unknown,

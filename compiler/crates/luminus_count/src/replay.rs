@@ -634,6 +634,7 @@ impl<'s> Counting<'s> {
         if self.count.placed_early_elsewhere {
             return Err(Wrong::Misplaced);
         }
+        let front_out_of_place = self.count.front_out_of_place;
         let captures = std::mem::take(&mut self.count.captures);
         self.count.restart();
         let mut engine = self
@@ -652,7 +653,16 @@ impl<'s> Counting<'s> {
             }
         }
         let faults = std::mem::take(&mut self.count.faults);
-        outcome.map(|()| faults)
+        // A statement in front written from where nothing is counted
+        // stands where its events do not: refused where the member
+        // stands otherwise, and what refused the member is said where it
+        // does not.
+        match outcome {
+            Ok(()) if front_out_of_place && faults.iter().all(|fault| fault.kind.is_warning()) => {
+                Err(Wrong::Misplaced)
+            }
+            outcome => outcome.map(|()| faults),
+        }
     }
 
     /// Runs the engine over the statements finished so far, where it can

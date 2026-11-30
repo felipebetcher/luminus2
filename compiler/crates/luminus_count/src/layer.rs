@@ -163,6 +163,13 @@ impl<'s> Counting<'s> {
     /// A statement in front of the statement that began at `began`
     /// begins, where nothing is erased: its events stand there. O(1).
     pub(crate) fn front_begins(&mut self, began: Option<u32>) -> Option<u32> {
+        // A statement where something is counted takes in front of it
+        // only what was walked where something is: the term of one
+        // written from where nothing is would run, and its events would
+        // stand nowhere.
+        if began.is_some() && !self.count.positions.counted() {
+            self.count.front_out_of_place = true;
+        }
         began
             .filter(|_| self.count.positions.counted())
             .map(|began| {

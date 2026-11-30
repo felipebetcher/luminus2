@@ -1,6 +1,10 @@
 // syntax.md, Blocks, Writes: a write in an erased position changes nothing
 // after it, so a write there to a local bound outside it is LUS4030; one
-// to a local bound inside it is a write as any.
+// to a local bound inside it is a write as any. So is a write that reaches
+// a field of the local, a field of a field, or a cell through an index:
+// what is written is the local.
+Pair = free type { (a: u64, b: u64) };
+Wrapper = free type { (pair: Pair, tag: u64) };
 keep = function (n: ghost u64) -> u64 { 0 };
 inside = function (x: u64) -> u64 { //~ RULE syntax.md#blocks/writes
     g: ghost u64 = { z = x; mutable z = 3; z };
@@ -15,4 +19,37 @@ in_an_argument = function (x: u64) -> u64 {
     y = x;
     k = keep(n = { mutable y = 4; y }); //~ ERROR LUS4030
     y
+};
+
+// A field, a path of two fields and an index, each written where code
+// runs and then where nothing does.
+field = function (x: u64) -> u64 {
+    p: Pair = .(a = x, b = x);
+    h: u64 = { mutable p.a = 3; p.a };
+    p.a
+};
+field_in_a_binding = function (x: u64) -> u64 {
+    p: Pair = .(a = x, b = x);
+    g: ghost u64 = { mutable p.a = 3; p.a }; //~ ERROR LUS4030
+    p.a
+};
+path = function (x: u64) -> u64 {
+    w: Wrapper = .(pair = .(a = x, b = x), tag = x);
+    h: u64 = { mutable w.pair.a = 3; w.tag };
+    w.pair.a
+};
+path_in_a_binding = function (x: u64) -> u64 {
+    w: Wrapper = .(pair = .(a = x, b = x), tag = x);
+    g: ghost u64 = { mutable w.pair.a = 3; w.tag }; //~ ERROR LUS4030
+    w.pair.a
+};
+index = function () -> u64 {
+    a: Array(u64, 2) = [1, 2];
+    h: u64 = { mutable a[0] = 3; 0 };
+    a[0]
+};
+index_in_a_binding = function () -> u64 {
+    a: Array(u64, 2) = [1, 2];
+    g: ghost u64 = { mutable a[0] = 3; 0 }; //~ ERROR LUS4030
+    a[0]
 };

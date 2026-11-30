@@ -1032,6 +1032,11 @@ pub struct Count {
     /// Whether a record the engine placed before it was taken was taken
     /// elsewhere or given up: the replay refuses it (`Wrong::Misplaced`).
     pub placed_early_elsewhere: bool,
+    /// Whether a statement was written in front of one where something
+    /// is counted from where nothing is (`front_begins`): its term stands
+    /// in the sequence, where it runs, and its events nowhere, so the
+    /// replay refuses it (`Wrong::Misplaced`).
+    pub front_out_of_place: bool,
     /// Each record placed early whose part was then taken, in the order
     /// they were, for an attempt given up to say them placed early again.
     taken_early: Vec<u32>,
@@ -1110,6 +1115,7 @@ pub struct CountMark {
     nowhere: usize,
     closed: usize,
     placed_early_elsewhere: bool,
+    front_out_of_place: bool,
     taken_early: usize,
     pub writing: Vec<u32>,
     positions: Positions,
@@ -1203,6 +1209,7 @@ impl Count {
             nowhere: Vec::new(),
             closed: Vec::new(),
             placed_early_elsewhere: false,
+            front_out_of_place: false,
             taken_early: Vec::new(),
             engine: None,
             demanded: Vec::new(),
@@ -1339,6 +1346,7 @@ impl Count {
         self.nowhere.clear();
         self.closed.clear();
         self.placed_early_elsewhere = false;
+        self.front_out_of_place = false;
         self.taken_early.clear();
         self.engine = None;
     }
@@ -1396,6 +1404,7 @@ impl Count {
             nowhere,
             closed,
             placed_early_elsewhere,
+            front_out_of_place,
             taken_early,
             // It runs only where no attempt is open (`count_finished`).
             engine: _,
@@ -1420,6 +1429,7 @@ impl Count {
             nowhere: nowhere.len(),
             closed: closed.len(),
             placed_early_elsewhere: *placed_early_elsewhere,
+            front_out_of_place: *front_out_of_place,
             taken_early: taken_early.len(),
             writing: writing.clone(),
             positions: positions.clone(),
@@ -1486,6 +1496,7 @@ impl Count {
         }
         self.closed.truncate(mark.closed);
         self.placed_early_elsewhere = mark.placed_early_elsewhere;
+        self.front_out_of_place = mark.front_out_of_place;
         for &record in &self.taken_early[mark.taken_early..] {
             if (record as usize) < mark.records {
                 self.records[record as usize].early = true;
@@ -1524,6 +1535,7 @@ impl Count {
             nowhere: _,
             closed: _,
             placed_early_elsewhere: _,
+            front_out_of_place: _,
             taken_early: _,
             writing: _,
             positions,
