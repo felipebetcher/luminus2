@@ -109,133 +109,125 @@ Not shown by a probe (the code names them):
 
 ### Several places for one question, by concept
 
-Ranked by the number of places. "Can disagree" says whether two of them
-can give two answers to one program.
+Ranked by the number of places. For each: the place the others should
+ask, what each other place does that it does not, and whether two were
+shown to give two answers. "Read" or "searched" says how each was found.
 
-1. **Whether a position runs, and whether a binder that runs was given**
-   (11 places). Rules: `count/src/layer.rs` `nothing_runs_here`,
-   `count/src/log.rs` `nothing_runs_since` and `called` (LUS4021),
-   `typing/src/call.rs:863`, `count/src/replay/runs.rs`. Checker:
+1. **Whether code runs here, and whether a statement stands to bind in
+   front** (15 places). The place to ask: the rules' standing of the
+   count, `count/src/layer.rs` `nothing_runs_here` (read), which
+   `count/src/log.rs` `nothing_runs_since` and `called` use for LUS4021
+   (read). Others: `typing/src/call.rs:863` (a look that is no term,
+   read); `count/src/replay/runs.rs` (searched). The checker asks instead
+   whether a statement in front can be taken or bound:
    `checker/src/front.rs:142`, `loops.rs:675`, `writes.rs:663,671`
-   (LUS4021 where there is no statement in front to bind into),
-   `checker_tokens/src/called.rs` `left_out` and `stages.rs:944-958`
-   (LUS2008, LUS2021), `checker_asking/src/unify.rs` `hole_runs` (LUS2021).
-   Can disagree, and does: probe `syntax-application-what-is-left-out.lus`.
-   One place: a rule that checks, where the statement ends, that every
-   binder held in the program was given by the source, the way the count
-   checks a use, so the checker asks it and never decides it.
-2. **Where a mark or `constant` may stand** (10). `conversion/src/class.rs`
-   `refuses`, `changed_by`; `count/src/log.rs` `judge` (`Fits`, `Unchanged`,
-   `Belongs`, `NotCounted`); `typing/src/declarations.rs`
-   `stated_class_fits`; `Wrong::KeyOutOfPlace`; checker
-   `expression.rs` `holding_out_of_place` and `:884`, `functions.rs:274`,
-   `local.rs:303,674`, `definition.rs:871`. Each takes another position;
-   not shown to disagree. One place: the rules' obligation on a mark,
-   given the position of the mark as data, for `constant` as for a class.
-3. **Where a path has ended, and where no value reaches** (6).
-   `count/src/replay.rs` (`never_returns`: a binder of a type never built,
-   `Event::Unreached`, a join point whose function never returned,
-   branches that all ended); `checker/src/meetings.rs` `ended_since`;
-   `checker/src/statements.rs` `contradiction_bound`;
-   `checker_tokens` `contradicts`, `refuted_in_front`, the `unreached`
-   counter of `checker_tokens/src/layer.rs`. Can disagree: the count ends a
-   path at a call of a join point that never returns, which `meetings.rs`
-   does not read. Not shown by a probe. One place: the count's replay
-   answers "has this path ended" for the meeting too, as one read the
-   checker asks.
-4. **Whether a content is full** (5). `checker_search/src/contents.rs`
-   (the decider of `Full`) where code runs; `checker/src/cells.rs:422,712`
-   and `checker/src/tags.rs:81` where nothing runs, by reading
-   `.Initialized(v)` as written; `checker_tokens/src/mend.rs:176`. Can
-   disagree: a content shown full by a fact passes the decider and fails
-   the erased read. Not probed. One place: the decider of `Full`, asked
-   wherever a content is read.
-5. **Where an operator may stand** (LUS2016, 5): `checker/src/operators.rs:596`,
-   `cells.rs:381`, `places.rs:836`, `records.rs:370`,
-   `checker_asking/src/instances.rs:357`. Checker only. One place: one
-   function of the operator's call that every reader goes through.
-6. **A value that holds tokens opened outside its module** (LUS4022, 5):
-   `checker/src/records.rs:127,272`, `expression.rs:1860`,
-   `checker_tokens/src/lib.rs:1061`, beside `CheckerState::may_write`.
-   Checker only, by design (architecture.md, Modules). One place: every
-   opening asks `may_write`, as every building does.
-7. **Termination said twice** (5): `checker_state/src/termination.rs`
-   (LUS5001, LUS5003 from the log), `rules/src/termination.rs`
-   (`Recursion`, `MayNotEnd` on the same log), LUS5005 at
-   `checker/src/measure.rs:729,1289` and `loops.rs:861`. A disagreement
-   would be LUS7001, never an accepted program. One place: the rules'
-   check, whose refusal the checker says.
-8. **`.pointer` or an index on what is no place** (LUS2038, 4):
-   `checker/src/cells.rs:557`, `places.rs:849,859`, `typing/src/cells.rs:559`.
-9. **A constructor with nothing to give its type** (LUS2025, 4):
+   (LUS4021, read) and `checker/src/operators.rs:596`, `cells.rs:381`,
+   `places.rs:836`, `records.rs:370` (LUS2016, read): one question, two
+   codes. **Whether a binder that runs was given** is the same question
+   for a binder: `checker_tokens/src/called.rs` `left_out` (LUS2008 where
+   the class is known at the call, read), `checker_tokens/src/stages.rs:944-958`
+   (LUS2008, LUS2021 for an unknown still open, read),
+   `checker_asking/src/unify.rs` `hole_runs` (LUS2021, read). **Shown to
+   disagree**: probe `syntax-application-what-is-left-out.lus` (a binder
+   that runs, found by unification, is accepted); probe
+   `syntax-application-holes.lus` shows a hole refused in the same shape.
+   One place: the rules, told which arguments the source wrote, refuse at
+   the end of the statement a binder held in the program that the source
+   did not write; and "no statement in front" is one function with one
+   code.
+2. **Where a mark or `constant` may stand** (10). The place to ask:
+   `conversion/src/class.rs` `refuses`, `changed_by` (read), through the
+   count's obligations, `count/src/log.rs` `judge` (read). Others:
+   `typing/src/declarations.rs` `stated_class_fits` (read);
+   `Wrong::KeyOutOfPlace` (searched); the checker's `expression.rs`
+   `holding_out_of_place` (a mark before a value, read), `expression.rs:884`,
+   `functions.rs:274`, `local.rs:303,674`, `definition.rs:871` (the
+   positions of `constant`, read). Each takes a position the others do
+   not; not shown to disagree.
+3. **Whether a path has ended, and whether a value reaches it** (6). The
+   place to ask: `count/src/replay.rs` (`never_returns`, read lines
+   900-1110). Others: `checker/src/meetings.rs` `ended_since` (read),
+   `checker/src/statements.rs` `contradiction_bound` (read),
+   `checker_tokens` `contradicts`, `refuted_in_front` and the `unreached`
+   counter of `checker_tokens/src/layer.rs` (searched). The disagreement
+   read from the code (a join point that never returns) was **not shown**:
+   probe `syntax-match-a-path-that-has-ended.lus`, both agree.
+4. **Whether a content is full** (5). The place to ask: the decider of
+   `Full`, `checker_search/src/contents.rs` (read at `not_full`). Others:
+   `checker/src/cells.rs:404-427,700-717`, `checker/src/tags.rs:70-85`
+   (read: they accept only a content written `.Initialized(v)`),
+   `checker_tokens/src/mend.rs:176` (searched). **Shown to disagree**:
+   probe `memory-access-full-where-nothing-runs.lus`, a cell full by
+   `Full(c)` is read where code runs and refused LUS4005 where nothing
+   runs.
+5. **A value that holds tokens opened outside its module** (LUS4022, 5).
+   The place to ask: `checker_asking/src/unify.rs` `private_constructor`
+   (read). `checker/src/records.rs:127,272` and `checker_tokens/src/lib.rs`
+   `held_where_hidden` call it (read); `checker/src/expression.rs:1825-1845`
+   writes the same predicate again inline (read); `CheckerState::may_write`
+   asks of one constructor, for building (read). The two predicates
+   differ (any constructor hidden, or this one); not shown to disagree.
+   The checker's alone, by design.
+6. **Termination said twice** (5). The place to ask: the rules' check
+   where the block ends, `rules/src/termination.rs` `stated_termination`
+   (read: comment and signature). Others: `checker_state/src/termination.rs`
+   (LUS5001, LUS5003 from the same log, read lines 225-300), LUS5005 at
+   `checker/src/measure.rs:729,1289` and `loops.rs:861` (searched). A
+   disagreement would be LUS7001, never an acceptance.
+7. **`.pointer` or an index on what is no place** (LUS2038, 4):
+   `checker/src/cells.rs:557`, `places.rs:849,859`, `typing/src/cells.rs:559`
+   (searched).
+8. **A constructor with nothing to give its type** (LUS2025, 4):
    `checker/src/ends.rs:202`, `expression.rs:429,1374`,
-   `checker_tokens/src/called.rs:479`; and LUS9004 at `expression.rs:1108`
-   for the case the four do not take (probe).
-10. **A module where a value is asked** (LUS1010, 4):
-    `checker_state/src/resolve.rs:121,173`, `checker/src/expression.rs:1326,1331`.
-11. **A rule of computation stands** (3): `writer/src/rule_stands.rs`; the
+   `checker_tokens/src/called.rs:479` (read at `expression.rs:429` only),
+   and LUS9004 at `expression.rs:1108` for the case the four miss (probe).
+9. **A module where a value is asked** (LUS1010, 4):
+   `checker_state/src/resolve.rs:121,173`, `checker/src/expression.rs:1326,1331`
+   (searched).
+10. **A rule of computation stands** (3): `writer/src/rule_stands.rs`; the
     home-file condition and the order between modules in
-    `checker/src/definition.rs:330-400`; `conversion/src/computation.rs`.
-    `rule_stands` is asked by the checker after admission and is no
-    judgment of `block_ends`. One place: a judgment the rules owe where
-    the block ends, given the order as data.
-12. **Data taken out of a proof** (3): `typing/src/forms.rs` `projection`,
-    the statement that takes a value apart (`forms.rs:1515`,
-    `gives_a_proof`), `typing/src/proposition.rs` `match_reads`. Only the
-    `match` reads the singleton condition; probe
-    `theory-rules-4-singleton.lus` found no disagreement.
-13. **Whether a block has a value** (LUS2027, LUS2012, 3):
-    `checker/src/statements.rs:300`, `paths.rs:454` `broken`,
-    `checker_tokens/src/called.rs` `no_value`.
-14. **A declared former is not injective** (3): `conversion/src/convert.rs`,
-    `conversion/src/unify.rs`, `checker_asking/src/unify.rs`.
-15. **`main`** (3): `typing/src/main_type.rs`, `checker/src/root_module.rs`
-    (LUS2041 by name), `cli/src/check.rs:971` (LUS6005).
-16. Two places each: inversion (`checker_search/src/equality.rs`,
-    `checker_asking/src/unify.rs`); a default on what runs (LUS2022:
-    count `Obligation::Defaulted`, `checker/src/loops.rs:1700`); a literal
-    that fits (LUS2015: `typing/src/numbers.rs` closed,
-    `checker_search/src/deciders.rs` keyed and more than 64 bits); masks
-    (the rules' end of a block and the decider of `NoMask`, one walk);
-    LUS5002 (`checker/src/loops.rs:324` and a fault of the count).
-
-The other rows in state `several` are a proposer and the rule that
-checks what it proposed (a cast, a cut, a mend, a move), which is the
-architecture's division and not a second decision.
+    `checker/src/definition.rs:330-400` (read); `conversion/src/computation.rs`
+    (searched). The checker asks `rule_stands` after admission; no
+    judgment of `block_ends` asks it. One place: a judgment where the
+    block ends, given the order as data.
+11. **Data taken out of a proof** (3, read): `typing/src/forms.rs`
+    `projection`, the binding by a pattern (`forms.rs:1515`,
+    `gives_a_proof`), `typing/src/proposition.rs` `match_reads`. Probe
+    `theory-rules-4-singleton.lus`: no disagreement.
+12. **Whether a block has a value** (3, read): `checker/src/statements.rs:300`,
+    `paths.rs:454` `broken`, `checker_tokens/src/called.rs` `no_value`.
+13. **A declared former is not injective** (3, searched); **`main`** (3,
+    read: `typing/src/main_type.rs`, `checker/src/root_module.rs`,
+    `cli/src/check.rs:971`).
+14. Two places each (searched unless said): inversion; a default on what
+    runs (LUS2022); a literal that fits (LUS2015, read); masks; LUS5002.
 
 ### Rows in state `checker`
 
-97 rows. Most are so by the architecture: names, paths, visibility and
-modules (`syntax.md#modules-and-visibility` and its leads,
-`tokens.md#private-constructors`); the reading of entries
-(`syntax.md#application/*`, one place, `checker/src/call.rs`); the
-search for tokens (every lead of `tokens.md#the-search-for-tokens`);
-meetings and the heads of loops (`syntax.md#where-paths-meet/*`,
-`values.md#loop/*`); the table of instances and operators
-(`tokens.md#traits-and-instances/*`, `values.md#operators/*`); and the
-reports of a run (`errors.md`). Those where a verdict of the language is
-the checker's alone and no rule checks it after:
-- LUS2016, where an operator stands (`values.md#operators/where-an-operator-stands`);
-- LUS2041, a mention of `main` (`library.md#main`);
-- LUS2040, a write to a top-level definition (`syntax.md#blocks/writes`);
-- LUS2037, a parameter and a field of one name (`syntax.md#inductive-types/parameters-left-out`);
-- LUS2056, the names of an or-pattern (`syntax.md#match/rows`);
-- LUS2014 as the checker's rows find it (`syntax.md#match`, beside the rules' `MissingBranch`);
-- LUS4022 and LUS4020, LUS4018, LUS4019, LUS4008 of the search.
+Split in its own section below: 71 are proposals the rules then decide
+(the design), 15 are names, modules and reports, and 11 give the text's
+verdict with nothing below to refuse a wrong acceptance: the visibility
+of constructors (three rows), the order and names of entries (two),
+LUS2037, LUS2016, the positions of `constant`, the coherence of the
+table of instances, LUS4020 of the search, and the cell of a local with
+an address. Beside them, in other states: the left-out binder that runs
+(`what-is-left-out`, shown wrong) and holes.
 
 ### What was not done
 
-- 250 rows are `searched`: their places were found and their comments
-  read, the bodies not read. Their states rest on that.
-- The rules marked `rules` with one place were not probed for the cases
-  the text states beyond the simplest; "partial" was looked for mainly
-  where the code says LUS9004 or names no role, and by 14 probe files.
-- Not read at all: `conversion/src/convert.rs` (4,445 lines),
-  `conversion/src/reading.rs`, `checker_search/src/equality.rs`,
-  `checker/src/meetings.rs` past `ended_since`, `checker_asking/src/heads.rs`,
-  `checker/src/rows.rs`.
-- No program was found for the fallbacks of LUS9004 at
-  `checker/src/definition.rs:2383` and `expression.rs:1527`.
+- Step 4 of the second pass is mostly not done. The rows in state
+  `rules` that are `searched` (about 110) were not read against their
+  text sentence by sentence. A few were probed for their "every" and
+  "any" (eta, arithmetic, offsets of `Natural`, rule 5, the levels'
+  example), and each probe passed. Their state rests on the comments.
+- Not read: `conversion/src/convert.rs`, `conversion/src/reading.rs`,
+  `checker_search/src/equality.rs`, `checker/src/rows.rs`,
+  `checker_asking/src/heads.rs`, and `checker/src/meetings.rs` past
+  `ended_since` and the `End` type.
+- Concepts 7, 9 and 13 are still `searched`.
+- No program was found for the gaps of LUS9004 at
+  `checker/src/expression.rs:898,1524`, `operators.rs:973`,
+  `measure.rs:710` and the five of the search for tokens.
 
 ## The compiler's own list of what it lacks (LUS9004)
 
