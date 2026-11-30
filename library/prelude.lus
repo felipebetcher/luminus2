@@ -3022,6 +3022,47 @@ public update_keeps_other_indices = function (
     }
 };
 
+// A cell at the length of its list or past it is no cell: it reads
+// `.Uninitialized` (proofs.md, Contents).
+public content_past_length_is_uninitialized = function (
+    T: Type = _,
+    c: List(Content(T)),
+    i: Natural,
+    past: length(c) <= i,
+) -> Computes(content_at(c, i), .Uninitialized) {
+    match c {
+        .Nil { .Reflexivity }
+        .Prepend(_, tail) {
+            match i {
+                .Zero { match past { } }
+                .Successor(i1) { self(tail, i1, past) }
+            }
+        }
+    }
+};
+
+// A write at the length of its list or past it changes nothing
+// (proofs.md, Contents).
+public update_past_length_keeps_it = function (
+    T: Type = _,
+    c: List(Content(T)),
+    i: Natural,
+    value: Content(T),
+    past: length(c) <= i,
+) -> Computes(update(c, i, value), c) {
+    match c {
+        .Nil { .Reflexivity }
+        .Prepend(head, tail) {
+            match i {
+                .Zero { match past { } }
+                .Successor(i1) {
+                    equal_tails_give_equal_appends(front = [head], same = self(tail, i1, value, past))
+                }
+            }
+        }
+    }
+};
+
 // The pieces of a content one cell of which changed, as the mend of an array
 // reads them (memory.md, At an index): what lies before the cell is what
 // lay there, what lies after it too, and the cell is shifted with what

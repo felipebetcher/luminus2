@@ -293,6 +293,22 @@ impl Said {
 }
 
 impl Refutation {
+    /// Whether it read values that wait on what the decider cannot see
+    /// into (`read`): a reading that a split may read again otherwise.
+    pub(crate) fn at_atoms(&self) -> bool {
+        !self.read.is_empty()
+    }
+
+    /// Whether its message names no values it fails under: two terms
+    /// not proved equal, a part of a type, a message made with none.
+    pub(crate) fn names_no_values(&self) -> bool {
+        match &self.said {
+            Said::Made(_, values) => values.is_empty(),
+            Said::Counterexample(_) => false,
+            Said::NotEqual(_) | Said::Judged(_) => true,
+        }
+    }
+
     /// The values under which it fails, as a clause of a message, and
     /// nothing of the rest of its message.
     pub fn values(&self, check: &mut Searching<'_>) -> String {
@@ -590,6 +606,37 @@ pub(crate) struct Goal<'g> {
     within: Option<Rc<Within>>,
 }
 
+/// What a part of a goal is asked of: the whole driver, or the
+/// procedures alone (`Goal::part_of_procedures`).
+#[derive(Clone, Copy)]
+enum Whole {
+    Driver,
+    Procedures,
+}
+
+/// The answer of a part, its proof a step of `steps` that names it: the
+/// local that names it, or what was answered where it is not proved.
+fn named(
+    check: &mut Searching<'_>,
+    type_: Value,
+    answer: Answer,
+    steps: &mut Vec<ProofStep>,
+) -> Result<Value, Answer> {
+    match answer {
+        Answer::Proved(proof) => {
+            let value = proof.placed(steps);
+            let named = check.proof_binder(type_);
+            steps.push(ProofStep {
+                type_: ProofPart::Value(type_),
+                value,
+                names: Some(named),
+            });
+            Ok(Value::Local(named))
+        }
+        other => Err(other),
+    }
+}
+
 /// The formers of the splits a variable a split made comes from, each as
 /// the hypotheses are kept by head (`luminus_checker_asking`, `unify.rs`, `head_of`).
 pub(crate) type Ancestry = Rc<[(usize, u32)]>;
@@ -623,7 +670,7 @@ impl Goal<'_> {
         more: &[(Value, Value)],
     ) -> Stopping<Answer> {
         let bounded = self.within().is_some_and(|within| within.bounded);
-        self.part_bounded(check, type_, more, bounded)
+        self.part_asked(check, type_, more, bounded, Whole::Driver)
     }
 
     /// A part of the goal, as `part`, its proof a step of `steps` that
@@ -636,19 +683,35 @@ impl Goal<'_> {
         more: &[(Value, Value)],
         steps: &mut Vec<ProofStep>,
     ) -> Stopping<Result<Value, Answer>> {
-        match self.part(check, type_, more)? {
-            Answer::Proved(proof) => {
-                let value = proof.placed(steps);
-                let named = check.proof_binder(type_);
-                steps.push(ProofStep {
-                    type_: ProofPart::Value(type_),
-                    value,
-                    names: Some(named),
-                });
-                Ok(Ok(Value::Local(named)))
-            }
-            other => Ok(Err(other)),
-        }
+        let answer = self.part(check, type_, more)?;
+        Ok(named(check, type_, answer, steps))
+    }
+
+    /// A part of the goal asked of the procedures alone: the decider of
+    /// its head and the rules the library states of the head, with no
+    /// contradiction in scope and no cases. A condition of a rule that
+    /// has a decision is asked so (`conditional.rs`): where the
+    /// procedures neither prove nor refute it, the goal is split on its
+    /// decision, which every case the part would split on lies under.
+    pub(crate) fn part_of_procedures(
+        &self,
+        check: &mut Searching<'_>,
+        type_: Value,
+    ) -> Stopping<Answer> {
+        let bounded = self.within().is_some_and(|within| within.bounded);
+        self.part_asked(check, type_, &[], bounded, Whole::Procedures)
+    }
+
+    /// `part_of_procedures`, its proof a step of `steps` that names it,
+    /// as `named_part`.
+    pub(crate) fn named_part_of_procedures(
+        &self,
+        check: &mut Searching<'_>,
+        type_: Value,
+        steps: &mut Vec<ProofStep>,
+    ) -> Stopping<Result<Value, Answer>> {
+        let answer = self.part_of_procedures(check, type_)?;
+        Ok(named(check, type_, answer, steps))
     }
 
     /// A part of the goal, as `part`, where `bounded` says the facts of
@@ -659,6 +722,18 @@ impl Goal<'_> {
         type_: Value,
         more: &[(Value, Value)],
         bounded: bool,
+    ) -> Stopping<Answer> {
+        self.part_asked(check, type_, more, bounded, Whole::Driver)
+    }
+
+    /// A part of the goal, asked of what `whole` says.
+    fn part_asked(
+        &self,
+        check: &mut Searching<'_>,
+        type_: Value,
+        more: &[(Value, Value)],
+        bounded: bool,
+        whole: Whole,
     ) -> Stopping<Answer> {
         let mut hypotheses = self.hypotheses(check)?;
         hypotheses.extend_from_slice(more);
@@ -687,13 +762,14 @@ impl Goal<'_> {
             )? == luminus_checker_asking::shapes::Kind::FunctionType
             {
                 let weak = check.weak_head(type_)?;
-                return self.under_binders(check, weak, within);
+                return self.under_binders(check, weak, within, whole);
             }
             let (at_head, decider) = at_head(check, type_)?;
             let part = self.branch(at_head, within);
-            Ok::<_, luminus_checker_state::checker::Stop>(
-                proved(check, &part, decider, When::Quietly)?.answer,
-            )
+            Ok::<_, luminus_checker_state::checker::Stop>(match whole {
+                Whole::Driver => proved(check, &part, decider, When::Quietly)?.answer,
+                Whole::Procedures => asked(check, &part, decider)?,
+            })
         })
     }
 
@@ -705,6 +781,7 @@ impl Goal<'_> {
         check: &mut Searching<'_>,
         type_: Value,
         mut within: Within,
+        whole: Whole,
     ) -> Stopping<Answer> {
         let mut telescope = check.telescope(type_)?;
         let kind = check.telescope_kind(&telescope)?;
@@ -719,9 +796,10 @@ impl Goal<'_> {
             binders.push((local, ProofPart::Value(binder), mark));
         }
         let result = check.result(&telescope)?;
-        let whole = check.as_type(type_)?;
-        let part = self.branch(whole, within);
-        Ok(match part.part(check, result, &[])? {
+        let as_type = check.as_type(type_)?;
+        let part = self.branch(as_type, within);
+        let bounded = part.within().is_some_and(|within| within.bounded);
+        Ok(match part.part_asked(check, result, &[], bounded, whole)? {
             Answer::Proved(proof) => Answer::Proved(Proof {
                 steps: Vec::new(),
                 result: ProofPart::Function {
@@ -1353,30 +1431,42 @@ fn proved_from(
         }
         _ => (Vec::new(), Vec::new()),
     };
-    Ok(
-        match crate::cases::split(check, goal, when, &read, &splits)? {
-            Some(proved @ Answer::Proved(_)) => Asked {
-                answer: proved,
-                of_head: Some(answer),
-            },
-            Some(stopped @ Answer::Fails(Failure::Stopped(_))) => Asked {
-                answer: stopped,
-                of_head: None,
-            },
-            // A branch not proved fails the goal, in the case it names: a
-            // split answers only a branch refuted at closed numbers
-            // (`Answer::of_branch`), and any other answer it gives is no
-            // answer, where the head's is said.
-            Some(Answer::Fails(Failure::Refuted(branch))) => Asked {
-                answer: Answer::Fails(Failure::Refuted(branch)),
-                of_head: None,
-            },
-            _ => Asked {
-                answer,
-                of_head: None,
-            },
+    // The head's refutation, which a split says in the case that fails
+    // where a branch there answers nothing of its own (`cases.rs`).
+    let (mut head, other) = match answer {
+        Answer::Fails(Failure::Refuted(refutation)) => (Some(refutation), None),
+        other => (None, Some(other)),
+    };
+    let split = crate::cases::split(check, goal, when, &read, &splits, &mut head)?;
+    let answer = match (head, other) {
+        (Some(refutation), _) => Answer::Fails(Failure::Refuted(refutation)),
+        (None, Some(other)) => other,
+        // The split said the head's refutation in its case.
+        (None, None) => Answer::NotMine,
+    };
+    Ok(match split {
+        Some(proved @ Answer::Proved(_)) => Asked {
+            answer: proved,
+            of_head: Some(answer),
         },
-    )
+        Some(stopped @ Answer::Fails(Failure::Stopped(_))) => Asked {
+            answer: stopped,
+            of_head: None,
+        },
+        // A branch not proved fails the goal, in the case it names: a
+        // split answers a branch refuted at closed numbers
+        // (`Answer::of_branch`), or the head's refutation in the case
+        // of a decision whose branch was refuted at atoms; any other
+        // answer it gives is no answer, where the head's is said.
+        Some(Answer::Fails(Failure::Refuted(branch))) => Asked {
+            answer: Answer::Fails(Failure::Refuted(branch)),
+            of_head: None,
+        },
+        _ => Asked {
+            answer,
+            of_head: None,
+        },
+    })
 }
 
 /// The goal a type reaches at its head, read a step at a time, and the

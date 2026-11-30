@@ -871,12 +871,17 @@ procedures read it (`luminus_checker_search`, `conditional.rs`) over the
 nodes of a congruence closure: the tree proposes the values of the
 parameters its left side names, reading at each position it names a
 call every member of the class there (`Check::conditional_matches`
-with `Classes`, E-matching), each condition is a part of the goal
-asked of the driver, and the instance is the lemma at those values and
-at the proofs, a hypothesis the rules type as any call, given to the
-closure as an equation. Each instance is tried once for its rule and
-the classes it binds, in rounds until none is new. A condition neither
-proved nor refuted is split on its decision (`cases.rs`).
+with `Classes`, E-matching), each condition is a part of the goal,
+and the instance is the lemma at those values and at the proofs, a
+hypothesis the rules type as any call, given to the closure as an
+equation. Each instance is tried once for its rule and the classes it
+binds, in rounds until none is new. A condition is decided over the
+hypotheses: no question asked under a condition makes instances, which
+the rounds of the goal make once. One that has a decision is asked of
+the procedures alone, and where they neither prove nor refute it the
+goal is split on its decision (`cases.rs`), the branches asked with
+their rounds and their cases, as DPLL(T) splits on a literal the theory
+leaves open; one with none is asked of the whole driver.
 
 ## Numbers
 

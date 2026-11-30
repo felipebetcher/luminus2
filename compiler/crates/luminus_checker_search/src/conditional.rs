@@ -19,13 +19,32 @@
 //! update(c, i, v)))`, whose inner call a rule makes one with `update(drop(i,
 //! c), 0, v)`, meets the rule on `drop` of an `update` through that class,
 //! and nothing is written in place. The lemma's telescope is then walked.
-//! Each condition is its goal at the values before it, asked of the
-//! driver as a part of the goal (`Goal::part`), under its hypotheses,
-//! those a branch of cases learned among them:
+//! Each condition is its goal at the values before it, asked as a part
+//! of the goal, under its hypotheses, those a branch of cases learned
+//! among them (What a condition is decided over, below):
 //! - Proved: its proof is the argument.
 //! - Its negation proved: the rule does not hold here.
 //! - Neither: the condition is undecided, and the failure names it, so
 //!   that cases splits on its decision (`cases.rs`).
+//!
+//! **What a condition is decided over.** The hypotheses, by the
+//! procedures and the rules with no condition, and no instance: while a
+//! condition is asked, no question under it makes instances of its own
+//! (`instances`). The instances of a goal are made once, in its rounds;
+//! a question for a condition that made them again would match every
+//! call in scope again, each match asking its conditions under it, the
+//! calls taken in every order. A condition that has a decision is asked
+//! of the procedures alone, with no contradiction and no cases
+//! (`Goal::part_of_procedures`), and so is its negation: where neither
+//! is proved, the goal is split on the decision, and in each branch the
+//! goal is asked again with the condition or its negation a hypothesis,
+//! its rounds and its cases with it, as DPLL(T) splits on a literal the
+//! theory leaves open rather than inside the theory. What the condition
+//! would have read off an instance or by cases is read there, so the
+//! answer is the one a condition decided by the whole driver gives. A
+//! condition with no decision, as `FilledCells(cells)`, cannot be split
+//! on, and is asked of the whole driver, the rules of its head and cases
+//! too, over the hypotheses alone.
 //!
 //! The instance is the lemma applied, of the type `Computes(lhs, rhs)`,
 //! given to the closure as an equation, whose left side meets the call by
@@ -97,8 +116,10 @@
 //! pattern names read once for each member of its class; for each match
 //! new, its right side read from the lemma's type and looked up in the
 //! table of signatures, O(the binders of the lemma), and one quiet
-//! question for each condition of a match the closure does not hold; the
-//! classes it reads are rebuilt once a round, O(the nodes). The matches
+//! question for each condition of a match the closure does not hold, and
+//! one for its negation where it is not proved, neither of which makes
+//! an instance; the classes it reads are rebuilt once a round, O(the
+//! nodes). The matches
 //! are one for each rule and classes of what it binds, so they follow the
 //! classes and not the ways a term can be rewritten, and the instances
 //! the calls the rules make: a chain of `n` calls of `retype` over a few
@@ -271,14 +292,16 @@ impl Stepping {
 /// One round of the rules with a condition over the calls a reader read,
 /// matched modulo its classes (module top): each instance not tried
 /// before decided, and given to the closure as an equation. Whether one
-/// was given; at the budget, `matching.steps.stopped` says it.
+/// was given; at the budget, `matching.steps.stopped` says it. None
+/// while a condition is being decided further out (module top, What a
+/// condition is decided over).
 pub(crate) fn instances(
     check: &mut Searching<'_>,
     goal: &Goal<'_>,
     reader: &mut crate::equality::Reader,
     matching: &mut Matching,
 ) -> Stopping<bool> {
-    if matching.steps.stopped.is_some() {
+    if matching.steps.stopped.is_some() || !check.conditions_asked.is_empty() {
         return Ok(false);
     }
     let classes = reader.classes();
@@ -304,7 +327,7 @@ pub(crate) fn instances(
     for call in reader.calls() {
         let value = reader.value_of(call);
         let matches = check.conditional_matches(value, Some(&classes))?;
-        if matches.is_empty() || asked_under(check, value)? {
+        if matches.is_empty() {
             continue;
         }
         for mut matched in matches {
@@ -534,14 +557,25 @@ pub(crate) fn by_rules(
 /// A condition asked as a part of the goal, under its hypotheses, those a
 /// branch of cases learned among them: a local that names its proof,
 /// a step of `proof`, where it holds; none inside where neither it nor
-/// its negation is proved; none where its negation is.
+/// its negation is proved; none where its negation is. A condition that
+/// has a decision is asked of the procedures alone, it and its negation
+/// (`Goal::part_of_procedures`): left undecided, the goal is split on
+/// that decision (`cases.rs`), as DPLL(T) splits on a literal the theory
+/// does not decide rather than inside the theory; one with none is asked
+/// of the whole driver, cases too.
 fn decided(
     check: &mut Searching<'_>,
     goal: &Goal<'_>,
     condition: Value,
     proof: &mut Vec<ProofStep>,
 ) -> Stopping<Option<Option<Value>>> {
-    if let Ok(named) = goal.named_part(check, condition, &[], proof)? {
+    let has_decision = crate::decisions::decision_value(check, goal.at(), condition)?.is_some();
+    let named = if has_decision {
+        goal.named_part_of_procedures(check, condition, proof)?
+    } else {
+        goal.named_part(check, condition, &[], proof)?
+    };
+    if let Ok(named) = named {
         return Ok(Some(Some(named)));
     }
     let Some(negation) =
@@ -549,7 +583,12 @@ fn decided(
     else {
         return Ok(Some(None));
     };
-    Ok(match goal.part(check, negation, &[])? {
+    let refuted = if has_decision {
+        goal.part_of_procedures(check, negation)?
+    } else {
+        goal.part(check, negation, &[])?
+    };
+    Ok(match refuted {
         Answer::Proved(_) => None,
         _ => Some(None),
     })

@@ -122,6 +122,7 @@ pub(crate) fn split(
     when: When,
     read: &[Value],
     named: &[deciders::Split],
+    head: &mut Option<deciders::Refutation>,
 ) -> Stopping<Option<Answer>> {
     let hypotheses = goal.hypotheses(check)?;
     let (made, taken, decided): (Vec<_>, Vec<_>, Vec<_>) = match goal.within() {
@@ -174,7 +175,7 @@ pub(crate) fn split(
                     bounded,
                     decided: decided.clone(),
                 };
-                if let Some(answer) = split_decision(check, goal, when, base, condition)? {
+                if let Some(answer) = split_decision(check, goal, when, base, condition, head)? {
                     return Ok(Some(answer));
                 }
             }
@@ -294,7 +295,7 @@ pub(crate) fn split(
             bounded,
             decided: decided.clone(),
         };
-        if let Some(answer) = split_decision(check, goal, when, base, equation)? {
+        if let Some(answer) = split_decision(check, goal, when, base, equation, head)? {
             return Ok(Some(answer));
         }
     }
@@ -743,6 +744,7 @@ fn split_decision(
     when: When,
     base: Within,
     proposition: Value,
+    head: &mut Option<deciders::Refutation>,
 ) -> Stopping<Option<Answer>> {
     for &before in &base.decided {
         if check.converts_where_it_stands(before, proposition)? {
@@ -787,7 +789,13 @@ fn split_decision(
                     deciders::proved(check, &branch, decider, when)?.answer,
                 )
             });
-            let answer = answer.map(|answer| answer.of_branch(check));
+            let answer = answer.map(|answer| {
+                let at_atoms = matches!(
+                    &answer,
+                    Answer::Fails(Failure::Refuted(refutation)) if refutation.at_atoms()
+                );
+                (answer.of_branch(check), at_atoms)
+            });
             Ok::<_, luminus_checker_state::checker::Stop>(Some((bound, answer)))
         })?
         else {
@@ -796,7 +804,19 @@ fn split_decision(
         let Some((bound, answer)) = probed? else {
             return Ok(None);
         };
-        match answer? {
+        let (answer, at_atoms) = answer?;
+        // The case is whether the proposition holds.
+        let case = |check: &mut Searching<'_>| {
+            let name = luminus_checker_report::printer::printed(check, proposition);
+            let case = match form {
+                DecisionForm::Yes => "holds",
+                DecisionForm::No => "does not hold",
+            }
+            .to_owned();
+            let asked = luminus_checker_report::printer::printed(check, goal.type_());
+            (name, case, asked)
+        };
+        match answer {
             Answer::Proved(proof) => branches.push(ProofCase {
                 number,
                 fields: bound.fields,
@@ -805,14 +825,23 @@ fn split_decision(
                 result: proof.result,
             }),
             Answer::Fails(Failure::Refuted(refutation)) => {
-                // The case is whether the proposition holds.
-                let name = luminus_checker_report::printer::printed(check, proposition);
-                let case = match form {
-                    DecisionForm::Yes => "holds",
-                    DecisionForm::No => "does not hold",
-                }
-                .to_owned();
-                let asked = luminus_checker_report::printer::printed(check, goal.type_());
+                let (name, case, asked) = case(check);
+                return Ok(Some(in_case(check, refutation, (name, Some(case)), asked)));
+            }
+            // A branch refuted at atoms answers nothing of its own
+            // (`Answer::of_branch`): the goal fails as its head said, in
+            // this case, where the head's failure names no values of
+            // its own, which another reading found.
+            Answer::NotMine
+                if at_atoms
+                    && head
+                        .as_ref()
+                        .is_some_and(deciders::Refutation::names_no_values) =>
+            {
+                let (name, case, asked) = case(check);
+                let Some(refutation) = head.take() else {
+                    return Ok(Some(Answer::NotMine));
+                };
                 return Ok(Some(in_case(check, refutation, (name, Some(case)), asked)));
             }
             other => return Ok(Some(other)),

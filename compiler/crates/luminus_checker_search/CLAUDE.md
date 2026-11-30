@@ -25,16 +25,18 @@ What is written about a module is in the `//!` header of its file.
   the goal and the equations write (`luminus_checker_search`, `equality.rs`, `written_calls`), each
   match tried once for its rule and the classes it binds, none made
   where the closure holds its right side already, each condition a part
-  of the goal, each instance an equation given to the closure and never
+  of the goal, asked of the procedures alone where it has a decision
+  and split on it where they leave it open, no instance made while a
+  condition is asked, each instance an equation given to the closure and never
   a hypothesis of the arithmetic, which is told what the closure proves
   of the terms the two share; and the rules of a goal
   (`Gives`), each proving a goal of its head under its conditions
   (`by_rules`), which the driver asks where the decider of the head does
   not prove it.
 - `contents`: the deciders of `Full(content)`, which a read asks, of
-  `Filled` and of `FilledCells`, by the type then the value, each
-  question a part of the goal; and the length of a list that is an
-  array.
+  `Filled` and of `FilledCells`, by the type then the value, a record
+  field by field, each question a part of the goal; and the length of
+  a list that is an array.
 - `decided`: the decider of a goal of arithmetic.
 - `deciders`: the interface every decider answers through, the table of
   deciders by the role of a goal's head, and the one driver: the

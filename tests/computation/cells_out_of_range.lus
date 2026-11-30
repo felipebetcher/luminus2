@@ -1,0 +1,27 @@
+//~ RULE proofs.md#contents
+// A cell out of range reads `.Uninitialized`, and a write out of range
+// changes nothing, of any list: two rules of the prelude whose condition
+// is that the index is at the length of the list or past it, each
+// condition a hole decided where the rule is read.
+read_past = function (c: List(Content(u8)), i: Natural, past: length(c) <= i) -> content_at(c, i) == .Uninitialized { _ };
+read_at_the_length = function (c: List(Content(u8))) -> content_at(c, length(c)) == .Uninitialized { _ };
+write_past = function (c: List(Content(u8)), i: Natural, past: length(c) <= i, v: u8) -> update(c, i, .Initialized(v)) == c { _ };
+read_after_a_write_past = function (c: List(Content(u8)), i: Natural, past: length(c) <= i, v: u8)
+    -> content_at(update(c, i, .Initialized(v)), i) == .Uninitialized { _ };
+on_an_array = function (n: Natural, cells: ghost Array(u8, n), v: u8) -> update(cells, n, .Initialized(v)) == cells { _ };
+
+// With no fact the cell may be in range, and with one that puts it there
+// the rule does not hold: the cell is not read as `.Uninitialized`.
+read_not_known = function (c: List(Content(u8)), i: Natural) -> content_at(c, i) == .Uninitialized { _ }; //~ ERROR LUS3002
+read_in_range = function (c: List(Content(u8)), i: Natural, inside: i < length(c)) -> content_at(c, i) == .Uninitialized { _ }; //~ ERROR LUS3002
+write_in_range = function (c: List(Content(u8)), i: Natural, inside: i < length(c), v: u8) -> update(c, i, .Initialized(v)) == c { _ }; //~ ERROR LUS3002
+
+// Where the condition is neither decided nor refuted, the goal is checked
+// under each case: in range the cell read back is the one written, which
+// was there; past the length both are `.Uninitialized`.
+either_case = function (c: List(Content(u8)), i: Natural, v: u8, held: content_at(c, i) == .Initialized(v))
+    -> content_at(update(c, i, .Initialized(v)), i) == content_at(c, i) { _ };
+// It fails where one case does, and the error names it: past the length
+// nothing was written.
+one_case = function (c: List(Content(u8)), i: Natural, v: u8)
+    -> content_at(update(c, i, .Initialized(v)), i) == .Initialized(v) { _ }; //~ ERROR LUS3002 values="length(c) <= i = holds"
