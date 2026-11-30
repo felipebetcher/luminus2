@@ -370,3 +370,58 @@ check what the search found, and names both.
 | `concurrency.md#waits/a-turn-that-waits` | absent | none | No code reads a turn that waits: `checker/src/measure.rs` has no candidate for it, and no role names the signals a loop waits on (`names/src/role_table.rs`). The library's own `lock` (`mutex.lus:290`) is written `unbounded` for that reason ("the loop has no bound"). Same gap as `values.md#loop/how-it-ends`. No probe. | read (measure.rs comment, role table) |
 | `concurrency.md#atomics/facts-of-a-thread` | rules | `conversion/src/judgment.rs` (`Objective`), `typing/src/proposition.rs` (a fact of a thread is no proposition: a field not objective, LUS2047) | | searched |
 | `concurrency.md#atomics/orders` | rules | `atomic.lus` (the order a key, its proposition computed on the key), decided arithmetic (LUS3001) | | searched |
+
+## library.md (7 rules)
+
+| Rule | State | Places | What the code does, what is missing | How |
+|---|---|---|---|---|
+| `library.md#system-library` | checker | `cli/src/sources.rs` (`std.prelude` and `std.fixed_integers` bare in every file), `names/src/names.rs` | | searched |
+| `library.md#system-library/the-target` | checker | `cli/src/target.rs` (the module `std.target` written for the run; no `target.lus` read) | `luminus build` and `luminus run`, which the text names, do not exist: `cli/src/arguments.rs` `USAGE` has `check`, `dump core` and `codes` only (backend). | read (USAGE) |
+| `library.md#system-library/files` | no verdict | | A table of which file holds what. | read |
+| `library.md#roles` | partial | `names/src/role_table.rs` (`roles!`, one table; the expected type of each role), `checker_state/src/roles.rs` (the one lookup; LUS1015 at `:180,209`), `checker/src/expected_types.rs` `fits_expected`, `rules/src/known.rs` (the shape of a role the rules read), `luminus_values/src/enumerations.rs` (constructors read by place) | **The text lists roles the table does not have**: `Observable`, "the signals a loop waits on", `Invariant`, `Below`, `make_signal`, `set_signal`, `spawn`, `join`, `Trade`, `make`, `create`, `cast`, `from_bytes`, `with_address`, `freeze_bytes`, `layout_apart`, `value_piece`. The library declares exactly the roles of the table (compared by script: 279 and 279). Most of these are read by their types alone, so nothing is lost; `Observable` and the signals of a loop are the roles of the two absent ways a loop ends (`values.md#loop/how-it-ends`). | read (table vs text by script) |
+| `library.md#main` | several | `typing/src/main_type.rs` `main_fits`, `left_in_main` (the three types, the binders entered under, what the body may leave; LUS6005, LUS4006); `checker/src/root_module.rs` (proposes the binders; LUS2041 for a mention of `main` in code that runs, at `:126,151`, by name); `cli/src/check.rs:971` (LUS6005 for a root module with no `main`) | LUS2041 is decided by the checker alone. | read (both module comments) |
+| `library.md#the-trace` | partial | `checker_asking/src/log_entries.rs` (`did` found by taking `done` off, through the opposite monoid of `append`) | **Absent**: "An event is observable where the role `Observable` ... decides it ... A loop with no measure whose every turn does an observable event is accepted": no role `Observable` and no code. | searched |
+| `library.md#the-stack` | checker | `checker/src/cells.rs` (`alloca` role: the cell of a local with no `Allocation`, ended at the `}`), `checker/src/paths.rs` `closed` | | searched |
+
+## compilation.md (8 rules)
+
+The backend is not built (`compiler/crates/luminus_backend`, 24 lines).
+What a rule of this file asks of the check is listed with its place.
+
+| Rule | State | Places | What the code does, what is missing | How |
+|---|---|---|---|---|
+| `compilation.md#compilation` | backend | | What runs and what is erased; the classes are `theory.md#classes`. | read |
+| `compilation.md#layout` | rules | `conversion/src/layout.rs` (the layout as data, the backend's table), `rules/src/copies.rs` (LUS6002 at a copy, said by `checker_report/src/copies.rs`) | The layout rules the checker needs are built; the code is backend. | searched |
+| `compilation.md#instances` | rules | `rules/src/copies.rs` (copies from every definition that runs; LUS6008 `InstanceErasesBinderRead`), backend for the code | | searched |
+| `compilation.md#control` | backend | | | read |
+| `compilation.md#values` | backend | | | read |
+| `compilation.md#symbols` | backend | | `luminus build`/`run` do not exist. | read |
+| `compilation.md#atomics` | backend | | | read |
+| `compilation.md#declared-functions` | rules | `rules/src/crossing.rs` (how a declared function crosses to C: LUS6010, LUS6013, LUS6015), `checker_asking/src/crossing.rs`, `cli/src/check.rs` `symbols_agree` (LUS6006 across modules); the instructions of the backend's table: backend | | searched |
+
+## errors.md (7 rules)
+
+errors.md says what a run is and what it reports. Its rules are kept by
+the diagnostics and the command.
+
+| Rule | State | Places | What the code does, what is missing | How |
+|---|---|---|---|---|
+| `errors.md#errors` | checker | `diagnostics/src/code.rs` (the codes, each once), LUS9003, LUS9004 (`checker/src/expression.rs` `not_built`) | | read (code.rs table) |
+| `errors.md#terms` | checker | `checker_report/src/printer.rs` (a term written as the source would write it) | The printer writes `_` for both types of a mismatch of two `type`s that nothing binds (probe `syntax-inductive-types-a-type-inside-another-value.lus`). | searched |
+| `errors.md#messages` | checker | `diagnostics/src/diagnostic.rs` (`Message`, a template and its values) | | searched |
+| `errors.md#what-a-run-reports` | checker | `cli/src/check.rs` (`reached_failures`, the order by height then path, `not checked`), `checker` (a part that failed stands as a value assumed) | | searched |
+| `errors.md#warnings` | checker | `diagnostics/src/text.rs`, `json.rs`, `cli/src/arguments.rs` (`--deny-warnings`) | | searched |
+| `errors.md#fixes` | checker | `cli/src/fix.rs` (rounds), `diagnostics/src/fix.rs` (`FixRound`) | | searched |
+| `errors.md#limits` | partial | `work/src/run.rs` (`Limits`), `values/src/limits.rs`; LUS9002 from `blame` (`Wrong::Bound`) and twelve sites | **Absent**: "A definition raises its budgets in its source by the attribute `budget`": the attribute is read and placed (`checker_state/src/attributes.rs`) and no stage reads it, as `compiler/architecture.md` (Limits) says itself. Not probed. (`architecture.md` names a LUS9005 for a `constant`; no such code exists and the text says LUS9002.) | searched |
+
+## README.md (7 rules)
+
+| Rule | State | Places | What the code does, what is missing | How |
+|---|---|---|---|---|
+| `README.md#luminus` | no verdict | | | read |
+| `README.md#luminus/grounds` | no verdict | | A principle of the rules, no verdict of its own. | read |
+| `README.md#principle` | no verdict | | | read |
+| `README.md#what-is-trusted` | rules | `rules/src/admitted.rs`, `rules/src/ends.rs` (LUS7001 where a block the rules accepted is refused at admission) | | searched |
+| `README.md#what-is-guaranteed/safety` | no verdict | | The sum of the rules of `memory.md`, `tokens.md` and `theory.md`. | read |
+| `README.md#what-is-guaranteed/ending` | partial | `checker/src/measure.rs`, `typing/src/termination.rs` | Restates `values.md#loop/how-it-ends`: the two ways that are absent (turns that wait, server loops) are absent here too. | read |
+| `README.md#what-is-guaranteed/waits` | partial | library (`threads.lus`), `typing/src/join.rs` (an `unbounded` loop carries `Obligations(_, .Nil)`) | Restates `concurrency.md#waits`; a loop that spins and waits on a signal is not accepted as ending (see `concurrency.md#waits/a-turn-that-waits`). | read |
