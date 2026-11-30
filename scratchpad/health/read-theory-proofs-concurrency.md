@@ -13,7 +13,179 @@ definition, the case and what the text expects.
 
 ## Summary
 
-(Written when the reading ends.)
+### Counts
+
+The rows of these three files in state `rules` are 66. Three of them were
+`read` already and are not read again here: `theory.md#classes`,
+`theory.md#the-class`, `proofs.md#no-size/a-tag`. The other **63** are
+read below, each with its table of cases.
+
+| Verdict | theory.md | proofs.md | concurrency.md | total |
+|---|---|---|---|---|
+| `whole` | 16 | 30 | 6 | **52** |
+| `partial` | 4 | 5 | 2 | **11** |
+| `not read` | 0 | 0 | 0 | **0** |
+
+`partial`: `theory.md#where-marks-are-written/three-kinds-of-function`,
+`#what-a-type-is-made-of`, `#universes/variance`,
+`#conversion-and-equality/arithmetic`; `proofs.md#decided-arithmetic/terms`,
+`#decided-arithmetic/outcomes`, `#contents`, `#contents/filled`,
+`#decided-equality/two-procedures`;
+`concurrency.md#invariants/an-atomic-invariant`, `#waits/a-wait`.
+
+The place `rules.md` names was right for every rule. Places it does not
+name: the stage `OneValue` (`checker_tokens/src/stages.rs:976`) and
+`telescope.rs` `one_value` for `proofs.md#decided-holes/one-value`;
+`luminus_terms/src/form.rs` `Judgment::at_declared` (1024-1040), which
+decides every judgment at a declared former by its class before any
+instance is read; `checker/src/definition.rs:1487-1515`, which says which
+calls are instructions, for `concurrency.md#invariants/an-atomic-invariant`;
+`checker_asking/src/views.rs` `view_of` for the views of
+`proofs.md#decided-arithmetic/terms`; `decide/src/closure.rs`
+`numbers_asked` for `proofs.md#decided-equality/two-procedures`.
+
+### Cases with no code, by theme
+
+**Arithmetic.**
+- The difference of `Natural` that holds a proof of `b <= a` is not read
+  by conversion as `a - b` (`theory.md:834-836`). `linear_operation`
+  (`conversion/src/reading.rs:1186-1197`) reads `Sum`, `Product` and
+  `SignedDifference` only. Probe
+  `theory-conversion-and-equality-arithmetic-more.lus` `difference`
+  (under a binder): LUS2001. Outside a binder the checker's cast hides it
+  (`outside`, accepted).
+- At the rational sort a failing goal is never the counterexample
+  LUS3001 the text promises (`proofs.md:223-227`): a value of `Part` or
+  `Rational` is read through its top and its bottom, which are products,
+  so `p < q` not giving `q < p` is LUS3008, with tops and bottoms of `0`
+  among the values shown. Probe `proofs-decided-arithmetic-outcomes.lus`
+  `rational`, `part`.
+- A view is read only of a former applied to arguments
+  (`checker_asking/src/views.rs:46-50`). A declared former of no binder
+  (`external Word: free Type`) and a `type` of the program with no
+  parameter have no view, though the text says a program declares one
+  for a type of its own (`proofs.md:172-180`). Probe
+  `proofs-decided-arithmetic-terms.lus` a and b: LUS3001; c (a `type`
+  with a parameter) accepted.
+- Decided equality and the arithmetic share only arguments of the four
+  number systems (`checker_search/src/equality.rs:1404-1409`,
+  `is_number_type`). Two calls that differ in an argument of a type with
+  a view, `at(m, x)` and `at(m, y)` with `x, y: u8` and
+  `natural(x) == natural(y)`, are not proved equal, though the two
+  procedures decide it together (`proofs.md:334-342`). Probe
+  `proofs-decided-equality-two-procedures.lus` `viewed`: LUS3001.
+
+**Contents and bytes.**
+- `Filled` of a tuple or a record that holds an array, not written out,
+  is not read field by field (`proofs.md:278-279`): `filled_goal`
+  (`checker_search/src/contents.rs:113-174`) has no case for it. Probe
+  `proofs-contents-filled.lus` `by_field`, `tuple`: LUS4005.
+- "A cell out of range reads `.Uninitialized`, and a write out of range
+  changes nothing" (`proofs.md:243-244`) holds only of a list written out
+  to its end. Of a list not written out, with its length at most the
+  index in scope, neither is decided: the library states no rule for it.
+  Probe `proofs-contents.lus` `out_of_range`, `write_past`: LUS3002. The
+  missing piece is two lemmas of the library.
+
+**The atomic region.**
+- The resolution of a prophecy under an `Opened` is refused
+  (`concurrency.md:15-16` admits it): `resolve` is an `external` that runs
+  and no role makes it an instruction. Probe
+  `concurrency-invariants-an-atomic-invariant.lus` `resolved`: LUS4024.
+- "A machine operation on values" (`concurrency.md:21-22`) is a closed
+  list of roles (`checker/src/definition.rs:1500-1515`): `xor`, `and`,
+  `or`, the shifts, the wrapping and checked operations, `minimum` and
+  `maximum` are refused. Probe `operations`: LUS4024 on `xor` and on
+  `wrapping_sum`.
+
+**Waits.** A lock and a loop that spins are waits the checker does not
+prove (`concurrency.md:93-94`): they rest on the turn that waits, absent
+already in `rules.md`. No probe.
+
+**Kinds and levels.**
+- "A definition that may not end runs, whatever its result"
+  (`theory.md:160-161`) has no code in `kind_found`
+  (`conversion/src/class.rs:680-705`). It is likely unreachable: an
+  `unbounded` loop asks an `Obligations` token, whose binder makes the
+  function run. No probe.
+- Two sentences of Variance have no code found: "the global of a `type`
+  statement is its former applied to its parameters, whose binders are
+  read nowhere", and what "a lemma is compared by its body" decides
+  (`theory.md:576-577`, 588-589). They may have no verdict of their own.
+
+### Where the code decides by shape, position or a name
+
+- `count/src/replay/region.rs:145-146` reads the kind of an invariant by
+  the number of its constructor (`1` is `.Local`, `2` `.Sequential`), and
+  337-350 (`among`) a `List` by constructor `1` and two fields: bare
+  numbers past `luminus_values/src/enumerations.rs`, which has `ListForm`
+  and nothing for `Kind`.
+- `checker/src/definition.rs:1487-1515`: which calls are instructions on
+  values is a list of library roles, where the text says any machine
+  operation on values.
+- `checker_asking/src/views.rs:46-50`: a view only where the type is a
+  former applied to arguments.
+- `checker_search/src/equality.rs:1404-1409`: the closure shares with the
+  arithmetic only the four number systems, not a type with a view.
+- `checker_search/src/equality.rs:2787-2793`: the closure tests the
+  quotient's role itself, a second reader of "how two values of a `type`
+  are one" beside `conversion/src/values_of.rs`, which says the role is
+  read nowhere else in the rules. The probes show the two agree.
+- `rules/src/positive.rs`: positivity is not a property of the one walk of
+  a type, as `theory.md:357-367` says each property is; its module says
+  why.
+- `checker_search/src/disjunction.rs:118-170`: a constructor of no field is
+  no case, and any proposition is a field, where the text asks "goal forms
+  and nothing else" and says nothing of a case of no field.
+- `conversion/src/telescope.rs:294-330` (`one_value`) builds the one value
+  of a type by a walk of its own, beside the judgment `OneValue`.
+- `decide/src/products.rs:54` (`DIVIDED = 8`): a product of more than eight
+  factors brings no divisor fact. It only refuses.
+- `conversion/src/level.rs:20-27`, 320-334 (`same_sort`): below a `max`
+  that is no single level a fact is refused, "which refuses more than the
+  least levels would", against `theory.md:565-566`. Not reached by a probe.
+
+### Where the text contradicts itself or is silent
+
+- A token used by one branch and not another: `theory.md:57-59` says
+  LUS4001, `syntax.md:1247` LUS4023. The code says LUS4023 (probe
+  `theory-classes-counting.lus` #6).
+- `Splits` of a `tracked` former: `proofs.md:719-722` asks an instance of
+  `Fractional` and the arguments to split; `theory.md:409-418` says the
+  instance stands in the place of the walk. The code does the second
+  (probe `proofs-splits.lus` `wrapped`, accepted).
+- The table of `Equal` has no row for two function types of one kind that
+  differ in a mark; the code gives `Empty` (probe
+  `theory-conversion-and-equality-equality.lus` `marks`), the sound
+  reading, which the text's rows would make a provable tuple.
+- "A natural number for each of the integer sort" (`proofs.md:225-226`):
+  an `Integer` counterexample is `-1`.
+- Three verdicts with the right code and other data: the hole of `Valid`
+  proves the length after reading the value, so a list too short is "not
+  read", without the counterexample `proofs.md:647-650` promises; an
+  instance's premise of `Plain` that fails is LUS3001, not LUS3005; a
+  byte no rule reads is not named (`proofs.md:565`).
+
+### Found on the way
+
+Decided equality at a record with a proof field is a fault:
+`Q = type { (x: Natural, small: x < 10) }`, `a.x == b.x` proving
+`a == b`, is **LUS9003** ("the checker wrote a term its own rules
+refuse: Malformed"). The same record with no proof field is accepted.
+Probe `proofs-decided-arithmetic-terms.lus` `with_proof`.
+
+### What was not read
+
+- The three rows already `read`, named above.
+- Through, not only at the places a case names: the machine of evaluation
+  (`values/src/evaluate.rs`); the search of the arithmetic
+  (`decide/src/search.rs`, `simplex.rs`, `bounded.rs`), so "the procedure
+  is complete on both" was probed, not read; most of the reading of
+  numbers (`conversion/src/reading.rs`, 4367 lines) and of the closure's
+  reader (`checker_search/src/equality.rs`, 4176 lines); `writer/src/proof.rs`;
+  `model/`.
+- A case marked `not probed` in a table has its code named and read, and
+  no program was run for it.
 
 ## The rules
 
@@ -757,78 +929,6 @@ the former's instance, with its premises (`conversion/src/known.rs:86-146`,
 
 **Verdict: whole.**
 
-### `proofs.md#depth`
-
-| Case of the text | Code that decides it | Probe |
-|---|---|---|
-| `depth(P)` is the largest bound of a `Mask` that `P` reaches, `0` where none (666-667) | `judgment.rs:378-...` (`reach_of`), `bounds` of the walk | tests `judgments/depth.lus` |
-| A declared former reaches the level its `#[depth(binder)]` names, a `Natural` or a `Bound`, and what the arguments the walk enters reach, but one of class `ghost` (672-679) | `judgment.rs:1123-1170` (`reach_of_declared`: `depth_binder` 1198-1225; a former of class `ghost` or `proposition` enters nothing); `enters` 857-864 (all but `unused`) | tests (`masked`, `traded`, `invariant`, `fact`, `leased`, `ticket`) |
-| `trade.make` owes that the kept part reaches no more (678-679) | the library's type of `make` (`trade.lus`) | not probed |
-| A `Mask` whose bound does not reduce to `.At(b)` reaches `depth` of itself, an atom; a bound that names a binder inside the type is never below a level (680-681) | `judgment.rs:1162-1166` (`Bound::Part` of the whole), `reach_of` 386 (none where a bound names a binder inside) | `proofs-depth.lus` `atom` (a fact on the atom) accepted; tests (`inner`) |
-| A function type that runs reaches nothing; an erased or tracked one reaches its binders and result (682-683) | `judgment.rs:811-819` | tests |
-| A proposition reaches nothing (684) | `judgment.rs:1110` (`former`: a `proposition` `type` holds); `form.rs:1026` | `of_a_proposition` accepted |
-| A call of a definition that does not reduce is an atom (685) | `judgment.rs:997-1002` (`waiting`: `Bound::Part`) | tests (`open`); a definition whose body is a `match` that waits is read by its branches (`stuck`, accepted) |
-| In a goal, `depth(P)` is the largest of the bounds, nested maxima, `0` for none; the checker of the certificate computes the bounds again (687-690) | `checker_search/src/judgment.rs` (`depth_bounds`), the rules' reading of a `depth` (`reading.rs`) | tests |
-| A part nothing computes is one more bound unless a fact bounds it: `depth(P) <= depth(Q)`, `depth(P) < depth(Q) + 1`, or a function type that ends in one (695-699) | `checker_search/src/judgment.rs` (the facts of `depth` in scope) | `plus_one` (the form `< depth(Q) + 1`) accepted; tests (`<=`, a function type) |
-| Failure is LUS3006, with the `Mask` reached and where (703-704) | `decided.rs` module comment 19-20 | tests `judgments/depth_errors.lus` |
-
-**Verdict: whole.**
-
-### `proofs.md#splits`
-
-| Case of the text | Code that decides it | Probe |
-|---|---|---|
-| `Splits(T)`: every token a content of `T` holds has a part; a judgment read off `T` (712-717) | `Judging` with `Judgment::Splits` (`enters`: `contained` parts) | tests `judgments/splits.lus` |
-| A declared former of class `tracked` splits where it has an instance of `Fractional`, **and the arguments the walk enters split** (719-722) | `form.rs:1038` (`Instance(Splits)`); `known.rs:111-121` (the instance of `Splits` is that of `Fractional`, the part binder skipped); the arguments are **not** walked: only the instance's premises are read (`judgment.rs:1018-1047`, `declared`), as `theory.md` says ("the instance stands in the place of the walk into the arguments") | `proofs-splits.lus` `wrapped`: a `tracked` former `contained` in its argument, with an instance of `Fractional` of no premise, at a `Prophecy`: accepted. `proofs.md` reads it LUS4019 |
-| A declared former of class `free` or `linear` splits where its arguments split; one of class `ghost` holds no token and splits (723-726) | `form.rs:1031` (`ghost` holds), 1033-1036 (`free`, `linear`: `Arguments`) | tests (`array`) |
-| A function type splits (727) | `judgment.rs:835` (a sort, a function type, a row hold) | tests |
-| A variable of sort `free Type` or `ghost Type`, or an application of a variable whose type ends in one, splits; else a fact (728-730) | `judgment.rs:982-984` (`free`, `ghost`, `proposition` by the sort) | `applied` accepted; tests |
-| Failure is LUS4019, naming the token (732-733) | `checker_search/src/judgment.rs` (the error table) | tests `judgments/splits_errors.lus` |
-
-**Verdict: whole**, and the text contradicts itself. `proofs.md:719-722`
-asks both an instance of `Fractional` and the arguments to split;
-`theory.md:409-418` says the instance stands in the place of the walk
-into the arguments. The code does the second: an `Access` splits where
-its cell's type does only because its instance takes a premise
-`Splits(T)` (`memory.lus:1874`).
-
-### `proofs.md#objective`
-
-| Case of the text | Code that decides it | Probe |
-|---|---|---|
-| `Objective(P)`: holds where every part is objective, erased fields included (741-748) | `Judging` with `Judgment::Objective`; `part` (880-888) does not skip an erased field | tests `judgments/objective.lus` (`tuple`) |
-| A type of sort `proposition` is objective, with no look inside (750-751) | `judgment.rs:1110` (`former`), 839-847 (a `match` that waits on a proposition), 978-981 (`waiting` by the sort) | tests (`a_proposition`) |
-| A declared former of class `free` or `linear` is objective where its arguments are; one of class `ghost` or `tracked` where it has an instance and the premises hold (752-756) | `form.rs:1033-1038` | tests (`stamped`, `array`) |
-| A sort is, and a function type is; what an index names does not count (757-758) | `judgment.rs:835` (a sort, a function type, a row hold); indices are no parts of the walk | tests (`a_sort`, `function_type`) |
-| On a type variable of any sort, an application of a variable or a projection, and a stuck call, a fact answers; an erased field of a record in scope is one (759-764) | `judgment.rs:791-797` (`fact_answering`), the facts the hypotheses of the hole (`decided.rs`) | tests `judgments/objective_in_a_field.lus` |
-| A type not objective is made so under `At(Q, v)`; failure LUS3007 names the token (766-769) | `atomic.lus` instance of `At`; the error | tests |
-
-**Verdict: whole.**
-
-### `proofs.md#capturable`
-
-| Case of the text | Code that decides it | Probe |
-|---|---|---|
-| `Capturable(P)` is decided as `Objective` is, except that a declared former of class `tracked` counts as objective (777-780) | `form.rs:1032` (`Capturable` at `tracked` holds), 1037 (`Capturable` otherwise reads the instance of `Objective`) | tests (`token`) |
-| A fact of one thread, `In`, still does not (780-781) | `In` is declared `ghost` (`atomic.lus:178`) and has no instance of `Objective` | `proofs-capturable.lus` `fact_of_thread` LUS3007 |
-| A fact `Capturable` or `Objective` in scope answers for a part not decided (781-782) | `form.rs:1007-1009` (`answered_by`) | `by_fact` accepted; tests (`answered`) |
-
-**Verdict: whole.**
-
-### `proofs.md#onevalue`
-
-| Case of the text | Code that decides it | Probe |
-|---|---|---|
-| A type of sort `proposition` has one value (795) | `judgment.rs:1110` (`former`), `waiting` by the sort (978-981) | `proofs-onevalue.lus` `by_sort` accepted |
-| A tuple type and a `type` of one constructor and no index other than a quotient have one where each field has, erased ones included; a `type` met again has none; any other `type` has not (796-799) | `judgment.rs:1112` (`record` none → fails), `cycle` 946-948, `part` (erased fields read) | `indexed` (`IsZero(0)`, an index) LUS3004; `erased` accepted; `theory-what-a-type-is-made-of.lus` `loop_one` LUS3004 |
-| A function type has one where its result has; a sort has not (800) | `judgment.rs:830-832`, `enters` 870-873 (`Positive`) | earlier `theory-conversion-and-equality-eta.lus` `into_one` |
-| A declared former of class `proposition` has one; any other where it has an instance of `OneValue` with its premises (801-804) | `form.rs:1030`, 1038 | `at` (`At(Unit, v)`) LUS3004; `theory-conversion-and-equality-tokens.lus` `accesses` |
-| A variable, an application, a projection, a stuck call: one where its sort is `proposition`, else a fact (805-807) | `judgment.rs:966-1005` (`waiting`) | `by_sort` |
-| A hole reads the facts; conversion and the mend read none (809-811) | `judgment.rs:361-376` (`one_value_walk`, no fact) | `theory-conversion-and-equality-tokens.lus` `by_fact`, `goal` |
-| Failure LUS3004 with the part (812) | the error | the probes |
-
-**Verdict: whole.**
-
 ### `proofs.md#valid`
 
 The lead-in is lines 484-525: the definitions of `bytes.lus` and what they
@@ -950,6 +1050,78 @@ text gives. The text says which code; the code answers another.
 value off the bytes first and proves `long` as a field after, so a list
 too short is refused as "not read", without the counterexample the text
 promises.
+
+### `proofs.md#depth`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `depth(P)` is the largest bound of a `Mask` that `P` reaches, `0` where none (666-667) | `judgment.rs:378-...` (`reach_of`), `bounds` of the walk | tests `judgments/depth.lus` |
+| A declared former reaches the level its `#[depth(binder)]` names, a `Natural` or a `Bound`, and what the arguments the walk enters reach, but one of class `ghost` (672-679) | `judgment.rs:1123-1170` (`reach_of_declared`: `depth_binder` 1198-1225; a former of class `ghost` or `proposition` enters nothing); `enters` 857-864 (all but `unused`) | tests (`masked`, `traded`, `invariant`, `fact`, `leased`, `ticket`) |
+| `trade.make` owes that the kept part reaches no more (678-679) | the library's type of `make` (`trade.lus`) | not probed |
+| A `Mask` whose bound does not reduce to `.At(b)` reaches `depth` of itself, an atom; a bound that names a binder inside the type is never below a level (680-681) | `judgment.rs:1162-1166` (`Bound::Part` of the whole), `reach_of` 386 (none where a bound names a binder inside) | `proofs-depth.lus` `atom` (a fact on the atom) accepted; tests (`inner`) |
+| A function type that runs reaches nothing; an erased or tracked one reaches its binders and result (682-683) | `judgment.rs:811-819` | tests |
+| A proposition reaches nothing (684) | `judgment.rs:1110` (`former`: a `proposition` `type` holds); `form.rs:1026` | `of_a_proposition` accepted |
+| A call of a definition that does not reduce is an atom (685) | `judgment.rs:997-1002` (`waiting`: `Bound::Part`) | tests (`open`); a definition whose body is a `match` that waits is read by its branches (`stuck`, accepted) |
+| In a goal, `depth(P)` is the largest of the bounds, nested maxima, `0` for none; the checker of the certificate computes the bounds again (687-690) | `checker_search/src/judgment.rs` (`depth_bounds`), the rules' reading of a `depth` (`reading.rs`) | tests |
+| A part nothing computes is one more bound unless a fact bounds it: `depth(P) <= depth(Q)`, `depth(P) < depth(Q) + 1`, or a function type that ends in one (695-699) | `checker_search/src/judgment.rs` (the facts of `depth` in scope) | `plus_one` (the form `< depth(Q) + 1`) accepted; tests (`<=`, a function type) |
+| Failure is LUS3006, with the `Mask` reached and where (703-704) | `decided.rs` module comment 19-20 | tests `judgments/depth_errors.lus` |
+
+**Verdict: whole.**
+
+### `proofs.md#splits`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `Splits(T)`: every token a content of `T` holds has a part; a judgment read off `T` (712-717) | `Judging` with `Judgment::Splits` (`enters`: `contained` parts) | tests `judgments/splits.lus` |
+| A declared former of class `tracked` splits where it has an instance of `Fractional`, **and the arguments the walk enters split** (719-722) | `form.rs:1038` (`Instance(Splits)`); `known.rs:111-121` (the instance of `Splits` is that of `Fractional`, the part binder skipped); the arguments are **not** walked: only the instance's premises are read (`judgment.rs:1018-1047`, `declared`), as `theory.md` says ("the instance stands in the place of the walk into the arguments") | `proofs-splits.lus` `wrapped`: a `tracked` former `contained` in its argument, with an instance of `Fractional` of no premise, at a `Prophecy`: accepted. `proofs.md` reads it LUS4019 |
+| A declared former of class `free` or `linear` splits where its arguments split; one of class `ghost` holds no token and splits (723-726) | `form.rs:1031` (`ghost` holds), 1033-1036 (`free`, `linear`: `Arguments`) | tests (`array`) |
+| A function type splits (727) | `judgment.rs:835` (a sort, a function type, a row hold) | tests |
+| A variable of sort `free Type` or `ghost Type`, or an application of a variable whose type ends in one, splits; else a fact (728-730) | `judgment.rs:982-984` (`free`, `ghost`, `proposition` by the sort) | `applied` accepted; tests |
+| Failure is LUS4019, naming the token (732-733) | `checker_search/src/judgment.rs` (the error table) | tests `judgments/splits_errors.lus` |
+
+**Verdict: whole**, and the text contradicts itself. `proofs.md:719-722`
+asks both an instance of `Fractional` and the arguments to split;
+`theory.md:409-418` says the instance stands in the place of the walk
+into the arguments. The code does the second: an `Access` splits where
+its cell's type does only because its instance takes a premise
+`Splits(T)` (`memory.lus:1874`).
+
+### `proofs.md#objective`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `Objective(P)`: holds where every part is objective, erased fields included (741-748) | `Judging` with `Judgment::Objective`; `part` (880-888) does not skip an erased field | tests `judgments/objective.lus` (`tuple`) |
+| A type of sort `proposition` is objective, with no look inside (750-751) | `judgment.rs:1110` (`former`), 839-847 (a `match` that waits on a proposition), 978-981 (`waiting` by the sort) | tests (`a_proposition`) |
+| A declared former of class `free` or `linear` is objective where its arguments are; one of class `ghost` or `tracked` where it has an instance and the premises hold (752-756) | `form.rs:1033-1038` | tests (`stamped`, `array`) |
+| A sort is, and a function type is; what an index names does not count (757-758) | `judgment.rs:835` (a sort, a function type, a row hold); indices are no parts of the walk | tests (`a_sort`, `function_type`) |
+| On a type variable of any sort, an application of a variable or a projection, and a stuck call, a fact answers; an erased field of a record in scope is one (759-764) | `judgment.rs:791-797` (`fact_answering`), the facts the hypotheses of the hole (`decided.rs`) | tests `judgments/objective_in_a_field.lus` |
+| A type not objective is made so under `At(Q, v)`; failure LUS3007 names the token (766-769) | `atomic.lus` instance of `At`; the error | tests |
+
+**Verdict: whole.**
+
+### `proofs.md#capturable`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `Capturable(P)` is decided as `Objective` is, except that a declared former of class `tracked` counts as objective (777-780) | `form.rs:1032` (`Capturable` at `tracked` holds), 1037 (`Capturable` otherwise reads the instance of `Objective`) | tests (`token`) |
+| A fact of one thread, `In`, still does not (780-781) | `In` is declared `ghost` (`atomic.lus:178`) and has no instance of `Objective` | `proofs-capturable.lus` `fact_of_thread` LUS3007 |
+| A fact `Capturable` or `Objective` in scope answers for a part not decided (781-782) | `form.rs:1007-1009` (`answered_by`) | `by_fact` accepted; tests (`answered`) |
+
+**Verdict: whole.**
+
+### `proofs.md#onevalue`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| A type of sort `proposition` has one value (795) | `judgment.rs:1110` (`former`), `waiting` by the sort (978-981) | `proofs-onevalue.lus` `by_sort` accepted |
+| A tuple type and a `type` of one constructor and no index other than a quotient have one where each field has, erased ones included; a `type` met again has none; any other `type` has not (796-799) | `judgment.rs:1112` (`record` none → fails), `cycle` 946-948, `part` (erased fields read) | `indexed` (`IsZero(0)`, an index) LUS3004; `erased` accepted; `theory-what-a-type-is-made-of.lus` `loop_one` LUS3004 |
+| A function type has one where its result has; a sort has not (800) | `judgment.rs:830-832`, `enters` 870-873 (`Positive`) | earlier `theory-conversion-and-equality-eta.lus` `into_one` |
+| A declared former of class `proposition` has one; any other where it has an instance of `OneValue` with its premises (801-804) | `form.rs:1030`, 1038 | `at` (`At(Unit, v)`) LUS3004; `theory-conversion-and-equality-tokens.lus` `accesses` |
+| A variable, an application, a projection, a stuck call: one where its sort is `proposition`, else a fact (805-807) | `judgment.rs:966-1005` (`waiting`) | `by_sort` |
+| A hole reads the facts; conversion and the mend read none (809-811) | `judgment.rs:361-376` (`one_value_walk`, no fact) | `theory-conversion-and-equality-tokens.lus` `by_fact`, `goal` |
+| Failure LUS3004 with the part (812) | the error | the probes |
+
+**Verdict: whole.**
 
 ### `proofs.md#the-classical-module`
 
