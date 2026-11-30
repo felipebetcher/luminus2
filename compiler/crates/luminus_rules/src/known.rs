@@ -545,6 +545,7 @@ impl<'s> Check<'s> {
             Known::List => self.is_list(global)?,
             Known::Content => self.is_content(global)?,
             Known::Effects => self.is_effects(global)?,
+            Known::Progressed => self.is_progressed(global)?,
             Known::Event | Known::Exited => self.is_former_of(global, 0)?,
             Known::Result => self.is_former_of(global, 2)?,
             Known::ArrayLength => self.is_array_length(global)?,
@@ -1589,6 +1590,43 @@ impl<'s> Check<'s> {
         }
         let result = self.result(&telescope)?;
         Ok(given && self.is_applied(result, obligations)?)
+    }
+
+    /// `progressed`: a declared `tracked` function whose first binder is a
+    /// `List`, the trace at the head of a turn, and whose result is the
+    /// known `Effects` applied. The rest of its type the checker checks
+    /// where the role is declared. O(its binders).
+    fn is_progressed(&mut self, global: Global) -> Rule<bool> {
+        if !matches!(
+            self.state().declaration(self.work(), global),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let node = self.state().region()[closure];
+        if self.kind_read(node)? != luminus_terms::Kind::Tracked {
+            return Ok(false);
+        }
+        let mut telescope = self.telescope_of(closure)?;
+        if telescope.given() == telescope.count() {
+            return Ok(false);
+        }
+        let first = self.parameter(&telescope)?;
+        if !matches!(self.known_applied(first)?, Some((Known::List, _))) {
+            return Ok(false);
+        }
+        while telescope.given() < telescope.count() {
+            self.bind(&mut telescope)?;
+        }
+        let result = self.result(&telescope)?;
+        Ok(matches!(
+            self.known_applied(result)?,
+            Some((Known::Effects, ref given)) if given.len() == 1
+        ))
     }
 
     /// Whether a type is the former `former` applied, at its weak head.

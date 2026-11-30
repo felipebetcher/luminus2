@@ -665,6 +665,15 @@ pub enum Known {
     /// point that gives one at its binder of that `Obligations`, made of
     /// that binder, is a turn that waits (`luminus_typing`, `join.rs`).
     Waited { obligations: Target },
+    /// `progressed` of `effects.lus`, a declared `tracked` function whose
+    /// first binder is a `List`, the trace at the head of a turn, and
+    /// whose result is an `Effects`: what a turn of a server loop gives at
+    /// the `Effects` the loop carries, with the proof that it made
+    /// progress (`language/values.md`, How it ends, 4). A call of a join
+    /// point that gives one at a binder of an `Effects` whose trace is the
+    /// first argument is a turn of a server loop (`luminus_typing`,
+    /// `join.rs`).
+    Progressed,
     /// `static(T, value)` of `memory.lus`, a declared function of a type
     /// and a `constant` of it to a `constant Pointer` of it: a cell of
     /// static memory, which stands only as the whole value of a
@@ -935,6 +944,7 @@ impl Known {
             | Self::List
             | Self::Content
             | Self::Effects
+            | Self::Progressed
             | Self::Event
             | Self::Exited
             | Self::Result

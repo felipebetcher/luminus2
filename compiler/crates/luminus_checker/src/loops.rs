@@ -454,12 +454,25 @@ fn call_join<'s>(
     entries: Option<Children<'s>>,
 ) -> Stopping<Typed> {
     let statement = check.state.statement();
-    let mut operands = handed_operands(check, node, written, carried, &answered)?;
     let given = written.len() + usize::from(opened.is_some());
+    // A turn of a server loop gives the `Effects` it carries through
+    // `progressed` (`servers.rs`).
+    let server = match loop_depth(check, join) {
+        Some(depth) => crate::servers::progressed_at(check, node, join, depth + given, &answered)?,
+        None => None,
+    };
+    let progressed = match &server {
+        Some(crate::servers::Turn::Progressed(turn)) => Some(turn),
+        Some(crate::servers::Turn::Owes) | None => None,
+    };
+    let mut operands = handed_operands(check, node, written, carried, &answered, progressed)?;
     if let Some(opened) = opened {
         operands.insert(written.len(), opened);
     }
-    let waits = waited_at(check, node, join, carried, &mut operands[given..])?;
+    let waits = match progressed {
+        Some(_) => false,
+        None => waited_at(check, node, join, carried, &mut operands[given..])?,
+    };
     for entry in entries.into_iter().flatten() {
         let entry = statement.entry(entry);
         if entry.name.is_none() {
@@ -476,10 +489,28 @@ fn call_join<'s>(
     let function = check.variable(Fresh::NEW, join)?;
     let written = entries.map(|entries| (entries, crate::call::Callee::Counted));
     let called = call_with(check, node, function, subject, operands, written)?;
-    if waits {
-        crate::measure::waits_at_last_call(check, join);
+    let turn = match (waits, &server) {
+        (true, _) => Some(luminus_checker_tokens::fuel::Turn::Waited),
+        (false, Some(crate::servers::Turn::Progressed(_))) => {
+            Some(luminus_checker_tokens::fuel::Turn::Progressed)
+        }
+        (false, Some(crate::servers::Turn::Owes)) => Some(luminus_checker_tokens::fuel::Turn::Owes),
+        (false, None) => None,
+    };
+    if let Some(turn) = turn {
+        crate::measure::turn_at_last_call(check, join, turn);
     }
     Ok(called)
+}
+
+/// The place in the scope where the binders of a loop in work begin, by
+/// its join point. O(the loops in work).
+fn loop_depth(check: &Walking<'_>, join: luminus_rules::Local) -> Option<usize> {
+    check
+        .frames
+        .iter::<InWork>()
+        .find(|(_, in_work)| in_work.join == Value::Local(join))
+        .map(|(_, in_work)| in_work.depth)
 }
 
 /// Whether a call of a loop waits (`waits.rs`): the loop names the
@@ -494,12 +525,7 @@ fn waited_at<'s>(
     carried: &[Handed<'s>],
     operands: &mut [Operand],
 ) -> Stopping<bool> {
-    let depth = check
-        .frames
-        .iter::<InWork>()
-        .find(|(_, in_work)| in_work.join == Value::Local(join))
-        .map(|(_, in_work)| in_work.depth);
-    let Some(depth) = depth else {
+    let Some(depth) = loop_depth(check, join) else {
         return Ok(false);
     };
     let Some(signals) = crate::waits::signals_of(check, depth)? else {
@@ -1828,6 +1854,7 @@ fn handed_operands<'s>(
     written: &[&'s str],
     carried: &[Handed<'s>],
     answered: &[luminus_checker_asking::heads::Answered],
+    progressed: Option<&crate::servers::Progressed>,
 ) -> Stopping<Vec<Operand>> {
     let mut operands: Vec<Operand> = Vec::new();
     for name in written {
@@ -1836,6 +1863,21 @@ fn handed_operands<'s>(
     }
     for (index, &handed) in carried.iter().enumerate() {
         let operand = match answered.iter().find(|(at, _, _)| *at == index) {
+            // The `Effects` of a turn of a server loop goes through
+            // `progressed`, then is cast as the head casts the token.
+            Some((_, held, steps)) if progressed.is_some_and(|turn| turn.carried == index) => {
+                let token = luminus_rules::Typing::part_apart(check, |check| {
+                    luminus_checker_tokens::moves::written(check, held)
+                })?;
+                let part = luminus_rules::Typing::part_apart(check, |check| {
+                    let given = match progressed {
+                        Some(turn) => crate::servers::given(check, node, turn, token)?,
+                        None => token,
+                    };
+                    luminus_checker_tokens::proof_casts::cast_along(check, node, given, steps)
+                })?;
+                Operand::Walked { node, part }
+            }
             Some((_, held, steps)) => {
                 let part = luminus_rules::Typing::part_apart(check, |check| {
                     let token = luminus_checker_tokens::moves::written(check, held)?;
@@ -1882,7 +1924,7 @@ fn call_loop_at_entry<'s>(
             answered.push((index, held, steps));
         }
     }
-    let mut operands = handed_operands(check, node, written, carried, &answered)?;
+    let mut operands = handed_operands(check, node, written, carried, &answered, None)?;
     if let Some(head) = join.head {
         operands.insert(written.len(), opened_operand(check, node, head, None));
     }

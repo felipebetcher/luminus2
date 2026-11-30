@@ -192,6 +192,13 @@ roles! {
     Observe = "observe",
     Observed = "Observed": "function (signal: Signal) -> tracked Type",
     Waited = "waited",
+    // A server loop (`language/values.md`, How it ends, 4): the events that
+    // are progress, the progress of a turn, a hole the checker decides, and
+    // the `Effects` the checker gives where a call of a loop progressed
+    // (`luminus_rules`, `join.rs`).
+    Observable = "Observable": "function (event: Event) -> proposition Type",
+    Progress = "Progress": "function (did: List(Event)) -> proposition Type",
+    Progressed = "progressed": "tracked function (done: List(Event), did: List(Event), now: List(Event) = _, grown: now == append(did, done) = _, effects: Effects(now) = _, progress: Progress(did) = _) -> Effects(now)",
     // The formers of the backend's table, which `layout` reads
     // (`language/compilation.md`, Layout), and `layout` itself.
     Pointer = "Pointer",

@@ -50,7 +50,16 @@
 //! the core: it holds under a fair scheduler, which the model proves
 //! (`model/`, the rule of waits); an observation stands only after an
 //! atomic instruction (`luminus_rules`, `replay/region.rs`), so no erased
-//! or tracked code makes one, and none of it turns without end. A call is read where it
+//! or tracked code makes one, and none of it turns without end. A call
+//! that does not go down is a turn of a server loop where it gives, at a
+//! binder of an `Effects`, what `progressed` gives of the trace that
+//! binder has at the head of the turn (`termination.rs`,
+//! `Passed::Progressed`): the type of `progressed` says the turn did an
+//! event `Observable` holds of, so its measure is the events left before
+//! any N-th one, which no core term holds either; and the join point
+//! carries the `Obligations` of its thread with nothing owed, as an
+//! `unbounded` loop does, so the thread owes nothing at each call of its
+//! name (`language/values.md`, How it ends, 4). A call is read where it
 //! stands against the binders in scope (`termination.rs`), so a call of an
 //! outer join point from an inner one is checked against the outer one's
 //! binders: nested loops go down lexicographically by construction, and
@@ -78,7 +87,7 @@ use luminus_work::for_rules::WorkForRules;
 use crate::forms::{Opened, Sequence, StatementAt};
 use crate::in_attempt::InAttempt;
 use crate::layer::Typing;
-use crate::termination::{AwaitedBody, goes_down, waits};
+use crate::termination::{AwaitedBody, goes_down, progresses, waits};
 use crate::typed::Typed;
 use crate::value::{Environment, Local, Origin, Value};
 use crate::waiting::Compared;
@@ -359,15 +368,21 @@ impl InAttempt<JoinFunction> {
                 check.unbounded_owes();
             }
         }
-        // Each call goes down by the list, or is a turn that waits: it
+        // Each call goes down by the list, is a turn that waits, as it
         // gives, at a binder, a wait made of that binder itself
         // (`termination.rs`, `Passed::Waited`; `language/concurrency.md`,
-        // A turn that waits).
+        // A turn that waits), or is a turn of a server loop, whose thread
+        // owes nothing at each call (`Passed::Progressed`;
+        // `language/values.md`, How it ends, 4).
         if let Some(order) = order {
             let measures: Vec<Measure> = order.iter().map(|&at| Measure::Parameter(at)).collect();
-            if calls
-                .iter()
-                .any(|passed| !goes_down(&measures, &measures, passed) && !waits(passed))
+            if calls.iter().any(|passed| {
+                !goes_down(&measures, &measures, passed) && !waits(passed) && !progresses(passed)
+            }) {
+                return Err(Wrong::Recursion.into());
+            }
+            if calls.iter().any(|passed| progresses(passed))
+                && !check.carries_obligations(binding.type_())?
             {
                 return Err(Wrong::Recursion.into());
             }
@@ -393,9 +408,13 @@ impl InAttempt<JoinFunction> {
 
 impl Typing<'_> {
     /// Whether a function type has a binder of the known `Obligations` at
-    /// the empty list of the known `List`: what an `unbounded` loop
-    /// carries. O(the binders).
-    fn carries_obligations(&mut self, type_: Value) -> Result<bool, Refusal> {
+    /// the empty list of the known `List`: what an `unbounded` loop and a
+    /// server loop carry. O(the binders).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn carries_obligations(&mut self, type_: Value) -> Result<bool, Refusal> {
         let mut telescope = self.telescope(type_)?;
         while telescope.given() < telescope.count() {
             let binder = self.parameter(&telescope)?;

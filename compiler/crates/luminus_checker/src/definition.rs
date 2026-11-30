@@ -1546,6 +1546,7 @@ fn state_role(
             companion(Role::Obligations).map(|obligations| Known::Waited { obligations })
         }
         Role::Observe => Some(Known::Instruction(Instruction::Observation)),
+        Role::Progressed => Some(Known::Progressed),
         Role::Mask => companion(Role::FirstThread)
             .zip(companion(Role::Bound))
             .map(|(first, bound)| Known::Mask { first, bound }),
@@ -1751,6 +1752,8 @@ fn state_role(
         | Role::Signal
         | Role::WaitsOn
         | Role::Observed
+        | Role::Observable
+        | Role::Progress
         | Role::Forgettable
         | Role::Sliceable
         | Role::Reinterpretable

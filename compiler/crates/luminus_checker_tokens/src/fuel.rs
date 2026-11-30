@@ -46,9 +46,35 @@ pub struct Call {
     pub at: At,
     /// The definition it calls, by its place in the part.
     pub callee: usize,
-    /// Whether it is a turn that waits (`luminus_checker`, `waits.rs`):
-    /// its measure need not go down.
-    pub waits: bool,
+    /// How the turn it starts stands to the measure.
+    pub turn: Turn,
+}
+
+/// How a call of a loop's name stands to the loop's measure
+/// (`language/values.md`, How it ends).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Turn {
+    /// Its measure goes down.
+    Measured,
+    /// A turn that waited (`luminus_checker`, `waits.rs`): its measure
+    /// need not go down.
+    Waited,
+    /// A turn of a server loop, which made progress (`luminus_checker`,
+    /// `servers.rs`): its measure need not go down.
+    Progressed,
+    /// A turn that made progress where the loop does not show that its
+    /// thread owes nothing: no turn of a server loop, so its measure goes
+    /// down, and where none does the error says why.
+    Owes,
+}
+
+impl Call {
+    /// Whether its measure need not go down: it waits, or it is a turn of
+    /// a server loop.
+    #[must_use]
+    pub fn free(&self) -> bool {
+        matches!(self.turn, Turn::Waited | Turn::Progressed)
+    }
 }
 
 /// One definition of a part in work, with its fuel.
@@ -194,7 +220,7 @@ pub(crate) fn inner_call(
         passed,
         at,
         callee,
-        waits: false,
+        turn: Turn::Measured,
     };
     check.frames.change::<Fuel, ()>(inside, |part| {
         let current = part.current;

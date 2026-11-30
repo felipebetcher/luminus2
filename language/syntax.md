@@ -1338,7 +1338,9 @@ is LUS4001: an `Allocation` left there is a leak.
 
 Code ends. Every recursion and every loop goes down by a list (below) or by a
 measure ([How it ends](values.md#loop)), or each turn of a loop waits on a
-signal ([Waits](concurrency.md#waits)), unless a `loop` says `unbounded`. The
+signal ([Waits](concurrency.md#waits)) or does an observable event, as a
+server loop does ([How it ends](values.md#loop)), unless a `loop` says
+`unbounded`. The
 core accepts one kind of recursion: structural recursion on an inductive
 argument.
 

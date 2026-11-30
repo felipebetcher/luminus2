@@ -33,6 +33,14 @@
 //! parameter, is `Passed::Waited`: no piece, and what a turn that waits
 //! gives (`join.rs`).
 //!
+//! **A turn of a server loop.** An argument that is the known
+//! `progressed` applied, whose first argument, the trace at the head of
+//! the turn, converts with the trace of the type of an `Effects` among
+//! the parameters, is `Passed::Progressed` of that parameter: no piece,
+//! and what a turn of a server loop gives (`join.rs`). It is read
+//! through the casts a path of a loop's head writes on the token; nothing
+//! else is.
+//!
 //! **Which calls.** A mention, in the declared type or the body of a
 //! definition, of a definition of the block in work whose cycle is not
 //! whole is logged with the definition in work, and
@@ -102,6 +110,11 @@ pub enum Passed {
     /// over signals that name no parameter: what a turn that waits gives
     /// at the `Obligations` it carries (`join.rs`).
     Waited(u32),
+    /// What a turn that made progress gives (`Known::Progressed`) at the
+    /// parameter of that position, an `Effects` whose trace at the head of
+    /// the turn is the one `progressed` was given: what a turn of a server
+    /// loop gives at the `Effects` it carries (`join.rs`).
+    Progressed(u32),
 }
 
 /// A mention, in the body of `caller`, of a definition of the block in
@@ -1019,7 +1032,9 @@ impl<'s> Typing<'s> {
                             (Passed::Same(position) | Passed::Piece(position), false, true) => {
                                 Passed::Piece(position)
                             }
-                            (Passed::Waited(_), false, true) => Passed::Other,
+                            (Passed::Waited(_) | Passed::Progressed(_), false, true) => {
+                                Passed::Other
+                            }
                             (passed, false, false) => passed,
                         });
                     } else {
@@ -1031,6 +1046,12 @@ impl<'s> Typing<'s> {
                         self.evaluating(|machine, work| machine.unfolded(work, neutral))?
                     {
                         value = opened;
+                    } else if let Some(cast) = self.cast_of(neutral) {
+                        // A turn of a server loop gives its `Effects` cast
+                        // as a path gives a token of its head: what
+                        // `progressed` says of the trace holds of the
+                        // value cast. Nothing else is read through a cast.
+                        return self.progressed_cast(cast, parameters);
                     } else if let Some((local, projected)) = self.made_of(neutral) {
                         if projected {
                             (strict, applied) = (true, false);
@@ -1042,7 +1063,17 @@ impl<'s> Typing<'s> {
                         return Ok(Passed::Other);
                     }
                 }
-                Value::Rigid(_) => return self.waited_of(value, parameters),
+                Value::Rigid(_) => {
+                    return match self.known_applied(value)? {
+                        Some((luminus_terms::Known::Waited { .. }, _)) => {
+                            self.waited_of(value, parameters)
+                        }
+                        Some((luminus_terms::Known::Progressed, arguments)) => {
+                            self.progressed_of(&arguments, parameters)
+                        }
+                        _ => Ok(Passed::Other),
+                    };
+                }
                 _ => return Ok(Passed::Other),
             }
         }
@@ -1095,6 +1126,70 @@ impl<'s> Typing<'s> {
         Ok(Passed::Waited(position))
     }
 
+    /// What the known `progressed` applied to `arguments` is of
+    /// `parameters`: `Progressed` of the first parameter of a type of the
+    /// known `Effects` whose trace converts with its first argument, the
+    /// trace at the head of the turn; `Other` where none does. The type of
+    /// `progressed` says that the `Effects` it gives back has that trace
+    /// with what the turn did in front, and that the turn made progress.
+    /// O(the parameters, and a conversion for each `Effects`).
+    fn progressed_of(
+        &mut self,
+        arguments: &[Value],
+        parameters: &[Local],
+    ) -> Result<Passed, Wrong> {
+        let Some(&done) = arguments.first() else {
+            return Ok(Passed::Other);
+        };
+        for (position, &parameter) in parameters.iter().enumerate() {
+            let type_ = self.local_type(parameter);
+            let Some((luminus_terms::Known::Effects, given)) = self.known_applied(type_)? else {
+                continue;
+            };
+            let [trace] = given[..] else {
+                continue;
+            };
+            if self.converts_as_it_stands(done, trace)? {
+                return Ok(Passed::Progressed(position as u32));
+            }
+        }
+        Ok(Passed::Other)
+    }
+
+    /// The value a cast with nothing applied to it sees at another type.
+    fn cast_of(&self, neutral: Neutral) -> Option<Value> {
+        let node = self.state().region()[neutral];
+        let (Head::Cast(cast), None, None) = (node.head(), node.of(), node.elimination()) else {
+            return None;
+        };
+        Some(self.state().region()[cast].value())
+    }
+
+    /// What a value under casts is of `parameters` where it is the known
+    /// `progressed` applied (`progressed_of`); `Other` for any other.
+    /// O(the casts, and `progressed_of`).
+    fn progressed_cast(&mut self, mut value: Value, parameters: &[Local]) -> Result<Passed, Wrong> {
+        loop {
+            self.state_mut().step()?;
+            value = self.evaluating(|machine, work| machine.force(work, value))?;
+            match value {
+                Value::Neutral(neutral) => match self.cast_of(neutral) {
+                    Some(cast) => value = cast,
+                    None => return Ok(Passed::Other),
+                },
+                Value::Rigid(_) => {
+                    return match self.known_applied(value)? {
+                        Some((luminus_terms::Known::Progressed, arguments)) => {
+                            self.progressed_of(&arguments, parameters)
+                        }
+                        _ => Ok(Passed::Other),
+                    };
+                }
+                _ => return Ok(Passed::Other),
+            }
+        }
+    }
+
     /// The variable a value that waits is made of by projections and
     /// applications alone, and whether the first of them is a
     /// projection. O(the eliminations).
@@ -1121,6 +1216,18 @@ pub fn waits(passed: &[Passed]) -> bool {
         .iter()
         .enumerate()
         .any(|(at, passed)| *passed == Passed::Waited(at as u32))
+}
+
+/// Whether a call of a join point is a turn of a server loop: it gives,
+/// at a binder of an `Effects`, what `progressed` gives of the trace that
+/// binder has at the head of the turn (`Passed::Progressed`; `join.rs`).
+/// O(its arguments).
+#[must_use]
+pub fn progresses(passed: &[Passed]) -> bool {
+    passed
+        .iter()
+        .enumerate()
+        .any(|(at, passed)| *passed == Passed::Progressed(at as u32))
 }
 
 /// Whether a call is smaller: `caller` and `callee` are the lists of the

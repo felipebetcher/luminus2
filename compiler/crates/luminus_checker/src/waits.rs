@@ -80,7 +80,11 @@ pub(crate) fn signals_of(
 
 /// The first argument of a type whose head is the former that plays
 /// `role`. O(the head of the type).
-fn argument_of_role(check: &mut Walking<'_>, type_: Value, role: Role) -> Stopping<Option<Value>> {
+pub(crate) fn argument_of_role(
+    check: &mut Walking<'_>,
+    type_: Value,
+    role: Role,
+) -> Stopping<Option<Value>> {
     let type_ = check.weak_head(type_)?;
     let plays = match luminus_checker_asking::shapes::called(
         check,

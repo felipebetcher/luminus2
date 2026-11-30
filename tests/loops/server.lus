@@ -1,6 +1,8 @@
 // values.md, How it ends, 4: a loop with no measure whose every turn does
 // an observable event, and whose thread owes nothing at each call of its
 // name, ends as a server loop ends; a loop whose turns do none is LUS5005.
+// A turn may instead keep the events and make a limit go down, which a turn
+// with an event may set again.
 (ThreadId) = std.invariant;
 (Event, Effects, puts) = std.effects;
 (Obligations) = std.threads;
@@ -15,4 +17,58 @@ idle = function (n: u64, thread: ThreadId = _, obligations: Obligations(thread, 
     loop tick { //~ ERROR LUS5005
         tick()
     }
+};
+// One path of the turn does an event, and the other does none.
+uneven = function (done: List(Event) = _, effects: Effects(done) = _, flag: u64, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _)
+    -> (effects: Effects(append(_, done)) = _) {
+    loop tick { //~ ERROR LUS5005
+        match flag == 0 {
+            .Yes {
+                puts(text = "tick");
+                tick()
+            }
+            .No { tick() }
+        }
+    }
+};
+// The other path makes a limit go down, which the path with an event sets
+// again: the measure is the events left, then the turns left.
+limited = function (done: List(Event) = _, effects: Effects(done) = _, flag: u64, limit: u64, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) //~ RULE values.md#loop/how-it-ends
+    -> (effects: Effects(append(_, done)) = _, obligations = _) {
+    quiet: u64 = 0;
+    loop tick {
+        match flag == 0 {
+            .Yes {
+                puts(text = "tick");
+                mutable quiet = 0;
+                tick()
+            }
+            .No {
+                .Yes = quiet < limit else { .No { tick.break() } };
+                mutable quiet = quiet + 1;
+                tick()
+            }
+        }
+    };
+    (effects = _, obligations = _)
+};
+// A turn with no event that sets the limit again.
+reset = function (done: List(Event) = _, effects: Effects(done) = _, flag: u64, limit: u64, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _)
+    -> (effects: Effects(append(_, done)) = _, obligations = _) {
+    quiet: u64 = 0;
+    loop tick { //~ ERROR LUS5005
+        match flag == 0 {
+            .Yes {
+                mutable quiet = 0;
+                tick()
+            }
+            .No {
+                .Yes = quiet < limit else { .No { tick.break() } };
+                puts(text = "tick");
+                mutable quiet = quiet + 1;
+                tick()
+            }
+        }
+    };
+    (effects = _, obligations = _)
 };

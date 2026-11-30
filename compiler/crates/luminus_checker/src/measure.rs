@@ -71,10 +71,14 @@
 //! `natural_first_pairs_are_accessible` over the rest, at the measure
 //! (`fitted`).
 //!
-//! **A call that waits** (`waits.rs`) need not go down: it passes the
-//! fuel the maker of the column gives at the measure of the values it
-//! calls with, and every column and order fits it. Where every call of a
-//! part waits, the measure is `0`.
+//! **A call that waits** (`waits.rs`), and a turn of a server loop that
+//! made progress (`servers.rs`), need not go down: it passes the fuel the
+//! maker of the column gives at the measure of the values it calls with,
+//! and every column and order fits it. Where every call of a part is
+//! such a call, the measure is `0`. So a server loop's measure is the
+//! pair of the events left and the turns left, the first the rules hold
+//! and the second this: a turn that made progress sets the turns left
+//! again, and any other makes them go down.
 //!
 //! **What it waits on.** A decision at a call that reads an unknown not
 //! solved yet rules no column out. The measure is searched where the text
@@ -560,8 +564,13 @@ pub(crate) fn begins(check: &mut Walking<'_>, join: Local, position: usize, made
 }
 
 /// The call of a join point in work made last is a turn that waits
-/// (`waits.rs`): its measure need not go down.
-pub(crate) fn waits_at_last_call(check: &mut Walking<'_>, join: Local) {
+/// (`waits.rs`) or one that made progress (`servers.rs`), as `turn`
+/// says: its measure need not go down.
+pub(crate) fn turn_at_last_call(
+    check: &mut Walking<'_>,
+    join: Local,
+    turn: luminus_checker_tokens::fuel::Turn,
+) {
     let inside = check.token_frames().iter::<Fuel>().find_map(|(at, fuel)| {
         fuel.members
             .iter()
@@ -575,7 +584,7 @@ pub(crate) fn waits_at_last_call(check: &mut Walking<'_>, join: Local) {
         let current = part.current;
         let call = part.members[current].calls.len().checked_sub(1);
         if let Some(call) = call {
-            part.members[current].calls[call].waits = true;
+            part.members[current].calls[call].turn = turn;
         }
         (
             (),
@@ -583,7 +592,7 @@ pub(crate) fn waits_at_last_call(check: &mut Walking<'_>, join: Local) {
                 if let Some(call) = call
                     && let Some(at) = part.members[current].calls.get_mut(call)
                 {
-                    at.waits = false;
+                    at.turn = luminus_checker_tokens::fuel::Turn::Measured;
                 }
             }),
         )
@@ -645,7 +654,10 @@ pub(crate) fn ends(
 ) -> Stopping<(Vec<u32>, bool)> {
     let fuel = check.pop_frame::<Fuel>()?;
     let measured = &fuel.members[0];
-    let waits = measured.calls.iter().any(|call| call.waits);
+    let waits = measured
+        .calls
+        .iter()
+        .any(|call| call.turn == luminus_checker_tokens::fuel::Turn::Waited);
     let Callee::Join(join) = measured.callee else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -714,8 +726,8 @@ fn decide(
 /// where its part ends, and nothing holds the search until later.
 fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) -> Stopping<Value> {
     let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
-    // Where every call waits, any measure does: `0`.
-    let waiting = |measured: &Measured| measured.calls.iter().all(|call| call.waits);
+    // Where every call waits or made progress, any measure does: `0`.
+    let waiting = |measured: &Measured| measured.calls.iter().all(Call::free);
     if part.members.iter().all(waiting) {
         let zero = natural(check, 0)?;
         let measures = vec![zero; part.members.len()];
@@ -797,10 +809,20 @@ fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) 
         true => "no measure is read of its binders".to_string(),
         false => format!("tried {}", tried.join(", ")),
     };
-    let best = match best {
+    let mut best = match best {
         Some((_, text, fails)) => format!(" `{text}` does not go down at a call{fails};"),
         None => String::new(),
     };
+    // A turn that made progress where the thread is not shown to owe
+    // nothing is no turn of a server loop (`servers.rs`).
+    let owes = part
+        .members
+        .iter()
+        .flat_map(|measured| measured.calls.iter())
+        .any(|call| call.turn == luminus_checker_tokens::fuel::Turn::Owes);
+    if owes {
+        best.push_str(" a turn does an observable event, but the loop does not carry the `Obligations` of its thread with nothing owed, so it is no server loop: state `Obligations(thread, .Nil)` as an invariant where the thread owes nothing at each call;");
+    }
     Err(check.state.error_found_by(
         Code::CannotProveItEnds,
         what.section(),
@@ -923,7 +945,7 @@ fn goes_down(
     let mut decided = 0;
     for measured in &part.members {
         let binder = measured.binder.ok_or(luminus_rules::Wrong::malformed())?;
-        for call in measured.calls.iter().filter(|call| call.waits) {
+        for call in measured.calls.iter().filter(|call| call.free()) {
             luminus_checker_state::checker::where_entry_stands(
                 check,
                 (call.fuel, luminus_checker_state::checker::Parts::Apart),
@@ -931,7 +953,7 @@ fn goes_down(
             )??;
             decided += 1;
         }
-        for call in measured.calls.iter().filter(|call| !call.waits) {
+        for call in measured.calls.iter().filter(|call| !call.free()) {
             let below = luminus_checker_state::checker::where_entry_stands(
                 check,
                 (call.fuel, luminus_checker_state::checker::Parts::Apart),
@@ -1083,7 +1105,7 @@ fn order(
             measured
                 .calls
                 .iter()
-                .filter(|call| !call.waits)
+                .filter(|call| !call.free())
                 .map(move |call| (caller, call))
         })
         .collect();

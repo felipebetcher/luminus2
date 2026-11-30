@@ -43,7 +43,7 @@ use crate::store::{Entry, Node, Store, Tag, pack_target, unpack_target};
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
-pub const FORMAT: u32 = 8;
+pub const FORMAT: u32 = 9;
 
 /// The word of `Instruction::Observation`, past the words of a
 /// sequential instruction, `2` and the address's binder.
@@ -543,6 +543,7 @@ impl Out<'_> {
             Known::Shelled => self.word(48),
             Known::StaticCell => self.word(50),
             Known::Effects => self.word(51),
+            Known::Progressed => self.word(58),
             Known::Event => self.word(52),
             Known::Exited => self.word(53),
             Known::Result => self.word(54),
@@ -1095,6 +1096,7 @@ impl In<'_> {
             48 => Known::Shelled,
             50 => Known::StaticCell,
             51 => Known::Effects,
+            58 => Known::Progressed,
             52 => Known::Event,
             53 => Known::Exited,
             54 => Known::Result,

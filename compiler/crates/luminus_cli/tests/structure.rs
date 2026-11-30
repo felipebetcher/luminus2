@@ -1353,6 +1353,10 @@ const DECIDERS: &[Decider] = &[
                 "that the signal of an observation is one a loop names, where the call stands",
             ),
             (
+                "luminus_checker/src/servers.rs free decided",
+                "that a turn of a loop made progress, where the call stands",
+            ),
+            (
                 "luminus_checker/src/rows.rs free respected",
                 "the proof a match on a class of a quotient owes",
             ),
@@ -1482,6 +1486,10 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker/src/waits.rs the module",
                 "`Named`, whether a signal is among those named: no value",
+            ),
+            (
+                "luminus_checker/src/servers.rs the module",
+                "`Decided`, whether a goal of a turn's progress holds: no value",
             ),
         ],
     ),
@@ -1978,6 +1986,10 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker_asking/src/log_entries.rs free converts",
                 "the taking off of a log's start where a meeting or a head decides its parts by it",
+            ),
+            (
+                "luminus_checker/src/servers.rs free sides_convert",
+                "that a turn's trace is what it did in front of the trace at the head, as the taking off found it where it used no law",
             ),
             (
                 "luminus_checker/src/meetings.rs free logged",
@@ -2514,6 +2526,10 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
             (
                 "luminus_checker/src/waits.rs free named",
                 "a quiet probe whether an observation's signal is one a loop names, taken back whole: one that waits shows no wait, and the call's measure must go down",
+            ),
+            (
+                "luminus_checker/src/servers.rs free decided",
+                "a quiet probe whether a turn made progress, taken back whole: one that waits shows no progress, and the call's measure must go down",
             ),
             (
                 "luminus_checker_asking/src/heads.rs free where_it_stands",
