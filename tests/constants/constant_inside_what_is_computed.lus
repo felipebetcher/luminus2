@@ -1,0 +1,30 @@
+//~ RULE values.md#constants-and-keys/one-modality
+// values.md, Constants and keys: `constant` on a term the checker already
+// computes changes nothing. A part the checker computes holds every part
+// written inside it, at any depth: a `constant` inside the argument of a
+// key, or inside a `constant`, is read in its place, where a name bound
+// inside the part around is in scope. A term that mentions a variable of
+// the program there is LUS2030.
+Word = free type { Of(bits: u64) };
+pick = function (left: Word, right: Word) -> Word { left };
+two = function () -> Word { .Of(bits = 2) };
+one: Word = .Of(bits = 1);
+keyed = function (k: constant Word, w: Word) -> Word { w };
+
+in_a_key = function (w: Word) -> Word {
+    keyed(k = pick(left = constant { two() }, right = one), w)
+};
+in_a_block_of_a_key = function (w: Word) -> Word {
+    keyed(k = { y = two(); pick(left = constant { y }, right = one) }, w)
+};
+in_a_constant = function (w: Word) -> Word {
+    c = constant { z = two(); pick(left = constant { z }, right = one) };
+    pick(left = c, right = w)
+};
+open_in_a_key = function (w: Word) -> Word {
+    keyed(k = pick(left = constant { w }, right = one), w) //~ ERROR LUS2030
+};
+open_in_a_constant = function (w: Word) -> Word {
+    c = constant { pick(left = constant { w }, right = one) }; //~ ERROR LUS2030
+    c
+};

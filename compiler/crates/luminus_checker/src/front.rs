@@ -214,6 +214,19 @@ pub(crate) fn bound_named<'s>(
     Ok(Some(local))
 }
 
+/// Whether a part the checker computes, a `constant` or a cell read at a
+/// closed index, is bound in front of the statement in work as a
+/// constant: where code of a function stands (`Here::in_code`), and a
+/// statement stands in front to take it, which is the checker's own
+/// state. Elsewhere it is read in its place, inside what is computed
+/// around it (`language/values.md`, Constants and keys).
+pub(crate) fn constant_in_front(check: &mut Walking<'_>) -> bool {
+    check.position_here().in_code()
+        && check
+            .token_frames()
+            .any::<luminus_checker_tokens::in_front::Front>()
+}
+
 /// Binds a part the checker computed in front of the statement in work,
 /// as a constant (`language/values.md`, Constants and keys), and answers
 /// its name; the part itself where no sequence stands to take the

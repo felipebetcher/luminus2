@@ -235,7 +235,7 @@ pub(crate) fn comes_back<'s>(
     name: &str,
     postfixes: &[Postfix<'s>],
 ) -> Stopping<Option<Typed>> {
-    let nothing_runs = check.position_here().kind() != luminus_rules::terms::Kind::Runs;
+    let nothing_runs = check.position_here().nothing_runs();
     let ([Postfix::Call(entries)], true) = (postfixes, nothing_runs) else {
         return Ok(None);
     };
@@ -312,7 +312,7 @@ pub(crate) fn misplaced_name<'s>(
 /// The error of a jump of a loop where it ends no path (LUS5002): a call
 /// in code that runs, which comes back nowhere, or a `break` anywhere.
 pub(crate) fn not_a_jump(check: &mut Walking<'_>, node: Node) -> Stop {
-    let message = match check.position_here().kind() == luminus_rules::terms::Kind::Runs {
+    let message = match !check.position_here().nothing_runs() {
         false => Message::new(
             "`name.break(...)` is a jump: it stands as the last expression, or the last statement, of a block that ends a path of the loop's body",
         ),
@@ -1602,10 +1602,8 @@ fn owed_at_entry(
 ) -> Stopping<Option<(Value, luminus_checker_asking::token_requests::Held)>> {
     use luminus_checker_state::checker::Tried;
     use luminus_names::role_table::Role;
-    if matches!(
-        check.position_here().kind(),
-        luminus_rules::terms::Kind::Erased | luminus_rules::terms::Kind::Tracked
-    ) || !luminus_checker_asking::library::role_in_scope(check, Role::Obligations)
+    if check.position_here().nothing_runs()
+        || !luminus_checker_asking::library::role_in_scope(check, Role::Obligations)
     {
         return Ok(None);
     }

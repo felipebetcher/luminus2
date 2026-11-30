@@ -620,10 +620,7 @@ fn element_address(
         let call = element_call(check, node, Role::IndexOf, array, index)?;
         return in_front(check, node, began, call, 2);
     }
-    let runs = check.position_here().in_code()
-        && check
-            .token_frames()
-            .any::<luminus_checker_tokens::in_front::Front>();
+    let runs = crate::front::constant_in_front(check);
     let array = operand(check, node, &array)?;
     if !runs {
         return at_cell(check, node, array, index);

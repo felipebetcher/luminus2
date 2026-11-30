@@ -868,10 +868,7 @@ pub(crate) fn computed(
         Some(expected) => check_against(check, operand, expected),
         None => infer(check, operand),
     };
-    let runs = check.position_here().in_code()
-        && check
-            .token_frames()
-            .any::<luminus_checker_tokens::in_front::Front>();
+    let runs = crate::front::constant_in_front(check);
     let typed = if runs {
         luminus_rules::Typing::computed(check, walk)?
     } else {
