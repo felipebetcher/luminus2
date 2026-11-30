@@ -56,9 +56,11 @@
 //! (`Check::class_declared`), and the rule of its former says whether it
 //! stands at that type.
 //!
-//! Time: the walk of each statement, once, and the freeze of the
-//! block. Space: the builder and the region of the check, which the next
-//! block uses again.
+//! Time: the walk of each statement, once, the freeze of the block, and
+//! its admission (`Judged::admit`), which asks each lemma of it whether
+//! it states a rule; for that, the place of each block of another
+//! module the block reads, one lookup each. Space: the builder and the
+//! region of the check, which the next block uses again.
 
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use std::sync::Arc;

@@ -48,6 +48,56 @@ is spelled as a way of `Reading`, a refusal read as none
 so the plantings of rows 25 and 36 are written, and they build with no
 warning.
 
+## What refuses each row now
+
+The ten changes of "What nothing refuses, ranked" are made on
+`refactor/no-second-pass`. Each planting below was planted again on the
+tip of its change, refused as said, and taken back; the programs of "The
+programs accepted" are refused on that tip with their codes, and the two
+programs of "On the clean tree" are refused there, each with a program
+of `tests/`.
+
+| Row | What refuses it now | Planted again |
+|---|---|---|
+| 27 | **every build**: `DefiningBody::answer` fits the body at the type it asked (`body_fits`), one value where the driver walked it there, else the two compared, a blocked comparison owed | `infer` for `check_against` in `definition.rs`, `body`: `body_type` is LUS2001 at its statement |
+| 28 | **compile**: `Check::statement_ends` takes `&[Defined]`, the member and its body, which only `DefiningBody::answer` and `Typing::body_at_declared` make, the second fitting the body at the type its member declares; the fields are private | a `Defined` of one member with another's body, in `statement_ends`: E0616 |
+| 25 | **every build**: `declared_class` keeps its first refusal on the check (`Typing::declaration_refused`), and the end of the block refuses by it (`BlockEnd::declared`) | `top_level_class` reads the refusal as none: `top_linear` is LUS7001 |
+| 36 | **every build**: as 25, for `Formed::judged`, with the former | `formed.judged(..).refused_as_none()?`: `free_bag` is LUS7001 |
+| 38 | **compile**: there is no choice. `Judged::give_up` is gone; `Judged::admit` takes the check's note of the errors said (`ErrorsSaid`, lent once by `Check::errors_said`, private, noted by `CheckerState::say`, the one door) and refuses where one was said, where a statement failed (`statement_fails`, which fails every member it reserved), and where a lemma states no rule | an `ErrorsSaid` of no error handed to `admit`: E0451. The door made to note nothing: `forge` is still refused, its import statement failing (LUS1005) |
+| 40 | **compile**: `Check::shape_apart` takes no key. A constructor's declaration holds its name (`Declaration::Constructor`, the block's table of names), given to the rule that declares it, so the shape of a `type` nothing binds is told by its block alone (`Admissions::held_shape`) | a key emptied and handed to `shape_apart`: E0061. `shapes` is LUS2001 (`tests/inductive/shapes_by_their_names.lus`) |
+| 1 | **every build**: the run reads, of the syntax of the modules of roles, the rows the roles it declares answer alone (`Roles::rows`, `Role::known_alone`), and `RowsInForce::member` refuses one of them that no member given answers (`Unanswered`, said LUS1004, `library.md`, Roles) | the rows of the modules of roles below given as none: `memory/no_layout.lus` is eleven LUS1004, `memory/array_count.lus` six |
+| 10 | **compile**: `operation_on_values_fits` is the rules' own (private); what the declaration of an `external` states is made only by `Check::external_stated` (`ExternalStated`, private), from what its attributes write (`ExternalWritten`), read against its type | `on_values` stated of an external whose type fits, in `stated_of_external`: E0624. Stated of every external: the library's are LUS9003, the rules refusing each whose type does not fit |
+| 11 | **compile**: as 10; the rules map the binders `polarity` names to the former's binders of a sort (`former_binders`) | a polarity `contained` where no attribute writes one, made in `stated_of_external`: E0451 |
+| 32 | **compile**: `declare_former` takes no declared type; it reads the member's declaration, `Declared` where a forward declaration or the type the definition writes declared it (the checker declares the member at that type first) | the declared type handed in and dropped: E0061. The declaration at the written type left out: `typed` unused, refused by `clippy -D warnings` |
+| 43 | **compile** at each gate: which function is `main` of a build is one question (`CheckerState::main_of_build`, `is_main_of_build`, `luminus_checker_state/src/main_of_build.rs`), whose answer alone names the value of `main` | the question left out of `starts_here`: E0425. Its root module made any file: `concurrency/main_holds.lus` with no `//~ BUILD` passes; the checker's by design (`compiler/architecture.md`, Modules) |
+| 20 | **nothing**: one place, `definition.rs`, `defining`, which every statement that defines a member passes, in place of four | the call left out: the definition unfolds where the text says it does not, which is sound; `computation/unfolds_only_when_closed.lus` fails its marks |
+
+On the clean tree, the two programs of the next section:
+
+- the definition that stands over a lemma that states no rule is
+  LUS2051 at the lemma, said in the run with a note at `mine`
+  (`tests/modules/over_no_rule`): the admission of the block of
+  `no_call` asks `rule_stands`, and `uses` is not admitted over it;
+- a definition of a `std` written before `layout` reads the row of
+  `layout`, which no member answers yet and a role of the run does: it
+  is LUS1004 (`tests/modules/layout_after_its_use`, which writes one
+  after `layout` too, LUS6002). The prelude now declares `Bool`,
+  `Natural`, `Scalar`, `Layout` and `layout` before its first
+  definition that runs, and every program of `tests/` and `library/`
+  is told what it was; the program of the next section, in a copy of
+  the library, is LUS6002 at `by_value` and at `mine`.
+
+Where the structure differs from the ranked proposal: the note of the
+errors said is a value the check lends its driver's state, not a mark
+on the rules' check, since the one door is `CheckerState::say`, which
+holds no check; the lemmas are asked inside `Admissions::admit_block`
+with the place of each block they read as data (`Lemmas`), which no
+closure carries; a polarity stays an attribute of the language, and the
+rules read what it writes against the declared type, where the proposal
+made it a mark of the binder, a change of `language/` and of the terms;
+and which function is `main` is a value whose maker is in another crate
+than its gates.
+
 ## On the clean tree
 
 Two programs the text refuses pass on the clean tree.

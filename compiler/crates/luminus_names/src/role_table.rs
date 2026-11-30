@@ -17,7 +17,9 @@
 //! variant as source text (`Expected`), which the checker checks
 //! (`luminus_checker_state`, `roles.rs`).
 //!
-//! Time: O(1) for a lookup. `declared` is O(the attributes of a file).
+//! Time: O(1) for a lookup. `declared` is O(the attributes of a file),
+//! and `Roles::new` O(the roles declared), keeping the row each answers
+//! alone.
 
 use luminus_structures::Map;
 use luminus_syntax::{Expression, Statement, StatementForm};

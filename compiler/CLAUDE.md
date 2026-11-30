@@ -141,6 +141,39 @@ why nothing can.
   depth or a `Later` given where the original belongs, and a write
   where nothing runs that reaches nothing after it never asked of
   (`may_write`).
+  What the admission of a block would take on its driver's word
+  (`scratchpad/health/admission-protocol.md`): a body is given to the
+  end of its statement only as a `Defined`, which only the rule of a
+  body makes, at the type its member declares (`DefiningBody::answer`,
+  `Typing::body_at_declared`), so a body under another member does not
+  compile and one of another type is refused; the refusal of a
+  declaration's class and of a `type`'s class and proposition is kept
+  on the check and refuses the block (`BlockEnd::declared`), and a
+  statement that failed fails every member it reserved and the block;
+  the check lends its driver the one note of the errors said
+  (`ErrorsSaid`), which only the rules make and the checker's one door
+  of what it says notes (`CheckerState::say`), and `Judged::admit`,
+  the one end of a block, refuses where one was said, so a block that
+  said an error cannot be admitted by a choice; the admission asks
+  each lemma whether it states a rule (`Lemmas`), so no block stands
+  over one that does not; the shape of a `type` nothing binds holds
+  the names of its constructors (`Declaration::Constructor`), so no
+  key a proposer writes makes two shapes one; a row a role of the run
+  answers that nothing answers is refused (`RowsInForce::member`,
+  `Unanswered`), not read as none; what the attributes of an
+  `external` write is read against its type by the rules, which alone
+  make what its declaration states (`Check::external_stated`,
+  `ExternalStated`), and whether a type is an operation on values is
+  the rules' own question; a former reads the type it is declared at
+  of its member (`declare_former`); which function is `main` of a
+  build is one question (`luminus_checker_state`, `main_of_build`).
+  What a review still refuses: the checker's reading of the source
+  itself, a polarity or an `operation_on_values` it hands the rules
+  that no attribute writes, a name of a constructor it reads wrong,
+  an error it does not say, the root module it takes a file for, and
+  where it states `#[unfolds_only_when_closed]` (one place,
+  `definition.rs`, `defining`), which only makes a definition unfold
+  more.
 - **A defect that recurs is a defect of the structure.** A method of
   one layer named as another's on the chain of dereference, which a
   call passes over to where it cannot see the first, is refused by the

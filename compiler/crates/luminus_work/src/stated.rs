@@ -35,8 +35,10 @@
 //! declaration that failed, are the driver's to say.
 //!
 //! Time: a row is O(1) expected in each table, and the tables read are
-//! the file's, one by block and the modules of roles below. Space: a
-//! module holds each of its rows once; a check holds three references.
+//! the file's, one by block, the modules of roles below, and the rows
+//! the roles of the run answer alone. Space: a module holds each of its
+//! rows once, and the run each row a role answers alone; a check holds
+//! four references.
 
 use std::sync::Arc;
 
