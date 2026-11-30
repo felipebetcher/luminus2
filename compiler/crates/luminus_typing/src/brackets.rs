@@ -283,11 +283,11 @@ impl<'s> Typing<'s> {
     /// nothing is walked.
     pub fn resumed<D: Driver<'s>, K, T>(
         driver: &mut D,
-        later: &Later,
+        later: Later,
         kept: K,
         walk: impl FnOnce(&mut D, K) -> T,
     ) -> Result<(T, WalkGave), Wrong> {
-        let resuming = driver.check().resume_begins(later)?;
+        let resuming = driver.check().resume_begins(&later)?;
         let answer = walk(driver, kept);
         Ok(driver.check().resume_ends(resuming, answer))
     }
@@ -324,14 +324,18 @@ impl<'s> Typing<'s> {
             opened,
         } = resuming;
         if !self.bracket_closes(opened) {
-            let gave = self.walk_gave(Verdict::Term, Vec::new());
+            let gave = self.walk_gave(Verdict::Term, Vec::new(), false);
             return (answer, gave);
         }
+        // Read where the walk stood, before the count stands where the
+        // driver does again.
+        let new_value_stands = self.position_here().new_value_stands();
         self.count_resumed(count);
         self.stand_back(aside);
         self.refine_to(refined);
         let members = self.undecided_since(around).to_vec();
-        let gave = self.walk_gave(self.verdict_since(around), members);
+        let verdict = self.verdict_since(around);
+        let gave = self.walk_gave(verdict, members, new_value_stands);
         self.bound_since(around);
         (answer, gave)
     }
@@ -440,7 +444,7 @@ impl<'s> Typing<'s> {
         write: impl FnOnce(&mut D) -> T,
     ) -> T {
         let check = driver.check();
-        let front = check.front_begins(depth.0);
+        let front = check.front_begins(depth);
         let opened = check.bracket_opens();
         let written = write(driver);
         let check = driver.check();
@@ -589,8 +593,11 @@ pub struct Resuming {
 /// those the checker runs, the bodies and the entries of labels in work
 /// (`termination.rs`, `Stood`), the refinement in force, and the lambdas
 /// open and the type position around; the walk taken up stands there
-/// again, whatever stands where it is taken up.
-#[derive(Clone, Copy, Debug)]
+/// again, whatever stands where it is taken up. It is not `Copy`, and
+/// `Check::resumed` takes it: a walk is taken up once. It is `Clone` for
+/// a driver that keeps it where an attempt given up may take the walk
+/// back, as the entry of an unknown does, which clones it to take it up.
+#[derive(Clone, Debug)]
 #[must_use]
 pub struct Later {
     /// Where the count stood at the part (`CountStood`).

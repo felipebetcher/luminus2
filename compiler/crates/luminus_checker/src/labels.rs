@@ -170,7 +170,7 @@ pub(crate) fn label<'s>(
     // the sequence solves, so that its ends are told from any other.
     let own = unknown_type(check, at_node(node))?;
     let own = check.as_expected(&own)?;
-    let statement = writing.statement;
+    let statement = writing.statement.clone();
     let kind = check.position_here().kind();
     let names: Vec<Option<&'s str>> = written
         .iter()

@@ -10,7 +10,7 @@
 //! bound at the cost of its type written back.
 
 use luminus_conversion::for_rules::ConvertingForRules;
-use luminus_count::for_rules::{BeganForRules, CountingForRules};
+use luminus_count::for_rules::{BeganForRules, CountingForRules, WalkGaveForRules};
 use luminus_typing::for_rules::{TypedForRules, TypingForRules};
 use luminus_work::entries::Leaned;
 use luminus_work::for_rules::WorkForRules;
@@ -847,7 +847,8 @@ impl<'s> Writing<'s> {
     /// Decides what the name of a statement reserved in front is, once
     /// its part was walked, by what the walk typed (`WalkGave`): a
     /// binding of the part, a new value, or a binding that leans on
-    /// `members`, not decided yet. O(1).
+    /// `members`, not decided yet. It spends what the walk gave, and
+    /// answers what the sequence of the statement holds of it. O(1).
     ///
     /// # Errors
     ///
@@ -855,10 +856,12 @@ impl<'s> Writing<'s> {
     pub fn settle_reserved(
         &mut self,
         reserved: Reserved,
-        gave: &luminus_count::log::WalkGave,
-    ) -> Result<(), Refusal> {
+        gave: luminus_count::log::WalkGave,
+    ) -> Result<luminus_count::log::WalkHeld, Refusal> {
         self.alive(gave.attempt())?;
-        let (verdict, members) = (gave.verdict(), gave.members());
+        self.walk_spent();
+        let held = gave.held();
+        let (verdict, members) = (held.verdict(), held.members());
         let local = reserved.local;
         let depth = self.work().builder.unknown_depth(reserved.value);
         // The binder of the name, the innermost of the scope of the value.
@@ -895,7 +898,7 @@ impl<'s> Writing<'s> {
         }
         self.give_entry(reserved.value, term, Showing::of_type(shown))?;
         self.reserved_gave(reserved.value, verdict, members);
-        Ok(())
+        Ok(held)
     }
 }
 

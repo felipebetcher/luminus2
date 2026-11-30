@@ -275,16 +275,16 @@ pub(crate) fn bound_constant<'s>(
 pub(crate) fn settle(
     check: &mut Walking<'_>,
     reservation: Reservation,
-    gave: &luminus_rules::WalkGave,
+    gave: luminus_rules::WalkGave,
 ) -> Stopping<()> {
     let verdict = gave.verdict();
     let local = reservation.reserved.local();
     let unknown = reservation.reserved.unknown();
-    check.settle_reserved(reservation.reserved, gave)?;
+    let held = check.settle_reserved(reservation.reserved, gave)?;
     decided_late(check, Value::Local(local))?;
     check.reservation_closed(unknown);
     if !check.sequence_ended(reservation.serial) && verdict != Verdict::Term {
-        check.held_late(reservation.serial, gave.clone());
+        check.held_late(reservation.serial, held);
     }
     Ok(())
 }

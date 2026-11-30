@@ -777,7 +777,7 @@ fn join_point<'s>(
             "values.md#loop",
         ));
     };
-    let statement = writing.statement;
+    let statement = writing.statement.clone();
     let outcome =
         luminus_checker_tokens::in_front::write_in_front(check, statement, (), |check, ()| {
             join_in(
@@ -2295,7 +2295,7 @@ pub(crate) fn local_recursion<'s>(
     let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
-    let statement = writing.statement;
+    let statement = writing.statement.clone();
     let joined =
         luminus_checker_tokens::in_front::write_in_front(check, statement, (), |check, ()| {
             recursive_join(check, &mut writing, node, label, (type_, names), body)

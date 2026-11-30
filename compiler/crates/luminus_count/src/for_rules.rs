@@ -46,6 +46,19 @@ use luminus_work::run::Rule;
 use luminus_work::run::Spot;
 use luminus_work::run::Wrong;
 
+/// What a `WalkGave` offers the layers above the count and no one else:
+/// the rule that settles a statement reserved for the walk spends it.
+pub trait WalkGaveForRules {
+    /// What the sequence of the statement holds of it (`WalkGave::held`).
+    fn held(self) -> crate::log::WalkHeld;
+}
+
+impl WalkGaveForRules for crate::log::WalkGave {
+    fn held(self) -> crate::log::WalkHeld {
+        crate::log::WalkGave::held(self)
+    }
+}
+
 /// What a `Began` offers the layers above the count and no one else.
 pub trait BeganForRules {
     /// The calls that are no term typed before the part was walked
@@ -172,8 +185,8 @@ pub trait CountingForRules<'s> {
     fn found_definition_ends(&mut self, counted: bool) {
         CountingForRules::counting_for_rules_mut(self).found_definition_ends(counted)
     }
-    fn front_begins(&mut self, began: Option<u32>) -> Option<u32> {
-        CountingForRules::counting_for_rules_mut(self).front_begins(began)
+    fn front_begins(&mut self, depth: crate::log::StatementDepth) -> Option<u32> {
+        CountingForRules::counting_for_rules_mut(self).front_begins(depth)
     }
     fn front_ends(&mut self) {
         CountingForRules::counting_for_rules_mut(self).front_ends()
@@ -511,8 +524,16 @@ pub trait CountingForRules<'s> {
     fn settle_owed(&mut self) -> Result<Faults<'s>, Wrong> {
         CountingForRules::counting_for_rules_mut(self).settle_owed()
     }
-    fn walk_gave(&self, verdict: Verdict, members: Vec<Leaned>) -> crate::log::WalkGave {
-        CountingForRules::counting_for_rules(self).walk_gave(verdict, members)
+    fn walk_gave(
+        &mut self,
+        verdict: Verdict,
+        members: Vec<Leaned>,
+        new_value_stands: bool,
+    ) -> crate::log::WalkGave {
+        CountingForRules::counting_for_rules_mut(self).walk_gave(verdict, members, new_value_stands)
+    }
+    fn walk_spent(&mut self) {
+        CountingForRules::counting_for_rules_mut(self).walk_spent()
     }
     fn statement_leans(&mut self, spot: Spot) {
         CountingForRules::counting_for_rules_mut(self).statement_leans(spot)

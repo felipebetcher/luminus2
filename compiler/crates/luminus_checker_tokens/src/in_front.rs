@@ -67,8 +67,8 @@ pub fn write_in_front<'s, L: crate::layer::ReachesTokens<'s>, P, T>(
 /// part in no type of it (`Check::erased_in_front_of`).
 pub fn erased_statement_here(check: &Tokens<'_>) -> bool {
     let depth = match check.frames.last::<Front>() {
-        Some(Front::Writing(writing)) => writing.statement,
-        Some(Front::Body(_, begun, _, _)) => *begun,
+        Some(Front::Writing(writing)) => &writing.statement,
+        Some(Front::Body(_, begun, _, _)) => begun,
         Some(Front::Closed) | None => return false,
     };
     check.erased_in_front_of(depth)
@@ -92,7 +92,8 @@ pub fn take<'s>(check: &mut Tokens<'s>) -> Option<Writing<'s>> {
                     }
                 })
             }
-            &Front::Body(expected, begun, ends, lent) => {
+            Front::Body(expected, begun, ends, lent) => {
+                let (expected, begun, ends, lent) = (*expected, begun.clone(), *ends, *lent);
                 Box::new(move |front| *front = Front::Body(expected, begun, ends, lent))
             }
             Front::Closed => Box::new(|_| {}),
@@ -173,8 +174,8 @@ pub(crate) fn bound_as(
 /// a statement; none where none does.
 pub(crate) fn statement_began(check: &Tokens<'_>) -> Option<StatementDepth> {
     match check.frames.last::<Front>()? {
-        Front::Writing(writing) => Some(writing.statement),
-        Front::Body(_, begun, _, _) => Some(*begun),
+        Front::Writing(writing) => Some(writing.statement.clone()),
+        Front::Body(_, begun, _, _) => Some(begun.clone()),
         Front::Closed => None,
     }
 }
@@ -249,7 +250,7 @@ pub fn opened_local(
     };
     writing.reserve(check, count);
     let mut bindings = Vec::with_capacity(count);
-    let statement = writing.statement;
+    let statement = writing.statement.clone();
     let outcome = write_in_front(check, statement, (), |check, ()| {
         let subject = check.subject();
         let whole = check.variable(Fresh::NEW, local)?;
@@ -308,7 +309,7 @@ pub fn taken_apart(
         return Ok(false);
     }
     let mut bindings = Vec::new();
-    let statement = writing.statement;
+    let statement = writing.statement.clone();
     let outcome = write_in_front(check, statement, (), |check, ()| {
         // It takes the proof apart here, so it reads the indices of its type
         // where it stands (`alone`).
@@ -393,7 +394,7 @@ fn bind_as<'s>(
 ) -> Stopping<luminus_rules::Local> {
     writing.reserve(check, 1);
     let sequence = &mut writing.sequence;
-    let binding = write_in_front(check, writing.statement, typed, |check, typed| {
+    let binding = write_in_front(check, writing.statement.clone(), typed, |check, typed| {
         check.bind_in_front(sequence, (typed, began), Some(&text), constant)
     })?;
     // Entered once, under the name it has from here on.
@@ -446,7 +447,7 @@ pub(crate) fn reserved_local(
     let sequence = &mut writing.sequence;
     let made = write_in_front(
         check,
-        writing.statement,
+        writing.statement.clone(),
         placeholder,
         |check, placeholder| check.reserve(sequence, placeholder, began, Some(&text)),
     );
@@ -813,7 +814,7 @@ impl<'s> Writing<'s> {
         // What was held late of this sequence: the log keeps it, since a
         // sequence may end inside an attempt, which only takes the log
         // back to its mark.
-        let gave: Vec<luminus_rules::WalkGave> = check
+        let gave: Vec<luminus_rules::WalkHeld> = check
             .logs
             .held_late
             .iter()

@@ -219,9 +219,16 @@ pub struct Apart {
 /// Where a statement of the sequence in work began: the event that marks
 /// it in the log, where something is counted (`Check::statement_depth`),
 /// how many erased positions stood around it, and how many locals the
-/// region held then.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct StatementDepth(pub Option<u32>, pub u32, pub crate::value::LocalsMade);
+/// region held then. Only `statement_depth` makes one, for one
+/// statement: it is not `Copy`, so a driver gives it to the frame of the
+/// statement it marks, and copies it only out of that frame
+/// (`Check::in_front`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct StatementDepth(
+    pub(crate) Option<u32>,
+    pub(crate) u32,
+    pub(crate) crate::value::LocalsMade,
+);
 
 impl StatementDepth {}
 
@@ -271,22 +278,46 @@ impl Began {
 /// whether it holds a call that is no term, and the members not decided
 /// yet it leans on. Only the rules make one, so whoever settles a
 /// statement reserved for the walk (`Check::settle_reserved`) settles it
-/// by what the walk typed.
-#[derive(Clone, Debug)]
+/// by what the walk typed. It is spent once, by a rule: the statement in
+/// work holds it (`walk_gives`), the statement reserved for the walk is
+/// settled by it (`settle_reserved`), or it stands nowhere, for a reason
+/// the rules check (`given_nowhere`). It is neither `Clone` nor dropped
+/// unsaid.
+#[derive(Debug)]
+#[must_use]
 pub struct WalkGave {
     verdict: Verdict,
     members: Vec<Leaned>,
     /// The attempt it was made in (`Attempts`).
     attempt: u32,
+    /// Whether a call that is no term may stand where the walk stood:
+    /// where none may, the rules refused it there (rule 6 of
+    /// `language/theory.md`, Rules).
+    new_value_stands: bool,
 }
 
 impl WalkGave {
     /// What a walk taken up typed, made in the attempt open now.
-    pub(crate) fn new(verdict: Verdict, members: Vec<Leaned>, attempt: u32) -> Self {
+    pub(crate) fn new(
+        verdict: Verdict,
+        members: Vec<Leaned>,
+        attempt: u32,
+        new_value_stands: bool,
+    ) -> Self {
         Self {
             verdict,
             members,
             attempt,
+            new_value_stands,
+        }
+    }
+
+    /// What the sequence of a statement reserved for the walk holds of it
+    /// (`Check::settle_reserved`), which spends it.
+    pub(crate) fn held(self) -> WalkHeld {
+        WalkHeld {
+            verdict: self.verdict,
+            members: self.members,
         }
     }
 
@@ -306,6 +337,42 @@ impl WalkGave {
     pub fn attempt(&self) -> u32 {
         self.attempt
     }
+}
+
+/// What a walk taken up typed in a statement reserved in front, which
+/// the sequence of that statement holds where it ends
+/// (`Sequence::holds_walk`): made only by the rule that settles the
+/// statement (`Check::settle_reserved`).
+#[derive(Clone, Debug)]
+pub struct WalkHeld {
+    verdict: Verdict,
+    members: Vec<Leaned>,
+}
+
+impl WalkHeld {
+    /// Whether it holds a call that is no term.
+    #[must_use]
+    pub fn verdict(&self) -> Verdict {
+        self.verdict
+    }
+
+    /// The members not decided yet it leans on.
+    #[must_use]
+    pub fn members(&self) -> &[Leaned] {
+        &self.members
+    }
+}
+
+/// Why what a walk taken up typed stands nowhere (`Check::given_nowhere`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Nowhere {
+    /// It holds no call that is no term and leans on nothing, or none
+    /// may stand where the walk stood, where the rules refused it in
+    /// place: there is nothing to hold. The rules refuse it otherwise.
+    Term,
+    /// The walk ended in a jump, a call of a loop, whose value is the
+    /// loop's and is held where the loop gives it.
+    Jump,
 }
 
 /// What a sequence holds of the calls bound in front of its statements:
@@ -1088,6 +1155,11 @@ pub struct Count {
     /// in the sequence, where it runs, and its events nowhere, so the
     /// replay refuses it (`Wrong::Misplaced`).
     pub front_out_of_place: bool,
+    /// How many walks taken up gave what no rule was told yet
+    /// (`walk_gave`): each is spent by `walk_gives`, `settle_reserved` or
+    /// `given_nowhere`, and a statement that ends with one unspent is
+    /// refused at the replay (`Wrong::Misplaced`).
+    pub walks_unsaid: u32,
     /// Each record placed early whose part was then taken, in the order
     /// they were, for an attempt given up to say them placed early again.
     taken_early: Vec<u32>,
@@ -1171,6 +1243,7 @@ pub struct CountMark {
     closed: usize,
     misplaced: bool,
     front_out_of_place: bool,
+    walks_unsaid: u32,
     taken_early: usize,
     pub writing: Vec<u32>,
     positions: Positions,
@@ -1266,6 +1339,7 @@ impl Count {
             closed: Vec::new(),
             misplaced: false,
             front_out_of_place: false,
+            walks_unsaid: 0,
             taken_early: Vec::new(),
             engine: None,
             demanded: Vec::new(),
@@ -1404,6 +1478,7 @@ impl Count {
         self.closed.clear();
         self.misplaced = false;
         self.front_out_of_place = false;
+        self.walks_unsaid = 0;
         self.subjects.clear();
         self.taken_early.clear();
         self.engine = None;
@@ -1463,6 +1538,7 @@ impl Count {
             closed,
             misplaced,
             front_out_of_place,
+            walks_unsaid,
             taken_early,
             // It runs only where no attempt is open (`count_finished`).
             engine: _,
@@ -1489,6 +1565,7 @@ impl Count {
             closed: closed.len(),
             misplaced: *misplaced,
             front_out_of_place: *front_out_of_place,
+            walks_unsaid: *walks_unsaid,
             taken_early: taken_early.len(),
             writing: writing.clone(),
             positions: positions.clone(),
@@ -1557,6 +1634,7 @@ impl Count {
         self.closed.truncate(mark.closed);
         self.misplaced = mark.misplaced;
         self.front_out_of_place = mark.front_out_of_place;
+        self.walks_unsaid = mark.walks_unsaid;
         for &record in &self.taken_early[mark.taken_early..] {
             if (record as usize) < mark.records {
                 self.records[record as usize].early = true;
@@ -1596,6 +1674,7 @@ impl Count {
             closed: _,
             misplaced: _,
             front_out_of_place: _,
+            walks_unsaid: _,
             taken_early: _,
             writing: _,
             positions,
@@ -1896,8 +1975,14 @@ impl<'s> Counting<'s> {
 
     /// What a walk taken up typed and did not bind, made in the attempt
     /// open now. O(1).
-    pub(crate) fn walk_gave(&self, verdict: Verdict, members: Vec<Leaned>) -> WalkGave {
-        WalkGave::new(verdict, members, self.attempt_now())
+    pub(crate) fn walk_gave(
+        &mut self,
+        verdict: Verdict,
+        members: Vec<Leaned>,
+        new_value_stands: bool,
+    ) -> WalkGave {
+        self.count.walks_unsaid += 1;
+        WalkGave::new(verdict, members, self.attempt_now(), new_value_stands)
     }
 
     /// The calls typed in a statement that ends and bound nowhere that
@@ -2743,12 +2828,39 @@ impl<'s> Counting<'s> {
     /// `Misplaced` where the walk was taken up in an attempt given up.
     pub fn walk_gives(&mut self, gave: WalkGave) -> Result<(), Wrong> {
         self.alive(gave.attempt)?;
+        self.walk_spent();
         let holds = Holds {
             verdict: gave.verdict,
             members: gave.members,
         };
         self.gives(&holds);
         Ok(())
+    }
+
+    /// Says that what a walk taken up typed stands nowhere, for `why`.
+    ///
+    /// # Errors
+    ///
+    /// `NewValueInsideExpression` where it is said a term and holds a call
+    /// that is no term, or leans on a member not decided yet, where such a
+    /// call may stand, which a statement would have to hold; `Misplaced` where the walk was taken
+    /// up in an attempt given up.
+    pub fn given_nowhere(&mut self, gave: WalkGave, why: Nowhere) -> Result<(), Wrong> {
+        self.alive(gave.attempt)?;
+        self.walk_spent();
+        match (why, gave.verdict) {
+            (Nowhere::Term, Verdict::Term) | (Nowhere::Jump, _) => Ok(()),
+            (Nowhere::Term, _) if !gave.new_value_stands => Ok(()),
+            (Nowhere::Term, Verdict::NoTerm | Verdict::Undecided) => {
+                Err(Wrong::NewValueInsideExpression)
+            }
+        }
+    }
+
+    /// Says that a rule was told what a walk taken up gave (`walk_gave`).
+    /// O(1).
+    pub(crate) fn walk_spent(&mut self) {
+        self.count.walks_unsaid = self.count.walks_unsaid.saturating_sub(1);
     }
 
     /// Says that what was just written holds what a sequence holds: a
@@ -3097,11 +3209,8 @@ impl<'s> Counting<'s> {
             );
         }
         self.count.push(Event::Begins);
-        StatementDepth(
-            Some(self.count.events.len() as u32 - 1),
-            0,
-            self.state().region().locals_made(),
-        )
+        let event = self.count.events.len() as u32 - 1;
+        StatementDepth(Some(event), 0, self.state().region().locals_made())
     }
 
     /// Whether a part walked now, where nothing runs, may be bound in
@@ -3110,7 +3219,7 @@ impl<'s> Counting<'s> {
     /// since. A part in a type, or in an erased argument of a statement
     /// that runs, has no statement there. O(1).
     #[must_use]
-    pub fn erased_in_front_of(&self, depth: StatementDepth) -> bool {
+    pub fn erased_in_front_of(&self, depth: &StatementDepth) -> bool {
         self.count.positions.in_no_type_since(depth.1)
     }
 

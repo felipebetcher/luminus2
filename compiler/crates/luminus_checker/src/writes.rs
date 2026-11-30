@@ -695,7 +695,7 @@ pub(crate) fn opened<'s>(
     let mut bindings = Vec::with_capacity(names.len());
     // The name is opened where the statement in front stands, its use
     // and all.
-    let statement = writing.statement;
+    let statement = writing.statement.clone();
     let outcome =
         luminus_checker_tokens::in_front::write_in_front(check, statement, (), |check, ()| {
             let subject = check.subject();

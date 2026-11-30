@@ -474,8 +474,11 @@ The block in work is the check's writer (`Check::work`).
   `Check::part_apart`, and nothing inside it is read before it is
   taken. A driver that
   walks a part later than where it stands marks the place
-  (`Check::later`) and walks it inside `Check::resumed`: its events are
-  replayed where the part stands. The rules keep nothing of a search:
+  (`Check::later`) and walks it inside `Check::resumed`, which takes the
+  `Later`: its events are replayed where the part stands. What the walk
+  typed, a `WalkGave`, is spent once by a rule (`walk_gives`,
+  `settle_reserved`, `given_nowhere`), and a statement that ends with
+  one unspent is refused at the replay (`Misplaced`). The rules keep nothing of a search:
   whoever searches what a path has left reads the log through a view
   that writes nothing (`count/logged.rs`), and each event has a stamp
   given once, never taken back, so a reader finds by itself how much of
@@ -695,7 +698,9 @@ The block in work is the check's writer (`Check::work`).
   mark of the calls raised that the part's `Began` holds
   (`Check::front_needed`, `stands_leaning`), and the entry of a label
   holds what it raised in its sequence from the mark `label_begins` made
-  (`LabelEntry::ends`): no driver holds such a mark (`Raised`).
+  (`LabelEntry::ends`): no driver holds such a mark (`Raised`). A
+  `StatementDepth` is made only by `statement_depth`, for one
+  statement, and is not `Copy`.
   A statement reserved in front (`Check::reserve`, `writer/writes.rs`)
   binds its name before its part is walked: its value is an unknown of
   the scope where it stands, and the name's value is a second unknown,

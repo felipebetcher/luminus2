@@ -232,9 +232,9 @@ impl InAttempt<Sequence> {
     /// statement reserved in it (`Check::settle_reserved`): what it holds
     /// already where it ends (`SequenceHeld`). A sequence of an attempt given up
     /// holds nothing more: every rule that reads it refuses it.
-    pub fn holds_walk(&mut self, check: &mut Typing<'_>, gave: &luminus_count::log::WalkGave) {
+    pub fn holds_walk(&mut self, check: &mut Typing<'_>, held: &luminus_count::log::WalkHeld) {
         if let Ok(sequence) = self.open(check) {
-            sequence.hold(check, gave.verdict(), gave.members());
+            sequence.hold(check, held.verdict(), held.members());
         }
     }
 
@@ -3143,7 +3143,8 @@ fn missing(arm: Arm) -> Wrong {
 impl<'s> Typing<'s> {
     /// Says that what was typed since `mark` stands in the sequence and no
     /// longer in the statement in work: the entry of a label, whose calls
-    /// give the value of the sequence from there. The sequence holds it
+    /// give the value of the sequence from there, the mark made where the
+    /// label began (`LabelEntry::ends`). The sequence holds it
     /// (`sequence_ends`). O(the members leaned on since).
     ///
     /// # Errors

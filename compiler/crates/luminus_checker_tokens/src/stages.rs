@@ -268,7 +268,7 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
             return Ok::<_, luminus_checker_state::checker::Stop>(Staged::NotMine);
         };
         // The search reads the path to where the request stood.
-        let stood = luminus_checker_state::path_index::stand_at(check, Some(later));
+        let stood = luminus_checker_state::path_index::stand_at(check, later.stands_at());
         // Taken up once what it waited on is solved, the search says
         // nothing where nothing answers: a part that waited on its type,
         // as a lambda's environment, answers it (`luminus_checker`, `environment.rs`), and
@@ -298,10 +298,13 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
                 return Ok(Staged::NotMine);
             }
             let expected = check.as_type(type_)?;
-            let (built, _) = luminus_rules::Typing::resumed(check, later, (), |check, ()| {
-                crate::called::built(check, node, expected)?
-                    .ok_or_else(|| crate::called::no_value(check, node))
-            })?;
+            let (built, gave) =
+                luminus_rules::Typing::resumed(check, later.clone(), (), |check, ()| {
+                    crate::called::built(check, node, expected)?
+                        .ok_or_else(|| crate::called::no_value(check, node))
+                })?;
+            // A value built of constructors calls nothing.
+            check.given_nowhere(gave, luminus_rules::Nowhere::Term)?;
             let fitted = check.fill_unknown(unknown, built?)?;
             luminus_checker_asking::unify::fitted_at(check, fitted, at)?;
             return Ok(Staged::Solved);
@@ -349,16 +352,19 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
         let Some((local, path)) = path else {
             return Ok(Staged::Solved);
         };
-        let (used, _) = luminus_rules::Typing::resumed(check, later, (), |check, ()| {
-            let subjects: Vec<luminus_rules::Subject> =
-                path.iter().map(|_| check.subject()).collect();
-            let mut part = check.variable(luminus_rules::Fresh::NEW, local)?;
-            for (field, subject) in path.into_iter().zip(subjects.into_iter().rev()) {
-                let whole = crate::checked::inferred_here(check, part)?;
-                part = check.projection(luminus_rules::Fresh::NEW, whole, &subject, field)?;
-            }
-            Ok::<_, luminus_checker_state::checker::Stop>(part)
-        })?;
+        let (used, gave) =
+            luminus_rules::Typing::resumed(check, later.clone(), (), |check, ()| {
+                let subjects: Vec<luminus_rules::Subject> =
+                    path.iter().map(|_| check.subject()).collect();
+                let mut part = check.variable(luminus_rules::Fresh::NEW, local)?;
+                for (field, subject) in path.into_iter().zip(subjects.into_iter().rev()) {
+                    let whole = crate::checked::inferred_here(check, part)?;
+                    part = check.projection(luminus_rules::Fresh::NEW, whole, &subject, field)?;
+                }
+                Ok::<_, luminus_checker_state::checker::Stop>(part)
+            })?;
+        // A token or a fact read along fields calls nothing.
+        check.given_nowhere(gave, luminus_rules::Nowhere::Term)?;
         drop(used?);
         Ok(Staged::Solved)
     });

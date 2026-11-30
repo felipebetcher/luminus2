@@ -301,8 +301,8 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
         (expected, node, text.to_owned())
     });
     let resumed = luminus_checker_state::checker::where_entry_stands(check, there, |check| {
-        let later = &walk.later;
-        luminus_rules::Typing::resumed(check, later, walk.step, |check, step| {
+        let stands_at = walk.later.stands_at();
+        luminus_rules::Typing::resumed(check, walk.later, walk.step, |check, step| {
             // Moves, and the tokens a call of a loop is given, are found
             // where their request stood: the search reads the path to
             // there, not to where the body of the loop ended.
@@ -310,7 +310,7 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
                 step,
                 Taken::Tokens(TokensStep::Moves(_)) | Taken::Walk(Step::Turn { .. })
             )
-            .then(|| luminus_checker_state::path_index::stand_at(check, Some(later)));
+            .then(|| luminus_checker_state::path_index::stand_at(check, stands_at));
             let outcome =
                 in_its_place(check, step, chosen, place).map(|typed| check.taken_up(typed));
             if let Some(stood) = stood {
@@ -327,26 +327,21 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
     let typed = outcome.map_err(|stop| blame(check, stop, at))?;
     // What a statement reserved in front binds is decided now: its
     // sequence, and the functions around it, leaned on it until then.
-    let reserved = walk.place.is_some();
     let raised = gave.verdict();
-    let gave = match walk.place {
-        Some(place) => crate::front::settle(check, place.reservation, &gave).map(|()| None)?,
-        None => Some(gave),
-    };
-    if !reserved && !jump && raised != luminus_rules::Verdict::Term {
+    match walk.place {
+        Some(place) => crate::front::settle(check, place.reservation, gave)?,
+        // What a jump gives is the loop's, held where the loop gives it.
+        None if jump => check.given_nowhere(gave, luminus_rules::Nowhere::Jump)?,
         // The call gives a new value: the statement that binds it must
         // know before its name is bound.
-        if walk.statement.is_some()
+        None if raised != luminus_rules::Verdict::Term
+            && walk.statement.is_some()
             && check
                 .token_frames()
                 .last::<luminus_checker_tokens::in_front::OpenStatement>()
                 .map(|open| open.0)
-                == walk.statement
+                != walk.statement =>
         {
-            if let Some(gave) = gave {
-                check.walk_gives(gave)?;
-            }
-        } else if walk.statement.is_some() {
             return Err(check.state.error_found_by(
                 Code::CannotInfer,
                 "syntax.md#application",
@@ -356,6 +351,10 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
                 ),
             ));
         }
+        None if walk.statement.is_some() => check.walk_gives(gave)?,
+        // No statement stood where the walk did: what it typed is a term,
+        // or the rules refuse it.
+        None => check.given_nowhere(gave, luminus_rules::Nowhere::Term)?,
     }
     // The part is written where the walk stood, under what its branches
     // learned: a function or a tuple is bound with its type, written

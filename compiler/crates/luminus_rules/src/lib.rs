@@ -67,8 +67,8 @@ pub use luminus_count::action::{Ran, Reason};
 pub use luminus_count::here::{Here, Standing};
 pub use luminus_count::layer::Counting;
 pub use luminus_count::log::{
-    Began, Computes, Fault, Faults, FoundFor, Logged, MarkInside, StatementDepth, StuckAt, Subject,
-    WalkGave,
+    Began, Computes, Fault, Faults, FoundFor, Logged, MarkInside, Nowhere, StatementDepth, StuckAt,
+    Subject, WalkGave, WalkHeld,
 };
 pub use luminus_count::logged::LoggedEvent;
 pub use luminus_count::replay::compiled::Copy;

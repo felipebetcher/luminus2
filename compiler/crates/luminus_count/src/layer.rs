@@ -6,6 +6,7 @@
 //! Time: a mark is O(1); a rollback what was logged and kept since.
 //! Space: the log.
 
+use crate::log::StatementDepth;
 use crate::log::{Count, CountMark};
 use crate::memos::{CountMemos, CountMemosMark};
 use luminus_conversion::layer::{Converting, ConvertingMark};
@@ -160,9 +161,10 @@ impl<'s> Counting<'s> {
         }
     }
 
-    /// A statement in front of the statement that began at `began`
+    /// A statement in front of the statement that began at `depth`
     /// begins, where nothing is erased: its events stand there. O(1).
-    pub(crate) fn front_begins(&mut self, began: Option<u32>) -> Option<u32> {
+    pub(crate) fn front_begins(&mut self, depth: StatementDepth) -> Option<u32> {
+        let began = depth.0;
         // A statement where something is counted takes in front of it
         // only what was walked where something is: the term of one
         // written from where nothing is would run, and its events would

@@ -95,7 +95,7 @@ luminus_checker_state::logs! {
     /// What a statement reserved in front of a statement of a sequence
     /// gave once its part was walked, for the sequence to hold when it
     /// ends (`luminus_checker`, `front.rs`, `settle`).
-    held_late: Appended<(u32, luminus_rules::WalkGave)>,
+    held_late: Appended<(u32, luminus_rules::WalkHeld)>,
     /// The second name of each place kept for a step that waits, which
     /// holds what its block leaves (`waiting.rs`, `reserve_place`).
     rests: Appended<Local>,
@@ -156,7 +156,7 @@ impl<'s> Tokens<'s> {
 
     /// What the statement reserved in front in the sequence `serial`
     /// gave, held to its end.
-    pub fn held_late(&mut self, serial: u32, gave: luminus_rules::WalkGave) {
+    pub fn held_late(&mut self, serial: u32, gave: luminus_rules::WalkHeld) {
         self.logs.held_late.push((serial, gave));
     }
 

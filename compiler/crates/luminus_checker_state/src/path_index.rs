@@ -457,11 +457,11 @@ pub fn later(check: &mut Checker<'_>) -> Later {
     later
 }
 
-/// Where the search in work stands from here: where `later` marked the
-/// part it fills, or, with none, where the walk stands. The answer is
-/// where it stood, to stand there again.
-pub fn stand_at(check: &mut Checker<'_>, later: Option<&Later>) -> Option<u32> {
-    let at = later.and_then(Later::stands_at);
+/// Where the search in work stands from here: at the event where a
+/// `Later` marked the part it fills (`Later::stands_at`), or, with none,
+/// where the walk stands. The answer is where it stood, to stand there
+/// again.
+pub fn stand_at(check: &mut Checker<'_>, at: Option<u32>) -> Option<u32> {
     std::mem::replace(&mut check.state.index.standing_at, at)
 }
 

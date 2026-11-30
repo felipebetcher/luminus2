@@ -1446,7 +1446,7 @@ impl Rows {
             .map(|(name, _, _)| statement.token_text(*name))
             .collect();
         let carried = crate::loops::carried(check, body, &texts)?;
-        let at = writing.statement;
+        let at = writing.statement.clone();
         let local =
             luminus_checker_tokens::in_front::write_in_front(check, at, (), |check, ()| {
                 Self::join_in(

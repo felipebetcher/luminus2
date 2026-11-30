@@ -811,8 +811,11 @@ pub(super) fn moved_through<'s>(
             for &argument in &instance.arguments {
                 given.push((None, value_operand(check, node, argument)?));
             }
-            let bound =
-                crate::in_front::write_in_front(check, statement, given, |check, given| {
+            let bound = crate::in_front::write_in_front(
+                check,
+                statement.clone(),
+                given,
+                |check, given| {
                     let began = check.began();
                     let at = instance_mentioned(check, instance)?;
                     let applied = crate::called::call_written(
@@ -823,7 +826,8 @@ pub(super) fn moved_through<'s>(
                         &mut crate::called::no_entry,
                     )?;
                     crate::in_front::opened(check, node, began, applied, 1)
-                })?;
+                },
+            )?;
             match bound.as_deref() {
                 Some(&[bound]) => Some(bound),
                 _ => return Err(no_room(check, node)),

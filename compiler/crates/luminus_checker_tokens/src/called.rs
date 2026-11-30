@@ -432,7 +432,7 @@ pub(crate) fn answered_last(
         }
         Some((_, crate::Answer::AtItsStatementEnd)) => {
             let later = path_index::later(check);
-            let stands = later;
+            let stands = later.clone();
             let type_ = parameter.expected.type_();
             let (request, typed) = luminus_checker_asking::unify::unknown_at(
                 check,
