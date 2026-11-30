@@ -1,0 +1,20 @@
+// memory.md, Layout (607-695) and Size and alignment (697-707).
+(size, align) = std.memory;
+(Text) = std.effects;
+// a type of no constructor is `.Record(.End, 0, 1)`
+Never = free type { };
+never_layout = ghost function () -> Equal(T = Layout, left = layout(Never), right = .Record(fields = .End, size = 0, align = 1)) { .Reflexivity };
+// a type of class `ghost` is `.Record(.Erased(.End), 0, 1)`
+ghost_layout = ghost function () -> Equal(T = Layout, left = layout(Natural), right = .Record(fields = .Erased(rest = .End), size = 0, align = 1)) { .Reflexivity };
+// a fixed integer
+u64_layout = ghost function () -> Equal(T = Layout, left = layout(u64), right = .Scalar(kind = .Number(signed = .No), size = 8, align = 8)) { .Reflexivity };
+// 702-704: `Array(Byte, size(u64))` and `Array(Byte, 8)` are one type.
+one_type = ghost function (a: Array(Byte, size(u64))) -> Array(Byte, 8) { a };
+// a record of a byte and a u64: size 16, align 8
+Pair = free type { (b: u8, n: u64) };
+pair_size = ghost function () -> size(Pair) == 16 { .Reflexivity };
+// `layout` is stuck at `Text`
+text_stuck = ghost function () -> size(Text) == 0 { .Reflexivity }; // expected LUS2001: stuck
+// 705-707: `size(Array(T, n))` is above zero exactly when `n` and
+// `size(T)` are, for open `T` and `n`.
+open = ghost function (T: free Type, n: Natural, big: 0 < n, sized: 0 < size(T)) -> Not(size(Array(T, n)) == 0) { _ };

@@ -640,3 +640,228 @@ tests show each item but the limit of memory.
 **Verdict: partial.** A variable of the program given to a binder of a
 function the checker runs is reported twice, LUS2029 and LUS2030, where
 the rule (and `closed.rs`'s own comment) has one error.
+
+## memory.md
+
+### `memory.md#addresses`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 5-13: an address is a value of `Pointer(T)`, the role `Pointer`; one word, `free` whatever `T` | the role's table row `Table::Address` (`checker/src/definition.rs:1228`), its layout `.Scalar(.Address, 8, 8)` (`conversion/src/layout.rs:868`) | — |
+| 16-17: a `Pointer` gives no right: a read or a write asks an access | the rules of a cell (`typing/src/cells.rs`) | `tests/memory/` |
+| 17-20: an allocation and an offset; two cells with a size of two allocations are at two addresses; a cell of no size is at any address, so `bounded`, `apart`, `expose` ask `sized` | `conversion/src/addresses.rs:157-234` (`allocation`, `of_two_allocations`); the `sized` premise is in `memory.lus`. **`of_two_allocations` answers apart whatever the size**; its readers are the relation of tokens (`checker_tokens/src/relation.rs:97-151`), where apart means no cell in common, which holds of an empty cell too, and not decided equality of numbers (`checker_search/src/equality.rs` does not call it) | not probed |
+| 22-24: every step stays inside its allocation; what an address is of is read off its root | `addresses.rs:157-162` (steps walked to the root) | — |
+| 24-30: the cell of a local with an address, each cell of static memory, a value in read-only data, are allocations; two of two such are apart; two constants may share an address | `addresses.rs:163-205` (`Frame`, `Static`, `ReadOnly`), :223-234 (`ReadOnly` against `ReadOnly` not apart) | `tests/memory/` (`addresses`) |
+| 31-33: any other root: not known, told apart by the search | `addresses.rs:177-182` (none) | — |
+| 35-36: an address outlives its cell | no code: nothing ends an address | — |
+| 38: there is no `+` on a `Pointer` | `checker/src/operators.rs` (an operator at a type that is no number) | `memory-addresses.lus`: `p + 1` LUS2016 |
+| 38-43: `0 < a` and `a + size(T) < 2^64` of every `Pointer` that runs; known where decided arithmetic reads its number: `held_bounded` | the role `held_bounded` of `bytes.lus:392` read by decided arithmetic (not read) | `memory-addresses.lus` (`positive`: `0 < natural(address(at = p))` by `_`) accepted |
+| 43-64: a `Pointer` is made by these forms and no other; `pack`, `unpack`, `to_bytes` make none; `at_cell` and `at_offset` are erased | the library's declarations: each form is an external or a step with its premise | — |
+
+**Verdict: whole** for what has code. The list of the forms that make a
+`Pointer` is the library's: no check of the compiler says "no other".
+
+### `memory.md#a-cell-and-its-content`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 68-71: a cell is an allocation of `memory.lus`, a local with an address, static memory, and each field or element of a record or array in a cell | the rules of a cell (`typing/src/cells.rs`, `field_address`, `cut`) | `tests/memory/` |
+| 71-77: its content is a `Content(T)`, the role | `memory.lus` | — |
+| 79-80: a `T` where a `Content(T)` is expected is its `.Initialized`; so is a constructor of `T` or a call whose type only that place fixes | `checker/src/expression.rs:46-48` (`initialized`; read at its comment) | `tests/memory/` |
+| 81-82: `.Uninitialized` stands in types, in `[.Uninitialized; n]` and for a field written into a cell, never as a value in the program (LUS2024) | `checker_tokens/src/called.rs:578` (named by `rules.md`; not read) | `tests/memory/` (`a-cell-and-its-content`, two programs) |
+| 83-86: a content is full when `.Initialized(v)` and no array in `v` has a cell not full; `Full` decided by the checker | decided arithmetic (`proofs.md`); `rules.md` already shows two readers of "full" (`memory.md#access`) | — |
+
+**Verdict: not read** for 79-82: the places were named, not read.
+
+### `memory.md#records`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 225-227: for a type of one constructor and a tuple, `v.field` names a field at any depth, where the constructor is visible | `typing/src/forms.rs:1133-1187` (`projection`), :853-879 (`record_or_refuse`); visibility LUS4022 at `checker/src/records.rs:127,272` (not read) | `memory-records.lus` |
+| 227-228: a quotient has no path | `matching.rs:996-1001` (a class is no record) | `tests/equality/quotients_errors.lus:20` (LUS2011) |
+| 228-231: a value of several constructors is taken apart by a binding or `match`; in branch `.C`, `v.f` names a field of `.C` | `record_or_refuse` (a `type` whose indices leave one constructor); the refinement | `memory-records.lus`: `t.n` on `Two` LUS2011; inside the branch `.A` accepted |
+| 233-234: the type of a field never reads an index; a path gives no equation of an index | `projection` (the field's type under the parameters and fields before it) | — |
+| 238-241: `v.field` uses that path only; `v` alone every field; a `free` or `ghost` field read any number of times; each `linear` or `tracked` path used exactly once; branches agree path by path | `count/src/replay/uses.rs` (`whole_by_fields`; not read) | `memory-records.lus`: `h.a` and `h.b` each eaten, accepted; `h.b` left, LUS4001 naming `h.b` |
+| 242-243: in branch `.C` the paths are counted in that branch | the count, not read | — |
+| 244-247: `mutable v.field = e;` writes that path only; a whole use is the constructor of the fields as they are, checked in one go | `checker/src/writes.rs` (not read) | `memory-records.lus` (`written`) accepted |
+| 249-252: in the core, projection of a tuple, a constructor, or under a cast; stuck on anything else | `projection`; evaluation | — |
+
+**Verdict: not read** for the count of paths (`uses.rs`) and the write
+of a path; the cases rest on the probe and tests.
+
+### `memory.md#the-cells-of-the-fields`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 270-272: a field mentions a field or a parameter left out that occurs in its type, directly or through a field it mentions | `typing/src/cells.rs:505-533` (`mentioned_before`), `conversion/src/mentions.rs`; module comment :10-12 says "as written", the text "after evaluation with definitions folded" | not probed |
+| 272-275: the cell of a field that mentions others is the some-type of what it mentions, in order, then the field | `cells.rs:910-925` (`FieldCell::Mentions`, a tuple of the mentioned binders then the field), :549-597 (`cell_stands`) | `tests/memory/` (`ArrayList`'s `buffer`) |
+| 276-277: the mend checks the fields against each other | `cells.rs:1372-1442` (`mend_stands`; not read through) | — |
+| 278-279: the cut of a cell of a some-type goes through to the fields of its value | `cells.rs:5-11` (the frame of a some-type: its parameters, then its value's fields) | — |
+
+**Verdict: partial.** The text reads mentions "after evaluation with
+definitions folded"; the code says "as written" (`cells.rs:12`). Not
+probed.
+
+### `memory.md#views`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 283-287: a field whose type mentions erased fields only is at the values the access or the shell states | `typing/src/cell_views.rs` (349 lines; not read) | `tests/memory/` (`views`) |
+| 287-291: a view is valid while an access states it; a use of the viewed address where the cell holds a value packed at other values, or its access was cut, is LUS4018 | `checker_tokens/src/viewed.rs` (not read) | — |
+| 291-292: a view costs nothing | the layout ignores erased parameters | — |
+| 294-303: two moves: an empty cell at any `p`; a full cell at the parameters its content packs | `cell_views.rs` (the two moves, one rule, per `rules.md`) | — |
+| 305-309: where `Pointer(F(p))` is asked of the address of a cell of a some-type, the address is viewed at the values unification finds; an access at `S` asked of a view back takes the view's access back | `viewed.rs` | — |
+
+**Verdict: not read.**
+
+### `memory.md#the-shell`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 313-315: `Shell(at, content, part, taken, kept)`, a `tracked` token of `memory.lus`, what remains when the fields are taken | `typing/src/cells.rs:749-770` (`shell_parts`: seven parts, the cell type and the family beside the text's five), :1109-1127 (`shell_stands`) | `tests/memory/` (`the-shell`) |
+| 315-316: `content` is the content at the cut | `shell_stands` :1116 | — |
+| 316-318: `taken` lists, in order, the `tracked` fields that came out whose type has more than one value | `cells.rs:949-955` (`single` by `one_value_type`), :1118-1125 | — |
+| 318-320: `kept` is `.Some(n)` where a write started constructor `n` in an empty cell | `cells.rs:1276-1293` (`kept_constructor`) | not probed |
+| 320-321: only the cut and the start make a shell, only the mend takes one | the rules of `cut` and `mend` alone write one (`Shell` is built in) | — |
+
+**Verdict: whole.**
+
+### `memory.md#the-cut`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 325: each field in order of declaration, then the shell | `typing/src/cells.rs:888-958` (`cut_pieces`) | `tests/memory/fields.lus` |
+| 325-327: a token out of a cut is new: no shell names a token another cut gave or the program made | the pieces are the frame's new locals (`cut_pieces` :949-955); not checked against other shells | — |
+| 327-330: a `tracked` field comes out as itself at part 1; below it only where its former has a `Fractional` instance, at `part_product(outer, inner)` | `cells.rs:940-948` (`part_position`, the instance of `Splits`, :1050-1067), :998-1038 (`is_part_product`) | `tests/tokens/fractional.lus` |
+| 330-331: a content that holds another token is not cut below 1 (LUS4019) | the rules refuse it as `Wrong::Cut` (`cells.rs:946`), a fault of the compiler (`checker_report/src/blame.rs:244`, LUS9003); the user's LUS4019 is the search's, which must not propose it (`checker_tokens/src/pieces.rs`, not read) | `tests/judgments/splits_errors.lus` (LUS4019) |
+| 331-333: an empty access is cut into empty accesses and no token | `cells.rs:937` (`value.is_none()`: no token) | — |
+| 333-334: where the constructor is not visible there is no cut (LUS4022) | `checker/src/records.rs:127,272` (not read) | `tests/` |
+
+The comment of `cut_pieces` (`cells.rs:885-887`) says a field that
+mentions another is "not cut yet" (`CellType`); the body cuts it
+(`FieldCell::Mentions`, :910-925). The comment is stale.
+
+**Verdict: whole**, with the refusal below 1 left to the search.
+
+### `memory.md#an-index`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 370-371: a record whose one constructor refines an index is cut and mended as any other | `cells.rs:229-290` (`frame`, `frame_from` with the constructor the indices leave) | `tests/memory/` (`an-index`) |
+| 371-374: a content that is a variable nothing took apart is taken apart by a pattern binding where unification defines it; elsewhere the cut projects | `cells.rs:812-841` (`constructor_arguments`); the binding in the checker (not read) | — |
+| 374-381: the second mend builds the constructor at the index its fields fix; an index left out is that one; another that does not convert is an equation the mend owes, decided, the content cast along it | `cells.rs:1372-1442` (`mend_stands`), :1455-1535 (`piece_mends`); not read through | — |
+| 391-395: a token inside a content is used by following its path; a read of the whole moves the record out and puts its tokens in scope | the search (`checker_tokens/src/pieces.rs`; not read) | `library/array_list.lus` (`get`) |
+
+**Verdict: not read** for the mend at an index.
+
+### `memory.md#the-length-of-a-content`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 497-498: a binder for the content of an array is an erased array, never a bare `List(Content(T))` | the library's signatures | — |
+| 498-500: a list given there owes that its length is `n`, never written; a term of `Array(T, n)` or a list of length `n` by computation needs none | `checker_search/src/contents.rs` (`length_step`; 569 lines, not read) | `tests/` (`the-length-of-a-content`) |
+| 500-504: otherwise a goal of decided arithmetic, stepped by the library's rules over lists; a list no rule steps is an atom whose length a fact gives (LUS3001 where none does) | as above | — |
+| 504: in a type, the facts in scope are the binders before it | as above | — |
+
+**Verdict: not read.**
+
+### `memory.md#layout`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 609-641: `layout(T)` of the prelude, the role `Layout`; its constructors | `conversion/src/layout.rs` (1690 lines; module comment :1-61 and the rows at :868, :1215 read) | — |
+| 643-644: `layout` has no body; the checker computes it in conversion | `layout.rs:4-10` (read where a rule that compares opens the call, `equation.rs`) | `memory-layout.lus` |
+| table: a fixed integer closed; `Byte`; `Pointer`, `Thread`; a function type that runs; `Array`; `Unaligned`; `ghost`/`tracked`, `Type`; a type of no constructor; a tuple or a record; several constructors | `layout.rs` rows (module comment :12-36) | `memory-layout.lus`: `layout(u64)`, `layout(Natural)` (ghost), `layout(Never)` for `free type { }` equal to the text's rows by `.Reflexivity`; `size(Pair)` of `(b: u8, n: u64)` is 16 |
+| 664-678: a record is laid out where each field's layout is known; several constructors where three answers do not depend on variables | `layout.rs:27-36`; `built.rs` | `tests/memory/` (`layout`) |
+| 678-680: stuck at a type variable, an integer of open sign or width, a stuck field, `Text`, a declared type the table does not hold, a type asked inside its own layout | `layout.rs:37-41`; the code adds a size of `2^64` bytes or more | `memory-layout.lus`: `size(Text) == 0` is LUS2001, `size(Text)` stays |
+| 682-695: `rep(value)` | `conversion/src/rep.rs` (539 lines; not read) | — |
+
+**Verdict: partial, by reading.** The table's rows were checked by
+probes; `layout.rs` and `rep.rs` were read at their comments. The code
+states one more case where `layout` is stuck (a size of `2^64` bytes or
+more), which the text does not list.
+
+### `memory.md#size-and-alignment`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 699-702: `size(T)` and `align(T)` are `size_of(layout(T))` and `align_of(layout(T))` | `library/memory.lus:69-70`, `prelude.lus:2641,2658` | — |
+| 702-704: they compute where the layout does and are atoms where it is stuck: `Array(Byte, size(u64))` and `Array(Byte, 8)` are one type | definitions of the library over `layout` | `memory-layout.lus` (`one_type`) accepted |
+| 704-706: `size(Array(T, n))` is above zero exactly when `n` and `size(T)` are, known for open `T` and `n` | decided arithmetic (not read) | `memory-layout.lus` (`open`: `Not(size(Array(T, n)) == 0)` from `0 < n` and `0 < size(T)`) accepted |
+
+**Verdict: whole.**
+
+### `memory.md#floats`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 711-721: `f32` and `f64`, one declared former of `floats.lus`, of class `free` | the library; the table row `Table::Float` (`checker/src/definition.rs:1230`) | — |
+| 723-726: a float is its bits, `bits_of(x)`; a literal is `from_bits` of its bits | `checker/src/literals.rs:316-387` | `values-literals-floats.lus` |
+| 728-734: each operation is an external, the precision a key found from an operand; it owes nothing; its result comes with an equation of its bits; IEEE-754 rounding | the library's declarations | — |
+| 735-738: on literals each test and comparison computes; an operation of outcome `.Bits(n)` computes to the literal of `n`; one of `.Nan` is stuck in a `constant` (LUS2029) | `conversion/src/equation.rs` (a declared function computed on literals by its equation), `conversion/src/floats.rs` (not read) | `memory-floats.lus`: `0.1 + 0.2` has bits 4599075939470750516 by `.Reflexivity`; `0.0 / 0.0` given to a key is LUS2029 |
+
+**Verdict: whole**, `conversion/src/floats.rs` not read.
+
+### `memory.md#parts`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 773-783: `Part`, `ghost`, positive rationals as continued fractions; equal parts one value; constructors not exported | `library/memory.lus` | — |
+| 783-784: a number where a `Part` is expected is a part | `checker/src/literals.rs:270-274` (`Numeric::Part`, `fraction_of`) | `tests/` (`parts`) |
+| 784-786: the functions and orders are definitions over the top and bottom in lowest terms, decided by decided arithmetic | `conversion/src/reading.rs` (not read) | — |
+| 786-788: `part_product(outer, inner)` is the part of a token held in a content at `outer` | `typing/src/cells.rs:1072-1103` (`is_part_product`, by the operation `Product` of `Known::Fraction`) | `tests/tokens/fractional.lus` |
+| 788-789: any part reads; part 1 writes, moves out and ends a cell | the library's signatures (`Access(.., part = 1)`) | — |
+
+**Verdict: whole** for what has code; the reading of parts by decided
+arithmetic not read.
+
+### `memory.md#rationals`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 794-800: `Rational` of `rationals.lus`, `ghost`, data; its functions read lowest terms | the library | — |
+| 801-802: decided arithmetic decides what is linear over rationals; `rationals.lus` proves the rest | `conversion/src/reading.rs` (not read) | `tests/` (`rationals`) |
+
+**Verdict: not read.** The case with code is decided arithmetic's,
+which was not read.
+
+### `memory.md#one-address-at-another-type`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 807-812: `retype` gives the same address at another type, no larger; no token, no instruction | `library/memory.lus:90`; `conversion/src/addresses.rs` (a step of an address, `Known::Retype`) | — |
+| 814-817: its laws and nothing else are known: `retype_same`, `retype_retype`, `address_retype`, `offset_zero_is_retype` | the library's declarations | — |
+| 817-819: the address of a field is never a `retype` of its record's, even at offset 0: an access at one is never one at the other | `checker_tokens/src/relation.rs` (two steps of different kinds; not read through); `checker_tokens/src/reinterpreted.rs` (not read) | not probed |
+
+**Verdict: not read.**
+
+### `memory.md#the-number-of-an-address`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 836-868: four functions of `memory.lus` | `library/memory.lus:1215` and after | — |
+| 870-873: `address` exposes nothing; `with_address` moves within its allocation, no access at the result unless a law says | the library | — |
+| 873-874: `expose` takes a token (rule 6); only a cell with a size is exposed | the `sized` premise; rule 6 by the type | — |
+| 874-876: `from_exposed` is the only way from a number to an address | the library | — |
+| 876-879: `==` on addresses compares numbers; `with_address_same`, `with_address_twice` | `checker/src/operators.rs` (not read) | `tests/memory/` (`the-number-of-an-address`) |
+| 879-884: `placed` gives an access's address its alignment; `Aligned(T, at)` lets decided arithmetic decide the low bits | `checker_tokens/src/relation.rs` (named in `rules.md`; not read) | — |
+
+**Verdict: not read.** The rule is the library's declarations; the
+compiler's part (`placed`, the comparison) was not read.
+
+### `memory.md#bytes`
+
+| Case (memory.md) | Code | Probe |
+|---|---|---|
+| 886-892: `Byte`, one byte in the backend's table, `free`; no operator takes one | `checker/src/definition.rs:1227` (`Table::Byte`) | — |
+| 894-899: `number`, `piece`, `value` | the library | — |
+| 899-901: a byte nothing defined is `.Uninitialized` (LUS4005) | not found in the places named | not probed |
+| 902-909: `to_bytes`, `content_bytes`, `from_bytes(valid)` | `checker_search/src/valid.rs` (`Valid`, `Kept`, LUS3005; 1851 lines, not read), `conversion/src/rep.rs` | `tests/memory/bytes.lus` |
+| 910-915: `bytes_of` and `value_at`; an access to a cell is an access to its bytes | `checker_tokens/src/reinterpreted.rs` (not read) | `tests/memory/bytes.lus` |
+| 916-919: `Aligned`; a narrower cell | the library | — |
+| 920-922: only the eight pieces of one address are `Valid` at a `Pointer` | `valid.rs` | — |
+| 923-928: `copy_bytes`, `freeze_bytes` | the library; `equation.rs` | `tests/constants/checker_memory_bytes.lus` |
+| 929-931: `Unaligned(T)`, `pack`, `unpack` | `cells.rs:382-486` (a packed record's frame) | — |
+| 932: a union is a cell of bytes | — | — |
+
+**Verdict: not read.**

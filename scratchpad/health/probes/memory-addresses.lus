@@ -1,0 +1,12 @@
+// memory.md, Addresses (3-64).
+(Pointer, address) = std.memory;
+// 38: there is no `+` on a `Pointer`.
+plus = function (p: Pointer(u64)) -> Pointer(u64) { p + 1 }; // expected a refusal
+// 38-43: with `a` the number of a `Pointer(T)`, `0 < a`: the checker
+// knows it of a `Pointer` in hand where decided arithmetic reads its
+// number.
+positive = function (p: Pointer(u64)) -> u64 {
+    n = address(at = p);
+    above: 0 < natural(n) = _;
+    n
+};
