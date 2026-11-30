@@ -49,6 +49,45 @@ macro_rules! roles {
         }
 
         impl Role {
+    /// The role whose member answers a row alone (`known_alone`), where
+    /// one does. O(the roles read alone).
+    #[must_use]
+    pub fn answering(row: luminus_rules::StatedRow) -> Option<Self> {
+        const ALONE: [Role; 8] = [
+            Role::LayoutOf,
+            Role::Replicate,
+            Role::Content,
+            Role::List,
+            Role::Effects,
+            Role::Event,
+            Role::Exited,
+            Role::Result,
+        ];
+        ALONE.into_iter().find(|role| {
+            role.known_alone().and_then(crate::names::row_alone) == Some(row)
+        })
+    }
+
+    /// The known name of the member that plays this role, where it names
+    /// no other member and a rule asks for it by that name alone, with no
+    /// member beside: `layout`, `replicate`, `Content`, `List` and the
+    /// types the body of `main` is entered under and leaves.
+    #[must_use]
+    pub fn known_alone(self) -> Option<luminus_rules::terms::Known> {
+        use luminus_rules::terms::Known;
+        Some(match self {
+            Self::LayoutOf => Known::Layout,
+            Self::Replicate => Known::Replicate,
+            Self::Content => Known::Content,
+            Self::List => Known::List,
+            Self::Effects => Known::Effects,
+            Self::Event => Known::Event,
+            Self::Exited => Known::Exited,
+            Self::Result => Known::Result,
+            _ => return None,
+        })
+    }
+
             /// Every role, in the order of the table.
             pub const ALL: &[Role] = &[$(Self::$variant,)*];
 
@@ -447,6 +486,11 @@ pub struct Roles {
     /// among them.
     modules: Vec<(u32, String)>,
     declared: Map<Role, (u32, u32)>,
+    /// The row each role declared answers alone, where a rule asks its
+    /// member by one (`Role::known_alone`): a row of these that no member
+    /// answers where a rule asks it is refused, not read as none
+    /// (`luminus_rules`, `RowsInForce::member`).
+    rows: luminus_structures::Set<luminus_rules::StatedRow>,
 }
 
 impl Roles {
@@ -461,9 +505,18 @@ impl Roles {
             roles.modules.push((file, name));
             for (role, statement) in declared {
                 roles.declared.entry(role).or_insert((number, statement));
+                if let Some(row) = role.known_alone().and_then(crate::names::row_alone) {
+                    roles.rows.insert(row);
+                }
             }
         }
         roles
+    }
+
+    /// The rows the roles declared answer alone (`rows`). O(1).
+    #[must_use]
+    pub fn rows(&self) -> &luminus_structures::Set<luminus_rules::StatedRow> {
+        &self.rows
     }
 
     /// The module of roles, by its number, and the statement that

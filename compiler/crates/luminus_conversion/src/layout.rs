@@ -1589,12 +1589,13 @@ fn shaped<K: PartialEq>(shapes: &[&[K]], kind: K) -> Option<(ConstructorNumber, 
 
 impl<'s> Converting<'s> {
     /// The member `layout` the block states it read (`Stating::Layout`),
-    /// as the call of no type; none where it states none.
+    /// as the call of no type; none where the run plays no `layout`.
     ///
     /// # Errors
     ///
-    /// `NoRule` where what is stated is no `layout`, and the bound of the
-    /// check.
+    /// `NoRule` where what is stated is no `layout`, `Unanswered` where
+    /// the run plays `layout` and no member before the block does
+    /// (`RowsInForce::member`), and the bound of the check.
     pub(crate) fn layout_member(&mut self) -> Result<Option<RigidNode>, Wrong> {
         let Some((_, value)) = self.stated_mention(luminus_terms::Stating::Layout, None)? else {
             return Ok(None);

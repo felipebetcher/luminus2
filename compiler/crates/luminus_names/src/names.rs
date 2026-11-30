@@ -557,14 +557,8 @@ pub enum Reach {
 /// name alone for `Content` and `List`. O(1).
 fn stated_row(block: &Arc<Block>, member: Member) -> Option<StatedRow> {
     let known = block.known(member)?;
-    match known {
-        Known::Content
-        | Known::List
-        | Known::Effects
-        | Known::Event
-        | Known::Exited
-        | Known::Result => return Some(StatedRow::Alone(known)),
-        _ => {}
+    if let Some(row) = row_alone(known) {
+        return Some(row);
     }
     let (stating, named) = known.stating()?;
     let named = named.map(|named| match named {
@@ -572,6 +566,24 @@ fn stated_row(block: &Arc<Block>, member: Member) -> Option<StatedRow> {
         Target::Imported(import) => block.imported(import),
     });
     Some(StatedRow::stating(stating, named))
+}
+
+/// The row of a known name that names no other member, where a rule
+/// asks a member by it: the name alone for `Content`, `List` and the
+/// types of `main`, or what it states of no member. O(1).
+pub(crate) fn row_alone(known: Known) -> Option<StatedRow> {
+    match known {
+        Known::Content
+        | Known::List
+        | Known::Effects
+        | Known::Event
+        | Known::Exited
+        | Known::Result => Some(StatedRow::Alone(known)),
+        _ => match known.stating()? {
+            (stating, None) => Some(StatedRow::Stating(stating, None)),
+            (_, Some(_)) => None,
+        },
+    }
 }
 
 impl Stands {
@@ -905,11 +917,16 @@ impl Names {
 
     /// The members of the file, of the module of each block of another
     /// file and of the modules of roles below by the row a rule asks them
-    /// by, for a block of the file added next (`luminus_rules`,
-    /// `RowsInForce`).
+    /// by, for a block of the file added next, and the rows the roles of
+    /// the run answer alone (`luminus_rules`, `RowsInForce`).
     #[must_use]
     pub fn rows_in_force<'a>(&'a self, program: &'a Program) -> luminus_rules::RowsInForce<'a> {
-        luminus_rules::RowsInForce::new(&self.rows, program.rows(), self.header.below.rows())
+        luminus_rules::RowsInForce::new(
+            &self.rows,
+            program.rows(),
+            self.header.below.rows(),
+            program.roles.rows(),
+        )
     }
 
     /// The rules of computation in force for a block of the file added

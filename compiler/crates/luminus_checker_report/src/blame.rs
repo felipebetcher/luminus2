@@ -271,6 +271,11 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
                 "values.md#literals",
                 "a list stands where no list is expected",
             ),
+            Wrong::Unanswered => (
+                Code::UnknownName,
+                "library.md#roles",
+                "a rule reads here a role of the library that no declaration before this one plays: a module of roles reads its own roles from the statement after the one that declares them",
+            ),
             Wrong::Fault(kind) => (
                 crate::usage::code(kind),
                 crate::usage::section(kind),

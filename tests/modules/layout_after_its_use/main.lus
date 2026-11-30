@@ -1,0 +1,9 @@
+// A definition of a `std` of the program's own written before `layout` is
+// not taken as one no layout is asked of (compilation.md, Layout;
+// library.md, Roles): it reads the role `layout` before its declaration,
+// and is refused in the prelude, as one written after it that holds a
+// value of no layout is, and what rests on either says so.
+
+also = by_value;
+later = after;
+mine = function (c: Chain) -> Chain { c }; //~ ERROR LUS6002

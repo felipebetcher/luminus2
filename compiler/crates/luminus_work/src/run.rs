@@ -239,6 +239,11 @@ pub enum Wrong {
     /// A lemma a block states it reads a rule of computation from
     /// states none, or is no member of another block (`computation.rs`).
     NoRule,
+    /// A rule asked a member of the library by a row that a role of the
+    /// run answers, and no member before the block answers it: its
+    /// declaration is later in its module, failed, or was not given
+    /// (`stated.rs`, `RowsInForce::member`).
+    Unanswered,
     /// A rule asked a member of the library by a row, and the block
     /// states a mention of another member than the row answers, or one
     /// where no member answers (`known.rs`, `stated_read`).

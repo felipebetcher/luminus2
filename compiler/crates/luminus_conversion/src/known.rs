@@ -249,7 +249,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Option<Term>, Wrong> {
         let member = match (stating, named) {
             (Stating::Rule, named) => named,
-            _ => self.stated_row(luminus_work::stated::StatedRow::stating(stating, named)),
+            _ => self.stated_row(luminus_work::stated::StatedRow::stating(stating, named))?,
         };
         let Some((block, member)) = member else {
             return Ok(None);
@@ -283,7 +283,7 @@ impl<'s> Converting<'s> {
         known: Known,
         values: &[Value],
     ) -> Result<Option<Value>, Wrong> {
-        let Some((block, member)) = self.stated_row(row) else {
+        let Some((block, member)) = self.stated_row(row)? else {
             return Ok(None);
         };
         if block.known(member) != Some(known) {

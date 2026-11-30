@@ -153,7 +153,7 @@ pub use luminus_work::run::{
     Budget, Collection, Differ, Given, KindQuestion, Limits, Refusal, Replayed, Shortcuts, Tuning,
     Woken, Wrong,
 };
-pub use luminus_work::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows};
+pub use luminus_work::stated::{RowsByBlock, RowsInForce, StatedRow, StatedRows, Unanswered};
 pub use luminus_writer::applied::Callee;
 pub use luminus_writer::layer::Writing;
 pub use luminus_writer::proof::{

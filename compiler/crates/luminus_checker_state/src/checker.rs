@@ -572,6 +572,9 @@ impl NeverWaits for luminus_rules::NotFrozen {}
 /// Why the rules did not admit a block: a verdict where the block
 /// ends, which waits on nothing.
 impl NeverWaits for luminus_rules::Refused {}
+/// A row a role of the run answers that no member answers: the rule
+/// that asks it refuses.
+impl NeverWaits for luminus_rules::Unanswered {}
 /// A part a rule handed back, as a cast that was not written does.
 impl<C> NeverWaits for luminus_rules::Typed<C> {}
 /// What a reader says of why it did not read, as words.

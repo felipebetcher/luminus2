@@ -564,6 +564,14 @@ pub(crate) fn admission_refused(
             luminus_checker_state::checker::passed("the admission of the block", budget),
         )
         .found_by("errors.md#limits"),
+        Wrong::Unanswered => Diagnostic::new(
+            Code::UnknownName,
+            place,
+            Message::new(
+                "a rule reads here a role of the library that no declaration before this one plays: a module of roles reads its own roles from the statement after the one that declares them",
+            ),
+        )
+        .found_by("library.md#roles"),
         Wrong::InstanceGrows(at) => Diagnostic::new(
             Code::InstanceGrows,
             Place::of_spot(at).unwrap_or(place),
@@ -1402,6 +1410,15 @@ fn state_role(
         of.map(|of| Known::Operation { operation, of })
     };
     let known = match name {
+        // What the role table says of a role a rule reads alone.
+        Role::LayoutOf
+        | Role::Replicate
+        | Role::Content
+        | Role::List
+        | Role::Effects
+        | Role::Event
+        | Role::Exited
+        | Role::Result => name.known_alone(),
         Role::Unit => Some(Known::Unit),
         Role::Empty => Some(Known::Empty),
         Role::Equivalent => Some(Known::Equivalent),
@@ -1441,7 +1458,6 @@ fn state_role(
         }),
         Role::Lane => Some(Known::Lane),
         Role::Splat | Role::Insert => Some(Known::VectorLiteral),
-        Role::LayoutOf => Some(Known::Layout),
         Role::Rep => companion(Role::LayoutOf).map(|layout| Known::Rep { layout }),
         Role::RepCells | Role::FixedIntegerBytes | Role::AddressRep => {
             let word = match name {
@@ -1481,7 +1497,6 @@ fn state_role(
         }),
         Role::FromBits => companion(Role::BitsOf).map(|bits_of| Known::FromBits { bits_of }),
         Role::Natural => Some(Known::Natural),
-        Role::List => Some(Known::List),
         Role::StaticCell => Some(Known::StaticCell),
         Role::Obligations => companion(Role::List).map(|list| Known::Obligations { list }),
         Role::Waited => {
@@ -1493,13 +1508,7 @@ fn state_role(
             .zip(companion(Role::Bound))
             .map(|(first, bound)| Known::Mask { first, bound }),
         Role::Device => Some(Known::Device),
-        Role::Content => Some(Known::Content),
-        Role::Effects => Some(Known::Effects),
-        Role::Event => Some(Known::Event),
-        Role::Exited => Some(Known::Exited),
-        Role::Result => Some(Known::Result),
         Role::ArrayLength => Some(Known::ArrayLength),
-        Role::Replicate => Some(Known::Replicate),
         Role::Frame => Some(Known::Frame),
         Role::EndCell => Some(Known::EndCell),
         Role::Held | Role::HeldBounded => Some(Known::Held),

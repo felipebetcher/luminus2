@@ -1,0 +1,60 @@
+// A prelude of the program's own that writes a definition that runs before
+// `layout`. A module of roles reads its own roles from the statement after
+// the one that declares them (library.md, Roles), so the layout of what
+// `by_value` holds is read where no declaration plays `layout` yet: a role
+// the run needs that no declaration plays is LUS1004.
+
+#[role(Unit)]
+public Unit = proposition type { public () };
+
+#[role(Empty)]
+public Empty = proposition type { };
+
+#[role(Bool)]
+public Bool = ghost type { public Yes, public No };
+
+#[role(Natural)]
+public Natural = type {
+    public Zero,
+    public Successor(predecessor: Self),
+};
+
+// One byte of memory, a value in the program.
+#[role(Byte)]
+public external Byte: free Type;
+
+// A chain that holds itself, not behind an address: it has no layout.
+public Chain = type { public End, public Link(value: Byte, rest: Self) };
+
+public by_value = function (c: Chain) -> Chain { c }; //~ ERROR LUS1004
+
+#[role(Scalar)]
+public Scalar = ghost type {
+    public Number(signed: Bool),
+    public Byte,
+    public Address,
+    public Code,
+};
+
+#[role(Layout)]
+public Layout = ghost type {
+    public Scalar(kind: Scalar, size: Natural, align: Natural),
+    public Array(element: Self, count: Natural),
+    public Unaligned(inner: Self),
+    public Record(fields: Self, size: Natural, align: Natural),
+    public Field(offset: Natural, layout: Self, rest: Self),
+    public Erased(rest: Self),
+    public End,
+    public Tagged(constructors: Self, tag: Natural, start: Natural, size: Natural, align: Natural),
+    public Untagged(constructors: Self, size: Natural, align: Natural),
+    public Choice(record: Self, rest: Self),
+    public Last(record: Self),
+    public Niche(constructors: Self, held: Natural, at: Natural, width: Natural, low: Natural, size: Natural, align: Natural),
+};
+
+#[role(layout)]
+public external layout: function (T: Type) -> Layout;
+
+// After `layout`, the same definition is asked the layout of what it
+// holds: a binder in the program with no layout is LUS6002.
+public after = function (c: Chain) -> Chain { c }; //~ ERROR LUS6002

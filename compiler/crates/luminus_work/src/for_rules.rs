@@ -110,10 +110,13 @@ pub trait WorkForRules<'s> {
     fn stated_row(
         &mut self,
         row: StatedRow,
-    ) -> Option<(
-        &'s std::sync::Arc<luminus_terms::Block>,
-        luminus_terms::Member,
-    )> {
+    ) -> Result<
+        Option<(
+            &'s std::sync::Arc<luminus_terms::Block>,
+            luminus_terms::Member,
+        )>,
+        crate::run::Wrong,
+    > {
         WorkForRules::work_for_rules_mut(self).stated_row(row)
     }
     fn rows_asked_since(&mut self) -> Vec<StatedRow> {

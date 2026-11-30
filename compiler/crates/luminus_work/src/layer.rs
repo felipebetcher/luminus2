@@ -234,15 +234,22 @@ impl<'s> Work<'s> {
 
     /// The member that answers a row, told to the driver
     /// (`take_rows_asked`). O(1) expected.
+    ///
+    /// # Errors
+    ///
+    /// As `RowsInForce::member`.
     pub(crate) fn stated_row(
         &mut self,
         row: StatedRow,
-    ) -> Option<(
-        &'s std::sync::Arc<luminus_terms::Block>,
-        luminus_terms::Member,
-    )> {
+    ) -> Result<
+        Option<(
+            &'s std::sync::Arc<luminus_terms::Block>,
+            luminus_terms::Member,
+        )>,
+        crate::run::Wrong,
+    > {
         self.rows_asked.insert(row);
-        self.in_force.rows.member(row)
+        Ok(self.in_force.rows.member(row)?)
     }
 
     /// The rows the rules asked since this was last asked, each once, in

@@ -83,7 +83,8 @@ impl Stated {
 
     /// Refuses a block that states otherwise than the rows its rules
     /// asked answer: a mention of another member, or one where none
-    /// answers. One that states none where a member answers is read as
+    /// answers; and one that asked a row a role of the run answers that
+    /// none answered (`RowsInForce::member`). One that states none where a member answers is read as
     /// `known.rs`, `stated_read`, says. Every row asked is in `asked`, an
     /// attempt given up included, so no rule can answer this for the
     /// block by what it does with a refusal. O(the rows asked).
@@ -92,8 +93,14 @@ impl Stated {
             let StatedRow::Stating(stating, named) = row else {
                 continue;
             };
+            // A row a role of the run answers that none answered here
+            // was refused where it was asked.
             let answered = rows
                 .member(row)
+                .map_err(|unanswered| Refused {
+                    member: None,
+                    reason: unanswered.into(),
+                })?
                 .map(|(block, member)| Symbol::of(block, member));
             let stated = self
                 .mentions

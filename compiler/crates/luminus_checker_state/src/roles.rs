@@ -41,7 +41,7 @@ use luminus_rules::terms::{Block, Member, Target};
 use luminus_rules::{Asked, EliminationShape, Fresh, HeadShape, Typed, Value};
 use luminus_syntax::{BinderForm, Expression, Node, Statement, StatementForm, SyntaxTree};
 
-use crate::checker::{Checker, CheckerState, Stop, Stopping, node as at_node};
+use crate::checker::{Answered as _, Checker, CheckerState, Stop, Stopping, node as at_node};
 use luminus_names::role_table::Role;
 use luminus_structures::Map;
 
@@ -353,17 +353,13 @@ pub fn rows_told(check: &mut Checker<'_>) -> Vec<luminus_rules::StatedRow> {
                 continue;
             }
             StatedRow::Stating(Stating::View, Some(_)) => Role::View,
-            StatedRow::Alone(known) => match known {
-                luminus_rules::terms::Known::Content => Role::Content,
-                luminus_rules::terms::Known::List => Role::List,
-                luminus_rules::terms::Known::Effects => Role::Effects,
-                luminus_rules::terms::Known::Event => Role::Event,
-                luminus_rules::terms::Known::Exited => Role::Exited,
-                luminus_rules::terms::Known::Result => Role::Result,
-                _ => continue,
-            },
+            // A row a role answers alone rests on that role, answered or
+            // not.
+            row if let Some(role) = Role::answering(row) => role,
+            StatedRow::Alone(_) => continue,
             StatedRow::Stating(..) => {
-                let Some((block, member)) = run.rows_in_force().member(row) else {
+                let Some((block, member)) = run.rows_in_force().member(row).answer().flatten()
+                else {
                     continue;
                 };
                 let Some(role) = run.played_by(Some(block), member) else {

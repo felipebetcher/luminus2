@@ -45,6 +45,67 @@ public Not = function (P: Type) -> proposition Type {
     function (proof: P) -> Empty
 };
 
+// ---- What a value is laid out as -------------------------------------------
+// The layout of every type that runs is read through `layout`, which a rule
+// asks of each definition that runs: so it, and what its type is written of,
+// come before every definition that runs in this file, which is checked
+// after them.
+
+// A yes or a no of the specification. It is of class `ghost`: a function to Bool
+// says something of an erased value, as Reads and Writes of atomic.lus say
+// what a memory order has in it, and a type chooses by a `match` on it. A test
+// that runs gives a Dec or a Maybe.
+#[role(Bool)]
+public Bool = ghost type { public Yes, public No };
+
+// Natural is the number the checker reasons with. It is of class `ghost`: it only ever
+// appears in erased positions. Fixed integers live in fixed_integers.lus. It is
+// declared unary and the checker keeps closed values in binary, so `3` and
+// .Successor(.Successor(.Successor(.Zero))) are the same value.
+#[role(Natural)]
+public Natural = type {
+    public Zero,
+    public Successor(predecessor: Self),
+};
+
+// What the bits of a scalar are: an integer, of a sign; a byte; an address, of
+// a Pointer or of a Thread; a code address, of a function that runs.
+#[role(Scalar)]
+public Scalar = ghost type {
+    public Number(signed: Bool),
+    public Byte,
+    public Address,
+    public Code,
+};
+
+// A record is the chain of its fields in the order they are declared to
+// `.End`: each at its offset with its layout, or `.Erased`, with no bytes,
+// where it is held at `ghost` or tracked. A type of several constructors is the
+// chain of their records, `.Choice` to `.Last`. One of the tag shape has its
+// tag in its first `tag` bytes, and each record starts at `start`. One of the
+// niche shape has each record at offset 0: the constructor at `held` is its
+// record, and the `j`-th other is the number `low + j` in the `width` bytes at
+// `at`, and no byte else. One that needs no tag has each record at offset 0.
+// A link of a chain has no size of its own (lang.md 2.10, 5).
+#[role(Layout)]
+public Layout = ghost type {
+    public Scalar(kind: Scalar, size: Natural, align: Natural),
+    public Array(element: Self, count: Natural),
+    public Unaligned(inner: Self),
+    public Record(fields: Self, size: Natural, align: Natural),
+    public Field(offset: Natural, layout: Self, rest: Self),
+    public Erased(rest: Self),
+    public End,
+    public Tagged(constructors: Self, tag: Natural, start: Natural, size: Natural, align: Natural),
+    public Untagged(constructors: Self, size: Natural, align: Natural),
+    public Choice(record: Self, rest: Self),
+    public Last(record: Self),
+    public Niche(constructors: Self, held: Natural, at: Natural, width: Natural, low: Natural, size: Natural, align: Natural),
+};
+
+#[role(layout)]
+public external layout: function (T: Type) -> Layout;
+
 // An impossible branch: `absurd()`. The checker decides the `Empty` it needs
 // from the hypotheses in scope, which contradict each other (lang.md 2.6). It
 // runs, as a `match` with no branch does, and compiles to nothing.
@@ -250,13 +311,6 @@ public Maybe = free type (P: ghost Type) {
     public Yes(proof: P = _),
     public No,
 };
-
-// A yes or a no of the specification. It is of class `ghost`: a function to Bool
-// says something of an erased value, as Reads and Writes of atomic.lus say
-// what a memory order has in it, and a type chooses by a `match` on it. A test
-// that runs gives a Dec or a Maybe.
-#[role(Bool)]
-public Bool = ghost type { public Yes, public No };
 
 // ---- Orders and operations ------------------------------------------------
 // One trait for each operation (lang.md 4.7). An instance is passed as a key
@@ -579,23 +633,12 @@ public Quotient = type (T: Type = _, Related: function (a: T, b: T) -> propositi
 };
 
 // ---- Natural numbers -------------------------------------------------------
-// Natural is the number the checker reasons with. It is of class `ghost`: it only ever
-// appears in erased positions. Fixed integers live in fixed_integers.lus. It is
-// declared unary and the checker keeps closed values in binary, so `3` and
-// .Successor(.Successor(.Successor(.Zero))) are the same value.
-//
 // `+`, `truncated_difference` and `half` are the functions a hole `_` interprets (lang.md
 // 3.1), with the quotient and the remainder by a literal, and `power_of_two` at a
 // closed width is a closed number to it. A fact of linear arithmetic over
 // Natural is a hole: no lemma states one. The definitions of the operators
 // and of the orders are private to this module: a program writes `a + b` and
 // `a <= b` (lang.md 2.12).
-
-#[role(Natural)]
-public Natural = type {
-    public Zero,
-    public Successor(predecessor: Self),
-};
 
 #[role(natural_sum)]
 natural_sum = function (a: Natural, b: Natural) -> Natural {
@@ -2597,44 +2640,6 @@ public drop_past_end_is_empty = function (T: Type = _, list: List(T), n: Natural
 // contents, a List(Content(Byte)). bytes.lus makes and reads them.
 #[role(Byte)]
 public external Byte: free Type;
-
-// What the bits of a scalar are: an integer, of a sign; a byte; an address, of
-// a Pointer or of a Thread; a code address, of a function that runs.
-#[role(Scalar)]
-public Scalar = ghost type {
-    public Number(signed: Bool),
-    public Byte,
-    public Address,
-    public Code,
-};
-
-// A record is the chain of its fields in the order they are declared to
-// `.End`: each at its offset with its layout, or `.Erased`, with no bytes,
-// where it is held at `ghost` or tracked. A type of several constructors is the
-// chain of their records, `.Choice` to `.Last`. One of the tag shape has its
-// tag in its first `tag` bytes, and each record starts at `start`. One of the
-// niche shape has each record at offset 0: the constructor at `held` is its
-// record, and the `j`-th other is the number `low + j` in the `width` bytes at
-// `at`, and no byte else. One that needs no tag has each record at offset 0.
-// A link of a chain has no size of its own (lang.md 2.10, 5).
-#[role(Layout)]
-public Layout = ghost type {
-    public Scalar(kind: Scalar, size: Natural, align: Natural),
-    public Array(element: Self, count: Natural),
-    public Unaligned(inner: Self),
-    public Record(fields: Self, size: Natural, align: Natural),
-    public Field(offset: Natural, layout: Self, rest: Self),
-    public Erased(rest: Self),
-    public End,
-    public Tagged(constructors: Self, tag: Natural, start: Natural, size: Natural, align: Natural),
-    public Untagged(constructors: Self, size: Natural, align: Natural),
-    public Choice(record: Self, rest: Self),
-    public Last(record: Self),
-    public Niche(constructors: Self, held: Natural, at: Natural, width: Natural, low: Natural, size: Natural, align: Natural),
-};
-
-#[role(layout)]
-public external layout: function (T: Type) -> Layout;
 
 // The size in bytes, padding included, and the alignment of a layout.
 #[role(size_of)]
