@@ -10,6 +10,7 @@
 //! nothing else names it, and as `luminus_checker_tokens`,
 //! `proof_casts.rs`, beside the walk of the branch.
 
+use luminus_checker_state::checker::Reading as _;
 use luminus_rules::{Expected, Typed, Value};
 use luminus_syntax::{Node, Pattern};
 
@@ -84,7 +85,7 @@ pub(crate) fn transport<'s>(
     let ends = crate::writes::ends_at(check, node);
     crate::meetings::decided_before(check, node, ends)?;
     if check.waits_on(expected)?.is_some()
-        || !matches!(check.class_of(expected), Ok(class) if !class.proposition)
+        || !matches!(check.class_of(expected).refused_as_none()?, Some(class) if !class.proposition)
     {
         return Ok(None);
     }

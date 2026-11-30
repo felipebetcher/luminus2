@@ -103,6 +103,7 @@ pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping
             FactRead::Owed { premise, failing } => {
                 match goal.named_part(check, premise, &[], &mut steps) {
                     Ok(Ok(named)) => used.push((named, premise)),
+                    Ok(Err(Answer::Waits(on))) => return Ok(Answer::Waits(on)),
                     Ok(Err(_)) => {
                         return Ok(Answer::Fails(fails(judgment, (part, failing))));
                     }
@@ -364,7 +365,11 @@ fn bound_at(
                 Err(Refusal::Wrong(luminus_rules::Wrong::Bound(budget))) => {
                     return Err(luminus_rules::Wrong::Bound(budget).into());
                 }
-                Err(_) => return Ok(None),
+                // A bound that waits or does not fit bounds nothing: the
+                // decider asks the next fact.
+                Err(Refusal::Stuck(_) | Refusal::Wrong(_) | Refusal::Differs(..)) => {
+                    return Ok(None);
+                }
             }
             if holes
                 .iter()

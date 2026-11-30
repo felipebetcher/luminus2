@@ -45,7 +45,7 @@ use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::function_drivers::{argument_holes, driven, of_signature};
 use luminus_checker_asking::unify::Since;
 use luminus_checker_report::blame::text;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{Reading as _, Refused, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::stand_at;
 use luminus_names::marks::{Marking, marking};
 
@@ -175,7 +175,7 @@ pub(crate) fn function<'s>(
     if let Some(Form { body: None, .. }) = form(check.state.statement(), node) {
         let (typed, binders) = signature_walked(check, node, kind, awaited.signature)?;
         let type_ = check.value(&typed)?;
-        warn_defaults(check, &binders, type_);
+        warn_defaults(check, &binders, type_)?;
         let type_ = typed.type_();
         return Ok(Written {
             typed,
@@ -237,7 +237,7 @@ pub(crate) fn signature(
         Ok::<_, Stop>(typed)
     })?;
     let type_ = check.value(&typed)?;
-    warn_defaults(check, &binders, type_);
+    warn_defaults(check, &binders, type_)?;
     Ok(Signature {
         typed,
         type_,
@@ -622,20 +622,32 @@ pub(crate) fn open_binder(
 /// Warns of each binder of a function type that writes `= _` and that
 /// no call can find (LUS2053), with the fix that takes `= _` off: of a
 /// function, and of a constructor, whose fields are its binders.
-pub(crate) fn warn_defaults(check: &mut Walking<'_>, binders: &[Item], type_: Value) {
-    let Ok(found_by_no_rule) = check.defaults_no_call_finds(type_) else {
-        return;
+pub(crate) fn warn_defaults(
+    check: &mut Walking<'_>,
+    binders: &[Item],
+    type_: Value,
+) -> Stopping<()> {
+    // The warning is said where no stage can answer the binder (`language/
+    // syntax.md`, What is left out): where that waits, nothing is said.
+    let found_by_no_rule = match check.defaults_no_call_finds(type_).decided() {
+        Ok(Ok(found)) => found,
+        Ok(Err(Refused { .. })) | Err(Stop::Waits(_)) => return Ok(()),
+        Err(stop) => return Err(stop),
     };
     // A binder of a trait the table of instances fills is found there,
     // and one whose type a decider answers is decided (`luminus_checker_search`, `deciders.rs`).
     let mut positions = Vec::new();
     for (position, type_) in found_by_no_rule {
-        if !luminus_checker_asking::instances::of_the_table(check, type_)
-            && !matches!(
-                luminus_checker_asking::unify::answers(check, type_, true),
-                Ok(true)
-            )
-        {
+        let answered =
+            luminus_checker_asking::instances::of_the_table(check, type_).and_then(|table| {
+                Ok(table || luminus_checker_asking::unify::answers(check, type_, true)?)
+            });
+        let answered = match answered {
+            Ok(answered) => answered,
+            Err(Stop::Waits(_)) => true,
+            Err(stop) => return Err(stop),
+        };
+        if !answered {
             positions.push(position);
         }
     }
@@ -673,6 +685,7 @@ pub(crate) fn warn_defaults(check: &mut Walking<'_>, binders: &[Item], type_: Va
         .with_edit(place, "");
         run.say(diagnostic);
     }
+    Ok(())
 }
 
 /// A binder of a lambda that a pattern takes apart: the pattern, and the

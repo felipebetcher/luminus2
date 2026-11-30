@@ -32,6 +32,7 @@
 //! one for each declared value of the module to tell an address. At each
 //! exit, one request of the search for each token `main` may leave.
 
+use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::Value;
 use luminus_rules::terms::{Member, Read};
@@ -69,7 +70,7 @@ pub(crate) fn defined(check: &mut Walking<'_>) {
     };
     let at = luminus_checker_state::checker::token(name);
     if let Err(stop) = typed(check, member, at) {
-        luminus_checker_report::blame::blame(check, stop, at);
+        luminus_checker_report::blame::blame_ended(check, stop, at);
     }
 }
 
@@ -90,13 +91,14 @@ fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
     match check.main_fits(type_) {
         Ok(()) => {}
         Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::WrongMain)) => {
-            let _ = check.state.error(
+            let place = check.state.place(at);
+            check.state.say(luminus_diagnostics::Diagnostic::new(
                 Code::WrongMain,
-                at,
+                place,
                 Message::new(
                     "`main` is a function of `effects: Effects(.Nil)` that gives `(effects: Effects(_))`, `Exited`, or a `Result` of the two",
                 ),
-            );
+            ));
         }
         Err(refusal) => return Err(refusal.into()),
     }
@@ -119,13 +121,16 @@ pub(crate) fn mentioned(check: &mut Walking<'_>, name: Token) {
     if !of_file {
         return;
     }
-    let _ = check.state.error(
+    let place = check
+        .state
+        .place(luminus_checker_state::checker::token(name));
+    check.state.say(luminus_diagnostics::Diagnostic::new(
         Code::MainUsedAsValue,
-        luminus_checker_state::checker::token(name),
+        place,
         Message::new(
             "`main` runs once: a call of it, or its name as a value in code that runs, would run it again",
         ),
-    );
+    ));
 }
 
 /// Says LUS2041 where `self`, or the label of its function, names the
@@ -144,11 +149,12 @@ pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
     {
         return;
     }
-    let _ = check.state.error(
+    let place = check.state.place(at);
+    check.state.say(luminus_diagnostics::Diagnostic::new(
         Code::MainUsedAsValue,
-        at,
+        place,
         Message::new("`main` runs once: `self` inside it would run it again"),
-    );
+    ));
 }
 
 /// Whether a block is the body of `main` of the root module of a build,
@@ -184,7 +190,7 @@ pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool
     };
     let environment = check.writer().environment_now();
     let type_ = check.evaluate(type_, environment)?;
-    Ok(check.main_fits(type_).is_ok())
+    Ok(check.main_fits(type_).refused_as_none()?.is_some())
 }
 
 /// Whether a function of the source is the whole value of `main` of the
@@ -226,7 +232,8 @@ pub(crate) fn entered<'s>(
         let typed = written(check)?;
         let type_ = check.value(&typed)?;
         check.given_up(typed);
-        Ok(Tried::<(), bool>::GivenUp(check.main_fits(type_).is_ok()))
+        let fits = check.main_fits(type_).refused_as_none()?.is_some();
+        Ok(Tried::<(), bool>::GivenUp(fits))
     })?;
     if !matches!(fits, Tried::GivenUp(true)) {
         return Ok(Vec::new());

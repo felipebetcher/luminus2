@@ -893,10 +893,11 @@ pub(super) fn forgotten_at(
     // that waits answers here as one that did not prove it.
     if let Some(goal) =
         luminus_checker_asking::library::equation_goal(check, at_node, [content, there, empty])?
-        && let Ok(Proved::Yes(_)) = prove(check, node, goal).or_else(|stop| match stop {
-            Stop::Waits(_) => Ok(Proved::No(String::new())),
-            stop => Err(stop),
-        })
+        && let Proved::Yes(_) = match prove(check, node, goal) {
+            Ok(proved) => proved,
+            Err(Stop::Waits(_)) => Proved::No(String::new()),
+            Err(stop) => return Err(stop),
+        }
     {
         return Ok(Some(held));
     }
@@ -974,12 +975,12 @@ pub(super) fn inside(
     // Where the piece inside starts, and how far into the token.
     let (from, low) = match proved_order(check, node, (first, start), false)? {
         Ok(()) => (zero, start),
-        Err(why) => match proved_order(check, node, (start, first), true)? {
-            Ok(()) => (
+        Err(why) => match proved_order(check, node, (start, first), true)?.answer() {
+            Some(()) => (
                 crate::relation::difference(check, node, first, start)?,
                 first,
             ),
-            Err(_) => return Ok(Some(Err(why))),
+            None => return Ok(Some(Err(why))),
         },
     };
     // Where it ends: the token's own end, the cells left past the start
@@ -989,9 +990,9 @@ pub(super) fn inside(
             true => count,
             false => library(check, Role::TruncatedDifference, &[count, from])?,
         },
-        Err(why) => match proved_order(check, node, (end, finish), true)? {
-            Ok(()) => crate::relation::difference(check, node, end, low)?,
-            Err(_) => return Ok(Some(Err(why))),
+        Err(why) => match proved_order(check, node, (end, finish), true)?.answer() {
+            Some(()) => crate::relation::difference(check, node, end, low)?,
+            None => return Ok(Some(Err(why))),
         },
     };
     Ok(cut_by(check, node, held, Step::Range { from, count: cells })?.map(Ok))

@@ -36,7 +36,7 @@ use luminus_rules::terms::{Acts, Declaration, Member, Read};
 use luminus_rules::{Reason, Wrong};
 
 use crate::layer::Asking;
-use luminus_checker_report::blame::blame;
+use luminus_checker_report::blame::said;
 use luminus_checker_state::checker::Stop;
 use luminus_names::names::Place;
 
@@ -94,7 +94,12 @@ pub fn settle(check: &mut Asking<'_>) {
                 .entry(unknown)
                 .place
                 .at;
-            blame(check, refusal.into(), at);
+            match Stop::from(refusal) {
+                // What its statement left open: the statement failed, and
+                // said why.
+                Stop::Waits(_) | Stop::Reported => {}
+                Stop::Refusal(refused) => said(check, refused, at),
+            }
         }
     }
     luminus_checker_state::unknowns::clear_ready(check);
@@ -106,12 +111,10 @@ pub fn settle(check: &mut Asking<'_>) {
         .and_then(|compared| compared);
         let wrong = match compared {
             Ok(crate::unify::AtLast::Discharged) => continue,
-            Ok(crate::unify::AtLast::Apart | crate::unify::AtLast::Waits(_)) => {
-                Stop::from(Wrong::Mismatch)
-            }
-            Err(wrong) => wrong.into(),
+            Ok(crate::unify::AtLast::Apart | crate::unify::AtLast::Waits(_)) => Wrong::Mismatch,
+            Err(wrong) => wrong,
         };
-        blame(check, wrong, kept.place.at);
+        said(check, wrong, kept.place.at);
     }
 
     let leans = check.take_leans();

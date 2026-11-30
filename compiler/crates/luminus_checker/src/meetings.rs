@@ -113,6 +113,7 @@
 //! end, one token for each that crosses, and the entries of each log.
 
 use luminus_checker_asking::heads::Most;
+use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
@@ -527,7 +528,8 @@ fn decided_asked(
                 &mut telescope,
                 Value::Local(local),
             )
-            .is_err()
+            .refused_as_none()?
+            .is_none()
             {
                 return Ok(Tried::GivenUp(()));
             }
@@ -1041,7 +1043,7 @@ fn request(
                 if check.writer().solution(unknown).is_none()
                     && let Some(&value) = theirs.get(at)
                 {
-                    let _ = check.solve_to(unknown, value, None)?;
+                    check.solve_to(unknown, value, None)?.refused_as_none()?;
                 }
             }
         }
@@ -1497,11 +1499,16 @@ pub(crate) fn decide(check: &mut Walking<'_>, node: Node, meeting: usize) -> Sto
     }
     // The result is that type, not one it fits: it is solved to it.
     match check.waits_on(result.type_())? {
-        Some(unknown) => {
-            if check.solve_to(unknown, decided, None)?.is_err() {
+        Some(unknown) => match check.solve_to(unknown, decided, None)? {
+            Ok(()) => {}
+            // Where the solution cannot be written, the two are compared,
+            // which waits where it must.
+            Err(luminus_rules::Escape::Waits(_))
+            | Err(luminus_rules::Escape::OutOfScope | luminus_rules::Escape::Occurs) => {
                 luminus_checker_asking::woken::fits(check, decided, result.type_(), at_node(node))?;
             }
-        }
+            Err(luminus_rules::Escape::Wrong(wrong)) => return Err(wrong.into()),
+        },
         None => luminus_checker_asking::woken::fits(check, decided, result.type_(), at_node(node))?,
     }
     crate::steps::drain(check)?;
@@ -1846,10 +1853,13 @@ pub(crate) fn decided_unless_carried(
     meeting: usize,
     join: Value,
 ) -> Stopping<()> {
-    if matches!(check.takes_or_gives_used_once(join), Ok(true)) {
-        return Ok(());
+    // A join point whose class waits is read as one that carries nothing
+    // used once: what a call of it gives is read where it stands.
+    match check.takes_or_gives_used_once(join).refused_as_none() {
+        Ok(Some(true)) => Ok(()),
+        Ok(Some(false) | None) | Err(Stop::Waits(_)) => decided_first(check, node, meeting),
+        Err(stop) => Err(stop),
     }
-    decided_first(check, node, meeting)
 }
 
 /// A meeting read where a call that comes back stands, before every end
@@ -1913,8 +1923,11 @@ pub(crate) fn decided_if_read(
         return Ok(());
     };
     let value = check.meetings[meeting].value.type_();
-    match check.occurs_in(value, scrutinee) {
-        Ok(true) => {
+    // The type expected is read for the scrutinee as written where the
+    // `match` is read (`language/syntax.md`, Refinement): what is not
+    // known yet holds no occurrence of it.
+    match check.occurs_in(value, scrutinee).refused_as_none() {
+        Ok(Some(true)) => {
             check.meetings.change(meeting, |at| {
                 (
                     (),
@@ -1923,7 +1936,8 @@ pub(crate) fn decided_if_read(
             });
             decided_before(check, node, Some(ends))
         }
-        Ok(false) | Err(_) => Ok(()),
+        Ok(Some(false) | None) | Err(Stop::Waits(_)) => Ok(()),
+        Err(stop) => Err(stop),
     }
 }
 
@@ -2089,9 +2103,12 @@ fn read_back(
     // The value, not the unknown: written in a branch where the variable
     // is that constructor, it is written for it (`luminus_rules`,
     // `match_over_variable`).
-    match check.solve_proof(unknown, &[], &[], &cases)? {
-        Ok(()) => Ok(Some(check.force(hole)?)),
-        Err(_) => Ok(None),
+    match check
+        .solve_proof(unknown, &[], &[], &cases)?
+        .refused_as_none()?
+    {
+        Some(()) => Ok(Some(check.force(hole)?)),
+        None => Ok(None),
     }
 }
 

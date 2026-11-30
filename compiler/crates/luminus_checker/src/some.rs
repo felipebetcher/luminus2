@@ -13,6 +13,7 @@
 //! Time: forming one costs the binders of its former, and packing and
 //! going through cost the fields of the tuple.
 
+use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_rules::terms::Class;
 use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Postfix};
@@ -165,7 +166,8 @@ pub(crate) fn formed<'s>(
     let mut forming = Forming {
         head: Some((
             head.standing_anywhere()
-                .map_err(|_| luminus_rules::Wrong::Misplaced)?,
+                .answer()
+                .ok_or(luminus_rules::Wrong::Misplaced)?,
             subject,
         )),
         telescope,
@@ -189,7 +191,8 @@ pub(crate) fn formed<'s>(
                         &mut forming.telescope,
                         local,
                     )
-                    .is_ok()
+                    .refused_as_none()?
+                    .is_some()
                 {
                     forming.arguments.push(Argument::Field(field));
                     forming.next += 1;
@@ -216,7 +219,8 @@ pub(crate) fn formed<'s>(
                 luminus_checker_asking::unify::give_fitted(check, &mut forming.telescope, value)?;
                 let walked = typed
                     .standing_anywhere()
-                    .map_err(|_| luminus_rules::Wrong::Misplaced)?;
+                    .answer()
+                    .ok_or(luminus_rules::Wrong::Misplaced)?;
                 forming.arguments.push(Argument::Walked(walked));
                 forming.next += 1;
             }
@@ -443,6 +447,9 @@ fn left_out(
         |check, position, variable| {
             if position < left.len() {
                 let mut walk = walk.borrow_mut();
+                // Read by the rule again, which refuses or waits where it
+                // does not fit.
+                #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
                 let _ = luminus_checker_asking::unify::give_fitted(
                     check,
                     &mut walk.telescope,

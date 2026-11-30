@@ -2,3 +2,24 @@ disallowed-types = [
     { path = "std::collections::HashMap", reason = "its order follows the hash of its keys, which changes between runs: use luminus_structures::Map" },
     { path = "std::collections::HashSet", reason = "its order follows the hash of its keys, which changes between runs: use luminus_structures::Set" },
 ]
+# A method of `Result` that drops its error drops a wait with it in the
+# checker, where an error may be one (`luminus_checker_state`, `checker.rs`,
+# `Reading`). The lint is turned on in the crates of the checker alone
+# (`#![warn(clippy::disallowed_methods)]` at each root), where a reader goes
+# on past an error by a way of `Reading`; elsewhere it is allowed (`Cargo.toml`).
+disallowed-methods = [
+    { path = "core::result::Result::ok", reason = "it drops the error, which may be a wait: read it by a way of `Reading`" },
+    { path = "core::result::Result::err", reason = "it drops the answer and keeps a wait as a value: name what is read" },
+    { path = "core::result::Result::is_ok", reason = "it drops the error, which may be a wait: read it by a way of `Reading`" },
+    { path = "core::result::Result::is_err", reason = "it drops the error, which may be a wait: read it by a way of `Reading`" },
+    { path = "core::result::Result::is_ok_and", reason = "it drops the error, which may be a wait: read it by a way of `Reading`" },
+    { path = "core::result::Result::is_err_and", reason = "it drops the error, which may be a wait: read it by a way of `Reading`" },
+    { path = "core::result::Result::unwrap_or", reason = "it drops the error, which may be a wait: read it by a way of `Reading`" },
+    { path = "core::result::Result::unwrap_or_default", reason = "it drops the error, which may be a wait: read it by a way of `Reading`" },
+    { path = "core::result::Result::unwrap_or_else", reason = "it drops the error, which may be a wait: read it by a way of `Reading`" },
+    { path = "core::result::Result::map_or", reason = "it drops the error, which may be a wait: read it by a way of `Reading`" },
+    { path = "core::result::Result::map_or_else", reason = "it drops the error, which may be a wait: read it by a way of `Reading`" },
+    { path = "core::result::Result::or", reason = "it drops the error, which may be a wait: read it by a way of `Reading`" },
+    { path = "core::result::Result::or_else", reason = "it drops the error, which may be a wait: read it by a way of `Reading`" },
+    { path = "core::result::Result::iter", reason = "it drops the error, which may be a wait: read it by a way of `Reading`" },
+]

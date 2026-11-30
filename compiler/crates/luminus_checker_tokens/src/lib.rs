@@ -159,7 +159,11 @@
 //! decided goals; O(the uses of each local) to tell it is spent; a move
 //! is one call.
 
-use luminus_checker_state::checker::Decides as _;
+// An error here may be a wait: read past only by a way of `Reading`
+// (`luminus_checker_state`, `checker.rs`).
+#![warn(clippy::disallowed_methods, clippy::let_underscore_must_use)]
+
+use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::Nesting;
 use luminus_rules::terms::Unknown;
@@ -318,12 +322,12 @@ pub fn given_last(
         return Ok(Vec::new());
     }
     let asking = check.given_last(telescope, left_out)?;
-    let searched: Vec<usize> = asking
-        .asked()
-        .into_iter()
-        .filter(|&(_, type_)| matches!(is_fact(check, type_), Ok(true)))
-        .map(|(position, _)| position)
-        .collect();
+    let mut searched: Vec<usize> = Vec::new();
+    for (position, type_) in asking.asked() {
+        if is_fact(check, type_)? {
+            searched.push(position);
+        }
+    }
     Ok(asking.answer(check, &searched)?.unwrap_or_default())
 }
 
@@ -1358,8 +1362,9 @@ pub(crate) fn opened_content(check: &mut Tokens<'_>, node: Node, head: &Head) ->
             continue;
         }
         let whole = luminus_checker_asking::heads::is_whole(check, held.type_, part)?;
-        let Ok(pieces) =
+        let Some(pieces) =
             luminus_checker_asking::heads::cut_pieces(check, of, content, None, whole)?
+                .refused_as_none()?
         else {
             continue;
         };

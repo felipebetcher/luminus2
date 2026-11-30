@@ -26,11 +26,7 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
         Ok(walked) => (walked.stopped.clone(), walked.crossed.clone()),
         Err(wrong) => {
             let at = check.state.statement().root();
-            crate::blame::blame(
-                check,
-                (*wrong).into(),
-                luminus_checker_state::checker::node(at),
-            );
+            crate::blame::said(check, *wrong, luminus_checker_state::checker::node(at));
             return;
         }
     };

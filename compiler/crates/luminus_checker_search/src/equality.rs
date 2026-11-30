@@ -139,7 +139,7 @@ use luminus_rules::{
 
 use crate::deciders::{self, Answer, Failure, Proof, Split};
 use crate::layer::Searching;
-use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_checker_state::roles::Call;
 use luminus_checker_state::roles::called;
 use luminus_names::role_table::Role;
@@ -439,7 +439,7 @@ pub(crate) fn of_atoms(
     for (proof, type_) in equations {
         given(check, reader, proof, type_)?;
     }
-    exchange.hypotheses_given(check, reader, before);
+    exchange.hypotheses_given(check, reader, before)?;
     let shared_before = exchange.shared_count();
     if !matches!(
         exchanged(
@@ -698,10 +698,16 @@ fn solved_hole(
     place: usize,
 ) -> Stopping<Option<(Value, Value)>> {
     let (hole, typed) = check.hole_of(type_)?;
-    match check.solve_proof(hole, &[], &writing.steps, &Part::Step(place)) {
-        Ok(Ok(())) => Ok(Some((check.value(&typed)?, type_))),
-        Ok(Err(_)) | Err(_) => {
+    let written = match check.solve_proof(hole, &[], &writing.steps, &Part::Step(place)) {
+        Ok(written) => written.refused_as_none(),
+        Err(refusal) => Err(refusal).refused_as_none(),
+    };
+    match written {
+        Ok(Some(())) => Ok(Some((check.value(&typed)?, type_))),
+        // What waits passes up, once the hole is given up.
+        given_up => {
             check.give_up_entry(hole)?;
+            given_up?;
             Ok(None)
         }
     }
@@ -993,11 +999,13 @@ fn stepped_there(
         .map(|at| reader.nodes[at.0 as usize].value)
         .collect();
     values[position] = reader.nodes[member.0 as usize].value;
-    let Ok((value, _)) = luminus_checker_asking::unify::applied(
+    let Some((value, _)) = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(import),
         &values,
-    ) else {
+    )
+    .refused_as_none()?
+    else {
         return Ok(false);
     };
     Ok(check.rule_read(value)?.is_some())
@@ -1126,7 +1134,7 @@ fn search(
         }
     }
     let mut exchange = Exchange::default();
-    exchange.hypotheses_given(check, &reader, 0);
+    exchange.hypotheses_given(check, &reader, 0)?;
     let (asked, matching) = rules;
     // The arithmetic the pairs are asked of, read where one is.
     let mut held = crate::held::Held::new();
@@ -1325,22 +1333,33 @@ impl Exchange {
     /// Records that the arithmetic reads the equations given to the
     /// closure from the place given on, which are hypotheses: it knows
     /// their sides equal, and is not told them again.
-    fn hypotheses_given(&mut self, check: &mut Searching<'_>, reader: &Reader, from: u32) {
+    fn hypotheses_given(
+        &mut self,
+        check: &mut Searching<'_>,
+        reader: &Reader,
+        from: u32,
+    ) -> Stopping<()> {
         for place in from..reader.closure.given_count() {
             let (left, right) = reader.closure.given(place);
-            if self.is_number(check, reader, left) {
+            if self.is_number(check, reader, left)? {
                 self.know(left, right);
             }
         }
+        Ok(())
     }
 
-    fn is_number(&mut self, check: &mut Searching<'_>, reader: &Reader, node: Node) -> bool {
+    fn is_number(
+        &mut self,
+        check: &mut Searching<'_>,
+        reader: &Reader,
+        node: Node,
+    ) -> Stopping<bool> {
         if let Some(&number) = self.numbers.get(&node) {
-            return number;
+            return Ok(number);
         }
-        let number = is_number_type(check, reader.nodes[node.0 as usize].type_);
+        let number = is_number_type(check, reader.nodes[node.0 as usize].type_)?;
         self.numbers.insert(node, number);
-        number
+        Ok(number)
     }
 
     /// Whether the arithmetic reads a node as more than an atom: a
@@ -1376,7 +1395,7 @@ impl Exchange {
         let mut read = vec![false; count];
         for at in (0..count).rev() {
             let node = Node(at as u32);
-            if !self.is_number(check, reader, node) {
+            if !self.is_number(check, reader, node)? {
                 read[at] = false;
                 continue;
             }
@@ -1402,11 +1421,11 @@ impl Exchange {
 
 /// Whether a type is a number the arithmetic reads: the `Natural`, the
 /// `Integer`, a fraction type.
-fn is_number_type(check: &mut Searching<'_>, type_: Value) -> bool {
-    matches!(
-        check.numeric(type_),
-        Ok(Numeric::Natural | Numeric::Integer | Numeric::Part | Numeric::Rational)
-    )
+fn is_number_type(check: &mut Searching<'_>, type_: Value) -> Stopping<bool> {
+    Ok(matches!(
+        check.numeric(type_).refused_as_none()?,
+        Some(Numeric::Natural | Numeric::Integer | Numeric::Part | Numeric::Rational)
+    ))
 }
 
 /// The closure and the arithmetic, each told what the other found until
@@ -1803,7 +1822,9 @@ fn given_after(
             }
             continue;
         }
-        let Ok(Some((fields, _))) = luminus_checker_report::printer::field_signs(check, type_)
+        let Some((fields, _)) = luminus_checker_report::printer::field_signs(check, type_)
+            .refused_as_none()?
+            .flatten()
         else {
             continue;
         };
@@ -2335,7 +2356,7 @@ fn eta<'s>(
     }
     let mut values = Vec::with_capacity(fields.count);
     for field in 0..fields.count {
-        let Ok(projected) = check.field_of(value, field as u32) else {
+        let Some(projected) = check.field_of(value, field as u32).refused_as_none()? else {
             return Ok(None);
         };
         values.push(projected);
@@ -2380,13 +2401,15 @@ fn eta<'s>(
         reader.cuts += 1;
         return Ok(None);
     }
-    let Ok(Some(built)) = luminus_checker_asking::unify::constructor_fields(
+    let Some(built) = luminus_checker_asking::unify::constructor_fields(
         check,
         type_,
         ConstructorNumber::ONLY,
         &values,
     )
-    .map(|at| at.and_then(|at| at.value)) else {
+    .refused_as_none()?
+    .flatten()
+    .and_then(|at| at.value) else {
         return Ok(None);
     };
     reader.expanding.push(key);
@@ -2546,7 +2569,7 @@ fn tuple_head(
                 break;
             }
         }
-        let number = is_number_type(check, types[position]);
+        let number = is_number_type(check, types[position])?;
         positions.push(if read_later {
             Position::Fixed
         } else if check.is_proposition(types[position])? {
@@ -2770,7 +2793,7 @@ fn read_head<'s>(
         } else if propositions[position] {
             Position::Skipped
         } else {
-            let number = is_number_type(check, types[position]);
+            let number = is_number_type(check, types[position])?;
             Position::Compared { number }
         });
     }
@@ -3650,8 +3673,8 @@ fn refutation_at(
     check.nested(|check| {
         let never = |check: &mut Searching<'_>, type_| {
             Ok::<_, luminus_checker_state::checker::Stop>(matches!(
-                check.built(type_),
-                Ok(luminus_rules::Built::Never)
+                check.built(type_).refused_as_none()?,
+                Some(luminus_rules::Built::Never)
             ))
         };
         // A record or a tuple: its field of such a type.

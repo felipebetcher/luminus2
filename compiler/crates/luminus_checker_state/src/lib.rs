@@ -3,6 +3,10 @@
 //! kept, the index of what the path used, and the lookups of names, roles
 //! and instances.
 
+// An error here may be a wait: read past only by a way of `Reading`
+// (`luminus_checker_state`, `checker.rs`).
+#![warn(clippy::disallowed_methods, clippy::let_underscore_must_use)]
+
 pub mod attributes;
 pub mod checker;
 pub mod context;

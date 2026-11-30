@@ -63,6 +63,7 @@
 //! an operation is three lookups of the table and, the first time in a
 //! run, one read of the instance's field; whatever the program holds.
 
+use luminus_checker_state::checker::Answered as _;
 use luminus_checker_state::operations::Domain;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::Nesting;
@@ -592,9 +593,9 @@ fn machine_result(
         check.began_unused(began)?;
         typed
     } else {
-        match luminus_checker_tokens::in_front::bound(check, node, began, typed)? {
-            Ok(name) => name,
-            Err(_) => {
+        match luminus_checker_tokens::in_front::bound(check, node, began, typed)?.answer() {
+            Some(name) => name,
+            None => {
                 return Err(crate::front::no_statement_takes(
                     check,
                     node,
@@ -1114,9 +1115,9 @@ fn addresses(
         })?;
         numbers.push(Operand::Walked { node: at, part });
     }
-    let [left, right]: [Operand; 2] = numbers
-        .try_into()
-        .map_err(|_| Stop::from(luminus_rules::Wrong::malformed()))?;
+    let (Some(right), Some(left), None) = (numbers.pop(), numbers.pop(), numbers.pop()) else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
     let equal = move |check: &mut Walking<'_>| {
         let function = library(check, node, Role::Equal, form)?;
         call_written(

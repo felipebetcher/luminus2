@@ -46,7 +46,7 @@ use luminus_diagnostics::{Code, Message};
 use crate::deciders::{Answer, Failure, Goal, Proof};
 use crate::layer::Searching;
 use luminus_checker_asking::library::library_value;
-use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
 
 /// The decider of `Full(content)` (`deciders.rs`): a content
@@ -142,20 +142,22 @@ pub(crate) fn filled_goal(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppin
             check.instance(every, &[value])?,
         )));
     }
-    if let Ok(Some(found)) = check.one_value(asked) {
+    if let Some(found) = check.one_value(asked).refused_as_none()?.flatten() {
         return Ok(Answer::Proved(Proof::value(found)));
     }
     let mut steps = Vec::new();
     // By the type: a layout that holds no array, `has_array(layout(T))
     // == .No` a part.
-    if let Ok(proof) = by_lemma(
+    match by_lemma(
         check,
         goal,
         Role::ValueWithoutArrayIsFilled,
         &[held, value],
         &mut steps,
     )? {
-        return Ok(proved(steps, proof));
+        Ok(proof) => return Ok(proved(steps, proof)),
+        Err(Answer::Waits(on)) => return Ok(Answer::Waits(on)),
+        Err(_) => {}
     }
     steps.clear();
     // An array: its cells, which `Filled` at the array computes to.
@@ -246,7 +248,7 @@ pub(crate) fn filled_cells(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppi
     let mut steps = Vec::new();
     let empty = goal_at(check, held, rest)?;
     let mut proof = if nil {
-        match check.one_value(empty).ok().flatten() {
+        match check.one_value(empty).refused_as_none()?.flatten() {
             Some(proof) => proof,
             None => return Ok(not_full()),
         }
@@ -360,7 +362,7 @@ fn held_value(
     value: Value,
     asked: Value,
 ) -> Stopping<Option<Value>> {
-    if !matches!(check.in_hand_value(value, type_), Ok(true)) {
+    if check.in_hand_value(value, type_).refused_as_none()? != Some(true) {
         return Ok(None);
     }
     let Some((proof, filled)) = lemma(check, Role::Held, &[type_, value])? else {
@@ -521,12 +523,8 @@ pub(crate) fn lemma(
         return Ok(None);
     };
     let target = check.rules.import(block, member);
-    Ok(luminus_checker_asking::unify::applied(
-        check,
-        luminus_rules::Callee::Member(target),
-        arguments,
-    )
-    .ok())
+    luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(target), arguments)
+        .refused_as_none()
 }
 
 /// `.Reflexivity` as a proof of `Equal(of, one, other)`, two values that

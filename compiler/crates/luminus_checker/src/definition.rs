@@ -57,6 +57,7 @@
 //! block. Space: the builder and the region of the check, which the next
 //! block uses again.
 
+use luminus_checker_state::checker::{Answered as _, Reading as _};
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
@@ -75,7 +76,7 @@ use crate::expression::{check_against, infer, not_built};
 use crate::functions::function;
 use crate::layer::Walking;
 use crate::signatures::{as_written, binders_to};
-use luminus_checker_report::blame::blame;
+use luminus_checker_report::blame::{blame, said};
 use luminus_checker_state::checker::{
     Checker, CheckerState, Own, Stop, Stopping, Written, node as at_node, token as at_token,
 };
@@ -95,23 +96,26 @@ use luminus_structures::{Map, Set, TrailedMap};
 /// it wrote (`Check::statement_ends`), or as failed; what the count of
 /// uses refuses is said, the cycles the bodies close are closed, and the
 /// roles it owes are stated. An error said is what keeps the block from
-/// standing (`check_block`).
+/// standing (`check_block`). Whether its walk stood.
 pub(crate) fn statement_ends(
     check: &mut Walking<'_>,
     outcome: Stopping<()>,
     diagnostics: usize,
     declared: usize,
-) {
+) -> bool {
     // What the rows the statement asked rest on is its own.
     luminus_checker_state::roles::rows_told(check);
     state_budget(check, declared);
-    if outcome.is_ok() {
-        crate::root_module::defined(check);
-    }
     let bodies = check.logs.bodies.take();
-    let ended = match outcome {
-        Ok(()) => check.rules.statement_ends(&bodies).map_err(Stop::from),
-        Err(stop) => Err(stop),
+    let (walked, ended) = match outcome {
+        Ok(()) => {
+            crate::root_module::defined(check);
+            (
+                true,
+                check.rules.statement_ends(&bodies).map_err(Stop::from),
+            )
+        }
+        Err(stop) => (false, Err(stop)),
     };
     let ended = match ended {
         Ok(ended) => ended,
@@ -128,7 +132,7 @@ pub(crate) fn statement_ends(
                     || check.state.of_statement().mentions_untyped().is_some(),
                 "a statement that fails says why"
             );
-            return;
+            return walked;
         }
     };
     let root = check.state.statement().root();
@@ -137,7 +141,7 @@ pub(crate) fn statement_ends(
     let mentions = match ended.mentions {
         Ok(mentions) => mentions,
         Err(wrong) => {
-            blame(check, wrong.into(), at_node(root));
+            said(check, wrong, at_node(root));
             Vec::new()
         }
     };
@@ -148,8 +152,11 @@ pub(crate) fn statement_ends(
     // A definition the rules know is checked by its body, which
     // unfolds once its cycle is closed.
     for (role, member) in check.logs.known_owed.take() {
-        let _ = state_role(check, Some(role), Some(member));
+        if let Err(stop) = state_role(check, Some(role), Some(member)) {
+            luminus_checker_report::blame::blame_ended(check, stop, at_node(root));
+        }
     }
+    walked
 }
 
 /// Checks one block of a file, given the statements of the file, the
@@ -261,6 +268,7 @@ pub fn check_block<'s>(
     };
     let set_apart: Vec<(Arc<Block>, Vec<Member>)> = frozen
         .as_ref()
+        .answer()
         .map(|frozen| frozen.set_apart.clone())
         .unwrap_or_default()
         .into_iter()
@@ -433,7 +441,7 @@ pub fn check_block<'s>(
             );
             None
         }
-        Some(Err(_)) => {
+        Some(Err(NotFrozen::Refused(_))) => {
             whole = false;
             diagnostics.push(Diagnostic::new(
                 Code::CompilerFault,
@@ -783,44 +791,62 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 target,
                 luminus_checker_state::attributes::Ahead::default(),
             );
-            let read = attributes.as_ref().ok();
-            let ahead = read.map_or_else(Default::default, |read| read.ahead);
-            let instance = read.and_then(|read| read.instance);
-            let role = read.and_then(|read| read.role);
-            let logged = read.and_then(|read| read.log.as_ref().map(|(node, _)| *node));
+            // The attributes read, or the stop of reading them, which is
+            // said below.
+            let (read, unread) = match attributes {
+                Ok(read) => (Some(read), None),
+                Err(stop) => (None, Some(stop)),
+            };
+            let ahead = read
+                .as_ref()
+                .map_or_else(Default::default, |read| read.ahead);
+            let instance = read.as_ref().and_then(|read| read.instance);
+            let role = read.as_ref().and_then(|read| read.role);
+            let logged = read
+                .as_ref()
+                .and_then(|read| read.log.as_ref().map(|(node, _)| *node));
             // The declaration stands with its type where only an
-            // attribute failed: the two are two places.
+            // attribute failed: the two are two places. The type, or the
+            // stop of the declaration, which passes up where the
+            // statement ends.
             let declared = signature(check, reserved, declared_type, first).and_then(|declared| {
                 check.rules.declare(reserved, &declared.0)?;
                 Ok(declared)
             });
-            let placed = match (&attributes, &declared) {
-                (Ok(attributes), Ok((_, type_))) => declared_kind(check, *type_).and_then(|kind| {
+            let (declared, type_) = match declared {
+                Ok((typed, type_)) => (Ok(typed), Some(type_)),
+                Err(stop) => (Err(stop), None),
+            };
+            let placed = match (&read, type_) {
+                (Some(attributes), Some(type_)) => declared_kind(check, type_).and_then(|kind| {
                     luminus_checker_state::attributes::placed(check, attributes, (&kind, None))
                         .map(|_| ())
                 }),
-                (Err(_), _) => attributes.map(|_| ()),
-                (Ok(_), Err(_)) => Ok(()),
+                (None, _) => unread.map_or(Ok(()), Err),
+                (Some(_), None) => Ok(()),
             };
             // A log is read where its former is defined.
-            let declared = match (declared, logged) {
-                (Ok(_), Some(node)) => Err(not_built(
-                    check,
-                    node,
-                    "`log` before a forward declaration",
-                    "syntax.md#definitions",
-                )),
-                (declared, _) => declared,
+            let (declared, type_) = match (declared, type_, logged) {
+                (Ok(_), Some(_), Some(node)) => (
+                    Err(not_built(
+                        check,
+                        node,
+                        "`log` before a forward declaration",
+                        "syntax.md#definitions",
+                    )),
+                    None,
+                ),
+                (declared, type_, _) => (declared, type_),
             };
-            let member = match &declared {
-                Ok((_, type_)) => {
-                    decide_by_type(check, reserved, *type_);
+            let member = match type_ {
+                Some(type_) => {
+                    decide_by_type(check, reserved, type_);
                     if check.state.of_statement().only_when_closed() {
                         check.rules.state_only_when_closed(reserved);
                     }
                     Some(reserved)
                 }
-                Err(_) => {
+                None => {
                     check.rules.failed(reserved);
                     None
                 }
@@ -832,7 +858,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             // stands with its type, which its definition is checked
             // against: the two are two places.
             if let Err(stop) = placed {
-                blame(check, stop, at_token(name));
+                luminus_checker_report::blame::blamed(check, stop, at_token(name))?;
             }
             // An instance counts from the declaration on.
             let outcome = declared.map(|_| ());
@@ -863,10 +889,14 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 luminus_checker_state::attributes::Ahead::default(),
             );
             let written = new_name(check, name)?;
-            let Ok(attributes) = attributes else {
-                // It failed and left no type: its name is bound to nothing.
-                exports.push(export(written, public, None));
-                return attributes.map(|_| ());
+            let attributes = match attributes {
+                Ok(attributes) => attributes,
+                Err(stop) => {
+                    // It failed and left no type: its name is bound to
+                    // nothing.
+                    exports.push(export(written, public, None));
+                    return Err(stop);
+                }
             };
             // A mark before the type says how the name holds the value.
             let (mark, constant, unmarked) = crate::constructors::marked_type(check, declared_type);
@@ -887,27 +917,24 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 )?;
                 Ok((typed, type_, stated))
             });
-            let member = match &declared {
-                Ok((typed, _, polarities)) => {
+            let (member, declared) = match declared {
+                Ok((typed, type_, polarities)) => {
                     let member = reserve(check, at_token(name));
                     let variadic = crate::signatures::variadic_place(check, unmarked);
                     check
                         .rules
-                        .declare_external(member, typed, mark, variadic, *polarities)?;
-                    Some((member, variadic))
+                        .declare_external(member, &typed, mark, variadic, polarities)?;
+                    luminus_checker_asking::crossing::declared(
+                        check,
+                        (member, name, symbol),
+                        unmarked,
+                        type_,
+                        variadic,
+                    )?;
+                    (Some(member), Ok((typed, type_, polarities)))
                 }
-                Err(_) => None,
+                Err(stop) => (None, Err(stop)),
             };
-            if let (Some((member, variadic)), Ok((_, type_, _))) = (member, &declared) {
-                luminus_checker_asking::crossing::declared(
-                    check,
-                    (member, name, symbol),
-                    unmarked,
-                    *type_,
-                    variadic,
-                )?;
-            }
-            let member = member.map(|(member, _)| member);
             let declared = declared.and_then(|(_, type_, _)| match (&attributes.log, member) {
                 (Some((node, logs)), Some(member)) => {
                     crate::logs_declared::declared(check, (*node, logs), (member, type_), first)
@@ -1018,11 +1045,12 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                         )
                         .map(|_| ())
                     });
-                    if outcome.is_err() {
+                    if let Err(stop) = outcome {
                         // It keeps its declared type, and is assumed.
                         check.rules.failed(member);
+                        return Err(stop);
                     }
-                    return outcome;
+                    return Ok(());
                 }
                 // A `type` declared ahead is the member its declaration
                 // made, so what mentioned it before mentions the type, and
@@ -1051,8 +1079,9 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                         (Some(member), Some((declared, at))),
                     )
                 });
-                if outcome.is_err() {
+                if let Err(stop) = outcome {
                     check.rules.failed(member);
+                    return untyped(check, written, Err(stop));
                 }
                 return untyped(check, written, outcome);
             }
@@ -1103,10 +1132,14 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             if let (Ok(()), Some(member), Some(role)) = (&outcome, member, attributes.role) {
                 check.logs.known_owed.push((role, member));
             }
-            if let (Err(_), Some(member)) = (&outcome, member) {
-                // It keeps its declared type, and is assumed.
-                check.rules.failed(member);
-            }
+            let outcome = match (outcome, member) {
+                (Err(stop), Some(member)) => {
+                    // It keeps its declared type, and is assumed.
+                    check.rules.failed(member);
+                    Err(stop)
+                }
+                (outcome, _) => outcome,
+            };
             let outcome = state_instance(check, attributes.instance, name, member, outcome);
             check.state.name_own(
                 written,
@@ -1389,7 +1422,12 @@ fn state_instance(
                 former,
             },
         };
-        if check.rules.state_known(member, Some(known)).is_err() {
+        if check
+            .rules
+            .state_known(member, Some(known))
+            .refused_as_none()?
+            .is_none()
+        {
             return Err(does_not_fit(
                 check,
                 "this instance does not have the shape the rules read it by",
@@ -1870,7 +1908,13 @@ fn state_role(
         "the role `{}` has neither a rule that reads it, an expected type nor constructors read by place",
         name.name()
     );
-    if known.is_some() && check.rules.state_known(member, known).is_err() {
+    if known.is_some()
+        && check
+            .rules
+            .state_known(member, known)
+            .refused_as_none()?
+            .is_none()
+    {
         return Err(check.state.error_found_by(
             Code::AttributeDoesNotFit,
             "library.md#roles",
@@ -1881,7 +1925,7 @@ fn state_role(
     }
     if let Err(stop) = crate::expected_types::fits_expected(check, name, member, node) {
         // A member stated no known name stands as any other.
-        let _ = check.rules.state_known(member, None);
+        check.rules.state_known(member, None).refused_as_none()?;
         return Err(stop);
     }
     check.state.role_declared(name, member);
@@ -1892,16 +1936,18 @@ fn state_role(
 fn untyped(check: &mut Walking<'_>, name: &str, outcome: Stopping<()>) -> Stopping<()> {
     luminus_checker_state::roles::rows_told(check);
     let run = &mut check.below.state;
-    if let (Err(_), Some((mentions, failure))) = (&outcome, &run.of_statement().mentions_untyped())
-    {
-        check.logs.not_checked.push(NotChecked {
-            name: name.to_owned(),
-            mentions: (*mentions).to_owned(),
-            statement: run.statement_index(),
-            failure: failure.clone(),
-        });
+    match (outcome, run.of_statement().mentions_untyped()) {
+        (Err(stop), Some((mentions, failure))) => {
+            check.logs.not_checked.push(NotChecked {
+                name: name.to_owned(),
+                mentions: (*mentions).to_owned(),
+                statement: run.statement_index(),
+                failure: failure.clone(),
+            });
+            Err(stop)
+        }
+        (outcome, _) => outcome,
     }
-    outcome
 }
 
 /// The rule of a type a declaration writes, driven: `walk` walks it where
@@ -2473,7 +2519,7 @@ fn type_labelled(
         };
         if !items.is_empty() {
             let value = check.value(&type_)?;
-            crate::functions::warn_defaults(check, &items, value);
+            crate::functions::warn_defaults(check, &items, value)?;
         }
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_token);
@@ -2642,7 +2688,11 @@ fn block_end_said<'s>(
             check
                 .state
                 .stand_in_statement(statements[index as usize], index);
-            blame(check, (*refusal).into(), name);
+            match Stop::from(*refusal) {
+                // What its former waits on was said where it was written.
+                Stop::Waits(_) | Stop::Reported => {}
+                Stop::Refusal(refused) => said(check, refused, name),
+            }
         }
     }
     let stuck = |check: &mut Checker<'s, luminus_rules::Judged<'s>>,
@@ -2651,7 +2701,7 @@ fn block_end_said<'s>(
         Stop::Waits(_) | Stop::Reported => {}
         Stop::Refusal(refused) => {
             let at = check.state.statement().root();
-            blame(check, refused.wrong().into(), at_node(at));
+            said(check, refused.wrong(), at_node(at));
         }
     };
     match &end.positive {
@@ -2700,17 +2750,16 @@ fn block_end_said<'s>(
         run.stand_in_statement(statements[place.statement as usize], place.statement);
         match unmet.reason {
             Wrong::Mismatch => {
-                luminus_checker_report::printer::mismatch(
+                let reported = luminus_checker_report::printer::mismatch(
                     check,
                     unmet.found,
                     unmet.expected,
                     "theory.md#conversion-and-equality",
                     place.at,
                 );
+                debug_assert!(matches!(reported, Stop::Reported), "a mismatch is said");
             }
-            reason => {
-                blame(check, reason.into(), place.at);
-            }
+            reason => luminus_checker_report::blame::said(check, reason, place.at),
         }
     }
 }

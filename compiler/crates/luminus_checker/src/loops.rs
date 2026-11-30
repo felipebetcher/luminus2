@@ -64,7 +64,7 @@
 //! Space: one entry for each loop in work.
 
 use luminus_checker_asking::heads::Handed;
-use luminus_checker_state::checker::Decides as _;
+use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Held, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
@@ -129,13 +129,13 @@ pub(crate) fn of_a_cell(check: &mut Walking<'_>, local: luminus_rules::Local) ->
 }
 
 /// Whether a local of the scope holds a value used once.
-pub(crate) fn used_once(check: &mut Walking<'_>, local: luminus_rules::Local) -> bool {
+pub(crate) fn used_once(check: &mut Walking<'_>, local: luminus_rules::Local) -> Stopping<bool> {
     let mark = check.state.mark_of_local(local);
     let type_ = check.local_type(local);
-    matches!(
-        check.held(mark, type_, Held::Linear),
-        Ok(Held::Linear | Held::Tracked)
-    )
+    Ok(matches!(
+        check.held(mark, type_, Held::Linear).refused_as_none()?,
+        Some(Held::Linear | Held::Tracked)
+    ))
 }
 
 /// The value of a local handed on where the walk stands, typed apart,
@@ -670,7 +670,7 @@ pub(crate) fn loop_<'s>(
     // variable is read (`comes_back`).
     let handed_written = match check.position_here().nothing_runs() {
         true => written.clone(),
-        false => read_after(check, node, &written),
+        false => read_after(check, node, &written)?,
     };
     let handed = (handed_written, handed_out(check, node, &carried)?);
     // At an end of another part a loop that jumps to a loop around it
@@ -2110,7 +2110,7 @@ pub(crate) fn handed_locals<'s>(
             continue;
         };
         read_locals.push(local);
-        if used_once(check, local) && !handed.iter().any(|&(_, _, at)| at == local) {
+        if used_once(check, local)? && !handed.iter().any(|&(_, _, at)| at == local) {
             let origin = check.state.origin_of(local);
             let (name, token, cell) = (Some(name), false, false);
             handed.push((
@@ -2138,7 +2138,7 @@ pub(crate) fn handed_locals<'s>(
             ),
         )? {
             if handed.iter().any(|&(_, _, local)| local == dependent)
-                || (!read_locals.contains(&dependent) && used_once(check, dependent))
+                || (!read_locals.contains(&dependent) && used_once(check, dependent)?)
             {
                 continue;
             }
@@ -2405,14 +2405,15 @@ fn recursive_join<'s>(
             )
         }),
     };
-    let ends = join_ended(
-        check,
-        &mut writing.sequence,
-        binding,
-        function,
-        Some(order.as_deref().map_or(&[][..], |order| order)),
-    );
-    let _ = order?;
+    // The join point ends on every path; a stop of the order passes up
+    // once it has.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the order's stop passes up below, once the join point is ended"
+    )]
+    let read = order.as_deref().map_or(&[][..], |order| order);
+    let ends = join_ended(check, &mut writing.sequence, binding, function, Some(read));
+    order?;
     ends?;
     Ok(join)
 }

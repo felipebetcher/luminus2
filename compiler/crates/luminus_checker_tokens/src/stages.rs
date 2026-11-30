@@ -24,7 +24,7 @@ use luminus_checker_asking::unify::{
 };
 use luminus_checker_report::blame::blame;
 use luminus_checker_search::deciders::{Decision, When};
-use luminus_checker_state::checker::Decides as _;
+use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::unknowns::{Purpose, TakenUpBy, Waiting, Waits};
@@ -329,8 +329,13 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
         };
         let tried = luminus_checker_state::checker::attempt(check, |check| {
             Ok(
-                match luminus_checker_asking::unify::fit(check, held, type_).is_ok()
-                    && check.solve_to(unknown, value, None)?.is_ok()
+                match luminus_checker_asking::unify::fit(check, held, type_)
+                    .refused_as_none()?
+                    .is_some()
+                    && check
+                        .solve_to(unknown, value, None)?
+                        .refused_as_none()?
+                        .is_some()
                 {
                     true => luminus_checker_state::checker::Tried::Kept(()),
                     false => luminus_checker_state::checker::Tried::GivenUp(()),
@@ -353,7 +358,7 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
             }
             Ok::<_, luminus_checker_state::checker::Stop>(part)
         })?;
-        let _used = used?;
+        drop(used?);
         Ok(Staged::Solved)
     });
     // A wait passes the blame of the stage, to the driver that keeps it.
@@ -383,12 +388,15 @@ pub(crate) fn hypothesis(
     if luminus_checker_asking::unify::is_fact(check, type_)? {
         return crate::fact(check, own, type_, at);
     }
-    if !matches!(check.found_in_scope(type_), Ok(true)) {
+    if check.found_in_scope(type_).refused_as_none()? != Some(true) {
         return Ok(false);
     }
     for (value, held) in candidates(check, own, type_)? {
         if check.converts_where_it_stands(held, type_)?
-            && check.solve_to(unknown, value, None)?.is_ok()
+            && check
+                .solve_to(unknown, value, None)?
+                .refused_as_none()?
+                .is_some()
         {
             return Ok(true);
         }
@@ -427,14 +435,18 @@ pub fn propositions_with_unknowns(check: &mut Tokens<'_>, since: usize) -> Stopp
         let type_ = check.entry_type(unknown).ok_or(Wrong::malformed())?;
         // A fact is the search's: it unified its open arguments with
         // each fact in scope when the statement ended.
-        if in_own_scope(check, unknown, |check, _| {
-            matches!(check.found_in_scope(type_), Ok(true))
-                && !matches!(
-                    luminus_checker_asking::unify::is_fact(check, type_),
-                    Ok(true)
-                )
-        })? {
-            open.push((unknown, type_));
+        // One whose type waits where the statement ends stays open, and
+        // is said where the definition ends.
+        let asked = in_own_scope(check, unknown, |check, _| {
+            Ok::<_, Stop>(
+                check.found_in_scope(type_).refused_as_none()? == Some(true)
+                    && !luminus_checker_asking::unify::is_fact(check, type_)?,
+            )
+        })?;
+        match asked {
+            Ok(true) => open.push((unknown, type_)),
+            Ok(false) | Err(Stop::Waits(_)) => {}
+            Err(stop) => return Err(stop),
         }
     }
     if !open.is_empty() {
@@ -501,17 +513,40 @@ pub(crate) fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) 
             };
             top.next += 1;
             let trial = luminus_checker_state::checker::begin_attempt(check);
+            // A choice a rule refuses, or whose wakes refuse, is given
+            // up, and so is one that waits where the statement ends: the
+            // next is tried, and what stays open is said where the
+            // definition ends.
             let fits = in_own_scope(check, unknown, |check, _| {
-                Ok::<_, luminus_checker_state::checker::Stop>(
-                    luminus_checker_asking::unify::fit(check, held, type_).is_ok()
-                        && check.solve_to(unknown, value, None)?.is_ok(),
+                Ok::<_, Stop>(
+                    luminus_checker_asking::unify::fit(check, held, type_)
+                        .refused_as_none()?
+                        .is_some()
+                        && check
+                            .solve_to(unknown, value, None)?
+                            .refused_as_none()?
+                            .is_some(),
                 )
-            })??;
-            if fits && drain(check).is_ok() {
-                choices.last_mut().ok_or(Wrong::malformed())?.trial = Some(trial);
-                break;
+            })
+            .map_err(Stop::from)
+            .and_then(|fits| fits)
+            .and_then(|fits| match fits {
+                true => Ok(drain(check).refused_as_none()?.is_some()),
+                false => Ok(false),
+            });
+            match fits {
+                Ok(true) => {
+                    choices.last_mut().ok_or(Wrong::malformed())?.trial = Some(trial);
+                    break;
+                }
+                Ok(false) | Err(Stop::Waits(_)) => {
+                    luminus_checker_state::checker::give_up(check, trial)
+                }
+                Err(stop) => {
+                    luminus_checker_state::checker::give_up(check, trial);
+                    return Err(stop);
+                }
             }
-            luminus_checker_state::checker::give_up(check, trial);
         }
     }
 }
@@ -937,6 +972,7 @@ pub(crate) struct Open {
 /// is fixed where the unknown is made, before its type may be known.
 pub(crate) mod value_open {
     use super::{Held, Open, Purpose, Stopping, Tokens};
+    use luminus_checker_state::checker::Reading as _;
 
     #[derive(Clone, Copy)]
     pub(crate) struct ValueOpen<'a>(&'a Open);
@@ -952,8 +988,10 @@ pub(crate) mod value_open {
                     luminus_checker_asking::unify::answered_by_search(check, mark, open.type_)?
                 }
                 _ => matches!(
-                    check.held(None, open.type_, Held::Linear),
-                    Ok(Held::Tracked)
+                    check
+                        .held(None, open.type_, Held::Linear)
+                        .refused_as_none()?,
+                    Some(Held::Tracked)
                 ),
             };
             Ok((!searched).then_some(Self(open)))
@@ -1059,8 +1097,9 @@ pub(crate) fn one_value(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping
         let solved = match only {
             Ok(Some(only)) => check
                 .solve_to(open.unknown, only, None)
-                .map(|solved| solved.is_ok()),
-            _ => Ok(false),
+                .map(|solved| solved.refused_as_none().map(|solved| solved.is_some())),
+            // The error of `only` is read below (`decided`).
+            Ok(None) | Err(_) => Ok(Ok(false)),
         };
         (only, solved)
     })
@@ -1069,7 +1108,7 @@ pub(crate) fn one_value(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping
     // way to those after it, as one of a type of several values does, and
     // the unknown is offered it again where its statement ends.
     match only.decided() {
-        Ok(Ok(Some(_))) => Ok(solved?),
+        Ok(Ok(Some(_))) => solved?,
         Ok(Ok(None)) | Err(Stop::Waits(_)) => Ok(false),
         Ok(Err(refused)) => Err(blame(check, refused.wrong().into(), open.at)),
         Err(stop) => Err(stop),

@@ -54,7 +54,7 @@ use luminus_rules::terms::{Declaration, Holds, Measure, Member, Read as _, Targe
 use luminus_rules::{Below, Candidates, CycleMention, HeldWhere, HoldsQuestion, Passed};
 use luminus_structures::{Map, Set, strongly_connected};
 
-use crate::checker::{Checker, CheckerState};
+use crate::checker::{Answered as _, Checker, CheckerState};
 use luminus_names::names::Place;
 use luminus_names::role_table::Role;
 
@@ -255,19 +255,21 @@ fn close_part(check: &mut Checker<'_>, members: &[Member]) {
     let lists = if failed {
         None
     } else if grows {
-        lists(members.len(), &calls).ok()
+        lists(members.len(), &calls).answer()
     } else {
         match lists(members.len(), &calls) {
             Ok(lists) => Some(lists),
             // A part is walked again with a fuel (`luminus_checker`, `measure.rs`), once and
             // where the statements wrote its functions. It stays open and
             // unfolds nowhere meanwhile.
-            Err(_) if crate::termination::walks_again(run, writer.writer(), members) => {
+            Err(Unordered { .. })
+                if crate::termination::walks_again(run, writer.writer(), members) =>
+            {
                 run.cycles.again.push(members.to_vec());
                 run.cycles.open.retain(|member| !members.contains(member));
                 return;
             }
-            Err(left) => {
+            Err(Unordered(left)) => {
                 run.say(not_smaller(&calls, &left));
                 None
             }
@@ -363,7 +365,7 @@ pub fn join_order(calls: &[Box<[Passed]>], place: Place) -> Option<Vec<u32>> {
             place,
         })
         .collect();
-    let lists = lists(1, &calls).ok()?;
+    let lists = lists(1, &calls).answer()?;
     Some(
         lists[0]
             .iter()
@@ -375,7 +377,12 @@ pub fn join_order(calls: &[Box<[Passed]>], place: Place) -> Option<Vec<u32>> {
     )
 }
 
-fn lists(count: usize, calls: &[Call]) -> Result<Vec<Vec<Measure>>, Vec<usize>> {
+/// The calls no column of a measure goes down on, where the lists stop.
+struct Unordered(Vec<usize>);
+
+impl crate::checker::NeverWaits for Unordered {}
+
+fn lists(count: usize, calls: &[Call]) -> Result<Vec<Vec<Measure>>, Unordered> {
     let mut lists = vec![Vec::new(); count];
     // The parts still to order: their definitions and their calls.
     let mut work: Vec<(Vec<usize>, Vec<usize>)> =
@@ -386,7 +393,7 @@ fn lists(count: usize, calls: &[Call]) -> Result<Vec<Vec<Measure>>, Vec<usize>> 
             continue;
         }
         if !fits_a_column(&part, &inside, calls, &mut column) {
-            return Err(inside);
+            return Err(Unordered(inside));
         }
         for &at in &part {
             lists[at].push(Measure::Parameter(column[at].unwrap_or(0)));

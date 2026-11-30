@@ -441,14 +441,14 @@ fn broken(check: &mut Walking<'_>, value: Option<Node>, asked: Value) -> Stoppin
         return Ok(Given::Nothing);
     };
     if crate::statements::takes_its_type(check, node)
-        || !matches!(check.is_the_unit(asked), Ok(true))
+        || crate::statements::unit_where_known(check, asked)? != Some(true)
     {
         return name(check, value, Some(asked));
     }
     let named = name(check, value, None)?;
     if let Given::Named(local) = named
         && let type_ = check.local_type(local)
-        && !matches!(check.is_the_unit(type_), Ok(true) | Err(_))
+        && crate::statements::unit_where_known(check, type_)? == Some(false)
     {
         return Err(check.state.error_found_by(
             Code::BlockHasValue,

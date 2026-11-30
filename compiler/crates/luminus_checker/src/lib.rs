@@ -1,6 +1,10 @@
 //! The source into terms: each block of a file checked_block by running the
 //! rules with unknowns, and admitted by what that check kept.
 
+// An error here may be a wait: read past only by a way of `Reading`
+// (`luminus_checker_state`, `checker.rs`).
+#![warn(clippy::disallowed_methods, clippy::let_underscore_must_use)]
+
 pub(crate) mod arrays;
 pub(crate) mod call;
 pub(crate) mod casts;

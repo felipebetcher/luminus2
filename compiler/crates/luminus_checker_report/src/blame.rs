@@ -5,7 +5,9 @@
 //!
 //! Time: O(the message), which prints the values it names.
 
-use luminus_checker_state::checker::{Checker, Stop, passed, unknowns};
+use luminus_checker_state::checker::{
+    Checker, Refused, Reported, Stop, Stopping, passed, unknowns,
+};
 use luminus_checker_state::unknowns::Purpose;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_names::names::At;
@@ -20,17 +22,52 @@ pub fn blame_ended<'s, C: crate::printer::Says<'s>>(
     check: &mut Checker<'s, C>,
     stop: Stop,
     at: At,
-) -> Stop {
+) -> Reported {
     match blame(check, stop, at) {
-        Stop::Waits(_) => { check.state.error(
-            Code::CompilerFault,
-            at,
-            Message::new(
-                "this reads what is not known yet, and the compiler did not wait for it: a fault of the compiler",
-            ),
-        )},
-        stop => stop,
+        Stop::Waits(_) => {
+            let place = check.state.place(at);
+            check.state.say(Diagnostic::new(
+                Code::CompilerFault,
+                place,
+                Message::new(
+                    "this reads what is not known yet, and the compiler did not wait for it: a fault of the compiler",
+                ),
+            ));
+        }
+        Stop::Reported => {}
+        // `blame` says every refusal.
+        Stop::Refusal(refused) => said(check, refused, at),
     }
+    Reported
+}
+
+/// A stop said at the place blamed where the walk goes on past it: a
+/// refusal is said and a report was, and the walk goes on; a wait passes
+/// up (`blame`). A way of `Reading` (`luminus_checker_state`).
+pub fn blamed<'s, C: crate::printer::Says<'s>>(
+    check: &mut Checker<'s, C>,
+    stop: Stop,
+    at: At,
+) -> Stopping<()> {
+    match blame(check, stop, at) {
+        Stop::Reported => Ok(()),
+        stop => Err(stop),
+    }
+}
+
+/// A refusal said at the place blamed where the walk goes on past it: a
+/// `Refused` is never a wait, so it is always said. A way of `Reading`
+/// (`luminus_checker_state`).
+pub fn said<'s, C: crate::printer::Says<'s>>(
+    check: &mut Checker<'s, C>,
+    refused: impl Into<Refused>,
+    at: At,
+) {
+    let reported = blame(check, Stop::Refusal(refused.into()), at);
+    debug_assert!(
+        matches!(reported, Stop::Reported),
+        "a refusal blamed is said"
+    );
 }
 
 /// The error of a rule that refused, at the place blamed: its code by the

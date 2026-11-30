@@ -102,7 +102,7 @@ use luminus_rules::{
 use crate::deciders::{self, Answer, Failure, Goal, Proof, When, Within};
 use crate::layer::Searching;
 use luminus_checker_asking::shapes::{constructor_head, former_of};
-use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
 
@@ -907,8 +907,12 @@ fn generalized(
     let mut arguments = Vec::new();
     let mut inside = Vec::with_capacity(base.hypotheses.len() + 1);
     for &(proof, type_) in &base.hypotheses {
-        match check.over_variable(type_, scrutinee, variable) {
-            Ok(Some(over)) => {
+        match check
+            .over_variable(type_, scrutinee, variable)
+            .refused_as_none()?
+            .flatten()
+        {
+            Some(over) => {
                 let binder = check.proof_binder(over);
                 binders.push((binder, ProofPart::Value(over), None));
                 arguments.push(ProofPart::Value(proof));
@@ -916,13 +920,14 @@ fn generalized(
             }
             // A hypothesis that cannot be written over the variable is
             // not taken over.
-            Ok(None) | Err(_) => inside.push((proof, type_)),
+            None => inside.push((proof, type_)),
         }
     }
-    let motive = match check.over_variable(goal.type_(), scrutinee, variable) {
-        Ok(Some(over)) => over,
-        Ok(None) | Err(_) => goal.type_(),
-    };
+    let motive = check
+        .over_variable(goal.type_(), scrutinee, variable)
+        .refused_as_none()?
+        .flatten()
+        .unwrap_or(goal.type_());
     // A split that takes nothing over reduces nothing.
     if binders.is_empty() && motive == goal.type_() {
         return Ok(None);

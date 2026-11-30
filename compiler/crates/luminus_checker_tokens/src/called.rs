@@ -28,7 +28,7 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::unify::is_fact;
 use luminus_checker_asking::unify::unknown_at;
 use luminus_checker_report::blame::text;
-use luminus_checker_state::checker::Decides as _;
+use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::Stop;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::checker::address;

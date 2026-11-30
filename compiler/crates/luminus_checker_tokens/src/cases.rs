@@ -94,14 +94,15 @@ impl Scrutinee {
     /// `luminus_checker_search`, `cases.rs`, `generalized`, reads a hypothesis); as it is where the
     /// scrutinee is that variable, or where it does not occur. O(the
     /// value).
-    fn read(&self, check: &mut Tokens<'_>, value: Value) -> Value {
+    fn read(&self, check: &mut Tokens<'_>, value: Value) -> Stopping<Value> {
         if matches!(self.value, Value::Local(variable) if variable == self.variable) {
-            return value;
+            return Ok(value);
         }
-        match check.over_variable(value, self.value, self.variable) {
-            Ok(Some(over)) => over,
-            Ok(None) | Err(_) => value,
-        }
+        Ok(check
+            .over_variable(value, self.value, self.variable)
+            .refused_as_none()?
+            .flatten()
+            .unwrap_or(value))
     }
 }
 
@@ -323,15 +324,15 @@ fn scrutinee(
 /// a side at its head), the values met at most the sides of the
 /// equations in scope and what each computes to.
 fn in_case(check: &mut Tokens<'_>, scrutinee: &Scrutinee, value: Value) -> Stopping<Vec<Value>> {
-    let mut values = vec![scrutinee.read(check, value)];
+    let mut values = vec![scrutinee.read(check, value)?];
     let mut at = 0;
     while at < values.len() {
         let value = values[at];
         at += 1;
         let computed = check.weak_head(value)?;
-        let mut met = vec![scrutinee.read(check, computed)];
+        let mut met = vec![scrutinee.read(check, computed)?];
         for side in sides(check, value)?.into_iter().skip(1) {
-            met.push(scrutinee.read(check, side));
+            met.push(scrutinee.read(check, side)?);
         }
         for new in met {
             let mut seen = false;

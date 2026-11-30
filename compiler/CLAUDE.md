@@ -77,8 +77,20 @@ why nothing can.
   cannot wait. Who may name a wait instead of passing it up, the enums
   that carry one of their own and who makes a boundary are listed with
   their reasons (`WAITS`, `WAITING_ENUMS`, `BOUNDARIES`). A new reader
-  that names a wait fails there; one that takes a refusal for "no" reads
-  it by `Decides::decided`, which passes a wait up.
+  that names a wait fails there. One that goes on past an error says
+  why by the way it reads it, each of which passes a wait and a bound
+  passed up (`luminus_checker_state`, `Reading`, `Answered`): a method
+  of `Result` that drops an error whole, and `let _ =` of a result, do
+  not pass `clippy` in the crates of the checker (`clippy.toml`, turned
+  on at each root), a `Stop` dropped does not compile (`#[must_use]`),
+  and a pattern that drops one, `Err(_)`, `let Ok(`, `matches!(_, Ok(`,
+  an arm `_` beside an arm `Ok(`, `map_err(|_|`, fails the structure test
+  unless listed with its reason (`DROPPED_ERRORS`). What a review still
+  refuses: a scan reads no types, so an arm that binds a result whole
+  and drops it, `flatten` over results, a tuple pattern with `_` where a
+  result stands, and a result read by reference and its owner dropped
+  pass; and a step of the rules' layers, which read `Rule<T>`, is not
+  scanned.
 - **An answer keeps what it depended on.** As above, `Reads` and the
   tables of the checker; a checkpoint names every field it restores,
   so a field added does not compile until it says how it comes back.

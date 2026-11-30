@@ -25,7 +25,7 @@
 
 use crate::layer::Asking;
 use crate::operands::Operand;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{Reading as _, Stop, Stopping, node as at_node};
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::operations::Domain;
 use luminus_checker_state::operations::Spelling;
@@ -106,11 +106,11 @@ pub fn slot_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Slot>> {
 /// applied to a type, whose head a call may fix at any former. A binder
 /// of it that writes `= _` is found there, at a call whose former has an
 /// instance.
-pub fn of_the_table(check: &mut Asking<'_>, type_: Value) -> bool {
-    matches!(
-        luminus_checker_report::printer::called_as_it_stands(check, type_),
-        Ok(Some((_, Some(arguments)))) if arguments.count() > 0
-    )
+pub fn of_the_table(check: &mut Asking<'_>, type_: Value) -> Stopping<bool> {
+    Ok(matches!(
+        luminus_checker_report::printer::called_as_it_stands(check, type_).refused_as_none()?,
+        Some(Some((_, Some(arguments)))) if arguments.count() > 0
+    ))
 }
 
 /// The stage of the table of instances (`language/tokens.md`, The table
@@ -163,9 +163,14 @@ pub fn from_table(
         if parent_slot == slot {
             let same = matches!(
                 luminus_checker_state::checker::attempt(check, |check| {
+                    let same = crate::unify::fit(check, type_, parent_type)
+                        .refused_as_none()?
+                        .is_some()
+                        && crate::unify::fit(check, parent_type, type_)
+                            .refused_as_none()?
+                            .is_some();
                     Ok(luminus_checker_state::checker::Tried::<(), _>::GivenUp(
-                        crate::unify::fit(check, type_, parent_type).is_ok()
-                            && crate::unify::fit(check, parent_type, type_).is_ok(),
+                        same,
                     ))
                 })?,
                 luminus_checker_state::checker::Tried::GivenUp(true)
@@ -204,13 +209,18 @@ pub fn from_table(
             (Some((_, offered)), Some((_, asked))) => (offered, asked),
             _ => (instance_type, type_),
         };
-        if crate::unify::fits_or_waits(check, offered_type, asked_type).is_err() {
+        if crate::unify::fits_or_waits(check, offered_type, asked_type)
+            .refused_as_none()?
+            .is_none()
+        {
             return Ok(Tried::GivenUp(true));
         }
-        Ok(match check.solve_to(unknown, offered, None)?.is_ok() {
-            true => Tried::Kept(()),
-            false => Tried::GivenUp(false),
-        })
+        Ok(
+            match check.solve_to(unknown, offered, None)?.refused_as_none()? {
+                Some(()) => Tried::Kept(()),
+                None => Tried::GivenUp(false),
+            },
+        )
     })?;
     if let Tried::GivenUp(true) = tried {
         let written = luminus_checker_report::printer::printed(check, type_);
@@ -364,7 +374,12 @@ pub fn beyond_numbers(
 }
 
 /// The name the file writes the instance of a trait at the head of a
-/// type by, where the table holds one.
+/// type by, where the table holds one: for the fix of a message, which
+/// names none where the head waits.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the words of a message: what waits is not named"
+)]
 pub(crate) fn instance_written(
     check: &mut Asking<'_>,
     trait_: Role,

@@ -71,6 +71,25 @@ impl<'s> Says<'s> for Judged<'s> {
     }
 }
 
+/// A result read for the words of a message alone, which decide nothing
+/// of the program: what waits or is refused is not worded, and the
+/// message says less. The one reading that drops a wait whole, and so
+/// private to this crate, which only says (`luminus_checker_state`,
+/// `Reading`). Time: O(1).
+pub(crate) trait Worded<T> {
+    fn worded(self) -> Option<T>;
+}
+
+impl<T, E> Worded<T> for Result<T, E> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place a message drops what it cannot word"
+    )]
+    fn worded(self) -> Option<T> {
+        self.ok()
+    }
+}
+
 /// How a mention is written where the error stands.
 pub(crate) struct Mentioned {
     /// The name as it resolves: `x`, `memory.Access`,
@@ -1235,12 +1254,15 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
             continue;
         };
         let type_ = check.local_type(local);
-        let fields = match crate::printer::field_signs(check, type_) {
-            Ok(Some((_, signs))) => Some(signs.into_iter().map(|sign| sign.name).collect()),
-            _ => None,
-        };
-        let constructors = match crate::printer::called_as_it_stands(check, type_) {
-            Ok(Some((mentioned, _))) => {
+        let fields = crate::printer::field_signs(check, type_)
+            .worded()
+            .flatten()
+            .map(|(_, signs)| signs.into_iter().map(|sign| sign.name).collect());
+        let constructors = match crate::printer::called_as_it_stands(check, type_)
+            .worded()
+            .flatten()
+        {
+            Some((mentioned, _)) => {
                 let reader = match mentioned.block {
                     None => Reader::Work(check.writer()),
                     Some(block) => Reader::Done(block),
@@ -1250,14 +1272,14 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
                     .constructors(mentioned.block, mentioned.member)
                     .map(|known| named_by_number(reader.constructors(mentioned.member), known))
             }
-            _ => None,
+            None => None,
         };
-        let pointed = match check.pointed(type_) {
-            Ok(Some(of)) => match crate::printer::field_signs(check, of) {
-                Ok(Some((_, signs))) => Some(signs.into_iter().map(|sign| sign.name).collect()),
-                _ => None,
-            },
-            _ => None,
+        let pointed = match check.pointed(type_).worded().flatten() {
+            Some(of) => crate::printer::field_signs(check, of)
+                .worded()
+                .flatten()
+                .map(|(_, signs)| signs.into_iter().map(|sign| sign.name).collect()),
+            None => None,
         };
         found.push((
             level,
@@ -1294,9 +1316,10 @@ fn binders_of<R: Read>(terms: &R, declaration: Option<Declaration>) -> Vec<(bool
 /// A value written as a term where the walk stands, to name it in a
 /// message: `_` where it does not write back in the scope.
 pub fn printed<'s, C: Says<'s>>(check: &mut Checker<'s, C>, value: Value) -> String {
-    let Ok(term) = check
+    let Some(term) = check
         .rules
         .quote_settled(value, luminus_rules::QuoteTarget::Here)
+        .worded()
     else {
         return "_".to_owned();
     };
@@ -1322,7 +1345,7 @@ pub fn printed_in<'s, C: Says<'s>>(
     unknown: Unknown,
 ) -> String {
     let target = luminus_rules::QuoteTarget::ScopeOf(unknown);
-    let Ok(term) = check.rules.quote_settled(value, target) else {
+    let Some(term) = check.rules.quote_settled(value, target).worded() else {
         return "_".to_owned();
     };
     let spelling = Spelling::of_unknown(check, unknown);
@@ -1372,7 +1395,7 @@ pub fn mismatch<'s, C: Says<'s>>(
         check
             .rules
             .quote_settled(value, luminus_rules::QuoteTarget::Here)
-            .ok()
+            .worded()
     };
     let (found_term, expected_term) = (quoted(check, found), quoted(check, expected));
     let mut locals = Vec::new();
