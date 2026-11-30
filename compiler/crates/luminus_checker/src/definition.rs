@@ -768,9 +768,6 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             let member = match type_ {
                 Some(type_) => {
                     decide_by_type(check, reserved, type_);
-                    if check.state.of_statement().only_when_closed() {
-                        check.rules.state_only_when_closed(reserved);
-                    }
                     Some(reserved)
                 }
                 None => {
@@ -1986,7 +1983,7 @@ fn define_ahead(
 }
 
 fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> Stopping<()> {
-    let (run, writer) = check.below.state_and_rules();
+    let run = &mut check.below.state;
     run.name_self_value(Some(member));
     check.of_statement.self_function = own_function(run.statement(), value);
     check.of_statement.self_label = check
@@ -1998,10 +1995,7 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
             } => Some((run.statement().token_text(label), member)),
             _ => None,
         });
-    check.of_statement.defining = Some(member);
-    if run.of_statement().only_when_closed() {
-        writer.state_only_when_closed(member);
-    }
+    defining(check, member);
     // The calls of a part walked when the statement ends are of this
     // body too. A function that writes its signature is walked as one
     // with its type declared: the signature first, then the body, whose
@@ -2027,6 +2021,19 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
         run.keep_source(member, source);
     }
     Ok(())
+}
+
+/// The member the statement in work defines, from here on: what `self`
+/// and `main` are read by. Where the statement, or the forward
+/// declaration it defines, is written `#[unfolds_only_when_closed]`, the
+/// member unfolds only on closed arguments, stated before its body is
+/// walked: the one place the attribute reaches the member it stands
+/// before (`luminus_checker_state`, `attributes.rs`).
+fn defining(check: &mut Walking<'_>, member: Member) {
+    check.of_statement.defining = Some(member);
+    if check.state.of_statement().only_when_closed() {
+        check.rules.state_only_when_closed(member);
+    }
 }
 
 /// The function a value is, under its mark, where it is one written
@@ -2100,10 +2107,7 @@ fn definition_of<'s>(
             writer.declare(reserved, signature)?;
             run.name_self_value(Some(reserved));
             check.of_statement.self_label = label.map(|label| (label, reserved));
-            check.of_statement.defining = Some(reserved);
-            if run.of_statement().only_when_closed() {
-                writer.state_only_when_closed(reserved);
-            }
+            defining(check, reserved);
             let type_ = check.value(signature)?;
             decide_by_type(check, reserved, type_);
             *member = Some(reserved);
@@ -2167,15 +2171,12 @@ fn definition_of<'s>(
         Ok::<_, Stop>((typed, found, signature))
     });
     let (typed, found, signature) = walked?;
-    let (run, writer) = check.below.state_and_rules();
+    let writer = &mut check.below.rules;
     writer.declare(reserved, &signature)?;
     // The rules write the body where the statement ends.
     let defined = writer.body_at_declared(reserved, typed)?;
     check.logs.bodies.push(defined);
-    check.of_statement.defining = Some(reserved);
-    if run.of_statement().only_when_closed() {
-        writer.state_only_when_closed(reserved);
-    }
+    defining(check, reserved);
     *member = Some(reserved);
     top_level_class(check, found, false, None, value)
 }
