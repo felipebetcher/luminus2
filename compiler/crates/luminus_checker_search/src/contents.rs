@@ -17,16 +17,16 @@
 //!   whose layout holds no array, `has_array(layout(T)) == .No` a part,
 //!   by `value_without_array_is_filled`; an array, whose `Filled`
 //!   computes to `FilledCells` of its cells (`luminus_rules`, `rep.rs`),
-//!   that a part; a record, a tuple or a `type` of several constructors
-//!   at one of them whose layout computes, field by field (`by_fields`):
-//!   the goal computes to a tuple of a pair for each link of the layout
-//!   with bytes, `rep` of the value to the tuple of `rep(T_i, x_i)` of
-//!   those fields, each `Filled(T = T_i, x_i)` a part, and the proof the
-//!   tuple of their proofs along the links, which the rules check
-//!   against the goal as it computes; at `Unaligned(U)`, `Filled(T = U,
-//!   unpack(v))` a part, which the goal computes to; a value in hand by
-//!   `held`, which the rules take of a value in hand alone
-//!   (`Check::in_hand`).
+//!   that a part; a value in hand by `held`, which the rules take of a
+//!   value in hand alone (`Check::in_hand`); a record, a tuple or a
+//!   `type` of several constructors at one of them whose layout
+//!   computes, field by field (`by_fields`): the goal computes to a tuple
+//!   of a pair for each link of the layout with bytes, `rep` of the value
+//!   to the tuple of `rep(T_i, x_i)` of those fields, each `Filled(T =
+//!   T_i, x_i)` a part, and the proof the tuple of their proofs along the
+//!   links, which the rules check against the goal as it computes; at
+//!   `Unaligned(U)`, `Filled(T = U, unpack(v))` a part, which the goal
+//!   computes to.
 //! - `FilledCells(cells)`: a fact; the cells of an array in hand by
 //!   `held`; a list written out, read in a loop to the first rest that is
 //!   no constructor, each cell `.Initialized(x)` with `Filled(x)` a part
@@ -122,7 +122,7 @@ pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
 
 /// The decider of `Filled(value)` (`deciders.rs`): a fact, `Solid` of the
 /// type, a type that holds no array, the cells of an array, a value in
-/// hand.
+/// hand, a record field by field.
 pub(crate) fn filled_goal(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answer> {
     let Some(read) = luminus_checker_asking::library::library_call(
         check,
@@ -180,18 +180,14 @@ pub(crate) fn filled_goal(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stoppin
             Err(_) => steps.clear(),
         }
     }
-    // A record, a tuple, a value at `Unaligned(U)`: field by field.
-    let by_fields = match by_fields(check, goal, held, value, &mut steps)? {
-        Ok(proof) => return Ok(proved(steps, proof)),
-        Err(Answer::Waits(on)) => return Ok(Answer::Waits(on)),
-        Err(answer) => answer,
-    };
     if let Some(proof) = held_value(check, held, value, asked)? {
         return Ok(Answer::Proved(Proof::value(proof)));
     }
-    Ok(match by_fields {
-        Answer::NotMine => not_full(),
-        answer => failed(answer),
+    // A record, a tuple, a value at `Unaligned(U)`: field by field.
+    Ok(match by_fields(check, goal, held, value, &mut steps)? {
+        Ok(proof) => proved(steps, proof),
+        Err(Answer::NotMine) => not_full(),
+        Err(answer) => failed(answer),
     })
 }
 
