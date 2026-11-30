@@ -41,12 +41,20 @@ Erased: ghost Type = type { (bits: u64) }; //~ RULE syntax.md#inductive-types/a-
 Holds: proposition Type = type { Holds }; //~ RULE syntax.md#inductive-types/a-declared-type
 same = function (a: Holds, b: Holds) -> Equal(a, b) { .Reflexivity };
 
-// The mark written on the `type`, under a sort that holds its class.
+// The mark written on the `type`, alone, on both, and under a sort that
+// holds its class.
 Marked: Type = linear type { (bits: u64) }; //~ RULE syntax.md#inductive-types/a-declared-type
+MarkedToken: Type = tracked type { MarkedToken };
+MarkedErased: Type = ghost type { (bits: u64) };
+MarkedHolds: Type = proposition type { MarkedHolds };
 Both: linear Type = linear type { (bits: u64) };
+BothToken: tracked Type = tracked type { BothToken };
+BothErased: ghost Type = ghost type { (bits: u64) };
+BothHolds: proposition Type = proposition type { BothHolds };
 Held: linear Type = free type { (bits: u64) }; //~ RULE syntax.md#inductive-types/a-declared-type
 Proven: ghost Type = proposition type { Proven };
 Unseen: tracked Type = ghost type { Unseen };
+UnseenHolds: tracked Type = proposition type { UnseenHolds };
 
 // A `type` at the lowest level holds no type.
 Small: lowest ghost Type = type { (count: Natural) }; //~ RULE syntax.md#inductive-types/a-declared-type

@@ -399,8 +399,11 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
                 },
                 _ => continue,
             };
-            // A `type` is read only as the value of a definition.
-            if statement.kind(value) == NodeKind::Type {
+            // A `type`, marked or not, is named only as the whole value
+            // of a definition: under a wrapper it is one that nothing
+            // binds.
+            let under = luminus_names::marks::marking(statement, value).operand(value);
+            if statement.kind(under) == NodeKind::Type {
                 continue;
             }
             // A start is a form of the binding, not a value: its
