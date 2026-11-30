@@ -390,6 +390,8 @@ fn in_its_place<'s>(
     place: Option<(Expected, Option<Node>, String)>,
 ) -> Stopping<Typed> {
     let ends = step.ends_its_path();
+    // The moves of a request give the token they name, a part apart.
+    let apart = matches!(step, Taken::Tokens(TokensStep::Moves(_)));
     let walk = |check: &mut Walking<'s>| match chosen {
         None => step.go_on(check),
         Some(choice) => step.chosen(check, choice),
@@ -398,9 +400,11 @@ fn in_its_place<'s>(
         (Some(expected), _) => {
             luminus_checker_tokens::in_front::body(check, (expected, None), walk)
         }
-        (None, Some((expected, node, text))) => {
-            luminus_checker_tokens::waiting::place_written(check, (expected, node, &text), walk)
-        }
+        (None, Some((expected, node, text))) => luminus_checker_tokens::waiting::place_written(
+            check,
+            (expected, node, &text, apart),
+            walk,
+        ),
         (None, None) => crate::front::closed(check, walk),
     }
 }

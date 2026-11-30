@@ -248,37 +248,53 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
 /// tuple of the tokens the block leaves, those a place kept inside it
 /// will leave among them. So what the step writes in front stands where
 /// its statement stood, in the order of the source, whenever it is
-/// written. Time: the tuple of the tokens left, O(the scope the block
-/// binds).
+/// written. The term is bound in the block and named, unless it is a
+/// name already or, where `apart` says so, the token a request's moves
+/// give, which stands wherever the tuple takes it. Time: the tuple of the
+/// tokens left, O(the scope the block binds).
 pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
     check: &mut L,
-    (expected, node, text): (Expected, Option<Node>, &str),
+    (expected, node, text, apart): (Expected, Option<Node>, &str, bool),
     walk: impl FnOnce(&mut L) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     crate::in_front::body(check, (expected, None), |check| {
         let depth = check.tokens().state.scope().len();
         // The step is walked where it stood, and bound in the block, as
         // a part bound in front of its statement: its name is the first
-        // field, and the rest is what the block leaves beside it.
+        // field, and the rest is what the block leaves beside it. A term
+        // that is a name already, as a token its moves gave, is that
+        // field as it is, apart where the tuple takes it.
         let began = check.tokens().began();
         let term = walk(check)?;
         let check = check.tokens();
-        // A term that is a name the block bound, as a token its moves
-        // gave, is handed out as the first field alone.
-        let is = match check.value(&term)? {
-            Value::Local(local) => Some(local),
-            _ => None,
+        let named = match check.value(&term)? {
+            Value::Local(local) => {
+                check.began_unused(began)?;
+                First::Named(Some(local), term)
+            }
+            _ if apart => {
+                check.began_unused(began)?;
+                First::Named(None, term)
+            }
+            _ => {
+                let stands = node.map(at_node);
+                let local = crate::in_front::bound_as(check, (text, stands), began, term)?
+                    .ok_or(luminus_rules::Wrong::Malformed)?;
+                First::Bound(local)
+            }
         };
-        let stands = node.map(at_node);
-        let term = crate::in_front::bound_as(check, (text, stands), began, term)?
-            .ok_or(luminus_rules::Wrong::Malformed)?;
-        let mut first = Some(term);
+        let is = match &named {
+            First::Named(local, _) => *local,
+            First::Bound(local) => Some(*local),
+        };
+        let mut left = left_in_place(check, depth)?;
+        left.retain(|held| Some(held.local) != is);
+        let mut first = Some(named);
         crate::checked::tupled(check, expected, 2, |check, parameter| {
             let part = match first.take() {
-                Some(term) => check.variable(Fresh::NEW, term)?,
+                Some(First::Named(_, term)) => term,
+                Some(First::Bound(local)) => check.variable(Fresh::NEW, local)?,
                 None => {
-                    let mut left = left_in_place(check, depth)?;
-                    left.retain(|held| held.local != term && Some(held.local) != is);
                     let mut types = Vec::with_capacity(left.len());
                     for held in &left {
                         types.push(held.type_);
@@ -288,17 +304,35 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
                     crate::checked::tupled(check, rest, left.len(), |check, field| {
                         let held = tokens.next().ok_or(luminus_rules::Wrong::Malformed)?;
                         let part = token_walked(check, held)?;
-                        fitted(check, part, field.expected)
+                        fitted(check, node, part, field.expected)
                     })?
                 }
             };
-            fitted(check, part, parameter.expected)
+            fitted(check, node, part, parameter.expected)
         })
     })
 }
 
-/// A part at a type it is of, by the rule (`checked::by_rule`).
-fn fitted(check: &mut Tokens<'_>, part: Typed, expected: Expected) -> Stopping<Typed> {
+/// The first field of a place's block: the step's term where it is a
+/// name or a token the step names, a part apart, or the name the block
+/// bound it to.
+enum First {
+    Named(Option<Local>, Typed),
+    Bound(Local),
+}
+
+/// A part of a place's block at the type its tuple asks: where the
+/// step has a node, where it meets its type there (`checked::checked`),
+/// which takes up what the meeting woke; otherwise by the rule alone.
+fn fitted(
+    check: &mut Tokens<'_>,
+    node: Option<Node>,
+    part: Typed,
+    expected: Expected,
+) -> Stopping<Typed> {
+    if let Some(node) = node {
+        return crate::checked::checked(check, node, part, expected);
+    }
     match crate::checked::by_rule(check, part, expected)? {
         Ok(checked) => Ok(checked),
         Err(_) => Err(luminus_rules::Wrong::Malformed.into()),
@@ -726,8 +760,9 @@ pub fn postponed<S>(
     let stands = in_front.as_ref().and_then(|(_, node)| node.map(at_node));
     let (typed, placeholder, place) = match in_front.filter(|_| reservable(check).is_some()) {
         Some(text) => {
+            let expected = place_type(check, asked.type_(), at)?;
             let ([value, _], placeholder, place) =
-                reserve_place(check, text, began, asked.type_(), (at, stands))?;
+                reserve_place(check, text, began, (asked.type_(), expected), (at, stands))?;
             // The name stands as the step would have: a part of its own,
             // which the rule that takes it places.
             let name =
@@ -756,6 +791,21 @@ pub fn postponed<S>(
     ))
 }
 
+/// The tuple type of a place for a step of the type `first`: `first`,
+/// and an unknown type, what the block of the place leaves, of the scope
+/// outside the tuple type. O(1) beside the types written.
+fn place_type(check: &mut Tokens<'_>, first: Value, at: At) -> Stopping<Expected> {
+    let left = crate::checked::unknown_type(check, at)?;
+    let left_type = check.value(&left)?;
+    check.given_up(left);
+    if let Some(left) = check.waits_on(left_type)? {
+        luminus_checker_state::checker::unknowns(check)
+            .entry_mut(left)
+            .role = luminus_checker_state::unknowns::Purpose::Left;
+    }
+    tuple_type_of(check, &[first, left_type])
+}
+
 /// The place kept for a step that waits where code runs: a statement
 /// reserved in front of the statement in work (`in_front::reserved_local`),
 /// named by `text`, of the tuple type of the step's type `first` and an
@@ -769,18 +819,9 @@ fn reserve_place(
     check: &mut Tokens<'_>,
     (text, node): (String, Option<Node>),
     began: luminus_rules::Began,
-    first: Value,
+    (first, expected): (Value, Expected),
     (at, stands): (At, Option<At>),
 ) -> Stopping<([Local; 2], Unknown, Place)> {
-    let left = crate::checked::unknown_type(check, at)?;
-    let left_type = check.value(&left)?;
-    check.given_up(left);
-    if let Some(left) = check.waits_on(left_type)? {
-        luminus_checker_state::checker::unknowns(check)
-            .entry_mut(left)
-            .role = luminus_checker_state::unknowns::Purpose::Left;
-    }
-    let expected = tuple_type_of(check, &[first, left_type])?;
     let (placeholder, typed) = crate::checked::placeholder_at(check, expected, at)?;
     luminus_checker_state::checker::unknowns(check)
         .entry_mut(placeholder)
@@ -854,6 +895,10 @@ fn keep_moves(
     on: Unknown,
     at: At,
 ) -> Stopping<MovesKept> {
+    let first = crate::checked::unknown_type(check, at)?;
+    let first_type = check.value(&first)?;
+    check.given_up(first);
+    let expected = place_type(check, first_type, at)?;
     // The moves stand in front of the statement, as the moves the search
     // writes at once do: their part is marked there.
     let (began, later) = crate::in_front::write_in_front(check, statement, (), |check, ()| {
@@ -865,11 +910,13 @@ fn keep_moves(
         "the moves of {}",
         crate::in_front::as_written(check.state.statement(), moves.node)
     );
-    let first = crate::checked::unknown_type(check, at)?;
-    let first_type = check.value(&first)?;
-    check.given_up(first);
-    let (names, placeholder, place) =
-        reserve_place(check, (text, None), began, first_type, (at, Some(at)))?;
+    let (names, placeholder, place) = reserve_place(
+        check,
+        (text, None),
+        began,
+        (first_type, expected),
+        (at, Some(at)),
+    )?;
     moves.expected = Some(place.expected);
     let node = moves.node;
     let statement = check
