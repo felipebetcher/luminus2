@@ -102,11 +102,16 @@ and a loop that spins are waits.
 
 **A turn that waits.** A call of a loop's name from the loop's own body
 either makes the loop's measure go down ([How it ends](values.md#loop)), or
-it **waits**:
+it **waits**: it spends an observation that a signal is unset
+([An observation](#waits), below), where
 
-- in the same atomic step as the read that decides to turn again, it
-  observed that a signal is unset;
+- the observation was made since the loop's entry. One the loop was given
+  at its entry counts for no turn;
 - that signal is one of a finite set the loop names at its entry.
+
+An observation is a read that found the signal unset when it was. The read
+that decides to turn again may be another one, in another atomic step. Once
+a signal is set no read observes it unset, so the waits on it stop.
 
 A turn that waits may give the next turn any measure below the measure of
 the call that entered the loop, compared in the one order of the cycle that
@@ -124,9 +129,8 @@ gives an `Observed(signal)`, a token for one wait. An observation stands in
 an atomic step, after the step's one instruction, once for it
 ([An atomic invariant](#invariants)): the read and what the content says of
 the signal are then one step. Anywhere else, in a tracked function too,
-which runs no instruction, it is LUS4031. A call of the loop's name waits
-where it holds an observation made since the loop's entry, of a signal the
-loop names: the call spends it, and is a wait ([A wait](#waits)).
+which runs no instruction, it is LUS4031. A turn that waits spends one, and
+is a wait ([A wait](#waits)).
 
 A loop whose every turn does one or the other ends under a fair scheduler
 ([What is guaranteed](README.md#what-is-guaranteed)). Without the bound on the

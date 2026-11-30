@@ -85,9 +85,9 @@ public external set_signal: tracked function (signal: Signal, thread: ThreadId =
 
 // ---- A turn that waits -------------------------------------------------------
 // A call of a loop's name from its own body makes the loop's measure go down,
-// or waits: in the atomic step of the read that decides to turn again, the
-// thread observed that a signal is unset, one of a finite set the loop names
-// at its entry (concurrency.md, A turn that waits).
+// or waits: it spends an observation, made since the loop's entry, that a
+// signal is unset, one of a finite set the loop names at its entry
+// (concurrency.md, A turn that waits).
 
 // The signals a loop waits on: a loop names them in its list as an erased
 // invariant of this type, `waits: WaitsOn([ready])`, which has one value and

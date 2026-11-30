@@ -1,8 +1,8 @@
 //! A turn that waits (`language/concurrency.md`, A turn that waits): a
 //! call of a loop's name from its own body whose measure need not go
-//! down, because in the atomic step of the read that decides to turn
-//! again the thread observed that a signal is unset, one of those the
-//! loop names at its entry.
+//! down, because it spends an observation, made since the loop's entry,
+//! that a signal is unset, one of those the loop names at its entry. The
+//! read that decides to turn again may be another one.
 //!
 //! **What the checker proposes.** A loop names its signals as an erased
 //! invariant whose type plays the role `WaitsOn` (`signals_of`). At a
@@ -122,9 +122,9 @@ fn role_key(check: &mut Walking<'_>, role: Role) -> Option<luminus_names::names:
 /// `obligations` the operand it would give there: the call of `waited` at
 /// the signals and the signal of the first observation in hand that is
 /// among them, its other binders found where the call stands. An
-/// observation the loop was given, by what it carries, was made outside
-/// the step of a read of its turn, and is none (`language/concurrency.md`,
-/// A turn that waits): only one made since its binders came in counts.
+/// observation the loop was given, by what it carries, was made before
+/// its entry, and is none (`language/concurrency.md`, A turn that waits):
+/// only one made since its binders came in counts.
 /// `Err` gives the operand back where no observation counts.
 pub(crate) fn wait(
     check: &mut Walking<'_>,
