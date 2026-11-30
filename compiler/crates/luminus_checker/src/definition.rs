@@ -2735,6 +2735,23 @@ fn block_end_said<'s>(
         Ok(None) => {}
     }
     luminus_checker_report::copies::said(check, &end.copies);
+    // A call that leaned on a member not decided yet, which the block
+    // states an action: it gives a new value where nothing runs. Each is
+    // told where the driver said a part stands.
+    for &spot in &end.leaned {
+        let place = Place::of_spot(spot)
+            .unwrap_or_else(|| luminus_checker_state::checker::standing_place(check));
+        check.state.say(
+            Diagnostic::new(
+                Code::CallIsNoTerm,
+                place,
+                Message::new(
+                    "this calls an action: it gives a new value each time it runs, and nothing runs here",
+                ),
+            )
+            .found_by("theory.md#rules"),
+        );
+    }
     // A comparison the walk went on past that the rules found not equal
     // where the block ends: said where it was asked, unless the block
     // said an error already, which a statement that failed leaves.

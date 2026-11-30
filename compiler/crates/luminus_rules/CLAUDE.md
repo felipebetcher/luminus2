@@ -84,9 +84,9 @@ The block in work is the check's writer (`Check::work`).
   terms hold the value of each unknown given one (`Read::solution`); who
   runs the rules is
   handed no comparison to solve, and what a rule tells is kept on the
-  check, where the driver reads it: the leans (`take_leans`), and a fact
-  about levels, which a check that writes a block keeps (`Check::new`,
-  `luminus_levels`).
+  check: a fact about levels, which a check that writes a block keeps
+  (`Check::new`, `luminus_levels`), and what the end of the block
+  judges, which the driver reads there (`BlockEnd`) to say it.
 - Conversion answers equal, apart, or blocked, and calls no one
   (`convert.rs`, `undecided.rs`). Blocked is the pairs it could not
   decide, each with the unknown it waits on and how it was asked; the
@@ -1428,7 +1428,10 @@ The block in work is the check's writer (`Check::work`).
   `Check::block_ends`, which takes the check, runs once every judgment
   it owes there, and gives back a `Judged`: what each refused
   (`BlockEnd`) beside the check, which the driver reads through `Reads`
-  and nobody writes. `Judged::admit` refuses a block where a judgment
+  and nobody writes. A statement's end keeps the first refusal of its
+  count, and the end of the block judges each lean against the actions
+  the block states (`leaned_actions`): the driver says both, and the
+  block does not stand on its word. `Judged::admit` refuses a block where a judgment
   refused or where a statement that failed left a member
   (`Check::failed`), and freezes and admits the rest. One the checker
   said an error about is given up (`Judged::give_up`). What the

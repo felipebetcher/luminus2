@@ -31,14 +31,12 @@
 
 use std::num::NonZeroU32;
 
-use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_rules::terms::{Acts, Declaration, Member, Read};
 use luminus_rules::{Reason, Wrong};
 
 use crate::layer::Asking;
 use luminus_checker_report::blame::said;
 use luminus_checker_state::checker::Stop;
-use luminus_names::names::Place;
 
 /// States on each definition of the block whether it is an action, from
 /// the reasons its walk found, decides each binding that waited for it,
@@ -117,24 +115,6 @@ pub fn settle(check: &mut Asking<'_>) {
         said(check, wrong, kept.place.at);
     }
 
-    let leans = check.take_leans();
-    for (leaned, spot) in leans {
-        let gives = check.leaned_decided_as(leaned, &acts);
-        // A lean is told where the driver said a part stands.
-        let place = Place::of_spot(spot)
-            .unwrap_or_else(|| luminus_checker_state::checker::standing_place(check));
-        let run = &mut check.state;
-        if gives {
-            run.say(Diagnostic::new(
-                Code::CallIsNoTerm,
-                place,
-                Message::new(
-                    "this calls an action: it gives a new value each time it runs, and nothing runs here",
-                ),
-            )
-            .found_by("theory.md#rules"));
-        }
-    }
     // Every definition is decided now: an action at its rank, or none.
     let members: Vec<Member> = check.writer().members().collect();
     for member in members {

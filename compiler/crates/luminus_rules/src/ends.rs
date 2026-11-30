@@ -17,7 +17,8 @@
 //! A block ends in one function, `block_ends`, which takes the check and
 //! runs every judgment the block owes where it ends: each comparison
 //! the walk went on past while it was blocked, asked once more
-//! (`owed.rs`), what the classes
+//! (`owed.rs`), what the count refused of a statement that stood, which
+//! the statement's end kept and its driver says, what the classes
 //! owed of a `type` that lacked constructors, the class and the
 //! proposition of each `type` not final when it was written, positivity
 //! and what a field holds of its thread, the copies the block demands,
@@ -65,7 +66,7 @@ use luminus_typing::typed::Typed;
 use luminus_work::builder::{NotFrozen, Writer};
 use luminus_work::entries::Made;
 use luminus_work::run::Spot;
-use luminus_work::run::{Refusal, Wrong};
+use luminus_work::run::{FaultKind, Refusal, Wrong};
 use luminus_work::stated::StatedRow;
 
 /// What the statements that ended logged, kept until the block ends.
@@ -78,12 +79,17 @@ pub(crate) struct Ended {
     pub(crate) rows_asked: Set<StatedRow>,
     /// How many members the block had when the last statement ended.
     members_before: usize,
+    /// The first refusal of the count of a statement that stood: a
+    /// fault that is no warning, or why its count could not be said.
+    counted: Option<Wrong>,
 }
 
 /// What a statement that stood logged, for whoever searches with it.
 pub struct StatementEnded {
     /// What the classes and the count of uses refuse of what the
-    /// statement walked, in the order of the log.
+    /// statement walked, in the order of the log, for whoever writes the
+    /// block to say. The check keeps the first that refuses, and the
+    /// block where it ends is not admitted (`BlockEnd::refused`).
     ///
     /// # Errors
     ///
@@ -154,6 +160,15 @@ pub struct BlockEnd {
     /// (`holds.rs`, `walk_not_given`): what the part holds was taken as
     /// pending, and stands nowhere.
     pub walk_not_given: Option<Unknown>,
+    /// The first refusal of the count of a statement that stood
+    /// (`StatementEnded::faults`): whoever writes the block said it where
+    /// the statement ended, and the block does not stand on its word.
+    pub counted: Option<Wrong>,
+    /// Each spot where what stands leaned on a member not decided yet, or
+    /// on a statement reserved in front, that the block states an action:
+    /// a call that gives a new value where nothing runs, in the order the
+    /// rules noted them (`Check::lean`).
+    pub leaned: Vec<Spot>,
 }
 
 /// A block whose check ended (`Check::block_ends`): the check, and what
@@ -187,6 +202,12 @@ impl BlockEnd {
                     return refused(None, Wrong::Fault(fault.kind));
                 }
             }
+        }
+        if let Some(wrong) = self.counted {
+            return refused(None, wrong);
+        }
+        if !self.leaned.is_empty() {
+            return refused(None, Wrong::Fault(FaultKind::NoTermWhereNothingRuns));
         }
         if let Err(unmet) = &self.comparisons {
             return refused(None, unmet.reason);
@@ -303,6 +324,16 @@ impl<'s> Check<'s> {
             self.write_defined(*member, body);
         }
         let faults = self.settle();
+        // What the count refuses is the block's to refuse, whatever its
+        // driver says of it.
+        let counted = match &faults {
+            Ok(faults) => faults
+                .iter()
+                .find(|fault| !fault.kind.is_warning())
+                .map(|fault| Wrong::Fault(fault.kind)),
+            Err(wrong) => Some(*wrong),
+        };
+        self.ended.counted = self.ended.counted.or(counted);
         self.discard_count();
         // A body written again stands for its definition alone.
         let ended = &mut self.ended;
@@ -462,6 +493,7 @@ impl<'s> Check<'s> {
             false => self.copies_demanded(),
         };
         let stated = self.block_stated(&ended, grows);
+        let leaned = self.leaned_actions();
         self.ended.rows_asked = ended.rows_asked;
         let stood = self.checkpoint();
         Judged {
@@ -476,6 +508,8 @@ impl<'s> Check<'s> {
                 stated,
                 comparisons,
                 walk_not_given,
+                counted: ended.counted,
+                leaned,
             },
         }
     }
@@ -711,6 +745,28 @@ impl<'s> Check<'s> {
                 .map_err(refused(member))?;
         }
         Ok(())
+    }
+}
+
+impl Check<'_> {
+    /// Each spot noted where what stands leaned on what was not decided
+    /// yet (`Check::lean`), judged by what the block states now of each
+    /// member: those where the call it leaned on gives a new value. What
+    /// the block leaves undecided, a member it states nothing of or a
+    /// statement reserved whose part gave no verdict, refuses nothing
+    /// here. O(the leans, and what each reaches through statements
+    /// reserved).
+    fn leaned_actions(&mut self) -> Vec<Spot> {
+        let leans = self.take_leans();
+        leans
+            .into_iter()
+            .filter(|&(leaned, _)| {
+                self.leaned_decided(leaned, |member| {
+                    self.work().acts(member).map(luminus_terms::Acts::is_action)
+                }) == Some(true)
+            })
+            .map(|(_, spot)| spot)
+            .collect()
     }
 }
 

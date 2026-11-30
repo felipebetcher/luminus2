@@ -93,6 +93,9 @@ pub trait CountingForRules<'s> {
     fn lean(&mut self, leaned: Leaned, spot: Spot) {
         CountingForRules::counting_for_rules_mut(self).lean(leaned, spot)
     }
+    fn take_leans(&mut self) -> Vec<(Leaned, Spot)> {
+        CountingForRules::counting_for_rules_mut(self).take_leans()
+    }
     fn count_place(&self) -> Spot {
         CountingForRules::counting_for_rules(self).count_place()
     }

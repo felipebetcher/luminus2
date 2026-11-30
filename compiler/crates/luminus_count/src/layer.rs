@@ -56,8 +56,9 @@ impl<'s> Counting<'s> {
     }
 
     /// The spots noted since this was last asked, each with what it
-    /// leaned on, in the order they were noted (`lean`).
-    pub fn take_leans(&mut self) -> Vec<(Leaned, Spot)> {
+    /// leaned on, in the order they were noted (`lean`): the end of the
+    /// block judges each (`Check::block_ends`).
+    pub(crate) fn take_leans(&mut self) -> Vec<(Leaned, Spot)> {
         std::mem::take(&mut self.leans_at)
     }
 
