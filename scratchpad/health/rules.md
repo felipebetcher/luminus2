@@ -217,3 +217,44 @@ check nothing of them". Those rows say `checker`, by design.
 | `values.md#constants-and-keys/the-checkers-memory` | rules | `values/src/evaluate.rs`, `conversion/src/equation.rs` (allocators and reads by the equations of their declared types; `freeze_bytes` named in `equation.rs:664`), `values/src/value.rs:773` (an address of the checker's memory); `count/src/replay/closed.rs:316` (LUS2035) | `tests/constants/checker_memory.lus` shows it runs; read only as the module comments. | searched |
 | `values.md#constants-and-keys/functions-the-checker-runs` | rules | `conversion/src/checked.rs`, `checker/src/functions.rs:274` (LUS2018 for a kind beside `constant U`), `checker/src/local.rs:303` (a local one names no local) | | searched |
 | `values.md#constants-and-keys/what-the-checker-evaluates` | rules | `conversion/src/equation.rs` (the rule of the equation of a declared function; one side of a `Decision`; the lanes of a vector), `conversion/src/floats.rs` | | read (equation.rs comment) |
+
+## tokens.md (29 rules)
+
+The search for tokens is a proposer's search by the architecture: the
+checker finds a token and writes each move as a call of the library,
+which the rules type and count as any call. So a verdict of the search
+(LUS4018, LUS4019, LUS4020, LUS4008) has no rule behind it: where the
+search answers wrongly, the rules see a call that types and counts, or
+not. These rows say `checker` for that reason, by design.
+
+| Rule | State | Places | What the code does, what is missing | How |
+|---|---|---|---|---|
+| `tokens.md#private-constructors` | checker | `checker_state` `CheckerState::may_write` (the one lookup every way of writing a constructor goes through), `names/src/names.rs` `Module::field`, the search asking `may_write` before it builds or opens (architecture.md, Modules) | The promise that every value of the type comes out of its module rests on the checker by design: the rules check nothing of visibility. | searched |
+| `tokens.md#the-search-for-tokens` | checker | `checker_tokens/src/lib.rs` (the search) | | searched |
+| `tokens.md#the-search-for-tokens/a-request` | checker | `checker_tokens/src/request.rs`, `checker_asking/src/token_requests.rs` | | searched |
+| `tokens.md#the-search-for-tokens/candidates` | checker | `checker_tokens/src/request.rs` (`at_class`, `of_class`), `checker_asking/src/unify.rs` `tokens_here`, `tokens_at` | | read (request.rs 30-80) |
+| `tokens.md#the-search-for-tokens/facts` | checker | `checker_tokens/src/facts.rs`, `checker_search/src/token_facts.rs`; LUS4020 `checker_tokens/src/errors.rs` | | searched |
+| `tokens.md#the-search-for-tokens/the-search` | checker | `checker_tokens/src/lib.rs`, `request.rs`, `errors.rs` (LUS4018, LUS4020) | | searched |
+| `tokens.md#the-search-for-tokens/the-address` | checker | `checker_tokens/src/address.rs`, `checker_tokens/src/relation.rs` (how two addresses stand, LUS4008), `checker_asking/src/addresses.rs` | | searched |
+| `tokens.md#the-search-for-tokens/where-the-search-runs` | checker | `checker_tokens/src/stages.rs` (the stage of tokens; LUS2002 where none or several answer at the end of the statement) | | searched |
+| `tokens.md#the-search-for-tokens/where-the-hypotheses-contradict` | checker | `checker_tokens` `contradicts`, `refuted_in_front`; `checker/src/meetings.rs` (`End::Refuted`, `unreached`) | Another reader of "no value reaches here", beside the count's (see `theory.md#rules`). | searched |
+| `tokens.md#the-search-for-tokens/a-request-that-waits` | checker | `checker_tokens/src/waiting.rs` (`pressed_once`, `still_reserved`), `checker/src/meetings.rs` `pressed`; LUS9004 `checker_asking/src/unify.rs` `waits_not_yet` | **partial**: `waits_not_yet` is LUS9004 "what is read here is fixed later, and the compiler does not wait for it there yet": a part that cannot wait yet for the search's moves or the measure (its comment cites unit 26 of a plan). Not probed. | read (`waits_not_yet`) |
+| `tokens.md#the-search-for-tokens/what-a-request-takes` | checker | `checker_tokens/src/moves.rs` (parts taken, halves for open requests), `checker_tokens/src/mend.rs`, `pieces.rs`; LUS4019 at `checker_tokens` (five sites), `checker_search` (one) | | searched |
+| `tokens.md#the-search-for-tokens/the-moves` | several | `checker_tokens/src/moves.rs` `moved_through` (the moves as calls through an instance of a trait of `memory.lus`); a field step cut and mended by a rule: `typing/src/divided.rs`, `checker_tokens/src/divided.rs`; a view: `typing/src/cell_views.rs`, `checker_tokens/src/viewed.rs` | The cut by field and the two moves of a view are rules (no declaration states them); the others are calls of the library. | searched |
+| `tokens.md#the-search-for-tokens/cutting-and-mending` | checker | `checker_tokens/src/mend.rs`, `pieces.rs`, `sliced.rs` | | searched |
+| `tokens.md#the-search-for-tokens/by-field` | several | `typing/src/divided.rs` (rule), `checker_tokens/src/divided.rs`, `checker_tokens/src/pieces.rs` | | searched |
+| `tokens.md#the-search-for-tokens/by-range-and-by-cell` | checker | `checker_tokens/src/sliced.rs` (LUS4008 for an edge not decided) | | searched |
+| `tokens.md#the-search-for-tokens/by-part` | checker | `checker_tokens/src/moves.rs` (`split`, `joined` through `Fractional`); `Splits` decided by `checker_search/src/judgment.rs` | | searched |
+| `tokens.md#the-search-for-tokens/opening` | checker | `checker_tokens/src/lib.rs:1061` and `checker/src/records.rs`, `expression.rs:1860` (LUS4022) | | searched |
+| `tokens.md#the-search-for-tokens/building` | checker | `checker_tokens/src/called.rs` (`built`, a value of a type with every entry left out), `CheckerState::may_write` | | searched |
+| `tokens.md#the-search-for-tokens/an-address-that-is-a-match` | checker | `checker_tokens/src/cases.rs` (a request answered under each case) | | searched |
+| `tokens.md#the-search-for-tokens/what-the-checker-knows-of-the-tokens-it-holds` | checker | `checker_search/src/token_facts.rs` (the five facts, `bounded`, `apart`, `agree`, `below_frozen`, `placed`) | Each fact is a call of a tracked function of the library the rules type. | searched |
+| `tokens.md#the-search-for-tokens/frozen` | checker | `checker_tokens/src/frozen.rs` (`thaw`), `checker/src/refreezing.rs`, `checker/src/paths.rs` `closed` (frozen again at the end of a path) | | searched |
+| `tokens.md#the-search-for-tokens/bytes` | checker | `checker_tokens/src/reinterpreted.rs` (through `Reinterpretable`), `checker_search/src/valid.rs` (`Valid`, `Kept`, LUS3005) | | searched |
+| `tokens.md#a-look` | rules | `count/src/looks.rs` (tokens read and not taken: each held in the program, once, none used before the point the look needs them; LUS4001, LUS4021) | | searched |
+| `tokens.md#traits-and-instances` | rules | a trait is a `type`; an instance a value: no code of its own beyond the table | | searched |
+| `tokens.md#traits-and-instances/the-table-of-instances` | checker | `checker_asking/src/instances.rs` (the lookup by the head of the type; premises filled in turn, LUS2001 for a premise met again on the path at `:180,223,313`); `checker_state/src/attributes.rs` (LUS1015); the rules check the instance as a key (architecture.md, Traits and instances) | The table is the checker's by design. | searched |
+| `tokens.md#traits-and-instances/from-where-an-instance-counts` | checker | `checker_asking/src/instances.rs`, `names` (the instances of the blocks before) | | searched |
+| `tokens.md#traits-and-instances/coherence` | checker | `checker_state/src/attributes.rs:437`, `checker/src/definition.rs` (LUS1007 for a slot written twice) | | searched |
+| `tokens.md#traits-and-instances/operators` | checker | `checker/src/operators.rs`, `checker_search/src/decisions.rs` ("An operation is the field of an instance") | | searched |
+| `tokens.md#traits-and-instances/a-trait-with-a-type-in-it` | checker | `checker_tokens/src/called.rs` `left_out` (a binder whose type is not known waits; a token found where the call ends) | | searched |
