@@ -1765,7 +1765,7 @@ const DECIDERS: &[Decider] = &[
         )],
     ),
     // The kind of a join point is the kind of the code where it stands,
-    // which the rules' count says (`Check::kind_here`): three join
+    // which the rules' count says (`Here::kind`): three join
     // points chose it by the standing alone and made one that runs in a
     // tracked function, which a call there refused (LUS4021).
     ("=> luminus_terms::Kind::Runs", "luminus_checker", &[]),

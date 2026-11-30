@@ -47,7 +47,7 @@
 //! (`comes_back`): the written variables are bound to what that run left,
 //! and its value is the call's. So a loop there hands out every written
 //! variable, and its fuel goes down at the call as at a jump. Nothing
-//! runs in an erased position or in a tracked function (`Check::kind_here`,
+//! runs in an erased position or in a tracked function (`Here::kind`,
 //! which is also the kind of every join point). In a tracked function the
 //! loop carries tokens, so its exits meet and its head may wait; the call
 //! reads the loop's result where it stands, as a step that cannot wait

@@ -51,6 +51,7 @@
 use super::*;
 use crate::layer::Tokens;
 use luminus_checker_asking::addresses::Step;
+use luminus_checker_state::unknowns::Ready;
 
 /// An access to an array read off its type: the element, the count, the
 /// address, the content (none where it is `.Uninitialized`) and the part.
@@ -883,13 +884,14 @@ pub(super) fn forgotten_at(
     };
     let lists = Lists::new(check, node, array.element)?;
     let empty = crate::pieces::content(check, array.element, None)?;
-    // Where the cell is proved empty, nothing is forgotten.
+    // Where the cell is proved empty, nothing is forgotten; where that
+    // is not known yet, forgetting it is a move as right.
     let there = lists.content_at(check, cells, index)?;
     let content = library(check, Role::Content, &[array.element])?;
     let at_node = luminus_checker_state::checker::node(node);
     if let Some(goal) =
         luminus_checker_asking::library::equation_goal(check, at_node, [content, there, empty])?
-        && let Proved::Yes(_) = prove(check, node, goal)?
+        && let Ready::Now(Proved::Yes(_)) = prove(check, node, goal)?
     {
         return Ok(Some(held));
     }

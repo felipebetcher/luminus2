@@ -1404,6 +1404,33 @@ There is no scheduler: the checker walks the source in order, keeps a
 step that waits where it stopped, and runs its stages where a statement
 ends. No rule is a task, and no hole is a cell of a store others share.
 
+What waits is one list on each unknown (`luminus_checker_state`,
+`unknowns.rs`, `Waits`), each entry kept by the layer that takes it up:
+
+| What waits | What is kept | Where it stands | Taken up by |
+|---|---|---|---|
+| a comparison owed | the row of the rules | anywhere | the askers |
+| the kind of a function type | the question | anywhere | the askers |
+| an unknown a stage of its statement could not fill | the unknown | the end of its statement | the stages |
+| a part whose head is not known | the step and its parts walked, a placeholder for its term, a statement reserved in front for a call or a `match` | before its rule begins | the walk |
+| a request whose part the deciders cannot compare yet | the token chosen, a statement reserved in front for its moves, a claim on the token | where code runs and a statement stands in front | the walk |
+| a token read through a lambda's environment, an address viewed at a type not known | the step, a placeholder | anywhere | the walk |
+
+Solving an unknown wakes its list and nothing else. What is never woken
+is the unknown left open where the definition ends, LUS2002 for the oldest,
+where it was made: no step that waited says anything of its own.
+
+A step that reads an unknown and has no place among those, because it
+takes what it reads where it stands (a meeting, a move's proof, the
+measure, a request with nothing in front of its statement), gives
+`Ready::Waits` of what it met and is run through the one driver of a
+step that must answer now (`luminus_checker_tokens`, `stages.rs`,
+`pressed`): the unknown is pressed as its statement's end would press it,
+the comparisons on it asked at last and its defaults given, the step asked
+again, and LUS2002 for that unknown where pressing fixes nothing. So a
+step either waits on the list or presses; there is no third answer to an
+unknown it cannot read, as Lean elaborates with `postpone := .no`.
+
 The checker reads a member of another block as it was proposed, and
 every such read goes through one function of the rules, which keeps the
 part read on the check, each once in the order it was first read, where

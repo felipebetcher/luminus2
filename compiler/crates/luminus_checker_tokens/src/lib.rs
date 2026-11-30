@@ -170,7 +170,7 @@ use luminus_checker_asking::token_requests::{Head, given_last_in};
 use luminus_checker_asking::token_requests::{address_of, is_open, matching, token_head};
 use luminus_checker_asking::unify::is_fact;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
-use luminus_checker_state::unknowns::Purpose;
+use luminus_checker_state::unknowns::{Purpose, Ready};
 use luminus_names::role_table::Role;
 
 pub mod address;
@@ -213,7 +213,6 @@ use crate::errors::no_room;
 pub(crate) use facts::fact;
 pub(crate) use moves::{held_local, memory_value, token_walked, value_operand, written};
 pub(crate) use request::{Proved, prove};
-pub(crate) use waiting::Moves;
 
 /// The head of the former that plays a role of the library.
 pub fn role_head(check: &mut Tokens<'_>, role: Role) -> Option<Head> {
@@ -905,7 +904,9 @@ pub(crate) fn settled(
 
 /// The token that answers a request where paths meet, with the moves it
 /// takes written in front: none where no token answers, and nothing is
-/// built (`luminus_checker`, `meetings.rs`).
+/// built (`luminus_checker`, `meetings.rs`). Where paths meet, what a
+/// path leaves is read there, so a request there that waits is pressed
+/// (`stages.rs`, `pressed`; `language/tokens.md`, A request that waits).
 pub fn answer(
     check: &mut Tokens<'_>,
     node: Node,
@@ -915,57 +916,53 @@ pub fn answer(
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };
-    let found = match asked.roles.address {
-        Some(at) => by_address(
-            check,
-            node,
-            (type_, &asked),
-            at,
-            HowAsked {
-                moves: true,
-                given,
-                taken: &[],
-                meeting: true,
-            },
-        )?,
-        None => {
-            let (mut live, spent) = candidates(check, asked.key())?;
-            live.retain(|held| Some(held.local) != given);
-            by_arguments(check, node, &asked, live, &spent, true)?
-        }
-    };
-    Ok(match found {
-        Found::Token(held) => Some(held),
-        // Where paths meet no statement stands to reserve moves in: the
-        // search stops with what it waited on.
-        Found::Deferred { on, .. } | Found::Blocked(on) => {
-            return Err(luminus_checker_asking::unify::waits_not_yet(
+    crate::stages::pressed(check, |check| {
+        let found = match asked.roles.address {
+            Some(at) => by_address(
                 check,
-                on,
-                at_node(node),
-            ));
-        }
-        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => {
-            None
-        }
+                node,
+                (type_, &asked),
+                at,
+                HowAsked {
+                    moves: true,
+                    given,
+                    taken: &[],
+                    meeting: true,
+                },
+            )?,
+            None => {
+                let (mut live, spent) = candidates(check, asked.key())?;
+                live.retain(|held| Some(held.local) != given);
+                by_arguments(check, node, &asked, live, &spent, true)?
+            }
+        };
+        now_or_waits(check, found)
     })
 }
 
 /// The token that answers a request of the type `type_` now, with the
 /// moves it takes written in front of the statement in work; none where
-/// none answers.
+/// none answers. Its answer is read where it stands, so a request that
+/// waits is pressed (`stages.rs`, `pressed`).
 pub fn found(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<Option<Held>> {
-    Ok(match find(check, node, type_, true)? {
-        Found::Token(held) => Some(held),
-        Found::Deferred { on, .. } | Found::Blocked(on) => {
-            return Err(luminus_checker_asking::unify::waits_not_yet(
-                check,
-                on,
-                at_node(node),
-            ));
-        }
+    crate::stages::pressed(check, |check| {
+        let found = find(check, node, type_, true)?;
+        now_or_waits(check, found)
+    })
+}
+
+/// What the search found, as a step that must have it where it stands
+/// reads it: the token, none, or what it waits on, which for a request
+/// a claim keeps waiting is what the request that claimed waits on.
+fn now_or_waits(check: &mut Tokens<'_>, found: Found) -> Stopping<Ready<Option<Held>>> {
+    Ok(match found {
+        Found::Token(held) => Ready::Now(Some(held)),
+        Found::Deferred { on, .. } => Ready::Waits(on),
+        Found::Blocked(until) => Ready::Waits(
+            crate::waiting::claim_waits_on(check, until).ok_or(luminus_rules::Wrong::Malformed)?,
+        ),
         Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => {
-            None
+            Ready::Now(None)
         }
     })
 }
@@ -1153,7 +1150,12 @@ pub fn contradicts(check: &mut Tokens<'_>, node: Node) -> Stopping<bool> {
         else {
             return Ok::<_, Stop>(false);
         };
-        Ok(matches!(prove(check, node, empty)?, Proved::Yes(_)))
+        // A contradiction not known yet is none: the search then does
+        // what it does where values reach, which a contradiction allows.
+        Ok(matches!(
+            prove(check, node, empty)?,
+            Ready::Now(Proved::Yes(_))
+        ))
     })
 }
 

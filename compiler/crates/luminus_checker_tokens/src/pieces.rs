@@ -703,15 +703,13 @@ fn record_of_cell(
                 let was = old_types.get(field as usize).copied();
                 match (unwritten(check, mark, type_, was)?, inner_before) {
                     // Decided where it is a proposition.
-                    (Unwritten::Decided, _) => match crate::prove(check, node, type_)? {
+                    // The record is mended where it stands, so what the
+                    // decision waits on is pressed there (`stages.rs`,
+                    // `pressed`).
+                    (Unwritten::Decided, _) => match crate::stages::pressed(check, |check| {
+                        crate::prove(check, node, type_)
+                    })? {
                         crate::Proved::Yes(proof) => proof,
-                        crate::Proved::Waits(on) => {
-                            return Err(luminus_checker_asking::unify::waits_not_yet(
-                                check,
-                                on,
-                                luminus_checker_state::checker::node(node),
-                            ));
-                        }
                         // A budget passed is no answer: the limit refuses.
                         crate::Proved::Stopped(budget) => {
                             return Err(check.state.error_found_by(

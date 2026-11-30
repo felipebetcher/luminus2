@@ -63,7 +63,10 @@ why nothing can.
   driver but those listed with their reason (`HANDED_CODE`).
 - **Wait in place of doing again.** That two values differ has one maker
   (`No`, private), and so has a decider's refusal (`Failure::refuted`);
-  an attempt is a closure and the stages are one driver (`DECIDERS`).
+  an attempt is a closure and the stages are one driver (`DECIDERS`). A
+  step that meets an unknown answers `Ready::Waits`, which is kept on the
+  unknown or pressed by one driver (`stages::pressed`): no error says
+  that a step cannot wait.
 - **An answer keeps what it depended on.** As above, `Reads` and the
   tables of the checker; a checkpoint names every field it restores,
   so a field added does not compile until it says how it comes back.

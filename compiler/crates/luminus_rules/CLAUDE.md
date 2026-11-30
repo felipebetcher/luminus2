@@ -456,7 +456,7 @@ The block in work is the check's writer (`Check::work`).
 - `log.rs` is the log of the count of uses. A rule of typing says
   where each part stands before it asks its driver for the part, and logs
   what it binds, what is used and each call. It says the kind of the code
-  where the walk stands (`Check::kind_here`: erased, tracked in a
+  where the walk stands (`Here::kind`: erased, tracked in a
   tracked function, or code that runs), which a driver gives a join
   point. One engine replays it, each
   event once (`replay.rs`, `Engine`): a checker over each statement

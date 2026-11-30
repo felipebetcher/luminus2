@@ -25,7 +25,7 @@
 //! its type alone is not: nothing is counted of the value that flows into
 //! it, and a call there runs and counts its own arguments. The rules keep
 //! the positions entered, so that a driver can ask where a `_` it reads
-//! stands (`Check::standing`). A part a
+//! stands (`here.rs`, `Here`). A part a
 //! rule looks at, the function of a call, the scrutinee of a `match`, a
 //! value opened by a pattern or read by a field, is a subject: its driver
 //! asks for a `Subject` before it walks the part, and the rule says what

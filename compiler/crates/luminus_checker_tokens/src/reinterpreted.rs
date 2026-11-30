@@ -47,6 +47,7 @@
 use super::*;
 use crate::layer::Tokens;
 use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::unknowns::Ready;
 use luminus_names::role_table::Role;
 use luminus_rules::Value;
 
@@ -401,18 +402,16 @@ fn proof_of(
     goal: Value,
     (code, said, said_why): (Code, &'static str, &'static str),
 ) -> Stopping<Value> {
-    let proved = luminus_rules::Typing::aside(check, |check| {
-        Ok::<_, Stop>(match prove(check, node, goal)? {
-            Proved::Yes(proof) => Ok(proof),
-            Proved::Stopped(spent) => return Err(budget(check, node, spent)),
-            Proved::Waits(on) => {
-                return Err(luminus_checker_asking::unify::waits_not_yet(
-                    check,
-                    on,
-                    at_node(node),
-                ));
-            }
-            Proved::No(why) => Err(why),
+    // The move is written where it stands, so what its proof waits on
+    // is pressed there (`stages.rs`, `pressed`).
+    let proved = crate::stages::pressed(check, |check| {
+        luminus_rules::Typing::aside(check, |check| {
+            Ok::<_, Stop>(match prove(check, node, goal)? {
+                Ready::Now(Proved::Yes(proof)) => Ready::Now(Ok(proof)),
+                Ready::Now(Proved::Stopped(spent)) => return Err(budget(check, node, spent)),
+                Ready::Now(Proved::No(why)) => Ready::Now(Err(why)),
+                Ready::Waits(on) => Ready::Waits(on),
+            })
         })
     })?;
     proved.map_err(|why| {

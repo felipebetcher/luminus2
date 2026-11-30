@@ -27,6 +27,7 @@
 use super::*;
 use crate::errors::named;
 use crate::layer::Tokens;
+use luminus_checker_state::unknowns::Ready;
 
 /// The instance of a trait of the moves at the former of a token
 /// (`language/tokens.md`, The moves): the member the table holds at the
@@ -414,10 +415,10 @@ pub(super) fn part_compared(
             return Ok::<_, Stop>(Parts::Short);
         };
         Ok(match prove(check, node, goal)? {
-            Proved::Yes(proof) => Parts::Below(proof),
-            Proved::Stopped(spent) => return Err(budget(check, node, spent)),
-            Proved::Waits(on) => Parts::Waits(on),
-            Proved::No(_) => Parts::Short,
+            Ready::Now(Proved::Yes(proof)) => Parts::Below(proof),
+            Ready::Now(Proved::Stopped(spent)) => return Err(budget(check, node, spent)),
+            Ready::Waits(on) => Parts::Waits(on),
+            Ready::Now(Proved::No(_)) => Parts::Short,
         })
     })?;
     Ok(match (below, same_waits) {

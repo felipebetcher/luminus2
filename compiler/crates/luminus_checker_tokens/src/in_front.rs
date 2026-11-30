@@ -780,12 +780,17 @@ impl<'s> Writing<'s> {
         check.sequences_ended[self.serial as usize] = true;
         let serial = self.serial;
         let mut gave = Vec::new();
-        check.logs.held_late.retain(|(of, walk)| {
-            if *of == serial {
-                gave.push(walk.clone());
-            }
-            *of != serial
-        });
+        // The log shrinks only where it holds one of this sequence: a
+        // sequence that held none, as a cast bound in front inside an
+        // attempt, takes nothing from it.
+        if check.logs.held_late.iter().any(|(of, _)| *of == serial) {
+            check.logs.held_late.retain(|(of, walk)| {
+                if *of == serial {
+                    gave.push(walk.clone());
+                }
+                *of != serial
+            });
+        }
         // A statement reserved in it whose part is not walked yet is a
         // call whose verdict is not known: the sequence leans on it.
         let reserved: Vec<luminus_rules::terms::Unknown> = check

@@ -6,6 +6,41 @@ what the compiler says, and where the defect is judged to be. Run one with
 
 ## The checker, `luminus_checker`
 
+**What fails for the order of the checker** (`scratchpad/health/faults.md`,
+What fails now: the class order). Read again once a step that cannot wait
+presses what it rests on (`luminus_checker_tokens`, `stages.rs`, `pressed`):
+
+- `memory/path_read_not_full.lus` closed: a read presses what it left
+  open, the hole that its content is full among it, before it takes its
+  equation apart (`luminus_checker/places.rs`, `known_read`).
+- `elaboration/errors_apart.lus`, `usage/class_errors.lus` and
+  `actions/local_with_an_address.lus` are not of waiting: a definition
+  stops at its first error, and an error said first is not one the others
+  rest on. They lack errors gathered by what each rests on.
+- `constants/checker_function_local.lus` and `traits/instances.lus` are
+  where a thing is written, not when: a cycle closed after the replay
+  reads it, a key premise written where the statement stands.
+- The call of a loop taken up after its front closed (the library,
+  below) still lacks a place for what a step taken up writes in front:
+  a statement reserved where it stood, which `waiting.rs` reserves only
+  for a request whose part waits and `steps.rs` for a call or a `match`.
+  So do the 27 places that say `no_room` and `constant` in a part read
+  late (`constants/read_after_its_statement.lus`, refused now by the
+  text).
+
+- `tokens/a_request_pressed.lus`, `meet`, under the rewrites
+  `under-match`, `under-waiting-match`, `under-default`,
+  `under-or-pattern`, `under-proof` and `binding-with-else`. syntax.md,
+  Where paths meet: the second end of the `match` holds `h` at part 1/2
+  and is asked part `p`, which decided equality proves the same, so `h`
+  is cast to it in front. Under a branch the end of the body around finds
+  no token, LUS4018. The same program with `?n` written fails the same
+  way, and panicked before (a log shrank inside the attempt of the
+  meeting's request, `in_front.rs`, `finish`). Defect: the checker
+  (`luminus_checker/meetings.rs`, a token cast in front where an end of
+  an inner meeting stands). Not read further. Held in
+  `tests/meetings/waits.txt`.
+
 - `elaboration/errors_apart.lus`, `two` and `kept`. errors.md, What a run
   reports: every error that rests on no other is reported; a binding
   written with a type that failed keeps its type. Two wrong bindings of one
@@ -124,16 +159,6 @@ what the compiler says, and where the defect is judged to be. Run one with
   door must try that first and keep only where it fails, which asks each
   of its readers (some hundred, by `where_it_stands` and
   `converts_where_it_stands`) to say how it reads as it stands.
-- `memory/path_read_not_full.lus`, `by_path`. memory.md, A cell and its
-  content: reading a content that is not full is LUS4005, which a call of
-  `read_at` says (`called`). A path, `x = at[3]`, says LUS2001, "no value
-  of this type is of the constructor the pattern names": the checker binds
-  the read in front and takes its equation `same` apart at once
-  (`luminus_checker/places.rs`, `taken_apart` after `read_at`), and
-  `.Initialized(got) == .Uninitialized` has no `.Reflexivity`, before the
-  hole `full` is decided. The checker must decide the holes the read owes
-  before it takes `same` apart, or say the hole that fails.
-
 - `memory/field_address_after_the_tag.lus`, `after`. memory.md, A variant
   in a cell: `p.guest.pointer` names the field of `.Taken` whatever the
   cell holds, and a read through it needs an access cut at `.Taken`

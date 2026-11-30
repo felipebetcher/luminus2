@@ -1,0 +1,18 @@
+//~ RULE values.md#constants-and-keys/computing
+// Where code runs, `constant e` is computed in front of its statement
+// (`language/values.md`, Constants and keys). The tuple given to `v` waits
+// for its type, which `w` fixes later in the statement, so the `constant`
+// in it is read past where its statement began.
+
+first_of = function (T: free Type, v: T, w: T) -> T { v };
+late = function (y: u64) -> (a: u64, b: u64) {
+    t = (a = y, b = y);
+    first_of(T = _, v = (a = constant 3, b = y), w = t) //~ ERROR LUS2002
+};
+
+// Bound first, it stands in front of the statement that reads it.
+first = function (y: u64) -> (a: u64, b: u64) {
+    t = (a = y, b = y);
+    c = constant 3;
+    first_of(T = _, v = (a = c, b = y), w = t)
+};
