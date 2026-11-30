@@ -1,0 +1,64 @@
+// proofs.md, Decided arithmetic, Terms (150-188): shapes the tests lack.
+
+// "A program declares [a view] for a type of its own, and the type is read
+// as the words are." The test (`tests/arithmetic/view_of_a_type.lus`) has
+// an `external` applied, `Wrapping()`.
+
+// a. A declared former of no binder, `Word`, not applied. Expected:
+//    accepted.
+external Word: free Type;
+external count: function (w: Word) -> Natural;
+external count_injective: function (a: Word, b: Word, same: count(w = a) == count(w = b)) -> a == b;
+external count_below: function (w: Word) -> count(w = w) < 1000;
+#[instance]
+view_of_word: View(Word, Natural) = .(
+    number = function (x) { count(w = x) },
+    injective = function (a, b, same) { count_injective(a, b, same) },
+    Range = function (n) { n < 1000 },
+    in_range = function (x) { count_below(x) },
+);
+word_below = function (w: Word) -> count(w = w) <= 999 { _ };
+word_apart = function (a: Word, b: Word, differ: a != b, at_most: count(w = a) <= count(w = b)) -> count(w = a) < count(w = b) { _ };
+
+// b. A `type` of the program with no parameter. Expected: accepted.
+Counter = type { (count: Natural, small: count < 1000) };
+external injective_counter: function (a: Counter, b: Counter, same: a.count == b.count) -> a == b;
+#[instance]
+view_of_counter: View(Counter, Natural) = .(
+    number = function (x) { x.count },
+    injective = function (a, b, same) { injective_counter(a, b, same) },
+    Range = function (n) { n < 1000 },
+    in_range = function (x) { x.small },
+);
+counter_apart = function (a: Counter, b: Counter, differ: a != b, at_most: a.count <= b.count) -> a.count < b.count { _ };
+
+// c. A `type` of the program with a parameter, its instance generic.
+//    Expected: accepted.
+Box = type (T: Type) { (count: Natural, small: count < 1000) };
+external injective_box: function (T: Type, a: Box(T), b: Box(T), same: a.count == b.count) -> a == b;
+#[instance]
+view_of_box = function (T: Type) -> View(Box(T), Natural) {
+    .(
+        number = function (x) { x.count },
+        injective = function (a, b, same) { injective_box(T, a, b, same) },
+        Range = function (n) { n < 1000 },
+        in_range = function (x) { x.small },
+    )
+};
+box_apart = function (a: Box(u8), b: Box(u8), differ: a != b, at_most: a.count <= b.count) -> a.count < b.count { _ };
+
+// "a name a binding or a pattern made a number". Expected: accepted.
+bound = function (n: Natural) -> Natural {
+    three = 3;
+    proved: three + n == n + 3 = _;
+    n
+};
+
+// "two calls of one operation on arguments that convert" are one unknown.
+// Expected: accepted.
+products = function (a: Natural, b: Natural, h: a * b < 10) -> b * a < 11 { _ };
+
+// Found on the way (decided equality): two records equal by their one
+// field that is no proof. Expected: accepted.
+Q = type { (x: Natural, small: x < 10) };
+with_proof = function (a: Q, b: Q, sx: a.x == b.x) -> a == b { _ };

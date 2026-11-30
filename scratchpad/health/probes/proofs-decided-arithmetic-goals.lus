@@ -1,0 +1,16 @@
+// proofs.md, Decided arithmetic, Goals (135-148).
+(Part) = std.memory;
+// "`Less` and `LessOrEqual` at a number system, whose instance is not
+// filled yet, are that system's order": the role written with its
+// instance left out. Expected: accepted.
+generic_order = function (a: Natural, b: Natural, h: a < b) -> LessOrEqual(a = a, b = b) { _ };
+// "`Not(P)`: the goal is `Empty`, with `P` a hypothesis". Expected:
+// accepted.
+negation = ghost function (a: Integer, h: 3 <= a) -> Not(a < 2) { _ };
+// "the two orders over ... `Part`". Expected: accepted.
+parts = ghost function (p: Part, q: Part, h: p < q) -> p <= q { _ };
+// "A goal that is no goal form is computed, one call at a time, until it
+// is one". Expected: accepted.
+Small = function (n: Natural) -> proposition Type { n < 10 };
+Bounded = function (n: Natural) -> proposition Type { Small(n) };
+computed = ghost function (n: Natural, h: n < 5) -> Bounded(n) { _ };

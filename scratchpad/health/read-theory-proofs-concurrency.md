@@ -480,3 +480,99 @@ The lead-in is one sentence (31): "These hold of a hole of every kind."
 
 **Verdict: whole.**
 
+### `proofs.md#decided-holes/cases`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| A goal that waits on a `match` stuck on a variable `s` of a `type` is decided by cases, one branch per constructor the unification of `match` leaves, where the goal and the hypotheses that wait on `s` reduce (76-79) | `checker_search/src/cases.rs:117-305` (`split`), `waited` 467-534 (the scrutinees of the goal and the hypotheses), `split_variable` 547 (each constructor asked of the rules' probe) | tests `propositions/cases.lus` |
+| An equality is split as a refutation is: `Equal(next(next(next(c))), c)` (79-80) | the same split, the goal an `Equal` | `proofs-decided-holes-cases.lus` `three` accepted |
+| A `match` stuck on a value `e` that is no variable: taken over by a new variable, each hypothesis that reads `e` read over it, each branch with `Equal(e, .C(fields))` (80-86) | `cases.rs:250-283` → `generalized` 880 | tests `equality/cases_taken_over.lus` |
+| A goal is split only where the procedure did not prove it, and asked again in each branch, split again where it still waits (86-88) | the driver asks `split` only after the decider and a contradiction (`deciders.rs` module comment 41-49); each branch asked of `deciders::proved` (`cases.rs` module comment 41-50) | tests |
+| A field a split gives is split again only at a type of another former than the splits it comes from (88-91) | `cases.rs:220-225` (`ancestry.contains(&former)` → skipped) | `deeper` (a goal true two levels down a `Natural`): LUS3001, as written; `written` (the inner level a `match`) accepted |
+| A split of an inversion is taken whatever splits it comes from (91-92) | `cases.rs:137-170` (`Split::Inverted`, no ancestry test) | not probed |
+| The branches are a budget, `splits` (92-93) | `cases.rs` module comment 76-83 (`QuestionBudget`, `Limits::splits`; LUS9002 when passed) | not probed |
+
+**Verdict: whole.** The code also splits on the condition of a rule of
+computation and on two numbers that would make two calls one, and tries
+the bounds of atoms first (`by_bounds`); the text says the second under
+`decided-equality/two-procedures`, and the first under Rules of
+computation.
+
+### `proofs.md#decided-holes/disjunction`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| A goal that is an erased `type` of two constructors or more, each of which holds goal forms and nothing else, is decided as their disjunction (95-97) | `checker_search/src/disjunction.rs:118-170` (`cases`: erased, two constructors or more, each field a proposition or a disjunction, **and a constructor of no field is no case**: 162-165) | `proofs-decided-holes-disjunction.lus` `no_field`: LUS2002; `other_field` accepted |
+| A case whose fields the hypotheses prove is the goal (97) | `disjunction.rs:58-68` (each case alone, `fields_proved`) | `other_field` |
+| Otherwise the hypotheses with every case negated are refuted together: a `match` on the decision of the first case, down to the last (97-102) | `disjunction.rs:69-99`, `chain` 244 | `negated` accepted |
+| A case of one field that has a decision is taken in turn; a case with none, at most one, is the last (102-103) | `disjunction.rs:72-90` (a second case with no decision → `neither`, LUS3001) | not probed |
+| `Lexicographic` and `Or` are such goals (104-105) | read by shape, not by name | tests `propositions/disjunction.lus` |
+
+**Verdict: whole**, with two edges where the code and the text part.
+A constructor of no field is not a case (`disjunction.rs:162-165`), so a
+goal with such a constructor is no disjunction and its hole is LUS2002;
+a case with no field holds nothing but goal forms, and the text would
+take it as proved. And a field may be any proposition, not only a goal
+form: the code accepts `other_field`, whose case `Sort` holds a former a
+program declares, which the text's "goal forms and nothing else"
+excludes. Both are readings of a sentence that does not say what a case
+of no field is, nor whether "goal form" includes a goal of a rule.
+
+### `proofs.md#decided-holes/the-term`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| In the core a decided hole is a `decided` term of its goal, which the rules check (124-125) | `typing/src/decided.rs:61-120` (the goal closed; a judgment read again with the hypotheses as facts, or the certificate checked by `work/src/certificate.rs` `refutes`; every hypothesis read, `asked.rs` `Unread`) | tests `equality/decided.lus` |
+| So a wider search adds no trust (125) | the rule reads the certificate, not the search; a decided equality or a contradiction is written as terms the rules type (`writer/src/proof.rs`, not read) | — |
+| Two proofs of one proposition convert: `nth(items, index, _)` twice is one value (125-127) | `typing/src/decided.rs` module comment 24-28; conversion `single` (`Head::Decided` is one, `convert.rs:3537`) | tests |
+
+**Verdict: whole.**
+
+### `proofs.md#decided-arithmetic/goals`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| A hole in an erased position whose expected type is a goal form is decided (135-137) | `checker_search/src/decided.rs` (the decider the driver asks where the head has no decider of its own; module comment 1-20); the goal read by the rules' reading (`conversion/src/reading.rs`, `proposition`) | tests `arithmetic/` |
+| `Equal` and the two orders over `Natural`, `Integer`, `Part`, `Rational` (139-140) | `reading.rs` (`fraction_order`, 2005-2040, for `Part` and `Rational`; the integer sort otherwise) | `proofs-decided-arithmetic-goals.lus` `parts` accepted; tests |
+| `Empty` (141) | `deciders.rs:1714-1742` (`refuted` asks the arithmetic at `Empty`) | tests |
+| `Not(P)`: the goal is `Empty` with `P` a hypothesis (142) | the reader of a goal's head opens the function type `Not` stands for (`conversion/src/goals.rs:76`, 109) | `negation` accepted |
+| The disjunctions of Decided holes (143) | `checker_search/src/disjunction.rs` | see `proofs.md#decided-holes/disjunction` |
+| `Full(content)` (144) | `checker_search/src/contents.rs` (see `proofs.md#contents`) | — |
+| A goal that is no goal form is computed, one call at a time, until it is one (146) | `goals.rs:63-90` (`goal_read`: a member or a value that waits is opened one step, `opened_value`) | `computed` (two definitions deep) accepted |
+| `Less` and `LessOrEqual` at a number system whose instance is not filled yet are that system's order (147-148) | the roles `Less`, `LessOrEqual` (`names/src/operations.rs:115-125`); where the instance is read while it waits was not found | `generic_order` (`LessOrEqual(a = a, b = b)`, its instance left out) accepted |
+
+**Verdict: whole.** Where the order whose instance waits is read as the
+system's was not found in the code; the probe passes, likely because the
+stage of instances fills the instance before the deciders run. The case
+of a hole decided while the instance still waits was not built as a probe.
+
+### `proofs.md#decided-arithmetic/terms`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| Two sorts: the integer sort (`Natural`, `Integer`) and the rational sort (`Part`, `Rational`) (150-152) | `reading.rs` (`Sort::Natural`, `Sort::Integer`, `Sort::Fraction`) | tests |
+| Literals and constructors are their numbers; a term that computes to a closed number is that number, and a name a binding or a pattern made a number (154-156) | `reading.rs` (`read_number`; `closed_integer` 1241) | `proofs-decided-arithmetic-terms.lus` `bound` accepted |
+| Each operation of a system is read as that operation whatever its body; the procedure reads product, quotient, remainder, minimum, maximum, truncated difference and half (157-162) | `reading.rs:964-972` (the tags of calls read as unknowns: truncated, half, quotient, remainder, exact quotient); `stated_fraction_function` 2702 (each function of a fraction type checked by its body) | tests `arithmetic/quotients.lus`, `parts.lus` |
+| A product, quotient or remainder by a closed number is exact; by a term not closed, bounded under the sign of its divisor (163-166) | `reading.rs` (the reading at the procedure's extent, not read through) | tests (`by_a_term`, `by_a_term_alone`) |
+| A product of two terms neither closed is a number of its own, the same in any order (167-168) | `reading.rs` and `decide/src/products.rs` | `products` (`a * b` read as `b * a`) accepted |
+| A `Natural` is never below zero; a `Part` above zero, and a product of parts; a `Rational` either sign (169-171) | the reading of each sort (`fraction_parts`, the laws stated) | tests (`grows`, `product_below`) |
+| A view reads a type through an instance of `View` at the former of the type, into `Natural` or `Integer`; a program declares one for a type of its own (172-176) | `checker_asking/src/views.rs:42-50` (`view_of`): **only a former applied to arguments**, `Some((former, Some(arguments)))`; a former or a `type` of no binder, which is no application, has no view | `proofs-decided-arithmetic-terms.lus`: a. `external Word: free Type` with a view: LUS3001 (range and difference not read); b. `Counter = type { ... }` with a view: LUS3001; c. `Box(T)` with a generic view: accepted |
+| An equation, a difference or a negated difference of two values of the type is read as one of their numbers; `a == b` the goal of their numbers (176-178) | `checker_search/src/decided.rs` (`through_views`, module comment 23-28) | as above |
+| Each atom that is the number of a value through its view is stated in its range (178-180) | `decided.rs` (`ranges`) | a: `word_below` LUS3001 |
+| Any other call is read through its definition where conversion reduces it, one step at a time; stuck it is an atom whose arguments are not read (182-185) | `reading.rs` (an atom keyed by `atom_keys.rs`) | tests |
+| `#[unfolds_only_when_closed]` is read as conversion reads it (185-187) | `conversion/src/atom_keys.rs:280` | tests `arithmetic/unfolds_only_when_closed.lus` |
+| Two atoms of one type are one unknown when they convert, and so are two calls of one operation on arguments that convert (187-188) | `atom_keys.rs` | `products` |
+
+**Verdict: partial.** A view is read only where the type is a former
+applied to arguments (`views.rs:46-50`). A declared former of no binder
+(`external Word: free Type`) and a `type` of the program with no
+parameter have no view, though the text says "a program declares one for
+a type of its own", and the test passes only because its former is a
+function of no binder applied, `Wrapping()`. This is a decision by the
+shape of the type, where the text states a general rule. Found on the
+way, outside this rule: decided equality at a record with a proof field
+(`Q = type { (x: Natural, small: x < 10) }`, `a.x == b.x` proves
+`a == b`) is **LUS9003**, a fault ("the checker wrote a term its own rules
+refuse: Malformed"), probe `with_proof`; the same record with no proof
+field is accepted.
+
