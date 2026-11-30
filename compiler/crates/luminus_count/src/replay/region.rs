@@ -22,6 +22,14 @@
 //! `match` on a value in the program, the calls of tracked and erased
 //! functions, constructors and statements on tokens run nothing here.
 //!
+//! **An observation** of a wait (`Instruction::Observation`;
+//! `language/concurrency.md`, A turn that waits) runs nothing. It stands
+//! where an `Opened` of a kind not `.Local` is held and the region's
+//! instruction is spent, once for that instruction: the read of the step
+//! and what the content says of a signal are one step. Elsewhere it is
+//! LUS4031 (`ObservationOutsideStep`). No tracked function spends an
+//! instruction, so none observes.
+//!
 //! **Passing one on.** Only tracked functions take or give an `Opened`:
 //! a use of one given to a binder of a function that runs is LUS4024
 //! where it stands, and the type of a declaration that runs and holds
@@ -65,11 +73,12 @@ struct Open {
     cells: Option<Value>,
 }
 
-/// What a region is at a point: the `Opened`s held, and where its one
-/// instruction was spent.
+/// What a region is at a point: the `Opened`s held, where its one
+/// instruction was spent, and whether an observation was made of it.
 struct State {
     held: Vec<Open>,
     spent: Option<Spot>,
+    observed: bool,
 }
 
 impl Clone for State {
@@ -77,6 +86,7 @@ impl Clone for State {
         Self {
             held: self.held.clone(),
             spent: self.spent,
+            observed: self.observed,
         }
     }
 }
@@ -86,6 +96,7 @@ impl State {
         Self {
             held: Vec::new(),
             spent: None,
+            observed: false,
         }
     }
 }
@@ -178,6 +189,7 @@ impl<'s> Analysis<'s> for Region {
         self.state.held.remove(at);
         if self.state.held.is_empty() {
             self.state.spent = None;
+            self.state.observed = false;
         }
         // Given to a binder of a function that runs, inside the parts
         // of a value built for it.
@@ -204,7 +216,7 @@ impl<'s> Analysis<'s> for Region {
         index: usize,
     ) -> Rule<()> {
         let Event::Call {
-            runs: true,
+            runs,
             instruction,
             place,
             ..
@@ -212,12 +224,24 @@ impl<'s> Analysis<'s> for Region {
         else {
             return Ok(());
         };
+        if let Some((Instruction::Observation, _)) = instruction {
+            check.count.place = place;
+            let given = self.given_at(paths);
+            if given.is_none() || self.state.spent.is_none() || self.state.observed {
+                check.fault(FaultKind::ObservationOutsideStep, None, given);
+            }
+            self.state.observed = true;
+            return Ok(());
+        }
+        if !runs {
+            return Ok(());
+        }
         let Some(given) = self.given_at(paths) else {
             return Ok(());
         };
         check.count.place = place;
         let at = match instruction {
-            Some((Instruction::Value, _)) => return Ok(()),
+            Some((Instruction::Value | Instruction::Observation, _)) => return Ok(()),
             None => {
                 check.fault(FaultKind::StepWhereOpened, None, Some(given));
                 return Ok(());
@@ -295,6 +319,7 @@ impl<'s> Analysis<'s> for Region {
         match &mut branches.after {
             Some(after) => {
                 after.spent = after.spent.or(self.state.spent);
+                after.observed |= self.state.observed;
             }
             None => branches.after = Some(self.state.clone()),
         }

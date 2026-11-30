@@ -124,7 +124,9 @@ file binds that name to. The roles are:
   atomic and sequential, and the instructions on values an atomic region
   admits ([Invariants](concurrency.md#invariants));
 - `Obligations`, `Signal`, `Below`, `make_signal`, `set_signal`, `spawn` and
-  `join`, and the signals a loop waits on ([Waits](concurrency.md#waits));
+  `join`, and the signals a loop waits on, `WaitsOn`, with `observe`, the
+  token `Observed` it gives and the wait `waited`
+  ([Waits](concurrency.md#waits));
 - what the body of `main` is entered under: `Mask`, with the names it reads,
   `ThreadId`, `first` and `Bound`, whose constructors are `.Top` and `.At` in
   that order, and `Device` ([`main`](#main));

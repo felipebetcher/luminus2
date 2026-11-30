@@ -483,7 +483,13 @@ every statement is one frame, as it is with none. It is
 code of the function around it: it reads the locals around it, refined
 or bound to values, with nothing closed over, and a value used once it
 is given as an argument. Its statement states the binders its calls go
-down by, or that it is `unbounded`. An evaluated sequence gives its name
+down by, or that it is `unbounded`. A call that does not go down is a
+turn that waits where it gives, at the `Obligations` the loop carries, a
+wait the library makes of it and of an observation, which the call
+spends (`luminus_typing`, `termination.rs`, `Passed::Waited`); an
+observation stands only after the one instruction of an atomic region
+(`replay/region.rs`). The checker gives the wait where an observation of
+a signal the loop names is in hand (`luminus_checker`, `waits.rs`). An evaluated sequence gives its name
 a head that opens behind the guard of a list, so nothing holds a cycle.
 A write to a local is a new binding of the name; a part that writes a
 local bound outside it gives what is read of its writes beside its

@@ -63,6 +63,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::ChosenInProgram | FaultKind::ConstantUsedOnce => Code::MarkDoesNotFit,
         FaultKind::StepWhereOpened | FaultKind::OpenedPassed => Code::StepInvariantDoesNotAdmit,
         FaultKind::InstructionNotAdmitted => Code::InstructionInvariantDoesNotAdmit,
+        FaultKind::ObservationOutsideStep => Code::ObservationOutsideStep,
         FaultKind::NoLayout => Code::NoLayout,
         FaultKind::CaptureOfFactNotObjective => Code::CaptureOfFactNotObjective,
     }
@@ -114,6 +115,7 @@ pub(crate) fn section(kind: FaultKind) -> &'static str {
         FaultKind::StepWhereOpened
         | FaultKind::OpenedPassed
         | FaultKind::InstructionNotAdmitted => "concurrency.md#invariants",
+        FaultKind::ObservationOutsideStep => "concurrency.md#waits",
         FaultKind::NoLayout => "compilation.md",
     }
 }
@@ -233,6 +235,9 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         FaultKind::InstructionNotAdmitted => {
             "a sequential invariant is open here, and this instruction is not a sequential one at one of its cells"
         }
+        FaultKind::ObservationOutsideStep => {
+            "an observation stands only in an atomic step, after the step's one instruction, once for it: open the invariant, read, then observe"
+        }
         FaultKind::NoLayout => {
             "`{name}` is in the program, and its type has no layout here: hold it behind a `Pointer`, or give it a type whose size is known"
         }
@@ -289,9 +294,9 @@ fn note(kind: FaultKind) -> &'static str {
     match kind {
         FaultKind::UsedTwice => "it was used here before",
         FaultKind::NeverUsed => "the path that ends here does not use it",
-        FaultKind::StepWhereOpened | FaultKind::InstructionNotAdmitted => {
-            "the `Opened` held here was given here"
-        }
+        FaultKind::StepWhereOpened
+        | FaultKind::InstructionNotAdmitted
+        | FaultKind::ObservationOutsideStep => "the `Opened` held here was given here",
         _ => "the branch that ends here does not use it",
     }
 }

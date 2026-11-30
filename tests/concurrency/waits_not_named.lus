@@ -1,0 +1,77 @@
+// concurrency.md, A turn that waits: the signal a turn observes is one of
+// those the loop names at its entry, or the turn does not wait. This loop
+// names `other` and observes `signal`: its turn neither waits nor makes a
+// measure go down.
+//~ RULE concurrency.md#waits/a-turn-that-waits
+threads = std.threads;
+invariant = std.invariant;
+atomic = std.atomic;
+(Signal, Obligations, Unset, WaitsOn) = std.threads;
+(Name) = std.logical;
+(Pointer) = std.memory;
+(ThreadId, Bound, Below, Mask, Invariant, Stake) = std.invariant;
+(SequentialCell, Seen) = std.atomic;
+
+// What the flag guards: while it holds 0, that the signal is not set.
+Guard = function (signal: Signal, value: u64) -> tracked Type {
+    match value == 0 {
+        .Yes { Unset(signal) }
+        .No { Unit }
+    }
+};
+
+// The content of the invariant: the flag, which is sequential, its state, and
+// what the state guards.
+Flag = function (at: Pointer(u64), id: Name, signal: Signal) -> tracked Type {
+    (value: ghost u64 = _, cell: SequentialCell(at, id, value) = _, guard: Guard(signal, value))
+};
+
+// Where the flag holds 0, what it guards is the `Unset`, and back.
+unset_of = tracked function (signal: Signal, value: ghost u64 = _, zero: value == 0 = _, guard: Guard(signal, value))
+    -> (unset: Unset(signal)) {
+    .Reflexivity = zero;
+    (unset = guard)
+};
+guard_of = tracked function (signal: Signal, value: ghost u64 = _, zero: value == 0 = _, unset: Unset(signal))
+    -> (guard: Guard(signal, value)) {
+    .Reflexivity = zero;
+    (guard = unset)
+};
+
+wait = function (
+    at: Pointer(u64),
+    id: Name = _,
+    name: Name = _,
+    signal: Signal,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    shared: Invariant(name, Flag(at, id, signal), .Atomic, 1) = _,
+    above: Below(1, bound) = _,
+    stake: Stake(name, _) = _,
+    seen: Seen(at, id, _) = _,
+    mask: Mask(thread, bound) = _,
+    other: Signal,
+    owed: List(Signal) = _,
+    obligations: Obligations(thread, owed) = _,
+    below: threads.Below(signal.level, owed) = _,
+) -> (stake = _, seen = _, mask = _, obligations = _) {
+    loop spin (waits: WaitsOn([other])) { //~ ERROR LUS5005
+        (saw = before) = atomic.in_none();
+        (inside = (value = state, guard = held)) = invariant.open(handle = shared);
+        (got, same = read, seen = lent, saw = now) = atomic.sequential_load(at, saw = before);
+        match got == 0 {
+            .Yes {
+                (unset = taken) = unset_of(signal, value = state, guard = held);
+                (unset = back) = threads.observe(unset = taken);
+                (guard = again) = guard_of(signal, value = state, unset = back);
+                invariant.close(handle = shared, inside = (guard = again));
+                atomic.at_elimination(saw = now, kept = lent);
+                spin()
+            }
+            .No {
+                invariant.close(handle = shared, inside = (guard = held));
+                atomic.at_elimination(saw = now, kept = lent);
+            }
+        }
+    }
+};

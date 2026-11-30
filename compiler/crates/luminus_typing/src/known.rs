@@ -72,7 +72,7 @@ impl<'s> Typing<'s> {
                     .then(|| self.state().region().value(given.start() + u32::from(at)))
                     .flatten()
             }
-            Instruction::Value | Instruction::Atomic => None,
+            Instruction::Value | Instruction::Atomic | Instruction::Observation => None,
         };
         Ok(Some((instruction, at)))
     }

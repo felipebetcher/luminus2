@@ -800,6 +800,10 @@ pub enum FaultKind {
     /// While the `Opened` of a `.Sequential(cells)` invariant is held, an
     /// instruction on memory is not a sequential one at one of `cells`.
     InstructionNotAdmitted,
+    /// An observation of a wait stands where no atomic region holds, before
+    /// the region's one instruction, or a second time for it
+    /// (`language/concurrency.md`, A turn that waits).
+    ObservationOutsideStep,
     /// A binder that runs, held `linear` or `free`, has a type with no
     /// layout, stuck at more than the constants of the definition
     /// (`language/compilation.md`, Layout).

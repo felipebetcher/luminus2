@@ -146,6 +146,7 @@ codes! {
     CaptureOfFactNotObjective = 4028, Error, "a lambda captures a fact that is not objective", ["syntax.md#functions"];
     InstructionInvariantDoesNotAdmit = 4029, Error, "an instruction that a sequential invariant does not admit", ["concurrency.md#invariants"];
     ErasedWriteToOuterLocal = 4030, Error, "a write in an erased position to a local bound outside it", ["syntax.md#blocks"];
+    ObservationOutsideStep = 4031, Error, "an observation that stands in no atomic step after its instruction", ["concurrency.md#waits"];
     RecursionNotStructural = 5001, Error, "recursion is not structural", ["syntax.md#termination"];
     LoopCallNotInTailPosition = 5002, Error, "a jump of a loop stands where it does not end a path", ["values.md#loop"];
     MayNotEndInErasedPosition = 5003, Error, "something that may not end is in an erased position", ["syntax.md#termination", "theory.md#rules"];

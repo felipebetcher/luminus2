@@ -40,7 +40,17 @@
 //!
 //! **How it ends.** The statement states the positions of the binders
 //! that each call of it inside its function goes down by, in
-//! lexicographic order, or that it is `unbounded`. A call is read where it
+//! lexicographic order, or that it is `unbounded`. A call that does not
+//! go down is a turn that waits where it gives, at a binder, a wait made
+//! of that binder itself (`termination.rs`, `Passed::Waited`): the call
+//! spends an observation against the `Obligations` the loop carries,
+//! which is a token, so the count sees it spent, and its signals read no
+//! binder, so the loop named them at its entry (`language/concurrency.md`,
+//! A turn that waits). That such turns are finitely many is no fact of
+//! the core: it holds under a fair scheduler, which the model proves
+//! (`model/`, the rule of waits); an observation stands only after an
+//! atomic instruction (`luminus_rules`, `replay/region.rs`), so no erased
+//! or tracked code makes one, and none of it turns without end. A call is read where it
 //! stands against the binders in scope (`termination.rs`), so a call of an
 //! outer join point from an inner one is checked against the outer one's
 //! binders: nested loops go down lexicographically by construction, and
@@ -68,7 +78,7 @@ use luminus_work::for_rules::WorkForRules;
 use crate::forms::{Opened, Sequence, StatementAt};
 use crate::in_attempt::InAttempt;
 use crate::layer::Typing;
-use crate::termination::{AwaitedBody, goes_down};
+use crate::termination::{AwaitedBody, goes_down, waits};
 use crate::typed::Typed;
 use crate::value::{Environment, Local, Origin, Value};
 use crate::waiting::Compared;
@@ -349,11 +359,15 @@ impl InAttempt<JoinFunction> {
                 check.unbounded_owes();
             }
         }
+        // Each call goes down by the list, or is a turn that waits: it
+        // gives, at a binder, a wait made of that binder itself
+        // (`termination.rs`, `Passed::Waited`; `language/concurrency.md`,
+        // A turn that waits).
         if let Some(order) = order {
             let measures: Vec<Measure> = order.iter().map(|&at| Measure::Parameter(at)).collect();
             if calls
                 .iter()
-                .any(|passed| !goes_down(&measures, &measures, passed))
+                .any(|passed| !goes_down(&measures, &measures, passed) && !waits(passed))
             {
                 return Err(Wrong::Recursion.into());
             }

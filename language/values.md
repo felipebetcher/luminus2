@@ -575,7 +575,8 @@ other is accepted by the first that holds:
    measure where the loop is alone in its cycle
    ([Waits](concurrency.md#waits)). The loop names the signals it may
    wait on in its list, as an erased invariant whose type is the role "the
-   signals a loop waits on" ([Roles](library.md#roles)).
+   signals a loop waits on", `WaitsOn` ([Roles](library.md#roles)):
+   `waits: WaitsOn([ready])`.
 4. **A server loop.** A loop with no measure where each turn's `did` holds an
    event the library declares observable ([The trace](library.md#the-trace)),
    and the thread owes nothing at each call of its name. Its measure is the

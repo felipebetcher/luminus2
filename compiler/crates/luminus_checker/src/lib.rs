@@ -37,6 +37,7 @@ pub(crate) mod statements;
 pub(crate) mod steps;
 pub(crate) mod tags;
 pub(crate) mod tuples;
+pub(crate) mod waits;
 pub(crate) mod writes;
 
 pub use definition::{check_block, shape_key_of};

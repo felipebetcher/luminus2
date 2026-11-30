@@ -28,6 +28,11 @@
 //! from one parameter at most: the walk follows what a field was taken
 //! out of before the value a branch gave it.
 //!
+//! **A wait.** An argument that is the known `waited` applied, whose
+//! `Obligations` is a parameter itself and whose signals mention no
+//! parameter, is `Passed::Waited`: no piece, and what a turn that waits
+//! gives (`join.rs`).
+//!
 //! **Which calls.** A mention, in the declared type or the body of a
 //! definition, of a definition of the block in work whose cycle is not
 //! whole is logged with the definition in work, and
@@ -72,6 +77,7 @@
 //! Space: one entry for each mention logged and one word for each
 //! argument of a call, until the member is checked.
 
+use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{Declaration, Measure, Member, Read};
 use luminus_work::for_rules::WorkForRules;
@@ -92,6 +98,10 @@ pub enum Passed {
     Same(u32),
     /// A piece of the parameter of that position.
     Piece(u32),
+    /// A wait (`Known::Waited`) made of the parameter of that position,
+    /// over signals that name no parameter: what a turn that waits gives
+    /// at the `Obligations` it carries (`join.rs`).
+    Waited(u32),
 }
 
 /// A mention, in the body of `caller`, of a definition of the block in
@@ -1009,6 +1019,7 @@ impl<'s> Typing<'s> {
                             (Passed::Same(position) | Passed::Piece(position), false, true) => {
                                 Passed::Piece(position)
                             }
+                            (Passed::Waited(_), false, true) => Passed::Other,
                             (passed, false, false) => passed,
                         });
                     } else {
@@ -1031,9 +1042,57 @@ impl<'s> Typing<'s> {
                         return Ok(Passed::Other);
                     }
                 }
+                Value::Rigid(_) => return self.waited_of(value, parameters),
                 _ => return Ok(Passed::Other),
             }
         }
+    }
+
+    /// What a value applied to the known `waited` is of `parameters`:
+    /// `Waited` where its `Obligations` is a parameter itself and its
+    /// signals, its first argument, mention none of them, so the loop
+    /// waits on a set it named at its entry; `Other` for any other value.
+    /// O(the binders of `waited` and the walk of the signals).
+    fn waited_of(&mut self, value: Value, parameters: &[Local]) -> Result<Passed, Wrong> {
+        let Some((luminus_terms::Known::Waited { .. }, arguments)) = self.known_applied(value)?
+        else {
+            return Ok(Passed::Other);
+        };
+        let Value::Rigid(rigid) = self.weak_head(value)? else {
+            return Ok(Passed::Other);
+        };
+        let global = self.state().region()[rigid].global();
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(Passed::Other);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        let mut obligations = None;
+        while telescope.given() < telescope.count() {
+            let position = telescope.given() as usize;
+            let binder = self.parameter(&telescope)?;
+            if let Some((luminus_terms::Known::Obligations { .. }, _)) =
+                self.known_applied(binder)?
+            {
+                obligations = Some(position);
+                break;
+            }
+            let argument = *arguments.get(position).ok_or(Wrong::malformed())?;
+            self.give(&mut telescope, argument)?;
+        }
+        let (Some(obligations), Some(&signals)) = (obligations, arguments.first()) else {
+            return Ok(Passed::Other);
+        };
+        let given = *arguments.get(obligations).ok_or(Wrong::malformed())?;
+        let Passed::Same(position) = self.nested(|check| check.passed(given, parameters))? else {
+            return Ok(Passed::Other);
+        };
+        let mut sought = |met: luminus_conversion::mentions::Met| matches!(met, luminus_conversion::mentions::Met::Local(local) if parameters.contains(&local));
+        let mut walk = luminus_conversion::mentions::Walk::new(&mut sought);
+        if self.mentions(&mut walk, signals, false)? != luminus_conversion::mentions::Mentions::No {
+            return Ok(Passed::Other);
+        }
+        Ok(Passed::Waited(position))
     }
 
     /// The variable a value that waits is made of by projections and
@@ -1051,6 +1110,17 @@ impl<'s> Typing<'s> {
         );
         Some((local, projected))
     }
+}
+
+/// Whether a call of a join point is a turn that waits: it gives, at a
+/// binder, a wait made of that binder (`Passed::Waited`; `join.rs`).
+/// O(its arguments).
+#[must_use]
+pub fn waits(passed: &[Passed]) -> bool {
+    passed
+        .iter()
+        .enumerate()
+        .any(|(at, passed)| *passed == Passed::Waited(at as u32))
 }
 
 /// Whether a call is smaller: `caller` and `callee` are the lists of the

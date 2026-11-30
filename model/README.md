@@ -676,8 +676,15 @@ concurrency.
 | `threads.join` | call to C | `join_spec` | `threads/spawn.v` | same | |
 | `Obligations` | name | `t ↪[threads] th`, the signals the thread owes | `waits/logic.v` | | |
 | `level_of` | name | the level a spawn gives the signal of the child's end | `waits/logic.v` | | |
-| `make_signal` | move | `wp_make` | `waits/logic.v` | less: the lemma names the flag of the new signal, which the program allocated, and spends its metadata token; the library makes a signal of no flag | |
-| `set_signal` | move | `wp_set` | `waits/logic.v` | less: the lemma carries the atomic store that sets the flag, as one step with the set; the library sets the signal with no store | |
+| `make_signal` | move | `wp_make` | `waits/logic.v` | less: the lemma names the flag of the new signal, which the program allocated, and spends its metadata token; the library makes a signal of no flag. Its `Unset` is the lemma's `unset sg` | |
+| `set_signal` | move | `wp_set` | `waits/logic.v` | less: the lemma carries the atomic store that sets the flag, as one step with the set; the library sets the signal with no store. It takes the `Unset`, as the lemma takes `unset sg` | |
+| `Unset` | name | `unset sg`, the status of the signal at `false`, whole | `waits/logic.v` | | |
+| `no_mask_of_unset` | fact |  |  | none: `NoMask` is `True` in the model (`prelude.lus`) | |
+| `objective_of_unset` | fact |  |  | none: the status of a signal is ghost state of the system, which no view reads | |
+| `forget_unset` | move |  |  | none: a resource of Iris may be dropped; the library's tokens are used once, so it says so | |
+| `Observed` | name | `observation t sg`, of the thread that holds it: a wait on the signal, once | `waits/logic.v` | | |
+| `observe` | move | `wp_observe` | `waits/logic.v` | less: the lemma carries the atomic instruction, which reads the flag of the signal, and observes where it gives the value that says the signal is unset, with a part of `unset sg` there; the library observes after the one instruction of an atomic step, which the region places (`replay/region.rs`), of any cell, by the whole `Unset` the content of the invariant holds while the cell says so | |
+| `waited` | move | `wp_wait` | `waits/logic.v` | less: the lemma is the turn, a call of the loop's function with the rank of the next turn below the ceiling of its activation, whose signals the call that entered named; the library gives the wait at the `Obligations` a call of the loop carries, the rules take that call as a turn that waits (`luminus_typing`, `join.rs`), and the next turn's measure is an order of the loop's own, under the measures around it (`luminus_checker`, `waits.rs`) | |
 | `no_mask_of_own`, `no_mask_of_trade`, `no_mask_of_prophecy` | fact |  |  | none: `NoMask` is `True` in the model (`prelude.lus`) |  |
 
 - `Own A γ a` is the `own` of Iris at one camera for every algebra over `M`,

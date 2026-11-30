@@ -658,6 +658,13 @@ pub enum Known {
     /// entry and each call of its name take (`language/syntax.md`, May
     /// not end).
     Obligations { list: Target },
+    /// `waited` of `threads.lus`, a declared `tracked` function whose
+    /// result is the `Obligations` of the companion it is given: a wait,
+    /// which spends an observation of a signal among those named
+    /// (`language/concurrency.md`, A turn that waits). A call of a join
+    /// point that gives one at its binder of that `Obligations`, made of
+    /// that binder, is a turn that waits (`luminus_typing`, `join.rs`).
+    Waited { obligations: Target },
     /// `static(T, value)` of `memory.lus`, a declared function of a type
     /// and a `constant` of it to a `constant Pointer` of it: a cell of
     /// static memory, which stands only as the whole value of a
@@ -767,6 +774,10 @@ pub enum Instruction {
     /// One instruction on a sequential cell, at the address its binder at
     /// this position takes.
     Sequential { at: u8 },
+    /// No instruction: `observe` of `threads.lus`, a declared `tracked`
+    /// function, which stands in a region after its one instruction, once
+    /// for it (`language/concurrency.md`, A turn that waits).
+    Observation,
 }
 
 /// The words `rep` gives by a definition of the library (`Known::RepWord`).
@@ -851,6 +862,9 @@ impl Known {
                 natural: target(natural),
             },
             Self::Obligations { list } => Self::Obligations { list: target(list) },
+            Self::Waited { obligations } => Self::Waited {
+                obligations: target(obligations),
+            },
             Self::Mask { first, bound } => Self::Mask {
                 first: target(first),
                 bound: target(bound),

@@ -270,7 +270,9 @@ types.v ty_align 9c36e69b6a7a8dd4
 types.v ty_size 9c36e69b6a7a8dd4
 variant_cells.v variant_shell_fractional d107dc665c1f76af
 waits/logic.v wp_make 16d47ee7d787955d
+waits/logic.v wp_observe 45e17c7d5b1f29a5
 waits/logic.v wp_set 181027666381879f
+waits/logic.v wp_wait 99ff9297a5625b21
 widths.v add_carry_spec 31ffb91ae6606fa6
 widths.v add_checked_spec c074d4dd9b8e5449
 widths.v add_exact_spec ef2e169aba3df86c

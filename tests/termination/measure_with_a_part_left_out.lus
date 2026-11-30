@@ -1,0 +1,9 @@
+// syntax.md, Termination, A measure: a function whose calls go down by no
+// list goes down by a measure the checker infers, here `natural(n)`, though
+// a binder's type leaves a part out.
+//~ RULE syntax.md#termination/a-measure
+(Pointer, Access) = std.memory;
+count = function (at: Pointer(u64), access: Access(at, _) = _, n: u64) -> (access = _) {
+    .Yes = 0 < n else { .No { } };
+    self(at = at, n = n - 1)
+};
