@@ -1,0 +1,72 @@
+// syntax.md, Inductive types, A declared type: a `type` that is the value
+// of a definition with a type, or of a name declared ahead, is a former of
+// that type, whose sort states its class where `type` writes no mark.
+
+// A type of no parameter, built, matched and held in a field.
+Flag: Type = type { Up, Down }; //~ RULE syntax.md#inductive-types/a-declared-type
+up: Flag = .Up;
+flip = function (flag: Flag) -> Flag {
+    match flag {
+        .Up { .Down }
+        .Down { .Up }
+    }
+};
+Holder = type { (flag: Flag, count: u64) };
+held: Holder = .(flag = .Down, count = 1);
+read = function (holder: Holder) -> Flag { holder.flag };
+
+// A former, at its function type, and one with an index.
+Box: function (T: Type) -> Type = type (T: Type) { (value: T) }; //~ RULE syntax.md#inductive-types/a-declared-type
+boxed: Box(u64) = .(value = 1);
+Vector: function (T: Type, length: Natural) -> Type = type (T: Type, length: Natural) { //~ RULE syntax.md#inductive-types/a-declared-type
+    Nil: Self(T, 0),
+    Cons(rest_length: Natural = _, head: T, rest: Self(T, rest_length)): Self(T, .Successor(rest_length)),
+};
+one: Vector(u64, 1) = .Cons(head = 7, rest = .Nil);
+
+// The class the sort writes, where `type` writes none: a `free type` is
+// copied, a `linear type` used once, a `tracked type` a token.
+Copied: free Type = type { (bits: u64) }; //~ RULE syntax.md#inductive-types/a-declared-type
+copy = function (copied: Copied) -> (first: Copied, second: Copied) {
+    (first = copied, second = copied)
+};
+#[tag(u8)] Tagged: free Type = type { First, Second };
+Resource: linear Type = type { (bits: u64) }; //~ RULE syntax.md#inductive-types/a-declared-type
+consume = function (resource: Resource) -> u64 {
+    .(bits) = resource;
+    bits
+};
+Token: tracked Type = type { Token }; //~ RULE syntax.md#inductive-types/a-declared-type
+Erased: ghost Type = type { (bits: u64) }; //~ RULE syntax.md#inductive-types/a-declared-type
+Holds: proposition Type = type { Holds }; //~ RULE syntax.md#inductive-types/a-declared-type
+same = function (a: Holds, b: Holds) -> Equal(a, b) { .Reflexivity };
+
+// The mark written on the `type`, under a sort that holds its class.
+Marked: Type = linear type { (bits: u64) }; //~ RULE syntax.md#inductive-types/a-declared-type
+Both: linear Type = linear type { (bits: u64) };
+Held: linear Type = free type { (bits: u64) }; //~ RULE syntax.md#inductive-types/a-declared-type
+Proven: ghost Type = proposition type { Proven };
+Unseen: tracked Type = ghost type { Unseen };
+
+// A `type` at the lowest level holds no type.
+Small: lowest ghost Type = type { (count: Natural) }; //~ RULE syntax.md#inductive-types/a-declared-type
+
+// Declared ahead, then defined: alone, with its type written again, and
+// two that name each other.
+Later: free Type; //~ RULE syntax.md#definitions
+early = function (later: Later) -> (first: Later, second: Later) {
+    (first = later, second = later)
+};
+Later = type { (bits: u64) };
+Again: function (T: Type) -> Type;
+Again: function (T: Type) -> Type = type (T: Type) { (value: T) };
+Tree: Type; //~ RULE syntax.md#definitions
+Forest: ghost Type;
+Tree = type { Node(label: u64, children: Forest) };
+Forest = type { None, More(first: Tree, rest: Forest) };
+size = function (forest: Forest) -> Natural {
+    match forest {
+        .None { 0 }
+        .More(rest) { .Successor(self(rest)) }
+    }
+};

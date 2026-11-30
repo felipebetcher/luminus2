@@ -47,7 +47,11 @@
 //!
 //! The shape of a `type` and of its constructors is not judged here: the
 //! rules of a declaration answer as each is declared
-//! (`Check::declare_former`, `Forming`).
+//! (`Check::declare_former`, `Forming`). A `type` with a declared type,
+//! written on its definition or on its forward declaration, is proposed
+//! with the class the sort of that type writes where `type` writes none
+//! (`Check::class_declared`), and the rule of its former says whether it
+//! stands at that type.
 //!
 //! Time: the walk of each statement, once, and the freeze of the
 //! block. Space: the builder and the region of the check, which the next
@@ -1020,24 +1024,33 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                     }
                     return outcome;
                 }
-                if let Some(declared_type) = declared_type {
-                    return Err(not_built(
-                        check,
-                        declared_type,
-                        "a declared type on a `type`",
-                        "syntax.md#inductive-types",
-                    ));
-                }
                 // A `type` declared ahead is the member its declaration
-                // made, so what mentioned it before mentions the type.
+                // made, so what mentioned it before mentions the type, and
+                // it stands at the type declared, which a type its
+                // definition writes converts with.
+                let outcome = match declared_type {
+                    Some(written_type) => declaration_converts(check, member, written_type, first),
+                    None => Ok(()),
+                }
+                .and_then(|()| {
+                    let Some(Declaration::Declared { type_ }) = check.writer().declaration(member)
+                    else {
+                        return Err(Wrong::malformed().into());
+                    };
+                    let environment = check.writer().environment_now();
+                    Ok(check.evaluate(type_, environment)?)
+                });
                 let mut constructors = Vec::new();
-                let outcome = type_definition(
-                    check,
-                    (name, class, form, tag),
-                    first,
-                    &mut constructors,
-                    Some(member),
-                );
+                let outcome = outcome.and_then(|declared| {
+                    let at = declared_type.map_or(at_token(name), at_node);
+                    type_definition(
+                        check,
+                        (name, class, form, tag),
+                        first,
+                        &mut constructors,
+                        (Some(member), Some((declared, at))),
+                    )
+                });
                 if outcome.is_err() {
                     check.rules.failed(member);
                 }
@@ -1045,22 +1058,20 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             }
             let written = new_name(check, name)?;
             if is_type {
-                if let Some(declared_type) = declared_type {
-                    return Err(not_built(
-                        check,
-                        declared_type,
-                        "a declared type on a `type`",
-                        "syntax.md#inductive-types",
-                    ));
-                }
+                // The type it declares, at which its former stands.
+                let declared = declared_type
+                    .map(|node| declared(check, node, first, None).map(|(_, type_)| (type_, node)))
+                    .transpose();
                 let mut constructors = Vec::new();
-                let outcome = type_definition(
-                    check,
-                    (name, class, form, tag),
-                    first,
-                    &mut constructors,
-                    None,
-                );
+                let outcome = declared.and_then(|declared| {
+                    type_definition(
+                        check,
+                        (name, class, form, tag),
+                        first,
+                        &mut constructors,
+                        (None, declared.map(|(type_, node)| (type_, at_node(node)))),
+                    )
+                });
                 let member = check.state.self_type();
                 let outcome = outcome.and_then(|()| match (&attributes.log, member) {
                     (Some((node, logs)), Some(member)) => {
@@ -2199,7 +2210,11 @@ fn top_level_class(
 /// A `type`: its former, of the type its parameters give, then each
 /// constructor, of the type its fields give under the parameters. The
 /// former is `Self` from its parameters on, and stays where a constructor
-/// fails, with the constructors before that one.
+/// fails, with the constructors before that one. `ahead` is the member a
+/// forward declaration made, and `declared` the type it is declared at,
+/// with where that type is written: the class of its sort is the class
+/// of a `type` that writes none, and the former stands at it
+/// (`Check::declare_former`).
 fn type_definition(
     check: &mut Walking<'_>,
     (name, class, node, tag): (
@@ -2210,14 +2225,20 @@ fn type_definition(
     ),
     first: usize,
     constructors: &mut Vec<Constructor>,
-    ahead: Option<Member>,
+    (ahead, declared): (Option<Member>, Option<(Value, At)>),
 ) -> Stopping<()> {
+    let class = match (class, declared) {
+        (None, Some((type_, at))) => check
+            .class_declared(type_)
+            .map_err(|refusal| blame(check, refusal.into(), at))?,
+        (class, _) => class,
+    };
     type_over(
         check,
         (at_token(name), class, node),
         first,
         constructors,
-        ahead,
+        (ahead, declared),
         (&[], false),
         tag.map(|(width, _)| width),
     )?;
@@ -2257,7 +2278,7 @@ pub(crate) fn type_in_block(
         (name, class, node),
         first,
         &mut constructors,
-        None,
+        (None, None),
         closed,
         None,
     )?;
@@ -2273,7 +2294,7 @@ fn type_over(
     written: (At, Option<luminus_rules::terms::Class>, Node),
     first: usize,
     constructors: &mut Vec<Constructor>,
-    ahead: Option<Member>,
+    ahead: (Option<Member>, Option<(Value, At)>),
     closed: (&[luminus_checker_asking::function_drivers::Item], bool),
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
@@ -2296,7 +2317,7 @@ fn type_labelled(
     (name, class, node): (At, Option<luminus_rules::terms::Class>, Node),
     first: usize,
     constructors: &mut Vec<Constructor>,
-    ahead: Option<Member>,
+    (ahead, declared_at): (Option<Member>, Option<(Value, At)>),
     (closed, unbound): (&[luminus_checker_asking::function_drivers::Item], bool),
     tag: Option<TagWidth>,
 ) -> Stopping<()> {
@@ -2327,20 +2348,27 @@ fn type_labelled(
     // The locals it closes over are parameters before those it writes.
     let stated = closed.len() + written_stated;
     let former = match ahead {
-        Some(member) => {
-            // The type the declaration wrote is the type of the former.
-            let Some(Declaration::Declared { type_ }) = check.writer().declaration(member) else {
-                return Err(Wrong::malformed().into());
-            };
-            let environment = check.writer().environment_now();
-            let declared = check.evaluate(type_, environment)?;
-            let found = check.value(&former_type)?;
-            luminus_checker_asking::woken::fits(check, found, declared, name)?;
-            member
-        }
+        Some(member) => member,
         None => reserve(check, name),
     };
-    let forming = check.declare_former(former, &former_type, stated as u32, tag)?;
+    // What its declared type owes of its class is asked where it is
+    // written, and the walk stands where it stood after.
+    let standing = check.rules.standing_spot();
+    let at = declared_at.map_or(name, |(_, at)| at);
+    if declared_at.is_some() {
+        luminus_checker_tokens::checked::stand_at(check, at);
+    }
+    let forming = check.declare_former(
+        former,
+        &former_type,
+        declared_at.map(|(type_, _)| type_),
+        stated as u32,
+        tag,
+    );
+    if declared_at.is_some() {
+        check.rules.at(standing);
+    }
+    let forming = forming.map_err(|refusal| blame(check, refusal.into(), at))?;
     check.below.state.name_self_type(Some(former));
     if let Some(label) = label {
         let label = crate::local::TypeLabel {

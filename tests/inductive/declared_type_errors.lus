@@ -1,0 +1,40 @@
+// syntax.md, Inductive types, A declared type: binder for binder the type
+// declared is the former's, and it ends in a sort that holds the class of
+// the `type` and is at its level or above.
+
+// A binder of another type, another count of binders, a result that is
+// no sort, a former where a type is declared.
+Narrower: function (T: free Type) -> Type = type (T: Type) { (value: T) }; //~ ERROR LUS2001
+Other: function (count: u64) -> Type = type (count: Natural) { (value: Natural) }; //~ ERROR LUS2001
+Fewer: function (A: Type, B: Type) -> Type = type (A: Type) { (first: A) }; //~ ERROR LUS2001
+Valued: function (T: Type) -> u64 = type (T: Type) { (value: T) }; //~ ERROR LUS2001
+Unapplied: Type = type (T: Type) { (value: T) }; //~ ERROR LUS2001
+
+// A class the mark states that the sort does not hold.
+Copied: free Type = linear type { (bits: u64) }; //~ ERROR LUS2019
+Proven: proposition Type = ghost type { Proven }; //~ ERROR LUS2019
+Spent: ghost Type = tracked type { Spent }; //~ ERROR LUS2019
+Family: function (T: Type) -> free Type = linear type (T: Type) { (value: T) }; //~ ERROR LUS2019
+
+// The class the sort states, which its fields cannot have.
+Resource = linear type { (bits: u64) };
+Shared: free Type = type { (resource: Resource) }; //~ ERROR LUS2018
+
+// A sort below a field.
+Holding: lowest ghost Type = type { (held: Type) }; //~ ERROR LUS2006
+
+// A linear type, by the sort alone, used twice.
+Once: linear Type = type { (bits: u64) };
+twice = function (once: Once) -> (first: Once, second: Once) {
+    (first = once, second = once) //~ ERROR LUS4001
+};
+
+// Declared ahead: a definition that does not fit its declaration, of
+// another class or with another type written, and one never defined.
+Pair: function (A: Type, B: Type) -> Type;
+Pair = type (A: Type) { (first: A, second: A) }; //~ ERROR LUS2001
+Plain: free Type;
+Plain = linear type { (bits: u64) }; //~ ERROR LUS2019
+Written: free Type;
+Written: ghost Type = type { Up, Down }; //~ ERROR LUS2001
+Missing: Type; //~ ERROR LUS1006

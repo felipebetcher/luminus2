@@ -167,7 +167,9 @@ loop.
 
 For mutual recursion, a forward declaration `g: T;` precedes the definition
 of `g` in the same file, and within its cycle `g` is read as the self name.
-The definition may write its type, which must convert with `T` (LUS2001). A
+Two `type`s that name each other are written so, each declared by the type
+of its former ([A declared type](#inductive-types)). The definition may
+write its type, which must convert with `T` (LUS2001). A
 forward declaration with no definition in its file is LUS1006, and a name
 defined twice in one file is LUS1007. The name is `public` when the
 declaration or the definition says so.
@@ -654,6 +656,29 @@ instead:
   ([Private constructors](tokens.md#private-constructors)).
 - `linear type` makes a resource of copyable data.
 - `free type` is LUS2018 where a field is used once.
+
+**A declared type.** A `type` that is the value of a definition with a
+type, or of a name declared ahead ([Definitions](#definitions)), is a
+former of that type: `Flag: Type = type { Up, Down };`, `Box: function (T:
+Type) -> Type = type (T: Type) { (value: T) };`. Binder for binder the type
+declared is the former's, each binder of the same mark and of the same
+type, and it ends in a sort; else the definition does not fit its type
+([Conversion and equality](theory.md#conversion-and-equality)). That sort
+says three things of the `type`:
+
+- its class, where `type` writes no mark, as a mark there would:
+  `Flag: free Type = type { Up, Down }` is a `free type`, and under a bare
+  `Type` the fields give the class. A `type` that writes a mark has the
+  class the mark states, which must be one the sort holds, as any type
+  where a sort is asked ([The class](theory.md#the-class)): `linear Type`
+  holds a `free type`, and `free Type` holds no `linear type`;
+- its level: the `type` is at the level of the sort or below, and so are
+  its fields ([Universes](theory.md#universes)). `lowest ghost Type` holds
+  no `type` with a field that holds a type;
+- what a definition reads of it before the `type` is given, through its
+  forward declaration: the type of its former and not its constructors,
+  so the class the sort writes, or, under a bare `Type`, the class its
+  fields give once it has them.
 
 **Taking a value apart.** A field of class `c` in a value held at `m` is held
 at:

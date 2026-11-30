@@ -33,8 +33,8 @@ named was read, the body and not only the comment) and **244**
 22 probe files ran, one per rule, under `probes/`.
 
 **What changed in the second pass.**
-- The compiler's own list of what it lacks is whole: 21 sites of LUS9004,
-  12 gaps and 9 fallbacks (section below).
+- The compiler's own list of what it lacks is whole: 19 sites of LUS9004,
+  10 gaps and 9 fallbacks (section below).
 - `memory.md#access`, `proofs.md#contents/full`: the claim that the two
   readers of "a content is full" disagree is now shown by a probe.
 - `theory.md#rules`, `syntax.md#match/a-path-that-has-ended`: the claim
@@ -74,8 +74,6 @@ for that reason.
   (restate the above)
 
 **Forms that are LUS9004.** Shown by a probe:
-- `syntax.md#inductive-types`: a `type` given a declared type,
-  `Flag: Type = type { Up, Down };`
 - `syntax.md#application/constructors`: a step after a constructor with no
   type, `.Some(value = 1).value`, is LUS9004 where the text says LUS2025
 - `syntax.md#definitions/attributes`: `#[log]` before a forward
@@ -241,7 +239,9 @@ an address. Beside them, in other states: the left-out binder that runs
 
 Every place that reports `NotBuiltYet`, found by `grep` for `not_built(`,
 `waits_not_yet(` and `Code::NotBuiltYet` outside the tests, at
-`e30b22be4`: 21 sites. Each was read. `todo!` and `unimplemented!`
+`e30b22be4`: 21 sites, 19 since a `type` with a declared type is built
+(`tests/inductive/declared_types.lus`); the lines of `definition.rs` are
+those after it. Each was read. `todo!` and `unimplemented!`
 appear nowhere in the compiler. A site is a **gap** where a program the
 text accepts reaches it, and a **fallback** where only a tree the parser
 does not give reaches it (an `Error` node, or a form the parser refuses
@@ -250,10 +250,8 @@ before).
 | Site | Form refused | Rule of the text | Kind |
 |---|---|---|---|
 | `checker/src/definition.rs:803` | `#[log]` before a forward declaration | `syntax.md#definitions/attributes` | gap: probe `syntax-definitions-attributes.lus` |
-| `checker/src/definition.rs:1024` | a declared type on a `type` declared ahead | `syntax.md#inductive-types` | gap (same form as the next) |
-| `checker/src/definition.rs:1049` | a declared type on a `type`, `Flag: Type = type { ... }` | `syntax.md#inductive-types` | gap: probe `syntax-inductive-types.lus` |
-| `checker/src/definition.rs:1112` | a statement of a block at the top of a file | `syntax.md#definitions` | fallback: the parser says LUS0005 first |
-| `checker/src/definition.rs:2380` | a field of a constructor that is no binder (`...` or a bare name) | `syntax.md#inductive-types` | fallback: `BinderForm::Variadic`, `Given` and `Error`; the parser allows `...` only in an external's type |
+| `checker/src/definition.rs:1119` | a statement of a block at the top of a file | `syntax.md#definitions` | fallback: the parser says LUS0005 first |
+| `checker/src/definition.rs:2411` | a field of a constructor that is no binder (`...` or a bare name) | `syntax.md#inductive-types` | fallback: `BinderForm::Variadic`, `Given` and `Error`; the parser allows `...` only in an external's type |
 | `checker/src/signatures.rs:182` | a binder that is `...` or an error node in a written signature | `syntax.md#functions` | fallback, as above |
 | `checker/src/statements.rs:669` | a statement of the top level in a block | `syntax.md#blocks` | fallback: LUS0005 first |
 | `checker/src/expression.rs:434` | an expression the walk does not infer: only `Expression::Error` reaches the arm | `syntax.md#grammar` | fallback |
@@ -272,9 +270,8 @@ before).
 | `checker_tokens/src/pieces.rs:709` | a proof of a field of a mended record that waits on an unknown | `tokens.md#the-search-for-tokens/by-field` | gap |
 | `checker_tokens/src/reinterpreted.rs:409` | the proof of a move of a cell at another type that waits on an unknown | `tokens.md#the-search-for-tokens/bytes` | gap |
 
-So the compiler names twelve gaps and nine fallbacks. The gaps are of
-four kinds: two forms of a definition (`log` ahead, a declared type on a
-`type`), a step after a constructor or after `Self`, one comparison of
+So the compiler names ten gaps and nine fallbacks. The gaps are of
+four kinds: a form of a definition (`log` ahead), a step after a constructor or after `Self`, one comparison of
 numbers, and the places where something must wait on an unknown and the
 checker cannot wait there (`constant` found late, the measure, five of
 the search for tokens).
@@ -456,7 +453,7 @@ check nothing of them". Those rows say `checker`, by design.
 | `syntax.md#application/constructors` | partial | `checker_tokens/src/called.rs:578` (LUS2024), `checker/src/expression.rs:429,1374`, `checker/src/ends.rs:202`, `checker_tokens/src/called.rs:479` (LUS2025, four places) | LUS2025 "a constructor with nothing to give its type" is said in four places of the checker, each for one way the type is missing (at once, at the end of the definition, through a call written). **partial**: a step after a constructor written with no type, `.Some(value = 1).value`, is LUS9004 "what follows this constructor" (`checker/src/expression.rs:1108`) where the text says LUS2025: probe `syntax-application-constructors.lus`. With its type, `Pair.(first = 1, second = 2).second`, it is accepted. | searched |
 | `syntax.md#application/a-constructor-with-its-type` | checker | `checker/src/constructors.rs` | A step after a constructor with its type is accepted (probe `syntax-application-constructors.lus`). | searched |
 | `syntax.md#application/holes` | several | `checker_asking/src/unify.rs:2264` `hole_runs` and `checker_tokens/src/stages.rs:958` (LUS2021, two places); `checker/src/ends.rs:224-235`, `checker_asking/src/unify.rs:2230` (LUS2002) | LUS2021 is said in two places of the checker (`checker_asking/src/unify.rs` `hole_runs`, `checker_tokens/src/stages.rs:958`). Probe `syntax-application-holes.lus`: a hole in a runtime position is LUS2021 even where unification fixes it ("write `5` here"), as the text says. The left-out binder of `#application/what-is-left-out` is the same question and is not asked once unification has fixed it: the two places differ in what they cover. | read; probe |
-| `syntax.md#inductive-types` | partial | `checker/src/definition.rs` `type_definition`, `type_over` (LUS9004 at `:1027,1052` "a declared type on a `type`", `:2383` "this field"); `checker/src/expression.rs:1527` (LUS9004 "this after `Self`"); rules of a declaration `rules/src/declaring.rs`, `typing/src/declarations.rs` | **partial**: a `type` given a declared type is LUS9004: probe `syntax-inductive-types.lus`, `Flag: Type = type { Up, Down };`, which the grammar (`name : expr = expr`) and the text allow, gives "the compiler does not build a declared type on a `type` yet". Two other sites, a field that is no binder (`definition.rs:2383`) and a step after `Self(...)` (`expression.rs:1527`), are fallbacks whose programs were not found. | searched |
+| `syntax.md#inductive-types` | partial | `checker/src/definition.rs` `type_definition`, `type_over` (LUS9004 at `:2411` "this field"); `checker/src/expression.rs:1527` (LUS9004 "this after `Self`"); rules of a declaration `rules/src/declaring.rs`, `typing/src/declarations.rs` (`stands_at_declared`, a former at its declared type) | **partial**: a `type` given a declared type is built (`tests/inductive/declared_types.lus`, `declared_type_errors.lus`). Two other sites, a field that is no binder (`definition.rs:2383`) and a step after `Self(...)` (`expression.rs:1527`), are fallbacks whose programs were not found. | searched |
 | `syntax.md#inductive-types/a-records-constructor-with-no-name` | parser | `syntax/src/parser.rs` (LUS0001 beside another constructor) |  | searched |
 | `syntax.md#inductive-types/a-type-inside-another-value` | checker | `checker/src/local.rs` `unbound_type`; shape key `checker/src/definition.rs` `shape_key_of`; `terms` `freeze_group`; `rules` `Admissions::admit_shape`; probe `syntax-inductive-types-a-type-inside-another-value.lus`: two such types alike are one, a label changes nothing, a field named otherwise is LUS2001, `public` before a constructor is LUS0005 | The message of the mismatch prints both types as `_` (printer). | searched (probe) |
 | `syntax.md#inductive-types/parameters-and-indices` | checker | `checker/src/definition.rs` (which binders are parameters; LUS2008 at `:2398` "the type has an index, so each constructor writes its result type") | Which binders are parameters is decided by the checker from the constructors' results; the rules read what the block states. The paragraph *the-class-of-a-type* (no rule of its own) is here too: rules; `conversion/src/class.rs`; `typing/src/declarations.rs` `stated_class_fits` (LUS2018 for a `free type` with a field used once) | read (`typing/src/declarations.rs` `constructor`, `is_former_at`) |

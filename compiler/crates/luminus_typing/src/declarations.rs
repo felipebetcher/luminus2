@@ -6,8 +6,9 @@
 //!
 //! Time: the typing of the type or the body each rule is given; for a
 //! constructor, O(its binders) beside what conversion of the types of
-//! its parameters costs; for the class of a declared type, O(its
-//! binders). Space: what the check holds while the rule runs.
+//! its parameters costs; for the class of a declared type, and for a
+//! former at the type declared for it, O(its binders) beside conversion.
+//! Space: what the check holds while the rule runs.
 
 use crate::in_attempt::InAttempt;
 use crate::layer::Typing;
@@ -146,15 +147,7 @@ impl<'s> Typing<'s> {
             return Ok(());
         };
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
-        let mut telescope = None;
-        let mut result = self.weak_head(type_)?;
-        if let Value::FunctionType(_) = result {
-            let mut binders = self.telescope(result)?;
-            self.open_binders(&mut binders)?;
-            let under = self.result(&binders)?;
-            result = self.weak_head(under)?;
-            telescope = Some(binders);
-        }
+        let (result, telescope) = self.under_binders(type_)?;
         if !matches!(result, Value::Sort(Some(Class::Free), _)) {
             return Ok(());
         }
@@ -165,6 +158,37 @@ impl<'s> Typing<'s> {
             return Err(Wrong::Fault(FaultKind::MarkDoesNotFit).into());
         }
         Ok(())
+    }
+
+    /// A type at its weak head, or the result of a function type under a
+    /// variable of each of its binders, with them. O(its binders).
+    fn under_binders(
+        &mut self,
+        type_: Value,
+    ) -> Result<(Value, Option<luminus_conversion::telescope::Telescope>), Refusal> {
+        let result = self.weak_head(type_)?;
+        if !matches!(result, Value::FunctionType(_)) {
+            return Ok((result, None));
+        }
+        let mut binders = self.telescope(result)?;
+        self.open_binders(&mut binders)?;
+        let under = self.result(&binders)?;
+        Ok((self.weak_head(under)?, Some(binders)))
+    }
+
+    /// The class the sort a declared type ends in writes, under its
+    /// binders: the class a `type` declared at that type has where it
+    /// writes none (`language/syntax.md`, Inductive types). None where
+    /// the sort writes none, or the type ends in no sort. O(its binders).
+    ///
+    /// # Errors
+    ///
+    /// What reading the type refuses.
+    pub fn class_declared(&mut self, type_: Value) -> Result<Option<Class>, Refusal> {
+        Ok(match self.under_binders(type_)?.0 {
+            Value::Sort(class, _) => class,
+            _ => None,
+        })
     }
 
     /// The rule of the body of a definition: it is walked at the type the
@@ -211,26 +235,108 @@ impl<'s> Typing<'s> {
 
     /// The rule of a former of a block being written, of a type a rule
     /// typed, with `parameters` parameters and the bytes of the tag an
-    /// attribute fixes. Its next steps are its constructors
-    /// (`Forming::declare_constructor`), then its end (`Forming::ends`): until
-    /// then its class is not final, which the rules read
-    /// (`state.forming`), and the statement does not end while it is.
+    /// attribute fixes, and the type a declaration of it states where one
+    /// does, at which it stands (`stands_at_declared`). Its next steps are
+    /// its constructors (`Forming::declare_constructor`), then its end
+    /// (`Forming::ends`): until then its class is not final, which the
+    /// rules read (`state.forming`), and the statement does not end while
+    /// it is.
     ///
     /// # Errors
     ///
-    /// What the rule of a former refuses.
+    /// What the rule of a former refuses, and what `stands_at_declared`
+    /// refuses.
     pub fn declare_former(
         &mut self,
         member: Member,
         type_: &Typed,
+        declared: Option<Value>,
         parameters: u32,
         tag: Option<luminus_terms::TagWidth>,
     ) -> Result<InAttempt<Forming>, Refusal> {
         self.write_former(member, type_, parameters, tag);
         self.former(type_.term, parameters)?;
         self.declares(true);
+        if let Some(declared) = declared {
+            let type_ = self.evaluate(type_.term, Environment::EMPTY)?;
+            self.stands_at_declared(member, type_, declared)?;
+        }
         self.state_mut().forming(Some(member));
         Ok(InAttempt::made(self, Forming { former: member }))
+    }
+
+    /// The rule of a former with a declared type (`language/syntax.md`,
+    /// Inductive types): the former, of the type its `type` gives, stands
+    /// where the declared type is asked, as a value does. Binder for
+    /// binder the two are one, of one kind, each binder of one mark and
+    /// of one type at the same levels, as the parameters of a constructor
+    /// are; under them the former at its binders belongs to the sort
+    /// declared, at a level as low or lower and by its class
+    /// (`has_type_or_waits`). A type that does not fit is refused with the
+    /// two whole. Asked while the statement declares, so what the class
+    /// owes is asked once the `type` has its last constructor. O(its
+    /// binders) beside conversion.
+    fn stands_at_declared(
+        &mut self,
+        former: Member,
+        type_: Value,
+        declared: Value,
+    ) -> Result<(), Refusal> {
+        let differ = || {
+            Refusal::Differs(
+                Wrong::Mismatch,
+                luminus_work::run::Differ {
+                    found: type_,
+                    expected: declared,
+                },
+            )
+        };
+        let whole = |refusal: Refusal| match refusal.is_mismatch() {
+            true => differ(),
+            false => refusal,
+        };
+        let root = self.state().root();
+        let global =
+            self.evaluating(|machine, work| machine.resolve(work, root, Target::Own(former)));
+        let mention = self.state_mut().by_rule(global)?;
+        let (found, expected) = (self.weak_head(type_)?, self.weak_head(declared)?);
+        let (found, expected, arguments) = match (found, expected) {
+            (Value::FunctionType(_), Value::FunctionType(_)) => {
+                let mut own = self.telescope(found)?;
+                let mut asked = self.telescope(expected)?;
+                if own.count() != asked.count()
+                    || self.telescope_kind(&own)? != self.telescope_kind(&asked)?
+                {
+                    return Err(differ());
+                }
+                for _ in 0..own.count() {
+                    let (mine, theirs) = (self.next_binder(&own)?, self.next_binder(&asked)?);
+                    if (mine.mark, mine.constant) != (theirs.mark, theirs.constant) {
+                        return Err(differ());
+                    }
+                    let (mine, theirs) = (self.parameter(&own)?, self.parameter(&asked)?);
+                    self.fits_alone(mine, theirs).map_err(whole)?;
+                    self.fits_alone(theirs, mine).map_err(whole)?;
+                    let variable = self.bind(&mut own)?;
+                    self.give(&mut asked, variable)?;
+                }
+                let given = self.given(&own);
+                (self.result(&own)?, self.result(&asked)?, Some(given))
+            }
+            (Value::FunctionType(_), _) | (_, Value::FunctionType(_)) => return Err(differ()),
+            (found, expected) => (found, expected, None),
+        };
+        let value = self
+            .state_mut()
+            .values()
+            .rigid(crate::value::RigidNode::new(mention, arguments));
+        match self
+            .has_type_or_waits(found, expected, |_| Ok::<_, Refusal>(value))
+            .map_err(whole)?
+        {
+            crate::waiting::Compared::Holds => Ok(()),
+            crate::waiting::Compared::Waits(blocked, _) => Err(self.refusal_of(blocked)),
+        }
     }
 
     /// The rule of a former: its type ends in a sort, under binders of

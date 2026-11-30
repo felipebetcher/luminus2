@@ -1149,7 +1149,7 @@ fn mentions_declared_ahead(
 /// A top-level definition that can be declared ahead: one that states
 /// its type, or one whose value is a function that writes its result,
 /// which is its type but for the body. It has no attribute, is not
-/// `public`, is no `type`, and is not declared ahead already.
+/// `public`, and is not declared ahead already.
 struct Declarable<'tree> {
     name: &'tree str,
     /// The type as the declaration writes it.
@@ -1198,7 +1198,7 @@ fn declarable<'tree>(
             StatementForm::Declaration { .. }
         ) && name_of(other) == name_of(statement)
     });
-    if declared || statement.kind(value) == NodeKind::Type {
+    if declared {
         return None;
     }
     let (stated, written) = match declared_type {
