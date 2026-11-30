@@ -22,18 +22,19 @@ read below, each with its table of cases.
 
 | Verdict | theory.md | proofs.md | concurrency.md | total |
 |---|---|---|---|---|
-| `whole` | 17 | 32 | 7 | **56** |
-| `partial` | 3 | 3 | 1 | **7** |
+| `whole` | 17 | 34 | 7 | **58** |
+| `partial` | 3 | 1 | 1 | **5** |
 | `not read` | 0 | 0 | 0 | **0** |
 
 `partial`: `theory.md#where-marks-are-written/three-kinds-of-function`,
 `#what-a-type-is-made-of`, `#universes/variance`;
-`proofs.md#decided-arithmetic/outcomes`, `#contents`, `#contents/filled`;
-`#waits/a-wait`. `proofs.md#decided-arithmetic/terms` and
-`#decided-equality/two-procedures` were partial for the views, and
+`proofs.md#decided-arithmetic/outcomes`; `#waits/a-wait`.
+`proofs.md#decided-arithmetic/terms` and
+`#decided-equality/two-procedures` were partial for the views,
 `theory.md#conversion-and-equality/arithmetic` for the difference of
-`Natural` that holds its proof, built on `rules/open-items` (their
-sections below).
+`Natural` that holds its proof, and `proofs.md#contents` and
+`#contents/filled` for a cell out of range and a record field by field,
+built on `rules/open-items` (their sections below).
 
 The place `rules.md` names was right for every rule. Places it does not
 name: the stage `OneValue` (`checker_tokens/src/stages.rs:976`) and
@@ -55,18 +56,6 @@ calls are atomic instructions, for `concurrency.md#invariants/an-atomic-invarian
   so `p < q` not giving `q < p` is LUS3008, with tops and bottoms of `0`
   among the values shown. Probe `proofs-decided-arithmetic-outcomes.lus`
   `rational`, `part`.
-
-**Contents and bytes.**
-- `Filled` of a tuple or a record that holds an array, not written out,
-  is not read field by field (`proofs.md:278-279`): `filled_goal`
-  (`checker_search/src/contents.rs:113-174`) has no case for it. Probe
-  `proofs-contents-filled.lus` `by_field`, `tuple`: LUS4005.
-- "A cell out of range reads `.Uninitialized`, and a write out of range
-  changes nothing" (`proofs.md:243-244`) holds only of a list written out
-  to its end. Of a list not written out, with its length at most the
-  index in scope, neither is decided: the library states no rule for it.
-  Probe `proofs-contents.lus` `out_of_range`, `write_past`: LUS3002. The
-  missing piece is two lemmas of the library.
 
 **Waits.** A lock and a loop that spins are waits the checker does not
 prove (`concurrency.md:93-94`): they rest on the turn that waits, absent
@@ -756,39 +745,69 @@ natural number for each of the integer sort" is contradicted by an
 
 ### `proofs.md#contents`
 
-| Case of the text | Code that decides it | Probe |
-|---|---|---|
-| Before a goal is decided and a read checked, each cell read off a list of contents and each length of one is brought to a constructor where it can (236-238) | conversion with the rules of no condition (`conversion/src/computation.rs`); the decided procedures with the rules with a condition (`checker_search/src/conditional.rs`); `contents.rs:452-506` (`length_steps`: the length of a list of type `Array(T, n)` is `n`) | tests `computation/computed_as_defined.lus` |
-| By the rules of computation the library states over lists, each condition a hole decided where the rule is read (238-241) | `conditional.rs` (the driver of goals and the steps of `decided.rs`) | `proofs-contents.lus` `both_sides` |
-| A condition neither decided nor refuted: the goal is checked under each case and holds where both hold; otherwise the error shows the failing side (241-243) | `cases.rs` `split_decision` (738), named by `conditional.rs` (`deciders::Split::Condition`) | `both_sides` (the content at `j` after a write at `i`, 7 either way) accepted; `one_side` LUS3002 |
-| A cell out of range reads `.Uninitialized`, and a write out of range changes nothing (243-244) | the library's definitions of `content_at` and `update` (`prelude.lus:2915-2938`), read by computation on a list written out; **no rule of the library** gives either for a list not written out | `written_out` accepted; `out_of_range` and `write_past` (a list `c` with `length(c) <= i`): LUS3002 |
+Read again on `rules/open-items`, sentence by sentence, each with a
+program the text accepts and, where it refuses something, one it
+refuses. Line numbers of `proofs.md` are those of this branch.
 
-**Verdict: partial.** "A cell out of range reads `.Uninitialized`, and a
-write out of range changes nothing" holds only where the list is written
-out to its end, by the definitions. Of a list not written out, with its
-length below the index in scope, neither is decided: the library states
-no rule for it (the rules of `update` at another index and at its own,
-`prelude.lus:2976-3010`, ask `i < length(c)` or `i != j`). The missing
-piece is two lemmas of the library, not code of the compiler.
+| Sentence | Code that decides it | Accepted | Refused |
+|---|---|---|---|
+| Before a goal is decided and a read checked, each cell read off a list of contents and each length of one is brought to a constructor where it can (237-239) | conversion with the rules of no condition (`conversion/src/computation.rs`); the decided procedures with the rules with a condition (`checker_search/src/conditional.rs`); `contents.rs` `length_steps` (the length of a list of type `Array(T, n)` is `n`) | `computation/computed_as_defined.lus`; `memory/full.lus` `read` | — |
+| By the rules of computation the library states over lists, those with a condition among them, each condition a hole decided where the rule is read (239-242) | `conditional.rs`: a condition with a decision asked of the procedures alone, one with none of the whole driver; no instance made while a condition is asked | `memory/content_cases.lus` `split`; `computation/cells_out_of_range.lus` `read_past` | `computation/cells_out_of_range.lus` `read_in_range` (the condition refuted, LUS3002) |
+| A condition neither decided nor refuted: the goal is checked under each case and holds where both hold (242-243) | `cases.rs` `split_decision`, named by `conditional.rs` (`deciders::Split::Condition`) | `memory/content_cases.lus` `split`; `computation/cells_out_of_range.lus` `either_case` | — |
+| Otherwise the error shows the failing side (243-244) | `cases.rs` `split_decision`: a branch refuted at closed numbers says its own failure with the case first among its values; one refuted at atoms says the head's failure with the case among its values where the head's names none of its own (`deciders.rs`, `Refutation::names_no_values`) | — | `memory/content_cases.lus` `failing_side`; `computation/cells_out_of_range.lus` `one_case` (LUS3002, `values="length(c) <= i = holds"`) |
+| A cell out of range reads `.Uninitialized` (244-245) | the rule `content_past_length_is_uninitialized` of the prelude, condition `length(c) <= i` | `computation/cells_out_of_range.lus` `read_past`, `read_at_the_length`, `read_after_a_write_past` | `read_not_known`, `read_in_range` (LUS3002) |
+| A write out of range changes nothing (245) | the rule `update_past_length_keeps_it` of the prelude, condition `length(c) <= i` | `computation/cells_out_of_range.lus` `write_past`, `on_an_array` | `write_in_range` (LUS3002) |
+
+**Verdict: whole.** Both rules are stated in the prelude after
+`update_keeps_other_indices`, each proved by recursion on the list as
+the rules there are, and read by the mechanism that reads every rule
+with a condition. Two changes of `conditional.rs` made them affordable:
+before them the prelude and the modules every run loads took 58 s to
+check instead of 2 s, since each condition was asked of the whole
+driver, which made the instances of every call in scope again under it,
+each match asking its own conditions in turn, the calls taken in every
+order (72,000 matches for one goal of `forget_at`, nine conditions
+deep), and split the list a condition's `length` waits on in every
+question. Now no question under a condition makes instances, and a
+condition with a decision is asked of the procedures alone and split on
+at the goal where they leave it open. The probe `one_side`, LUS9002 at
+64 splits between the two changes, is LUS3002 again.
+
+### `proofs.md#contents/full`
+
+| Sentence | Code that decides it | Accepted | Refused |
+|---|---|---|---|
+| `Full(content)` of the prelude says a content is full (248-256) | `prelude.lus` `Full` | `memory/full.lus` `by_fact` | — |
+| It is a goal form, and a read asks it (258) | `deciders.rs` (`Role::Full`), the read (`memory.md#access`) | `memory/full.lus` `read`; `memory/full_where_nothing_runs.lus` `runs` | `memory/full_where_nothing_runs.lus` `not_shown_runs` (LUS4005) |
+| A hole of it is the one constructor of `Full`: the content decided `.Initialized(v)`, `Filled(v)` a hole (258-260) | `contents.rs` `full` | `memory/full.lus` `by_fact`, `by_solid`, `in_hand` | `memory/full.lus` `in_hand_erased` (LUS4005) |
+| A rule of the library gives `Full` of another content, as a cell below the length of filled cells (260-264) | `conditional.rs` `by_rules` | `memory/full.lus` `cell`, `cell_below_length`, `cell_of_list` | `memory/full.lus` `past_the_end` (LUS4005) |
+| Where a condition splits, each side holds such a value, by the `match` of the split (264-265) | `cases.rs` `split_decision` | `memory/full.lus` `split` | — |
+| A content that is the `match` of a scrutinee is full under a `match` on it again (265-266) | `cases.rs` (the split of what the goal waits on) | `memory/full.lus` `by_cases`, `read_by_cases` | `memory/full.lus` `one_case_empty` (LUS4005) |
+| Any other content is not, and the read is LUS4005 (266-267) | `contents.rs` `not_full` | — | `memory/full_where_nothing_runs.lus` `not_shown_erased` |
+
+**Verdict: whole.**
 
 ### `proofs.md#contents/filled`
 
-| Case of the text | Code that decides it | Probe |
-|---|---|---|
-| `Filled(value)`: every cell of every array in `value`, at any depth, is full; defined over the layout (267-269) | `prelude.lus` `Filled`, `FilledRep`; the decider `checker_search/src/contents.rs:113-174` (`filled_goal`) | tests `memory/filled.lus` |
-| At a type that holds no array, every value is filled; what holds an array (272-274) | `contents.rs:143-153` (`ValueWithoutArrayIsFilled`, `has_array(layout(T)) == .No` a part) | tests |
-| At an array, the cells read as the list is written, each `.Initialized(x)` with `x` filled; `.Uninitialized` fails (275-277) | `contents.rs:155-165` (an array: `FilledCells` of its cells), `filled_cells` 176-276 (a list written out, folded by `PrependKeepsCellsFilled`) | tests (`replicated`, `empty_cell`) |
-| A tuple or a `type` whose layout computes is read field by field, and `pack(x)` at `Unaligned(U)` at `U` (278-279) | **no code**: `filled_goal` has no case for a record or a tuple; a closed value computes whole | `proofs-contents-filled.lus`: `by_field` (a record whose array field is filled by a fact) LUS4005; `tuple` LUS4005; `written` (closed) accepted |
-| A rule the library states gives `Filled` or `FilledCells` under a condition (280-287) | the rules of a goal (`conditional.rs`), asked where the decider does not prove it | tests (`element`, `updated`, `taken`) |
-| A fact `Filled(v)`, `FilledCells(cells)`, or `function (value: T) -> Filled(value)` answers; a value in hand by `held(value)` (288-291) | `contents.rs:131-141` (`fact`, `Solid` as a fact over parameters), 166-168 and 198-205 (`held_value`) | tests (`by_fact`, `by_solid`, `in_hand`, `not_in_hand`) |
-| A type whose layout is not known may hold an array, and needs a fact (292) | the lemma fails where `has_array` does not compute | tests (`unknown_layout`) |
-| `Solid(T)` is `Filled` of every value, decided where `T` holds no array; it holds at a `linear` type (298-300) | `Solid` is a function type to `Filled`: decided under its binder | tests (`solid_array`, `solid_linear`) |
+| Sentence | Code that decides it | Accepted | Refused |
+|---|---|---|---|
+| `Filled(value)`: every cell of every array in `value`, at any depth, is full; defined over the layout (269-271) | `prelude.lus` `Filled`, `FilledRep`; `contents.rs` `filled_goal` | `memory/filled_by_field.lus` `nested` | `memory/filled_by_field.lus` `nested_not_shown` (LUS4005) |
+| At a type that holds no array every value is filled; an `Array`, a field that holds one or `Unaligned` of one holds one, an address and a function type none (273-275) | `contents.rs` (`ValueWithoutArrayIsFilled`, `has_array(layout(T)) == .No` a part) | `memory/filled.lus` `an_address`, `a_function`, `unaligned_word`; `memory/full.lus` `read_option`, `read_next` | `memory/filled.lus` `unaligned_array` (LUS4005) |
+| At an array, the cells read as the list is written, each `.Initialized(x)` with `x` filled; `.Uninitialized` fails (276-278) | `contents.rs` (an array: `FilledCells` of its cells), `filled_cells` | `memory/filled.lus` `replicated`; `memory/filled_by_field.lus` `written_out` | `memory/filled.lus` `empty_cell`; `memory/filled_by_field.lus` `one_cell_empty` (LUS4005) |
+| A tuple or a `type` whose layout computes is read field by field, and `pack(x)` at `Unaligned(U)` at `U` (279-280) | `contents.rs` `by_fields`: the goal computed to the tuple of a link of the layout for each field with bytes, `rep` of the value to the tuple of `rep(T_i, x_i)`, each `Filled(T = T_i, x_i)` a part; the sides of a choice of a `type` of several constructors read through (`side_of_choice`); at `Unaligned(U)`, `Filled(T = U, unpack(x))` | `memory/filled_by_field.lus` `by_fact`, `by_projection`, `nested`, `tuple`, `array_of_records`, `chosen`, `packed_array`, `packed_in_a_field`, `unpacked`, `read` | `memory/filled_by_field.lus` `no_fact`, `chosen_not_shown`, `read_not_shown` (LUS4005) |
+| A rule the library states gives `Filled` or `FilledCells` under a condition (281-288) | `conditional.rs` `by_rules` | `memory/filled.lus` `element`, `updated`, `taken`; `memory/full.lus` `updated` | — |
+| A fact `Filled(v)`, `FilledCells(cells)` or `function (value: T) -> Filled(value)` answers; a value in hand by `held(value)` (289-292) | `contents.rs` `fact`, `Solid` as a fact over parameters, `held_value` | `memory/filled.lus` `by_fact`, `by_solid`, `in_hand` | `memory/filled.lus` `not_in_hand` (LUS4005) |
+| A type whose layout is not known may hold an array, and needs such a fact (293) | `by_fields` is `NotMine` where the goal does not compute to a tuple | `memory/filled_by_field.lus` `not_known`, `not_known_in_a_record` | `memory/filled.lus` `unknown_layout`; `memory/filled_by_field.lus` `not_known_no_fact` (LUS4005) |
+| `Solid(T)` is `Filled` of every value of `T`, decided where `T` holds no array (299) | `Solid` is a function type to `Filled`: decided under its binder | `memory/filled.lus` `under_binders` | `memory/filled.lus` `solid_array` (LUS4005) |
+| Its binder is erased, so it holds at a `linear` type as at a `free` one (299-300) | the type of `Solid` in the prelude | `memory/filled.lus` `solid_linear` | — |
+| A generic function that reads a `T` whole takes `solid: Solid(T)` (300-301) | `contents.rs` (`Solid` of the type as a fact) | `memory/filled.lus` `by_solid`; `memory/full.lus` `by_solid` | — |
 
-**Verdict: partial.** A tuple or a record that holds an array, as a value
-not written out, is not read field by field: `filled_goal` asks a fact,
-`Solid`, one value, the lemma for a type with no array, the cells of an
-array, and a value in hand, and fails (LUS4005). `pack(x)` at
-`Unaligned(U)` was not probed.
+**Verdict: whole.** A record is read field by field at any depth, each
+field by every way the text gives for any value; the proof is the tuple
+of the fields' proofs along the links of the layout, which the rules
+check against the goal as it computes. A record of a type whose layout
+is not known, `Wrap(T)` at a parameter `T`, does not compute, and needs
+a fact of the record whole.
 
 ### `proofs.md#decided-equality`
 
