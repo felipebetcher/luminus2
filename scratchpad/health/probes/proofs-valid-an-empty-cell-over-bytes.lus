@@ -1,0 +1,12 @@
+// proofs.md, `Valid`, An empty cell over bytes (614-617): "At `(a: Atom,
+// y: u8)` with `Atom` of class `ghost` the layout is not whole, and the one
+// byte stays an empty `u8` (LUS3002)".
+(Pointer, Access, Aligned, write) = std.memory;
+(bytes_of, value_at) = std.bytes;
+Atom = type { Atom };
+Holder = type { (a: Atom, y: u8) };
+// Expected: LUS3002.
+emptied = function (at: Pointer(Holder), aligned: Aligned(Holder, at), access: Access(at, .Uninitialized)) -> (access: Access(at, .Uninitialized)) {
+    (access) = write(at = value_at(T = Holder, raw = bytes_of(at = at)), value = Holder.(a = Atom.Atom, y = 9));
+    (access)
+};

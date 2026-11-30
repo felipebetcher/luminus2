@@ -1,0 +1,9 @@
+// proofs.md, `Valid`, The bound of an address (574-592): "The pieces of
+// an erased address such as `at_cell(at, i)` are in no hand, and owe the
+// bound."
+(Pointer, at_cell, address) = std.memory;
+(Bounded) = std.bytes;
+// Expected: LUS3005.
+cell = function (at: Pointer(Array(u64, 8)), i: Natural) -> Bounded(at_cell(at, i)) { _ };
+// With both bounds as facts. Expected: accepted.
+stated = function (at: Pointer(Array(u64, 8)), i: Natural, low: 0 < natural(address(at = at_cell(at, i))), high: address(at = at_cell(at, i)) + 8 < power_of_two(64)) -> Bounded(at_cell(at, i)) { _ };

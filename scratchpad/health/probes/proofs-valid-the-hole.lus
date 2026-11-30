@@ -1,0 +1,11 @@
+// proofs.md, `Valid`, The hole (527-549): a shape the tests lack.
+(Valid, numbers) = std.bytes;
+(Pointer) = std.memory;
+// "No list of numbers is an address: a number becomes one by
+// `with_address` or `from_exposed` only." Eight numbers read at a
+// `Pointer`. Expected: LUS3005.
+from_numbers = function (values: List(u8), long: length(numbers(values)) == 8) -> Valid(Pointer(u64), contents(numbers(values))) { _ };
+// "A niche is read from closed numbers only": an `Option` of an address
+// at the niche shape, its eight bytes numbers of the scope, all zero by
+// the facts. Expected: LUS3005.
+niche = function (values: List(u8), long: length(numbers(values)) == 8) -> Valid(Option(Pointer(u64)), contents(numbers(values))) { _ };

@@ -1,0 +1,22 @@
+// proofs.md, The classical module (816-840).
+(Nonempty, choice, excluded_middle) = std.classical;
+// "Its `nonempty` is a proof, so two calls at one `T` are one value".
+// Expected: accepted.
+one_value = ghost function (a: Nonempty(Natural), b: Nonempty(Natural)) -> Equal(choice(nonempty = a), choice(nonempty = b)) { .Reflexivity };
+// "a `match` on it in code that runs is LUS4003". Expected: LUS4003.
+Choice = type { Left, Right };
+runs = function (n: Nonempty(Choice), x: u64) -> u64 {
+    match choice(nonempty = n) { .Left { x } .Right { 0 } }
+};
+// "having no equation it is stuck under `constant` (LUS2029)". Expected:
+// LUS2029.
+stuck = function (n: Nonempty(Natural)) -> u64 {
+    k: ghost Natural = constant choice(nonempty = n);
+    0
+};
+// "`excluded_middle` ... gives a proof and decides no data": a `match` on
+// it in code that runs: rule 4 of theory.md, data taken out of a proof.
+// Expected: LUS2045.
+decides = function (P: proposition Type, x: u64) -> u64 {
+    match excluded_middle(P) { .Left { x } .Right { 0 } }
+};

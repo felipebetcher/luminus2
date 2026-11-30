@@ -829,3 +829,137 @@ its cell's type does only because its instance takes a premise
 
 **Verdict: whole.**
 
+### `proofs.md#valid`
+
+The lead-in is lines 484-525: the definitions of `bytes.lus` and what they
+say. What decides is the library's definitions, computed over the layout
+the rules give a type (`conversion/src/layout.rs`, `rep.rs`).
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `Valid(T, bytes)`: `bytes`, `size(T)` contents of `Byte`, is a value of `T`; `from_bytes` asks it, an access to bytes owes it (484-503) | `library/bytes.lus:509` (`Valid`), `from_bytes`; the move of an access to bytes (`checker_tokens/src/reinterpreted.rs`, outside this reading) | tests `memory/valid.lus`, `memory/bytes.lus` |
+| `whole(layout)` is `.Yes` where the bytes give all of the value: no field erased or tracked, no address of code, no type of several constructors with no tag, no array of cells of no size; at the niche shape no field held `ghost` or `tracked`; a `ghost` or `tracked` type is not whole (505-509) | `bytes.lus:401-432` (`whole`, by the layout's nodes: `.Erased` and `.Untagged` are `.No`, `.Code` is `.No`, an array of a count above zero of cells of size zero `.No`) | `proofs-valid-an-empty-cell-over-bytes.lus` (a record with a `ghost` field is not whole) |
+| `long`, `filled`, `bounded`, `read`: what each says (510-522) | `bytes.lus` (`Reads` 461, `Filled`, `Bounded`) | tests |
+| Every target puts the lowest byte first (522) | `bytes.lus` (`Reads`), `value_piece` 59 | — |
+| Two proofs of one list of bytes hold one value (524) | the library's lemmas (`value_reads_alike_from_same_bytes`, `bytes.lus:2610`); no code of the compiler | not probed |
+| A content `.Initialized(from_bytes(valid))` is full by `valid.filled` (524-525) | the field `filled` of `Valid` | not probed |
+
+**Verdict: whole.** Every case is a definition or a lemma of `bytes.lus`,
+which exists; the compiler's part is the layout, read elsewhere.
+
+### `proofs.md#valid/the-hole`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| A hole of `Valid(T, bytes)` is filled by the checker with a term the rules check (LUS3005) (527-529) | `checker_search/src/valid.rs:77-98` (`valid`), the module comment 1-60 | tests |
+| The value: `item` where the bytes are `to_bytes(item)` at its type (531) | `valid.rs:85-89` (`own_bytes`: left to the rule of a goal `valid_bytes_of_value`) | tests (`own`) |
+| Otherwise each scalar from the bytes at its place: an integer from its numbers, a `Byte` the byte, an address `address_as(of, T = T)` of the address whose eight pieces are there, a type with a tag the constructor its tag names (531-535) | `valid.rs` (the walk over `LayoutNode`; `byte` 1530, `address` 1539-1586, the tag) | tests (`word`, `byte`, `narrower`, `none`) |
+| No list of numbers is an address (535-536) | `valid.rs:1543-1557` (an address is read only from bytes that are `piece(of, k)`, by its role) | `proofs-valid-the-hole.lus` `from_numbers` LUS3005 |
+| `whole` and `read` by computation; `long` by decided arithmetic, `filled` as a hole of `Filled`, `bounded` below (537-539) | module comment 37-45 (each field a part of the goal) | tests |
+| A tag from closed numbers, or from a byte `number(n = t)` of the scope, by a `match` on `t == i` for each constructor; a tag of several bytes a byte at a time from the lowest (541-547) | module comment 24-35 (the split `Split::Equality`, the contradiction past the last digit) | tests (`tag_of_scope`, `tag_unbounded`, `tag_of_bytes`) |
+| A niche is read from closed numbers only (547-548) | the niche node of the walk | `niche` (eight numbers of the scope at `Option(Pointer(u64))`) LUS3005 |
+| At a function type no bytes are a value; at a type whose layout is not known only a fact answers (548-549) | the layout of a function type is `.Code`, never whole | tests (`code`, `variable`) |
+
+**Verdict: whole.**
+
+### `proofs.md#valid/the-bytes-of-a-value`
+
+This reading takes in the lead-in **The bytes of an array** (567-572),
+which `rules.md` has no row for.
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `to_bytes(item)` places each scalar, tag and record where `Reads` reads them, `.Uninitialized` in every free byte and an empty cell, padded to `size(T)` (551-553) | `bytes.lus` (`to_bytes`) | tests (`pair`) |
+| It is `#[unfolds_only_when_closed]` (554-555) | the attribute on `to_bytes`; conversion (see `theory.md#conversion-and-equality`) | — |
+| `layout_apart`: at the type of `item` its bytes are read back as `item`, their length is `size(T)`, and a value in hand gives `Filled` and `Bounded` (556-559) | `bytes.lus:1272` (`layout_apart`, external), 307 (`length_of_bytes_is_size`, a lemma, not a rule) | tests (`own`) |
+| At another type, read byte by byte by the layout of the type of `value`: an address its pieces, padding `.Uninitialized`, an erased or tracked field nothing, a constructor its fields, a value of a type with a tag only where it computes to a constructor (561-565) | `valid.rs` (the walk reads the bytes as written, each at its weak head) | `proofs-valid-the-bytes-of-a-value.lus` `other` (a record of two `u8` at `u16`) accepted; `half` (an erased field) and `tagged` (a variable of a tagged type) LUS3005 |
+| A byte no rule reads fails the hole, and the error names it (565) | the error says "the length of the bytes is not shown to be the size of the type" and names no byte | `half`, `tagged`, `cells_erased` |
+| The bytes of an array: cell by cell; of a cell not written, and past it, nothing is known: `to_bytes(cells)` with `cells: ghost Array(u8, 4)` is no `u32`; a value in hand holds no empty cell (567-572) | the walk; `held` for a value in hand | `cells_erased` LUS3005; tests (`own_array`, `own_array_erased`) |
+
+**Verdict: whole.** The refusals agree with the text; their error says
+the length is not shown (the length is asked first, `the-length` below),
+not which byte no rule reads.
+
+### `proofs.md#valid/the-bound-of-an-address`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `Bounded` asks the bound of each address the value holds, at every `Pointer` of the type, under `Unaligned`, in a constructor a tag names and the record held (574-576) | `valid.rs` (module comment 52-56: `held_bounded` for a value in hand, otherwise the goal it computes to) | tests `memory/address_bound.lus` |
+| An address in hand has it: `held_bounded` (578-579) | the same | tests (`in_hand`) |
+| `address_as(of, T = T)` has it where `of` has and `size(T)` is at most `size(U)`; at a larger `T` a goal of arithmetic (581-584) | the goal `Bounded` computes to, with the bound of each value in hand read as a hypothesis | tests (`retyped`, `retyped_bounds`, `retyped_bounded`) |
+| An address not in hand has both bounds as goals (585-587) | the same | tests (`stated`); `proofs-valid-the-bound-of-an-address.lus` `stated` accepted |
+| Otherwise LUS3005, naming the address and its type (589) | the error | `cell` LUS3005 ("the addresses of `at_cell(at, i)`, of type `Pointer(u64)`") |
+| The pieces of an erased address such as `at_cell(at, i)` owe the bound (591-592) | as above | `cell` |
+
+**Verdict: whole.**
+
+### `proofs.md#valid/kept`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `Kept(T, bytes, part)`: at part 1 the bytes may hold more; below it they are the bytes of the value exactly (594-606) | `bytes.lus` (`Kept`); `valid.rs` module comment 47-50 | tests (`exact`, `padded`, `shared_word`) |
+| A hole is filled as one of `Valid`: `.Alone` where the part is `1` by conversion (a variable part is below 1), `.Exact` otherwise, `same` where the bytes are those `Valid` reads and every free byte is `.Uninitialized` (608-611) | the same | `proofs-valid-kept.lus` `variable` (a variable part with `p == 1` in scope: `.Exact`) accepted; `alone` (part 1, bytes that hold more) accepted |
+| Past a stretch whose count is no number, `same` holds only where the type leaves no byte free (611-612) | not found apart | not probed |
+
+**Verdict: whole.**
+
+### `proofs.md#valid/an-empty-cell-over-bytes`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `as_uninitialized` owes `Equal(whole(layout(T)), .Yes)` and no `Valid` (614-615) | `bytes.lus:2006` (`as_uninitialized`), the move written by the search for tokens | tests (`emptied`) |
+| At `(a: Atom, y: u8)` with `Atom` of class `ghost` the layout is not whole, and the one byte stays an empty `u8` (LUS3002) (615-617) | `whole` (`.Erased` is `.No`) | `proofs-valid-an-empty-cell-over-bytes.lus`: LUS3002, as written |
+
+**Verdict: whole.**
+
+### `proofs.md#valid/the-number-of-a-piece`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| For `k` below 8, the number of `piece(of, k)` is the `k`-th byte of the address's number, by the law `value_piece` (619-621) | `bytes.lus:59` (`value_piece`, external); the compiler reads `piece` only to put an address back together (`valid.rs:1539-1586`, by its role) | tests (`copied`) |
+| `freeze_bytes` leaves that number where it was given a piece (`frozen_keeps_piece`) (622) | `bytes.lus:2363` | not probed |
+| The equation exposes nothing (623) | no verdict | — |
+
+**Verdict: whole.** Both cases are laws of the library, which exist.
+
+### `proofs.md#valid/plain`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `Plain(T)` holds where `T` asks no more of each byte than to be a number or free; a judgment read off the type (625-637) | `Judging` with `Judgment::Plain` | tests `judgments/plain.lus` |
+| A declared former answers by its instance: the integer types and `Byte`; `Unaligned` of a plain type; an array of one whose cells have a byte; a `Pointer` is not (637-640) | `form.rs:1027-1029` (`ghost`, `tracked`, `proposition` fail), 1038 (else the instance); `bytes.lus:2399-2420`, 2959 (`array_of_plain_is_plain`, premise `0 < size(T)`), 3014 (`plain_of_unaligned`) | `proofs-valid-plain.lus` `unaligned` accepted; `no_byte_cells` (`Array(Tok, 3)`, `Tok` of no size): **LUS3001**, not LUS3005 |
+| Tuples and records of plain types; a `type` whose indices leave one constructor that can be built, of plain fields (640-642) | `judgment.rs` `constructors_read` (the one `alone` leaves), `former` (none fails) | `indexed` (`Sized(0)`) accepted |
+| A type with a tag, of no value, a function type, an erased or tracked field, a type whose layout is not known are not (LUS3005) (642-644) | `judgment.rs:798-808`, 820-830, `former`, `part` | `no_value`, `erased_field`, `code` LUS3005; tests (`tagged`) |
+| A type variable takes it as a premise; `device.read` asks it (644-645) | `waiting`: `Plain` holds by no sort, a fact | tests (`premise`) |
+
+**Verdict: whole.** One verdict differs in its code: where an instance's
+premise that is no judgment fails (`0 < size(T)` of the instance at
+`Array`), the error is that of the arithmetic hole (LUS3001, "`Empty` ...
+does not follow ... where any values"), not the judgment's LUS3005 the
+text gives. The text says which code; the code answers another.
+
+### `proofs.md#valid/the-length`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| The hole owes `Equal(length(bytes), size(T))` first, by decided arithmetic, the length read by the rules of Contents (LUS3005, with the counterexample) (647-650) | `valid.rs` (`long` is a field proved as a part, module comment 37-41; `contents.rs` `length_steps`) | `proofs-valid-the-length.lus` `short` (three bytes at `u32`): LUS3005, but the error is "the bytes are not read as a value of this type", with no counterexample |
+| A type no bytes are a value of, or whose layout is not known, fails before (650-651) | the walk over the layout | tests (`code`, `variable`) |
+| The bytes are read as a written list; before the first stretch whose count is no number at their place; past it nothing, except a stretch `contents(numbers(values))` that ends the list (653-658) | module comment 17-22 | `before` (a byte before the stretch) accepted; `after` (a byte after it) LUS3005; tests (`numbered`, `raw`) |
+
+**Verdict: whole.** The order differs from the text: the code reads the
+value off the bytes first and proves `long` as a field after, so a list
+too short is refused as "not read", without the counterexample the text
+promises.
+
+### `proofs.md#the-classical-module`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `classical.lus` adds choice and excluded middle; no other file of the library imports it (816-818) | `library/classical.lus`; no other file names it (`grep`) | — |
+| `Nonempty(T)` holds a value of `T`, so `T` is objective (rule 4) (830-832) | `classical.lus:16` (`objective: Objective(T) = _`), the rule of a `proposition type` | not probed |
+| `choice` is the one `external` of the module; its `nonempty` is a proof, so two calls at one `T` are one value (833-835) | conversion skips a proof argument (`convert.rs` `skips`) | `proofs-the-classical-module.lus` `one_value` accepted |
+| `choice` is erased; a `match` on it in code that runs is LUS4003; stuck under `constant` (LUS2029) (836-838) | `count/src/replay/runs.rs` (LUS4003); `constant` (LUS2029) | `runs` LUS4003; `stuck` LUS2029 (the message says it is stuck "at `_`") |
+| `excluded_middle` is proved from `choice` alone; it gives a proof and decides no data (839-840) | `classical.lus:49`; rule 4 | `decides`: LUS2045 |
+
+**Verdict: whole.**
+

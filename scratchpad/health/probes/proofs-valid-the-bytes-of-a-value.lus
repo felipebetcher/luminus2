@@ -1,0 +1,21 @@
+// proofs.md, `Valid`, The bytes of a value (551-572).
+(Valid, to_bytes) = std.bytes;
+// "`to_bytes(cells)` with `cells: ghost Array(u8, 4)` is no `u32`", and
+// "A byte no rule reads fails the hole, and the error names it".
+// Expected: LUS3005, naming a byte.
+cells_erased = function (cells: ghost Array(u8, 4)) -> Valid(u32, to_bytes(cells)) { _ };
+// "At another type, `to_bytes(value)` is read byte by byte by the layout of
+// the type of `value`": a record of two `u8` read as a `u16`. Expected:
+// accepted.
+Pair = type { (left: u8, right: u8) };
+other = function (p: Pair) -> Valid(u16, to_bytes(p)) { _ };
+// "... an erased or tracked field nothing": a record with an erased field
+// read at a type that needs its byte. Expected: LUS3005, naming the byte.
+Half = type { (left: u8, right: ghost u8) };
+half = function (p: Half) -> Valid(u16, to_bytes(p)) { _ };
+// "a value of a type with a tag only where it computes to a constructor":
+// a variable of a tagged type read at a record of the same size. Expected:
+// LUS3005, naming the byte no rule reads.
+Choice = type { First(x: u8), Second(y: u8) };
+Two = type { (a: u8, b: u8) };
+tagged = function (c: Choice) -> Valid(Two, to_bytes(c)) { _ };

@@ -1,0 +1,13 @@
+// proofs.md, `Valid`, `Kept` (594-612): "`.Alone` where the part is `1` by
+// conversion (a variable part is below 1)".
+(Part) = std.memory;
+(Kept, to_bytes) = std.bytes;
+// A variable part, with the fact that it is 1: not 1 by conversion, so
+// `.Exact` is asked; the bytes of the value are exactly those. Expected:
+// accepted.
+variable = function (x: u32, p: Part, one: p == 1) -> Kept(u32, to_bytes(x), p) { _ };
+// Part 1 with bytes that hold more than the value: `.Alone`. Expected:
+// accepted.
+(number) = std.bytes;
+Pair = type { (left: u8, right: u16) };
+alone: Kept(Pair, [.Initialized(number(n = 1)), .Initialized(number(n = 9)), .Initialized(number(n = 2)), .Initialized(number(n = 0))], 1) = _;
