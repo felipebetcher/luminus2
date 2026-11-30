@@ -300,8 +300,8 @@ const DECIDERS: &[Decider] = &[
                 "a part no statement takes, where the rules say nothing runs",
             ),
             (
-                "luminus_checker_asking/src/actions.rs free settle",
-                "a call that leaned on a member the end of the block found an action",
+                "luminus_checker/src/definition.rs free block_end_said",
+                "a call that leaned on a member the end of the block found an action (`BlockEnd::leaned`)",
             ),
         ],
     ),
