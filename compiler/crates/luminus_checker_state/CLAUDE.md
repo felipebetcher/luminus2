@@ -48,6 +48,8 @@ What is written about a module is in the `//!` header of its file.
   holds; nothing kept is read again where the run takes no shortcut.
 - `logs`: what the checker appends over a block, held in one value so
   that an attempt given up drops all of it.
+- `main_of_build`: which function is `main` of a build, the one question
+  every gate of the checker that treats `main` apart asks.
 - `operations`: what the checker reads of the operations of numbers
   (`luminus_names`, `operations.rs`): the operation a function of the
   prelude is, the numbers an operation is at (`Domain`) and how the

@@ -1,5 +1,7 @@
 //! The root module of a build and its `main` (`language/library.md`,
-//! `main`): the function the program runs.
+//! `main`): the function the program runs. Which function that is, is one
+//! question every gate here asks (`luminus_checker_state`,
+//! `main_of_build.rs`), and only its answer names the value of `main`.
 //!
 //! Its type is one of three, which the rules decide (`Check::main_fits`):
 //! any other is LUS6005. A mention of `main` in
@@ -36,39 +38,32 @@ use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::Value;
 use luminus_rules::terms::{Member, Read};
-use luminus_syntax::{Expression, Node, StatementForm, Token};
+use luminus_syntax::{Expression, Node, Token};
 
 use crate::expression::call_written;
 use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::Tried;
 use luminus_checker_state::layer::CheckerLayer;
-use luminus_names::marks::{Marking, marking};
 use luminus_names::role_table::Role;
 
 use crate::layer::Walking;
 use luminus_checker_state::checker::Stopping;
 use luminus_names::names::At;
 
-/// The name of the function a build runs.
-pub const MAIN: &str = "main";
+pub use luminus_checker_state::main_of_build::MAIN;
 
 /// Where the statement just checked_block in a root module defines `main`,
 /// asks its type.
 pub(crate) fn defined(check: &mut Walking<'_>) {
     let run = &check.below.state;
-    let statement = run.statement();
-    let name = match statement.statement(statement.root()) {
-        StatementForm::Definition { name, .. } | StatementForm::External { name, .. } => name,
-        _ => return,
-    };
-    if !run.names().header().root_module || statement.token_text(name) != MAIN {
+    let Some(main) = run.main_of_build() else {
         return;
-    }
+    };
     let Some(member) = run.own().get(MAIN).and_then(|own| own.member) else {
         return;
     };
-    let at = luminus_checker_state::checker::token(name);
+    let at = luminus_checker_state::checker::token(main.name());
     if let Err(stop) = typed(check, member, at) {
         luminus_checker_report::blame::blame_ended(check, stop, at);
     }
@@ -110,7 +105,7 @@ fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
 pub(crate) fn mentioned(check: &mut Walking<'_>, name: Token) {
     let run = &check.below.state;
     let written = run.statement().token_text(name);
-    if !run.names().header().root_module || written != MAIN || check.position_here().erased() {
+    if !run.is_main_of_build(written) || check.position_here().erased() {
         return;
     }
     let of_file = match luminus_checker_state::resolve::resolve(run, written, false) {
@@ -137,13 +132,10 @@ pub(crate) fn mentioned(check: &mut Walking<'_>, name: Token) {
 /// `main` of a root module in code that runs.
 pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
     let run = &check.below.state;
-    let statement = run.statement();
-    let defines_main = match statement.statement(statement.root()) {
-        StatementForm::Definition { name, .. } => statement.token_text(name) == MAIN,
-        _ => false,
-    };
-    if !run.names().header().root_module
-        || !defines_main
+    let defines_main = run
+        .main_of_build()
+        .is_some_and(|main| main.value().is_some());
+    if !defines_main
         || check.of_statement.defining != Some(member)
         || check.position_here().erased()
     {
@@ -163,16 +155,8 @@ pub(crate) fn named_inside(check: &mut Walking<'_>, member: Member, at: At) {
 pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool> {
     let run = &check.below.state;
     let statement = run.statement();
-    let StatementForm::Definition { name, value, .. } = statement.statement(statement.root())
-    else {
+    let Some(value) = run.main_of_build().and_then(|main| main.value()) else {
         return Ok(false);
-    };
-    if !run.names().header().root_module || statement.token_text(name) != MAIN {
-        return Ok(false);
-    }
-    let value = match marking(statement, value) {
-        Marking::Kind(_, operand) => operand,
-        _ => value,
     };
     if !matches!(statement.expression(value), Expression::Function { body: Some(body), .. } if body == block)
     {
@@ -196,20 +180,8 @@ pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool
 /// Whether a function of the source is the whole value of `main` of the
 /// root module of a build, as the statement in work writes it.
 fn is_main_function(check: &Walking<'_>, function: Node) -> bool {
-    let run = &check.below.state;
-    let statement = run.statement();
-    let StatementForm::Definition { name, value, .. } = statement.statement(statement.root())
-    else {
-        return false;
-    };
-    if !run.names().header().root_module || statement.token_text(name) != MAIN {
-        return false;
-    }
-    let value = match marking(statement, value) {
-        Marking::Kind(_, operand) => operand,
-        _ => value,
-    };
-    value == function
+    let main = check.below.state.main_of_build();
+    main.and_then(|main| main.value()) == Some(function)
 }
 
 /// What the body of `main` is entered under, after the binders its

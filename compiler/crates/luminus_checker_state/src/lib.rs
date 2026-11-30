@@ -14,6 +14,7 @@ pub mod dependents;
 pub mod kept;
 pub mod layer;
 pub mod logs;
+pub mod main_of_build;
 pub mod operations;
 pub mod path_index;
 pub mod resolve;
