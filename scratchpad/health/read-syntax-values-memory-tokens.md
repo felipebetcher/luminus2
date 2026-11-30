@@ -12,7 +12,179 @@ check --root std=library FILE`, built at `6744bae4f`.
 
 ## Summary
 
-(Written when the reading is done.)
+### Counts
+
+| Verdict | Rules |
+|---|---|
+| whole | 31 |
+| partial | 10 (two of them, `syntax.md#blocks/bindings` and `memory.md#layout`, partial because part of the code was not read) |
+| not read | 13 |
+| **total** | **54** |
+
+`rules.md` gives about 62 for this set. The 54 are the rows whose last
+column starts with `searched`. Four more rows of these files were read
+only at their comments (`syntax.md#match/usage`, `syntax.md#termination`,
+`values.md#constants-and-keys/what-the-checker-evaluates`,
+`memory.md#a-record-in-a-cell`); they are not in this reading.
+
+### Cases with no code, by theme
+
+**Positivity.**
+- A local function that calls itself is not read by the parameters it
+  uses positively (`syntax.md` 725): `rules/src/positive.rs` reads only a
+  `Declaration::Definition`. Probe
+  `syntax-inductive-types-through-a-definition-that-calls-itself.lus`:
+  `Rose` with a local `tuples` in its field is LUS5004, where the same
+  as a top-level definition is accepted.
+- A call of a definition inside its own body is read by its parameters
+  only where it is one application with nothing over it
+  (`positive.rs:394-396`). Same probe: `self(n = k, T = T).left` makes
+  `Pairs(n = count, T = Self).left` LUS5004.
+- Under a `match` that does not reduce: "nor in the hypotheses of its
+  branches" and "it is no `match` on an address" (`syntax.md` 703-704)
+  have no code in `positive.rs`. Not probed: the first may be implied by
+  the reads of the scrutinee and the constructor; the second needs an
+  access inside a field type.
+
+**Hypotheses of a branch.**
+- "A run where no declaration plays them states no hypothesis"
+  (`syntax.md` 1001-1002) holds for the default branch only. A branch
+  with an equation left calls `equal_of_role`
+  (`checker_asking/src/library.rs:90-107`), which is LUS1004. Probe
+  `no-roles/main.lus` (checked with no root `std`).
+
+**Refinement.**
+- "A call that is no term stands in no type; a hole reads it as the
+  call, with the hypothesis of the branch" (`syntax.md` 973-975): not
+  found in the places read. Not probed.
+
+**Captures.**
+- The family of an `ap` is entered as an erased position
+  (`typing/src/equality.rs:306`), not as a type position, against
+  `syntax.md` 845; a mention there is a capture. The proof of a `cast`
+  is walked as a type position (`equality.rs:294`), which 843-845 does
+  not list. No probe shows a difference: `ap` is written only by the
+  checker.
+- "A hole decided inside mentions only what its goal and its hypotheses
+  mention" (`syntax.md` 846-847): not found.
+
+**Keys.**
+- "A proof a keyed term owes ... is a hole decided at the definition,
+  with the key a variable, by cases where its type is finite"
+  (`values.md` 828-830): not found. Not probed.
+
+**Errors said twice.**
+- A variable of the program given to a binder of a function the checker
+  runs is LUS2029 and LUS2030 on the same term
+  (`values-constants-and-keys-functions-the-checker-runs.lus`); a key
+  given one is LUS2030 alone. `count/src/replay/closed.rs:80-88` says a
+  part that met a fault is not computed.
+
+**A fault of the compiler on a form the text names.**
+- A top-level definition with no written type whose value is a
+  constructor applied to a lambda is LUS9003 (Malformed):
+  `first = Wrap.Make(f = function (a) { a });`
+  (`tokens-traits-and-instances-fault.lus`). `tokens.md` 539-540 names
+  `Order(u64).(...)` as the way to write an instance where nothing gives
+  the type. With the type written, inside a body, or with a named
+  function, it is accepted.
+
+**Stated by the code itself.**
+- `checker/src/labels.rs`: "Not read yet: a token given back in the
+  entry of a label, which does not reach the label's body"
+  (`values.md#loop/the-translation`). Not probed.
+
+### Where the code decides by shape, position or a name
+
+- **A path that is refined** (`syntax.md` 960): `checker/src/expression.rs:2331-2386`
+  (`refined_path`) recognises a scrutinee written as a name followed by
+  field steps alone, from a local with no value and no cell, where a
+  statement stands in front. Any other path goes to the abstraction of
+  the expected type (`checker_tokens/src/motives.rs`). The probes found
+  no program answered otherwise (`syntax-match-refinement.lus`), but
+  the case is decided by syntax in the checker, beside the unification's
+  rule for a variable: three places for one refinement.
+- **A call inside its own opening** (`positive.rs:394-396`): by the
+  shape of the spine, one application (above).
+- **The proof of a quotient's `match`** (`checker/src/rows.rs:2294`): a
+  function local of exactly three binders. The text says "one that
+  gives it at `a`, `b` and `related`", so this follows it.
+- **The parameters of `Quotient`** read by position, `T` then `Related`
+  (`typing/src/matching.rs:2015-2016`): the role fixes them.
+- **The address of a declared value** (`typing/src/declarations.rs:123-129`):
+  by the role's table `Table::Address`, which is also `Thread`'s
+  (`checker/src/definition.rs:1228`); harmless, since a `Thread(R)` is
+  `linear` and refused first.
+- **The cycle of a definition** is found by the checker
+  (`checker_state/src/termination.rs`) and stated to the rules, which
+  check it where the block ends (`stated_termination`, not read). This
+  is the architecture's division, not a shape; it is noted because
+  `rules.md` names `terms` and conversion as the places.
+
+### The text, where it is silent or contradicts itself
+
+- `syntax.md` 680: whether a former **of the cycle** is "another former"
+  whose positive parameters may hold `Self`. The code refuses
+  (`positive.rs:322-329`); probe `syntax-inductive-types-positivity-cases.lus`
+  (`Forest`, `Wrap`).
+- `syntax.md` 1418 says a record that holds what may not end "may be a
+  key"; 1423-1426 say that in a `constant` it stands only as an argument
+  of a former or the base of a projection. The code follows the second:
+  `syntax-termination-in-a-record.lus` (`as_key`) is LUS5003.
+- `values.md` 67: `natural(1)` as written has no width and is LUS2002;
+  the sentence's example is no program (`values-literals-integers.lus`).
+- `memory.md` 270-272: a field mentions what occurs in its type "after
+  evaluation with definitions folded"; `typing/src/cells.rs:12` says
+  "as written". Not probed.
+- `memory.md` 17-20 and 27-28: two cells of no size "are at any
+  address", and two addresses of two allocations "are apart whatever
+  their types". `conversion/src/addresses.rs:223-234` answers apart
+  whatever the size; its one reader is the relation of tokens, where
+  that is sound.
+
+### Places in `rules.md` that are wrong or short
+
+- `values.md#literals/natural`: the peeling of closed offsets is in
+  `values/src/numbers.rs:873-931` (`Operation::LessOrEqual`,
+  `drop_common`), not `conversion/src/arithmetic.rs`.
+- `values.md#constants-and-keys/constants-that-change`: the maker of
+  LUS2034, "not located", is `count/src/constant.rs:283-296`
+  (`StuckAt::Path`), `count/src/replay/closed.rs:229,315`, and
+  `typing/src/binders.rs:813-817` for a constant a loop writes.
+- `syntax.md#termination/when-a-definition-unfolds`: where a cycle is
+  whole is `checker_state/src/termination.rs`; where a call does not
+  unfold on a projection or an application of a variable is
+  `values/src/evaluate.rs:3348-3393` (`measured`).
+- `syntax.md#termination/fuel`: the `Accessible` role is read only by
+  the checker's inferred fuel (`checker/src/measure.rs`); a written fuel
+  has no code of its own.
+- `syntax.md#match/refinement`: also `checker/src/expression.rs`
+  (`refined_path`) and `checker_tokens/src/motives.rs`.
+- `syntax.md#match/a-match-on-a-quotient`: the proof is found by
+  `checker/src/rows.rs:2268-2350` (`respected`).
+- `tokens.md#a-look`: also `count/src/replay/uses.rs:461-533`
+  (`looked`), where the three conditions are.
+- A stale comment: `typing/src/cells.rs:885-887` says a field that
+  mentions another is "not cut yet"; the body cuts it (:910-925).
+
+### What was not read
+
+The code of these was not read through, and their sections say so case
+by case: the loop and its translation (`checker/src/loops.rs`,
+`labels.rs`, `measure.rs`, `typing/src/join.rs`); what runs
+(`count/src/replay/compiled.rs`); the checker's memory
+(`values/src/evaluate.rs`, `conversion/src/equation.rs`); the binding in
+front (`checker/src/front.rs`, `checker_tokens/src/in_front.rs`); the
+count of paths (`count/src/replay/uses.rs` but `looked`); views
+(`typing/src/cell_views.rs`, `checker_tokens/src/viewed.rs`); the mend
+(`typing/src/cells.rs:1329-1535`); the length of a content
+(`checker_search/src/contents.rs`); `rep` (`conversion/src/rep.rs`);
+bytes and `Valid` (`checker_search/src/valid.rs`,
+`checker_tokens/src/reinterpreted.rs`); `typing/src/keys.rs`;
+`rules/src/copies.rs` past its comment; decided arithmetic's reading of
+parts and rationals (`conversion/src/reading.rs`); the search's cut
+below part 1 (`checker_tokens/src/pieces.rs`). Where a rule rests on
+these, its cases were probed where a program could show them.
 
 ## syntax.md
 
