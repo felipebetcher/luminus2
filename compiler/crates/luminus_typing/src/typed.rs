@@ -765,18 +765,19 @@ impl<'s> Typing<'s> {
 
     /// A member declared with no body, of a type a rule typed, held as a
     /// mark says, with the polarity of each binder and the binder of its
-    /// depth where it is a former.
+    /// depth where it is a former, and whether it is a machine operation
+    /// on values.
     pub(crate) fn write_external(
         &mut self,
         member: Member,
         type_: &Typed,
         mark: Option<Class>,
         variadic: Option<u32>,
-        (polarities, depth): (luminus_terms::Polarities, Option<u8>),
+        stated: (luminus_terms::Polarities, Option<u8>, bool),
     ) {
         self.work_mut()
             .builder
-            .external_held(member, type_.term, mark, variadic, polarities, depth);
+            .external_held(member, type_.term, mark, variadic, stated);
     }
 
     /// A former, of a type a rule typed, with `parameters` parameters

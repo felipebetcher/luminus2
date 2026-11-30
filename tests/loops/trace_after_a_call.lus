@@ -1,0 +1,18 @@
+// syntax.md, Where paths meet, Logs: a turn that puts, then calls a
+// function whose trace is not known, adds both in front of the trace at the
+// head of the turn.
+//~ RULE syntax.md#where-paths-meet/logs
+(ThreadId) = std.invariant;
+(Event, Effects, puts) = std.effects;
+(Obligations) = std.threads;
+step = function (done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(append(_, done)) = _) {
+    puts(text = "s");
+    (effects = _)
+};
+put_first = function (done: List(Event) = _, effects: Effects(done) = _, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) {
+    loop round unbounded {
+        puts(text = "r");
+        step();
+        round()
+    }
+};

@@ -222,6 +222,14 @@ the current frame goes on with, and `rest` is below the rank of that frame.
   An observation must read the flag of an unset signal only while it is
   unset, which a load at `.Sequential` gives; a load at `.Acquire` may read a
   stale value, and gives it only where stores become visible.
+- A thread that runs without end owing nothing: in `unbounded` code, or in
+  a server loop, whose turns each do an observable event or make a limit go
+  down (`language/values.md`, How it ends, 4). Every thread of
+  `waits/system.v` ends. That such a thread stops no wait of another, since
+  it owes no signal, is not proved, nor that a server loop's events are
+  events of the machine: the model keeps no trace, and only a function that
+  runs makes an event `Observable` holds of, which the library says and
+  nothing checks.
 - The system: no descriptor, no clock, no environment, no step the system
   or the kernel takes. The externals of `system.lus` have no lemma; its
   section says what each owes.
@@ -701,7 +709,15 @@ concurrency.
   `prophecy_erasure` proves that the program with them taken out is safe,
   with the same results, and the backend emits nothing for them.
   `prophecy_resolve` and `prophecy_resolve_atomic` resolve a prophecy around
-  any atomic instruction, which the library does not have.
+  any atomic instruction. An atomic region admits resolutions beside its one
+  instruction, any number of them, before it or after it with a value it
+  gave (`language/concurrency.md`, Invariants; `replay/region.rs`): they
+  stand for the instruction under a `Resolve` for each. The model has no
+  lemma for that: its `Resolve` takes one instruction, not another
+  `Resolve`, and the value it carries is known before the step, where a
+  resolution after the step resolves with a function of what the step
+  gave. `resolve` alone, with no instruction in the region, is `Resolve`
+  around `NdInt`.
 - `threads.spawn` and `threads.join` are programs over `Fork`, a shared cell
   and one block from the allocator, for a state of `ns` words and a result
   of `nr` words, as the backend lowers them. The allocator is the only one
@@ -754,6 +770,7 @@ the width.
 | `exit` | call to C | `exit_spec` | `std/effects.v` | same | |
 | `fork_effects` | move | `fork_effects` | `std/effects.v` | less | |
 | `join_effects` | move | `join_effects` | `std/effects.v` | less | |
+| `progressed` | move | | | none: it gives back the token it takes, at the type it had, so it holds for any reading of `Effects`; its proofs, that the trace is `did` in front of `done` and that `did` holds an event `Observable` holds of, are what the rules read of a turn of a server loop (`language/values.md`, How it ends, 4), and the model keeps no trace to read them | |
 
 - `Valid(T, bytes)` is `valid_bytes T bs`: `Valid` of `layout.v` and that
   its value is well formed. `valid_reads` says what a proof of it gives: the

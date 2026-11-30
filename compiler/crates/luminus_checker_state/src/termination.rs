@@ -351,12 +351,13 @@ fn not_smaller(calls: &[Call], left: &[usize]) -> Diagnostic<Place> {
 /// The positions of the binders of a join point that each call of it
 /// in its function goes down by, from what each argument of each call
 /// is (`luminus_rules`, `join.rs`); none where no list orders them. A
-/// call that waits goes down by none (`luminus_rules::waits`). One function's lists, as
+/// call that waits goes down by none (`luminus_rules::waits`), nor does a
+/// turn of a server loop (`luminus_rules::progresses`). One function's lists, as
 /// `lists` finds them.
 pub fn join_order(calls: &[Box<[Passed]>], place: Place) -> Option<Vec<u32>> {
     let calls: Vec<Call> = calls
         .iter()
-        .filter(|passed| !luminus_rules::waits(passed))
+        .filter(|passed| !luminus_rules::waits(passed) && !luminus_rules::progresses(passed))
         .map(|passed| Call {
             caller: 0,
             callee: 0,

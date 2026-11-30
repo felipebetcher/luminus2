@@ -30,7 +30,6 @@ use luminus_terms::{
 };
 
 use crate::check::Check;
-use luminus_conversion::class::Held;
 use luminus_conversion::layout_node::{LayoutField, LayoutNode, ScalarKind};
 
 /// The mention a block states it read beside its terms, by the role a
@@ -545,6 +544,7 @@ impl<'s> Check<'s> {
             Known::List => self.is_list(global)?,
             Known::Content => self.is_content(global)?,
             Known::Effects => self.is_effects(global)?,
+            Known::Progressed => self.is_progressed(global)?,
             Known::Event | Known::Exited => self.is_former_of(global, 0)?,
             Known::Result => self.is_former_of(global, 2)?,
             Known::ArrayLength => self.is_array_length(global)?,
@@ -1493,8 +1493,8 @@ impl<'s> Check<'s> {
             ))
     }
 
-    /// An instruction of the target: a declared function that runs. One on
-    /// values takes and gives no token; one on a sequential cell takes an
+    /// What a region reads by a role: a declared function that runs, or
+    /// is tracked for an observation. One on a sequential cell takes an
     /// address at its binder `at`.
     fn is_instruction(&mut self, global: Global, instruction: Instruction) -> Rule<bool> {
         if !matches!(
@@ -1511,7 +1511,7 @@ impl<'s> Check<'s> {
         // An observation is no instruction: a tracked function.
         let kind = match instruction {
             Instruction::Observation => luminus_terms::Kind::Tracked,
-            Instruction::Value | Instruction::Atomic | Instruction::Sequential { .. } => {
+            Instruction::Atomic | Instruction::Sequential { .. } | Instruction::Resolution => {
                 luminus_terms::Kind::Runs
             }
         };
@@ -1522,14 +1522,8 @@ impl<'s> Check<'s> {
         let mut address = false;
         while telescope.given() < telescope.count() {
             let position = telescope.given();
-            let mark = self.next_binder(&telescope)?.mark;
             let type_ = self.parameter(&telescope)?;
             match instruction {
-                Instruction::Value => {
-                    if self.held(mark, type_, Held::Linear)? == Held::Tracked {
-                        return Ok(false);
-                    }
-                }
                 Instruction::Sequential { at } if position == u32::from(at) => {
                     address = matches!(
                         self.known_applied(type_)?,
@@ -1542,18 +1536,16 @@ impl<'s> Check<'s> {
                         ))
                     );
                 }
-                Instruction::Atomic | Instruction::Sequential { .. } | Instruction::Observation => {
-                }
+                Instruction::Atomic
+                | Instruction::Sequential { .. }
+                | Instruction::Observation
+                | Instruction::Resolution => {}
             }
             self.bind(&mut telescope)?;
         }
         Ok(match instruction {
-            Instruction::Value => {
-                let result = self.result(&telescope)?;
-                self.held(None, result, Held::Linear)? != Held::Tracked
-            }
             Instruction::Sequential { .. } => address,
-            Instruction::Atomic | Instruction::Observation => true,
+            Instruction::Atomic | Instruction::Observation | Instruction::Resolution => true,
         })
     }
 
@@ -1589,6 +1581,43 @@ impl<'s> Check<'s> {
         }
         let result = self.result(&telescope)?;
         Ok(given && self.is_applied(result, obligations)?)
+    }
+
+    /// `progressed`: a declared `tracked` function whose first binder is a
+    /// `List`, the trace at the head of a turn, and whose result is the
+    /// known `Effects` applied. The rest of its type the checker checks
+    /// where the role is declared. O(its binders).
+    fn is_progressed(&mut self, global: Global) -> Rule<bool> {
+        if !matches!(
+            self.state().declaration(self.work(), global),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let node = self.state().region()[closure];
+        if self.kind_read(node)? != luminus_terms::Kind::Tracked {
+            return Ok(false);
+        }
+        let mut telescope = self.telescope_of(closure)?;
+        if telescope.given() == telescope.count() {
+            return Ok(false);
+        }
+        let first = self.parameter(&telescope)?;
+        if !matches!(self.known_applied(first)?, Some((Known::List, _))) {
+            return Ok(false);
+        }
+        while telescope.given() < telescope.count() {
+            self.bind(&mut telescope)?;
+        }
+        let result = self.result(&telescope)?;
+        Ok(matches!(
+            self.known_applied(result)?,
+            Some((Known::Effects, ref given)) if given.len() == 1
+        ))
     }
 
     /// Whether a type is the former `former` applied, at its weak head.

@@ -489,8 +489,10 @@ The block in work is the check's writer (`Check::work`).
   `closed.rs` is what the checker computes and whether the path is
   decided, `runs.rs` what runs and where nothing does, and `region.rs`
   the atomic region: while an `Opened` (`Known::Opened`) of an
-  invariant that is not `.Local` is held, a call that runs is one
-  instruction (`Known::Instruction`), LUS4024 and LUS4029. What a lambda
+  invariant that is not `.Local` is held, a call that runs is a machine
+  operation on values (`Declaration::External`, `on_values`), the
+  resolution of a prophecy or one instruction (`Known::Instruction`),
+  else LUS4024, and LUS4029. What a lambda
   captures is kept beside the log, erased or not, since a fact is
   mentioned where nothing is logged: the count keeps the lambdas open
   (`Lambda`, pushed by `function_begins` for a function that is no join

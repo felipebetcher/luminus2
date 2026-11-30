@@ -95,12 +95,15 @@ public close_heap = tracked function (done: List(Event) = _, effects: Effects(do
     .() = heap;
 };
 
-// ---- What a loop that never ends observes ---------------------------------
+// ---- A server loop ----------------------------------------------------------
 // An event is observable where this says so: a read, a write and a put are,
 // and the start and the end of a thread are not. A read that fails with
-// `.WouldBlock` leaves no event. A loop with no measure whose every turn
-// does an observable event ends as a server loop does (values.md, How it
-// ends, and library.md, The trace).
+// `.WouldBlock` leaves no event. Only a function that runs makes an event
+// this holds of: `fork_effects` and `join_effects`, which are tracked, make
+// none. A loop with no measure whose every turn does an observable event
+// ends as a server loop does (values.md, How it ends, and library.md, The
+// trace).
+#[role(Observable)]
 public Observable = function (event: Event) -> proposition Type {
     match event {
         .Read { Unit }
@@ -110,6 +113,33 @@ public Observable = function (event: Event) -> proposition Type {
         .Joined { Empty }
     }
 };
+
+// The progress of a turn: an event of what it did, `did`, that `Observable`
+// holds of. It is a hole the checker decides.
+#[role(Progress)]
+public Progress = function (did: List(Event)) -> proposition Type {
+    match did {
+        .Nil { Empty }
+        .Prepend(event, rest) { Or(Observable(event), self(rest)) }
+    }
+};
+
+// A turn of a server loop: the `Effects` at a call of the loop's name, given
+// back as it is, whose trace `now` is what the turn did in front of the trace
+// `done` at the head of the turn, with the proof that the turn made progress.
+// The checker gives it where a call of a loop does not go down, at the
+// binder of the `Effects` the loop carries, and the rules take such a call as
+// a turn of a server loop: its measure need not go down (values.md, How it
+// ends, 4).
+#[role(progressed)]
+public external progressed: tracked function (
+    done: List(Event),
+    did: List(Event),
+    now: List(Event) = _,
+    grown: now == append(did, done) = _,
+    effects: Effects(now) = _,
+    progress: Progress(did) = _,
+) -> Effects(now);
 
 // ---- Stopping --------------------------------------------------------------
 // `exit` ends the process with a status, and never returns. It gives an

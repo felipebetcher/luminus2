@@ -1,7 +1,7 @@
 //! The atomic region (`language/concurrency.md`, Invariants): while the
 //! `Opened` of an invariant whose kind is not `.Local` is held, nothing
-//! runs but one atomic instruction, operations on values, and what is no
-//! instruction.
+//! runs but one atomic instruction, the resolution of a prophecy,
+//! operations on values, and what is no instruction.
 //!
 //! **What is held.** An `Opened` (`Known::Opened`) is held from the
 //! binder it is bound to until its use. Its kind is read where it is
@@ -9,11 +9,20 @@
 //! and any other, a kind not known among them, is `.Atomic`.
 //!
 //! **What runs there.** Each call of a function that runs is an
-//! `Event::Call`. One that is an instruction on values
-//! (`Instruction::Value`) costs nothing; an atomic or a sequential one
+//! `Event::Call`. A machine operation on values (`Instructed::OnValues`)
+//! costs nothing: its declaration says it reads and writes no memory,
+//! and its type that it takes and gives no token, so it commutes with
+//! the open and the close, as a pure step does in Iris, whose rule for
+//! a pure step holds at any mask (`wp_pure_step_fupd`, Jung et al.,
+//! *Iris from the Ground Up*, JFP 2018). The resolution of a prophecy
+//! (`Instruction::Resolution`) costs nothing either: it is made with the
+//! region's instruction, as `Resolve` of Iris's HeapLang wraps an
+//! atomic step and nests (Jung et al., *The Future is Ours*, POPL
+//! 2020). An atomic or a sequential instruction
 //! spends the one instruction of the region, which every `Opened` held
 //! shares, nested ones included, until none is held; a second one, and
-//! any other call that runs, is LUS4024 (`StepWhereOpened`). Under a
+//! any other call that runs, is LUS4024 (`StepWhereOpened`). A call of a
+//! function of the program is such a call whatever its body. Under a
 //! `.Sequential(cells)` the instruction is a sequential one at an
 //! address that reduces to one of `cells`, of each such `Opened` held,
 //! else LUS4029 (`InstructionNotAdmitted`). A read or a write of a cell
@@ -52,7 +61,7 @@
 
 use super::{Analysis, At, Match, Paths, Rule, Using};
 use crate::layer::Counting;
-use crate::log::{Event, Framed};
+use crate::log::{Event, Framed, Instructed};
 use crate::value::Value;
 use luminus_conversion::class::Held;
 use luminus_conversion::for_rules::ConvertingForRules;
@@ -224,7 +233,7 @@ impl<'s> Analysis<'s> for Region {
         else {
             return Ok(());
         };
-        if let Some((Instruction::Observation, _)) = instruction {
+        if let Some(Instructed::Named(Instruction::Observation, _)) = instruction {
             check.count.place = place;
             let given = self.given_at(paths);
             if given.is_none() || self.state.spent.is_none() || self.state.observed {
@@ -241,13 +250,16 @@ impl<'s> Analysis<'s> for Region {
         };
         check.count.place = place;
         let at = match instruction {
-            Some((Instruction::Value | Instruction::Observation, _)) => return Ok(()),
+            Some(
+                Instructed::OnValues
+                | Instructed::Named(Instruction::Observation | Instruction::Resolution, _),
+            ) => return Ok(()),
             None => {
                 check.fault(FaultKind::StepWhereOpened, None, Some(given));
                 return Ok(());
             }
-            Some((Instruction::Atomic, _)) => None,
-            Some((Instruction::Sequential { .. }, at)) => Some(at),
+            Some(Instructed::Named(Instruction::Atomic, _)) => None,
+            Some(Instructed::Named(Instruction::Sequential { .. }, at)) => Some(at),
         };
         if self.state.spent.is_some() {
             check.fault(FaultKind::StepWhereOpened, None, Some(given));

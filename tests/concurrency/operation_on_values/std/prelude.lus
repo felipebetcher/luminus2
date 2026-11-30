@@ -1,0 +1,22 @@
+// A prelude of the program's own whose declarations say they are machine
+// operations on values: one whose type takes and gives no value used once
+// is one, and one that takes or gives a token, or runs nothing, is refused
+// at its attribute (syntax.md, Attributes).
+
+public external Word: free Type;
+public external Token: tracked Type;
+
+#[operation_on_values]
+public external mixed: function (a: Word, b: Word) -> Word;
+
+// It takes a token: it may touch what the token is the right to.
+#[operation_on_values] //~ ERROR LUS1015
+public external spends: function (a: Word, token: Token) -> Word;
+
+// It gives one.
+#[operation_on_values] //~ ERROR LUS1015
+public external makes: function (a: Word) -> (b: Word, token: Token);
+
+// It runs nothing.
+#[operation_on_values] //~ ERROR LUS1015
+public external moves: tracked function (token: Token) -> Token;

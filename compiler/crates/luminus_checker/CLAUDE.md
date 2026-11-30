@@ -124,6 +124,9 @@ for. This crate shows the command what it calls and no more:
 - `rows`: the rows of a `match` and of a binding by a pattern, written as
   the one level of constructors the core sees, the driver of the
   rule of each split they write (`split_driven`).
+- `servers`: a call of a loop that is a turn of a server loop, whose
+  turn did an event `Observable` holds of, and the `Effects` it gives
+  through `progressed` (`language/values.md`, How it ends, 4).
 - `signatures`: the binders of a function type as the source writes
   them, walked by the drivers of `function_drivers`.
 - `some`: some value of a type, which is a tuple type to the rules,
@@ -145,6 +148,9 @@ for. This crate shows the command what it calls and no more:
   cell read for its tag through the access or the shell at the cell, and
   a catch-all name names the address.
 - `tuples`: a tuple type and a tuple value.
+- `waits`: a call of a loop that is a turn that waits, on an
+  observation of a signal the loop names, and the wait it gives
+  (`language/concurrency.md`, A turn that waits).
 - `writes`: a write to a local, a part that writes, the ends of a part
   (`Ends`, `exit`, `hand_on`), and the scope rebound over the binders of
   a loop, written by `Rebinding` (`luminus_checker_asking`, `heads.rs`).

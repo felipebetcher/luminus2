@@ -1,0 +1,42 @@
+// values.md, How it ends, 4, with Exits: a server loop may also leave by a
+// `break`, and the trace after it is the one at the entry with what the
+// turns did in front (syntax.md, Where paths meet, Logs).
+//~ RULE values.md#loop/how-it-ends
+(ThreadId) = std.invariant;
+(Event, Effects, puts) = std.effects;
+(Obligations) = std.threads;
+// Each turn puts, and the loop leaves where `stop` says so.
+serve_until = function (done: List(Event) = _, effects: Effects(done) = _, stop: u64, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _)
+    -> (effects: Effects(append(_, done)) = _, obligations = _) {
+    loop tick {
+        puts(text = "tick");
+        match stop == 0 {
+            .Yes { tick.break() }
+            .No { tick() }
+        }
+    };
+    (effects = _, obligations = _)
+};
+// Its caller reads the trace it gives back, and puts after it.
+caller = function (done: List(Event) = _, effects: Effects(done) = _, stop: u64, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _)
+    -> (effects: Effects(append(_, done)) = _, obligations = _) {
+    serve_until(stop);
+    puts(text = "done");
+    (effects = _, obligations = _)
+};
+// A server loop whose turn calls one: what the call did is not known, and
+// the put after it is the turn's event.
+again = function (done: List(Event) = _, effects: Effects(done) = _, stop: u64, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) {
+    loop round {
+        serve_until(stop);
+        puts(text = "round");
+        round()
+    }
+};
+// What the call did alone is not known to hold an event.
+unknown = function (done: List(Event) = _, effects: Effects(done) = _, stop: u64, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) {
+    loop round { //~ ERROR LUS5005
+        serve_until(stop);
+        round()
+    }
+};

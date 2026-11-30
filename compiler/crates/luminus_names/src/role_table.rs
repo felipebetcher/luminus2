@@ -170,8 +170,9 @@ roles! {
     Sliceable = "Sliceable": "ghost function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type) -> free Type" { 0: "function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type, cut: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), cells: ghost Array(T, n), part: Part, k: Natural, within: k <= n = _, access: Token(Array(T, n), at, cells, part)) -> (left: Token(Array(T, k), at_offset(at, 0, count = k), take(k, cells), part), right: Token(Array(T, truncated_difference(n, k)), at_offset(at, k, count = truncated_difference(n, k)), drop(k, cells), part)), mend: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), cells: ghost Array(T, n), part: Part, k: Natural, within: k <= n = _, left: Token(Array(T, k), at_offset(at, 0, count = k), take(k, cells), part), right: Token(Array(T, truncated_difference(n, k)), at_offset(at, k, count = truncated_difference(n, k)), drop(k, cells), part)) -> (access: Token(Array(T, n), at, cells, part)), as_cell: tracked function (T: linear Type, at: Pointer(Array(T, 1)), cells: ghost Array(T, 1), part: Part, access: Token(Array(T, 1), at, cells, part)) -> (cell: Token(T, at_cell(at, 0), content_at(cells, 0), part)), as_array: tracked function (T: linear Type, at: Pointer(Array(T, 1)), cells: ghost Array(T, 1), part: Part, cell: Token(T, at_cell(at, 0), content_at(cells, 0), part)) -> (access: Token(Array(T, 1), at, cells, part)), spread: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), access: Token(Array(T, n), at, .Uninitialized, 1)) -> (access: Token(Array(T, n), at, [.Uninitialized; n], 1)), gather: tracked function (T: linear Type, n: Natural, at: Pointer(Array(T, n)), access: Token(Array(T, n), at, [.Uninitialized; n], 1)) -> (access: Token(Array(T, n), at, .Uninitialized, 1))) -> Sliceable(Token)" },
     Reinterpretable = "Reinterpretable": "ghost function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type) -> free Type" { 0: "function (Token: function (T: Type, at: Pointer(T), content: Content(T), part: Part) -> tracked Type, as_bytes: tracked function (T: Type = _, at: Pointer(T), content: Content(T) = _, access: Token(T, at, content, 1) = _) -> _, as_full_bytes: tracked function (T: Type = _, at: Pointer(T), item: ghost T = _, part: Part, filled: Filled(item) = _, access: Token(T, at, .Initialized(item), part)) -> _, as_value: tracked function (T: Type, raw: Pointer(Array(Byte, size_of(layout(T)))), bytes: ghost Array(Byte, size_of(layout(T))) = _, part: Part = _, valid: Valid(T, bytes) = _, kept: Kept(T, bytes, part) = _, aligned: _ = _, access: Token(Array(Byte, size_of(layout(T))), raw, bytes, part)) -> _, as_uninitialized: tracked function (T: Type = _, raw: Pointer(Array(Byte, size_of(layout(T)))), whole: whole(layout(T)) == .Yes = _, aligned: _ = _, access: Token(Array(Byte, size_of(layout(T))), raw, [.Uninitialized; size_of(layout(T))], 1) = _) -> _) -> Reinterpretable(Token)" },
     EqualContentsGiveEqualArrays = "equal_contents_give_equal_arrays": "function (T: linear Type = _, n: Natural = _, a: ghost Array(T, n) = _, b: ghost Array(T, n) = _, same: Equal(T = List(Content(T)), a, b)) -> a == b",
-    // The token of an invariant that is open, and the instructions of the
-    // target an atomic region admits (`luminus_rules`, `replay/region.rs`).
+    // The token of an invariant that is open, the instructions of the
+    // target an atomic region admits, and the resolution of a prophecy it
+    // admits (`luminus_count`, `replay/region.rs`).
     Opened = "Opened": "function (name: _, kind: Kind, thread: ThreadId, bound: Bound) -> tracked Type",
     Fence = "fence",
     Load = "load",
@@ -184,6 +185,7 @@ roles! {
     SequentialStore = "sequential_store",
     SequentialCompareExchange = "sequential_compare_exchange",
     SequentialReadModifyWrite = "sequential_read_modify_write",
+    Resolve = "resolve",
     // A turn that waits (`language/concurrency.md`, A turn that waits): the
     // signals a loop names, the observation a region admits after its
     // instruction, its token, and the wait the checker gives where a call
@@ -192,6 +194,13 @@ roles! {
     Observe = "observe",
     Observed = "Observed": "function (signal: Signal) -> tracked Type",
     Waited = "waited",
+    // A server loop (`language/values.md`, How it ends, 4): the events that
+    // are progress, the progress of a turn, a hole the checker decides, and
+    // the `Effects` the checker gives where a call of a loop progressed
+    // (`luminus_rules`, `join.rs`).
+    Observable = "Observable": "function (event: Event) -> proposition Type",
+    Progress = "Progress": "function (did: List(Event)) -> proposition Type",
+    Progressed = "progressed": "tracked function (done: List(Event), did: List(Event), now: List(Event) = _, grown: now == append(did, done) = _, effects: Effects(now) = _, progress: Progress(did) = _) -> Effects(now)",
     // The formers of the backend's table, which `layout` reads
     // (`language/compilation.md`, Layout), and `layout` itself.
     Pointer = "Pointer",

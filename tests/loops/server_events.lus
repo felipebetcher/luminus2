@@ -1,0 +1,23 @@
+// values.md, How it ends, 4, and library.md, The trace: `Observable` says no
+// of the start and the end of a thread, so a turn whose only events are
+// those does not make a server loop's measure go down: LUS5005. A turn that
+// does an event `Observable` holds of, among others, does.
+//~ RULE library.md#the-trace
+(ThreadId) = std.invariant;
+(Event, Effects, puts, fork_effects, join_effects) = std.effects;
+(Obligations) = std.threads;
+forks = function (done: List(Event) = _, effects: Effects(done) = _, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) {
+    loop again { //~ ERROR LUS5005
+        (child) = fork_effects();
+        join_effects(child);
+        again()
+    }
+};
+forks_and_puts = function (done: List(Event) = _, effects: Effects(done) = _, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) {
+    loop again {
+        puts(text = "forking");
+        (child) = fork_effects();
+        join_effects(child);
+        again()
+    }
+};

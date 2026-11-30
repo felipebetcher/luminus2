@@ -1,0 +1,42 @@
+// values.md, How it ends, 4: a server loop's thread owes nothing at each
+// call of its name. A loop whose turns each do an observable event, where
+// the thread owes a signal at a call, or holds no `Obligations` to show it
+// owes nothing, is no server loop: LUS5005.
+//~ RULE values.md#loop/how-it-ends
+(ThreadId) = std.invariant;
+(Event, Effects, puts) = std.effects;
+(Obligations, make_signal, set_signal) = std.threads;
+// The thread owes a signal at the entry, so at every call.
+owes_before = function (done: List(Event) = _, effects: Effects(done) = _, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) {
+    signal = make_signal(level = .(first = 1, second = 0));
+    loop tick { //~ ERROR LUS5005
+        puts(text = "tick");
+        tick()
+    }
+};
+// A turn makes a signal and calls the loop owing it.
+owes_inside = function (done: List(Event) = _, effects: Effects(done) = _, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) {
+    loop tick { //~ ERROR LUS5005
+        signal = make_signal(level = .(first = 1, second = 0));
+        puts(text = "tick");
+        tick()
+    }
+};
+// A turn makes a signal and sets it before the call: it owes nothing there.
+// The turn changes what the thread owes and changes it back, which the
+// carried type opens, so the loop states it as an invariant.
+sets_inside = function (done: List(Event) = _, effects: Effects(done) = _, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) {
+    loop tick (owes: Obligations(thread, .Nil)) {
+        (signal = made) = make_signal(level = .(first = 1, second = 0));
+        puts(text = "tick");
+        set_signal(signal = made);
+        tick()
+    }
+};
+// No `Obligations` says what the thread owes.
+holds_none = function (done: List(Event) = _, effects: Effects(done) = _) {
+    loop tick { //~ ERROR LUS5005
+        puts(text = "tick");
+        tick()
+    }
+};

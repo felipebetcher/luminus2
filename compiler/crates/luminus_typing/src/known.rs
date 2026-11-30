@@ -6,6 +6,7 @@
 use crate::layer::Typing;
 use crate::value::Value;
 use luminus_conversion::for_rules::ConvertingForRules;
+use luminus_count::log::Instructed;
 use luminus_terms::Instruction;
 use luminus_terms::Known;
 use luminus_work::for_rules::WorkForRules;
@@ -50,18 +51,27 @@ impl<'s> Typing<'s> {
         Ok(Some(self.argument_at(arguments, 0)?))
     }
 
-    /// The instruction of the target a callee is, where it is one, with
-    /// the address a sequential one is given (`Known::Instruction`). O(1).
+    /// What a callee is to an atomic region, where it is more than a
+    /// call that runs: a machine operation on values, which its
+    /// declaration states (`Declaration::External`, `on_values`), or what
+    /// its role states, with the address a sequential instruction is
+    /// given (`Known::Instruction`). O(1).
     pub(crate) fn instruction(
         &mut self,
         function: Value,
         telescope: &luminus_conversion::telescope::Telescope,
-    ) -> Result<Option<luminus_count::log::Instructed>, Wrong> {
+    ) -> Result<Option<Instructed>, Wrong> {
         let Value::Rigid(rigid) = self.evaluating(|machine, work| machine.force(work, function))?
         else {
             return Ok(None);
         };
         let global = self.state().region()[rigid].global();
+        if let Some(luminus_terms::Declaration::External {
+            on_values: true, ..
+        }) = self.state().declaration(self.work(), global)
+        {
+            return Ok(Some(Instructed::OnValues));
+        }
         let Some(Known::Instruction(instruction)) = self.known_name(global) else {
             return Ok(None);
         };
@@ -72,8 +82,8 @@ impl<'s> Typing<'s> {
                     .then(|| self.state().region().value(given.start() + u32::from(at)))
                     .flatten()
             }
-            Instruction::Value | Instruction::Atomic | Instruction::Observation => None,
+            Instruction::Atomic | Instruction::Observation | Instruction::Resolution => None,
         };
-        Ok(Some((instruction, at)))
+        Ok(Some(Instructed::Named(instruction, at)))
     }
 }

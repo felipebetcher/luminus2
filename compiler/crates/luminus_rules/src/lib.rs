@@ -122,7 +122,7 @@ pub use luminus_typing::shape::{
 };
 pub use luminus_typing::tags::{Tag, TagPart};
 pub use luminus_typing::termination::{
-    AwaitedBody, AwaitedSignature, CycleMention, Handed, Passed, goes_down, waits,
+    AwaitedBody, AwaitedSignature, CycleMention, Handed, Passed, goes_down, progresses, waits,
 };
 pub use luminus_typing::typed::{Checked, CheckedWaits, Expected, HoldsWhat, Mismatched, Typed};
 pub use luminus_typing::waiting::Fitted;

@@ -1,0 +1,61 @@
+// values.md, How it ends, 4: a read that fails with `.WouldBlock` is no
+// event, so a loop that polls states a limit, and its measure is the turns
+// left. `read_now` reads what came, where something did: only a read that
+// came back with bytes is in front of the trace.
+//~ RULE values.md#loop/how-it-ends
+(ThreadId) = std.invariant;
+(Event, Effects) = std.effects;
+(Obligations) = std.threads;
+
+Polled = free type { Read(bytes: List(u8)), WouldBlock };
+after_poll = function (stream: i32, polled: Polled, done: List(Event)) -> List(Event) {
+    match polled {
+        .Read(bytes) { .Prepend(.Read(stream, bytes), done) }
+        .WouldBlock { done }
+    }
+};
+external read_now: function (done: List(Event) = _, effects: Effects(done) = _, stream: i32)
+    -> (polled: Polled, effects: Effects(after_poll(stream, polled, done)));
+
+Got = free type { Got(bytes: List(u8)), TimedOut };
+
+// The loop that polls, with its limit.
+poll = function (done: List(Event) = _, effects: Effects(done) = _, stream: i32, limit: u64)
+    -> (effects: Effects(append(_, done)) = _, got: Got) {
+    tries: u64 = 0;
+    got: Got = loop poll {
+        (polled) = read_now(stream);
+        match polled {
+            .Read(bytes) { poll.break(.Got(bytes)) }
+            .WouldBlock {
+                .Yes = tries < limit else { .No { poll.break(.TimedOut) } };
+                mutable tries = tries + 1;
+                poll()
+            }
+        }
+    };
+    (got)
+};
+// The same with no limit, though the thread owes nothing.
+spin = function (done: List(Event) = _, effects: Effects(done) = _, stream: i32, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _)
+    -> (effects: Effects(append(_, done)) = _, obligations = _, got: Got) {
+    got: Got = loop poll { //~ ERROR LUS5005
+        (polled) = read_now(stream);
+        match polled {
+            .Read(bytes) { poll.break(.Got(bytes)) }
+            .WouldBlock { poll() }
+        }
+    };
+    (got)
+};
+// A loop that reads without end: a turn that read bytes is an event, and
+// one that would block is none.
+echo = function (done: List(Event) = _, effects: Effects(done) = _, stream: i32, thread: ThreadId = _, obligations: Obligations(thread, .Nil) = _) {
+    loop serve { //~ ERROR LUS5005
+        (polled) = read_now(stream);
+        match polled {
+            .Read(bytes) { serve() }
+            .WouldBlock { serve() }
+        }
+    }
+};

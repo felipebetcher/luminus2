@@ -582,8 +582,17 @@ other is accepted by the first that holds:
    and the thread owes nothing at each call of its name. Its measure is the
    observable events left before an arbitrary N-th one. A turn may instead
    keep the events and make a limit go down, which a turn with an event may
-   set again. The measure is then the pair of the events left and the turns
-   left, in lexicographic order. A read that fails with `.WouldBlock` is no
+   set again, to any value. The measure is then the pair of the events left
+   and the turns left, in lexicographic order. A turn's `did` is found at
+   the call as at an exit: the trace at the head of the turn taken off the
+   trace at the call ([Where paths meet](syntax.md#where-paths-meet)). The
+   thread owes nothing where the loop carries the `Obligations` of its
+   thread with nothing owed, as an `unbounded` loop does
+   ([Termination](syntax.md#termination), May not end). A turn that changes
+   what the thread owes and changes it back opens it in the carried type,
+   so the loop states it as an invariant, `owes: Obligations(thread, .Nil)`.
+   A loop that does not carry it is no server loop. A read that fails with
+   `.WouldBlock` is no
    event, so a loop that polls states a limit, and its measure is the turns
    left:
 

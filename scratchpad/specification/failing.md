@@ -242,6 +242,25 @@ What fails now: the class order).
   `converts_where_it_stands`) to say how it reads as it stands. The
   place of a step that waits does not close it: the exit is read where
   it stands, and nothing is written in front of it that is missing.
+- `loops/trace_after_a_call.lus`. syntax.md, Where paths meet, Logs: a
+  turn that puts, then calls a function whose trace is not known, is
+  accepted. The compiler says LUS2001 at the call of the loop, with no
+  types named; it is so for an `unbounded` loop, and was before the
+  server loop. The trace at the call is `append(d, .Prepend(.Put, t))`,
+  whose taking off regroups by the law of associativity, and the cast it
+  writes is refused. Where the put comes after the call, as
+  `.Prepend(.Put, append(d, t))`, no law is read and the loop passes
+  (`loops/server_break.lus`, `again`). Not read further.
+- `loops/server_after_calls.lus`. values.md, How it ends, 4: a turn that
+  calls two functions whose traces are not known, then puts, holds the put
+  in its `did`, and the loop is a server loop. The compiler says LUS5005:
+  taking the trace at the head off the trace at the call regroups the two
+  calls by the law of associativity, and the checker reads a turn as a
+  server turn only where no law is read (`luminus_checker`, `servers.rs`).
+  Casting the token along the taking off before `progressed`, and back
+  after, was tried: the rules refuse the first cast as a mismatch, though
+  the head's casts of the same law pass, and why was not found. The same
+  turn in an `unbounded` loop passes.
 - `memory/field_address_after_the_tag.lus`, `after`. memory.md, A variant
   in a cell: `p.guest.pointer` names the field of `.Taken` whatever the
   cell holds, and a read through it needs an access cut at `.Taken`
@@ -413,7 +432,7 @@ on its own. A class names the program that shows it alone.
   is `move_out`. `memory/linear_local_with_an_address.lus` (LUS4001: the
   value written into the cell where it is bound is not counted).
   `luminus_checker`, `cells.rs`.
-- **1. A fact of a branch is not read in a lambda.** `memory.lus` 2330,
+- **1. A fact of a branch is not read in a lambda.** `memory.lus` 2341,
   LUS3001: `past` of `.Yes(proof = past)` is not among the hypotheses of
   the hole in `function (meet) { absurd() }`. proofs.md, Hypotheses.
   `arithmetic/branch_fact_in_a_lambda.lus`. `luminus_checker_search`,
@@ -551,11 +570,11 @@ The library now says what the text says: `threads.lus` has `Level`,
 to owe, `join` asks `Below` of the level of that end, and `Blocking` is
 gone from `effects.lus`, `threads.lus`, `system.lus`, `mutex.lus` and the
 examples, which hold the `Obligations` their `unbounded` loops and their
-waits on the outside world ask. `effects.lus` has `Observable`. What the
+waits on the outside world ask. `effects.lus` has `Observable`, a role. What the
 checker does not ask yet, and so stays unverified:
 
-- No declaration carries `#[role(...)]` for `Below`, `make_signal`,
-  `set_signal` or `Observable`: library.md lists them as roles, and a role
+- No declaration carries `#[role(...)]` for `Below`, `make_signal` or
+  `set_signal`: library.md lists them as roles, and a role
   the checker does not know is LUS1015 (library.md, Roles). Defect: the
   checker's table of roles (`luminus_names`, `role_table.rs`).
 - `examples/flag.lus`, built: `main` holds its `Mask` and `Obligations`
@@ -563,21 +582,20 @@ checker does not ask yet, and so stays unverified:
   of the text, each a class of The library and the examples, above:
   `fill = function () { }` of `start`, and `run = set` of
   `threads.start`.
-- A server loop (values.md, How it ends, 4) is not read: `loops/server.lus`,
-  `serve`, is LUS5005 where the text accepts it. It has no verdict in the
-  rules: a join point ends by an order of its binders, by a turn that
-  waits, or is `unbounded` (`luminus_typing`, `join.rs`). What a server
-  loop asks of each call, that the turn's `did` holds an event
-  `Observable` holds of, is a fact of two traces, the one at the head of
-  the turn and the one the call passes, and the call's arguments name only
-  the second: a binder of the join point cannot name the caller's. The
-  rule must read it at each call, as `goes_down` reads a structural
-  descent, from evidence the checker states with the block (a proof of
-  progress for each call, over the head's binder and the call's argument
-  of the trace, whose type names the role `Observable`, which no
-  declaration plays yet), and its ending kind is a third `JoinEnds`, which
-  carries the `Obligations` as `unbounded` does and makes nothing around
-  it one that may not end.
+- A server loop (values.md, How it ends, 4) is read
+  (`tests/loops/server*.lus`), but the library's reads do not say what
+  the text says of them. `Observable` says yes of every `.Read`, and
+  `read` and `recv` of `system.lus` write `.Read(descriptor, fresh)` in
+  front of the trace whether they fail or not, so a read that fails with
+  `.WouldBlock` is an event there, which the text says it is not. No
+  program meets it today: both are private, and every public function
+  over them gives `Effects(append(_, done))`, whose `did` no turn reads,
+  so a turn that reads by them does no event the checker sees. A read
+  whose trace follows its outcome, as `read_now` of
+  `tests/loops/server_poll.lus`, says it; `read_bytes` and the others then
+  find their `did` by taking `done` off a trace that waits on the outcome,
+  which the taking off does not read. Defect: `system.lus`, the type of
+  `read` and `recv`.
 - `library/mutex.lus`'s `lock` still spins `unbounded`. A turn that waits
   is read now (`tests/concurrency/turn_that_waits.lus`), but `lock` is no
   such loop. Its turns wait on the thread that holds the mutex, and each

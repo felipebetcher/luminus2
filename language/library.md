@@ -121,8 +121,10 @@ file binds that name to. The roles are:
 - `Invariant`, its `Kind`, whose constructors are `.Atomic`, `.Local` and
   `.Sequential` in that order, `Opened`,
   `Mask`, `create`, `Trade` and `make`, the instructions of `atomic.lus`,
-  atomic and sequential, and the instructions on values an atomic region
-  admits ([Invariants](concurrency.md#invariants));
+  atomic and sequential, and `resolve` of `prophecy.lus`, the resolution of a
+  prophecy an atomic region admits ([Invariants](concurrency.md#invariants)).
+  An operation on values that region admits plays no role: its declaration
+  says what it is ([Attributes](syntax.md#definitions));
 - `Obligations`, `Signal`, `Below`, `make_signal`, `set_signal`, `spawn` and
   `join`, and the signals a loop waits on, `WaitsOn`, with `observe`, the
   token `Observed` it gives and the wait `waited`
@@ -130,7 +132,9 @@ file binds that name to. The roles are:
 - what the body of `main` is entered under: `Mask`, with the names it reads,
   `ThreadId`, `first` and `Bound`, whose constructors are `.Top` and `.At` in
   that order, and `Device` ([`main`](#main));
-- `Effects` and `Observable` ([The trace](#the-trace)), `static`
+- `Effects`, `Observable`, with `Progress`, the progress of a turn, and
+  `progressed`, the `Effects` a turn of a server loop gives at a call of its
+  name ([The trace](#the-trace)), `static`
   ([Constants and keys](values.md#constants-and-keys)) and `alloca`
   ([The stack](#the-stack)).
 
@@ -194,10 +198,15 @@ conversion checks them.
 An event is **observable** where the role `Observable`, a definition of
 `effects.lus` from an event to a proposition, decides it: the library's says
 yes of a read, a write and a put, and no of `Spawned`, `Joined` and a read
-that does not wait and fails with `.WouldBlock`. Of the events a turn's `did`
-holds, one that `Observable` holds of is the turn's progress, a hole of
-[Decided holes](proofs.md#decided-holes). A loop with no measure whose every turn does an
-observable event is accepted as [How it ends](values.md#loop) says.
+that does not wait and fails with `.WouldBlock`. Only a function that runs
+makes an event it holds of. Of the events a turn's `did` holds, one that
+`Observable` holds of is the turn's progress, `Progress(did)` of
+`effects.lus`, a hole of [Decided holes](proofs.md#decided-holes). A loop
+with no measure whose every turn does an observable event is accepted as
+[How it ends](values.md#loop) says: at a call of its name the checker gives
+the `Effects` through `progressed`, which takes the trace at the head of the
+turn and the turn's `did` and holds that proof, and the call's measure need
+not go down.
 
 ## The stack
 

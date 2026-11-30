@@ -489,7 +489,16 @@ wait the library makes of it and of an observation, which the call
 spends (`luminus_typing`, `termination.rs`, `Passed::Waited`); an
 observation stands only after the one instruction of an atomic region
 (`replay/region.rs`). The checker gives the wait where an observation of
-a signal the loop names is in hand (`luminus_checker`, `waits.rs`). An evaluated sequence gives its name
+a signal the loop names is in hand (`luminus_checker`, `waits.rs`). A
+call that does not go down is a turn of a server loop where it gives, at
+an `Effects` the loop carries, what `progressed` gives of the trace that
+binder has at the head of the turn, read through the casts of the head,
+and the join point carries `Obligations(_, .Nil)` (`luminus_typing`,
+`termination.rs`, `Passed::Progressed`); the type of `progressed`, which
+the checker checks at its role, says the turn did an event `Observable`
+holds of. The checker gives it where the trace at the head taken off the
+trace at the call holds such an event (`luminus_checker`, `servers.rs`).
+An evaluated sequence gives its name
 a head that opens behind the guard of a list, so nothing holds a cycle.
 A write to a local is a new binding of the name; a part that writes a
 local bound outside it gives what is read of its writes beside its

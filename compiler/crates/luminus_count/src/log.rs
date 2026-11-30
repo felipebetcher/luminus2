@@ -510,9 +510,17 @@ impl Obligation {
     }
 }
 
-/// An instruction of the target a call is, with the address a
-/// sequential one is given (`Known::Instruction`).
-pub type Instructed = (Instruction, Option<Value>);
+/// What a call is to an atomic region, where it is more than a call
+/// that runs (`language/concurrency.md`, Invariants).
+#[derive(Clone, Copy, Debug)]
+pub enum Instructed {
+    /// A machine operation on values, which its declaration states
+    /// (`Declaration::External`, `on_values`).
+    OnValues,
+    /// What a role states the callee is (`Known::Instruction`), with
+    /// the address a sequential instruction is given.
+    Named(Instruction, Option<Value>),
+}
 
 /// What a part is given to, which says how the value it is a part of
 /// holds it. It is asked, never matched: each question of it is a
@@ -3086,7 +3094,10 @@ impl<'s> Counting<'s> {
         let erased = kind == Kind::Erased;
         let checked = kind == Kind::Checked;
         // An observation runs nothing, and the atomic region places it.
-        let observes = matches!(instruction, Some((Instruction::Observation, _)));
+        let observes = matches!(
+            instruction,
+            Some(Instructed::Named(Instruction::Observation, _))
+        );
         if erased || no_term || checked || runs || observes {
             self.log(Event::Call {
                 erased,

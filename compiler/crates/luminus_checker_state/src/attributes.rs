@@ -44,6 +44,11 @@
 //! the monoid its index grows by, which `luminus_checker_asking`, `log_entries.rs` writes and the
 //! block states on the former once it is declared (`Stated::logs`); a
 //! name that is no binder of it, or one named twice, is LUS1015.
+//! `operation_on_values` stands before an `external` whose type the rules
+//! find a function that runs and takes and gives no value used once
+//! (`operation_on_values_fits`), and the declaration states it
+//! (`Declaration::External`), which the atomic region reads
+//! (`luminus_count`, `replay/region.rs`); elsewhere it is LUS1015.
 //!
 //! The attributes before a forward declaration are the definition's
 //! (`language/syntax.md`, Attributes): they are read at the declaration,
@@ -100,6 +105,8 @@ enum Reading {
     Instance,
     /// The definition unfolds only on closed arguments.
     OnlyWhenClosed,
+    /// The declared function is a machine operation on values.
+    OnValues,
     /// The indices of a former that are logs, each with its monoid.
     Log,
 }
@@ -135,6 +142,8 @@ enum Place {
     DefinitionOrExternal,
     /// A definition or an `external` in a file under the root `std`.
     Library,
+    /// An `external` in a file under the root `std`.
+    LibraryExternal,
     /// A definition of a `function`.
     Function,
     /// An `external` that gives a sort.
@@ -178,6 +187,13 @@ const TABLE: &[Entry] = &[
         place: Place::Library,
         reading: Reading::Role,
         says: "`role(name)` stands before a definition or an `external` in a file under the root `std`",
+    },
+    Entry {
+        name: "operation_on_values",
+        arguments: Shape::None,
+        place: Place::LibraryExternal,
+        reading: Reading::OnValues,
+        says: "`operation_on_values` takes no arguments and stands before an `external` of a function that runs, in a file under the root `std`, whose type takes and gives no value used once: no token and no access",
     },
     Entry {
         name: "instance",
@@ -305,6 +321,8 @@ pub struct Attributes {
     pub role: Option<(Role, Node)>,
     /// `instance`, where it is written.
     pub instance: Option<Node>,
+    /// `operation_on_values`, where it is written.
+    on_values: Option<Node>,
     /// `log(binder = monoid, ...)`, and each binder named with the value
     /// of its monoid, which `logs_declared::declared` reads once the former
     /// is declared.
@@ -374,6 +392,7 @@ pub fn read(
             (Place::Type | Place::Former, Target::Definition { type_, .. }) => type_,
             (Place::Definition | Place::DefinitionOrExternal, Target::Definition { .. }) => true,
             (Place::Library, _) => library,
+            (Place::LibraryExternal, Target::External) => library,
             _ => false,
         };
         if !stands {
@@ -391,6 +410,7 @@ pub fn read(
                 read.log = Some((node, logs));
             }
             Reading::Code => read.runs = Some(node),
+            Reading::OnValues => read.on_values = Some(node),
             Reading::Instance => read.instance = Some(node),
             Reading::Depth => {
                 let entry = statement.entry(arguments[0]);
@@ -488,18 +508,30 @@ pub fn read(
 /// that the admissions has said what it is: its kind, whether it gives a
 /// sort, and the names of its binders, which `polarity` and `depth` name.
 /// The answer is the polarity of each binder, which only a former
-/// declared with `polarity` states, and the binder `depth` names, whose
-/// type admission checks (`luminus_rules`, `admit.rs`).
+/// declared with `polarity` states, the binder `depth` names, whose
+/// type admission checks (`luminus_rules`, `admit.rs`), and whether the
+/// declaration is a machine operation on values, whose type the rules
+/// judge (`operation_on_values_fits`).
 pub fn placed(
     check: &mut Checker<'_>,
     attributes: &Attributes,
     (declared, type_): (&Declared, Option<luminus_rules::Value>),
-) -> Stopping<(Polarities, Option<u8>)> {
+) -> Stopping<(Polarities, Option<u8>, bool)> {
     if let Some(node) = attributes.runs
         && *declared != Declared::Function(Kind::Runs)
     {
         return Err(misplaced(check, entry_of(check, node), node));
     }
+    if let Some(node) = attributes.on_values {
+        let fits = match type_ {
+            Some(type_) => check.operation_on_values_fits(type_)?,
+            None => false,
+        };
+        if !fits {
+            return Err(misplaced(check, entry_of(check, node), node));
+        }
+    }
+    let on_values = attributes.on_values.is_some();
     let statement = check.state.statement;
     // A log stands before a former: a declaration that gives a sort.
     if let Some((node, _)) = attributes.log
@@ -534,7 +566,7 @@ pub fn placed(
         None => None,
     };
     let Some((node, named)) = &attributes.polarity else {
-        return Ok((Polarities::MIXED, depth));
+        return Ok((Polarities::MIXED, depth, on_values));
     };
     let mut polarities = Some(Polarities::MIXED);
     let mut stated: Vec<usize> = Vec::new();
@@ -554,7 +586,7 @@ pub fn placed(
         };
     }
     let polarities = polarities.ok_or_else(|| misplaced(check, entry_of(check, *node), *node))?;
-    Ok((polarities, depth))
+    Ok((polarities, depth, on_values))
 }
 
 /// An argument as its shape reads it.

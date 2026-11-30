@@ -205,6 +205,15 @@ says:
 - `role(name)`: the definition or declaration plays the role `name`
   ([Roles](library.md#roles)). It stands before a definition or an `external` in a
   file under the root `std`.
+- `operation_on_values`: the declared function is a machine operation on
+  values. The backend lowers it in place, as one instruction or none, and it
+  reads and writes no memory and calls nothing
+  ([Declared functions](compilation.md#declared-functions)), so a call of it
+  is a step that touches no memory and no token
+  ([Invariants](concurrency.md#invariants)). It stands before an `external` of
+  a function that runs, in a file under the root `std`, whose type takes and
+  gives no value used once (rule 6 of [Rules](theory.md#rules)): a token or
+  an access among its binders or in its result does not fit.
 - `instance`: the definition or declaration is in the table of instances
   ([Traits and instances](tokens.md#traits-and-instances)). It stands before a
   definition or an `external` whose type is a trait or a judgment at a
@@ -240,7 +249,8 @@ do not depend on a thread, is an instance of its judgment at the former
 ([What a type is made of](theory.md#what-a-type-is-made-of)), and the laws of
 a log are fields of its monoid.
 
-`rarely_called`, `instance` and `unfolds_only_when_closed` take no arguments.
+`rarely_called`, `operation_on_values`, `instance` and
+`unfolds_only_when_closed` take no arguments.
 A name that is no attribute is LUS1014. An attribute anywhere but where its
 entry says, with other arguments, or written twice, is LUS1015.
 
@@ -1338,7 +1348,9 @@ is LUS4001: an `Allocation` left there is a leak.
 
 Code ends. Every recursion and every loop goes down by a list (below) or by a
 measure ([How it ends](values.md#loop)), or each turn of a loop waits on a
-signal ([Waits](concurrency.md#waits)), unless a `loop` says `unbounded`. The
+signal ([Waits](concurrency.md#waits)) or does an observable event, as a
+server loop does ([How it ends](values.md#loop)), unless a `loop` says
+`unbounded`. The
 core accepts one kind of recursion: structural recursion on an inductive
 argument.
 

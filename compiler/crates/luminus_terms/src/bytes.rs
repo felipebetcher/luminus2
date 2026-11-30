@@ -43,7 +43,7 @@ use crate::store::{Entry, Node, Store, Tag, pack_target, unpack_target};
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
-pub const FORMAT: u32 = 8;
+pub const FORMAT: u32 = 10;
 
 /// The word of `Instruction::Observation`, past the words of a
 /// sequential instruction, `2` and the address's binder.
@@ -324,6 +324,7 @@ impl Out<'_> {
                 variadic,
                 polarities,
                 depth,
+                on_values,
             } => {
                 self.word(2);
                 self.term(type_);
@@ -332,6 +333,7 @@ impl Out<'_> {
                 let Polarities(bits) = polarities;
                 self.wide(bits);
                 self.word(depth.map_or(0, |depth| u32::from(depth) + 1));
+                self.word(u32::from(on_values));
             }
             Declaration::Former {
                 type_,
@@ -543,6 +545,7 @@ impl Out<'_> {
             Known::Shelled => self.word(48),
             Known::StaticCell => self.word(50),
             Known::Effects => self.word(51),
+            Known::Progressed => self.word(58),
             Known::Event => self.word(52),
             Known::Exited => self.word(53),
             Known::Result => self.word(54),
@@ -616,7 +619,7 @@ impl Out<'_> {
             Known::Instruction(instruction) => {
                 self.word(42);
                 match instruction {
-                    Instruction::Value => self.word(0),
+                    Instruction::Resolution => self.word(0),
                     Instruction::Atomic => self.word(1),
                     Instruction::Sequential { at } => self.word(2 + u32::from(at)),
                     Instruction::Observation => self.word(OBSERVATION),
@@ -835,12 +838,18 @@ impl In<'_> {
                     0 => None,
                     word => Some(u8::try_from(word - 1).map_err(|_| Unreadable)?),
                 };
+                let on_values = match self.word()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(Unreadable),
+                };
                 Declaration::External {
                     type_,
                     mark,
                     variadic,
                     polarities,
                     depth,
+                    on_values,
                 }
             }
             3 => Declaration::Former {
@@ -1080,7 +1089,7 @@ impl In<'_> {
             },
             41 => Known::Opened,
             42 => Known::Instruction(match self.word()? {
-                0 => Instruction::Value,
+                0 => Instruction::Resolution,
                 1 => Instruction::Atomic,
                 OBSERVATION => Instruction::Observation,
                 word => Instruction::Sequential {
@@ -1095,6 +1104,7 @@ impl In<'_> {
             48 => Known::Shelled,
             50 => Known::StaticCell,
             51 => Known::Effects,
+            58 => Known::Progressed,
             52 => Known::Event,
             53 => Known::Exited,
             54 => Known::Result,

@@ -202,7 +202,12 @@ An instruction is lowered in place at its instance, with no call. The table
 holds the operations of `fixed_integers.lus`, `floats.lus`, `simd.lus`,
 `memory.lus`, `bytes.lus`, `atomic.lus` and `device.lus`, and
 `prophecy.resolve`, which is nothing. `retype`, `bytes_of`, `value_at`,
-`bytes.pack` and `bytes.unpack` are no instruction. `size_word` and
+`bytes.pack` and `bytes.unpack` are no instruction. A declaration written
+`#[operation_on_values]` ([Attributes](syntax.md#definitions)) is in the
+table, and is lowered to one instruction or none that reads and writes no
+memory: the operations of `fixed_integers.lus`, `floats.lus` and `simd.lus`
+that take no token, and those of `memory.lus` and `bytes.lus` that compute an
+address, a size or a value from values. `size_word` and
 `align_word` are constants of each instance; for `Array(T, natural(count))`
 the size is the count times `size_word(T)`, checked. `device.read` and
 `device.write` are volatile. An
