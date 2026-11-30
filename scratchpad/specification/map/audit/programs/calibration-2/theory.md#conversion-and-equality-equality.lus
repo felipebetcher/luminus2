@@ -1,0 +1,29 @@
+// theory.md, Conversion and equality, Equality: the equality of two
+// applications of a `type` whose fields do not name a parameter "says nothing
+// of it" (Phantom): the constructor holds no field, so the equality holds.
+Phantom = ghost type (T: Type) { Phantom };
+
+// The hole as a statement: accepted.
+as_a_binding = function (A: Type, B: Type) -> Natural {
+    same: Equal(T = Type, Phantom(A), Phantom(B)) = _;
+    0
+};
+// That hole bound and given back: accepted.
+as_a_result_bound = function (A: Type, B: Type) -> Equal(T = Type, Phantom(A), Phantom(B)) {
+    same: Equal(T = Type, Phantom(A), Phantom(B)) = _;
+    same
+};
+// The same goal as the hole of the result, and as a lemma: LUS3002.
+as_a_result = function (A: Type, B: Type) -> Equal(T = Type, Phantom(A), Phantom(B)) { _ };  // LUS3002
+as_a_lemma: function (A: Type, B: Type) -> Equal(T = Type, Phantom(A), Phantom(B)) = _;      // LUS3002
+// controls: a field that names the parameter, and two different types, are
+// refused as a binding
+Holds = ghost type (T: Type) { Hold(value: T) };
+holds_as_a_binding = function (A: Type, B: Type) -> Natural {
+    same: Equal(T = Type, Holds(A), Holds(B)) = _;  // LUS3002
+    0
+};
+different = function (A: Type, B: Type) -> Natural {
+    same: Equal(T = Type, A, B) = _;                // LUS3002
+    0
+};

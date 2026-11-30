@@ -1,0 +1,30 @@
+// proofs.md, `Capturable`: "A fact `Capturable` or `Objective` in scope
+// answers for a part not decided", and (`Objective`) the facts in scope are
+// the hypotheses of a hole, so an erased field of a record in scope is one.
+
+Held = ghost type (S: ghost Type) { public (plain: Objective(S), value: S) };
+Thunk = function (S: ghost Type) -> ghost Type { function () -> S };
+
+// A fact given as a binder answers the lambda's capture.
+by_binder = function (S: ghost Type = _, plain: Objective(S), x: S) -> Thunk(S) {
+    function () { x }
+};
+// The same fact in a field of a record in scope answers the hole below, and
+// is refused at the lambda: LUS4028.
+as_a_hole = function (S: ghost Type = _, held: Held(S)) -> Objective(S) { _ };
+by_field = function (S: ghost Type = _, held: Held(S), x: S) -> Thunk(S) {
+    function () { x } // LUS4028
+};
+HeldC = ghost type (S: ghost Type) { public (plain: Capturable(S), value: S) };
+by_field_capturable = function (S: ghost Type = _, held: HeldC(S), x: S) -> Thunk(S) {
+    function () { x } // LUS4028
+};
+by_tuple = function (S: ghost Type = _, held: (plain: Objective(S), n: Natural), x: S) -> Thunk(S) {
+    function () { x } // LUS4028
+};
+
+// "decided as `Objective` is": the same part twice faults the checker
+// (LUS9003).
+Pair = type (A: Type, B: Type) { (first: A, second: B) };
+part_once = function (T: Type, c: Capturable(T)) -> Capturable(Pair(T, Natural)) { _ };
+part_twice = function (T: Type, c: Capturable(T)) -> Capturable(Pair(T, T)) { _ }; // LUS9003
