@@ -8,11 +8,16 @@
 //! Every place that reads a value as a number through its type asks here:
 //! the arithmetic states, of an equation or a difference of two values of
 //! the type, the one of their numbers, and of each number of a view it
-//! meets, its range (`luminus_checker_search`, `decided.rs`). Each is a call of a lemma of the
-//! prelude over the view (`Role::ViewEqual`, `ViewDiffer`, `ViewNotDiffer`,
-//! `ViewInRange`), so nothing here names a type of the library. This is
-//! Lean's `ToInt` as `grind` reads it: the view found once per type, and
-//! its range asserted of each atom.
+//! meets, its range (`luminus_checker_search`, `decided.rs`); decided
+//! equality asks the arithmetic of the numbers of two values that would
+//! make two calls one, and an equation of the numbers it proves makes the
+//! values one (`luminus_checker_search`, `equality.rs`). Each is a call of
+//! a lemma of the prelude over the view (`Role::ViewEqual`, `ViewDiffer`,
+//! `ViewNotDiffer`, `ViewInRange`, `ViewInjective`), so nothing here names
+//! a type of the library. This is Lean's `ToInt` as `grind` reads it: the
+//! view found once per type, its range asserted of each atom, and an
+//! equation of two values of the type that the e-graph and the arithmetic
+//! share read as one of their numbers.
 //!
 //! Time: three lookups and one application of the instance for the view;
 //! one application and one comparison for an atom.
@@ -36,14 +41,15 @@ pub struct ViewOf {
 }
 
 /// The view the table holds at the former of `type_`, where `type_` is a
-/// declared former applied and the instance's number system is the
-/// `Natural` or the `Integer`. None otherwise, and where the instance
-/// asks for more than the arguments of the former.
+/// declared former, applied or taking no argument, and the instance's
+/// number system is the `Natural` or the `Integer`. None otherwise, and
+/// where the instance asks for more than the arguments of the former.
 pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>> {
     let Some((trait_block, trait_member)) = check.state.role(Role::View) else {
         return Ok(None);
     };
-    let Some((former, Some(arguments))) =
+    // A former applied, or one that takes no argument, which stands bare.
+    let Some((former, arguments)) =
         crate::shapes::called(check, crate::shapes::Stands::AsItStands, type_)?
     else {
         return Ok(None);
@@ -62,9 +68,11 @@ pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>>
         Some(block) => check.rules.import(block, member),
         None => luminus_rules::terms::Target::Own(member),
     };
-    let mut values = Vec::with_capacity(arguments.count() as usize);
-    for position in 0..arguments.count() {
-        values.push(check.argument_at(arguments, position)?);
+    let mut values = Vec::new();
+    if let Some(arguments) = arguments {
+        for position in 0..arguments.count() {
+            values.push(check.argument_at(arguments, position)?);
+        }
     }
     let Some((view, view_type)) =
         crate::unify::applied(check, luminus_rules::Callee::Member(target), &values)
@@ -89,6 +97,13 @@ pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>>
         of: type_,
         system,
     }))
+}
+
+/// The number of a value through a view: the field `number` of the
+/// instance, applied.
+pub fn number(check: &mut Asking<'_>, view: ViewOf, value: Value) -> Stopping<Value> {
+    let number = luminus_rules::Callee::Field(view.view, 0);
+    Ok(crate::unify::applied(check, number, &[value])?.0)
 }
 
 /// A lemma of the prelude over a view, at the values after the view: a
@@ -127,8 +142,7 @@ pub fn range_of(check: &mut Asking<'_>, atom: Value) -> Stopping<Option<(Value, 
     let Some(view) = view_of(check, type_)? else {
         return Ok(None);
     };
-    let number =
-        crate::unify::applied(check, luminus_rules::Callee::Field(view.view, 0), &[value])?.0;
+    let number = number(check, view, value)?;
     if !check.converts_where_it_stands(number, weak)? {
         return Ok(None);
     }

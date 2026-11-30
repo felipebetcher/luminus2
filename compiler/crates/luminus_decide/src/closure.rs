@@ -51,7 +51,8 @@
 //! unification does.
 //!
 //! **Numbers.** Two arguments at a compared position whose type is a
-//! number are equal where the arithmetic decides it. The closure says
+//! number, or is read as one through a view, are equal where the
+//! arithmetic decides it. The closure says
 //! which pairs would make two calls one (`numbers_asked`), and the reader
 //! gives back those it decided as equations.
 //!
@@ -82,7 +83,8 @@ pub struct Head(pub u32);
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Position {
     /// Two calls are one where the arguments here are equal; `number`
-    /// where its type is one the arithmetic decides.
+    /// where the arithmetic decides that two of them are: its type is a
+    /// number, or is read as one through a view.
     Compared { number: bool },
     /// A proposition no type reads: two calls are one whatever stands here.
     Skipped,

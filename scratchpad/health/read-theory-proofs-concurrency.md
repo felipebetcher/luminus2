@@ -22,16 +22,17 @@ read below, each with its table of cases.
 
 | Verdict | theory.md | proofs.md | concurrency.md | total |
 |---|---|---|---|---|
-| `whole` | 16 | 30 | 7 | **53** |
-| `partial` | 4 | 5 | 1 | **10** |
+| `whole` | 16 | 32 | 7 | **55** |
+| `partial` | 4 | 3 | 1 | **8** |
 | `not read` | 0 | 0 | 0 | **0** |
 
 `partial`: `theory.md#where-marks-are-written/three-kinds-of-function`,
 `#what-a-type-is-made-of`, `#universes/variance`,
-`#conversion-and-equality/arithmetic`; `proofs.md#decided-arithmetic/terms`,
-`#decided-arithmetic/outcomes`, `#contents`, `#contents/filled`,
-`#decided-equality/two-procedures`;
-`#waits/a-wait`.
+`#conversion-and-equality/arithmetic`;
+`proofs.md#decided-arithmetic/outcomes`, `#contents`, `#contents/filled`;
+`#waits/a-wait`. `proofs.md#decided-arithmetic/terms` and
+`#decided-equality/two-procedures` were partial for the views, built on
+`rules/open-items` (their sections below).
 
 The place `rules.md` names was right for every rule. Places it does not
 name: the stage `OneValue` (`checker_tokens/src/stages.rs:976`) and
@@ -60,20 +61,6 @@ calls are atomic instructions, for `concurrency.md#invariants/an-atomic-invarian
   so `p < q` not giving `q < p` is LUS3008, with tops and bottoms of `0`
   among the values shown. Probe `proofs-decided-arithmetic-outcomes.lus`
   `rational`, `part`.
-- A view is read only of a former applied to arguments
-  (`checker_asking/src/views.rs:46-50`). A declared former of no binder
-  (`external Word: free Type`) and a `type` of the program with no
-  parameter have no view, though the text says a program declares one
-  for a type of its own (`proofs.md:172-180`). Probe
-  `proofs-decided-arithmetic-terms.lus` a and b: LUS3001; c (a `type`
-  with a parameter) accepted.
-- Decided equality and the arithmetic share only arguments of the four
-  number systems (`checker_search/src/equality.rs:1404-1409`,
-  `is_number_type`). Two calls that differ in an argument of a type with
-  a view, `at(m, x)` and `at(m, y)` with `x, y: u8` and
-  `natural(x) == natural(y)`, are not proved equal, though the two
-  procedures decide it together (`proofs.md:334-342`). Probe
-  `proofs-decided-equality-two-procedures.lus` `viewed`: LUS3001.
 
 **Contents and bytes.**
 - `Filled` of a tuple or a record that holds an array, not written out,
@@ -109,10 +96,6 @@ already in `rules.md`. No probe.
   337-350 (`among`) a `List` by constructor `1` and two fields: bare
   numbers past `luminus_values/src/enumerations.rs`, which has `ListForm`
   and nothing for `Kind`.
-- `checker_asking/src/views.rs:46-50`: a view only where the type is a
-  former applied to arguments.
-- `checker_search/src/equality.rs:1404-1409`: the closure shares with the
-  arithmetic only the four number systems, not a type with a view.
 - `checker_search/src/equality.rs:2787-2793`: the closure tests the
   quotient's role itself, a second reader of "how two values of a `type`
   are one" beside `conversion/src/values_of.rs`, which says the role is
@@ -714,21 +697,16 @@ of a hole decided while the instance still waits was not built as a probe.
 | A product, quotient or remainder by a closed number is exact; by a term not closed, bounded under the sign of its divisor (163-166) | `reading.rs` (the reading at the procedure's extent, not read through) | tests (`by_a_term`, `by_a_term_alone`) |
 | A product of two terms neither closed is a number of its own, the same in any order (167-168) | `reading.rs` and `decide/src/products.rs` | `products` (`a * b` read as `b * a`) accepted |
 | A `Natural` is never below zero; a `Part` above zero, and a product of parts; a `Rational` either sign (169-171) | the reading of each sort (`fraction_parts`, the laws stated) | tests (`grows`, `product_below`) |
-| A view reads a type through an instance of `View` at the former of the type, into `Natural` or `Integer`; a program declares one for a type of its own (172-176) | `checker_asking/src/views.rs:42-50` (`view_of`): **only a former applied to arguments**, `Some((former, Some(arguments)))`; a former or a `type` of no binder, which is no application, has no view | `proofs-decided-arithmetic-terms.lus`: a. `external Word: free Type` with a view: LUS3001 (range and difference not read); b. `Counter = type { ... }` with a view: LUS3001; c. `Box(T)` with a generic view: accepted |
-| An equation, a difference or a negated difference of two values of the type is read as one of their numbers; `a == b` the goal of their numbers (176-178) | `checker_search/src/decided.rs` (`through_views`, module comment 23-28) | as above |
-| Each atom that is the number of a value through its view is stated in its range (178-180) | `decided.rs` (`ranges`) | a: `word_below` LUS3001 |
+| A view reads a type through an instance of `View` at the former of the type, into `Natural` or `Integer`; a program declares one for a type of its own (172-176) | `checker_asking/src/views.rs` (`view_of`): a declared former applied, or one that takes no argument (`external Word: free Type`, a `type` of no parameter), whose instance the table holds | `proofs-decided-arithmetic-terms.lus`: a. `external Word: free Type`, b. `Counter = type { ... }`, c. `Box(T)` with a generic view: each accepted. Tests `arithmetic/view_of_a_former_with_no_argument.lus`, `view_of_a_type.lus` |
+| An equation, a difference or a negated difference of two values of the type is read as one of their numbers; `a == b` the goal of their numbers (176-178) | `checker_search/src/decided.rs` (`through_views`, `through_goal`) | as above |
+| Each atom that is the number of a value through its view is stated in its range (178-180) | `decided.rs` (`ranges`), `views.rs` (`range_of`: an atom that is an application whose last argument is the value) | a: `word_below` accepted. A number that is no application of the value, as a `match` written in the instance, was not probed |
 | Any other call is read through its definition where conversion reduces it, one step at a time; stuck it is an atom whose arguments are not read (182-185) | `reading.rs` (an atom keyed by `atom_keys.rs`) | tests |
 | `#[unfolds_only_when_closed]` is read as conversion reads it (185-187) | `conversion/src/atom_keys.rs:280` | tests `arithmetic/unfolds_only_when_closed.lus` |
 | Two atoms of one type are one unknown when they convert, and so are two calls of one operation on arguments that convert (187-188) | `atom_keys.rs` | `products` |
 
-**Verdict: partial.** A view is read only where the type is a former
-applied to arguments (`views.rs:46-50`). A declared former of no binder
-(`external Word: free Type`) and a `type` of the program with no
-parameter have no view, though the text says "a program declares one for
-a type of its own", and the test passes only because its former is a
-function of no binder applied, `Wrapping()`. This is a decision by the
-shape of the type, where the text states a general rule. Found on the
-way, outside this rule: decided equality at a record with a proof field
+**Verdict: whole.** A view is read of every type whose former has an
+instance of `View` in the table, applied or taking no argument. Found on
+the way, outside this rule: decided equality at a record with a proof field
 (`Q = type { (x: Natural, small: x < 10) }`, `a.x == b.x` proves
 `a == b`) is **LUS9003**, a fault ("the checker wrote a term its own rules
 refuse: Malformed"), probe `with_proof`; the same record with no proof
@@ -853,19 +831,18 @@ reader and the proof are `checker_search/src/equality.rs` (module comment
 |---|---|---|
 | Decided equality and decided arithmetic share every equality between terms they both see, to a fixpoint (328-330) | `equality.rs:1430-1522` (`exchanged`), `shared` 1627 | tests |
 | A number inside a term is named first: `Equal(.Some(a), .Some(b + 1))` gives `a == b + 1` (330-332) | `shared` | `proofs-decided-equality-constructors.lus` `arithmetic` accepted |
-| Two `Natural`, `Integer` or `Part` arguments are equal where the arithmetic decides it (332-333) | `decide/src/closure.rs:741-811` (`numbers_asked`: positions `Compared { number: true }`); `equality.rs:1404-1409` (`is_number_type`: `Natural`, `Integer`, `Part`, `Rational`) | tests `equality/shared_parts_in_constructor.lus` |
+| Two `Natural`, `Integer` or `Part` arguments are equal where the arithmetic decides it (332-333) | `decide/src/closure.rs` (`numbers_asked`: positions `Compared { number: true }`); `equality.rs` (`is_asked_of_the_arithmetic`: `Natural`, `Integer`, `Part`, `Rational`, and a type with a view) | tests `equality/shared_parts_in_constructor.lus` |
 | A call of an operation of a number is one number to the closure, not opened (333-334) | module comment 26-31 | `proofs-decided-equality-two-procedures.lus` `operation` accepted |
-| An equation or a difference of a type with a view is read through the view (334-335) | the arithmetic reads it (`decided.rs`, `through_views`); **the closure does not**: `is_number_type` takes the four systems only, so two calls that differ in an argument of a type with a view are never asked of the arithmetic | `viewed`: `at(m, x)` and `at(m, y)`, `x, y: u8`, with `natural(x) == natural(y)`: LUS3001. With `x == y` in scope the same goal is accepted |
+| An equation or a difference of a type with a view is read through the view (334-335) | the arithmetic reads it (`decided.rs`, `through_views`, also of the hypotheses the pairs are asked under, `held.rs`, `given`); the closure asks the arithmetic of the numbers of two arguments of the type and makes them one by `ViewInjective` (`equality.rs`, `numbers_of_pair`, `numbers_equal`), and tells it the equation of the numbers of two values it makes one, by `ViewEqual` (`shared`, `Exchange::read_by_the_arithmetic`); a split is on the equation of the numbers (`splits_named`) | `viewed` accepted. Tests `arithmetic/view_shared_with_equality.lus` |
 | The integers are not convex: the example with `g(1)`, `g(2)` (335-337) | `cases.rs` `split_decision`, named by `splits_named` (`equality.rs:1565`) | tests `equality/shared_by_cases.lus` |
 | Where not proved, two numbers that would make two calls one are split on by cases (337-340) | `cases.rs:285-302` (`Split::Equality`, last) | tests |
-| Within the budget of the splits this decides every goal the two theories together decide (341-342) | — | `viewed` is a goal the two decide together (the view's injectivity, then congruence) that is not decided |
+| Within the budget of the splits this decides every goal the two theories together decide (341-342) | — | `viewed` (the view's injectivity, then congruence) accepted |
 
-**Verdict: partial.** The combination asks the arithmetic only of
-arguments of the four number systems (`is_number_type`). An argument of a
-fixed integer type, or of any type with a view, is not shared: the probe
-`viewed` fails where the text says the two procedures decide it. This is
-a decision by the type's number system where the text reads every type
-with a view.
+**Verdict: whole.** An argument of a type with a view is shared through
+the view as an argument of a number is. A split on the numbers of two
+values of a `type` with a proof field reaches the fault of `with_proof`
+in the branch where they are equal (`proofs.md#decided-arithmetic/terms`,
+above): `counter_unrelated` in `scratchpad/specification/failing.md`.
 
 ### `proofs.md#decided-equality/constructors`
 

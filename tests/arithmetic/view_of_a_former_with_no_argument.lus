@@ -1,0 +1,51 @@
+// proofs.md, Decided arithmetic, Terms: a program declares a view for a
+// type of its own, and the type is read as the words are. The former of
+// the type may take no argument: a declared former, or a `type` of the
+// program with no parameter.
+
+// A declared former of no binder: its number is a Natural below 1000.
+external Tally: free Type;
+external count: function (t: Tally) -> Natural;
+external count_injective: function (a: Tally, b: Tally, same: count(t = a) == count(t = b)) -> a == b;
+external count_below: function (t: Tally) -> count(t = t) < 1000;
+
+#[instance]
+view_of_tally: View(Tally, Natural) = .(
+    number = function (x) { count(t = x) },
+    injective = function (a, b, same) { count_injective(a, b, same) },
+    Range = function (n) { n < 1000 },
+    in_range = function (x) { count_below(x) },
+);
+
+// Each number of a value is in the range the view states.
+tally_below = function (t: Tally) -> count(t = t) <= 999 { _ }; //~ RULE proofs.md#decided-arithmetic/terms
+// A difference of two values is one of their numbers.
+tally_apart = function (a: Tally, b: Tally, differ: a != b, at_most: count(t = a) <= count(t = b)) -> count(t = a) < count(t = b) { _ };
+// A goal `a == b` is the goal of their numbers.
+tally_same = function (a: Tally, b: Tally, c: Tally, one: count(t = a) == count(t = c), other: count(t = c) == count(t = b)) -> a == b { _ };
+// The range bounds the numbers, and no more: 999 is in it.
+tally_not_at_top = function (t: Tally) -> count(t = t) < 999 { _ }; //~ ERROR LUS3001 values="count(t) = 999"
+
+// A `type` of the program with no parameter: its number is a field.
+Counter = type { (count: Natural, small: count < 1000) };
+external counter_injective: function (a: Counter, b: Counter, same: a.count == b.count) -> a == b;
+
+#[instance]
+view_of_counter: View(Counter, Natural) = .(
+    number = function (x) { x.count },
+    injective = function (a, b, same) { counter_injective(a, b, same) },
+    Range = function (n) { n < 1000 },
+    in_range = function (x) { x.small },
+);
+
+counter_apart = function (a: Counter, b: Counter, differ: a != b, at_most: a.count <= b.count) -> a.count < b.count { _ };
+counter_not_differ = function (a: Counter, b: Counter, h: Not(a != b)) -> a.count == b.count { _ };
+counter_same = function (a: Counter, b: Counter, below: a.count <= b.count, above: b.count <= a.count) -> a == b { _ };
+counter_not_same = function (a: Counter, b: Counter, below: a.count <= b.count) -> a == b { _ }; //~ ERROR LUS3001
+
+// A type of no binder with no instance of `View`: its values are not
+// read as numbers, so a difference of two says nothing of their weights.
+external Unviewed: free Type;
+external weight: function (u: Unviewed) -> Natural;
+unviewed_apart = function (a: Unviewed, b: Unviewed, differ: a != b, at_most: weight(u = a) <= weight(u = b)) -> weight(u = a) < weight(u = b) { _ }; //~ ERROR LUS3001 values="weight(a) = 0, weight(b) = 0"
+unviewed_same = function (a: Unviewed, b: Unviewed, same: weight(u = a) == weight(u = b)) -> a == b { _ }; //~ ERROR LUS3002

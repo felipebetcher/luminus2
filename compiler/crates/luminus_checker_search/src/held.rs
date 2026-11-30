@@ -307,9 +307,11 @@ impl Held {
     }
 
     /// The hypotheses the pairs are asked under, read where none were:
-    /// those of the question, and then each equation the closure shared
-    /// with the arithmetic not read yet. What the rules with a condition
-    /// prove comes through the equations shared, so none is matched here.
+    /// those of the question with what the checker makes of them through
+    /// views, as the arithmetic reads them (`decided.rs`,
+    /// `through_views`), and then each equation the closure shared with
+    /// the arithmetic not read yet. What the rules with a condition prove
+    /// comes through the equations shared, so none is matched here.
     pub(crate) fn given(
         &mut self,
         check: &mut Searching<'_>,
@@ -319,7 +321,8 @@ impl Held {
     ) -> Stopping<()> {
         if !self.given {
             self.given = true;
-            self.read_each(check, hypotheses.iter().copied())?;
+            let through_views = crate::decided::through_views(check, hypotheses)?;
+            self.read_each(check, hypotheses.iter().copied().chain(through_views))?;
         }
         let told = self.told.min(shared.len());
         self.told = shared.len();

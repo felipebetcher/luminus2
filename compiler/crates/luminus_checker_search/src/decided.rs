@@ -422,7 +422,7 @@ pub(crate) fn in_hand_bounds(
 /// `Not(a == b)` that they differ, and of `Not(Not(a == b))` that they do
 /// not differ, which the reading takes as the equation. Each is a call of
 /// a lemma of the prelude over the view (`luminus_checker_asking`, `views.rs`). O(the hypotheses).
-fn through_views(
+pub(crate) fn through_views(
     check: &mut Searching<'_>,
     hypotheses: &[(Value, Value)],
 ) -> Stopping<Vec<(Value, Value)>> {
@@ -818,9 +818,8 @@ pub(crate) fn through_goal(
         return Ok(None);
     };
     // `number(a) == number(b)`, at the number system.
-    let number = luminus_rules::Callee::Field(view.view, 0);
-    let left = luminus_checker_asking::unify::applied(check, number, &[found.left])?.0;
-    let right = luminus_checker_asking::unify::applied(check, number, &[found.right])?.0;
+    let left = luminus_checker_asking::views::number(check, view, found.left)?;
+    let right = luminus_checker_asking::views::number(check, view, found.right)?;
     let Some((block, member)) = check.state.role(Role::Equal) else {
         return Ok(None);
     };
@@ -839,24 +838,12 @@ pub(crate) fn through_goal(
         Ok(proof) => proof,
         Err(answer) => return Ok(Some(answer)),
     };
-    let Some((block, member)) = check.state.role(Role::ViewInjective) else {
-        return Ok(None);
-    };
-    let target = check.rules.import(block, member);
-    let given = [
-        view.of,
-        view.system,
-        view.view,
-        found.left,
-        found.right,
-        proof,
-    ];
-    let Some((value, _)) = luminus_checker_asking::unify::applied(
+    let Some((value, _)) = luminus_checker_asking::views::lemma(
         check,
-        luminus_rules::Callee::Member(target),
-        &given,
-    )
-    .refused_as_none()?
+        Role::ViewInjective,
+        view,
+        &[found.left, found.right, proof],
+    )?
     else {
         return Ok(None);
     };

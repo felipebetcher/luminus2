@@ -48,8 +48,14 @@
 //! one, one that gives them one value that they are not apart, and only
 //! what it leaves open is searched. An equation it decides is proved,
 //! quietly, as a goal of its own (`decided.rs`), and given back to the
-//! closure. A member with no body, as `natural` of a
-//! fixed integer, is a head as a call that does not unfold is.
+//! closure. Two values of a type with a view are asked by their numbers
+//! through it (`numbers_of_pair`), and an equation of the numbers the
+//! arithmetic proves makes them one by the injectivity of the view
+//! (`Role::ViewInjective`); two values the closure makes one are stated
+//! to it as the equation of their numbers (`Role::ViewEqual`, `shared`):
+//! an equation of such a type is read through the view, as Lean's
+//! `grind` reads a type with `ToInt`. A member with no body, as `natural`
+//! of a fixed integer, is a head as a call that does not unfold is.
 //!
 //! **A list seen as an array** is the list under a head of its own, one
 //! for each array type, whose congruence is the prelude's
@@ -121,7 +127,8 @@
 //! takes. It is erased.
 //!
 //! Time: the reading of the goal and of the hypotheses that are
-//! equations or differences, each value once a level; the closure; and
+//! equations or differences, each value once a level, and each position
+//! of a head once, with a lookup of the view of its type; the closure; and
 //! the proof, O(its steps), each a quote of the values it names. Space:
 //! the nodes.
 
@@ -1265,6 +1272,9 @@ pub(crate) struct Exchange {
     reduced: Set<Vec<u32>>,
     /// Whether each node is of a number type the arithmetic reads.
     numbers: Map<Node, bool>,
+    /// The view of the type of each node that is no number, where it has
+    /// one: the arithmetic reads a value of it by its number.
+    views: Map<Node, Option<luminus_checker_asking::views::ViewOf>>,
 }
 
 impl Exchange {
@@ -1332,7 +1342,8 @@ impl Exchange {
 
     /// Records that the arithmetic reads the equations given to the
     /// closure from the place given on, which are hypotheses: it knows
-    /// their sides equal, and is not told them again.
+    /// their sides equal, those of a type with a view by their numbers
+    /// (`decided.rs`, `through_views`), and is not told them again.
     fn hypotheses_given(
         &mut self,
         check: &mut Searching<'_>,
@@ -1341,11 +1352,32 @@ impl Exchange {
     ) -> Stopping<()> {
         for place in from..reader.closure.given_count() {
             let (left, right) = reader.closure.given(place);
-            if self.is_number(check, reader, left)? {
+            if self.is_number(check, reader, left)? || self.view(check, reader, left)?.is_some() {
                 self.know(left, right);
             }
         }
         Ok(())
+    }
+
+    /// The view of the type of a node that is no number, where it has
+    /// one. Asked of the table once for each node.
+    fn view(
+        &mut self,
+        check: &mut Searching<'_>,
+        reader: &Reader,
+        node: Node,
+    ) -> Stopping<Option<luminus_checker_asking::views::ViewOf>> {
+        if let Some(&view) = self.views.get(&node) {
+            return Ok(view);
+        }
+        let view = match self.is_number(check, reader, node)? {
+            true => None,
+            false => {
+                luminus_checker_asking::views::view_of(check, reader.nodes[node.0 as usize].type_)?
+            }
+        };
+        self.views.insert(node, view);
+        Ok(view)
     }
 
     fn is_number(
@@ -1383,9 +1415,12 @@ impl Exchange {
     /// shared variables, after purification): the atoms the arithmetic
     /// read, the numbers it was asked of, each node of a number it
     /// interprets, and the numbers such a node is made of, which it reads
-    /// as atoms of their own. With no reading, every number. A node's
-    /// arguments are read before it, so one walk from the last node
-    /// marks them. O(the nodes), each asked of the reading once.
+    /// as atoms of their own. A value of a type with a view is read by its
+    /// number: one asked of, and one a node read is made of, as `x` in
+    /// `natural(x)`. With no reading, every number and every value of a
+    /// type with a view. A node's arguments are read before it, so one
+    /// walk from the last node marks them. O(the nodes), each asked of the
+    /// reading and of the table of views once.
     fn read_by_the_arithmetic(
         &mut self,
         check: &mut Searching<'_>,
@@ -1395,7 +1430,8 @@ impl Exchange {
         let mut read = vec![false; count];
         for at in (0..count).rev() {
             let node = Node(at as u32);
-            if !self.is_number(check, reader, node)? {
+            let number = self.is_number(check, reader, node)?;
+            if !number && self.view(check, reader, node)?.is_none() {
                 read[at] = false;
                 continue;
             }
@@ -1404,14 +1440,20 @@ impl Exchange {
                 continue;
             };
             let atom = atoms.contains(&node);
+            if !number {
+                read[at] = read[at] || atom;
+                continue;
+            }
             let interpreted = self.is_interpreted(check, reader, node)?;
             read[at] = read[at] || atom || interpreted;
-            if read[at]
-                && interpreted
-                && let Some((_, arguments)) = reader.closure.applied(node)
-            {
-                for argument in arguments {
-                    read[argument.0 as usize] = true;
+            let Some((_, arguments)) = reader.closure.applied(node) else {
+                continue;
+            };
+            if read[at] {
+                for &argument in arguments {
+                    if interpreted || self.view(check, reader, argument)?.is_some() {
+                        read[argument.0 as usize] = true;
+                    }
                 }
             }
         }
@@ -1426,6 +1468,43 @@ fn is_number_type(check: &mut Searching<'_>, type_: Value) -> Stopping<bool> {
         check.numeric(type_).refused_as_none()?,
         Some(Numeric::Natural | Numeric::Integer | Numeric::Part | Numeric::Rational)
     ))
+}
+
+/// Whether the arithmetic is asked of two arguments of a type where they
+/// alone keep two calls apart (`Position::Compared`, `number`): a number
+/// it reads, or a type with a view, whose values it reads by their
+/// numbers (`language/proofs.md`, Two procedures).
+fn is_asked_of_the_arithmetic(check: &mut Searching<'_>, type_: Value) -> Stopping<bool> {
+    Ok(is_number_type(check, type_)?
+        || luminus_checker_asking::views::view_of(check, type_)?.is_some())
+}
+
+/// What the arithmetic is asked of for a pair of nodes that would make
+/// two calls one (`Closure::numbers_asked`): the type and the two values,
+/// the nodes' own where they are numbers, and where their type has a view
+/// their numbers through it, with the view (`language/proofs.md`, Two
+/// procedures: an equation of a type with a view is read through the
+/// view). Three lookups and two applications for a view.
+fn numbers_of_pair(
+    check: &mut Searching<'_>,
+    reader: &Reader,
+    left: Node,
+    right: Node,
+) -> Stopping<([Value; 3], Option<luminus_checker_asking::views::ViewOf>)> {
+    let (of, one, other) = (
+        reader.nodes[left.0 as usize].type_,
+        reader.nodes[left.0 as usize].value,
+        reader.nodes[right.0 as usize].value,
+    );
+    if is_number_type(check, of)? {
+        return Ok(([of, one, other], None));
+    }
+    let Some(view) = luminus_checker_asking::views::view_of(check, of)? else {
+        return Ok(([of, one, other], None));
+    };
+    let one = luminus_checker_asking::views::number(check, view, one)?;
+    let other = luminus_checker_asking::views::number(check, view, other)?;
+    Ok(([view.system, one, other], Some(view)))
 }
 
 /// The closure and the arithmetic, each told what the other found until
@@ -1630,11 +1709,9 @@ fn splits_named(
         if numbers_apart(check, reader, lemmas, pair, left, right)? {
             continue;
         }
-        let (of, left, right) = (
-            reader.nodes[left.0 as usize].type_,
-            reader.nodes[left.0 as usize].value,
-            reader.nodes[right.0 as usize].value,
-        );
+        // Two values of a type with a view are split on their numbers,
+        // whose equation the arithmetic reads in each branch.
+        let ([of, left, right], _) = numbers_of_pair(check, reader, left, right)?;
         splits.push(Split::Equality { of, left, right });
     }
     Ok(splits)
@@ -1642,8 +1719,9 @@ fn splits_named(
 
 /// States to the arithmetic, of each class, each term the two share
 /// (`Exchange::read_by_the_arithmetic`) it does not know equal to the
-/// first of its class. O(the nodes, and the explanation of each equation
-/// stated).
+/// first of its class; of two values of a type with a view, that their
+/// numbers are equal (`Role::ViewEqual`). O(the nodes, and the
+/// explanation of each equation stated).
 fn shared(
     check: &mut Searching<'_>,
     reader: &Reader,
@@ -1662,12 +1740,23 @@ fn shared(
             firsts.insert(name, node);
             continue;
         };
-        if exchange.know(first, node)
-            && let Some(proof) =
-                stated_equal(check, reader, lemmas, (first, node), &mut exchange.steps)?
-        {
-            exchange.shared.push(proof);
+        if !exchange.know(first, node) {
+            continue;
         }
+        let Some(proof) = stated_equal(check, reader, lemmas, (first, node), &mut exchange.steps)?
+        else {
+            continue;
+        };
+        let stated = match exchange.view(check, reader, node)? {
+            None => Some(proof),
+            Some(view) => luminus_checker_asking::views::lemma(
+                check,
+                Role::ViewEqual,
+                view,
+                &[reader.value_of(first), reader.value_of(node), proof.0],
+            )?,
+        };
+        exchange.shared.extend(stated);
     }
     Ok(())
 }
@@ -2569,7 +2658,7 @@ fn tuple_head(
                 break;
             }
         }
-        let number = is_number_type(check, types[position])?;
+        let number = is_asked_of_the_arithmetic(check, types[position])?;
         positions.push(if read_later {
             Position::Fixed
         } else if check.is_proposition(types[position])? {
@@ -2793,7 +2882,7 @@ fn read_head<'s>(
         } else if propositions[position] {
             Position::Skipped
         } else {
-            let number = is_number_type(check, types[position])?;
+            let number = is_asked_of_the_arithmetic(check, types[position])?;
             Position::Compared { number }
         });
     }
@@ -2899,7 +2988,9 @@ struct Pair<'p, 'g> {
 /// question holds is asked first (`held.rs`): where a solution of it
 /// gives the two other values, or it does not refute their difference,
 /// they are not proved one, and nothing more is asked; otherwise the
-/// goal is asked as one of its own, whose proof is the closure's.
+/// goal is asked as one of its own, whose proof is the closure's. Two
+/// values of a type with a view are asked by their numbers, and the
+/// proof of their equation is the injectivity of the view at it.
 fn numbers_equal(
     check: &mut Searching<'_>,
     reader: &Reader,
@@ -2908,11 +2999,7 @@ fn numbers_equal(
     left: Node,
     right: Node,
 ) -> Stopping<Option<Given>> {
-    let (of, one, other) = (
-        reader.nodes[left.0 as usize].type_,
-        reader.nodes[left.0 as usize].value,
-        reader.nodes[right.0 as usize].value,
-    );
+    let ([of, one, other], view) = numbers_of_pair(check, reader, left, right)?;
     let goal = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(lemmas.equal),
@@ -2938,20 +3025,38 @@ fn numbers_equal(
         crate::decided::from_given(check, goal, &known).map(Some)
     })();
     check.closing = closing;
-    Ok(match decided? {
-        Some(deciders::Quietly::Proved(proof)) => Some(Given {
+    let Some(deciders::Quietly::Proved(proof)) = decided? else {
+        return Ok(None);
+    };
+    let Some(view) = view else {
+        return Ok(Some(Given {
             proof,
             type_: goal,
             after_steps: false,
-        }),
-        _ => None,
-    })
+        }));
+    };
+    let (one, other) = (
+        reader.nodes[left.0 as usize].value,
+        reader.nodes[right.0 as usize].value,
+    );
+    Ok(luminus_checker_asking::views::lemma(
+        check,
+        Role::ViewInjective,
+        view,
+        &[one, other, proof],
+    )?
+    .map(|(proof, type_)| Given {
+        proof,
+        type_,
+        after_steps: false,
+    }))
 }
 
 /// Whether the arithmetic decides, quietly, from the hypotheses, that two
 /// numbers differ: where a solution of the problem the question holds
 /// gives them one value they do not, and otherwise where the problem
-/// refutes their equation.
+/// refutes their equation. Two values of a type with a view are apart
+/// where their numbers are.
 fn numbers_apart(
     check: &mut Searching<'_>,
     reader: &Reader,
@@ -2960,11 +3065,7 @@ fn numbers_apart(
     left: Node,
     right: Node,
 ) -> Stopping<bool> {
-    let (of, one, other) = (
-        reader.nodes[left.0 as usize].type_,
-        reader.nodes[left.0 as usize].value,
-        reader.nodes[right.0 as usize].value,
-    );
+    let ([of, one, other], _) = numbers_of_pair(check, reader, left, right)?;
     let equation = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(lemmas.equal),

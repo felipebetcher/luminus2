@@ -173,7 +173,8 @@ sorts: the integer sort, of `Natural` and `Integer`, and the rational sort, of
   of the prelude at the former of the type, which gives the number of a value,
   into `Natural` or `Integer`, its injectivity and its range, as `natural` on
   the unsigned words and `integer` on the signed ones. A program declares one
-  for a type of its own, and the type is read as the words are. An equation, a
+  for a type of its own, whose former takes arguments or none, and the type is
+  read as the words are. An equation, a
   difference or a negated difference of two values of the type is read as one
   of their numbers, and a goal `a == b` is the goal of their numbers. Each atom
   that is the number of a value through its view is stated in its range,
@@ -332,12 +333,17 @@ named first, so `Equal(.Some(a), .Some(b + 1))` gives `a == b + 1`, and two
 `Natural`, `Integer` or `Part` arguments are equal where the arithmetic decides
 it. A call of an operation of a number is one number to the closure, which it
 does not open. An equation or a difference of a type with a view is read
-through the view. The integers are not convex: `1 <= x`, `x <= 2`,
+through the view: two values of the type that the closure makes equal give
+the arithmetic the equation of their numbers, and two arguments of the type
+are equal where the arithmetic decides their numbers equal, since the view is
+injective. So `natural(x) == natural(y)` of two `u8` makes `f(x)` and `f(y)`
+one. The integers are not convex: `1 <= x`, `x <= 2`,
 `g(1) == a` and `g(2) == a` give `g(x) == a` with neither `x == 1` nor `x == 2`
 implied. Where the two procedures do not prove a goal, two numbers that would
 make two calls one, and that neither proves equal, are split on by cases: the
 `match` on the decision of their equation, each branch asked again with its
-side among the hypotheses ([Decided holes](#decided-holes), Cases).
+side among the hypotheses ([Decided holes](#decided-holes), Cases). Two values
+of a type with a view are split on the equation of their numbers.
 Within the budget of the splits this decides every goal the two theories
 together decide.
 

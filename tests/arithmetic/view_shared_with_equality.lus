@@ -1,0 +1,43 @@
+// proofs.md, Decided equality, Two procedures: an equation of a type with
+// a view is read through the view. Two calls whose arguments are values
+// of such a type are one where the arithmetic proves the numbers of the
+// arguments equal.
+
+external Map: free Type;
+external Name: free Type;
+
+// A word of the library, read through `natural`.
+external at: function (m: Map, k: u8) -> Natural;
+external name_at: function (m: Map, k: u8) -> Name;
+word = function (m: Map, x: u8, y: u8, same: natural(x) == natural(y)) -> Equal(at(m = m, k = x), at(m = m, k = y)) { _ }; //~ RULE proofs.md#decided-equality/two-procedures
+word_by_order = function (m: Map, x: u8, y: u8, below: natural(x) <= natural(y), above: natural(y) <= natural(x)) -> Equal(name_at(m = m, k = x), name_at(m = m, k = y)) { _ };
+word_by_sum = function (m: Map, x: u8, y: u8, z: u8, sum: natural(x) + 1 == natural(z), other: natural(z) == natural(y) + 1) -> Equal(name_at(m = m, k = x), name_at(m = m, k = y)) { _ };
+word_unrelated = function (m: Map, x: u8, y: u8, below: natural(x) <= natural(y)) -> Equal(name_at(m = m, k = x), name_at(m = m, k = y)) { _ }; //~ ERROR LUS3002
+
+// What the closure makes equal of two words, the arithmetic reads of
+// their numbers: an equation in scope, one taken out of constructors.
+word_in_scope = function (m: Map, x: u8, y: u8, z: u8, h: x == z, same: natural(x) == natural(y)) -> Equal(name_at(m = m, k = z), name_at(m = m, k = y)) { _ };
+word_taken_apart = function (m: Map, x: u8, y: u8, z: u8, h: Equal(Option.Some(value = x), Option.Some(value = z)), same: natural(x) == natural(y)) -> Equal(name_at(m = m, k = z), name_at(m = m, k = y)) { _ };
+word_taken_apart_number = function (x: u8, z: u8, h: Equal(Option.Some(value = x), Option.Some(value = z)), small: natural(x) < 5) -> natural(z) < 5 { _ };
+word_apart = function (m: Map, x: u8, y: u8, z: u8, h: x != z, same: natural(x) == natural(y)) -> Equal(at(m = m, k = z), at(m = m, k = y)) { _ }; //~ ERROR LUS3001
+
+// A `type` of the program with no parameter and a view of its own.
+Counter = type { (count: Natural, small: count < 1000) };
+external counter_injective: function (a: Counter, b: Counter, same: a.count == b.count) -> a == b;
+
+#[instance]
+view_of_counter: View(Counter, Natural) = .(
+    number = function (x) { x.count },
+    injective = function (a, b, same) { counter_injective(a, b, same) },
+    Range = function (n) { n < 1000 },
+    in_range = function (x) { x.small },
+);
+
+external named: function (m: Map, c: Counter) -> Name;
+counter = function (m: Map, a: Counter, b: Counter, c: Natural, one: a.count == c + 1, other: b.count == 1 + c) -> Equal(named(m = m, c = a), named(m = m, c = b)) { _ };
+counter_apart = function (m: Map, a: Counter, b: Counter, below: a.count < b.count) -> Equal(named(m = m, c = a), named(m = m, c = b)) { _ }; //~ ERROR LUS3002
+
+// Two calls one where the range of the view makes the numbers one: a
+// number at the top of the range and one no less are one.
+external within: function (m: Map, a: Counter, b: Counter) -> Name;
+by_range = function (m: Map, a: Counter, b: Counter, top: 999 <= a.count, more: b.count >= a.count) -> Equal(within(m = m, a = a, b = a), within(m = m, a = a, b = b)) { _ };
