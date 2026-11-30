@@ -354,7 +354,8 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
                 path.iter().map(|_| check.subject()).collect();
             let mut part = check.variable(luminus_rules::Fresh::NEW, local)?;
             for (field, subject) in path.into_iter().zip(subjects.into_iter().rev()) {
-                part = check.projection(luminus_rules::Fresh::NEW, part, &subject, field)?;
+                let whole = crate::checked::inferred_here(check, part)?;
+                part = check.projection(luminus_rules::Fresh::NEW, whole, &subject, field)?;
             }
             Ok::<_, luminus_checker_state::checker::Stop>(part)
         })?;

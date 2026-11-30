@@ -1680,7 +1680,7 @@ impl<'s> State<'s> {
             Form::Projection { value, field } => {
                 self.pending
                     .push(Pending::Eliminate(Elimination::Project(field)));
-                return Ok(self.held_or_entered(work, inside(value)));
+                return Ok(self.held_or_entered(work, inside(value.term())));
             }
             Form::Primitive {
                 primitive,
@@ -1812,7 +1812,7 @@ impl<'s> State<'s> {
                     from: self.argument(work, instance, from, environment)?,
                     to: self.argument(work, instance, to, environment)?,
                     value: self.argument(work, instance, value, environment)?,
-                    proof: Some(self.argument(work, instance, proof, environment)?),
+                    proof: Some(self.argument(work, instance, proof.term(), environment)?),
                     seen: None,
                 };
                 self.region.cast(node)
@@ -1829,7 +1829,7 @@ impl<'s> State<'s> {
                 proof,
             } => {
                 let node = crate::value::ApNode {
-                    family: self.argument(work, instance, family, environment)?,
+                    family: self.argument(work, instance, family.term(), environment)?,
                     left: self.argument(work, instance, left, environment)?,
                     right: self.argument(work, instance, right, environment)?,
                     proof: self.argument(work, instance, proof, environment)?,
@@ -1867,11 +1867,11 @@ impl<'s> State<'s> {
                 }
                 self.pending
                     .push(Pending::Eliminate(Elimination::Apply(given)));
-                return Ok(self.held_or_entered(work, inside(function)));
+                return Ok(self.held_or_entered(work, inside(function.term())));
             }
             Form::Match { scrutinee, .. } => {
                 self.pending.push(Pending::Match(closure));
-                return Ok(self.held_or_entered(work, inside(scrutinee)));
+                return Ok(self.held_or_entered(work, inside(scrutinee.term())));
             }
         };
         Ok(Control::Return(value))
@@ -2132,9 +2132,10 @@ impl<'s> State<'s> {
         while let Some((statement, next)) = statements.read(cursor) {
             let inside = Environment::of(environment, frame, given);
             let written = match statement {
-                SequenceStatement::Bind { value, .. }
-                | SequenceStatement::Open { value, .. }
-                | SequenceStatement::Take { value, .. } => value,
+                SequenceStatement::Bind { value, .. } => value,
+                SequenceStatement::Open { value, .. } | SequenceStatement::Take { value, .. } => {
+                    value.term()
+                }
                 // A join point is its head: nothing of it runs here. A
                 // label's entry is the value of the sequence from here,
                 // and a call of it goes on with the rest.
@@ -2435,7 +2436,7 @@ impl<'s> State<'s> {
         else {
             return Err(Wrong::malformed());
         };
-        let Form::Mention(target, site) = self.form(work, instance, function) else {
+        let Form::Mention(target, site) = self.form(work, instance, function.term()) else {
             return Err(Wrong::malformed());
         };
         let global = self.resolve(work, instance, target);

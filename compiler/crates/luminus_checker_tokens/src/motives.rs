@@ -76,7 +76,7 @@ pub(crate) fn family_motive(
     inside: luminus_rules::Environment,
 ) -> Stopping<Option<Motive>> {
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        check.infer(family, inside).given_up_where_refused()
+        check.infer_written(family, inside).given_up_where_refused()
     })?;
     Ok(match tried {
         Tried::Kept(family) => Some(Motive::Family(family)),

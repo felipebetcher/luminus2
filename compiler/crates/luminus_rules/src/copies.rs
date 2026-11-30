@@ -457,7 +457,7 @@ impl<'s> Check<'s> {
                 }
             }
             Form::Tuple { fields } => parts.extend(fields.iter().map(at)),
-            Form::Projection { value, .. } => parts.push(at(value)),
+            Form::Projection { value, .. } => parts.push(at(value.term())),
             Form::Primitive {
                 primitive,
                 parts: of,
@@ -486,7 +486,7 @@ impl<'s> Check<'s> {
                     layout,
                     instance,
                     environment,
-                    function,
+                    function.term(),
                     &arguments,
                     parts,
                     work,
@@ -504,7 +504,7 @@ impl<'s> Check<'s> {
                 return self.copy_match(
                     instance,
                     environment,
-                    scrutinee,
+                    scrutinee.term(),
                     &arms,
                     default,
                     erased,
@@ -529,7 +529,7 @@ impl<'s> Check<'s> {
                             value,
                         },
                         SequenceStatement::Open { value, names } => Statement::Open {
-                            value,
+                            value: value.term(),
                             names: names.len() as u32,
                         },
                         SequenceStatement::Take {
@@ -543,7 +543,7 @@ impl<'s> Check<'s> {
                         } => {
                             others_of.push((others.iter().collect(), default));
                             Statement::Take {
-                                value,
+                                value: value.term(),
                                 constructor,
                                 names: names.len() as u32,
                                 hypotheses: hypotheses.len() as u32,

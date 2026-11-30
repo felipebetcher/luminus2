@@ -838,7 +838,8 @@ impl<'s> Typing<'s> {
         else {
             return Err(Wrong::malformed());
         };
-        let Some(index) = self.variable_replaced(node.instance(), scrutinee, node.environment())?
+        let Some(index) =
+            self.variable_replaced(node.instance(), scrutinee.term(), node.environment())?
         else {
             return Ok(None);
         };
@@ -907,7 +908,7 @@ impl<'s> Typing<'s> {
         };
         match statements.read(reader.cursor) {
             Some((SequenceStatement::Take { value, .. }, _)) => {
-                self.variable_replaced(closure.instance(), value, reader.sequence.inside())
+                self.variable_replaced(closure.instance(), value.term(), reader.sequence.inside())
             }
             _ => Ok(None),
         }
@@ -1339,7 +1340,7 @@ impl<'s> Typing<'s> {
                     .map(|at| text(self, names.get(at)))
                     .collect();
                 let value = self.evaluating(|machine, work| {
-                    machine.evaluate(work, closure.instance(), value, inside)
+                    machine.evaluate(work, closure.instance(), value.term(), inside)
                 })?;
                 let value = self.force(value)?;
                 if let Value::Tuple(_) = value {
@@ -1399,7 +1400,7 @@ impl<'s> Typing<'s> {
                     inside,
                 };
                 let value = self.evaluating(|machine, work| {
-                    machine.evaluate(work, closure.instance(), value, inside)
+                    machine.evaluate(work, closure.instance(), value.term(), inside)
                 })?;
                 let value = self.force(value)?;
                 if let Some((number, given)) =

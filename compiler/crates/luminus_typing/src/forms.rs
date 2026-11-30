@@ -79,8 +79,8 @@ use luminus_count::for_rules::CountingForRules;
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Unknown;
 use luminus_terms::{
-    Binder, Bound, Class, Declaration, Default, Form, Kind, Known, Name, Primitive, Read,
-    SequenceStatement, Site, StatementCursor, Target, Term, Variable,
+    Binder, Bound, Class, Declaration, Default, Form, Inferable, Kind, Known, Name, Primitive,
+    Read, SequenceStatement, Site, StatementCursor, Target, Term, Variable,
 };
 use luminus_work::for_rules::WorkForRules;
 
@@ -812,11 +812,11 @@ enum Statement {
         value: Term,
     },
     Open {
-        value: Term,
+        value: luminus_terms::Inferable,
         count: usize,
     },
     Take {
-        value: Term,
+        value: luminus_terms::Inferable,
         type_: Term,
         constructor: ConstructorNumber,
         count: usize,
@@ -830,10 +830,7 @@ enum Statement {
     },
     /// A join point whose body is the rest of the sequence: its value is
     /// the entry.
-    Label {
-        type_: Term,
-        entry: Term,
-    },
+    Label { type_: Term, entry: Term },
 }
 
 /// A refusal of a rule, as the error of whoever drives it.
@@ -1028,7 +1025,9 @@ impl<'s> Typing<'s> {
             None => Some(self.new_site()?),
         };
         let type_ = self.type_of_sort(site)?;
-        Ok(self.typed(node, type_, None, |builder| builder.sort(class, site)))
+        Ok(self.typed(node, type_, None, |builder| {
+            builder.sort(class, site).term()
+        }))
     }
 
     /// The rule of a mention of a member: of the type it is declared at,
@@ -1063,7 +1062,7 @@ impl<'s> Typing<'s> {
         let function = matches!(self.weak_head(type_)?, Value::FunctionType(_));
         let holding = self.mention_holds(target, global, function);
         let typed = self.typed(node, type_, holding, |builder| {
-            builder.mention(target, site)
+            builder.mention(target, site).term()
         });
         Ok(typed)
     }
@@ -1134,7 +1133,7 @@ impl<'s> Typing<'s> {
     pub fn projection(
         &mut self,
         node: Fresh,
-        value: Typed,
+        value: Typed<Inferable>,
         subject: &Subject,
         field: u32,
     ) -> Rule<Typed> {
@@ -1151,7 +1150,7 @@ impl<'s> Typing<'s> {
         // written is the field read of it. A path is a variable or a
         // projection of one, by its term: a value that only comes to a
         // path, `{ q = pair; q }`, took the local whole.
-        if self.written_path(value.term()) {
+        if self.written_path(value.term().term()) {
             self.capture_narrowed(subject.1, type_);
         }
         self.take_subject(
@@ -1166,7 +1165,7 @@ impl<'s> Typing<'s> {
         let part = self.here(&value);
         let holding = self.field_holds(holding, field)?;
         let typed = self.typed(node, type_, holding, |builder| {
-            builder.projection(part, field)
+            builder.projection(part, field).term()
         });
         Ok(typed)
     }
@@ -1177,7 +1176,7 @@ impl<'s> Typing<'s> {
         loop {
             match self.work().form(term) {
                 Form::Variable(_) => return true,
-                Form::Projection { value, .. } => term = value,
+                Form::Projection { value, .. } => term = value.term(),
                 _ => return false,
             }
         }
@@ -1324,12 +1323,12 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Misplaced` where the part was made under more binders than that.
-    pub(crate) fn statement_part(
+    pub(crate) fn statement_part<C: luminus_terms::Checkable>(
         &mut self,
         at: StatementAt,
         under: u32,
-        typed: &Typed,
-    ) -> Result<luminus_terms::Term, Wrong> {
+        typed: &Typed<C>,
+    ) -> Result<C, Wrong> {
         let made = (typed.made.depth, typed.made.environment);
         self.statement_term(at, under, typed.term, made, typed.type_)
     }
@@ -1354,21 +1353,21 @@ impl<'s> Typing<'s> {
     /// The term of a statement, written under the binders and in the
     /// environment `made` says, as it stands where the sequence says the
     /// statement stands.
-    fn statement_term(
+    fn statement_term<C: luminus_terms::Checkable>(
         &mut self,
         at: StatementAt,
         under: u32,
-        written: luminus_terms::Term,
+        written: C,
         made: (luminus_terms::Depth, Environment),
         type_: Value,
-    ) -> Result<luminus_terms::Term, Wrong> {
+    ) -> Result<C, Wrong> {
         let (depth, environment) = made;
         let Some((term, unknown)) = self.work_mut().raise_to(written, depth, at.0.deeper(under))
         else {
             return Err(Wrong::Misplaced);
         };
         if let Some(unknown) = unknown {
-            self.give_part(unknown, written, type_, environment);
+            self.give_part(unknown, type_, environment);
             self.made_as(unknown, luminus_work::entries::MadeAs::Raised);
         }
         Ok(term)
@@ -1453,7 +1452,7 @@ impl<'s> Typing<'s> {
     pub fn open_statement(
         &mut self,
         sequence: &mut InAttempt<Sequence>,
-        value: Typed,
+        value: Typed<luminus_terms::Inferable>,
         subject: &Subject,
         names: &[Option<Name>],
     ) -> Rule<Vec<Value>> {
@@ -1715,14 +1714,33 @@ impl<'s> Typing<'s> {
             }))
     }
 
-    /// The type of a term of the block in work, in an environment whose
+    /// The type of a term whose type the rules find (`luminus_terms`,
+    /// `inferable.rs`), of the block in work, in an environment whose
     /// values are variables. The part carries the record of its walk,
-    /// which the rule that takes it places (`Check::part`).
+    /// which the rule that takes it places (`Check::part`), and is of the
+    /// term's class.
     ///
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
-    pub fn infer(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
+    pub fn infer(&mut self, term: Inferable, environment: Environment) -> Rule<Typed<Inferable>> {
+        Ok(self
+            .infer_written(term.term(), environment)?
+            .with_class(term))
+    }
+
+    /// The type of a term written already, of either class, as the
+    /// driver of a finished term reads it where the rules find a type: a
+    /// type, which a rule then asks to be one, or a part a rule reads by
+    /// its form. A function and a tuple at its top are refused there
+    /// (`checked_only`), and a sequence that takes a value apart where
+    /// its statement asks the type of its sequence. The part carries the
+    /// record of its walk, as `infer` gives it.
+    ///
+    /// # Errors
+    ///
+    /// What the rules refuse, and the unknown a rule waits on.
+    pub fn infer_written(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         Self::part(self, |check| check.walk_inferred(term, environment, None))
     }
 
@@ -1811,9 +1829,11 @@ impl<'s> Typing<'s> {
         self.typed(Self::read_node(term, environment), type_, holding, |_| term)
     }
 
-    /// Why the driver of a finished term finds no type for a term of this form, but
-    /// checks it against one: a function and a tuple, whose binders and
-    /// fields a type gives. O(1).
+    /// Why the driver of a finished term finds no type for a term of this
+    /// form, but checks it against one: a function and a tuple, whose
+    /// binders and fields a type gives. A block read from bytes may hold
+    /// one where a term that infers stands (`luminus_terms`,
+    /// `inferable.rs`). O(1).
     fn checked_only(form: &Form<'_, Unknown>) -> Option<Wrong> {
         match form {
             Form::Function { .. } => Some(Wrong::FunctionUnexpected),
@@ -1822,34 +1842,20 @@ impl<'s> Typing<'s> {
         }
     }
 
-    /// Whether the driver of a finished term finds the type of a part (`infer`), or
-    /// only checks it against one: a function and a tuple, and a sequence
-    /// that takes a value apart (`take_statement`) or whose result is one
-    /// of those. A driver that writes a part where the driver of a finished term
-    /// infers binds it with its type where it is not. A loop down the
-    /// results of sequences: O(their statements).
-    pub fn inferable(&self, part: &Typed) -> bool {
-        self.inferable_term(part.term)
-    }
-
-    /// As `inferable`, of a term of the block in work.
-    pub(crate) fn inferable_term(&self, mut term: Term) -> bool {
-        loop {
-            let form = self.work().form(term);
-            if Self::checked_only(&form).is_some() {
-                return false;
-            }
-            let Form::Sequence { statements, result } = form else {
-                return true;
-            };
-            if statements
-                .iter()
-                .any(|statement| matches!(statement, SequenceStatement::Take { .. }))
-            {
-                return false;
-            }
-            term = result;
-        }
+    /// A term written where the rules infer, of that class (`luminus_terms`,
+    /// `inferable.rs`), for a writer that has no type at hand to bind one
+    /// that only checks with. O(the statements of the sequences down its
+    /// results).
+    ///
+    /// # Errors
+    ///
+    /// Where it only checks, as `infer` refuses it: `FunctionUnexpected`
+    /// and `TupleUnexpected` for a function and a tuple at its top, and
+    /// `SequenceUnexpected` for a sequence that takes a value apart.
+    pub(crate) fn inferring_term(&self, term: Term) -> Result<Inferable, Wrong> {
+        self.work().inferable(term).map_err(|term| {
+            Self::checked_only(&self.work().form(term)).unwrap_or(Wrong::SequenceUnexpected)
+        })
     }
 
     fn infer_form(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
@@ -1926,7 +1932,9 @@ impl<'s> Typing<'s> {
             _ => return Err(Wrong::malformed().into()),
         };
         self.enter_type();
-        let sort = self.infer(stated, environment).map(|typed| typed.type_());
+        let sort = self
+            .infer_written(stated, environment)
+            .map(|typed| typed.type_());
         self.leave();
         self.is_sort(sort?)?;
         let type_ = self.evaluate(stated, environment)?;
@@ -1944,7 +1952,8 @@ impl<'s> Typing<'s> {
         };
         let written = if known(self, stated) == Some(Known::Natural) {
             Written::Mention
-        } else if function.is_some_and(|function| known(self, function) == Some(Known::List)) {
+        } else if function.is_some_and(|function| known(self, function.term()) == Some(Known::List))
+        {
             Written::Applied
         } else {
             Written::Other
@@ -2007,7 +2016,7 @@ impl<'s> Typing<'s> {
         self.enter_type();
         let walked = (|| {
             for (place, written) in [type_, cells].into_iter().enumerate() {
-                let sort = self.infer(written, environment)?.type_();
+                let sort = self.infer_written(written, environment)?.type_();
                 self.is_sort(sort)?;
                 stated[place] = self.evaluate(written, environment)?;
             }
@@ -2117,7 +2126,9 @@ impl<'s> Typing<'s> {
         self.captured(local, environment);
         let holding = self.local_holding(local);
         let mut typed = self.typed(node, type_, holding, |builder| {
-            builder.at(level.expect("a node to write has the level of its local"))
+            builder
+                .at(level.expect("a node to write has the level of its local"))
+                .term()
         });
         typed.made.frame = self.holds_frame(type_)?;
         Ok(typed)
@@ -2128,7 +2139,7 @@ impl<'s> Typing<'s> {
     fn infer_sequence(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let (sequence, result) = self.statements(term, environment, None)?;
         let inside = sequence.inside();
-        let result = self.infer(result, inside)?;
+        let result = self.infer_written(result, inside)?;
         let ended = self.sequence_ends(Self::read_node(term, environment), sequence, result)?;
         self.went_on(ended)
     }
@@ -2155,10 +2166,10 @@ impl<'s> Typing<'s> {
         else {
             return Err(Wrong::malformed().into());
         };
-        let at = self.infer(parts.get(0), environment)?;
+        let at = self.infer_written(parts.get(0), environment)?;
         let field = crate::cells::FieldAt::new(constructor, field);
         let step = self.field_address(Self::read_node(term, environment), at, field)?;
-        self.parts_driven(step, |check, _, _| check.infer(type_, environment))
+        self.parts_driven(step, |check, _, _| check.infer_written(type_, environment))
     }
 
     /// The type of the address of a view of a finished term.
@@ -2174,14 +2185,14 @@ impl<'s> Typing<'s> {
         };
         let address = parts.get(0);
         let values: Vec<Term> = parts.from(1).iter().collect();
-        let at = self.infer(address, environment)?;
+        let at = self.infer_written(address, environment)?;
         let step = self.view(Self::read_node(term, environment), at, values.len())?;
         self.parts_driven(step, |check, part, _| {
             let term = match part {
                 ViewPart::Value(position) => *values.get(position).ok_or(Wrong::malformed())?,
                 ViewPart::Type => type_,
             };
-            check.infer(term, environment)
+            check.infer_written(term, environment)
         })
     }
 
@@ -2198,7 +2209,7 @@ impl<'s> Typing<'s> {
                 ViewedPart::Type => type_,
                 ViewedPart::Token => token,
             };
-            check.infer(term, environment)
+            check.infer_written(term, environment)
         })
     }
 
@@ -2217,7 +2228,7 @@ impl<'s> Typing<'s> {
                 crate::tags::TagPart::Token => token,
                 crate::tags::TagPart::Value => value,
             };
-            check.infer(term, environment)
+            check.infer_written(term, environment)
         })
     }
 
@@ -2243,7 +2254,7 @@ impl<'s> Typing<'s> {
                 CutPart::Instance => instance.ok_or(Wrong::malformed())?,
                 CutPart::Access => access,
             };
-            check.infer(term, environment)
+            check.infer_written(term, environment)
         })
     }
 
@@ -2267,7 +2278,7 @@ impl<'s> Typing<'s> {
                 MendPart::Shell | MendPart::Instance => shell,
                 MendPart::Piece(position) => *pieces.get(position).ok_or(Wrong::malformed())?,
             };
-            check.infer(term, environment)
+            check.infer_written(term, environment)
         })
     }
 
@@ -2376,7 +2387,7 @@ impl<'s> Typing<'s> {
     ) -> Rule<Typed> {
         match expected {
             Some(expected) => self.check_term(term, environment, expected.type_()),
-            None => self.infer(term, environment),
+            None => self.infer_written(term, environment),
         }
     }
 
@@ -2405,7 +2416,7 @@ impl<'s> Typing<'s> {
         let mut read = Asked::new(usize::from(respects.is_some()));
         let node = Self::read_node(term, environment);
         let asking = self.eliminate(node, scrutinee, &subject, own, default)?;
-        let motive = Motive::Family(self.infer(motive, asking.inside())?);
+        let motive = Motive::Family(self.infer_written(motive, asking.inside())?);
         let step = asking.answer(self, motive)?;
         let mut ends = self.split_driven(step, term, None)?;
         let typed = loop {
@@ -2479,7 +2490,7 @@ impl<'s> Typing<'s> {
             let term = match part {
                 CastPart::From => from,
                 CastPart::To => to,
-                CastPart::Proof => proof,
+                CastPart::Proof => proof.term(),
                 CastPart::Value => value,
             };
             check.part_of(term, environment, expected)
@@ -2503,7 +2514,9 @@ impl<'s> Typing<'s> {
             locals,
             certificate.to_vec(),
         );
-        self.parts_driven(step, |check, _, _| check.infer(goal, Environment::EMPTY))
+        self.parts_driven(step, |check, _, _| {
+            check.infer_written(goal, Environment::EMPTY)
+        })
     }
 
     /// The type of an `ap` of a finished term, apart as `infer_cast` is.
@@ -2521,7 +2534,7 @@ impl<'s> Typing<'s> {
         let step = self.ap(Self::read_node(term, environment));
         self.parts_driven(step, |check, part, expected| {
             let term = match part {
-                ApPart::Family => family,
+                ApPart::Family => family.term(),
                 ApPart::Left => left,
                 ApPart::Right => right,
                 ApPart::Proof => proof,
@@ -2604,7 +2617,7 @@ impl<'s> Typing<'s> {
         if form.names.len() != 3 || !form.hypotheses.is_empty() {
             return Err(Wrong::BinderCount.into());
         }
-        self.infer(form.body, inside)
+        self.infer_written(form.body, inside)
     }
 
     /// The type a finished term states for a hypothesis a rule asks of:
@@ -2652,7 +2665,7 @@ impl<'s> Typing<'s> {
         // it with its equation: conversion skips a part of it that is a
         // proof, which no rule would read otherwise.
         let type_ = stated.get(hypothesis.position);
-        let typed = self.infer(type_, hypothesis.inside)?;
+        let typed = self.infer_written(type_, hypothesis.inside)?;
         self.stated_type(typed).map(Some)
     }
 
@@ -2706,7 +2719,7 @@ impl<'s> Typing<'s> {
         let node = Self::read_node(term, environment);
         let step = self.function_type(node, binders.len(), Some(kind), builds, signature)?;
         let asking = self.binders_walked(step, &binders)?;
-        let walked = self.infer(result, asking.inside())?;
+        let walked = self.infer_written(result, asking.inside())?;
         let (typed, _, levels) = asking.answer(self, walked)?;
         Ok((typed, levels))
     }
@@ -2802,7 +2815,7 @@ impl<'s> Typing<'s> {
                 } => {
                     let inside = sequence.inside();
                     let declaring = self.bind_type(Self::read_node(term, inside), mark, constant);
-                    let written = self.infer(type_, declaring.inside())?;
+                    let written = self.infer_written(type_, declaring.inside())?;
                     let binding = declaring.answer(self, Some(written))?;
                     let declared = binding.declared().ok_or(Wrong::malformed())?;
                     let inside = sequence.inside();
@@ -2818,7 +2831,7 @@ impl<'s> Typing<'s> {
                 } => {
                     let inside = sequence.inside();
                     let declaring = self.join_begins(Self::read_node(term, inside), None);
-                    let written = self.infer(type_, declaring.inside())?;
+                    let written = self.infer_written(type_, declaring.inside())?;
                     let (binding, body) = declaring.answer(self, &mut sequence, written)?;
                     let inside = sequence.inside();
                     let value = self.check_body(value, inside, binding.type_(), body)?;
@@ -2830,7 +2843,7 @@ impl<'s> Typing<'s> {
                     let inside = sequence.inside();
                     let node = Self::read_node(term, inside);
                     let declaring = self.label_begins(node, &sequence, None)?;
-                    let written = self.infer(type_, declaring.inside())?;
+                    let written = self.infer_written(type_, declaring.inside())?;
                     let typed = declaring.answer(self, written)?;
                     let typed = self.went_on(typed)?;
                     let binding = typed.bound(self, &mut sequence)?;
@@ -2863,7 +2876,7 @@ impl<'s> Typing<'s> {
                     let own = own.to_vec();
                     let asking =
                         self.take_statement(&sequence, value, subject, constructor, own, default)?;
-                    let stated = self.infer(type_, asking.inside())?;
+                    let stated = self.infer_written(type_, asking.inside())?;
                     let stated = asking.answer(self, stated)?;
                     let step = self.went_on(stated)?;
                     let rest = self.split_driven(step, term, Some(cursor))?;
@@ -2899,7 +2912,7 @@ impl<'s> Typing<'s> {
             name: binder.name,
             mark: binder.mark,
             constant: binder.constant,
-            type_: self.infer(binder.type_, inside)?,
+            type_: self.infer_written(binder.type_, inside)?,
         })
     }
 
@@ -2979,7 +2992,7 @@ impl<'s> Typing<'s> {
             }
             _ => {}
         }
-        let found = self.infer(term, environment)?;
+        let found = self.infer_written(term, environment)?;
         // The part found, at the type expected, by the one rule of a part
         // found where a type is asked, which keeps the part whole. Reading
         // a term written back, a comparison left blocked is handed back

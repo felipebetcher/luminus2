@@ -12,13 +12,15 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
-use luminus_terms::{Binder, BinderLevel, Bound, Class, Default, Kind, Term, Unknown, Variable};
+use luminus_terms::{
+    Binder, BinderLevel, Bound, Class, Default, Inferable, Kind, Term, Unknown, Variable,
+};
 use luminus_typing::for_rules::TypingForRules;
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Writing;
 use crate::value::{Environment, Local, Value};
-use luminus_typing::quote::{Escape, Target, quote, quote_abstracting, quote_within};
+use luminus_typing::quote::{Escape, quote_abstracting, quote_within};
 use luminus_typing::search::Probe;
 use luminus_work::layer::Nesting;
 use luminus_work::run::{Refusal, Wrong};
@@ -335,7 +337,7 @@ impl<'s> Writing<'s> {
         // makes of it, as a congruence to a call that computes to a value.
         // It stands where the hole does, so it is taken where it is read,
         // as a term read back is (`read_back`).
-        let read = TypingForRules::check_term(&mut **self, term, home, goal);
+        let read = TypingForRules::check_term(&mut **self, term.term(), home, goal);
         if let Ok(read) = &read {
             self.stands_inside(read);
         }
@@ -343,11 +345,7 @@ impl<'s> Writing<'s> {
         match read {
             Ok(read) => {
                 self.commit(trial);
-                self.give_entry(
-                    unknown,
-                    read.term(),
-                    luminus_typing::entries::Showing::part(&read),
-                )?;
+                self.give_entry(unknown, term, luminus_typing::entries::Showing::part(&read))?;
                 Ok(Ok(()))
             }
             Err(refusal) => {
@@ -358,7 +356,8 @@ impl<'s> Writing<'s> {
     }
 
     /// The term of a proof, in the scope of the hole: the function of the
-    /// parameters, bound under the type of the hole, where there are any.
+    /// parameters where there are any, as a term that infers, bound with
+    /// the type of the hole where it only checks (`solution_of`).
     fn written_proof(
         &mut self,
         unknown: Unknown,
@@ -366,7 +365,7 @@ impl<'s> Writing<'s> {
         parameters: &[Vec<ProofBinder>],
         steps: &[ProofStep],
         result: &ProofPart,
-    ) -> Result<Term, Escape> {
+    ) -> Result<Inferable, Escape> {
         let kinds = self.kinds_of_parameters(goal, parameters)?;
         let depth = self.work().builder.unknown_depth(unknown);
         let detached = self.work_mut().builder.detach(depth);
@@ -398,12 +397,7 @@ impl<'s> Writing<'s> {
             Ok(body)
         })();
         self.work_mut().builder.attach(detached);
-        let term = written?;
-        if parameters.is_empty() {
-            return Ok(term);
-        }
-        let type_term = quote(self, goal, Target::ScopeOf(unknown))?;
-        Ok(self.bound_with_type(unknown, term, type_term))
+        self.solution_of(unknown, written?, goal)
     }
 
     /// The kind of each function type the groups of `parameters` are the
@@ -484,6 +478,20 @@ impl<'s> Writing<'s> {
         self.nested(|check| check.part_level(unknown, part, naming, steps))
     }
 
+    /// A part written where the rules infer, of that class (`luminus_terms`,
+    /// `inferable.rs`); one that only checks is refused there as the rules
+    /// refuse it.
+    fn inferred_part(
+        &mut self,
+        unknown: Unknown,
+        part: &ProofPart,
+        naming: &[(Local, BinderLevel)],
+        steps: &[Variable],
+    ) -> Result<Inferable, Escape> {
+        let term = self.proof_part(unknown, part, naming, steps)?;
+        Ok(self.inferring_term(term)?)
+    }
+
     fn part_level(
         &mut self,
         unknown: Unknown,
@@ -495,19 +503,19 @@ impl<'s> Writing<'s> {
             ProofPart::Value(value) => quote_within(self, *value, unknown, naming),
             ProofPart::Step(place) => {
                 let variable = *steps.get(*place).ok_or(Wrong::malformed())?;
-                Ok(self.work_mut().builder.variable(variable))
+                Ok(self.work_mut().builder.variable(variable).term())
             }
             ProofPart::Apply(callee, arguments) => {
-                let callee = self.proof_part(unknown, callee, naming, steps)?;
+                let callee = self.inferred_part(unknown, callee, naming, steps)?;
                 let mut written = Vec::with_capacity(arguments.len());
                 for argument in arguments {
                     written.push(self.proof_part(unknown, argument, naming, steps)?);
                 }
-                Ok(self.work_mut().builder.application(callee, &written))
+                Ok(self.work_mut().builder.application(callee, &written).term())
             }
             ProofPart::Field(of, field) => {
-                let of = self.proof_part(unknown, of, naming, steps)?;
-                Ok(self.work_mut().builder.projection(of, *field))
+                let of = self.inferred_part(unknown, of, naming, steps)?;
+                Ok(self.work_mut().builder.projection(of, *field).term())
             }
             ProofPart::Function {
                 kind,
@@ -524,7 +532,8 @@ impl<'s> Writing<'s> {
                 Ok(self
                     .work_mut()
                     .builder
-                    .function_type(Kind::Erased, &binders, result))
+                    .function_type(Kind::Erased, &binders, result)
+                    .term())
             }
             ProofPart::Tuple(fields) => {
                 let mut written = Vec::with_capacity(fields.len());
@@ -535,7 +544,7 @@ impl<'s> Writing<'s> {
             }
             ProofPart::TupleType { binders } => {
                 let (binders, _) = self.part_binders(unknown, binders, naming, steps)?;
-                Ok(self.work_mut().builder.tuple_type(&binders))
+                Ok(self.work_mut().builder.tuple_type(&binders).term())
             }
             ProofPart::Cases {
                 scrutinee,
@@ -550,7 +559,7 @@ impl<'s> Writing<'s> {
                 over: None,
             } => {
                 let taken = *scrutinee;
-                let scrutinee = self.proof_part(
+                let scrutinee = self.inferred_part(
                     unknown,
                     &ProofPart::Value(Value::Local(taken)),
                     naming,
@@ -586,7 +595,8 @@ impl<'s> Writing<'s> {
                 Ok(self
                     .work_mut()
                     .builder
-                    .match_(scrutinee, motive, &written, None))
+                    .match_(scrutinee, motive, &written, None)
+                    .term())
             }
             // Its steps are its own.
             ProofPart::Sequence { steps: own, result } => {
@@ -601,17 +611,17 @@ impl<'s> Writing<'s> {
             } => {
                 let from = self.proof_part(unknown, from, naming, steps)?;
                 let to = self.proof_part(unknown, to, naming, steps)?;
-                let proof = self.proof_part(unknown, proof, naming, steps)?;
+                let proof = self.inferred_part(unknown, proof, naming, steps)?;
                 let value = self.proof_part(unknown, value, naming, steps)?;
-                Ok(self.work_mut().builder.cast(from, to, proof, value))
+                Ok(self.work_mut().builder.cast(from, to, proof, value).term())
             }
             ProofPart::NoBranch { scrutinee, motive } => {
-                let scrutinee = self.proof_part(unknown, scrutinee, naming, steps)?;
+                let scrutinee = self.inferred_part(unknown, scrutinee, naming, steps)?;
                 let variable = self.work_mut().builder.bind();
                 let motive = self.proof_part(unknown, motive, naming, steps)?;
                 let builder = &mut self.work_mut().builder;
                 let motive = builder.branch(&[(variable, None)], motive);
-                Ok(builder.match_(scrutinee, motive, &[], None))
+                Ok(builder.match_(scrutinee, motive, &[], None).term())
             }
         }
     }
@@ -629,7 +639,8 @@ impl<'s> Writing<'s> {
         naming: &[(Local, BinderLevel)],
         steps: &[Variable],
     ) -> Result<Term, Escape> {
-        let scrutinee = self.proof_part(unknown, &ProofPart::Value(over.value), naming, steps)?;
+        let scrutinee =
+            self.inferred_part(unknown, &ProofPart::Value(over.value), naming, steps)?;
         // The motive: at the variable of the rule, the function type of the
         // binders to the motive of the cases.
         let variable = self.work_mut().builder.bind();
@@ -725,7 +736,7 @@ impl<'s> Writing<'s> {
         }
         let builder = &mut self.work_mut().builder;
         let matched = builder.match_(scrutinee, motive, &written, None);
-        Ok(builder.application(matched, &arguments))
+        Ok(builder.application(matched, &arguments).term())
     }
 
     /// What a branch of a proof by cases binds, bound where the builder

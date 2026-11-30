@@ -103,7 +103,7 @@
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::Nesting;
-use luminus_rules::terms::ConstructorNumber;
+use luminus_rules::terms::{ConstructorNumber, Inferable};
 use luminus_rules::{
     Arm, BinderPart, BranchPart, DefaultPart, Equation, Expected, Fresh, MatchEnds, Next, Offer,
     Refusal, RestStep, Shape, SplitKind, SplitStep, Subject, Typed, Value, Wrong,
@@ -119,7 +119,7 @@ use luminus_checker_report::blame::text;
 use luminus_checker_report::printer::field_signs;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node, token as at_token};
 use luminus_checker_tokens::called::unknown_constructor;
-use luminus_checker_tokens::checked::stand_at;
+use luminus_checker_tokens::checked::{inferred_here, stand_at};
 use luminus_checker_tokens::in_front::Front;
 use luminus_checker_tokens::in_front::Writing;
 use luminus_checker_tokens::motives::{abstracts, empty, equal_of, motive_read_off, stated};
@@ -179,7 +179,7 @@ pub(crate) struct Rows {
     /// The scrutinee, walked apart, until a split or a name takes it:
     /// its uses count where it stands then. One that stood where nothing
     /// is counted stands again.
-    root: Option<Typed>,
+    root: Option<Typed<Inferable>>,
     /// The names an or-pattern of a binding binds, in the order of the
     /// fields of the tuple its sides give: that of the first side taken.
     order: Option<Vec<Token>>,
@@ -263,7 +263,7 @@ pub(crate) fn match_rows<'s>(
     node: Node,
     scrutinee: Node,
     branches: &[(Node, Node)],
-    (root, value): (Typed, Value),
+    (root, value): (Typed<Inferable>, Value),
     address: Option<(Value, Value)>,
     expected: Expected,
 ) -> Stopping<Typed> {
@@ -332,7 +332,7 @@ pub(crate) fn bind_rows<'s>(
     scrutinee: Node,
     pattern: Node,
     others: &[(Node, Node)],
-    (root, value): (Typed, Value),
+    (root, value): (Typed<Inferable>, Value),
 ) -> Stopping<()> {
     // The rows read the type of the value here (`luminus_checker_tokens`, `stages.rs`, `pattern_asks`).
     let at = luminus_checker_tokens::stages::Boundary::statement_ends();
@@ -397,7 +397,7 @@ pub(crate) fn bind_rows<'s>(
 /// walked apart, so that its uses count where it stands then, or where
 /// nothing is counted. A part walked in a counted position of its own
 /// would leave its uses there, whatever the rows make of it.
-fn scrutinee_apart(root: Typed) -> Stopping<Typed> {
+fn scrutinee_apart(root: Typed<Inferable>) -> Stopping<Typed<Inferable>> {
     root.standing_anywhere()
         .answer()
         .ok_or(Wrong::Misplaced.into())
@@ -416,7 +416,11 @@ impl Rows {
 
     /// The term of a place where the walk stands, and the place as a
     /// subject: a name is mentioned there.
-    fn mention(&mut self, check: &mut Walking<'_>, place: usize) -> Stopping<(Typed, Subject)> {
+    fn mention(
+        &mut self,
+        check: &mut Walking<'_>,
+        place: usize,
+    ) -> Stopping<(Typed<Inferable>, Subject)> {
         let Place { at, value, .. } = self.places[place];
         match at {
             Stands::Root => {
@@ -429,7 +433,8 @@ impl Rows {
                 let Value::Local(local) = value else {
                     return Err(Wrong::malformed().into());
                 };
-                Ok((check.variable(Fresh::NEW, local)?, subject))
+                let variable = check.variable(Fresh::NEW, local)?;
+                Ok((inferred_here(check, variable)?, subject))
             }
         }
     }
@@ -440,7 +445,7 @@ impl Rows {
     fn opened<'s>(
         check: &mut Walking<'s>,
         writing: &mut Writing<'s>,
-        value: Typed,
+        value: Typed<Inferable>,
         subject: &Subject,
         names: &[Option<Token>],
     ) -> Stopping<Vec<(u32, Value)>> {
@@ -474,7 +479,7 @@ impl Rows {
             (Stands::Root, _) if let Some((address, _)) = self.address => {
                 Ok(check.written_typed(address)?)
             }
-            (Stands::Root, _) => self.root(check),
+            (Stands::Root, _) => Ok(self.root(check)?.into()),
             (Stands::Level(_), Value::Local(local)) => Ok(check.variable(Fresh::NEW, local)?),
             (Stands::Level(_), _) => Err(Wrong::malformed().into()),
         }
@@ -524,12 +529,13 @@ impl Rows {
     /// is a variable is mentioned by its rule at each, and one that
     /// stood where nothing is counted stands again; any other is taken
     /// once.
-    fn root(&mut self, check: &mut Walking<'_>) -> Stopping<Typed> {
+    fn root(&mut self, check: &mut Walking<'_>) -> Stopping<Typed<Inferable>> {
         if let Value::Local(local) = self.places[0].value
             && check.state.locals().contains_key(&local)
             && self.root.is_none()
         {
-            return Ok(check.variable(Fresh::NEW, local)?);
+            let variable = check.variable(Fresh::NEW, local)?;
+            return inferred_here(check, variable);
         }
         let root = self.root.take().ok_or(Wrong::Misplaced)?;
         self.root = check.again(&root).refused_as_none()?;
@@ -1997,6 +2003,7 @@ impl Rows {
                 })
             })
             .collect();
+        let typed = inferred_here(check, typed)?;
         Self::opened(check, writing, typed, &subject, &names)?;
         Ok(())
     }

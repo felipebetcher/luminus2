@@ -873,7 +873,7 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
                 function,
                 arguments,
             } => {
-                work.push(function);
+                work.push(function.term());
                 work.extend(arguments.iter());
             }
             Form::FunctionType {
@@ -891,7 +891,7 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
             }
             Form::TupleType { binders: written } => binders(written, &mut work),
             Form::Tuple { fields } => work.extend(fields.iter()),
-            Form::Projection { value, .. } => work.push(value),
+            Form::Projection { value, .. } => work.push(value.term()),
             Form::Primitive { type_, parts, .. } => {
                 work.push(type_);
                 work.extend(parts.iter());
@@ -907,14 +907,14 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
                 to,
                 proof,
                 value,
-            } => work.extend([from, to, proof, value]),
+            } => work.extend([from, to, proof.term(), value]),
             Form::Decided { goal, .. } => work.push(goal),
             Form::Ap {
                 family,
                 left,
                 right,
                 proof,
-            } => work.extend([family, left, right, proof]),
+            } => work.extend([family.term(), left, right, proof]),
             Form::Match {
                 scrutinee,
                 motive,
@@ -922,7 +922,7 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
                 default,
                 respects,
             } => {
-                work.push(scrutinee);
+                work.push(scrutinee.term());
                 let arms = std::iter::once(motive)
                     .chain(branches.iter().map(|(_, branch)| branch))
                     .chain(default)
@@ -938,14 +938,14 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
                         | SequenceStatement::Join { type_, value, .. } => {
                             work.extend([type_, value]);
                         }
-                        SequenceStatement::Open { value, .. } => work.push(value),
+                        SequenceStatement::Open { value, .. } => work.push(value.term()),
                         SequenceStatement::Take {
                             value,
                             others,
                             default,
                             ..
                         } => {
-                            work.push(value);
+                            work.push(value.term());
                             work.extend(statement.stated().map(|(term, _)| term));
                             for branch in others.iter().map(|(_, branch)| branch).chain(default) {
                                 work.extend(

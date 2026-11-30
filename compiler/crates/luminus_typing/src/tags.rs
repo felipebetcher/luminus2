@@ -190,13 +190,13 @@ impl Parts for Tag {
                 if constructor.is_none() && check.state().region().path_of(weak).is_none() {
                     return Err(Wrong::UnnamedInCell.into());
                 }
-                let parts = [&token, &part].map(|part| check.here(part));
+                let parts = [check.here_inferred(&token)?, check.here_inferred(&part)?];
                 let type_term = check.here(&type_);
                 Ok(PartStep::Typed(check.typed(
                     self.node,
                     stated,
                     None,
-                    |builder| builder.primitive(Primitive::Tag, type_term, &parts),
+                    |builder| builder.primitive(Primitive::Tag, type_term, &parts).term(),
                 )))
             }
         }

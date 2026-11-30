@@ -7,8 +7,8 @@ use luminus_rules::{
 };
 use luminus_structures::Map;
 use luminus_terms::{
-    Binder, Block, Declaration, Default, Kind, Measure, Member, Read, Target, Term, TermBuilder,
-    Variable,
+    Binder, Block, Declaration, Default, Inferable, Kind, Measure, Member, Read, Target, Term,
+    TermBuilder, Variable,
 };
 use luminus_typing::for_rules::TypingForRules;
 use luminus_work::for_rules::WorkForRules;
@@ -39,12 +39,12 @@ fn arrow(builder: &mut TermBuilder, types: &[Term], result: Term) -> Term {
         .iter()
         .map(|type_| (builder.bind(), binder(*type_)))
         .collect();
-    builder.function_type(Kind::Erased, &binders, result)
+    builder.function_type(Kind::Erased, &binders, result).term()
 }
 
 fn plain_type(builder: &mut TermBuilder) -> Term {
     let site = builder.site();
-    builder.sort(None, Some(site))
+    builder.sort(None, Some(site)).term()
 }
 
 /// `Natural = type { Zero, Successor(predecessor: Self) }`.
@@ -62,7 +62,7 @@ fn naturals() -> Naturals {
     builder.former(natural, type_, 0, None);
     let itself = builder.mention(Target::Own(natural), None);
     builder.constructor(zero, natural, itself);
-    let successor_type = arrow(&mut builder, &[itself], itself);
+    let successor_type = arrow(&mut builder, &[itself.term()], itself.term());
     builder.constructor(successor, natural, successor_type);
     let block = shared(builder);
     Naturals {
@@ -74,18 +74,18 @@ fn naturals() -> Naturals {
 }
 
 impl Naturals {
-    fn type_<'s>(&'s self, builder: &mut TermBuilder<'s>) -> Term {
+    fn type_<'s>(&'s self, builder: &mut TermBuilder<'s>) -> Inferable {
         let target = builder.import(&self.block, self.natural);
         builder.mention(target, None)
     }
 
-    fn number<'s>(&'s self, builder: &mut TermBuilder<'s>, number: u32) -> Term {
+    fn number<'s>(&'s self, builder: &mut TermBuilder<'s>, number: u32) -> Inferable {
         let zero = builder.import(&self.block, self.zero);
         let successor = builder.import(&self.block, self.successor);
         let successor = builder.mention(successor, None);
         let mut term = builder.mention(zero, None);
         for _ in 0..number {
-            term = builder.application(successor, &[term]);
+            term = builder.application(successor, &[term.term()]);
         }
         term
     }
@@ -103,7 +103,11 @@ fn addition_by(naturals: &Naturals, order: &[Measure]) -> (Block, Member) {
     let mut builder = TermBuilder::new();
     let add = builder.reserve();
     let natural = naturals.type_(&mut builder);
-    let type_ = arrow(&mut builder, &[natural, natural], natural);
+    let type_ = arrow(
+        &mut builder,
+        &[natural.term(), natural.term()],
+        natural.term(),
+    );
 
     let (a, b) = (builder.bind(), builder.bind());
     let scrutinee = builder.variable(a);
@@ -114,10 +118,10 @@ fn addition_by(naturals: &Naturals, order: &[Measure]) -> (Block, Member) {
     let p = builder.bind();
     let itself = builder.mention(Target::Own(add), None);
     let (p_term, b_term) = (builder.variable(p), builder.variable(b));
-    let rest = builder.application(itself, &[p_term, b_term]);
+    let rest = builder.application(itself, &[p_term.term(), b_term.term()]);
     let successor = builder.import(&naturals.block, naturals.successor);
     let successor = builder.mention(successor, None);
-    let next = builder.application(successor, &[rest]);
+    let next = builder.application(successor, &[rest.term()]);
     let successor = builder.branch(&[(p, None)], next);
     let chosen = builder.match_(
         scrutinee,
@@ -136,7 +140,7 @@ fn addition_by(naturals: &Naturals, order: &[Measure]) -> (Block, Member) {
     );
     let body = builder.function(
         Kind::Erased,
-        &[(a, binder(natural)), (b, binder(natural))],
+        &[(a, binder(natural.term())), (b, binder(natural.term()))],
         chosen,
     );
     builder.define(add, type_, body);
@@ -146,7 +150,7 @@ fn addition_by(naturals: &Naturals, order: &[Measure]) -> (Block, Member) {
 
 /// The term of each value the test may solve an unknown to: the test
 /// drives the rules with unknowns, and holds this beside its check.
-type Terms = Map<Value, Term>;
+type Terms = Map<Value, Inferable>;
 
 /// What conversion left blocked, gone on from as the test solves: a pair
 /// whose unknown stands alone against a value the test gave a term for
@@ -195,14 +199,14 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     let natural = naturals.type_(&mut builder);
     let add = builder.import(&add_block, add);
     let add = builder.mention(add, None);
-    let sum = builder.application(add, &[unknown_term, zero]);
+    let sum = builder.application(add, &[unknown_term.term(), zero.term()]);
 
     let mut check = checked(builder);
-    let natural = value_of(&mut check, natural);
+    let natural = value_of(&mut check, natural.term());
     check.declare_entry(unknown, natural).unwrap();
     let mut terms = Terms::default();
-    let mut value = |term| {
-        let value = check.evaluate(term, Environment::EMPTY).unwrap();
+    let mut value = |term: Inferable| {
+        let value = check.evaluate(term.term(), Environment::EMPTY).unwrap();
         terms.insert(value, term);
         value
     };
@@ -277,10 +281,10 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     let mut builder = TermBuilder::new();
     let same = builder.reserve();
     let natural = naturals.type_(&mut builder);
-    let type_ = arrow(&mut builder, &[natural], natural);
+    let type_ = arrow(&mut builder, &[natural.term()], natural.term());
     let n = builder.bind();
     let n_term = builder.variable(n);
-    let body = builder.function(Kind::Erased, &[(n, binder(natural))], n_term);
+    let body = builder.function(Kind::Erased, &[(n, binder(natural.term()))], n_term);
     builder.define(same, type_, body);
     builder.state_only_when_closed(same);
     builder.close_cycle(&[(same, &[], Box::default())]);
@@ -293,7 +297,7 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     let natural = naturals.type_(&mut builder);
     let same = builder.import(&same_block, same);
     let same = builder.mention(same, None);
-    let called = builder.application(same, &[unknown_term]);
+    let called = builder.application(same, &[unknown_term.term()]);
     let scrutinized = builder.bind();
     let motive = builder.branch(&[(scrutinized, None)], natural);
     let at_zero = builder.branch(&[], one);
@@ -315,10 +319,10 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
         None,
     );
     let mut check = checked(builder);
-    let natural = value_of(&mut check, natural);
+    let natural = value_of(&mut check, natural.term());
     check.declare_entry(unknown, natural).unwrap();
-    let one = value_of(&mut check, one);
-    let chosen = value_of(&mut check, chosen);
+    let one = value_of(&mut check, one.term());
+    let chosen = value_of(&mut check, chosen.term());
     assert!(matches!(check.weak_head(chosen), Ok(Value::Neutral(_))));
     check.give_entry(unknown, zero, Showing::nothing()).unwrap();
     let opened = check.weak_head(chosen).unwrap();
@@ -341,15 +345,18 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let one = naturals.number(&mut builder, 1);
     let add = builder.import(&add_block, add);
     let add = builder.mention(add, None);
-    let sum = builder.application(add, &[unknown_term, zero]);
-    let held = builder.tuple(&[sum]);
-    let held_zero = builder.tuple(&[zero]);
-    let held_one = builder.tuple(&[one]);
+    let sum = builder.application(add, &[unknown_term.term(), zero.term()]);
+    let held = builder.tuple(&[sum.term()]);
+    let held_zero = builder.tuple(&[zero.term()]);
+    let held_one = builder.tuple(&[one.term()]);
     let natural = naturals.type_(&mut builder);
     let mut check = checked(builder);
-    let natural = value_of(&mut check, natural);
+    let natural = value_of(&mut check, natural.term());
     check.declare_entry(unknown, natural).unwrap();
-    let (zero_value, one_value) = (value_of(&mut check, zero), value_of(&mut check, one));
+    let (zero_value, one_value) = (
+        value_of(&mut check, zero.term()),
+        value_of(&mut check, one.term()),
+    );
     let (held_zero, held_one) = (
         value_of(&mut check, held_zero),
         value_of(&mut check, held_one),
@@ -359,7 +366,7 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
 
     let checkpoint = check.checkpoint();
     check.give_entry(unknown, one, Showing::nothing()).unwrap();
-    let inside = value_of(&mut check, unknown_term);
+    let inside = value_of(&mut check, unknown_term.term());
     assert_eq!(
         check.conversion_asked(inside, one_value),
         Ok(Conversion::Equal)
@@ -371,7 +378,7 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     check.rollback(checkpoint);
 
     check.give_entry(unknown, zero, Showing::nothing()).unwrap();
-    let after = value_of(&mut check, unknown_term);
+    let after = value_of(&mut check, unknown_term.term());
     assert_eq!(
         check.conversion_asked(after, zero_value),
         Ok(Conversion::Equal)
@@ -405,7 +412,7 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
     let bound = builder.bind();
     let deeper = builder.variable(bound);
     let mut check = with_a_type(builder);
-    let natural_value = value_of(&mut check, natural);
+    let natural_value = value_of(&mut check, natural.term());
     check.declare_entry(entry, natural_value).unwrap();
     check.declare_entry(other, natural_value).unwrap();
     assert_eq!(check.entries_open(), 2);
@@ -432,7 +439,7 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
 
     // Given once, and refused a second value.
     assert_eq!(check.give_entry(entry, zero, Showing::nothing()), Ok(()));
-    assert_eq!(check.writer().solution(entry), Some(zero));
+    assert_eq!(check.writer().solution(entry), Some(zero.term()));
     assert_eq!(
         check.give_entry(entry, one, Showing::nothing()),
         Err(Wrong::Given(Given::Twice).into())
@@ -462,9 +469,9 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
 
     // A value whose type is not known while another entry is open is
     // given nothing: the answer is what its check waits on.
-    let sort_value = value_of(&mut check, sort);
+    let sort_value = value_of(&mut check, sort.term());
     check.declare_entry(of_a_type, sort_value).unwrap();
-    let open_type = value_of(&mut check, of_a_type_term);
+    let open_type = value_of(&mut check, of_a_type_term.term());
     check.declare_entry(waiting, open_type).unwrap();
     assert_eq!(check.entries_open(), 2);
     assert_eq!(
@@ -497,7 +504,7 @@ fn a_block_with_an_entry_open_does_not_freeze() {
         let member = builder.reserve();
         builder.define(member, natural, zero);
         let mut check = with_a_type(builder);
-        let natural = value_of(&mut check, natural);
+        let natural = value_of(&mut check, natural.term());
         check.declare_entry(entry, natural).unwrap();
         check
     };
@@ -646,7 +653,7 @@ fn a_part_made_in_an_attempt_given_up_is_refused() {
     let mut builder = TermBuilder::new();
     let natural = naturals.type_(&mut builder);
     let mut check = with_a_type(builder);
-    let natural = value_of(&mut check, natural);
+    let natural = value_of(&mut check, natural.term());
     let given_up = check.checkpoint();
     let inside = check.written_typed(natural).unwrap();
     check.rollback(given_up);
@@ -689,10 +696,12 @@ fn a_comparison_gone_on_past_is_owed_until_conversion_finds_it_equal() {
         let member = builder.reserve();
         builder.define(member, natural, zero);
         let mut check = with_a_type(builder);
-        let natural = value_of(&mut check, natural);
+        let natural = value_of(&mut check, natural.term());
         check.declare_entry(entry, natural).unwrap();
-        let (entry_value, zero_value) =
-            (value_of(&mut check, entry_term), value_of(&mut check, zero));
+        let (entry_value, zero_value) = (
+            value_of(&mut check, entry_term.term()),
+            value_of(&mut check, zero.term()),
+        );
         // Gone on past while it is blocked: owed.
         let fitted = check.fits(entry_value, zero_value).unwrap();
         assert_eq!(fitted.waiting().len(), 1);
@@ -741,7 +750,7 @@ fn a_type_asked_in_an_attempt_given_up_is_refused() {
     let mut builder = TermBuilder::new();
     let natural = naturals.type_(&mut builder);
     let mut check = with_a_type(builder);
-    let natural = value_of(&mut check, natural);
+    let natural = value_of(&mut check, natural.term());
     let checkpoint = check.checkpoint();
     let expected = check.as_type(natural).unwrap();
     check.rollback(checkpoint);

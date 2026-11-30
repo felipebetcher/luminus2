@@ -396,7 +396,10 @@ impl<'s> Typing<'s> {
     }
 
     /// A part that holds what may not end, taken where it stands.
-    pub(crate) fn part_holds_taken(&mut self, part: &Typed) -> Result<(), Wrong> {
+    pub(crate) fn part_holds_taken<C: luminus_terms::Checkable>(
+        &mut self,
+        part: &Typed<C>,
+    ) -> Result<(), Wrong> {
         match part.holding() {
             Some(holding) => {
                 let holding = holding.clone();

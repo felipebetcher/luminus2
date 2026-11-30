@@ -150,7 +150,7 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
-use luminus_terms::{Binder, Class, Declaration, Kind, Known, Term};
+use luminus_terms::{Binder, Class, Declaration, Inferable, Kind, Known, Term};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::holds::Holding;
@@ -274,7 +274,7 @@ enum Ends {
     /// A call: the function, what it holds that may not end, and, for a
     /// call of what builds no value, what its verdict reads.
     Call {
-        function: Typed,
+        function: Typed<Inferable>,
         holding: Option<Box<Holding>>,
         callee: Option<Function>,
     },
@@ -805,7 +805,7 @@ impl<'s> Call {
                 };
                 let arguments: Vec<Term> = parts.iter().map(|part| check.here(part)).collect();
                 check.typed(node, result, holding, |builder| {
-                    builder.application(function, &arguments)
+                    builder.application(function, &arguments).term()
                 })
             }
         };
@@ -1038,7 +1038,7 @@ impl<'s> Typing<'s> {
     pub fn call(
         &mut self,
         node: Fresh,
-        function: Typed,
+        function: Typed<Inferable>,
         subject: &Subject,
         count: usize,
     ) -> Rule<CallStep> {

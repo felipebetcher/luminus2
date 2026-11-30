@@ -669,20 +669,23 @@ impl Parts for FieldAddress {
         } = *self;
         check.take(&type_)?;
         check.leave();
-        let [at, type_] = [&at, &type_].map(|part| check.here(part));
+        let at = check.here_inferred(&at)?;
+        let type_ = check.here(&type_);
         Ok(PartStep::Typed(check.typed(
             node,
             pointer,
             None,
             |builder| {
-                builder.primitive(
-                    Primitive::FieldAddress {
-                        constructor: field.constructor(),
-                        field: field.field(),
-                    },
-                    type_,
-                    &[at],
-                )
+                builder
+                    .primitive(
+                        Primitive::FieldAddress {
+                            constructor: field.constructor(),
+                            field: field.field(),
+                        },
+                        type_,
+                        &[at],
+                    )
+                    .term()
             },
         )))
     }
@@ -1654,20 +1657,28 @@ impl Parts for Cut {
                 check.take(&part)?;
                 check.leave();
                 check.moved(place);
-                let [access, pieces] = [&part, &pieces].map(|part| check.here(part));
-                let instance = instance.map(|(instance, _)| check.here(&instance));
+                let access = check.here_inferred(&part)?;
+                let pieces = check.here(&pieces);
+                let instance = match instance {
+                    Some((instance, _)) => Some(check.here_inferred(&instance)?),
+                    None => None,
+                };
                 Ok(PartStep::Typed(check.typed(
                     node,
                     stated,
                     None,
-                    |builder| match instance {
-                        Some(instance) => builder.primitive(
-                            Primitive::Cut { through: true },
-                            pieces,
-                            &[instance, access],
-                        ),
-                        None => {
-                            builder.primitive(Primitive::Cut { through: false }, pieces, &[access])
+                    |builder| {
+                        match instance {
+                            Some(instance) => builder
+                                .primitive(
+                                    Primitive::Cut { through: true },
+                                    pieces,
+                                    &[instance, access],
+                                )
+                                .term(),
+                            None => builder
+                                .primitive(Primitive::Cut { through: false }, pieces, &[access])
+                                .term(),
                         }
                     },
                 )))
@@ -1905,15 +1916,19 @@ impl<'s> Mend {
         check.moved(place);
         let through = mending.through.is_some();
         let type_here = check.here(&type_);
-        let written: Vec<luminus_terms::Term> = std::iter::once(&shell)
-            .chain(&pieces)
-            .map(|part| check.here(part))
-            .collect();
+        let mut written = Vec::with_capacity(1 + pieces.len());
+        for part in std::iter::once(&shell).chain(&pieces) {
+            written.push(check.here_inferred(part)?);
+        }
         Ok(PartStep::Typed(check.typed(
             node,
             access,
             None,
-            |builder| builder.primitive(Primitive::Mend { through }, type_here, &written),
+            |builder| {
+                builder
+                    .primitive(Primitive::Mend { through }, type_here, &written)
+                    .term()
+            },
         )))
     }
 }
@@ -2141,7 +2156,9 @@ impl<'s> Items {
                     _ => None,
                 })?;
                 let items: Vec<Term> = items.iter().map(|part| check.here(part)).collect();
-                check.typed(node, type_, None, |builder| builder.list(stated, &items))
+                check.typed(node, type_, None, |builder| {
+                    builder.list(stated, &items).term()
+                })
             }
             ItemsEnd::Array {
                 head,
@@ -2176,11 +2193,11 @@ impl<'s> Items {
                     } => Some(parts.get(0)),
                     _ => None,
                 })?;
-                let parts: Vec<Term> = std::iter::once(cells_term)
-                    .chain(items.iter().map(|part| check.here(part)))
-                    .collect();
+                let items: Vec<Term> = items.iter().map(|part| check.here(part)).collect();
                 check.typed(node, head, None, |builder| {
-                    builder.primitive(Primitive::Array { repeated }, type_term, &parts)
+                    builder
+                        .array(repeated, type_term, cells_term, &items)
+                        .term()
                 })
             }
         };
@@ -2324,10 +2341,13 @@ impl Parts for Sized {
                 // Taken where it was asked, where nothing is counted.
                 check.take(&part)?;
                 check.leave();
-                let [type_, cells, statement] = parts.each_ref().map(|part| check.here(part));
+                let [type_, cells, statement] = parts;
+                let type_ = check.here(&type_);
+                let cells = check.here_inferred(&cells)?;
+                let statement = check.here_inferred(&statement)?;
                 let proof = check.here(&part);
                 Ok(PartStep::Typed(check.typed(node, array, None, |builder| {
-                    builder.primitive(Primitive::Sized, type_, &[cells, proof, statement])
+                    builder.sized(type_, cells, proof, statement).term()
                 })))
             }
         }

@@ -569,6 +569,7 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
             luminus_checker_asking::unify::written_back(check.tokens(), value, of)?
         }
     };
+    let typed = crate::checked::inferred_here(check.tokens(), typed)?;
     let asking = check.tokens().eliminate(
         Fresh::NEW,
         typed,

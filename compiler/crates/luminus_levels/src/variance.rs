@@ -279,7 +279,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
         let proof = match block.form(term) {
             Form::Ap { .. } => true,
             Form::Application { function, .. } => {
-                matches!(block.form(function), Form::Mention(target, _) if gives_proof(target))
+                matches!(block.form(function.term()), Form::Mention(target, _) if gives_proof(target))
             }
             _ => false,
         };
@@ -298,7 +298,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
             } => {
                 work.push((from, inside, false));
                 work.push((to, inside, false));
-                work.push((proof, Standing::Irrelevant, false));
+                work.push((proof.term(), Standing::Irrelevant, false));
                 work.push((value, inside, false));
             }
             Form::Ap {
@@ -307,7 +307,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                 right,
                 proof,
             } => {
-                for part in [family, left, right, proof] {
+                for part in [family.term(), left, right, proof] {
                     work.push((part, Standing::Irrelevant, false));
                 }
             }
@@ -322,17 +322,17 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
             } => {
                 // What a decided proof is applied to, its locals and its
                 // hypotheses, stands only in a proof.
-                let inside = match block.form(function) {
+                let inside = match block.form(function.term()) {
                     Form::Mention(..) => {
-                        work.push((function, standing, true));
+                        work.push((function.term(), standing, true));
                         inside
                     }
                     Form::Decided { .. } => {
-                        work.push((function, inside, false));
+                        work.push((function.term(), inside, false));
                         Standing::Irrelevant
                     }
                     _ => {
-                        work.push((function, inside, false));
+                        work.push((function.term(), inside, false));
                         inside
                     }
                 };
@@ -372,7 +372,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
             Form::Tuple { fields } => {
                 work.extend(fields.iter().map(|field| (field, inside, false)));
             }
-            Form::Projection { value, .. } => work.push((value, inside, false)),
+            Form::Projection { value, .. } => work.push((value.term(), inside, false)),
             // The length of a list seen as an array is a proof, and the
             // mention of `array_length` reads it.
             Form::Primitive {
@@ -403,7 +403,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                 default,
                 respects,
             } => {
-                work.push((scrutinee, inside, false));
+                work.push((scrutinee.term(), inside, false));
                 let arms = std::iter::once(motive)
                     .chain(branches.iter().map(|(_, branch)| branch))
                     .chain(default);
@@ -437,7 +437,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                             work.push((value, inside, false));
                         }
                         SequenceStatement::Open { value, .. } => {
-                            work.push((value, inside, false));
+                            work.push((value.term(), inside, false));
                         }
                         SequenceStatement::Take {
                             value,
@@ -447,7 +447,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                             ..
                         } => {
                             // The type of the sequence stands as a motive.
-                            work.push((value, inside, false));
+                            work.push((value.term(), inside, false));
                             work.push((type_, inside, false));
                             work.extend(
                                 statement

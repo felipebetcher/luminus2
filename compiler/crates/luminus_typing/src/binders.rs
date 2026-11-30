@@ -459,7 +459,7 @@ impl Closing for OfTupleType {
         let level = check.state_mut().values().highest(&levels);
         Ok(
             check.typed(node, Value::Sort(None, level), None, |builder| {
-                builder.tuple_type(&written_binders(&written))
+                builder.tuple_type(&written_binders(&written)).term()
             }),
         )
     }
@@ -551,7 +551,9 @@ impl<'s> InAttempt<AskingResult> {
         let result = check.here(&result);
         let written_kind = kind;
         let typed = check.typed(node, Value::Sort(None, level), None, |builder| {
-            builder.function_type(written_kind, &written_binders(&written), result)
+            builder
+                .function_type(written_kind, &written_binders(&written), result)
+                .term()
         });
         // The type of a constructor a rule writes: the rule of the
         // constructor reads the levels of its fields where it is declared.

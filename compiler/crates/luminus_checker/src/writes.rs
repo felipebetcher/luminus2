@@ -695,6 +695,7 @@ pub(crate) fn opened<'s>(
         luminus_checker_tokens::in_front::write_in_front(check, statement, (), |check, ()| {
             let subject = check.subject();
             let result = check.variable(Fresh::NEW, local)?;
+            let result = luminus_checker_tokens::checked::inferred_here(check, result)?;
             bindings = check.open_statement(&mut writing.sequence, result, &subject, &interned)?;
             Ok::<_, Stop>(())
         });

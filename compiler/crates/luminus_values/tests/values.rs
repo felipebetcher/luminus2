@@ -48,7 +48,7 @@ fn an_unknown_is_read_through_its_solution_once_it_has_one() {
     let mut state = state();
     let root = state.root();
     let value = state
-        .evaluate(&builder, root, mention, Environment::EMPTY)
+        .evaluate(&builder, root, mention.term(), Environment::EMPTY)
         .unwrap();
     assert!(matches!(
         state.force(&builder, value).unwrap(),
@@ -73,7 +73,7 @@ fn a_value_forced_in_an_attempt_given_up_is_forced_again() {
     let mut state = state();
     let root = state.root();
     let value = state
-        .evaluate(&builder, root, mention, Environment::EMPTY)
+        .evaluate(&builder, root, mention.term(), Environment::EMPTY)
         .unwrap();
     let mark = state.values().checkpoint();
     builder.solve(unknown, ghost);
@@ -104,10 +104,10 @@ fn a_chain_of_bindings_is_evaluated_in_a_loop() {
     let mut value = first;
     for _ in 0..LENGTH {
         statements.push(Bound::Bind {
-            type_,
+            type_: type_.term(),
             mark: None,
             constant: false,
-            value,
+            value: value.term(),
         });
         let name = builder.bind();
         names.push((name, None));

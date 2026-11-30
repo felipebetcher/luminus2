@@ -76,6 +76,7 @@ use crate::form::{
     Default, Form, Kind, Kinded, Member, Offsets, Primitive, Site, Statements, Target, Term, Terms,
     Unknown,
 };
+use crate::inferable::Inferable;
 use crate::{Import, Read};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -505,7 +506,7 @@ impl Store {
             Tag::Application => {
                 let count = self.extra[start + 1] as usize;
                 Form::Application {
-                    function: term_at(0, 0),
+                    function: Inferable::known(term_at(0, 0)),
                     arguments: Terms {
                         words: &self.extra[start + 2..start + 2 + count],
                         offsets: offsets.from(1),
@@ -539,7 +540,7 @@ impl Store {
             Tag::Match => {
                 let count = self.extra[start + 4] as usize;
                 Form::Match {
-                    scrutinee: term_at(0, 0),
+                    scrutinee: Inferable::known(term_at(0, 0)),
                     motive: offsets
                         .branch(self.extra[start + 1], 1)
                         .expect("a match has a motive"),
@@ -580,17 +581,17 @@ impl Store {
                 }
             }
             Tag::Projection => Form::Projection {
-                value: term_at(0, 0),
+                value: Inferable::known(term_at(0, 0)),
                 field: self.extra[start + 1],
             },
             Tag::Cast => Form::Cast {
                 from: term_at(0, 0),
                 to: term_at(1, 1),
-                proof: term_at(2, 2),
+                proof: Inferable::known(term_at(2, 2)),
                 value: term_at(3, 3),
             },
             Tag::Ap => Form::Ap {
-                family: term_at(0, 0),
+                family: Inferable::known(term_at(0, 0)),
                 left: term_at(1, 1),
                 right: term_at(2, 2),
                 proof: term_at(3, 3),

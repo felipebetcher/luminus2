@@ -1931,6 +1931,7 @@ pub(crate) fn call<'s>(
     let left_out = entries_left_out(check, &filled);
     let mut met = met_in_one_binder(check, node, function_type, &filled, &left_out)?;
     let last = luminus_checker_tokens::given_last(check, &telescope, &left_out)?;
+    let function = luminus_checker_tokens::checked::inferred_here(check, function)?;
     let step = check.call(Fresh::NEW, function, &subject, count)?;
     luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
         let position = parameter.position;
@@ -2415,7 +2416,7 @@ pub(crate) fn match_on<'s>(
     node: Node,
     scrutinee: Node,
     branches: Children<'s>,
-    (typed, scrutinee_value): (Typed, Value),
+    (typed, scrutinee_value): (Typed<luminus_rules::terms::Inferable>, Value),
     expected: Expected,
 ) -> Stopping<Typed> {
     let scrutinee_type = typed.type_();
@@ -2445,6 +2446,7 @@ pub(crate) fn match_on<'s>(
         Some((tag, value)) => {
             let address = (check.value(&typed)?, typed.type_());
             check.given_up(typed);
+            let tag = luminus_checker_tokens::checked::inferred_here(check, tag)?;
             (tag, value, Some(address))
         }
         None => (typed, scrutinee_value, None),

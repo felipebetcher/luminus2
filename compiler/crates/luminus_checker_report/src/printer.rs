@@ -16,7 +16,10 @@
 //! itself an operator. A constructor is `.name` where the term around it
 //! gives its type, as an argument or a field, and has its type before
 //! the dot where it stands alone. A number is its digits. An unknown
-//! solved is its solution, and one not solved is `_`. A binder an inner
+//! solved is its solution, and one not solved is `_`. A term that only
+//! checks bound with its type where the rules infer, `{ _: T = e; _ }`
+//! (`luminus_terms`, `inferable.rs`), is `e`, which the source wrote
+//! there. A binder an inner
 //! one of the same name hides is written with `✝`. A proof the
 //! checker decided is `_`, and a cast its value. `luminus dump core`
 //! writes in the mode `Mode::Core`: every call by its name and every
@@ -314,7 +317,7 @@ impl<R: Read> Printer<'_, R> {
                 arguments,
             } => {
                 let arguments: Vec<Term> = arguments.iter().collect();
-                self.application(function, &arguments, around, then);
+                self.application(function.term(), &arguments, around, then);
             }
             Form::Match {
                 scrutinee,
@@ -323,9 +326,9 @@ impl<R: Read> Printer<'_, R> {
                 ..
             } => {
                 then.push(Work::Text("match "));
-                then.push(Work::Term(scrutinee, Around::Alone));
+                then.push(Work::Term(scrutinee.term(), Around::Alone));
                 then.push(Work::Text(" {"));
-                let constructors = self.constructor_names(scrutinee);
+                let constructors = self.constructor_names(scrutinee.term());
                 for (number, branch) in branches.iter() {
                     let constructor = number
                         .item(&constructors)
@@ -365,6 +368,11 @@ impl<R: Read> Printer<'_, R> {
                 }
                 then.push(Work::Text(" }"));
             }
+            Form::Sequence { statements, result }
+                if let Some(value) = self.annotated(statements.iter(), result) =>
+            {
+                then.push(Work::Term(value, around));
+            }
             Form::Sequence { statements, result } => {
                 then.push(Work::Text("{ "));
                 let mut bound = 0;
@@ -385,8 +393,8 @@ impl<R: Read> Printer<'_, R> {
                 then.push(Work::Text(")"));
             }
             Form::Projection { value, field } => {
-                let name = self.field_name(value, field);
-                then.push(Work::Term(value, Around::Given));
+                let name = self.field_name(value.term(), field);
+                then.push(Work::Term(value.term(), Around::Given));
                 then.push(Work::Owned(format!(".{name}")));
             }
             Form::Primitive {
@@ -567,7 +575,7 @@ impl<R: Read> Printer<'_, R> {
                 Named::Outside(level) => Some(TypeAtHand::Read(FieldsOf::Local(level))),
                 Named::Unbound => None,
             },
-            Form::Application { function, .. } => match self.terms.form(function) {
+            Form::Application { function, .. } => match self.terms.form(function.term()) {
                 Form::Mention(target, _) => Some(TypeAtHand::Read(FieldsOf::Result(target))),
                 _ => None,
             },
@@ -579,7 +587,7 @@ impl<R: Read> Printer<'_, R> {
     /// The member at the head of a type written in the term.
     fn head(&self, type_: Term) -> Option<Target> {
         let head = match self.terms.form(type_) {
-            Form::Application { function, .. } => function,
+            Form::Application { function, .. } => function.term(),
             _ => type_,
         };
         match self.terms.form(head) {
@@ -599,7 +607,7 @@ impl<R: Read> Printer<'_, R> {
                         .collect(),
                 );
             }
-            Form::Application { function, .. } => function,
+            Form::Application { function, .. } => function.term(),
             _ => type_,
         };
         match self.terms.form(head) {
@@ -706,6 +714,38 @@ impl<R: Read> Printer<'_, R> {
 
     /// The work that writes one statement of a sequence, and how many
     /// names it brings into scope for those after it.
+    /// The term a sequence binds with its type, where the sequence is the
+    /// one way a term that only checks stands where the rules infer
+    /// (`TermBuilder::bound_with_type`): one statement that binds it to no
+    /// name, at no mark, and gives that name. O(1) beside reading its
+    /// class.
+    fn annotated<'t>(
+        &self,
+        mut each: impl Iterator<Item = SequenceStatement<'t>>,
+        result: Term,
+    ) -> Option<Term> {
+        let (
+            Some(SequenceStatement::Bind {
+                name: None,
+                mark: None,
+                constant: false,
+                value,
+                ..
+            }),
+            None,
+        ) = (each.next(), each.next())
+        else {
+            return None;
+        };
+        let Form::Variable(index) = self.terms.form(result) else {
+            return None;
+        };
+        match self.terms.inferable(value) {
+            Ok(_) => None,
+            Err(value) => (index == Index::INNERMOST).then_some(value),
+        }
+    }
+
     fn statement(&self, statement: SequenceStatement<'_>, then: &mut Vec<Work>) -> u32 {
         let names = |names: luminus_rules::terms::BranchNames<'_>| -> Vec<Option<String>> {
             (0..names.len())
@@ -747,7 +787,7 @@ impl<R: Read> Printer<'_, R> {
             } => {
                 let bound = names(bound);
                 then.push(Work::Owned(format!("({}) = ", written(&bound))));
-                then.push(Work::Term(value, Around::Given));
+                then.push(Work::Term(value.term(), Around::Given));
                 then.push(Work::Text("; "));
                 let count = bound.len() as u32;
                 then.extend(bound.into_iter().map(Work::Bind));
@@ -766,7 +806,7 @@ impl<R: Read> Printer<'_, R> {
                     ".{constructor}({}) = ",
                     written(&bound)
                 )));
-                then.push(Work::Term(value, Around::Given));
+                then.push(Work::Term(value.term(), Around::Given));
                 // The branches after `else`, each under the names before
                 // the statement.
                 then.push(Work::Text(" else {"));
@@ -925,7 +965,7 @@ impl<'a> Reader<'a> {
     fn former_of_result(self, member: Member) -> Option<(Self, Member)> {
         let result = self.result_of(member)?;
         let head = match self.form(result) {
-            Form::Application { function, .. } => function,
+            Form::Application { function, .. } => function.term(),
             _ => result,
         };
         let Form::Mention(target, _) = self.form(head) else {
@@ -973,7 +1013,7 @@ impl<'a> Reader<'a> {
                         .collect(),
                 );
             }
-            Form::Application { function, .. } => function,
+            Form::Application { function, .. } => function.term(),
             _ => type_,
         };
         let Form::Mention(target, _) = self.form(head) else {
@@ -1224,8 +1264,8 @@ fn local_names(check: &mut Checker<'_>, term: Term) -> Vec<(BinderLevel, LocalNa
         let writer = &check.writer();
         let form = writer.form(term);
         let read = match form {
-            Form::Projection { value, .. } => Some(value),
-            Form::Match { scrutinee, .. } => Some(scrutinee),
+            Form::Projection { value, .. } => Some(value.term()),
+            Form::Match { scrutinee, .. } => Some(scrutinee.term()),
             Form::Primitive {
                 primitive: Primitive::FieldAddress { .. } | Primitive::View,
                 parts,
@@ -1443,7 +1483,7 @@ pub fn mismatch<'s, C: Says<'s>>(
             },
         ) = (writer.form(left), writer.form(right))
         {
-            if core(left_function) != core(right_function)
+            if core(left_function.term()) != core(right_function.term())
                 || left_arguments.len() != right_arguments.len()
             {
                 break;
@@ -1455,7 +1495,7 @@ pub fn mismatch<'s, C: Says<'s>>(
             };
             let (left_argument, right_argument) =
                 (left_arguments.get(index), right_arguments.get(index));
-            let name = match writer.form(left_function) {
+            let name = match writer.form(left_function.term()) {
                 Form::Mention(target, _) => spelling
                     .mention(target)
                     .binders

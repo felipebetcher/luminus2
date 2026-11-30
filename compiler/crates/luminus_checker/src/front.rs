@@ -100,15 +100,16 @@ pub(crate) fn named_in_front(
     }
 }
 
-/// As `named`, the part then bound with its type where the rules only
-/// check its form (`checked::with_its_type`): from where it began
-/// where it was not bound in front, and its name where it was.
+/// As `named`, the part then given where the rules infer
+/// (`checked::with_its_type`): bound with its type where it only checks,
+/// from where it began where it was not bound in front, and its name
+/// where it was.
 pub(crate) fn named_with_its_type(
     check: &mut Walking<'_>,
     node: Node,
     began: Began,
     typed: Typed,
-) -> Stopping<Typed> {
+) -> Stopping<Typed<luminus_rules::terms::Inferable>> {
     let (typed, began) = match named_or_kept(check, node, began, typed)? {
         (typed, Some(began)) => (typed, began),
         (name, None) => (name, check.began()),

@@ -742,7 +742,8 @@ pub fn written(check: &mut Tokens<'_>, held: &Held) -> Stopping<Typed> {
     let subjects: Vec<luminus_rules::Subject> = held.path.iter().map(|_| check.subject()).collect();
     let mut part = check.variable(Fresh::NEW, held.local)?;
     for (&field, subject) in held.path.iter().zip(subjects.into_iter().rev()) {
-        part = check.projection(Fresh::NEW, part, &subject, field)?;
+        let whole = crate::checked::inferred_here(check, part)?;
+        part = check.projection(Fresh::NEW, whole, &subject, field)?;
     }
     Ok(part)
 }

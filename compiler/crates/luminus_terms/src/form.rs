@@ -2,6 +2,7 @@
 
 use luminus_structures::{Id, Name};
 
+use crate::inferable::Inferable;
 use crate::store::{Node, StatementKind};
 
 /// A term of one store: a builder or the block frozen from it. It is a
@@ -1579,11 +1580,11 @@ pub enum Form<'t, U> {
     },
     /// A call that gives every argument.
     Application {
-        function: Term,
+        function: Inferable,
         arguments: Terms<'t>,
     },
     Match {
-        scrutinee: Term,
+        scrutinee: Inferable,
         /// The type of the `match`, under one name: the scrutinee.
         motive: Branch,
         /// The branch of each constructor that has one, by the number of
@@ -1615,7 +1616,7 @@ pub enum Form<'t, U> {
     /// The field `field`, counted from zero among the fields, of a value
     /// of a tuple type or of a `type` of one constructor.
     Projection {
-        value: Term,
+        value: Inferable,
         field: u32,
     },
     /// An operation only the checker writes, with the type it states and
@@ -1632,7 +1633,7 @@ pub enum Form<'t, U> {
     Cast {
         from: Term,
         to: Term,
-        proof: Term,
+        proof: Inferable,
         value: Term,
     },
     /// A hole the checker decided (`language/proofs.md`, Proofs), by the
@@ -1653,7 +1654,7 @@ pub enum Form<'t, U> {
     /// `proof` is of the equality of `left` and `right`
     /// (`language/theory.md`, Ap). Only the checker writes one.
     Ap {
-        family: Term,
+        family: Inferable,
         left: Term,
         right: Term,
         proof: Term,
@@ -1733,7 +1734,7 @@ impl<'t, U> Form<'t, U> {
                 function,
                 arguments,
             } => {
-                part(function, 0);
+                part(function.term(), 0);
                 for argument in arguments.iter() {
                     part(argument, 0);
                 }
@@ -1745,7 +1746,7 @@ impl<'t, U> Form<'t, U> {
                 default,
                 respects,
             } => {
-                part(scrutinee, 0);
+                part(scrutinee.term(), 0);
                 let branches = std::iter::once(motive)
                     .chain(branches.iter().map(|(_, branch)| branch))
                     .chain(default)
@@ -1764,7 +1765,7 @@ impl<'t, U> Form<'t, U> {
                             part(type_, before);
                             part(value, before);
                         }
-                        SequenceStatement::Open { value, .. } => part(value, before),
+                        SequenceStatement::Open { value, .. } => part(value.term(), before),
                         SequenceStatement::Join { type_, value, .. } => {
                             part(type_, before);
                             part(value, before + 1);
@@ -1776,7 +1777,7 @@ impl<'t, U> Form<'t, U> {
                             default,
                             ..
                         } => {
-                            part(value, before);
+                            part(value.term(), before);
                             part(type_, before);
                             for (type_, under) in statement.stated() {
                                 part(type_, before + under);
@@ -1797,7 +1798,7 @@ impl<'t, U> Form<'t, U> {
                     part(field, 0);
                 }
             }
-            Self::Projection { value, .. } => part(value, 0),
+            Self::Projection { value, .. } => part(value.term(), 0),
             Self::Primitive { type_, parts, .. } => {
                 part(type_, 0);
                 for term in parts.iter() {
@@ -1821,7 +1822,7 @@ impl<'t, U> Form<'t, U> {
                 proof,
                 value,
             } => {
-                for term in [from, to, proof, value] {
+                for term in [from, to, proof.term(), value] {
                     part(term, 0);
                 }
             }
@@ -1831,7 +1832,7 @@ impl<'t, U> Form<'t, U> {
                 right,
                 proof,
             } => {
-                for term in [family, left, right, proof] {
+                for term in [family.term(), left, right, proof] {
                     part(term, 0);
                 }
             }
@@ -2032,13 +2033,16 @@ pub enum SequenceStatement<'t> {
     },
     /// Binds one name for each field of a value of a tuple type or of a
     /// `type` of one constructor, in the order of the fields.
-    Open { value: Term, names: BranchNames<'t> },
+    Open {
+        value: Inferable,
+        names: BranchNames<'t>,
+    },
     /// Binds one name for each field of a constructor of a `type`, for
     /// the statements after it, where the value is of that constructor.
     /// Where it is of another, the sequence is the branch of that one,
     /// which stands under the names before the statement.
     Take {
-        value: Term,
+        value: Inferable,
         /// The type of the sequence, under the names before the
         /// statement.
         type_: Term,
@@ -2185,7 +2189,7 @@ impl<'t> Statements<'t> {
                 let count = crate::store::head_count(head) as usize;
                 Some((
                     SequenceStatement::Open {
-                        value: term(at + 1),
+                        value: Inferable::known(term(at + 1)),
                         names: BranchNames {
                             words: &self.words[at + 2..at + 2 + count],
                         },
@@ -2217,7 +2221,7 @@ impl<'t> Statements<'t> {
                 let names = at + 7 + others;
                 Some((
                     SequenceStatement::Take {
-                        value: term(at + 1),
+                        value: Inferable::known(term(at + 1)),
                         type_: term(at + 5),
                         constructor: ConstructorNumber(self.words[at + 2]),
                         names: BranchNames {
@@ -2408,6 +2412,17 @@ pub trait Read {
     /// The value an unknown was given, a term under the binders it was
     /// made under; none while it is open. A frozen block holds none.
     fn solution(&self, unknown: Self::Unknown) -> Option<Term>;
+
+    /// The class of a term, read by its form (`inferable.rs`): the term
+    /// as one whose type the rules find, or given back where they only
+    /// check it. O(the statements of the sequences down its results).
+    ///
+    /// # Errors
+    ///
+    /// The term, where it only checks.
+    fn inferable(&self, term: Term) -> Result<Inferable, Term> {
+        crate::inferable::inferable(self, term)
+    }
 
     /// What a member is, once it is declared.
     fn declaration(&self, member: Member) -> Option<Declaration>;

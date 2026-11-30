@@ -162,11 +162,11 @@ pub(crate) fn family_of(
             let over = luminus_rules::quote_abstracting(check, whole, leaf, level)
                 .map_err(escaped)?
                 .family;
-            let typed = check.infer(over, inside)?;
+            let typed = check.infer_written(over, inside)?;
             Ok(crate::checked::by_rule(check, typed, result)??)
         },
     );
-    with_its_type(check, family?, began)
+    Ok(with_its_type(check, family?, began)?.into())
 }
 
 /// A proof that the two sides of `equation`, `[of, one, other]`, are

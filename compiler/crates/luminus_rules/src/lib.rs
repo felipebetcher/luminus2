@@ -17,11 +17,12 @@ mod termination;
 pub mod terms {
     pub use luminus_terms::arithmetic;
     pub use luminus_terms::{
-        Acts, Binder, BinderLevel, Binders, Block, BranchNames, Class, ConstructorNumber,
-        Declaration, Default, Depth, Ending, Ends, Form, FractionLaw, FreezeError, Holds, Index,
-        Inside, Instruction, Judgment, Kind, Kinded, Known, Log, Measure, Member, Memory, Name,
-        Named, NumberOf, Opened, Operation, Polarities, Polarity, Primitive, Read, RepWord,
-        SequenceStatement, Site, Stating, Table, TagWidth, Target, Term, Unknown,
+        Acts, Binder, BinderLevel, Binders, Block, BranchNames, Checkable, Class,
+        ConstructorNumber, Declaration, Default, Depth, Ending, Ends, Form, FractionLaw,
+        FreezeError, Holds, Index, Inferable, Inside, Instruction, Judgment, Kind, Kinded, Known,
+        Log, Measure, Member, Memory, Name, Named, NumberOf, Opened, Operation, Polarities,
+        Polarity, Primitive, Read, RepWord, SequenceStatement, Site, Stating, Table, TagWidth,
+        Target, Term, Unknown,
     };
 }
 

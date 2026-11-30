@@ -114,7 +114,7 @@ pub trait TypingForRules<'s> {
     fn give_entry(
         &mut self,
         unknown: Unknown,
-        value: Term,
+        value: luminus_terms::Inferable,
         showing: Showing<'_>,
     ) -> Result<(), Refusal> {
         TypingForRules::typing_for_rules_mut(self).give_entry(unknown, value, showing)
@@ -136,8 +136,8 @@ pub trait TypingForRules<'s> {
     ) -> Result<crate::typed::Typed, Refusal> {
         TypingForRules::typing_for_rules_mut(self).operand_read(term, environment, expected)
     }
-    fn give_part(&mut self, unknown: Unknown, term: Term, type_: Value, environment: Environment) {
-        TypingForRules::typing_for_rules_mut(self).give_part(unknown, term, type_, environment)
+    fn give_part(&mut self, unknown: Unknown, type_: Value, environment: Environment) {
+        TypingForRules::typing_for_rules_mut(self).give_part(unknown, type_, environment)
     }
 
     // forms.rs
@@ -165,6 +165,9 @@ pub trait TypingForRules<'s> {
         typed: &Typed,
     ) -> Result<luminus_terms::Term, Wrong> {
         TypingForRules::typing_for_rules_mut(self).statement_part(at, under, typed)
+    }
+    fn here(&mut self, part: &Typed) -> luminus_terms::Term {
+        TypingForRules::typing_for_rules_mut(self).here(part)
     }
     fn statement_written(
         &mut self,
@@ -195,8 +198,11 @@ pub trait TypingForRules<'s> {
             members,
         )
     }
-    fn inferable_term(&self, term: Term) -> bool {
-        TypingForRules::typing_for_rules(self).inferable_term(term)
+    fn inferred(&self, part: Typed) -> Result<Typed<luminus_terms::Inferable>, Typed> {
+        TypingForRules::typing_for_rules(self).inferred(part)
+    }
+    fn inferring_term(&self, term: Term) -> Result<luminus_terms::Inferable, Wrong> {
+        TypingForRules::typing_for_rules(self).inferring_term(term)
     }
     fn check_term(&mut self, term: Term, environment: Environment, expected: Value) -> Rule<Typed> {
         TypingForRules::typing_for_rules_mut(self).check_term(term, environment, expected)

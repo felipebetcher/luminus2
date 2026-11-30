@@ -45,7 +45,7 @@ impl<'s> Typing<'s> {
         let refined = self.refinement();
         self.entry_made(unknown, type_, (environment, refined))?;
         self.made_as(unknown, luminus_work::entries::MadeAs::Here);
-        Ok((unknown, term))
+        Ok((unknown, term.term()))
     }
 
     /// The scope where the writer stands under binders a rule bound and

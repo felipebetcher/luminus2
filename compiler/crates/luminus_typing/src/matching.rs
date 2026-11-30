@@ -140,7 +140,7 @@ pub struct Offer<'a> {
     /// The scrutinee, to the default branch: the branch does not take it
     /// apart, so the use the `match` made of it is the branch's to make
     /// (`default_begins`). None to the branch of a constructor.
-    pub given_back: Option<Typed>,
+    pub given_back: Option<Typed<luminus_terms::Inferable>>,
 }
 
 /// The motive a driver answers for a `match`: the type expected of it,
@@ -280,7 +280,7 @@ pub struct Split<K> {
     environment: Environment,
     scrutinee_type: Value,
     scrutinee: Value,
-    scrutinee_term: Term,
+    scrutinee_term: luminus_terms::Inferable,
     /// The scrutinee as a subject of the count.
     taken: Option<u32>,
     former: RigidNode,
@@ -427,7 +427,7 @@ struct Offered {
     expected: Expected,
     node: Option<Fresh>,
     opened: Option<Opened>,
-    given_back: Option<Typed>,
+    given_back: Option<Typed<luminus_terms::Inferable>>,
 }
 
 /// Where a branch waits: the step that asked it, and what was given.
@@ -1207,7 +1207,7 @@ impl<'s> Typing<'s> {
     pub fn eliminate(
         &mut self,
         node: Fresh,
-        scrutinee: Typed,
+        scrutinee: Typed<luminus_terms::Inferable>,
         subject: &Subject,
         own: Vec<ConstructorNumber>,
         default: bool,
@@ -1216,7 +1216,7 @@ impl<'s> Typing<'s> {
         self.take(&scrutinee)?;
         let scrutinee_type = scrutinee.type_();
         let scrutinee_term = self.here(&scrutinee);
-        let in_cell = self.reads_tag(scrutinee_term);
+        let in_cell = self.reads_tag(scrutinee_term.term());
         let scrutinee = self.value(&scrutinee)?;
         let (former, constructors) = self.taken_apart::<Refusal>(scrutinee_type)?;
         branches_stand(&own, None, constructors.len())?;
@@ -1290,7 +1290,7 @@ impl<'s> Typing<'s> {
     pub fn take_statement(
         &mut self,
         sequence: &crate::forms::Sequence,
-        value: Typed,
+        value: Typed<luminus_terms::Inferable>,
         subject: Subject,
         constructor: ConstructorNumber,
         own: Vec<ConstructorNumber>,
@@ -1728,7 +1728,7 @@ impl<'s, K: SplitKind> Split<K> {
         let node = match self.node {
             Some(node) => Some(node),
             None if default => Some(<Typing<'s>>::read_node(
-                self.scrutinee_term,
+                self.scrutinee_term.term(),
                 self.environment,
             )),
             None => None,
@@ -1979,14 +1979,10 @@ impl<'s> Split<OfMatch> {
         } = self;
         Ok(
             check.typed(node, type_, holding, |builder| match motive_branch {
-                Some(motive) => builder.match_respecting(
-                    scrutinee_term,
-                    motive,
-                    &written,
-                    otherwise,
-                    respecting,
-                ),
-                None => scrutinee_term,
+                Some(motive) => builder
+                    .match_respecting(scrutinee_term, motive, &written, otherwise, respecting)
+                    .term(),
+                None => scrutinee_term.term(),
             }),
         )
     }

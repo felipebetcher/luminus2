@@ -255,6 +255,8 @@ fn reach(check: &mut Walking<'_>, node: Node, place: Place, used: Use) -> Stoppi
                         Some(held) => check.variable(Fresh::NEW, held)?,
                         None => {
                             let whole = check.variable(Fresh::NEW, local)?;
+                            let whole =
+                                luminus_checker_tokens::checked::inferred_here(check, whole)?;
                             let subject = check.subject();
                             check.projection(Fresh::NEW, whole, &subject, number)?
                         }
@@ -522,8 +524,9 @@ pub(crate) fn read_cell(check: &mut Walking<'_>, node: Node, at: Typed) -> Stopp
     let at = luminus_checker_tokens::moves::value_operand(check, node, value)?;
     let mut typed = crate::expression::read_at(check, node, began, at)?;
     if let Some(count) = some {
+        let whole = luminus_checker_tokens::checked::inferred_here(check, typed)?;
         let through = check.subject();
-        typed = check.projection(Fresh::NEW, typed, &through, count as u32 - 1)?;
+        typed = check.projection(Fresh::NEW, whole, &through, count as u32 - 1)?;
     }
     Ok(typed)
 }

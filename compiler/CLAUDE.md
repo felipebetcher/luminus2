@@ -100,7 +100,25 @@ why nothing can.
   that changes it once shared by `Arc`, and a `Telescope` cannot be
   copied.
 - **The types carry what a test would guard.** It is how each other
-  principle is refused; nothing checks it in itself. What whoever
+  principle is refused; nothing checks it in itself. A term that only
+  checks, a function, a tuple or a sequence that takes a value apart,
+  stands where the rules infer only bound with its type: such a place of
+  the builder and of the form read back takes an `Inferable`
+  (`luminus_terms`, `inferable.rs`), which only the terms make, the rule a
+  driver gives such a part to takes a `Typed<Inferable>`, which only the
+  rules make (`Check::with_its_type`), and an unknown is solved to one
+  (`TermBuilder::solve`), so a writer that forgets does not compile. Who
+  reads the class of a term, and who asks the one writer of the binding
+  (`TermBuilder::bound_with_type`), fail the structure test unless listed
+  with their reason (`DECIDERS`). What a review still refuses: a rule of
+  parts whose part comes by the step any part answers, the proof of a
+  `cast`, the family of an `ap` and the parts of a primitive, reads the
+  class of the part where it writes it and refuses one that only checks,
+  at run time (`Check::here_inferred`); a primitive's parts are read back
+  as terms; a block read from bytes holds what its bytes say, which `infer`
+  refuses where it finds a function or a tuple; and a sequence that binds
+  a function with its type and calls it, as quote writes a `match` over a
+  variable (`match_over_variable`), is written by hand. What whoever
   drives the rules may call is what is public on the layers of `Check`
   and what `luminus_rules` re-exports: what a layer offers only the
   layers above is a trait no driver can name (`<Layer>ForRules`).

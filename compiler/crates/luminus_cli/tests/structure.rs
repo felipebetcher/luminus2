@@ -1267,7 +1267,92 @@ const DECIDERS: &[Decider] = &[
              the rules owing what it leaves blocked",
         )],
     ),
-    // Which parts the rules only check is `Check::inferable`.
+    // Which terms infer is the class of a term (`luminus_terms`,
+    // `inferable.rs`): a position where the rules infer takes an
+    // `Inferable`, which only the terms make, so a writer that holds a
+    // term of the other class reads its class here and nowhere else, and
+    // binds it with its type or refuses it. Eleven fixes had closed one
+    // route at a time where a writer forgot to ask (LUS7001,
+    // `FunctionUnexpected`, `TupleUnexpected`, `SequenceUnexpected`).
+    (
+        ".inferable(",
+        "luminus_",
+        &[
+            (
+                "luminus_typing/src/typed.rs method inferred",
+                "the one reader of the class of a part, for the rule that binds it with its \
+                 type where it only checks (`Check::with_its_type`)",
+            ),
+            (
+                "luminus_typing/src/forms.rs method inferring_term",
+                "the class of a term a writer wrote where the rules infer, refused as `infer` \
+                 refuses it where no type is at hand to bind it with",
+            ),
+            (
+                "luminus_typing/src/entries.rs method operand_read",
+                "how a term written back as an operand is read, inferred or checked, which \
+                 writes nothing",
+            ),
+            (
+                "luminus_typing/src/quote.rs method by_value",
+                "a local written as its value, bound with the type of the local where the \
+                 value only checks",
+            ),
+            (
+                "luminus_typing/src/quote.rs method family",
+                "the family of an `ap`, bound with its function type where it is a function",
+            ),
+            (
+                "luminus_typing/src/quote.rs method settled_field",
+                "a field of a message, bound with the type of the field where it only checks",
+            ),
+            (
+                "luminus_writer/src/writes.rs method solution_of",
+                "the solution of an unknown, bound with the type of the unknown where it only \
+                 checks",
+            ),
+            (
+                "luminus_checker_report/src/printer.rs method annotated",
+                "the printer writes the binding of a term that only checks as the term, and \
+                 decides nothing of it",
+            ),
+        ],
+    ),
+    // The same question asked by the path of its method, which no place
+    // asks.
+    ("Read::inferable(", "luminus_", &[]),
+    // The one way from a term that only checks to one that infers is the
+    // sequence that binds it with its type, which one function writes
+    // (`TermBuilder::bound_with_type`); these are who asks it to.
+    (
+        ".bound_with_type(",
+        "luminus_",
+        &[
+            (
+                "luminus_typing/src/quote.rs method by_value",
+                "a local written as its value that only checks, at the type of the local",
+            ),
+            (
+                "luminus_typing/src/quote.rs method family",
+                "the family of an `ap` that is a function, at its function type",
+            ),
+            (
+                "luminus_typing/src/quote.rs method settled_field",
+                "a field of a message that only checks, at the type of the field",
+            ),
+            (
+                "luminus_writer/src/writes.rs method solution_of",
+                "a solution that only checks, at the type of its unknown",
+            ),
+            (
+                "luminus_writer/src/writes.rs method with_its_type_bound",
+                "a part that only checks where the rules infer, typed by the rules of a \
+                 sequence over the term written",
+            ),
+        ],
+    ),
+    // A part that only checks, for a part the rules type where they infer
+    // (`Check::with_its_type`).
     (
         "Form::Function",
         "luminus_checker",

@@ -12,7 +12,6 @@
 //! Time: O(1) beside the rule and the walk of the part; a call costs its
 //! steps, each answered once.
 
-use crate::in_front::Writing;
 use crate::layer::Tokens;
 use crate::pieces::fields;
 use crate::proof_casts::cast_where_equal;
@@ -32,7 +31,7 @@ use luminus_names::role_table::Role;
 use luminus_rules::Shape;
 use luminus_rules::SizedPart;
 use luminus_rules::terms::Known;
-use luminus_rules::terms::{Class, Unknown};
+use luminus_rules::terms::{Class, Inferable, Unknown};
 use luminus_rules::{CallStep, Expected, Fresh, Parameter, Typed, Value};
 use luminus_syntax::Node;
 
@@ -106,54 +105,30 @@ pub fn sort(check: &mut Tokens<'_>, class: Option<Class>, lowest: bool) -> Stopp
     Ok(check.sort(Fresh::NEW, class, lowest)?)
 }
 
-/// A term whose type the rules find. A part the rules only check
-/// against a type (`Check::inferable`) that stands as the value a field
-/// is read of, a pattern opens or a `match` looks at is bound by a
-/// sequence with its type, which gives its name. `began` is where its
-/// walk began.
+/// A part where the rules infer, as the value a field is read of, a
+/// pattern opens, a `match` looks at or a call calls, by the rule that
+/// gives it there (`Check::with_its_type`): as it is where its term
+/// infers, and bound with its type otherwise. `began` is where its walk
+/// began.
 pub fn with_its_type(
     check: &mut Tokens<'_>,
     typed: Typed,
     began: luminus_rules::Began,
-) -> Stopping<Typed> {
-    if check.inferable(&typed) {
-        check.began_unused(began)?;
-        return Ok(typed);
-    }
-    // A part walked apart stays apart: the block of its name stands
-    // where a rule takes it, as the part would have.
-    match typed.standing_anywhere() {
-        Ok(walked) => {
-            let block = luminus_rules::Typing::part_apart(check, move |check| {
-                bound_with_type(check, walked, began)
-            })?;
-            Ok(block)
-        }
-        Err(typed) => bound_with_type(check, typed, began),
-    }
+) -> Stopping<Typed<Inferable>> {
+    Ok(check.with_its_type(typed, began)?)
 }
 
-/// A part bound to a name, as the block `{ name = part; name }`, which
-/// states the type of the part.
-pub(crate) fn bound_with_type(
-    check: &mut Tokens<'_>,
-    typed: Typed,
-    began: luminus_rules::Began,
-) -> Stopping<Typed> {
-    let depth = check.state.scope().len();
-    let mut writing = Writing::new(check, 1, None);
-    let binding = check.bind_in_front(&mut writing.sequence, (typed, began), None, false)?;
-    writing.entered(check, None, binding);
-    let Value::Local(local) = binding else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
-    let name = check.variable(Fresh::NEW, local)?;
-    writing.finish(check, depth, name)
+/// A part the checker made where the rules infer, as `with_its_type`
+/// gives it, its walk taken to begin here: a token or a field of one.
+pub fn inferred_here(check: &mut Tokens<'_>, typed: Typed) -> Stopping<Typed<Inferable>> {
+    let began = check.began();
+    with_its_type(check, typed, began)
 }
 
 /// The field of that number of a value the checker wrote, with its
 /// type.
 pub fn field_written(check: &mut Tokens<'_>, typed: Typed, field: u32) -> Stopping<Typed> {
+    let typed = inferred_here(check, typed)?;
     let subject = check.subject();
     Ok(check.projection(Fresh::NEW, typed, &subject, field)?)
 }
@@ -193,6 +168,7 @@ pub fn called<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
     count: usize,
     argument: impl FnMut(&mut L, Parameter) -> Stopping<A>,
 ) -> Stopping<Typed> {
+    let function = inferred_here(check.tokens(), function)?;
     let step = check
         .checker()
         .call(luminus_rules::Fresh::NEW, function, subject, count)?;

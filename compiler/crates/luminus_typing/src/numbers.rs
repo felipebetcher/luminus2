@@ -81,7 +81,7 @@ impl<'s> Typing<'s> {
             _ => None,
         })?;
         Ok(self.typed(node, type_, None, |builder| {
-            builder.number(stated, negative, magnitude)
+            builder.number(stated, negative, magnitude).term()
         }))
     }
 

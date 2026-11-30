@@ -367,7 +367,7 @@ impl Shapes<'_> {
             Form::Application {
                 function,
                 arguments,
-            } => match block.form(function) {
+            } => match block.form(function.term()) {
                 Form::Mention(target, _) => (target, Some(arguments)),
                 _ => return Ok(None),
             },
@@ -896,7 +896,7 @@ impl<'s> Writing<'s> {
                     return Ok((value, position + 1));
                 };
                 let callee = match rule.lemma.form(term) {
-                    Form::Application { function, .. } => function,
+                    Form::Application { function, .. } => function.term(),
                     _ => term,
                 };
                 self.evaluating(|machine, work| {

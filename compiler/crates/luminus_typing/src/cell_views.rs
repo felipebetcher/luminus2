@@ -257,13 +257,15 @@ impl Parts for View {
                 let derived = check.view_binder(self.some, &given)?;
                 check.fits_alone(derived, stated)?;
                 let type_ = check.here(&part);
-                let mut parts = vec![check.here(&self.at)];
-                parts.extend(self.values.iter().map(|(value, _)| check.here(value)));
+                let mut parts = vec![check.here_inferred(&self.at)?];
+                for (value, _) in &self.values {
+                    parts.push(check.here_inferred(value)?);
+                }
                 Ok(PartStep::Typed(check.typed(
                     self.node,
                     pointer,
                     None,
-                    |builder| builder.primitive(Primitive::View, type_, &parts),
+                    |builder| builder.primitive(Primitive::View, type_, &parts).term(),
                 )))
             }
         }
@@ -335,13 +337,18 @@ impl Parts for Viewed {
                 };
                 check.view_stands(whole, view)?;
                 check.moved(self.place);
-                let [token, type_] = [&part, &type_].map(|part| check.here(part));
+                let token = check.here_inferred(&part)?;
+                let type_ = check.here(&type_);
                 let into = self.into;
                 Ok(PartStep::Typed(check.typed(
                     self.node,
                     stated,
                     None,
-                    |builder| builder.primitive(Primitive::Viewed { into }, type_, &[token]),
+                    |builder| {
+                        builder
+                            .primitive(Primitive::Viewed { into }, type_, &[token])
+                            .term()
+                    },
                 )))
             }
         }

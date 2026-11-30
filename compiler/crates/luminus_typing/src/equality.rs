@@ -107,13 +107,15 @@ impl Parts for Cast {
                 to_type,
             } => {
                 check.take(&part)?;
-                let [from, to, proof] = parts.each_ref().map(|part| check.here(part));
+                let [from, to, proof] = parts;
+                let (from, to) = (check.here(&from), check.here(&to));
+                let proof = check.here_inferred(&proof)?;
                 let value = check.here(&part);
                 Ok(PartStep::Typed(check.typed(
                     node,
                     to_type,
                     None,
-                    |builder| builder.cast(from, to, proof, value),
+                    |builder| builder.cast(from, to, proof, value).term(),
                 )))
             }
         }
@@ -244,10 +246,12 @@ impl Parts for Ap {
                 let (at_one, at_other) = (at(one)?, at(other)?);
                 let type_ = check.equal_at(equality.former, sort, at_one, at_other);
                 check.leave();
-                let [family, left, right] = parts.each_ref().map(|part| check.here(part));
+                let [family, left, right] = parts;
+                let family = check.here_inferred(&family)?;
+                let (left, right) = (check.here(&left), check.here(&right));
                 let proof = check.here(&part);
                 Ok(PartStep::Typed(check.typed(node, type_, None, |builder| {
-                    builder.ap(family, left, right, proof)
+                    builder.ap(family, left, right, proof).term()
                 })))
             }
         }

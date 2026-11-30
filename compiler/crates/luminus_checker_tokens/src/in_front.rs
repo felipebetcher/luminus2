@@ -253,6 +253,7 @@ pub fn opened_local(
     let outcome = write_in_front(check, statement, (), |check, ()| {
         let subject = check.subject();
         let whole = check.variable(Fresh::NEW, local)?;
+        let whole = crate::checked::inferred_here(check, whole)?;
         bindings =
             check.open_statement(&mut writing.sequence, whole, &subject, &vec![None; count])?;
         Ok::<_, Stop>(())
@@ -314,6 +315,7 @@ pub fn taken_apart(
         crate::in_front::alone(check, check.local_type(proof))?;
         let subject = check.subject();
         let whole = check.variable(Fresh::NEW, proof)?;
+        let whole = crate::checked::inferred_here(check, whole)?;
         let sequence = &mut writing.sequence;
         let asking =
             check.take_statement(sequence, whole, subject, constructor, Vec::new(), false)?;

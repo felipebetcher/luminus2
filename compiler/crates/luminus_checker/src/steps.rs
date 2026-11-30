@@ -106,7 +106,7 @@ pub(crate) enum Step<'s> {
         node: Node,
         scrutinee: Node,
         branches: Children<'s>,
-        value: (Typed, Value),
+        value: (Typed<luminus_rules::terms::Inferable>, Value),
         expected: Expected,
     },
     /// An end of a `match` whose ends meet, which gives its value or its
