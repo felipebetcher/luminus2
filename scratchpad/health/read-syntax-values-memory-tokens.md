@@ -363,3 +363,53 @@ this reading.
 **Verdict: whole.**
 
 ## values.md
+
+### `values.md#literals/integers`
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 48-59: one integer type for each sign and width, of one declared former `FixedInteger` of `fixed_integers.lus`, of class `free` | the library (`FixedInteger` plays its role; `rules/src/known.rs:588`, `Known::FixedInteger`) | — |
+| 61-63: eight definitions; no integer of 128 bits | the library | — |
+| 64-67: a word is read as a number through its view, `natural` or `integer`; the view of a literal is that literal: `natural(1)` and `.Successor(.Zero)` are definitionally equal | `conversion/src/equation.rs` (a declared function computed on literals by the equation of its result, read by the shape of its type, module comment :1-25); the view is a role (`View`) | `values-literals-integers.lus`: `natural(one) == .Successor(.Zero)` with `one: u64 = 1`, `natural(wide) == 300`, `integer(minus) == .Negative(1)` with `minus: i32 = -2`, each by `.Reflexivity`, accepted. **`natural(1)` as the text writes it is LUS2002** "nothing gives the sign and the width": the literal has no type there. The text's example is not a program |
+| 69-71: the operations are externals of `fixed_integers.lus`, declared once for the eight types with the sign and the width as keys | the library | — |
+| 71-72: a call finds its keys from the type of an operand | `checker/src/operators.rs` (not read through) | `values-literals-integers.lus` (`keyed`: `x + 1` with `x: u32`) accepted |
+| 72-73: where both operands are literals the call writes them | `equation.rs` computes the call on literals | `values-literals-integers.lus` (`literals`: `value: u8 = 2 + 3` then `value == 5` by `.Reflexivity`) accepted |
+| 75-76: no value of one integer type stands where another is expected | conversion: two applications of `FixedInteger` at other arguments are apart | `values-literals-integers.lus` (`other`: a `u8` for a `u64`, LUS2001) |
+
+**Verdict: whole.** The text's own example `natural(1)` does not type.
+
+### `values.md#literals/floats`
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 78-80: a literal with a point and a digit on each side, or an exponent, is a float literal | the lexer (`Numeric::Float`, not read) | `values-literals-floats.lus` (`0.1`, `1e400`) |
+| 80-81: where a float is expected, a literal with no point and no exponent is the float of the same number | `checker/src/literals.rs:280` (a number at a float type goes to `float_at`) | `values-literals-floats.lus` (`three: f64 = 3`, bits of 3.0) accepted |
+| 81-82: `f32` or `f64` by the expected type | `literals.rs:316-387` (`float_at`, `double` from the type) | `values-literals-floats.lus` (`small: f32 = 0.1`, bits 1036831949) accepted |
+| 82-84: or `Float(precision)` with the precision a key: one literal for each value of the key | `literals.rs:344-366` (`float_literal` of the library, the single and the double bits) | not probed |
+| 84-86: the float nearest the decimal, a tie to the even last digit, an infinity past the largest finite float | `literals.rs:329-336`: Rust's `parse::<f64>()`/`parse::<f32>()`, which rounds to nearest, ties to even, and gives an infinity past the range | `values-literals-floats.lus`: `9007199254740993` (2^53 + 1) is 2^53; `1e400` is the infinity |
+| 86-87: `0.1` is the `f64` of bits 4591870180066957722; `-0.0` has the sign bit set | the same | `values-literals-floats.lus`: both by `.Reflexivity` on `bits_of` |
+| 87-88: it stands as the float of those bits, a value form | `literals.rs:372-387` (`from_bits(precision, bits).x`) | — |
+| 88-89: a number right after a `.` is never a fraction | the lexer, not read | not probed |
+
+**Verdict: whole.** The lexer's part was not read.
+
+### `values.md#literals/natural`
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 120-121: `Natural` has two constructors; `3` is `.Successor(.Successor(.Successor(.Zero)))` | a literal of `Natural` (`values/src/numbers.rs`, numbers in binary read as constructors; `unify.rs:221` `constructor_form`) | `values-literals-natural.lus` (`three`) accepted |
+| 121-125: where both sides of an order carry a closed offset, a tower of `.Successor` or a closed first argument of a sum, the steps are taken in one at both orders; `<` is `<=` with one more on its left | `values/src/numbers.rs:873-931` (`Operation::LessOrEqual`: `drop_common` of the closed layers of both sides, then the call again on what is left). **Not `conversion/src/arithmetic.rs`** as `rules.md` says | `values-literals-natural.lus`: `3 + x <= 5 + y` as `x <= 2 + y`, `5 + x <= 3 + y` as `2 + x <= y`, `<` as `<=`, a tower `.Successor(.Successor(x)) <= .Successor(y)` as `1 + x <= y`, all accepted; `3 + x <= y` is not `x <= y` (LUS2001) |
+| 125-128: an equation is no order: `Equal` of two naturals computes by its row; decided arithmetic reads one with offsets | conversion's row of `Equal` (`theory.md`), not read here | not probed |
+| 128-132: a call of an order stays the call until computed; its functions are definitions of the prelude; conversion and decided arithmetic read the operations it declares | `numbers.rs` (an `Operation` is read off a call of a declared operation) | not probed |
+
+**Verdict: whole.** The place is `values/src/numbers.rs`.
+
+### `values.md#literals/integer`
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 134-136: `.NonNegative(value)` and `.Negative(predecessor)`, the number `-(predecessor + 1)` | the library's `type`; a literal written by `rules::integer_spelling` (`checker/src/literals.rs:263-268`) | `values-literals-integer.lus`: `-1 == .Negative(0)`, `-3 == .Negative(2)`, `0 == .NonNegative(0)` by `.Reflexivity` |
+| 136: so every integer has one spelling | the two constructors are apart | `values-literals-integer.lus` (`apart`: `match` with no branch on `.NonNegative(0) == .Negative(0)`) accepted |
+| 137: its orders are of class `ghost` | the library's declarations | not probed |
+
+**Verdict: whole.**

@@ -1,0 +1,26 @@
+// values.md, Literals, Integers (48-76).
+// 66-67: the view of a literal is that literal.
+// Written as the text writes it, `natural(1)` has no width: LUS2002.
+bare = function () -> natural(1) == Natural.Successor(.Zero) { .Reflexivity }; // LUS2002
+view = function () -> u64 {
+    one: u64 = 1;
+    same: natural(one) == Natural.Successor(.Zero) = .Reflexivity;
+    wide: u64 = 300;
+    big: natural(wide) == 300 = .Reflexivity;
+    minus: i32 = -2;
+    signed: integer(minus) == Integer.Negative(1) = .Reflexivity;
+    one
+};
+// 71-73: a call finds its keys from the type of an operand.
+keyed = function (x: u32) -> u32 {
+    .Yes = x < 10 else { .No { 0 } };
+    x + 1
+};
+// where both operands are literals the call writes them: `2 + 3` at `u8`
+// computes, so the proof is by reflexivity.
+literals = function () -> (value: u8, same: value == 5) {
+    value: u8 = 2 + 3;
+    (value, same = .Reflexivity)
+};
+// 75-76: no value of one integer type stands where another is expected.
+other = function (x: u8) -> u64 { x }; // expected LUS2001

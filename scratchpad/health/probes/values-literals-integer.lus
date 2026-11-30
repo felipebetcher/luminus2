@@ -1,0 +1,6 @@
+// values.md, Literals, `Integer` (134-137).
+minus_one = ghost function () -> Equal(T = Integer, left = -1, right = .Negative(0)) { .Reflexivity };
+minus_three = ghost function () -> Equal(T = Integer, left = -3, right = .Negative(2)) { .Reflexivity };
+zero = ghost function () -> Equal(T = Integer, left = 0, right = .NonNegative(0)) { .Reflexivity };
+// One spelling: `.NonNegative` of a number is never a `.Negative`.
+apart = ghost function (same: Equal(T = Integer, left = .NonNegative(0), right = .Negative(0))) -> Empty { match same { } };
