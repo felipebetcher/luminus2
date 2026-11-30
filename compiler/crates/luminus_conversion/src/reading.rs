@@ -2526,11 +2526,10 @@ impl<'s> Converting<'s> {
         if !self.converts_as_it_stands(result, of_type)? {
             return Ok(false);
         }
+        // The reading excludes the member, so it opens the call to its
+        // body.
         let call = self.member_called(global, &values)?;
-        let Some(opened) = self.opened_value(call)? else {
-            return Ok(false);
-        };
-        let Ok(found) = self.read_number(&mut reader, opened, Sort::Natural)? else {
+        let Ok(found) = self.read_number(&mut reader, call, Sort::Natural)? else {
             return Ok(false);
         };
         let mut difference = read[0].clone();
