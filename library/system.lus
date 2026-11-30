@@ -379,6 +379,18 @@ public open_file = function (
 // as Rust asks of its `read`, so it is full when it comes back, `still`, and
 // any cell of it may be read; `prefix` says what its first cells hold. A
 // write owes that the buffer is full: C sends what the cells hold.
+//
+// A read puts a `.Read` of the bytes that came on the trace where some came,
+// and nothing where none came: at the end of a file, and where it failed,
+// with `.WouldBlock` among the rest (library.md, The trace).
+
+// The events of a read that gave `got`, with `fresh` the bytes that came.
+read_events = function (descriptor: i32, got: i64, fresh: List(u8)) -> List(Event) {
+    match 0 < got {
+        .Yes { .Prepend(.Read(descriptor, fresh), .Nil) }
+        .No { .Nil }
+    }
+};
 
 external read: function (
     done: List(Event) = _,
@@ -393,7 +405,7 @@ external read: function (
 ) -> (
     got: i64,
     fresh: List(u8),
-    effects: Effects(.Prepend(.Read(descriptor, fresh), done)),
+    effects: Effects(append(read_events(descriptor, got, fresh), done)),
     within: length(fresh) <= n,
     access: Access(at, append(contents(fresh), drop(length(fresh), before))),
     told: function (taken: u64, same: integer(taken) == integer(got)) -> length(fresh) == taken,
@@ -1093,7 +1105,7 @@ external recv: function (
 ) -> (
     got: i64,
     fresh: List(u8),
-    effects: Effects(.Prepend(.Read(descriptor, fresh), done)),
+    effects: Effects(append(read_events(descriptor, got, fresh), done)),
     within: length(fresh) <= n,
     access: Access(at, append(contents(fresh), drop(length(fresh), before))),
     told: function (taken: u64, same: integer(taken) == integer(got)) -> length(fresh) == taken,

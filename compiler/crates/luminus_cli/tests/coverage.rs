@@ -533,9 +533,10 @@ fn blocks_check() {
 #[test]
 fn sections_have_refusals() {
     let language = Language::read();
-    // The files of the library and the examples are written for no rule.
+    // The files of the library and the examples are written for no rule,
+    // and a program kept out is left out here as in every run.
     let mut all = programs(&[]);
-    all.retain(|(name, _)| !runner::beside(name));
+    all.retain(|(name, _)| !runner::beside(name) && !runner::kept_out(name, &[]));
     let outcomes = in_parallel(&all, available_threads(), |(name, path)| {
         Program::new(name, path).and_then(|program| reported(&program))
     });
