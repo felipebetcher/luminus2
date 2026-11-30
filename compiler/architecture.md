@@ -1042,7 +1042,10 @@ What a position is has one answer (`luminus_count`, `here.rs`, `Here`):
 a rule enters the position of each part before it asks for it, and
 every reader asks the count where the walk stands, the rules and the
 checker alike, as Idris 2 passes the multiplicity of a position to its
-elaborator and Agda keeps it in its environment. Each question is its
+elaborator and Agda keeps it in its environment. The log records each
+position entered, and the replay makes the same positions from it and
+asks the same questions, so the count's verdicts read a position as the
+walk did, again where a class or a kind the walk read waited. Each question is its
 own field or method: whether anything is counted, whether a type stands
 around, how a value given there is held, what code stands there (that
 runs, tracked, of a function the checker runs), what the checker

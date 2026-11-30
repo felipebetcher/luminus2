@@ -302,12 +302,12 @@ impl<'s> Analysis<'s> for Uses {
     ) -> Rule<()> {
         // A field read of a value with no name leaves the other fields
         // with nothing to reach them.
-        if let At::Project {
+        if let Some(At::Project {
             whole,
             field,
             named: false,
             ..
-        } = entered.at
+        }) = entered.at
             && !paths.erased()
             && check.leaves_a_part(whole, field)?
         {
@@ -351,10 +351,13 @@ impl<'s> Analysis<'s> for Uses {
         using: &Using,
     ) -> Rule<()> {
         // What the checker computes counts nothing.
-        if paths.before_constant(using.binder) || matches!(using.base, At::Checked) {
+        let Some(base) = using.base else {
+            return Ok(());
+        };
+        if paths.before_constant(using.binder) {
             return Ok(());
         }
-        let (local, base, place, binder) = (using.local, using.base, using.place, using.binder);
+        let (local, place, binder) = (using.local, using.place, using.binder);
         let (whole, depth) = {
             let binder = &paths.binders[binder as usize];
             (binder.held, binder.depth)

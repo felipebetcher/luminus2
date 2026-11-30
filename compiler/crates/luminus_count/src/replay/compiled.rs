@@ -35,7 +35,7 @@
 //! standing a function stood beside. Space: the copies demanded, and what
 //! the functions beside a standing in work owe.
 
-use super::{Analysis, At, Entered, Paths, Rule};
+use super::{Analysis, Entered, Paths, Rule};
 use crate::layer::Counting;
 use crate::log::Event;
 use crate::value::Head;
@@ -125,11 +125,7 @@ impl<'s> Analysis<'s> for Compiled {
         let Some(binder) = paths.binders.last() else {
             return Ok(());
         };
-        if !matches!(binder.held, Held::Linear | Held::Free)
-            || !paths.runs()
-            || paths.tracked()
-            || paths.checked()
-        {
+        if !matches!(binder.held, Held::Linear | Held::Free) || !paths.here().compiled_code() {
             return Ok(());
         }
         let local = binder.local;
@@ -157,7 +153,7 @@ impl<'s> Analysis<'s> for Compiled {
         type_: Value,
         place: luminus_work::run::Spot,
     ) -> Rule<()> {
-        if !paths.runs() || paths.tracked() || paths.checked() {
+        if !paths.here().compiled_code() {
             return Ok(());
         }
         let owed = Owed::Layout {
@@ -181,10 +177,7 @@ impl<'s> Analysis<'s> for Compiled {
         events: &[Event],
         entered: Entered,
     ) -> Rule<()> {
-        if !matches!(entered.at, At::Checked)
-            || paths.standing_of(entered).is_none()
-            || self.beside.is_empty()
-        {
+        if paths.standing_of(entered).is_none() || self.beside.is_empty() {
             return Ok(());
         }
         let owed = std::mem::take(&mut self.beside);
@@ -216,7 +209,7 @@ impl<'s> Analysis<'s> for Compiled {
         else {
             return Ok(());
         };
-        if !paths.runs() || paths.tracked() || paths.checked() {
+        if !paths.here().compiled_code() {
             return Ok(());
         }
         let mut values: Vec<Value> = Vec::with_capacity(arguments.count() as usize);

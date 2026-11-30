@@ -75,7 +75,6 @@ use crate::waiting::Compared;
 use crate::waiting::GoesOn;
 use crate::waiting::Next;
 use crate::waiting::Waiting;
-use luminus_count::action::FunctionMark;
 use luminus_count::log::Given;
 use luminus_work::builder::Fresh;
 use luminus_work::run::{Refusal, Wrong};
@@ -141,7 +140,6 @@ impl LabelBinding {
 #[derive(Debug)]
 pub struct LabelFrame {
     kind: Kind,
-    begun: FunctionMark,
 }
 
 /// The first step of a statement that binds a join point: the position
@@ -587,8 +585,9 @@ impl InAttempt<LabelEntry> {
         // The rest of the sequence is the body of the label.
         let body = check.join_body_begins(binding.local);
         check.function_of_caller(body)?;
-        let begun =
-            check.function_begins(Kinded::Is(kind), luminus_count::log::Framed::Label, None);
+        // What the rest runs is what the sequence runs: the mark of its
+        // beginning is not read at its end (`Check::rest_ends`).
+        let _ = check.function_begins(Kinded::Is(kind), luminus_count::log::Framed::Label, None);
         if kind == Kind::Erased {
             check.enter_erased();
         }
@@ -606,9 +605,7 @@ impl InAttempt<LabelEntry> {
         }
         check.label_entered(&bound);
         check.enter_result(binding.result.type_());
-        sequence
-            .opened
-            .push(Opened::Label(LabelFrame { kind, begun }));
+        sequence.opened.push(Opened::Label(LabelFrame { kind }));
         Ok(bound)
     }
 }
@@ -695,7 +692,7 @@ impl<'s> Typing<'s> {
         if frame.kind == Kind::Erased {
             self.leave();
         }
-        self.rest_ends(Kinded::Is(frame.kind), frame.begun);
+        self.rest_ends();
         if !self.join_body_calls(true)?.is_empty() {
             return Err(Wrong::Recursion);
         }

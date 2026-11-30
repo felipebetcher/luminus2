@@ -35,7 +35,7 @@
 //! constant standing. Space: a count for each event, and a bit for each
 //! part left and each binder.
 
-use super::{Analysis, At, Entered, Paths, Rule, Using};
+use super::{Analysis, Entered, Paths, Rule, Using};
 use crate::layer::Counting;
 use crate::log::{Computes, Event, Fault, StuckAt, SubjectKind};
 use crate::value::Value;
@@ -144,11 +144,7 @@ impl<'s> Analysis<'s> for Closed {
     ) -> Rule<()> {
         let closed = self.closed(entered.event);
         self.closed_parts.insert(entered.event, closed);
-        if let At::Checked = entered.at
-            && paths
-                .constant
-                .is_some_and(|computing| computing.event == entered.event)
-        {
+        if paths.standing_of(entered).is_some() {
             let start = self.start.take().ok_or(Wrong::Malformed)?;
             if check.count.faults.len() == start.faults
                 && self.new_values == start.new_values

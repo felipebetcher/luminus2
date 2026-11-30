@@ -128,6 +128,12 @@ pub trait CountingForRules<'s> {
     fn definition_value_ends(&mut self, around: Option<(usize, u32)>) {
         CountingForRules::counting_for_rules_mut(self).definition_value_ends(around)
     }
+    fn found_definition_begins(&mut self) -> bool {
+        CountingForRules::counting_for_rules_mut(self).found_definition_begins()
+    }
+    fn found_definition_ends(&mut self, counted: bool) {
+        CountingForRules::counting_for_rules_mut(self).found_definition_ends(counted)
+    }
     fn front_begins(&mut self, began: Option<u32>) -> Option<u32> {
         CountingForRules::counting_for_rules_mut(self).front_begins(began)
     }
@@ -390,11 +396,11 @@ pub trait CountingForRules<'s> {
         CountingForRules::counting_for_rules(self).main_in_work()
     }
 
-    fn function_ends(&mut self, kind: Kinded<Unknown>, begun: FunctionMark) -> Ran {
-        CountingForRules::counting_for_rules_mut(self).function_ends(kind, begun)
+    fn function_ends(&mut self, begun: FunctionMark) -> Ran {
+        CountingForRules::counting_for_rules_mut(self).function_ends(begun)
     }
-    fn rest_ends(&mut self, kind: Kinded<Unknown>, begun: FunctionMark) {
-        CountingForRules::counting_for_rules_mut(self).rest_ends(kind, begun)
+    fn rest_ends(&mut self) {
+        CountingForRules::counting_for_rules_mut(self).rest_ends()
     }
     fn branches_begin(&mut self) {
         CountingForRules::counting_for_rules_mut(self).branches_begin()

@@ -7,6 +7,17 @@
 //! alone makes, and none reads the state below it: its fields are private
 //! to this module.
 //!
+//! **The walk and the replay.** The log records each position a rule
+//! entered, with what it was entered at, and the replay makes the same
+//! calls of `Positions` from it (`replay.rs`, `Paths`), so the count's
+//! verdicts read a position as the walk did. What a position is may wait
+//! on a class or a kind not known while the walk stands there: the walk
+//! reads it with what is known, and the replay, which runs once every
+//! unknown so far is solved, reads it again from what it depended on
+//! (`log.rs`, `held_standing`, `computes_of`). A subject a rule looks at, a
+//! callee, a scrutinee, a value a field is read of, is no position: what
+//! stands in it stands in the position around.
+//!
 //! **The questions.** A position answers several questions, each its own
 //! field or method, and no answer stands for another:
 //!
@@ -19,12 +30,15 @@
 //! - how a value given here is held (`standing`): to a binder of a type
 //!   and a mark, as the result of a function, to a name whose type is
 //!   found from the value, or computed by the checker;
-//! - what code stands here (`kind`, `nothing_runs`, `compiled`): code that
-//!   runs, the body of a tracked function, which emits nothing and counts
-//!   its tokens, or the body of a function the checker runs;
-//! - what the checker computes around it (`computes`): a key, a constant,
-//!   or the value of a definition at the top level, where nothing runs and
-//!   a call that is no term never stands (`new_value_stands`);
+//! - what code stands here (`kind`, `nothing_runs`, `compiled`,
+//!   `compiled_code`): code that runs, the body of a tracked function or
+//!   of one inside it, which emits nothing and counts its tokens, or the
+//!   body of a function the checker runs, whose own lambdas are code
+//!   where the value it computes holds them;
+//! - what the checker computes around it (`computes`, `computed`,
+//!   `uses_counted`): a key, a constant, or the value of a definition at
+//!   the top level, its type written or found from it, where nothing runs
+//!   and a call that is no term never stands (`new_value_stands`);
 //! - whether the walk reads a term written back (`read_back`), which is no
 //!   position of the program.
 //!
@@ -47,7 +61,8 @@
 //!
 //! Time: O(1) for every question but `computes`, which reads the
 //! positions entered since the function around (O(those)). Space: one
-//! entry for each position entered and not erased, as deep as the walk.
+//! entry for each position entered and not erased and one for each
+//! function around, as deep as the walk.
 
 use luminus_terms::Kind;
 
@@ -68,15 +83,16 @@ pub enum Standing {
         mark: Option<Class>,
         inside: Held,
     },
-    /// The result of a function, of this type.
-    Result { type_: Value },
+    /// The result of a function, of this type, held inside a value held
+    /// `inside`: `tracked` in the body of a tracked function.
+    Result { type_: Value, inside: Held },
     /// Given to a name whose type is found from the value, so that
     /// nothing says yet how it is held.
     Untyped,
-    /// Computed by the checker, of this type: the argument of a key, the
-    /// value of a constant, or that of a definition at the top level,
-    /// which is not computed where its type is `ghost` (`computes`).
-    Constant { type_: Value, computes: Computes },
+    /// Computed by the checker: the argument of a key, the value of a
+    /// constant, or that of a definition at the top level, which is not
+    /// computed where its type is `ghost` (`computes`).
+    Constant { computes: Computes },
 }
 
 /// What a position is. Only `Positions::here` makes one.
@@ -158,11 +174,20 @@ impl Here {
     }
 
     /// Whether a call here is compiled where it stands: counted, and in
-    /// no tracked function and no function the checker runs.
+    /// no tracked function and no function the checker runs. A reason to
+    /// be an action is kept only here.
     #[must_use]
     pub fn compiled(&self) -> bool {
         self.counted
             .is_some_and(|counted| !counted.in_tracked && !counted.in_checked)
+    }
+
+    /// Whether what stands here is compiled as code: a call here is
+    /// compiled, and no part the checker computes stands around. A local
+    /// bound here has a layout, and a copy a call demands is made.
+    #[must_use]
+    pub fn compiled_code(&self) -> bool {
+        self.compiled() && !self.computed()
     }
 
     /// Whether a value the checker computed leaves its memory here: it is
@@ -187,6 +212,13 @@ impl Here {
             .is_some_and(|computes| computes != Computes::Never)
     }
 
+    /// Whether a use here is counted: something is counted, and the
+    /// checker computes nothing around (`replay.rs`).
+    #[must_use]
+    pub fn uses_counted(&self) -> bool {
+        !self.erased() && !self.computed()
+    }
+
     /// Whether code of a function stands here, code that runs or is
     /// tracked: something is counted, and no part the checker computes,
     /// or erases at the top level, stands around before the body of a
@@ -206,9 +238,11 @@ impl Here {
     }
 }
 
-/// The positions entered around what the walk stands at. Its fields are
-/// read by `here` alone, and changed by the methods below as a rule
-/// enters a position and leaves it.
+/// The positions entered around where the walk, or the replay, stands.
+/// Its fields are read by `here` alone, and changed by the methods below
+/// as a rule enters a position and leaves it; the replay makes the same
+/// calls from the events of the log (`replay.rs`, `Paths`), so a position
+/// is read the same at both.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Positions {
     /// How many positions where nothing is counted stand around.
@@ -218,26 +252,41 @@ pub(crate) struct Positions {
     /// but one that stands in a type, which is in that type position
     /// whole.
     types: Option<u32>,
-    /// How many tracked functions stand around.
-    tracked: u32,
-    /// How many bodies of functions the checker runs stand around.
-    checked: u32,
     /// How many reads of a term written back stand around.
     read_back: u32,
     /// The positions entered where something is counted, innermost last,
     /// each with its serial, which the stamp of a typed term reads.
     flows: Vec<(Standing, u32)>,
+    /// The functions around, innermost last.
+    functions: Vec<Around>,
     /// How many such positions were entered: the serial of the next.
     serials: u32,
 }
 
-/// What a walk taken up later stands in (`log.rs`, `CountStood`).
+/// A function around the walk.
+#[derive(Clone, Copy, Debug)]
+struct Around {
+    /// Whether it, or a function around it, is tracked.
+    tracked: bool,
+    /// Whether it, or a function around it, is one the checker runs.
+    checked: bool,
+    /// How many positions where something is counted stood where it
+    /// began: what the checker computes around it is read no further.
+    flows: u32,
+    /// The erased positions it set aside, given back where it ends.
+    set_aside: u32,
+}
+
+/// What a walk taken up later stands in (`log.rs`, `CountStood`): what
+/// `Here` reads of the positions around it, and no more.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Stood {
     erased: u32,
     types: Option<u32>,
-    tracked: u32,
-    checked: u32,
+    around: Option<Around>,
+    /// The nearest position the checker computes, before the function
+    /// around, where it is not the innermost.
+    constant: Option<(Standing, u32)>,
     flow: Option<(Standing, u32)>,
 }
 
@@ -249,10 +298,11 @@ impl Positions {
     /// What the position the walk stands at is. O(the positions entered
     /// since the function around).
     pub(crate) fn here(&self) -> Here {
+        let around = self.functions.last();
         let counted = (self.erased == 0).then(|| Counted {
-            standing: self.flows.last().map(|(standing, _)| *standing),
-            in_tracked: self.tracked > 0,
-            in_checked: self.checked > 0,
+            standing: self.innermost(),
+            in_tracked: around.is_some_and(|around| around.tracked),
+            in_checked: around.is_some_and(|around| around.checked),
             computes: self.computes(),
         });
         Here {
@@ -262,17 +312,32 @@ impl Positions {
         }
     }
 
+    /// The positions entered since the function around.
+    fn since_function(&self) -> &[(Standing, u32)] {
+        let start = self
+            .functions
+            .last()
+            .map_or(0, |around| around.flows as usize);
+        self.flows.get(start..).unwrap_or_default()
+    }
+
     /// What the nearest constant standing around computes, before the
     /// body of a function.
     fn computes(&self) -> Option<Computes> {
-        for (standing, _) in self.flows.iter().rev() {
-            match standing {
-                Standing::Constant { computes, .. } => return Some(*computes),
-                Standing::Result { .. } => return None,
-                Standing::Held { .. } | Standing::Untyped => {}
-            }
+        match self.nearest_constant() {
+            Some((Standing::Constant { computes, .. }, _)) => Some(computes),
+            _ => None,
         }
-        None
+    }
+
+    /// The nearest constant standing around, before the body of a
+    /// function, with its serial.
+    fn nearest_constant(&self) -> Option<(Standing, u32)> {
+        self.since_function()
+            .iter()
+            .rev()
+            .find(|(standing, _)| matches!(standing, Standing::Constant { .. }))
+            .copied()
     }
 
     /// Whether something is counted here: whether an event is logged.
@@ -280,9 +345,10 @@ impl Positions {
         self.erased == 0
     }
 
-    /// Whether the walk stands in the body of a tracked function.
+    /// Whether the walk stands in the body of a tracked function, or of
+    /// a function inside one.
     pub(crate) fn in_tracked(&self) -> bool {
-        self.tracked > 0
+        self.functions.last().is_some_and(|around| around.tracked)
     }
 
     /// The innermost position entered where something is counted.
@@ -368,29 +434,30 @@ impl Positions {
 
     /// A function of this kind begins: a tracked one, or one whose kind
     /// is not found yet, is counted wherever it stands, so the erased
-    /// positions around are set aside, and given back to `function_ends`.
+    /// positions around are set aside until it ends. How many were.
     pub(crate) fn function_begins(&mut self, kind: Kinded<Unknown>) -> u32 {
-        let erased = match kind {
+        let set_aside = match kind {
             Kinded::Is(Kind::Tracked) | Kinded::Waits(_) => std::mem::take(&mut self.erased),
             Kinded::Is(_) => 0,
         };
-        match kind {
-            Kinded::Is(Kind::Tracked) => self.tracked += 1,
-            Kinded::Is(Kind::Checked) => self.checked += 1,
-            Kinded::Is(_) | Kinded::Waits(_) => {}
-        }
-        erased
+        let around = self.functions.last();
+        self.functions.push(Around {
+            tracked: kind == Kinded::Is(Kind::Tracked)
+                || around.is_some_and(|around| around.tracked),
+            checked: kind == Kinded::Is(Kind::Checked)
+                || around.is_some_and(|around| around.checked),
+            flows: self.flows.len() as u32,
+            set_aside,
+        });
+        set_aside
     }
 
-    /// A function of this kind ended, with the erased positions its
-    /// beginning set aside.
-    pub(crate) fn function_ends(&mut self, kind: Kinded<Unknown>, erased: u32) {
-        match kind {
-            Kinded::Is(Kind::Tracked) => self.tracked -= 1,
-            Kinded::Is(Kind::Checked) => self.checked -= 1,
-            Kinded::Is(_) | Kinded::Waits(_) => {}
+    /// The function begun last ends: the erased positions its beginning
+    /// set aside stand again.
+    pub(crate) fn function_ends(&mut self) {
+        if let Some(around) = self.functions.pop() {
+            self.erased += around.set_aside;
         }
-        self.erased += erased;
     }
 
     /// The type position a lambda opens in.
@@ -405,28 +472,42 @@ impl Positions {
 
     /// Where a walk taken up later stands.
     pub(crate) fn stood(&self) -> Stood {
+        let flow = self.flows.last().copied();
+        let constant = self
+            .nearest_constant()
+            .filter(|&(_, serial)| flow.is_none_or(|(_, last)| last != serial));
         Stood {
             erased: self.erased,
             types: self.types,
-            tracked: self.tracked,
-            checked: self.checked,
-            flow: self.flows.last().copied(),
+            around: self.functions.last().copied(),
+            constant,
+            flow,
         }
     }
 
     /// Stands where a walk taken up later stood; what stood here before,
     /// to stand in again (`resumed`).
     pub(crate) fn resume(&mut self, stood: &Stood) -> Self {
-        // The walk stands in one position, the one it stood in, or one
-        // where nothing says yet how a value is held.
-        let flows = vec![stood.flow.unwrap_or((Standing::Untyped, 0))];
+        // The walk stands in the position it stood in, or one where
+        // nothing says yet how a value is held, inside the constant it
+        // stood in and the function around: what `here` reads.
+        let mut flows: Vec<(Standing, u32)> = stood.constant.into_iter().collect();
+        flows.push(stood.flow.unwrap_or((Standing::Untyped, 0)));
+        let functions = stood
+            .around
+            .map(|around| Around {
+                flows: 0,
+                set_aside: 0,
+                ..around
+            })
+            .into_iter()
+            .collect();
         Self {
             erased: std::mem::replace(&mut self.erased, stood.erased),
             types: std::mem::replace(&mut self.types, stood.types),
-            tracked: std::mem::replace(&mut self.tracked, stood.tracked),
-            checked: std::mem::replace(&mut self.checked, stood.checked),
             read_back: self.read_back,
             flows: std::mem::replace(&mut self.flows, flows),
+            functions: std::mem::replace(&mut self.functions, functions),
             serials: self.serials,
         }
     }
@@ -438,14 +519,19 @@ impl Positions {
     }
 
     /// No position stands around: the walk of a member starts again,
-    /// or the member is given up.
+    /// or the member is given up. The functions around it stay, with
+    /// what they set aside.
     pub(crate) fn restart(&mut self) {
         let serials = self.serials;
         let read_back = self.read_back;
+        let functions = std::mem::take(&mut self.functions)
+            .into_iter()
+            .map(|around| Around { flows: 0, ..around })
+            .collect();
         *self = Self {
             serials,
             read_back,
-            checked: self.checked,
+            functions,
             ..Self::default()
         };
     }

@@ -172,8 +172,33 @@ impl<'s> Typing<'s> {
         answer
     }
 
+    /// Walks the value of a definition at the top level whose type is
+    /// found from it, the driver's `walk`, as `definition_walk` does, and
+    /// takes it as `subject` (`defined`), where `typed` says it stands in
+    /// what `walk` answers: it stands where the checker computes it, as
+    /// the value of a definition whose type is written does. O(1) beside
+    /// `walk`.
+    ///
+    /// # Errors
+    ///
+    /// What `walk` refuses, and what `defined` does.
+    pub fn found_definition<D: Driver<'s>, T, E: From<Wrong>>(
+        driver: &mut D,
+        subject: &Subject,
+        walk: impl FnOnce(&mut D) -> Result<T, E>,
+        typed: impl FnOnce(&T) -> &Typed,
+    ) -> Result<T, E> {
+        let counted = driver.check().found_definition_begins();
+        let answer = Self::definition_walk(driver, walk).and_then(|walked| {
+            driver.check().defined(subject, typed(&walked))?;
+            Ok(walked)
+        });
+        driver.check().found_definition_ends(counted);
+        answer
+    }
+
     /// The same rule where the type was found from the value: the driver
-    /// walked the value as `subject`, inside `Check::definition_walk`.
+    /// walked the value as `subject`, inside `Check::found_definition`.
     pub fn defined(&mut self, subject: &Subject, typed: &Typed) -> Result<(), Wrong> {
         self.alive(subject.2)?;
         self.take_place(typed)?;

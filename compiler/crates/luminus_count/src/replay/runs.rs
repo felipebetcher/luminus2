@@ -82,7 +82,7 @@ impl<'s> Analysis<'s> for Runs {
         events: &[Event],
         entered: Entered,
     ) -> Rule<()> {
-        if let At::Taken { event } | At::Opened { event } = entered.at {
+        if let Some(At::Taken { event } | At::Opened { event }) = entered.at {
             self.taken(check, paths, events, event)?;
         }
         Ok(())
@@ -105,7 +105,7 @@ impl<'s> Analysis<'s> for Runs {
             check.count.place = using.place;
         }
         if !paths.before_constant(using.binder)
-            && let At::Taken { event } = using.base
+            && let Some(At::Taken { event }) = using.base
             && check.is_constant(using.local)
         {
             // A `match` on a constant is decided in each copy.
@@ -141,7 +141,7 @@ impl<'s> Analysis<'s> for Runs {
         // the call of a tracked function, runs nothing.
         if no_term
             && runs
-            && !matches!(paths.flow(), At::Erased)
+            && !paths.erased()
             && let Some(at) = self.runs_here(paths)
         {
             check.count.place = at;
@@ -149,13 +149,13 @@ impl<'s> Analysis<'s> for Runs {
             check.count.place = place;
         }
         match paths.flow() {
-            At::Erased if no_term => {
+            _ if no_term && !paths.here().new_value_stands() => {
                 check.fault(FaultKind::NoTermWhereNothingRuns, None, None);
             }
             _ if paths.tracked() && runs_action => {
                 check.fault(FaultKind::NoTermWhereNothingRuns, None, None);
             }
-            At::Once { .. } | At::Copied | At::Result if erased => {
+            Some(At::Once { .. } | At::Copied | At::Result) if erased => {
                 check.fault(FaultKind::ErasedFunctionRuns, None, None);
             }
             _ => {}
@@ -184,14 +184,14 @@ impl<'s> Analysis<'s> for Runs {
         match events[index] {
             Event::ErasedMention { place } => {
                 check.count.place = place;
-                if let Some(At::Once { .. } | At::Copied | At::Result) =
-                    paths.positions.last().map(|entered| entered.at)
+                if let Some(Some(At::Once { .. } | At::Copied | At::Result)) =
+                    paths.entered.last().map(|entered| entered.at)
                 {
                     check.fault(FaultKind::ErasedFunctionRuns, None, None);
                 }
             }
             Event::Reason(reason) => {
-                if !paths.erased() && !paths.tracked() && !paths.checked() {
+                if paths.here().compiled() {
                     let member = self.members.last().copied();
                     check.count.reasons.push((member, reason));
                 }
@@ -201,7 +201,7 @@ impl<'s> Analysis<'s> for Runs {
                 self.members.pop();
             }
             Event::MayNotEnd { place } => {
-                if paths.erased() || paths.tracked() {
+                if paths.here().nothing_runs() {
                     check.count.place = place;
                     check.fault(FaultKind::MayNotEndErased, None, None);
                 } else if let Some(at) = self.runs_here(paths) {
@@ -267,7 +267,7 @@ impl Runs {
         };
         // One on a value out of the program whose value is out of it too
         // runs where its branches do, which is known when they are read.
-        if paths.flow().out_of_program() && own == Held::Ghost && !paths.tracked() {
+        if paths.flow().is_some_and(At::out_of_program) && own == Held::Ghost && !paths.tracked() {
             count(check, &mut constructors)?;
             if constructors > 1 {
                 self.ghost_match = Some((paths.matches.len(), place));

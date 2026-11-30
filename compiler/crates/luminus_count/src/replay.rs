@@ -3,7 +3,11 @@
 //! state and say what they refuse.
 //!
 //! **The engine** (`Paths`) is where the replay stands, which every
-//! analysis reads and none changes: the positions entered (`At`), the
+//! analysis reads and none changes: the positions entered, made by the
+//! calls the walk made as its rules entered them (`here.rs`, `Positions`),
+//! so that what a position is reads the same at the walk and here, with
+//! every class and kind known; beside each, how the class holds what
+//! flows there and what a rule looks at there (`At`); the
 //! statements bound in front, which stand where their statement began,
 //! the scope of binders with how each is held, the functions and the
 //! `match`es around, whether control reaches the point (`never_returns`),
@@ -85,8 +89,9 @@ mod region;
 mod runs;
 mod uses;
 
-use luminus_terms::{Class, Kind};
+use luminus_terms::{Class, Kind, Kinded};
 
+use crate::here::{Here, Positions, Standing};
 use crate::layer::Counting;
 use crate::log::{Computes, Event, Faults, Framed, Given, SubjectKind};
 use crate::value::{Local, Origin, Refinement, Value};
@@ -103,10 +108,11 @@ use region::Region;
 use runs::Runs;
 use uses::Uses;
 
-/// Where a use stands, at the replay.
+/// How the class holds what flows into a position the replay entered,
+/// where something is counted there, or what a rule looks at there. What
+/// the position is, the replay asks of `Here` (`Paths::here`).
 #[derive(Clone, Copy, Debug)]
 enum At {
-    Erased,
     /// It runs, or is tracked: a token stands only where it is tracked.
     Once {
         tracked: bool,
@@ -138,10 +144,6 @@ enum At {
     Opened {
         event: u32,
     },
-    /// The checker computes what flows here: nothing is counted, and a
-    /// local bound before the outermost constant standing is used only
-    /// where it is closed.
-    Checked,
     /// A token a look takes (`Event::Look`), which it does not take.
     Looked,
 }
@@ -155,12 +157,16 @@ impl At {
     }
 }
 
-/// A position the replay stands in: where a use stands, and the event
-/// that entered it.
+/// A position the replay stands in: how the class holds what flows
+/// there, none where nothing is counted or the checker computes it
+/// (`Here::uses_counted`); the event that entered it; and whether it is a
+/// position of `Positions`, or a subject, which a rule looks at and is no
+/// position of `Here`.
 #[derive(Clone, Copy, Debug)]
 struct Entered {
-    at: At,
+    at: Option<At>,
     event: u32,
+    position: bool,
 }
 
 /// A local bound on the path, by the order it was bound in.
@@ -177,15 +183,9 @@ struct Binder {
     place: Spot,
 }
 
-/// A function around the point of the replay.
+/// A function around the point of the replay, as the paths read it;
+/// what code it is, `Here` says.
 struct Frame {
-    tracked: bool,
-    /// Whether the checker runs it: what its body runs makes nothing
-    /// around it an action.
-    checked: bool,
-    /// Whether the checker runs it or a function around it: every path
-    /// in it is one the checker decides.
-    in_checker: bool,
     framed: Framed,
     /// Whether control reached it, and the constant standing around it,
     /// given back where it ends: its body is code that runs, where a
@@ -220,10 +220,15 @@ pub(super) struct Computing {
 
 /// Where the replay stands on the paths.
 struct Paths {
-    positions: Vec<Entered>,
+    /// The positions entered, as the walk entered them.
+    positions: Positions,
+    /// Beside each position, and each subject, entered: how the class
+    /// holds what flows there.
+    entered: Vec<Entered>,
     /// For each statement bound in front being replayed, the positions
-    /// it stands outside of, given back at its end.
-    fronts: Vec<Vec<Entered>>,
+    /// it stands outside of, and those around before it, given back at
+    /// its end.
+    fronts: Vec<(Vec<Entered>, Positions)>,
     /// How many positions stood where each statement began, by the event
     /// that marks it.
     begun: Map<u32, u32>,
@@ -256,7 +261,8 @@ struct Paths {
 impl Paths {
     fn new() -> Self {
         Self {
-            positions: Vec::new(),
+            positions: Positions::default(),
+            entered: Vec::new(),
             fronts: Vec::new(),
             begun: Map::default(),
             binders: Vec::new(),
@@ -274,15 +280,36 @@ impl Paths {
         }
     }
 
-    /// The position a value flows to: the innermost that is no reading of
-    /// a field.
-    fn flow(&self) -> At {
-        self.positions
+    /// What the position the replay stands at is (`here.rs`).
+    fn here(&self) -> Here {
+        self.positions.here()
+    }
+
+    /// Whether nothing is counted here.
+    fn erased(&self) -> bool {
+        self.here().erased()
+    }
+
+    /// Whether a use here is counted (`Here::uses_counted`).
+    fn runs(&self) -> bool {
+        self.here().uses_counted()
+    }
+
+    /// Whether the replay stands in a tracked function.
+    fn tracked(&self) -> bool {
+        self.positions.in_tracked()
+    }
+
+    /// How the class holds what flows into the innermost position or
+    /// subject that is no reading of a field: none where nothing is
+    /// counted there.
+    fn flow(&self) -> Option<At> {
+        self.entered
             .iter()
             .rev()
             .map(|entered| entered.at)
-            .find(|at| !matches!(at, At::Project { .. }))
-            .unwrap_or(At::Once { tracked: false })
+            .find(|at| !matches!(at, Some(At::Project { .. })))
+            .unwrap_or(Some(At::Once { tracked: false }))
     }
 
     /// A `match` none of whose branches returns excuses what the path
@@ -301,25 +328,23 @@ impl Paths {
         }
     }
 
-    fn enter(&mut self, at: At, event: usize) {
-        self.positions.push(Entered {
+    /// Enters a subject, or a position the replay entered in
+    /// `positions` already, at the event `event`.
+    fn enter(&mut self, at: Option<At>, event: usize, position: bool) {
+        self.entered.push(Entered {
             at,
             event: event as u32,
+            position,
         });
     }
 
-    fn erased(&self) -> bool {
-        matches!(self.flow(), At::Erased)
-    }
-
-    /// Whether what stands here is code that runs: no position where
-    /// nothing is counted or where the checker computes.
-    fn runs(&self) -> bool {
-        !matches!(self.flow(), At::Erased | At::Checked)
-    }
-
-    fn tracked(&self) -> bool {
-        self.functions.last().is_some_and(|frame| frame.tracked)
+    /// Leaves the position or the subject entered last.
+    fn leave(&mut self) -> Option<Entered> {
+        let entered = self.entered.pop()?;
+        if entered.position {
+            self.positions.leave();
+        }
+        Some(entered)
     }
 
     /// The constant standing the function in work stands beside, where it
@@ -336,20 +361,15 @@ impl Paths {
             .filter(|computing| computing.event == entered.event)
     }
 
-    fn checked(&self) -> bool {
-        self.functions.last().is_some_and(|frame| frame.checked)
-    }
-
     /// Whether a `match` on a value held `own` takes it apart where
-    /// nothing runs: where nothing is counted or the checker computes,
-    /// and, where a value out of the program flows, for a value out of
-    /// the program alone. A call still runs there, and so does a `match`
-    /// on a value in the program.
+    /// nothing runs: where no use is counted, and, where a value out of
+    /// the program flows, for a value out of the program alone. A call
+    /// still runs there, and so does a `match` on a value in the program.
     fn runs_nothing_taking(&self, own: Held) -> bool {
         match self.flow() {
-            At::Erased | At::Checked => true,
-            flow if flow.out_of_program() => own == Held::Ghost,
-            _ => false,
+            None => true,
+            Some(flow) if flow.out_of_program() => own == Held::Ghost,
+            Some(_) => false,
         }
     }
 
@@ -364,12 +384,13 @@ impl Paths {
 
 /// A use of a local, as the engine resolved it: the local whose binder
 /// it fills, through the refinements in force, the fields read of it, the
-/// first read first, and the position below them.
+/// first read first, and how the class holds what flows below them, none
+/// where the checker computes it.
 struct Using {
     local: Local,
     binder: u32,
     parts: Vec<(u32, Value, Option<Class>)>,
-    base: At,
+    base: Option<At>,
     place: Spot,
 }
 
@@ -762,8 +783,7 @@ impl<'s> Counting<'s> {
         match events[index] {
             Event::Nothing | Event::Holding | Event::HoldsNothing => {}
             Event::EnterHeld { type_, mark, to } => {
-                let at = self.held_position(&replay.paths, type_, mark, to)?;
-                replay.paths.enter(at, index);
+                self.enter_held_at(&mut replay.paths, (type_, mark, to), index)?;
                 each_checked!(replay, self, entered(index))?;
             }
             Event::EnterConstant {
@@ -773,108 +793,65 @@ impl<'s> Counting<'s> {
                 ..
             } => {
                 self.count.place = place;
-                let at = match computes {
-                    _ if replay.paths.erased() => At::Erased,
-                    Computes::Never => At::Unheld,
-                    Computes::WhereFree if self.held(None, type_, Held::Linear)? == Held::Ghost => {
-                        At::Unheld
-                    }
-                    Computes::Always | Computes::WhereFree | Computes::Content => At::Checked,
-                };
-                if let At::Checked = at {
-                    self.computing(&mut replay.paths, index);
-                }
-                replay.paths.enter(at, index);
+                self.enter_constant_at(&mut replay.paths, type_, computes, index)?;
                 each_checked!(replay, self, entered(index))?;
             }
             Event::EnterResult { type_, place } => {
-                // The result of a tracked function is held as the field
-                // of a value held `tracked`: nothing is counted of a
-                // `free` one.
-                let inside = if replay.paths.tracked() {
-                    Held::Tracked
+                let paths = &mut replay.paths;
+                let at = if paths.here().erased() {
+                    paths.positions.enter_erased();
+                    None
                 } else {
-                    Held::Linear
-                };
-                // A result that is a token flows out of the program, as
-                // into a binder of a token (`held_position`).
-                let at = if replay.paths.erased() {
-                    At::Erased
-                } else {
-                    match self.held(None, type_, inside)? {
-                        Held::Ghost => At::Unheld,
-                        Held::Tracked => At::Once { tracked: true },
-                        Held::Free | Held::Linear => At::Result,
+                    // The result of a tracked function is held as the
+                    // field of a value held `tracked`: nothing is counted
+                    // of a `free` one. A result that is a token flows out
+                    // of the program, as into a binder of a token.
+                    let standing = Self::result_standing(paths.positions.in_tracked(), type_);
+                    let held = self.held_at(standing)?;
+                    paths.positions.enter(standing);
+                    match held {
+                        Held::Ghost => Some(At::Unheld),
+                        Held::Tracked => Some(At::Once { tracked: true }),
+                        Held::Free | Held::Linear => Some(At::Result),
                     }
                 };
-                replay.paths.enter(at, index);
+                replay.paths.enter(at, index, true);
                 each_checked!(replay, self, entered(index))?;
-                if !matches!(at, At::Erased | At::Unheld) {
+                if matches!(at, Some(At::Result | At::Once { .. })) {
                     each_checked!(replay, self, result_entered(type_, place))?;
                 }
             }
             Event::EnterSubject { kind, place, .. } => {
                 self.count.place = place;
-                let at = match kind {
-                    // Nothing is counted of a subject in an erased
-                    // position.
-                    _ if replay.paths.erased() => At::Erased,
+                match kind {
+                    // The value of a name whose type is found from it, and
+                    // that of a definition, are positions the walk entered
+                    // before it knew the type.
                     SubjectKind::Held { type_, mark } => {
-                        self.held_position(&replay.paths, type_, mark, Given::name())?
+                        self.enter_held_at(&mut replay.paths, (type_, mark, Given::name()), index)?;
                     }
                     SubjectKind::Computed { type_, .. } => {
-                        if self.held(None, type_, Held::Linear)? == Held::Ghost {
-                            At::Unheld
-                        } else {
-                            self.computing(&mut replay.paths, index);
-                            At::Checked
-                        }
+                        self.enter_constant_at(
+                            &mut replay.paths,
+                            type_,
+                            Computes::WhereFree,
+                            index,
+                        )?;
                     }
-                    // A function held `ghost` is a value out of the
-                    // program that nothing keeps: what makes it runs
-                    // where something in it runs, as a `match` whose value
-                    // it is (rule 5 of Rules).
-                    SubjectKind::Callee { type_ } => {
-                        if self.held(None, type_, Held::Linear)? == Held::Ghost {
-                            At::Unheld
-                        } else {
-                            At::Callee
-                        }
+                    _ => {
+                        let at = self.subject_at(&replay.paths, kind, index)?;
+                        replay.paths.enter(at, index, false);
                     }
-                    SubjectKind::Project {
-                        whole,
-                        field,
-                        type_,
-                        mark,
-                    } => At::Project {
-                        whole,
-                        field,
-                        type_,
-                        mark,
-                        named: false,
-                    },
-                    SubjectKind::Taken { .. } => At::Taken {
-                        event: index as u32,
-                    },
-                    SubjectKind::Opened { .. } => At::Opened {
-                        event: index as u32,
-                    },
-                };
-                replay.paths.enter(at, index);
+                }
                 each_checked!(replay, self, entered(index))?;
             }
             Event::Leave => {
-                if let Some(entered) = replay.paths.positions.pop() {
-                    if let At::Taken { event } | At::Opened { event } = entered.at {
+                if let Some(entered) = replay.paths.leave() {
+                    if let Some(At::Taken { event } | At::Opened { event }) = entered.at {
                         self.subject_held(&mut replay.paths, events, event)?;
                     }
                     each_checked!(replay, self, left(events, entered))?;
-                    if let At::Checked = entered.at
-                        && replay
-                            .paths
-                            .constant
-                            .is_some_and(|computing| computing.event == entered.event)
-                    {
+                    if replay.paths.standing_of(entered).is_some() {
                         replay.paths.constant = None;
                     }
                 }
@@ -890,11 +867,12 @@ impl<'s> Counting<'s> {
                 let mut inside = inside
                     .and_then(|event| replay.paths.subjects.get(&event))
                     .map_or(Held::Linear, |&(_, held)| held);
-                if replay.paths.tracked() && inside != Held::Ghost {
+                let here = replay.paths.here();
+                if here.kind() == Kind::Tracked && inside != Held::Ghost {
                     inside = Held::Tracked;
                 }
                 let origin = self.state().region()[local].origin();
-                let held = if replay.paths.erased() {
+                let held = if here.erased() {
                     Held::Ghost
                 } else {
                     let type_ = self.state().region()[local].type_();
@@ -905,7 +883,7 @@ impl<'s> Counting<'s> {
                         (Origin::Constant, _) => Held::Free,
                         // What the checker computes counts nothing.
                         (_, Held::Ghost) => Held::Ghost,
-                        (_, _) if matches!(replay.paths.flow(), At::Checked) => Held::Free,
+                        (_, _) if here.computed() => Held::Free,
                         (_, held) => held,
                     }
                 };
@@ -940,7 +918,7 @@ impl<'s> Counting<'s> {
                 if let Some(using) = self.resolve(&mut replay.paths, local, place)? {
                     // How the local taken apart or opened is held is how
                     // the subject is.
-                    if let At::Taken { event } | At::Opened { event } = using.base
+                    if let Some(At::Taken { event } | At::Opened { event }) = using.base
                         && !replay.paths.before_constant(using.binder)
                     {
                         let mut held = replay.paths.binders[using.binder as usize].held;
@@ -957,7 +935,9 @@ impl<'s> Counting<'s> {
                 // What an erased function gives is out of the program: a
                 // subject it is, or whose field it is read of, is held
                 // at `ghost`, whatever the class of its type.
-                if erased && let At::Taken { event } | At::Opened { event } = replay.paths.flow() {
+                if erased
+                    && let Some(At::Taken { event } | At::Opened { event }) = replay.paths.flow()
+                {
                     replay
                         .paths
                         .subjects
@@ -981,21 +961,28 @@ impl<'s> Counting<'s> {
             }
             Event::Begins => {
                 let paths = &mut replay.paths;
-                paths
-                    .begun
-                    .insert(index as u32, paths.positions.len() as u32);
+                paths.begun.insert(index as u32, paths.entered.len() as u32);
             }
             Event::Front { began } => {
+                // The positions entered since the statement began are set
+                // aside, and given back where the statement in front ends.
                 let paths = &mut replay.paths;
                 let depth = paths.begun.get(&began).copied().ok_or(Wrong::Malformed)?;
-                let depth = (depth as usize).min(paths.positions.len());
-                let inside = paths.positions.split_off(depth);
-                paths.fronts.push(inside);
+                let depth = (depth as usize).min(paths.entered.len());
+                let around = paths.positions.clone();
+                let inside = paths.entered.split_off(depth);
+                for entered in inside.iter().rev() {
+                    if entered.position {
+                        paths.positions.leave();
+                    }
+                }
+                paths.fronts.push((inside, around));
             }
             Event::EndFront => {
                 let paths = &mut replay.paths;
-                let inside = paths.fronts.pop().ok_or(Wrong::Malformed)?;
-                paths.positions.extend(inside);
+                let (inside, around) = paths.fronts.pop().ok_or(Wrong::Malformed)?;
+                paths.entered.extend(inside);
+                paths.positions = around;
             }
             Event::Function {
                 kind,
@@ -1004,38 +991,38 @@ impl<'s> Counting<'s> {
             } => {
                 let kind = self.kind_value(kind)?;
                 let paths = &mut replay.paths;
-                // A tracked function counts its tokens wherever it stands.
-                let erased =
-                    kind == Kind::Erased || ((erased || paths.erased()) && kind != Kind::Tracked);
+                // A tracked function counts its tokens wherever it stands;
+                // one that stood where the walk set aside erased positions
+                // is erased where it is not tracked (`Check::function_begins`).
+                paths.positions.function_begins(Kinded::Is(kind));
+                let body_erased = kind == Kind::Erased || (erased && kind != Kind::Tracked);
+                if body_erased {
+                    paths.positions.enter_erased();
+                }
                 if framed == Framed::Function {
                     paths.closures.push(paths.functions.len() as u32);
                 }
-                let in_checker = kind == Kind::Checked
-                    || paths.functions.last().is_some_and(|frame| frame.in_checker);
                 // A function written inside a constant standing that is not
                 // its whole value is run by the checker; it is code only
-                // where what the checker computes holds it. Every position
-                // inside a standing reads `At::Checked`, so the function is
-                // the whole value only where the innermost position is the
-                // standing's own.
+                // where what the checker computes holds it. It is the whole
+                // value only where the innermost position is the standing's
+                // own.
                 let whole = paths.constant.is_some_and(|computing| {
                     paths
-                        .positions
+                        .entered
                         .last()
                         .is_some_and(|entered| entered.event == computing.event)
                 });
                 let beside = paths.beside().or_else(|| paths.constant.filter(|_| !whole));
                 paths.functions.push(Frame {
-                    tracked: kind == Kind::Tracked,
-                    checked: kind == Kind::Checked,
-                    in_checker,
                     framed,
                     never_returns: paths.never_returns,
                     constant: paths.constant.take(),
                     beside,
                 });
                 paths.never_returns = false;
-                paths.enter(if erased { At::Erased } else { At::Result }, index);
+                let at = (!paths.here().erased()).then_some(At::Result);
+                paths.enter(at, index, body_erased);
                 each!(replay, function_begins());
             }
             Event::EndFunction { place } => {
@@ -1048,7 +1035,9 @@ impl<'s> Counting<'s> {
                 paths.function_never_returned = paths.never_returns;
                 paths.never_returns = frame.never_returns;
                 paths.constant = frame.constant;
-                if let Some(entered) = paths.positions.pop() {
+                let left = paths.leave();
+                paths.positions.function_ends();
+                if let Some(entered) = left {
                     each_checked!(replay, self, left(events, entered))?;
                 }
             }
@@ -1182,53 +1171,153 @@ impl<'s> Counting<'s> {
         }
     }
 
-    /// Where a part given to a binder of a type and a mark stands.
-    fn held_position(
+    /// Enters the position of a part given to a binder of a type and a
+    /// mark at the event `index`, as the walk did (`Check::enter_held`),
+    /// with every class known.
+    fn enter_held_at(
         &mut self,
-        paths: &Paths,
-        type_: Value,
-        mark: Option<Class>,
-        to: Given,
-    ) -> Rule<At> {
-        let flow = paths.flow();
-        match flow {
-            At::Erased => return Ok(At::Erased),
-            At::Checked => return Ok(At::Checked),
-            // A value built where it is not held has parts that are not
-            // held either: what it is built of flows nowhere it runs.
-            At::Unheld if to.builds() => return Ok(At::Unheld),
-            _ => {}
+        paths: &mut Paths,
+        (type_, mark, to): (Value, Option<Class>, Given),
+        index: usize,
+    ) -> Rule<()> {
+        let here = paths.here();
+        let in_tracked = paths.positions.in_tracked();
+        if here.erased() {
+            paths.positions.enter_erased();
+            paths.enter(None, index, true);
+            return Ok(());
         }
-        let inside = to.held_inside(paths.tracked(), matches!(flow, At::Once { tracked: true }));
-        Ok(match self.held(mark, type_, inside)? {
-            Held::Ghost if !to.erases_ghost(mark) => At::Unheld,
-            Held::Ghost => At::Erased,
-            Held::Free if to.is_tuple_field() && matches!(flow, At::Result) => {
-                At::Once { tracked: false }
+        // How the value it is a part of is held, as the class holds what
+        // flows around: a subject is held alone.
+        let flow = paths.flow();
+        let enclosing = match flow {
+            Some(At::Once { tracked: true }) => Held::Tracked,
+            Some(At::Unheld) => Held::Ghost,
+            _ => Held::Linear,
+        };
+        // What the checker computes counts nothing, whatever its class.
+        if here.computed() {
+            let inside = to.held_inside(in_tracked, enclosing);
+            paths.positions.enter(Standing::Held {
+                type_,
+                mark,
+                inside,
+            });
+            paths.enter(None, index, true);
+            return Ok(());
+        }
+        let at = match self.held_standing(in_tracked, enclosing, type_, mark, to)? {
+            None => {
+                paths.positions.enter_erased();
+                None
             }
-            Held::Free => At::Copied,
-            Held::Linear => At::Once { tracked: false },
-            Held::Tracked => At::Once { tracked: true },
-        })
+            Some((standing, held)) => {
+                paths.positions.enter(standing);
+                Some(match held {
+                    Held::Ghost => At::Unheld,
+                    Held::Free if to.is_tuple_field() && matches!(flow, Some(At::Result)) => {
+                        At::Once { tracked: false }
+                    }
+                    Held::Free => At::Copied,
+                    Held::Linear => At::Once { tracked: false },
+                    Held::Tracked => At::Once { tracked: true },
+                })
+            }
+        };
+        paths.enter(at, index, true);
+        Ok(())
+    }
+
+    /// Enters the position of a part the checker computes, of a type, at
+    /// the event `index`, as the walk did (`Check::enter_constant`): the
+    /// value of a definition of a `ghost` type is erased, and counts as a
+    /// value nothing keeps.
+    fn enter_constant_at(
+        &mut self,
+        paths: &mut Paths,
+        type_: Value,
+        computes: Computes,
+        index: usize,
+    ) -> Rule<()> {
+        if paths.here().erased() {
+            paths.positions.enter_erased();
+            paths.enter(None, index, true);
+            return Ok(());
+        }
+        let computes = self.computes_of(type_, computes)?;
+        paths.positions.enter(Standing::Constant { computes });
+        let at = match computes {
+            Computes::Never => Some(At::Unheld),
+            Computes::Always | Computes::WhereFree | Computes::Content => {
+                self.computing(paths, index);
+                None
+            }
+        };
+        paths.enter(at, index, true);
+        Ok(())
+    }
+
+    /// How the class holds a subject a rule looks at, entered at the event
+    /// `index`: none where no use is counted.
+    fn subject_at(&mut self, paths: &Paths, kind: SubjectKind, index: usize) -> Rule<Option<At>> {
+        if !paths.here().uses_counted() {
+            return Ok(None);
+        }
+        Ok(Some(match kind {
+            // A function held `ghost` is a value out of the program that
+            // nothing keeps: what makes it runs where something in it
+            // runs, as a `match` whose value it is (rule 5 of Rules).
+            SubjectKind::Callee { type_ } => {
+                if self.held(None, type_, Held::Linear)? == Held::Ghost {
+                    At::Unheld
+                } else {
+                    At::Callee
+                }
+            }
+            SubjectKind::Project {
+                whole,
+                field,
+                type_,
+                mark,
+            } => At::Project {
+                whole,
+                field,
+                type_,
+                mark,
+                named: false,
+            },
+            SubjectKind::Taken { .. } => At::Taken {
+                event: index as u32,
+            },
+            SubjectKind::Opened { .. } => At::Opened {
+                event: index as u32,
+            },
+            SubjectKind::Held { .. } | SubjectKind::Computed { .. } => {
+                return Err(Wrong::Malformed.into());
+            }
+        }))
     }
 
     /// A use of a local where the replay stands: the fields read of it,
-    /// the position below them, and the binder it fills. None where it
-    /// stands where nothing is counted, or no binder of the path is
-    /// its.
+    /// how the class holds what flows below them, none where the checker
+    /// computes it, and the binder it fills. None where it stands where
+    /// nothing is counted, or no binder of the path is its.
     fn resolve(&mut self, paths: &mut Paths, local: Local, place: Spot) -> Rule<Option<Use<'s>>> {
+        if paths.here().erased() {
+            return Ok(None);
+        }
         // The fields read of it, the first read first.
         let mut parts = Vec::new();
-        let mut below = paths.positions.len();
-        while let Some(At::Project {
+        let mut below = paths.entered.len();
+        while let Some(Some(At::Project {
             field,
             type_,
             mark,
             named,
             ..
-        }) = below
+        })) = below
             .checked_sub(1)
-            .and_then(|top| paths.positions.get_mut(top))
+            .and_then(|top| paths.entered.get_mut(top))
             .map(|entered| &mut entered.at)
         {
             *named = true;
@@ -1236,10 +1325,10 @@ impl<'s> Counting<'s> {
             below -= 1;
         }
         let base = match below.checked_sub(1) {
-            Some(top) => paths.positions[top].at,
-            None => At::Once { tracked: false },
+            Some(top) => paths.entered[top].at,
+            None => Some(At::Once { tracked: false }),
         };
-        if let At::Erased | At::Unheld = base {
+        if let Some(At::Unheld) = base {
             return Ok(None);
         }
         let (local, parts) = self.through_refined(local, parts)?;
@@ -1273,7 +1362,7 @@ impl<'s> Counting<'s> {
             local,
             binder,
             parts,
-            base: At::Looked,
+            base: Some(At::Looked),
             place,
         }))
     }
