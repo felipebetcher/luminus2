@@ -1,6 +1,7 @@
 //! How two addresses stand to each other, told by their steps
 //! (`luminus_checker_asking`, `addresses.rs`, the steps of an address): the same, one
-//! below the other, apart or in doubt, a range or a cell by decided
+//! below the other, apart, in doubt or waiting on an unknown a decision
+//! read, a range or a cell by decided
 //! arithmetic over its start and its count, which the search for
 //! tokens proves where it stands (`prove`). Only the search for tokens
 //! asks it.
@@ -13,6 +14,7 @@ use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::unknowns::Ready;
 use luminus_names::role_table::Role;
 use luminus_rules::Value;
+use luminus_rules::terms::Unknown;
 use luminus_syntax::Node;
 
 /// `high` less `low`, 0 where the two convert.
@@ -27,6 +29,7 @@ pub(crate) fn difference(
         node,
         why: String::new(),
         stopped: None,
+        waited: None,
     };
     numbers.difference(high, low)
 }
@@ -45,6 +48,7 @@ pub(crate) fn proved_order(
         node,
         why: String::new(),
         stopped: None,
+        waited: None,
     };
     let proved = match strict {
         true => numbers.below(low, high)?,
@@ -66,6 +70,7 @@ pub(crate) fn same_number(
         node,
         why: String::new(),
         stopped: None,
+        waited: None,
     };
     Ok(numbers.same(one, other)?.is_some())
 }
@@ -87,6 +92,10 @@ pub(crate) enum Relation {
     Overlap,
     /// None of these is decided: what the arithmetic found.
     Doubt(String),
+    /// None of these is decided yet: a decision read a hypothesis that
+    /// holds this unknown, and is read again once it is solved
+    /// (`language/syntax.md`, Unification).
+    Waits(Unknown),
     /// The roots do not convert: decided equality says.
     Other,
     /// This budget stopped a decision.
@@ -245,6 +254,7 @@ fn step_relation(
         node,
         why: String::new(),
         stopped: None,
+        waited: None,
     };
     // Two steps of one kind at starts and counts that convert, or that
     // the arithmetic proves the same.
@@ -289,9 +299,10 @@ fn step_relation(
     if numbers.below(asked_from, held_end)? && numbers.below(held_from, asked_end)? {
         return Ok(Relation::Overlap);
     }
-    Ok(match numbers.stopped() {
-        Some(budget) => Relation::Stopped(budget),
-        None => Relation::Doubt(numbers.why),
+    Ok(match (numbers.stopped(), numbers.waited) {
+        (Some(budget), _) => Relation::Stopped(budget),
+        (None, Some(on)) => Relation::Waits(on),
+        (None, None) => Relation::Doubt(numbers.why),
     })
 }
 
@@ -353,6 +364,8 @@ struct Numbers<'c, 's> {
     node: Node,
     why: String,
     stopped: Option<luminus_rules::Budget>,
+    /// The unknown a decision waited on, where one did.
+    waited: Option<Unknown>,
 }
 
 impl Numbers<'_, '_> {
@@ -451,9 +464,12 @@ impl Numbers<'_, '_> {
                 self.stopped.get_or_insert(budget);
                 false
             }
-            // Not proved yet: the two are in doubt, as the search reads
-            // an address it cannot place.
-            Ready::Waits(_) => false,
+            // Not proved yet: what it waits on is kept, and the two
+            // stand undecided until it is solved.
+            Ready::Waits(on) => {
+                self.waited.get_or_insert(on);
+                false
+            }
         })
     }
 

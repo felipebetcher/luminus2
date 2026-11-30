@@ -11,6 +11,8 @@ half_of = function (n: Natural) -> Part { match n { .Zero { 1/2 } .Successor(m) 
 external at_most: function (n: Natural, p: Part) -> (fact: half_of(n) <= p, tag: Tag(n));
 external keep: function (at: Pointer(u64), v: ghost u64 = _, p: Part, h: Access(at, v, part = p) = _);
 external seen: function (n: Natural, tag: Tag(n));
+external look_half: tracked function (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v, part = 1/2) = _)
+    -> (h, fact: v == v);
 
 later = function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p))
     -> (left: Access(at, v, part = _), x: u64) {
@@ -18,4 +20,16 @@ later = function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part
     keep(at = at, p = 1/3);
     seen(n = 1, tag = t);
     (left = _, x = 0)
+};
+
+// Where nothing runs the request waits the same, and is answered once
+// `seen` fixes `?n`, as where it stands: `h` holds part `p`, cast to 1/2
+// in front, a value made for the look, which a look does not take
+// (`language/tokens.md`, A look).
+where_nothing_runs = function (at: Pointer(u64), v: ghost u64, p: Part, upper: p <= 1/2, h: Access(at, v, part = p))
+    -> (left: Access(at, v, part = _), fact: v == v) {
+    (fact = big, tag = t) = at_most(n = _, p = p);
+    f: ghost _ = look_half(at = at).fact; //~ ERROR LUS4021
+    seen(n = 1, tag = t);
+    (left = _, fact = f)
 };

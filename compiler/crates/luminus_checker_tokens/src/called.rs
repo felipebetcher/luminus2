@@ -414,6 +414,9 @@ pub(crate) fn answered_last(
         Some((_, crate::Answer::Moved(token))) => {
             moved_token(check, node, token, parameter.expected).map(Some)
         }
+        Some((_, crate::Answer::Deferred { held, on })) => {
+            crate::waiting::deferred_here(check, node, parameter.expected, held, on).map(Some)
+        }
         Some((_, crate::Answer::Waits)) => {
             let later = path_index::later(check);
             let stands = later;
