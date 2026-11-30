@@ -58,12 +58,12 @@ use luminus_conversion::class::TypeClass;
 use luminus_conversion::telescope::Telescope;
 use luminus_count::action::Reason;
 use luminus_count::log::Fault;
+use luminus_typing::declarations::Defined;
 use luminus_typing::forms::Fields;
 use luminus_typing::holds::HoldsQuestion;
 use luminus_typing::owed::Unmet;
 use luminus_typing::quote::{Escape, Target};
 use luminus_typing::termination::CycleMention;
-use luminus_typing::typed::Typed;
 use luminus_work::builder::{NotFrozen, Writer};
 use luminus_work::entries::Made;
 use luminus_work::run::Spot;
@@ -260,9 +260,9 @@ pub struct Frozen {
 
 impl<'s> Check<'s> {
     /// The statement in work ended, and stood: `bodies` holds the body
-    /// of each definition it wrote, a part a rule typed, each of a member
-    /// it reserved or of the member whose body the rules began first in
-    /// it. Each body is written: the body of a member declared ahead, or
+    /// of each definition it wrote, each as a rule took it at the type of
+    /// its member (`Defined`), of a member it reserved or of the member
+    /// whose body the rules began first in it. Each body is written: the body of a member declared ahead, or
     /// the new body of a definition, whose logs from before are dropped.
     /// The count of uses of what the statement walked is settled, and
     /// what it logged is kept for the end of the block, under the member
@@ -280,7 +280,7 @@ impl<'s> Check<'s> {
     /// holds a call did not end, and `NewValueInsideExpression` where a
     /// call that gives a new value is bound nowhere; nothing of the
     /// statement is ended then.
-    pub fn statement_ends(&mut self, bodies: &[(Member, Typed)]) -> Result<StatementEnded, Wrong> {
+    pub fn statement_ends(&mut self, bodies: &[Defined]) -> Result<StatementEnded, Wrong> {
         self.ends_outside_brackets()?;
         // A checkpoint keeps what an attempt did only where its driver
         // commits it: one its driver left open at a statement that stands
@@ -313,16 +313,17 @@ impl<'s> Check<'s> {
         let typing = self.first_body();
         let before = self.ended.members_before;
         let mut rewritten = Vec::new();
-        for (member, _) in bodies {
-            let own = Some(*member) == typing || member.index() >= before;
-            match self.work().declaration(*member) {
+        for defined in bodies {
+            let member = defined.member();
+            let own = Some(member) == typing || member.index() >= before;
+            match self.work().declaration(member) {
                 Some(Declaration::Declared { .. }) if own => {}
-                Some(Declaration::Definition { .. }) if own => rewritten.push(*member),
+                Some(Declaration::Definition { .. }) if own => rewritten.push(member),
                 _ => return Err(Wrong::malformed()),
             }
         }
-        for (member, body) in bodies {
-            self.write_defined(*member, body);
+        for defined in bodies {
+            self.write_defined(defined.member(), defined.body());
         }
         let faults = self.settle();
         // What the count refuses is the block's to refuse, whatever its

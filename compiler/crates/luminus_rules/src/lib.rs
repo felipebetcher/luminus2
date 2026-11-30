@@ -87,7 +87,9 @@ pub use luminus_typing::call::{
 pub use luminus_typing::cell_views::{ViewPart, ViewedPart};
 pub use luminus_typing::cells::{CutPart, FieldAt, FieldCell, MendPart, Piece, SizedPart};
 pub use luminus_typing::decided::{Decided, Goal};
-pub use luminus_typing::declarations::{Declared, DeclaringType, DefiningBody, Formed, Forming};
+pub use luminus_typing::declarations::{
+    Declared, DeclaringType, Defined, DefiningBody, Formed, Forming,
+};
 pub use luminus_typing::divided::DividedPieces;
 pub use luminus_typing::entries::Showing;
 pub use luminus_typing::equality::Ap;

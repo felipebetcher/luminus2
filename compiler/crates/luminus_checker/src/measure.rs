@@ -1567,7 +1567,8 @@ fn walk_part<'s>(
                 })
                 .ok_or(luminus_rules::Wrong::malformed())?;
             let function = walk_fueled(check, statements, again)?;
-            check.logs.bodies.push((again.fueled, function));
+            let defined = check.rules.body_at_declared(again.fueled, function)?;
+            check.logs.bodies.push(defined);
         }
         Ok::<_, luminus_checker_state::checker::Stop>(())
     })();
@@ -1795,7 +1796,7 @@ fn rewritten<'s>(
         .and_then(|body| crate::ends::finish(check, first_unknown).map(|()| body))
     });
     // The rules write the new body where the statement ends.
-    let outcome = body.map(|body| check.logs.bodies.push((again.member, body)));
+    let outcome = body.map(|body| check.logs.bodies.push(body));
     let walked = crate::definition::statement_ends(check, outcome, diagnostics, declared);
     verdicts_only(check, diagnostics);
     if !walked {

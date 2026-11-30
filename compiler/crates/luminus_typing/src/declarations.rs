@@ -4,8 +4,9 @@
 //! Definitions, Inductive types). The checker drives each as it writes
 //! the declaration (`luminus_checker`, `definition.rs`).
 //!
-//! Time: the typing of the type or the body each rule is given; for a
-//! constructor, O(its binders) beside what conversion of the types of
+//! Time: the typing of the type or the body each rule is given, and for
+//! a body, O(1) where its type is the one its member declares as one
+//! value, else the comparison of the two; for a constructor, O(its binders) beside what conversion of the types of
 //! its parameters costs; for the class of a declared type, and for a
 //! former at the type declared for it, O(its binders) beside conversion.
 //! Space: what the check holds while the rule runs.
@@ -207,7 +208,58 @@ impl<'s> Typing<'s> {
         let expected = self.evaluate(type_, Environment::EMPTY)?;
         let begun = self.definition_begins(expected);
         let expected = self.expected(expected);
-        Ok(InAttempt::made(self, DefiningBody { expected, begun }))
+        Ok(InAttempt::made(
+            self,
+            DefiningBody {
+                member,
+                expected,
+                begun,
+            },
+        ))
+    }
+
+    /// The rule of the body of a definition whose type was found with
+    /// it: a function that wrote its signature, or a value whose type the
+    /// rules found (`Check::found_definition`), whose member was declared
+    /// at that type since. The body is of the type the member declares
+    /// (`body_fits`), and is the member's from here on.
+    ///
+    /// # Errors
+    ///
+    /// `Undeclared` where the member declares no type, `Misplaced` where
+    /// the body was made in an attempt given up, and the two types where
+    /// they do not fit.
+    pub fn body_at_declared(&mut self, member: Member, body: Typed) -> Result<Defined, Refusal> {
+        self.alive(body.made.attempt)?;
+        let type_ = match self.work().declaration(member) {
+            Some(Declaration::Declared { type_ } | Declaration::Definition { type_, .. }) => type_,
+            _ => return Err(Wrong::Undeclared.into()),
+        };
+        let declared = self.evaluate(type_, Environment::EMPTY)?;
+        self.body_fits(&body, declared)?;
+        Ok(Defined { member, body })
+    }
+
+    /// A body is of the type its member declares: one value where the
+    /// driver walked it at that type, else the two fit, a comparison
+    /// conversion leaves blocked owed to the end of the block. O(1)
+    /// where they are one value, else the comparison.
+    ///
+    /// # Errors
+    ///
+    /// The two types where they do not fit.
+    fn body_fits(&mut self, body: &Typed, declared: Value) -> Result<(), Refusal> {
+        if body.type_() == declared {
+            return Ok(());
+        }
+        match self.fit_or_waits(body.type_(), declared)? {
+            crate::waiting::Compared::Holds => Ok(()),
+            crate::waiting::Compared::Waits(blocked, comparison) => {
+                let waits_on = self.first_waits_on(blocked);
+                self.owe(comparison, waits_on);
+                Ok(())
+            }
+        }
     }
 
     /// Whether a definition of a type is an action by that type alone: it
@@ -581,6 +633,7 @@ impl InAttempt<DeclaringType> {
 /// (`Check::body_of`): the position of its value is entered.
 #[must_use]
 pub struct DefiningBody {
+    member: Member,
     expected: Expected,
     begun: luminus_count::log::DefinitionBegun,
 }
@@ -594,17 +647,47 @@ impl DefiningBody {
 }
 
 impl InAttempt<DefiningBody> {
-    /// The body, walked at the type asked: taken in the position of the
-    /// value, and computed where the definition is of class `free`.
+    /// The body, walked at the type asked: it is of that type
+    /// (`body_fits`), taken in the position of the value, computed where
+    /// the definition is of class `free`, and the member's from here on.
     ///
     /// # Errors
     ///
-    /// `Misplaced`, also where the step was made in an attempt given up.
-    pub fn answer<'s>(self, check: &mut Typing<'s>, body: Typed) -> Result<Typed, Refusal> {
+    /// `Misplaced`, also where the step was made in an attempt given up,
+    /// and the two types where the body is not of the type asked.
+    pub fn answer<'s>(self, check: &mut Typing<'s>, body: Typed) -> Result<Defined, Refusal> {
         let defining = self.taken(check)?;
-        check.asked_at(defining.expected)?;
+        let asked = check.asked_at(defining.expected)?;
+        check.alive(body.made.attempt)?;
+        check.body_fits(&body, asked)?;
         check.definition_ends(defining.begun, &body)?;
-        Ok(body)
+        Ok(Defined {
+            member: defining.member,
+            body,
+        })
+    }
+}
+
+/// The body of a definition as a rule took it, at the type its member
+/// declares (`DefiningBody::answer`, `Check::body_at_declared`): the one
+/// thing a statement ends with (`Check::statement_ends`). Only those two
+/// make one, so a body given under another member, or not of its
+/// member's type, cannot be written.
+#[must_use]
+pub struct Defined {
+    member: Member,
+    body: Typed,
+}
+
+impl Defined {
+    /// The member defined.
+    pub fn member(&self) -> Member {
+        self.member
+    }
+
+    /// Its body.
+    pub fn body(&self) -> &Typed {
+        &self.body
     }
 }
 

@@ -1182,11 +1182,18 @@ pub(crate) fn lifted_member<'s>(
     let writer = &mut check.below.rules;
     match walked {
         Ok((signature, type_, function)) => {
-            if let Err(wrong) = writer.declare(member, &signature) {
-                writer.failed(member);
-                return Err(wrong.into());
-            }
-            check.logs.bodies.push((member, function));
+            let defined = writer
+                .declare(member, &signature)
+                .map_err(luminus_rules::Refusal::from)
+                .and_then(|()| writer.body_at_declared(member, function));
+            let defined = match defined {
+                Ok(defined) => defined,
+                Err(refusal) => {
+                    writer.failed(member);
+                    return Err(refusal.into());
+                }
+            };
+            check.logs.bodies.push(defined);
             crate::definition::decide_by_type(check, member, type_);
             Ok(member)
         }

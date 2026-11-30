@@ -376,12 +376,13 @@ fn function_member<'s>(
                 )
             })
         });
-    match written {
-        Ok(written) => {
-            if written.signature.is_none() {
-                return Err(luminus_rules::Wrong::malformed().into());
-            }
-            check.logs.bodies.push((member, written.typed));
+    let defined = written.and_then(|written| match written.signature {
+        Some(_) => Ok(check.rules.body_at_declared(member, written.typed)?),
+        None => Err(luminus_rules::Wrong::malformed().into()),
+    });
+    match defined {
+        Ok(defined) => {
+            check.logs.bodies.push(defined);
             Ok(member)
         }
         Err(stop) => {

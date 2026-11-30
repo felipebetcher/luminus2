@@ -146,7 +146,7 @@ pub(crate) fn statement_ends(
         }
     };
     check.state.add_reasons(ended.reasons);
-    let written: Vec<Member> = bodies.iter().map(|(member, _)| *member).collect();
+    let written: Vec<Member> = bodies.iter().map(luminus_rules::Defined::member).collect();
     // Each cycle of calls that is whole now is closed.
     luminus_checker_state::termination::bodies_written(check, &written, mentions);
     // A definition the rules know is checked by its body, which
@@ -1962,12 +1962,12 @@ pub(crate) fn declared_driven<'s>(
 }
 
 /// The rule of the body of a definition, driven: `walk` walks it at the
-/// type the member declares.
+/// type the member declares, and the rule gives it as the member's.
 pub(crate) fn body_driven<'s>(
     check: &mut Walking<'s>,
     member: Member,
     walk: impl FnOnce(&mut Walking<'s>, luminus_rules::Expected) -> Stopping<Typed>,
-) -> Stopping<Typed> {
+) -> Stopping<luminus_rules::Defined> {
     let defining = check.body_of(member)?;
     let walked = walk(check, defining.expected())?;
     Ok(defining.answer(check, walked)?)
@@ -2094,7 +2094,7 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
     })?;
     let run = &mut check.below.state;
     // The rules write the body where the statement ends.
-    check.logs.bodies.push((member, body));
+    check.logs.bodies.push(body);
     if let Some(source) = crate::measure::source_of(run.statement(), run.statement_index(), value) {
         run.keep_source(member, source);
     }
@@ -2209,10 +2209,11 @@ fn definition_of<'s>(
         if member.is_none() || written.signature.is_none() {
             return Err(Wrong::malformed().into());
         }
-        let run = &mut check.below.state;
         let type_ = written.typed.type_();
         // The rules write the body where the statement ends.
-        check.logs.bodies.push((reserved, written.typed));
+        let defined = check.rules.body_at_declared(reserved, written.typed)?;
+        check.logs.bodies.push(defined);
+        let run = &mut check.below.state;
         if let Some(source) =
             crate::measure::source_of(run.statement(), run.statement_index(), value)
         {
@@ -2241,7 +2242,8 @@ fn definition_of<'s>(
     let (run, writer) = check.below.state_and_rules();
     writer.declare(reserved, &signature)?;
     // The rules write the body where the statement ends.
-    check.logs.bodies.push((reserved, typed));
+    let defined = writer.body_at_declared(reserved, typed)?;
+    check.logs.bodies.push(defined);
     check.of_statement.defining = Some(reserved);
     if run.of_statement().only_when_closed() {
         writer.state_only_when_closed(reserved);

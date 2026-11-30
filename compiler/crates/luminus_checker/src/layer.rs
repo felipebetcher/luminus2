@@ -91,8 +91,8 @@ luminus_checker_state::logs! {
     /// The body of each definition the statement in work wrote, its own
     /// and each function it wrote as a member of its own (`expression.rs`,
     /// `lifted`): the rules write them where the statement ends
-    /// (`Check::statement_ends`).
-    bodies: Appended<(Member, luminus_rules::Typed)>,
+    /// (`Check::statement_ends`), each as a rule took it (`Defined`).
+    bodies: Appended<luminus_rules::Defined>,
     /// The definitions of the statement in work that may be names the
     /// rules know: each is stated once its cycle of calls is closed
     /// (`definition.rs`, `state_role`).
