@@ -631,7 +631,7 @@ impl<'s> Counting<'s> {
         if self.count.part_dropped() {
             return Err(Wrong::PartDropped);
         }
-        if self.count.placed_early_elsewhere {
+        if self.count.misplaced {
             return Err(Wrong::Misplaced);
         }
         let front_out_of_place = self.count.front_out_of_place;

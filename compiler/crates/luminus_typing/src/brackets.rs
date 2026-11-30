@@ -19,7 +19,7 @@ use crate::value::Value;
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::undecided::Comparison;
 use luminus_conversion::undecided::Undecided;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::for_rules::{CountingForRules, SubjectForRules};
 use luminus_count::log::Apart;
 use luminus_count::log::Computes;
 use luminus_count::log::DefinitionBegun;
@@ -200,14 +200,14 @@ impl<'s> Typing<'s> {
     /// The same rule where the type was found from the value: the driver
     /// walked the value as `subject`, inside `Check::found_definition`.
     pub fn defined(&mut self, subject: &Subject, typed: &Typed) -> Result<(), Wrong> {
-        self.alive(subject.2)?;
+        self.alive(subject.attempt())?;
         self.take_place(typed)?;
         let type_ = typed.type_();
         let value = self.value(typed).ok();
         // A cell of static memory: the checker computes the content it
         // starts with (`language/values.md`, `memory.static`). The value is
         // read for it only where a mention of the static cell stood at it.
-        let stood = self.static_at_value_since(subject.0);
+        let stood = self.static_at_value_since(subject.event());
         let cell = match (stood, value) {
             (true, Some(value)) => {
                 self.definition_computed(value, true);
@@ -228,7 +228,7 @@ impl<'s> Typing<'s> {
             },
         };
         self.take_subject(subject, kind);
-        self.nothing_runs_since(subject.1);
+        self.nothing_runs_since(subject.raised());
         Ok(())
     }
 

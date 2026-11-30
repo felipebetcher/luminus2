@@ -798,7 +798,11 @@ The block in work is the check's writer (`Check::work`).
   where the part is in the source (`Check::at`), that a part it walks
   before the rule is a subject (`Check::subject`), and that declarations
   are not whole yet (`Check::declares_types`, until the statement ends), since a `type` has its class
-  with its last constructor.
+  with its last constructor. A subject is made only by `Check::subject`,
+  and its rule takes it only while no subject asked after it in its
+  record is open: the outermost part is asked first and taken last,
+  and one taken out of its turn is refused at the replay in every
+  build (`take_subject`, `Misplaced`).
 - A sequence is one frame of the environment, filled statement by
   statement in a loop, by evaluation and by its rule alike. Its rule gives
   each name a binding: a local that has a value, equal to itself in O(1)

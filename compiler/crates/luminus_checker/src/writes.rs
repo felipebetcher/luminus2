@@ -874,9 +874,15 @@ pub(crate) fn write<'s>(
             root,
             steps: Vec::with_capacity(steps.len()),
         };
-        for step in steps.into_iter().skip(taken) {
+        // What stands before each step is the subject of its rule: the
+        // outermost is asked first, so that each holds those inside it,
+        // and the first step, the innermost, takes the last asked.
+        let steps: Vec<Postfix<'s>> = steps.into_iter().skip(taken).collect();
+        let mut subjects: Vec<Subject> = steps.iter().map(|_| check.subject()).collect();
+        for step in steps {
             let step = crate::places::Step::of(step).ok_or(luminus_rules::Wrong::malformed())?;
-            place.steps.push((step, check.subject()));
+            let subject = subjects.pop().ok_or(luminus_rules::Wrong::malformed())?;
+            place.steps.push((step, subject));
         }
         return crate::places::write(check, item, place, value);
     }

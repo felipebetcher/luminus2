@@ -75,7 +75,7 @@
 //! of a binder.
 
 use luminus_conversion::for_rules::ConvertingForRules;
-use luminus_count::for_rules::CountingForRules;
+use luminus_count::for_rules::{CountingForRules, SubjectForRules};
 use luminus_terms::ConstructorNumber;
 use luminus_terms::Unknown;
 use luminus_terms::{
@@ -1151,7 +1151,7 @@ impl<'s> Typing<'s> {
         // projection of one, by its term: a value that only comes to a
         // path, `{ q = pair; q }`, took the local whole.
         if self.written_path(value.term().term()) {
-            self.capture_narrowed(subject.1, type_);
+            self.capture_narrowed(subject.raised(), type_);
         }
         self.take_subject(
             subject,

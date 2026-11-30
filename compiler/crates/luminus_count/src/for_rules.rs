@@ -46,6 +46,30 @@ use luminus_work::run::Rule;
 use luminus_work::run::Spot;
 use luminus_work::run::Wrong;
 
+/// What a subject offers the layers above the count and no one else: a
+/// driver hands it to a rule whole.
+pub trait SubjectForRules {
+    /// Its event in the log, where something was counted where it was
+    /// asked.
+    fn event(&self) -> Option<u32>;
+    /// The calls raised before it was asked.
+    fn raised(&self) -> Raised;
+    /// The attempt it was asked in (`Attempts`).
+    fn attempt(&self) -> u32;
+}
+
+impl SubjectForRules for Subject {
+    fn event(&self) -> Option<u32> {
+        self.0
+    }
+    fn raised(&self) -> Raised {
+        self.1
+    }
+    fn attempt(&self) -> u32 {
+        self.2
+    }
+}
+
 /// What the layer of the count offers the layers above it.
 pub trait CountingForRules<'s> {
     /// The layer itself, read.

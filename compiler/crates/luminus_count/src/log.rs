@@ -29,7 +29,10 @@
 //! rule looks at, the function of a call, the scrutinee of a `match`, a
 //! value opened by a pattern or read by a field, is a subject: its driver
 //! asks for a `Subject` before it walks the part, and the rule says what
-//! the subject is once it knows.
+//! the subject is once it knows. The subjects open in a record are a
+//! stack: one is taken only while none asked after it there is open, so
+//! its position holds the walk of its part and nothing of another's
+//! (`take_subject`); one taken out of its turn is refused in every build.
 //!
 //! **A part walked later.** A checker may walk a part after what
 //! follows it, where the part waited on an unknown, or before the rule
@@ -85,9 +88,11 @@
 //! (`Check::part_apart`) is never placed early, and no statement inside
 //! it is read before it is taken.
 //!
-//! Time: O(1) for each event logged; a question of the path costs the
-//! uses of its local (`spent`). Space: one event for each part
-//! written in a counted position, and each use by its local.
+//! Time: O(1) for each event logged; a subject taken costs the subjects
+//! asked after it and still open; a question of the
+//! path costs the uses of its local (`spent`). Space: one event for each
+//! part written in a counted position, each use by its local, and each
+//! subject open.
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_terms::Unknown;
@@ -162,11 +167,14 @@ pub enum StuckAt {
 }
 
 /// A part a rule is given after its driver walked it. The driver asks for
-/// one before it walks the part. It is not `Copy`: a rule takes it once,
-/// and not where the attempt it was asked in was given up (`Attempts`).
+/// one before it walks the part (`Check::subject`), which alone makes
+/// one: its event, the calls raised before it and its attempt. It is not
+/// `Copy`: a rule takes it once, and not where the attempt it was asked
+/// in was given up (`Attempts`), nor after a subject asked before it was
+/// taken (`take_subject`).
 #[derive(Debug)]
 #[must_use]
-pub struct Subject(pub Option<u32>, pub Raised, pub u32);
+pub struct Subject(pub(crate) Option<u32>, pub(crate) Raised, pub(crate) u32);
 
 /// How many brackets stood open where one opened (`Driver`). Brackets
 /// nest by the scopes of their functions; a checkpoint takes back those
@@ -1029,9 +1037,11 @@ pub struct Count {
     /// Each record whose walk ended, in the order they did, for an
     /// attempt given up to open again a walk taken up inside it.
     closed: Vec<u32>,
-    /// Whether a record the engine placed before it was taken was taken
-    /// elsewhere or given up: the replay refuses it (`Wrong::Misplaced`).
-    pub placed_early_elsewhere: bool,
+    /// Whether the driver gave a rule what stands in another place: a
+    /// record the engine placed before it was taken, taken elsewhere or
+    /// given up, or a subject taken out of its turn (`take_subject`). The
+    /// replay refuses it (`Wrong::Misplaced`).
+    pub misplaced: bool,
     /// Whether a statement was written in front of one where something
     /// is counted from where nothing is (`front_begins`): its term stands
     /// in the sequence, where it runs, and its events nowhere, so the
@@ -1064,6 +1074,10 @@ pub struct Count {
     /// made inside it, whose parts were bound or stand where they were
     /// walked (`Check::began_taken`, `parts_closed`).
     pub begun: Vec<(u32, u32)>,
+    /// The subjects asked where something is counted and not taken yet,
+    /// innermost last, by their events: one is taken only while no
+    /// subject asked after it in its record is open (`take_subject`).
+    pub subjects: Vec<u32>,
     /// What the lambdas of the member captured, judged when it is whole
     /// (`replay/captured.rs`).
     pub captures: Vec<Capture>,
@@ -1114,7 +1128,7 @@ pub struct CountMark {
     records: usize,
     nowhere: usize,
     closed: usize,
-    placed_early_elsewhere: bool,
+    misplaced: bool,
     front_out_of_place: bool,
     taken_early: usize,
     pub writing: Vec<u32>,
@@ -1143,6 +1157,7 @@ pub struct CountMark {
     lambdas: usize,
     lambda: Option<u32>,
     begun: Vec<(u32, u32)>,
+    subjects: Vec<u32>,
     statics_at_value: usize,
     /// The result of each lambda open, which the rule of one gives
     /// inside an attempt (`lambda_result`).
@@ -1208,7 +1223,7 @@ impl Count {
             writing: Vec::new(),
             nowhere: Vec::new(),
             closed: Vec::new(),
-            placed_early_elsewhere: false,
+            misplaced: false,
             front_out_of_place: false,
             taken_early: Vec::new(),
             engine: None,
@@ -1217,6 +1232,7 @@ impl Count {
             lambda: None,
             begans: 0,
             begun: Vec::new(),
+            subjects: Vec::new(),
             captures: Vec::new(),
             statics_at_value: Vec::new(),
         }
@@ -1299,7 +1315,7 @@ impl Count {
     /// opened inside, where each was walked where its rule asked it: the
     /// engine reads a statement finished inside them before they are
     /// taken. Their rules take them there, with nothing logged between,
-    /// and one taken elsewhere is refused (`placed_early_elsewhere`).
+    /// and one taken elsewhere is refused (`misplaced`).
     /// None is placed, and the answer is no, where one is a part a later
     /// rule places. O(the records being written).
     pub fn place_early(&mut self) -> bool {
@@ -1345,8 +1361,9 @@ impl Count {
         self.writing.clear();
         self.nowhere.clear();
         self.closed.clear();
-        self.placed_early_elsewhere = false;
+        self.misplaced = false;
         self.front_out_of_place = false;
+        self.subjects.clear();
         self.taken_early.clear();
         self.engine = None;
     }
@@ -1403,7 +1420,7 @@ impl Count {
             writing,
             nowhere,
             closed,
-            placed_early_elsewhere,
+            misplaced,
             front_out_of_place,
             taken_early,
             // It runs only where no attempt is open (`count_finished`).
@@ -1414,6 +1431,7 @@ impl Count {
             // A number is never made again.
             begans: _,
             begun,
+            subjects,
             captures,
             statics_at_value,
         } = self;
@@ -1428,7 +1446,7 @@ impl Count {
             records: records.len(),
             nowhere: nowhere.len(),
             closed: closed.len(),
-            placed_early_elsewhere: *placed_early_elsewhere,
+            misplaced: *misplaced,
             front_out_of_place: *front_out_of_place,
             taken_early: taken_early.len(),
             writing: writing.clone(),
@@ -1457,6 +1475,7 @@ impl Count {
             lambdas: lambdas.len(),
             lambda: *lambda,
             begun: begun.clone(),
+            subjects: subjects.clone(),
             statics_at_value: statics_at_value.len(),
             results,
             captures: captures.len(),
@@ -1495,7 +1514,7 @@ impl Count {
             }
         }
         self.closed.truncate(mark.closed);
-        self.placed_early_elsewhere = mark.placed_early_elsewhere;
+        self.misplaced = mark.misplaced;
         self.front_out_of_place = mark.front_out_of_place;
         for &record in &self.taken_early[mark.taken_early..] {
             if (record as usize) < mark.records {
@@ -1534,7 +1553,7 @@ impl Count {
             records: _,
             nowhere: _,
             closed: _,
-            placed_early_elsewhere: _,
+            misplaced: _,
             front_out_of_place: _,
             taken_early: _,
             writing: _,
@@ -1563,6 +1582,7 @@ impl Count {
             lambdas,
             lambda,
             begun,
+            subjects,
             statics_at_value,
             results,
             // Taken back first, above.
@@ -1600,6 +1620,7 @@ impl Count {
         }
         self.lambda = lambda;
         self.begun = begun;
+        self.subjects = subjects;
     }
 }
 /// What a function the rules walk is to its count.
@@ -1741,7 +1762,9 @@ impl<'s> Counting<'s> {
             return Subject(None, raised, attempt);
         }
         self.count.push(Event::Nothing);
-        Subject(Some(self.count.events.len() as u32 - 1), raised, attempt)
+        let event = self.count.events.len() as u32 - 1;
+        self.count.subjects.push(event);
+        Subject(Some(event), raised, attempt)
     }
 
     /// How many calls that are no term are typed and not bound: a mark
@@ -1872,9 +1895,29 @@ impl<'s> Counting<'s> {
         }
     }
 
-    /// What the subject was, said by the rule that was given it.
+    /// What the subject was, said by the rule that was given it. Its
+    /// position holds what its record logged since it was asked, so it is
+    /// taken only while it is the innermost subject open in its record:
+    /// those asked after it there and not taken are nothing from here on,
+    /// and one taken out of its turn, after a subject asked before it in
+    /// its record, is refused at the replay in every build (`misplaced`).
+    /// A walk taken up later goes on in the record it stood in, so its
+    /// subjects keep their turn there. O(the subjects asked after it).
     pub(crate) fn take_subject(&mut self, subject: &Subject, kind: SubjectKind) -> Option<u32> {
         let event = subject.0?;
+        let Some(at) = self.count.subjects.iter().rposition(|&open| open == event) else {
+            self.count.misplaced = true;
+            return None;
+        };
+        let record = self.count.owner[event as usize];
+        let after = self.count.subjects.split_off(at);
+        let owner = &self.count.owner;
+        self.count.subjects.extend(
+            after
+                .into_iter()
+                .skip(1)
+                .filter(|&open| owner[open as usize] != record),
+        );
         if !self.count.positions.counted() {
             return None;
         }
@@ -2601,7 +2644,7 @@ impl<'s> Counting<'s> {
     pub(crate) fn placed_nowhere(&mut self, logged: Logged) {
         if self.count.records[logged.record as usize].early {
             // The engine read it where it was walked.
-            self.count.placed_early_elsewhere = true;
+            self.count.misplaced = true;
             return;
         }
         if logged.is_empty() || self.count.said(logged.record) {
@@ -2622,7 +2665,7 @@ impl<'s> Counting<'s> {
         let here = self.count.records[placed.within as usize].last == part
             && placed.erased == (!self.count.positions.counted());
         if !here {
-            self.count.placed_early_elsewhere = true;
+            self.count.misplaced = true;
         }
         self.count.records[record as usize].early = false;
         self.count.taken_early.push(record);
