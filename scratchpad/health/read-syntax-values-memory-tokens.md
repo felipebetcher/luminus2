@@ -413,3 +413,66 @@ this reading.
 | 137: its orders are of class `ghost` | the library's declarations | not probed |
 
 **Verdict: whole.**
+
+### `values.md#operators/what-it-owes`
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 180-181: what an operator owes is a hole, decided by decided arithmetic | `checker/src/operators.rs:17-36` (an operator is a call of the library's external, whose `fits` binder is left out); the search `checker_search/src/decided.rs`, the check `work/src/certificate.rs` (neither read here) | `values-operators-what-it-owes.lus` |
+| 181-182: operands run left to right, so `f() > g()` runs `f` first | the binding in front, left to right (`syntax.md#blocks/bindings`) | not probed |
+| 182-184: `+` does not wrap or trap; it compiles only where the sum is proved to fit, and the error is the counterexample | the hole of `fits`; LUS3001 says the values that hold the hypotheses and not the goal | `values-operators-what-it-owes.lus`: `x + 1` with `x: u64` is LUS3001 "where natural(x) = 18446744073709551615"; under `x < 10` accepted |
+| 184-185: otherwise the program calls a checked or wrapping form by name | the library | — |
+| 185-187: no operator stands for an operation of bits; they are called by name and find their keys as an operator does | the library declares `and`, `or`, ... with `sign` and `width` keys left out | `values-operators-what-it-owes.lus`: `and(a = x, b = y).result` at `u32` accepted |
+
+**Verdict: whole**, the search and the check of the hole not read.
+
+### `values.md#loop`
+
+The rule is the section before its first lead-in, 304-431: the list of
+*Written variables* to *Locals of the body*. Its code is
+`checker/src/loops.rs` (2265 lines), `checker/src/labels.rs` and
+`typing/src/join.rs`; I read the module comments, `misplaced_name` and
+`not_a_jump` (`loops.rs:289-327`), and `break_value` (:331-347). The
+rest was read by its probes only.
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 322-323: a loop is a function called where it is written; a call is a jump | `typing/src/join.rs` (a join point bound by a statement of the sequence); not read through | — |
+| 324: its name is required, in scope in its body only | the checker's frames of loops (`loops.rs:276-288`, `InWork`) | `values-loop.lus` (`after_body`: `turn.break(i)` after the loop, LUS1004) |
+| 324-326: `name()` the next turn, `name.break(value)` leaves from any depth | `loops.rs:331-347` (`break_value`: one value or none, else LUS2008) | `tests/loops/` |
+| 326-327: `self` names the innermost `function`, never a loop | the scope of `self` | not probed |
+| 329-337: written variables: locals bound before, written by `mutable` at any depth; a telescope; the type at entry; LUS2001 at the first call or exit that does not fit | `loops.rs` (the join point's binders); not read | not probed (the probe I wrote rebound to the same type) |
+| 338-342: a local with an address the body writes keeps its cell; its access is carried; the content follows the value | `loops.rs:16-18` (`with_cells`); not read | not probed |
+| 343-354: invariants: binders that do not run, a telescope, found at entry and call as `= _`, by name `search(upper_ok = proof)`; one that runs is LUS2022 | `loops.rs:15` (`entry_invariants`), :1700 (LUS2022) | `values-loop.lus` (`runs`: `loop turn (k: u64 = 0)`, LUS2022) |
+| 355-364: calls: `name()` jumps; `name.break()` leaves with a block of no value; each ends its path; a value used once goes to the turn or exit (LUS4001) | `loops.rs` `jumped`, `turned`; not read | `values-loop.lus` (`found`: `turn.break()` where `(same: n == n)` is expected, accepted) |
+| 365-370: a path from the body to a call goes through blocks, branches and inner loop bodies; a part that holds a call is bound in front; the code after is a local function | `labels.rs` (a label for the code after a part that jumps out of itself) | `tests/loops/` |
+| 370-372: a call anywhere else in code that runs, as an argument, inside a lambda or under `constant`, is LUS5002 | `loops.rs:291-327` (`misplaced_name`, `not_a_jump`) | `values-loop.lus`: `id(n = turn())` and a call inside a lambda, each LUS5002 |
+| 372-373: a loop's name is no value, `break` its only field (LUS2011) | `loops.rs:300-307` | `values-loop.lus` (`f = turn`, LUS2011) |
+| 374-379: where nothing runs, `name()` comes back: a run of the loop from the current values | `loops.rs:44-56` (`comes_back`); not read | `values-loop.lus` (`counted`, a `ghost function` binding `total = loop turn {...}` that calls `turn()`, accepted) |
+| 380-389: exits: a path with no call leaves the innermost loop; the value has the expected type, the same at every exit; with none, an unknown; a loop with no exit has any type; an exit of a value never built has ended | `meetings.rs` (the exits meet as the ends of a `match`); not read | `tests/loops/` |
+| 390-393: after the loop each written variable holds its value at the exit taken; what else is known is what the value of the exit says | the result of the join point opened in front (`loops.rs:10-12`) | `values-loop.lus` (`after`: `n <= i` after a loop that exits on `.No` of `i < n` is LUS3001, as the text says: the exit's value says nothing) |
+| 394-407: tokens: a value used once from outside that the body uses and does not write is carried; at each call and exit not taking it, it is in scope at its carried type; a token of an invariant leaves in the value or as a token of the scope; every exit takes the same ones; the tokens a loop takes come back with no name | `loops.rs:4-12, 28-42`; not read | not probed |
+| 408-410: locals of the body are new at every turn; a cell ends at the `}` of its block before a jump | `checker/src/paths.rs` (the end of a path closes the cells; read under `the-end-of-a-path`) | `tests/tokens/what_a_path_closes.lus` (`in_a_loop`) |
+
+**Verdict: not read**, for most cases. The code of the loop was read
+for the misplaced name and the `break` alone; the other cases rest on
+the probes above and on `tests/loops/`. No probe found a case answered
+against the text.
+
+### `values.md#loop/the-translation`
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 642-651: the loop is the function of its written variables, opened parts, carried values, invariants and fuel, to the written variables, the value and what leaves | `typing/src/join.rs` (the join point, typed as Maurer et al.'s recursive join point, module comment); `checker/src/loops.rs:4-12` (its binders: written variables, an erased tuple of the opened parts `opened_tuple` after them, what it carries, the invariants), fuel last (`checker/src/measure.rs`). Not read through | — |
+| 653-657: applied at the entry to the current values, opened parts, invariants and the accessibility of the measure; after the loop each `xi` bound to its field | `loops.rs` (the result opened in front); not read | — |
+| 657-659: `name(a1..ak)` is the function applied to the current values, the opened parts, the arguments and `fuel.below(_)` | `loops.rs` (`jumped`); not read | — |
+| 659-662: every exit and `name.break(e)` is that result; a call that comes back is the same call | `loops.rs` (`comes_back`); not read | `values-loop.lus` (`counted`) |
+| 664-667: the code after each `match`, block or loop on the path to a call is a local function called at each end: every call is a tail call | `checker/src/labels.rs` (a label bound in front of the statement); `typing/src/join.rs` (a label is a join point whose body is the rest of its sequence). **`labels.rs` says of itself: "Not read yet: a token given back in the entry of a label, which does not reach the label's body"** | not probed |
+| 668-670: the body takes the fuel apart first, `.(below) = fuel;`; an inner loop calls an outer one with the outer fuel's `below` | `checker/src/measure.rs`; not read | — |
+| 671-672: an `unbounded` loop is the same without fuel | `join.rs` (`Ends::Unbounded`, `values/src/evaluate.rs:3388`) | — |
+| 673-674: the opened parts are erased fields of the result, values with no name after | `loops.rs:36-42` (`part_unknowns`, `opened_tuple`); not read | — |
+
+**Verdict: not read.** The translation is the shape of what
+`loops.rs`, `labels.rs` and `measure.rs` write; only their module
+comments were read. One gap is stated by the code itself (`labels.rs`:
+a token given back in the entry of a label does not reach its body).

@@ -1,0 +1,54 @@
+// values.md, `loop` (322-410): the cases the tests may lack.
+id = function (n: u64) -> u64 { n };
+apply = function (f: function (n: u64) -> u64) -> u64 { f(n = 1) };
+
+// 324: the name is in scope in its body only.
+after_body = function () -> u64 {
+    i: u64 = 0;
+    loop turn { turn.break() };
+    turn.break(i) // expected LUS1004
+};
+// 370-372: a call anywhere else in code that runs, as an argument or in a
+// lambda, is LUS5002.
+as_argument = function () -> u64 {
+    loop turn { id(n = turn()) } // expected LUS5002
+};
+in_lambda = function () -> u64 {
+    loop turn { apply(f = function (n) { turn() }) } // expected LUS5002
+};
+// 372-373: a loop's name is no value; `break` is its only field (LUS2011).
+as_value = function () -> u64 {
+    loop turn { f = turn; 0 } // expected LUS2011
+};
+// 352-353: an invariant that runs is LUS2022.
+runs = function () -> u64 {
+    loop turn (k: u64 = 0) { k } // expected LUS2022
+};
+// 357-359: `name.break()` where the loop gives a tuple gives it with
+// every field found.
+found = function (n: Natural) -> (same: n == n) {
+    loop turn { turn.break() }
+};
+// 374-378: where nothing runs, `name()` comes back: a run of the loop from
+// the current values.
+counted = ghost function (n: Natural) -> Natural {
+    i: Natural = 0;
+    total = loop turn {
+        .Yes = i < n else { .No { i } };
+        mutable i = i + 1;
+        turn()
+    };
+    total
+};
+// 390-392: after the loop each written variable holds its value at the
+// exit taken.
+after = function (n: Natural) -> Natural {
+    i: Natural = 0;
+    loop turn {
+        .Yes = i < n else { .No { } };
+        mutable i = i + 1;
+        turn()
+    };
+    done: n <= i = _;
+    i
+};
