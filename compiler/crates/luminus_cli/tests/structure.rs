@@ -1347,6 +1347,10 @@ const DECIDERS: &[Decider] = &[
                 "that the measure of an order is objective",
             ),
             (
+                "luminus_checker/src/waits.rs free named",
+                "that the signal of an observation is one a loop names, where the call stands",
+            ),
+            (
                 "luminus_checker/src/rows.rs free respected",
                 "the proof a match on a class of a quotient owes",
             ),
@@ -2090,8 +2094,8 @@ const DECIDERS: &[Decider] = &[
 const CONSTANTS: &[(&str, &[&str], &str)] = &[
     (
         "luminus_terms/src/bytes.rs",
-        &["FORMAT"],
-        "a mark: the format of a block as bytes",
+        &["FORMAT", "OBSERVATION"],
+        "a mark: the format of a block as bytes, and the word of an observation in it",
     ),
     (
         "luminus_cli/src/arguments.rs",

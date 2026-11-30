@@ -109,6 +109,18 @@ whose body calls no member of the cycle of the definition around it is alone
 in its cycle, and a turn that waits may give it any measure. A call of an
 outer loop's name from an inner loop is a call of the cycle, and goes down.
 
+**An observation.** That a signal is not set is a token, its `Unset` of
+`threads.lus`: `make_signal` gives it and `set_signal` takes it. Where a
+thread waits on a signal another thread owes, the content of an invariant
+holds it while a cell says the signal is not set. `observe` reads it and
+gives an `Observed(signal)`, a token for one wait. An observation stands in
+an atomic step, after the step's one instruction, once for it
+([An atomic invariant](#invariants)): the read and what the content says of
+the signal are then one step. Anywhere else, in a tracked function too,
+which runs no instruction, it is LUS4031. A call of the loop's name waits
+where it holds an observation made since the loop's entry, of a signal the
+loop names: the call spends it, and is a wait ([A wait](#waits)).
+
 A loop whose every turn does one or the other ends under a fair scheduler
 ([What is guaranteed](README.md#what-is-guaranteed)). Without the bound on the
 turn after a wait it need not: a definition that waits, raises its loop's

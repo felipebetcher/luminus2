@@ -1179,6 +1179,14 @@ pub struct Token {
     pub type_: Value,
 }
 
+impl Token {
+    /// The place in the scope of the binder it is, or is a field of.
+    #[must_use]
+    pub fn position(&self) -> u32 {
+        self.position
+    }
+}
+
 /// A hypothesis: the binder it is, or is a field of, with its place in
 /// the scope, its value and its type. The binder and its fields share a
 /// place, and stand in the order they were entered (`order`), so the

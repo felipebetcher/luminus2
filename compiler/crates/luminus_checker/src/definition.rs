@@ -1531,6 +1531,10 @@ fn state_role(
         Role::List => Some(Known::List),
         Role::StaticCell => Some(Known::StaticCell),
         Role::Obligations => companion(Role::List).map(|list| Known::Obligations { list }),
+        Role::Waited => {
+            companion(Role::Obligations).map(|obligations| Known::Waited { obligations })
+        }
+        Role::Observe => Some(Known::Instruction(Instruction::Observation)),
         Role::Mask => companion(Role::FirstThread)
             .zip(companion(Role::Bound))
             .map(|(first, bound)| Known::Mask { first, bound }),
@@ -1733,6 +1737,8 @@ fn state_role(
         | Role::FirstThread
         | Role::Bound
         | Role::Signal
+        | Role::WaitsOn
+        | Role::Observed
         | Role::Forgettable
         | Role::Sliceable
         | Role::Reinterpretable

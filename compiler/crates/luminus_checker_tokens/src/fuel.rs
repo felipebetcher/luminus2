@@ -46,6 +46,9 @@ pub struct Call {
     pub at: At,
     /// The definition it calls, by its place in the part.
     pub callee: usize,
+    /// Whether it is a turn that waits (`luminus_checker`, `waits.rs`):
+    /// its measure need not go down.
+    pub waits: bool,
 }
 
 /// One definition of a part in work, with its fuel.
@@ -191,6 +194,7 @@ pub(crate) fn inner_call(
         passed,
         at,
         callee,
+        waits: false,
     };
     check.frames.change::<Fuel, ()>(inside, |part| {
         let current = part.current;

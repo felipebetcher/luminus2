@@ -56,15 +56,82 @@ public Below = function (level: Level, owed: List(Signal)) -> proposition Type {
     }
 };
 
-// Adds a new signal, of the level given, in front of what the thread owes.
+// That a signal is not set: one token for each signal, which its `make_signal`
+// gives and its `set_signal` takes. Where another thread waits on the signal,
+// it is in the content of an invariant while the cell the waiter reads says
+// the signal is not set, and the waiter observes it there (`observe`). It is
+// objective and of no thread, so an invariant holds it.
+public external Unset: function (signal: Signal) -> tracked Type;
+#[instance]
+public external no_mask_of_unset: function (signal: Signal) -> NoMask(Unset(signal));
+#[instance]
+public external objective_of_unset: function (signal: Signal) -> Objective(Unset(signal));
+
+// Adds a new signal, of the level given, in front of what the thread owes,
+// and gives that it is not set.
 public external make_signal: tracked function (level: Level, thread: ThreadId = _, owed: List(Signal) = _, obligations: Obligations(thread, owed) = _)
-    -> (signal: Signal, leveled: Equal(signal.level, level), obligations: Obligations(thread, .Prepend(signal, owed)));
+    -> (signal: Signal, leveled: Equal(signal.level, level), obligations: Obligations(thread, .Prepend(signal, owed)), unset: Unset(signal));
+
+// Gives up that a signal is not set. The signal is then never set: the thread
+// that owes it ends only where it may end owing anything, as `main` may
+// (library.md, main).
+public external forget_unset: tracked function (signal: Signal = _, unset: Unset(signal) = _);
 
 // Sets the signal in front of what the thread owes, and owes it no more: a
 // thread sets its signals the last made first. The cell a waiter reads is
 // written beside it, by an atomic instruction.
-public external set_signal: tracked function (signal: Signal, thread: ThreadId = _, rest: List(Signal) = _, obligations: Obligations(thread, .Prepend(signal, rest)) = _)
+public external set_signal: tracked function (signal: Signal, thread: ThreadId = _, rest: List(Signal) = _, obligations: Obligations(thread, .Prepend(signal, rest)) = _, unset: Unset(signal) = _)
     -> (obligations: Obligations(thread, rest));
+
+// ---- A turn that waits -------------------------------------------------------
+// A call of a loop's name from its own body makes the loop's measure go down,
+// or waits: in the atomic step of the read that decides to turn again, the
+// thread observed that a signal is unset, one of a finite set the loop names
+// at its entry (concurrency.md, A turn that waits).
+
+// The signals a loop waits on: a loop names them in its list as an erased
+// invariant of this type, `waits: WaitsOn([ready])`, which has one value and
+// is found.
+#[role(WaitsOn)]
+public WaitsOn = proposition type (signals: List(Signal)) { public Named };
+
+// That `signal` is one of `signals`.
+public Among = function (signal: Signal, signals: List(Signal)) -> proposition Type {
+    match signals {
+        .Nil { Empty }
+        .Prepend(head, rest) { Or(signal == head, self(signal, rest)) }
+    }
+};
+
+// An observation that `signal` is not set, for one wait. It is of its thread:
+// it has no instance of `NoMask`.
+#[role(Observed)]
+public external Observed: function (signal: Signal) -> tracked Type;
+
+// Observes that a signal is not set, by the token that says so. It stands in
+// an atomic step, after the step's one instruction, once for that instruction
+// (concurrency.md, A turn that waits): the read of the step, and the content
+// of the invariant open there, which holds the `Unset` while the cell says so.
+#[role(observe)]
+public external observe: tracked function (signal: Signal = _, unset: Unset(signal) = _)
+    -> (unset, observed: Observed(signal));
+
+// A wait: the observation of a signal among `signals` is spent, whose level is
+// below every level the thread owes (concurrency.md, A wait). The checker gives
+// it where a loop's call waits, as the `Obligations` the loop carries, and the
+// rules take such a call as a turn that waits (concurrency.md, A turn that
+// waits): its measure need not go down.
+#[role(waited)]
+public external waited: tracked function (
+    signals: List(Signal),
+    signal: Signal = _,
+    observed: Observed(signal) = _,
+    named: Among(signal, signals) = _,
+    thread: ThreadId = _,
+    owed: List(Signal) = _,
+    obligations: Obligations(thread, owed) = _,
+    below: Below(signal.level, owed) = _,
+) -> Obligations(thread, owed);
 
 // The handle of a thread that gives an R when it ends.
 #[role(Thread)]

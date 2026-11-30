@@ -3085,7 +3085,9 @@ impl<'s> Counting<'s> {
         let no_term = verdict == Verdict::NoTerm;
         let erased = kind == Kind::Erased;
         let checked = kind == Kind::Checked;
-        if erased || no_term || checked || runs {
+        // An observation runs nothing, and the atomic region places it.
+        let observes = matches!(instruction, Some((Instruction::Observation, _)));
+        if erased || no_term || checked || runs || observes {
             self.log(Event::Call {
                 erased,
                 checked,

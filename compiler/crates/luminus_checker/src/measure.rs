@@ -71,6 +71,11 @@
 //! `natural_first_pairs_are_accessible` over the rest, at the measure
 //! (`fitted`).
 //!
+//! **A call that waits** (`waits.rs`) need not go down: it passes the
+//! fuel the maker of the column gives at the measure of the values it
+//! calls with, and every column and order fits it. Where every call of a
+//! part waits, the measure is `0`.
+//!
 //! **What it waits on.** A decision at a call that reads an unknown not
 //! solved yet rules no column out. The measure is searched where the text
 //! has its answer taken: a loop's where its paths meet, its entry, its
@@ -554,6 +559,37 @@ pub(crate) fn begins(check: &mut Walking<'_>, join: Local, position: usize, made
     });
 }
 
+/// The call of a join point in work made last is a turn that waits
+/// (`waits.rs`): its measure need not go down.
+pub(crate) fn waits_at_last_call(check: &mut Walking<'_>, join: Local) {
+    let inside = check.token_frames().iter::<Fuel>().find_map(|(at, fuel)| {
+        fuel.members
+            .iter()
+            .any(|measured| measured.callee == Callee::Join(join))
+            .then_some(at)
+    });
+    let Some(inside) = inside else {
+        return;
+    };
+    check.change_frame::<Fuel, ()>(inside, move |part| {
+        let current = part.current;
+        let call = part.members[current].calls.len().checked_sub(1);
+        if let Some(call) = call {
+            part.members[current].calls[call].waits = true;
+        }
+        (
+            (),
+            Box::new(move |part| {
+                if let Some(call) = call
+                    && let Some(at) = part.members[current].calls.get_mut(call)
+                {
+                    at.waits = false;
+                }
+            }),
+        )
+    });
+}
+
 /// The fuel binder of the function whose body is walked next.
 pub(crate) fn binder_entered(check: &mut Walking<'_>, local: Value) {
     if let Value::Local(local) = local {
@@ -598,16 +634,18 @@ impl Recursion {
 
 /// The body of a join point with a fuel is walked: the list its calls go
 /// down by, its binders where they do, else the fuel of the measure
-/// found (`decide`). `calls` is what each call passes, as the rules read
-/// it, and `place` where the loop is written.
+/// found (`decide`), and whether a call of it waits (`waits.rs`). `calls`
+/// is what each call passes, as the rules read it, and `place` where the
+/// loop is written.
 pub(crate) fn ends(
     check: &mut Walking<'_>,
     calls: &[Box<[Passed]>],
     place: Place,
     what: Recursion,
-) -> Stopping<Vec<u32>> {
+) -> Stopping<(Vec<u32>, bool)> {
     let fuel = check.pop_frame::<Fuel>()?;
     let measured = &fuel.members[0];
+    let waits = measured.calls.iter().any(|call| call.waits);
     let Callee::Join(join) = measured.callee else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -621,12 +659,12 @@ pub(crate) fn ends(
             solve_call(check, call, Value::Local(binder))?;
         }
         check.fuel_maker(join, every);
-        return Ok(order);
+        return Ok((order, waits));
     }
     let at = luminus_checker_tokens::stages::Boundary::paths_meet();
     let maker = decide(check, (&fuel, at), place, what)?;
     check.fuel_maker(join, maker);
-    Ok(vec![measured.position as u32])
+    Ok((vec![measured.position as u32], waits))
 }
 
 /// What a definition of a part takes as its measure in one column of an
@@ -676,6 +714,15 @@ fn decide(
 /// where its part ends, and nothing holds the search until later.
 fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) -> Stopping<Value> {
     let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
+    // Where every call waits, any measure does: `0`.
+    let waiting = |measured: &Measured| measured.calls.iter().all(|call| call.waits);
+    if part.members.iter().all(waiting) {
+        let zero = natural(check, 0)?;
+        let measures = vec![zero; part.members.len()];
+        if let Down::Every = goes_down(check, part, (every, every_type), &measures)? {
+            return Ok(every);
+        }
+    }
     let Some(columns) = columns(part) else {
         return Err(check.state.error_found_by(
             Code::BudgetPassed,
@@ -697,10 +744,12 @@ fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) 
         use luminus_checker_state::checker::Tried;
         let tried = luminus_checker_state::checker::attempt(check, |check| {
             let measures = measures(check, part, column)?;
-            Ok(match goes_down(check, part, every_type, &measures)? {
-                Down::Every => Tried::Kept(()),
-                down => Tried::GivenUp(down),
-            })
+            Ok(
+                match goes_down(check, part, (every, every_type), &measures)? {
+                    Down::Every => Tried::Kept(()),
+                    down => Tried::GivenUp(down),
+                },
+            )
         })?;
         match tried {
             Tried::Kept(()) | Tried::GivenUp(Down::Every) => return Ok(every),
@@ -859,12 +908,13 @@ enum NotBelow {
 }
 
 /// Each definition's measure is the one given, its fuel's type what
-/// `maker_type` gives at it, and each call passes `fuel.below(m',
-/// smaller)`, `smaller` decided where the call stands: until one is not.
+/// `maker` gives at it, and each call passes `fuel.below(m', smaller)`,
+/// `smaller` decided where the call stands, until one is not; a call
+/// that waits passes what `maker` gives at `m'` (`waits.rs`).
 fn goes_down(
     check: &mut Walking<'_>,
     part: &Fuel,
-    maker_type: Value,
+    (maker, maker_type): (Value, Value),
     measures: &[Value],
 ) -> Stopping<Down> {
     for (measured, measure) in part.members.iter().zip(measures) {
@@ -873,7 +923,15 @@ fn goes_down(
     let mut decided = 0;
     for measured in &part.members {
         let binder = measured.binder.ok_or(luminus_rules::Wrong::malformed())?;
-        for call in &measured.calls {
+        for call in measured.calls.iter().filter(|call| call.waits) {
+            luminus_checker_state::checker::where_entry_stands(
+                check,
+                (call.fuel, luminus_checker_state::checker::Parts::Apart),
+                |check| waited(check, maker, call),
+            )??;
+            decided += 1;
+        }
+        for call in measured.calls.iter().filter(|call| !call.waits) {
             let below = luminus_checker_state::checker::where_entry_stands(
                 check,
                 (call.fuel, luminus_checker_state::checker::Parts::Apart),
@@ -888,6 +946,22 @@ fn goes_down(
         }
     }
     Ok(Down::Every)
+}
+
+/// At a call that waits, where it stood: the fuel `maker` gives at the
+/// measure of the values it calls with.
+fn waited(check: &mut Walking<'_>, maker: Value, call: &Call) -> Stopping<()> {
+    let Some(asked) = check.entry_type(call.fuel) else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    let measure = measure_of(check, asked)?;
+    let passed = luminus_checker_asking::unify::applied(
+        check,
+        luminus_rules::Callee::Value(maker),
+        &[measure],
+    )?
+    .0;
+    solve_call(check, call, passed)
 }
 
 /// At a call, where it stood: `m' < m` decided, and the call's fuel
@@ -1000,11 +1074,18 @@ fn order(
     every: (Value, Value),
     place: Place,
 ) -> Stopping<Option<Value>> {
+    // A call that waits goes down by any order (`goes_down`).
     let calls: Vec<(usize, &Call)> = part
         .members
         .iter()
         .enumerate()
-        .flat_map(|(caller, measured)| measured.calls.iter().map(move |call| (caller, call)))
+        .flat_map(|(caller, measured)| {
+            measured
+                .calls
+                .iter()
+                .filter(|call| !call.waits)
+                .map(move |call| (caller, call))
+        })
         .collect();
     if columns.len() < 2 || calls.is_empty() {
         return Ok(None);
@@ -1192,10 +1273,12 @@ fn ordered(
     let Some((maker, maker_type)) = maker else {
         return Ok(None);
     };
-    Ok(match goes_down(check, part, maker_type, &measures)? {
-        Down::Every => Some(maker),
-        Down::Until { .. } | Down::Stopped(_) | Down::Waits(_) => None,
-    })
+    Ok(
+        match goes_down(check, part, (maker, maker_type), &measures)? {
+            Down::Every => Some(maker),
+            Down::Until { .. } | Down::Stopped(_) | Down::Waits(_) => None,
+        },
+    )
 }
 
 /// The measure of one definition of a part in a column.

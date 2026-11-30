@@ -302,6 +302,16 @@ What fails now: the class order).
   of constructors), which must read first whether the type is a
   proposition, as `values_of.rs` is read for a quotient.
 
+- `termination/measure_with_a_part_left_out.lus`. syntax.md, Termination,
+  A measure: a function whose calls go down by an inferred measure is
+  accepted. Where a binder's type leaves a part out, `Access(at, _)`, the
+  type has one more binder than the function writes, and the walk again
+  with a fuel names the binders by place (`luminus_checker`, `measure.rs`,
+  `binder_names`): `n` is read as another binder, the test `0 < n` is
+  LUS2016, and the compiler faults, LUS9003, "a definition walked again
+  with a fuel is refused where its first walk was not". Defect: the
+  checker, the second walk, which `refactor/no-second-pass` takes out.
+
 ## The library and the examples, checked whole
 
 Every file of `library/` and `examples/` is a program of the suite
@@ -544,22 +554,20 @@ examples, which hold the `Obligations` their `unbounded` loops and their
 waits on the outside world ask. `effects.lus` has `Observable`. What the
 checker does not ask yet, and so stays unverified:
 
-- No declaration carries `#[role(...)]` for `Signal`,
-  `Below`, `make_signal`, `set_signal`, `Observable` or the signals a loop
-  waits on: library.md lists them as roles, and a role the checker does
-  not know is LUS1015 (library.md, Roles). Defect: the checker's table of
-  roles (`luminus_names`, `role_table.rs`).
+- No declaration carries `#[role(...)]` for `Below`, `make_signal`,
+  `set_signal` or `Observable`: library.md lists them as roles, and a role
+  the checker does not know is LUS1015 (library.md, Roles). Defect: the
+  checker's table of roles (`luminus_names`, `role_table.rs`).
 - `examples/flag.lus`, built: `main` holds its `Mask` and `Obligations`
   now, and the loop of `wait` carries them. Two refusals stand, neither
   of the text, each a class of The library and the examples, above:
   `fill = function () { }` of `start`, and `run = set` of
   `threads.start`.
-- A turn that waits (values.md, How it ends, 3) and a server loop (4) are
-  not read: `loops/server.lus`, `serve`, is LUS5005 where the text accepts
-  it. Neither has a verdict in the rules: a join point ends by an order of
-  its binders or is `unbounded` (`luminus_typing`, `join.rs`,
-  `InAttempt<JoinFunction>::ends`, `JoinEnds` of `luminus_terms`). What a
-  server loop asks of each call, that the turn's `did` holds an event
+- A server loop (values.md, How it ends, 4) is not read: `loops/server.lus`,
+  `serve`, is LUS5005 where the text accepts it. It has no verdict in the
+  rules: a join point ends by an order of its binders, by a turn that
+  waits, or is `unbounded` (`luminus_typing`, `join.rs`). What a server
+  loop asks of each call, that the turn's `did` holds an event
   `Observable` holds of, is a fact of two traces, the one at the head of
   the turn and the one the call passes, and the call's arguments name only
   the second: a binder of the join point cannot name the caller's. The
@@ -569,17 +577,26 @@ checker does not ask yet, and so stays unverified:
   of the trace, whose type names the role `Observable`, which no
   declaration plays yet), and its ending kind is a third `JoinEnds`, which
   carries the `Obligations` as `unbounded` does and makes nothing around
-  it one that may not end. A turn that waits asks the same of a signal
-  observed unset in the atomic step that read the turn's decision, and a
-  measure bounded by the entry's. Not written in this round, and so
-  `library/mutex.lus`'s `lock` still spins `unbounded`.
+  it one that may not end.
+- `library/mutex.lus`'s `lock` still spins `unbounded`. A turn that waits
+  is read now (`tests/concurrency/turn_that_waits.lus`), but `lock` is no
+  such loop. Its turns wait on the thread that holds the mutex, and each
+  thread that takes it is another holder, with a signal of its own: the
+  set of signals is not one the loop can name at its entry, and a waiter
+  may see one holder after another without end, which a fair scheduler
+  does not prevent. Its compare and exchange, where it fails, gives the
+  value of some write, which need not be the state, so the step cannot
+  show the holder's signal unset either. The text is sound here; `lock`
+  can end as a turn that waits only as a lock that serves in order, as a
+  ticket lock, whose waiter names at its entry the signals of the tickets
+  before its own and reads a sequential cell. That changes what `lock`
+  runs, and is the owner's to choose.
 - `Below` at a wait is a hole the arithmetic decides as written; whether
   `join` is the only wait that asks it is not checked of `mutex.lus`.
 - `examples/mutex_counter.lus`: a thread `spawn` makes owes its end until
   it ends, so it cannot take a mutex whose loop is `unbounded`, and the
-  example is refused there (LUS4018). The text is sound here; `mutex.lus`
-  must wait on a signal of the thread that holds it, as a turn that waits,
-  rather than spin without a bound. Not written in this round.
+  example is refused there (LUS4018). The text is sound here; it waits on
+  `lock` above.
 - The externals added (`Obligations`, `make_signal`, `set_signal`,
   `level_of`) have no lemma in `model/` yet (README.md, What is trusted).
 - library.md, `main`: the body of `main` is entered under the `Device` of

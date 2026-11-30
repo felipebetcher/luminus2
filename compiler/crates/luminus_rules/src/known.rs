@@ -554,6 +554,12 @@ impl<'s> Check<'s> {
                 self.is_known(list, |known| known == Known::List)
                     && self.is_obligations(global, list)?
             }
+            Known::Waited { obligations } => {
+                let obligations = self.companion(global, obligations)?;
+                self.is_known(obligations, |known| {
+                    matches!(known, Known::Obligations { .. })
+                }) && self.is_waited(global, obligations)?
+            }
             Known::EndCell => self.is_end_cell(global)?,
             Known::Held => matches!(
                 self.state().declaration(self.work(), global),
@@ -1470,7 +1476,14 @@ impl<'s> Check<'s> {
             return Ok(false);
         };
         let node = self.state().region()[closure];
-        if self.kind_read(node)? != luminus_terms::Kind::Runs {
+        // An observation is no instruction: a tracked function.
+        let kind = match instruction {
+            Instruction::Observation => luminus_terms::Kind::Tracked,
+            Instruction::Value | Instruction::Atomic | Instruction::Sequential { .. } => {
+                luminus_terms::Kind::Runs
+            }
+        };
+        if self.kind_read(node)? != kind {
             return Ok(false);
         }
         let mut telescope = self.telescope_of(closure)?;
@@ -1497,7 +1510,8 @@ impl<'s> Check<'s> {
                         ))
                     );
                 }
-                Instruction::Atomic | Instruction::Sequential { .. } => {}
+                Instruction::Atomic | Instruction::Sequential { .. } | Instruction::Observation => {
+                }
             }
             self.bind(&mut telescope)?;
         }
@@ -1507,7 +1521,52 @@ impl<'s> Check<'s> {
                 self.held(None, result, Held::Linear)? != Held::Tracked
             }
             Instruction::Sequential { .. } => address,
-            Instruction::Atomic => true,
+            Instruction::Atomic | Instruction::Observation => true,
+        })
+    }
+
+    /// `waited`: a declared `tracked` function whose first binder is a
+    /// `List`, the signals, and whose result is the former `obligations`
+    /// applied, which the type of one of its binders is too.
+    fn is_waited(&mut self, global: Global, obligations: Global) -> Rule<bool> {
+        if !matches!(
+            self.state().declaration(self.work(), global),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let node = self.state().region()[closure];
+        if self.kind_read(node)? != luminus_terms::Kind::Tracked {
+            return Ok(false);
+        }
+        let mut telescope = self.telescope_of(closure)?;
+        let mut given = false;
+        while telescope.given() < telescope.count() {
+            let type_ = self.parameter(&telescope)?;
+            if telescope.given() == 0
+                && !matches!(self.known_applied(type_)?, Some((Known::List, _)))
+            {
+                return Ok(false);
+            }
+            given |= self.is_applied(type_, obligations)?;
+            self.bind(&mut telescope)?;
+        }
+        let result = self.result(&telescope)?;
+        Ok(given && self.is_applied(result, obligations)?)
+    }
+
+    /// Whether a type is the former `former` applied, at its weak head.
+    fn is_applied(&mut self, type_: Value, former: Global) -> Rule<bool> {
+        Ok(match self.weak_head(type_)? {
+            Value::Rigid(rigid) => {
+                let node = self.state().region()[rigid];
+                self.state().same_global(node.global(), former)
+            }
+            _ => false,
         })
     }
 

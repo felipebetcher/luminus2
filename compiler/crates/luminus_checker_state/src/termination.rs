@@ -348,11 +348,13 @@ fn not_smaller(calls: &[Call], left: &[usize]) -> Diagnostic<Place> {
 /// by; or the calls of a part that no column orders.
 /// The positions of the binders of a join point that each call of it
 /// in its function goes down by, from what each argument of each call
-/// is (`luminus_rules`, `join.rs`); none where no list orders them.
-/// One function's lists, as `lists` finds them.
+/// is (`luminus_rules`, `join.rs`); none where no list orders them. A
+/// call that waits goes down by none (`luminus_rules::waits`). One function's lists, as
+/// `lists` finds them.
 pub fn join_order(calls: &[Box<[Passed]>], place: Place) -> Option<Vec<u32>> {
     let calls: Vec<Call> = calls
         .iter()
+        .filter(|passed| !luminus_rules::waits(passed))
         .map(|passed| Call {
             caller: 0,
             callee: 0,

@@ -43,7 +43,11 @@ use crate::store::{Entry, Node, Store, Tag, pack_target, unpack_target};
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
-pub const FORMAT: u32 = 7;
+pub const FORMAT: u32 = 8;
+
+/// The word of `Instruction::Observation`, past the words of a
+/// sequential instruction, `2` and the address's binder.
+const OBSERVATION: u32 = 2 + u8::MAX as u32 + 1;
 
 /// Bytes that are no block of this format.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -459,6 +463,10 @@ impl Out<'_> {
                 self.word(49);
                 self.target(list);
             }
+            Known::Waited { obligations } => {
+                self.word(57);
+                self.target(obligations);
+            }
             Known::Former {
                 table,
                 memory,
@@ -611,6 +619,7 @@ impl Out<'_> {
                     Instruction::Value => self.word(0),
                     Instruction::Atomic => self.word(1),
                     Instruction::Sequential { at } => self.word(2 + u32::from(at)),
+                    Instruction::Observation => self.word(OBSERVATION),
                 }
             }
             Known::Lane => self.word(43),
@@ -1073,6 +1082,7 @@ impl In<'_> {
             42 => Known::Instruction(match self.word()? {
                 0 => Instruction::Value,
                 1 => Instruction::Atomic,
+                OBSERVATION => Instruction::Observation,
                 word => Instruction::Sequential {
                     at: u8::try_from(word - 2).map_err(|_| Unreadable)?,
                 },
@@ -1093,6 +1103,9 @@ impl In<'_> {
                 bound: self.target()?,
             },
             56 => Known::Device,
+            57 => Known::Waited {
+                obligations: self.target()?,
+            },
             _ => return Err(Unreadable),
         })
     }

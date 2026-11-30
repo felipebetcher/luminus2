@@ -1,0 +1,35 @@
+// concurrency.md, A turn that waits: an observation stands in an atomic step,
+// after the step's one instruction, once for it. In no step, in a tracked
+// function, which runs no instruction, and in a step whose instruction has not
+// run, it is LUS4031.
+//~ RULE concurrency.md#waits
+threads = std.threads;
+invariant = std.invariant;
+(Signal, Unset, Observed) = std.threads;
+(Name) = std.logical;
+(ThreadId, Bound, Below, Mask, Invariant, Stake) = std.invariant;
+
+bare = function (signal: Signal, unset: Unset(signal)) -> (unset: Unset(signal), observed: Observed(signal)) {
+    threads.observe(unset = unset) //~ ERROR LUS4031
+};
+
+aside = tracked function (signal: Signal, unset: Unset(signal)) -> (unset: Unset(signal), observed: Observed(signal)) {
+    threads.observe(unset = unset) //~ ERROR LUS4031
+};
+
+// The invariant holds the `Unset` itself, and the step reads nothing.
+unread = function (
+    signal: Signal,
+    name: Name = _,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    shared: Invariant(name, Unset(signal), .Atomic, 1) = _,
+    above: Below(1, bound) = _,
+    stake: Stake(name, _) = _,
+    mask: Mask(thread, bound) = _,
+) -> (stake = _, mask = _, observed: Observed(signal)) {
+    (inside = held) = invariant.open(handle = shared);
+    (unset = back, observed = seen) = threads.observe(unset = held); //~ ERROR LUS4031
+    invariant.close(handle = shared, inside = back);
+    (observed = seen)
+};

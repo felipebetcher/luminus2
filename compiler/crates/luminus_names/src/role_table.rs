@@ -178,6 +178,14 @@ roles! {
     SequentialStore = "sequential_store",
     SequentialCompareExchange = "sequential_compare_exchange",
     SequentialReadModifyWrite = "sequential_read_modify_write",
+    // A turn that waits (`language/concurrency.md`, A turn that waits): the
+    // signals a loop names, the observation a region admits after its
+    // instruction, its token, and the wait the checker gives where a call
+    // of a loop waits (`luminus_rules`, `join.rs`).
+    WaitsOn = "WaitsOn": "function (signals: List(Signal)) -> proposition Type",
+    Observe = "observe",
+    Observed = "Observed": "function (signal: Signal) -> tracked Type",
+    Waited = "waited",
     // The formers of the backend's table, which `layout` reads
     // (`language/compilation.md`, Layout), and `layout` itself.
     Pointer = "Pointer",

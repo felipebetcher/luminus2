@@ -455,9 +455,11 @@ fn call_join<'s>(
 ) -> Stopping<Typed> {
     let statement = check.state.statement();
     let mut operands = handed_operands(check, node, written, carried, &answered)?;
+    let given = written.len() + usize::from(opened.is_some());
     if let Some(opened) = opened {
         operands.insert(written.len(), opened);
     }
+    let waits = waited_at(check, node, join, carried, &mut operands[given..])?;
     for entry in entries.into_iter().flatten() {
         let entry = statement.entry(entry);
         if entry.name.is_none() {
@@ -473,7 +475,77 @@ fn call_join<'s>(
     let subject = check.subject();
     let function = check.variable(Fresh::NEW, join)?;
     let written = entries.map(|entries| (entries, crate::call::Callee::Counted));
-    call_with(check, node, function, subject, operands, written)
+    let called = call_with(check, node, function, subject, operands, written)?;
+    if waits {
+        crate::measure::waits_at_last_call(check, join);
+    }
+    Ok(called)
+}
+
+/// Whether a call of a loop waits (`waits.rs`): the loop names the
+/// signals it waits on, it carries an `Obligations`, and an observation
+/// of one of them is in hand. Where it does, the operand of the
+/// `Obligations` among `carried`, the operands of what it carries, is the
+/// wait. O(what it carries), beside `waits::wait`.
+fn waited_at<'s>(
+    check: &mut Walking<'s>,
+    node: Node,
+    join: luminus_rules::Local,
+    carried: &[Handed<'s>],
+    operands: &mut [Operand],
+) -> Stopping<bool> {
+    let depth = check
+        .frames
+        .iter::<InWork>()
+        .find(|(_, in_work)| in_work.join == Value::Local(join))
+        .map(|(_, in_work)| in_work.depth);
+    let Some(depth) = depth else {
+        return Ok(false);
+    };
+    let Some(signals) = crate::waits::signals_of(check, depth)? else {
+        return Ok(false);
+    };
+    for (at, &handed) in carried.iter().enumerate() {
+        if !handed.token || handed.cell {
+            continue;
+        }
+        let local = standing(check, handed)?;
+        let type_ = check.local_type(local);
+        let type_ = check.weak_head(type_)?;
+        let is_obligations = match luminus_checker_asking::shapes::called(
+            check,
+            luminus_checker_asking::shapes::Stands::AsItStands,
+            type_,
+        )? {
+            Some((mentioned, Some(_))) => mentioned.block.is_some_and(|block| {
+                luminus_checker_state::roles::plays(
+                    check,
+                    block,
+                    mentioned.member,
+                    luminus_names::role_table::Role::Obligations,
+                )
+            }),
+            _ => false,
+        };
+        if !is_obligations {
+            continue;
+        }
+        let Some(slot) = operands.get_mut(at) else {
+            return Ok(false);
+        };
+        let given = std::mem::replace(slot, Operand::LeftOut(node));
+        return match crate::waits::wait(check, node, signals, given)? {
+            Ok(wait) => {
+                *slot = wait;
+                Ok(true)
+            }
+            Err(given) => {
+                *slot = given;
+                Ok(false)
+            }
+        };
+    }
+    Ok(false)
 }
 
 /// The operand of the opened parts of a loop's head on a path: the tuple
@@ -853,9 +925,17 @@ fn join_in<'s>(
     };
     let calls = check.join_calls()?;
     let place = check.state.place(at_node(node));
+    let mut waits = false;
     let order = match (unbounded, fueled) {
         (true, _) => Ok(None),
-        (false, true) => crate::measure::ends(check, &calls, place, crate::measure::Recursion::Loop).map(Some),
+        (false, true) => {
+            crate::measure::ends(check, &calls, place, crate::measure::Recursion::Loop).map(
+                |(order, waited)| {
+                    waits = waited;
+                    Some(order)
+                },
+            )
+        }
         (false, false) => match luminus_checker_state::termination::join_order(&calls, place) {
             Some(order) => Ok(Some(order)),
             None => Err(check.state.error_found_by(
@@ -879,13 +959,35 @@ fn join_in<'s>(
     };
     // What the statement says of how the loop ends stands at the loop.
     stand_at(check, at_node(node));
-    join_ended(
+    let ended = join_ended(
         check,
         &mut writing.sequence,
         binding,
         function,
         order.as_deref(),
-    )?;
+    );
+    match ended {
+        // The rules take a call that waits as a turn that waits only
+        // where the signals it waits on read no binder of the loop: a
+        // loop names them at its entry (`waits.rs`).
+        Err(Stop::Refusal(refused))
+            if waits
+                && matches!(
+                    refused.refusal(),
+                    luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Recursion)
+                ) =>
+        {
+            return Err(check.state.error_found_by(
+                Code::CannotProveItEnds,
+                "values.md#loop",
+                at_node(node),
+                Message::new(
+                    "cannot prove that this loop ends: a turn waits on one of the signals the loop names at its entry, and the signals its list names read what the loop writes: name them by values bound before the loop",
+                ),
+            ));
+        }
+        ended => ended?,
+    };
     Ok(in_work)
 }
 
@@ -2248,7 +2350,9 @@ fn recursive_join<'s>(
     let calls = check.join_calls()?;
     let place = check.state.place(at_node(node));
     let order = match fueled {
-        true => crate::measure::ends(check, &calls, place, crate::measure::Recursion::Function),
+        // A function in a body is no loop: none of its calls waits.
+        true => crate::measure::ends(check, &calls, place, crate::measure::Recursion::Function)
+            .map(|(order, _)| order),
         false => luminus_checker_state::termination::join_order(&calls, place).ok_or_else(|| {
             check.state.error(
                 Code::RecursionNotStructural,
