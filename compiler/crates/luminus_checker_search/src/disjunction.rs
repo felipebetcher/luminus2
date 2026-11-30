@@ -263,7 +263,7 @@ fn chain(
     }
     chain
         .inner
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// The cases of a chain in work: those whose `.No` is open, outermost
@@ -428,18 +428,18 @@ impl<'s> luminus_rules::ProbesInTurn<Searching<'s>> for Chain<'_, '_> {
 
     /// The `.No` of the innermost case fits no value: its `.Yes` alone.
     fn unfit(&mut self, _: &mut Searching<'s>) -> Stopping<()> {
-        let level = self.levels.pop().ok_or(luminus_rules::Wrong::Malformed)?;
+        let level = self.levels.pop().ok_or(luminus_rules::Wrong::malformed())?;
         self.inner = Some(Ok(self.made(level)));
         Ok(())
     }
 
     /// The innermost case, as its `.No` closes: the rest made its branch.
     fn closing(&mut self, check: &mut Searching<'s>, _: &luminus_rules::Probe) -> Stopping<()> {
-        let mut level = self.levels.pop().ok_or(luminus_rules::Wrong::Malformed)?;
+        let mut level = self.levels.pop().ok_or(luminus_rules::Wrong::malformed())?;
         if level.ended {
             return Ok(());
         }
-        let branch = self.inner.take().ok_or(luminus_rules::Wrong::Malformed)?;
+        let branch = self.inner.take().ok_or(luminus_rules::Wrong::malformed())?;
         // A failure says the case as the probe refined it.
         let branch = branch.map_err(|answer| answer.said_here(check));
         self.inner = Some(match (branch, level.no.take()) {
@@ -453,7 +453,7 @@ impl<'s> luminus_rules::ProbesInTurn<Searching<'s>> for Chain<'_, '_> {
                 });
                 Ok(self.made(level))
             }
-            (Ok(_), None) => return Err(luminus_rules::Wrong::Malformed.into()),
+            (Ok(_), None) => return Err(luminus_rules::Wrong::malformed().into()),
             (Err(answer), _) => Err(answer),
         });
         Ok(())

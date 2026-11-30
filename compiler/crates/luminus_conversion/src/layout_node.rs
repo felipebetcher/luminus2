@@ -185,7 +185,7 @@ impl<'s> Converting<'s> {
                 self.state()
                     .region()
                     .value(given.start() + position)
-                    .ok_or(Wrong::Malformed)
+                    .ok_or(Wrong::malformed())
             })
             .collect::<Result<_, _>>()?;
         Ok(Some((number, fields)))

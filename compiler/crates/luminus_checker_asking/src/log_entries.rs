@@ -162,7 +162,7 @@ pub fn former_type(check: &mut Asking<'_>, former: Member) -> Stopping<Value> {
     })?;
     Ok(check
         .type_of_value(value)?
-        .ok_or(luminus_rules::Wrong::Malformed)?)
+        .ok_or(luminus_rules::Wrong::malformed())?)
 }
 
 /// LUS1004 where a log is declared and the run plays no `Monoid`.

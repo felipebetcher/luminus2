@@ -244,7 +244,7 @@ pub(super) fn under_each_case(
                 .map(|held| argument_of(check, held.type_, position))
                 .collect::<Stopping<Vec<_>>>()?;
             let Some(read) = read(check, whole)? else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
             let of = read.types[position];
             let value = one_value(check, node, &scrutinee, &values, of)?;
@@ -396,7 +396,7 @@ fn under<'s, L: crate::layer::ReachesTokens<'s>, T>(
 ) -> Stopping<T> {
     match under_fitting(check, scrutinee, number, ask)? {
         Some(answer) => Ok(answer),
-        None => Err(luminus_rules::Wrong::Malformed.into()),
+        None => Err(luminus_rules::Wrong::malformed().into()),
     }
 }
 
@@ -598,7 +598,7 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
                 let depth = check.tokens().state.scope().len();
                 let offer = asking.offer(check.tokens())?;
                 let Arm::Constructor(number) = offer.arm else {
-                    return Err(luminus_rules::Wrong::Malformed.into());
+                    return Err(luminus_rules::Wrong::malformed().into());
                 };
                 let names = vec![None; offer.fields.len()];
                 let expected = offer.expected;
@@ -615,7 +615,7 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
                     .numbers
                     .iter()
                     .position(|&fits| fits == number)
-                    .ok_or(luminus_rules::Wrong::Malformed)?;
+                    .ok_or(luminus_rules::Wrong::malformed())?;
                 let body = check.nested(|check| branch(check, case, expected));
                 check.tokens().state.leave(depth);
                 asking.answer(check.tokens(), BranchPart { names, body: body? })
@@ -628,7 +628,7 @@ fn matched<'s, L: crate::layer::ReachesTokens<'s>>(
                     MatchEnds::Typed(typed) => Ok(typed),
                     // A variant of no quotient owes no proof.
                     MatchEnds::AsksBranchAt(_) | MatchEnds::AsksRespects(_) => {
-                        Err(luminus_rules::Wrong::Malformed.into())
+                        Err(luminus_rules::Wrong::malformed().into())
                     }
                 };
             }

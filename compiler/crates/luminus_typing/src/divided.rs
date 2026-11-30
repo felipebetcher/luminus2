@@ -129,7 +129,7 @@ impl Typing<'_> {
                 .state()
                 .region()
                 .value(arguments.start() + place)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             let argument = self.evaluating(|machine, work| machine.force(work, argument))?;
             let Value::Local(local) = argument else {
                 continue;
@@ -187,10 +187,10 @@ impl Typing<'_> {
                 self.state()
                     .region()
                     .value(arguments.start() + place as u32)
-                    .ok_or(Wrong::Malformed)?,
+                    .ok_or(Wrong::malformed())?,
             );
         }
-        let whole: [Value; N] = read.try_into().map_err(|_| Wrong::Malformed)?;
+        let whole: [Value; N] = read.try_into().map_err(|_| Wrong::malformed())?;
         let run = self.state_mut().run_of(&whole);
         let applied = self.evaluating(|machine, work| machine.applied(work, family.family, run))?;
         if !self.converts_as_it_stands(applied, token)? {

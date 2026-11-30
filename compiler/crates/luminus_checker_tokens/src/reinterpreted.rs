@@ -62,7 +62,7 @@ struct Cell {
 
 fn cell(check: &mut Tokens<'_>, held: &Held) -> Stopping<Cell> {
     let Some([of, at, content, part]) = check.access_parts(held.type_)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(Cell {
         of,
@@ -103,7 +103,7 @@ pub(super) fn cut_by(
     // Bytes, as many as a cell of `to` or more: the first of them taken.
     let bytes = cell(check, &held)?;
     let count = luminus_checker_asking::library::bytes_count(check, bytes.of)?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
     let size = luminus_checker_search::valid::size(check, to)?;
     if !check.converts_where_it_stands(count, size)? {
         let zero = luminus_checker_asking::library::natural_value(check, node, &[])?;
@@ -123,7 +123,7 @@ pub(super) fn cut_by(
             Role::NaturalLessOrEqual,
             &[size, count],
         )?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
         let printed = luminus_checker_report::printer::printed(check, fits);
         let fits = crate::owed_proof(
             check,
@@ -143,7 +143,7 @@ pub(super) fn cut_by(
             Role::Retype,
             &[bytes.of, narrower, bytes.at, fits],
         )?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
         held = at_address(check, node, held, address)?;
     }
     Ok(Some(from_bytes(check, node, &instance, &held, to)?))
@@ -253,24 +253,24 @@ fn narrower_mended(
     let address = asked.arguments[at];
     let wider =
         luminus_checker_asking::library::library_value(check, Role::BytesOf, &[of, address])?
-            .ok_or(luminus_rules::Wrong::Malformed)?;
+            .ok_or(luminus_rules::Wrong::malformed())?;
     let byte = luminus_checker_asking::library::library_value(check, Role::Byte, &[])?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
     let zero = luminus_checker_asking::library::natural_value(check, node, &[])?;
     let first = luminus_checker_asking::library::library_value(
         check,
         Role::AtOffset,
         &[byte, whole, wider, zero, size],
     )?
-    .ok_or(luminus_rules::Wrong::Malformed)?;
+    .ok_or(luminus_rules::Wrong::malformed())?;
     let piece = at_address(check, node, bytes, first)?;
     // The request of the wider bytes, at the piece's part: the access to
     // all of them at their address, of no content asked.
     let (Some(position), Some(part_at)) = (asked.roles.address, asked.roles.part) else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let Some(theirs) = read(check, piece.type_)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let part = theirs.arguments[part_at];
     let all = luminus_checker_asking::library::bytes_type(check, whole)?;
@@ -280,9 +280,9 @@ fn narrower_mended(
         Role::Access,
         &[all, wider, empty, part],
     )?
-    .ok_or(luminus_rules::Wrong::Malformed)?;
+    .ok_or(luminus_rules::Wrong::malformed())?;
     let Some(request) = read(check, over)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     match super::address::mended_below(check, node, &request, position)? {
         Some(mended) => Ok(mended),
@@ -381,7 +381,7 @@ fn from_bytes<'s>(
             bytes.content,
         )?
         else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         given.push(("bytes", value_operand(check, node, cells)?));
         given.push(("part", value_operand(check, node, bytes.part)?));
@@ -433,7 +433,7 @@ fn valid_proof(check: &mut Tokens<'_>, node: Node, of: Value, bytes: Value) -> S
 /// by conversion: an empty cell's bytes, and an empty array spread.
 fn all_empty(check: &mut Tokens<'_>, cells: Value, of: Value) -> Stopping<bool> {
     let array = luminus_checker_asking::library::array_type(check, of)?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
     let empty = luminus_checker_asking::library::empty_cells(check, array.held, array.length)?;
     check.converts_where_it_stands(cells, empty)
 }
@@ -442,10 +442,10 @@ fn all_empty(check: &mut Tokens<'_>, cells: Value, of: Value) -> Stopping<bool> 
 /// decided equality writes that the two addresses are one.
 fn at_address(check: &mut Tokens<'_>, node: Node, held: Held, address: Value) -> Stopping<Held> {
     let Some(asked) = read(check, held.type_)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let Some(position) = asked.roles.address else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let expected = check.replaced(
         held.type_,

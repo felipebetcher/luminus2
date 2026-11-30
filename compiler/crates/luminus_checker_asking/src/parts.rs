@@ -53,5 +53,5 @@ pub fn driven<'s, L: crate::layer::ReachesAsking<'s>, P: Parts>(
 
 /// The type a part is asked at, for a part the rule asks at one.
 pub fn asked(expected: Option<Expected>) -> Stopping<Expected> {
-    Ok(expected.ok_or(luminus_rules::Wrong::Malformed)?)
+    Ok(expected.ok_or(luminus_rules::Wrong::malformed())?)
 }

@@ -74,7 +74,7 @@ impl<'s> Typing<'s> {
             let &(local, _) = naming
                 .iter()
                 .find(|&&(_, at)| at == level)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             self.state_mut()
                 .values()
                 .give(start + position as u32, Value::Local(local));
@@ -123,7 +123,7 @@ impl<'s> Typing<'s> {
                 Ok(term)
             }
             Err(Escape::Wrong(wrong)) => Err(wrong.into()),
-            Err(Escape::OutOfScope | Escape::Occurs) => Err(Wrong::Malformed.into()),
+            Err(Escape::OutOfScope | Escape::Occurs) => Err(Wrong::malformed().into()),
         }
     }
 
@@ -173,7 +173,7 @@ impl<'s> Typing<'s> {
                     None => Some(declared),
                     Some(given) => {
                         let Value::FunctionType(closure) = self.weak_head(declared)? else {
-                            return Err(Wrong::Malformed.into());
+                            return Err(Wrong::malformed().into());
                         };
                         let mut telescope = self.telescope_of(closure)?;
                         for position in 0..given.count() {
@@ -181,7 +181,7 @@ impl<'s> Typing<'s> {
                                 .state()
                                 .region()
                                 .value(given.start() + position)
-                                .ok_or(Wrong::Malformed)?;
+                                .ok_or(Wrong::malformed())?;
                             self.give(&mut telescope, argument)?;
                         }
                         Some(self.call_result(Value::Rigid(rigid), &telescope)?)
@@ -214,7 +214,7 @@ impl<'s> Typing<'s> {
                         .state()
                         .region()
                         .value(given.start() + position)
-                        .ok_or(Wrong::Malformed)?;
+                        .ok_or(Wrong::malformed())?;
                     self.give(&mut telescope, argument)?;
                 }
                 Some(self.result(&telescope)?)

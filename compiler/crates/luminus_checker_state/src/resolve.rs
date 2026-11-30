@@ -196,7 +196,7 @@ fn through<'s>(
                     return match reached {
                         Some(stands) => Ok((stands, taken)),
                         None => Err(crate::checker::Stop::Refusal(
-                            luminus_rules::Wrong::Malformed.into(),
+                            luminus_rules::Wrong::malformed().into(),
                         )),
                     };
                 };

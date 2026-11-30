@@ -319,7 +319,7 @@ fn view_relation(
         return Ok(Relation::Doubt("a view and a step of one cell".to_string()));
     };
     if asked.count() != held.count() {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     }
     for position in 0..asked.count() {
         let one = check.argument_at(asked, position)?;
@@ -496,7 +496,7 @@ impl Numbers<'_, '_> {
             Role::TruncatedDifference,
             &[high, low],
         )?
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
     }
 }
 

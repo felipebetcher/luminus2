@@ -202,7 +202,7 @@ impl<'s> Check<'s> {
                 .unwrap_or(Arguments::NONE);
             for index in parameters..given.count() {
                 let index = self.state().region().value(given.start() + index);
-                if self.occurs(reading, index.ok_or(Wrong::Malformed)?, false)? {
+                if self.occurs(reading, index.ok_or(Wrong::malformed())?, false)? {
                     return Ok(Some((of.global().member(), None)));
                 }
             }
@@ -315,7 +315,7 @@ impl<'s> Check<'s> {
                 .state()
                 .region()
                 .value(given.start() + position)
-                .ok_or(Wrong::Malformed)
+                .ok_or(Wrong::malformed())
         };
         match self.state().declaration(self.work(), node.global()) {
             Some(Declaration::Former { parameters, .. }) => {
@@ -403,7 +403,7 @@ impl<'s> Check<'s> {
                     let positive = self.positive_parameters(reading, mention)?;
                     for position in 0..arguments.count() {
                         let value = self.state().region().value(arguments.start() + position);
-                        let value = value.ok_or(Wrong::Malformed)?;
+                        let value = value.ok_or(Wrong::malformed())?;
                         let stands = if positive.get(position as usize).copied().unwrap_or(false) {
                             self.strictly(reading, value)?
                         } else {
@@ -473,7 +473,7 @@ impl<'s> Check<'s> {
             return Ok(!self.occurs(reading, whole, false)?);
         };
         let Some(Elimination::Match(closure)) = chain[first].1 else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let after: Vec<Elimination> = chain[first + 1..]
             .iter()
@@ -534,7 +534,9 @@ impl<'s> Check<'s> {
         let (written, default) = self.state().match_branches(self.work(), node)?;
         let mut arms: Vec<(Arm, Vec<Value>)> = Vec::new();
         for (number, _) in written {
-            let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
+            let constructor = *constructors
+                .get(number as usize)
+                .ok_or(Wrong::malformed())?;
             let constructed = self.constructed(former, constructor, node.environment())?;
             let fields = constructed
                 .fields
@@ -634,7 +636,7 @@ impl<'s> Check<'s> {
         reading.sought = sought;
         reading.opened = opened;
         reading.matches = matches;
-        let (_, found) = reading.assumed.pop().ok_or(Wrong::Malformed)?;
+        let (_, found) = reading.assumed.pop().ok_or(Wrong::malformed())?;
         outcome?;
         if reading.leaned >= depth {
             reading.leaned = usize::MAX;

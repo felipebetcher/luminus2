@@ -139,11 +139,11 @@ pub(crate) fn binder<'s>(
     let mut parts = [None; 3];
     for (position, part) in parts.iter_mut().enumerate() {
         let value =
-            type_argument(check, fuel_type, position)?.ok_or(luminus_rules::Wrong::Malformed)?;
+            type_argument(check, fuel_type, position)?.ok_or(luminus_rules::Wrong::malformed())?;
         *part = check.unknown_held(value)?;
     }
     let [Some(of), Some(less), Some(measure)] = parts else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let mut candidates = Vec::new();
     for (below, above) in tests {
@@ -253,7 +253,7 @@ pub(crate) fn fueled_type<'s>(
         },
     );
     let (typed, _) = typed?;
-    let made = made.ok_or(luminus_rules::Wrong::Malformed)?;
+    let made = made.ok_or(luminus_rules::Wrong::malformed())?;
     Ok((typed, made, count))
 }
 
@@ -539,7 +539,7 @@ fn role_member<'s>(
     name: Role,
 ) -> Stopping<(&'s std::sync::Arc<luminus_rules::terms::Block>, Member)> {
     let found = check.state.role(name);
-    Ok(found.ok_or(luminus_rules::Wrong::Malformed)?)
+    Ok(found.ok_or(luminus_rules::Wrong::malformed())?)
 }
 
 /// The body of a join point with a fuel begins: its calls are kept from
@@ -607,9 +607,9 @@ pub(crate) fn ends(
     let fuel = check.pop_frame::<Fuel>()?;
     let measured = &fuel.members[0];
     let Callee::Join(join) = measured.callee else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
-    let binder = measured.binder.ok_or(luminus_rules::Wrong::Malformed)?;
+    let binder = measured.binder.ok_or(luminus_rules::Wrong::malformed())?;
     if let Some(order) = luminus_checker_state::termination::join_order(calls, place) {
         // The list goes down: the fuel is passed as it is.
         let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
@@ -857,7 +857,7 @@ fn goes_down(
     }
     let mut decided = 0;
     for measured in &part.members {
-        let binder = measured.binder.ok_or(luminus_rules::Wrong::Malformed)?;
+        let binder = measured.binder.ok_or(luminus_rules::Wrong::malformed())?;
         for call in &measured.calls {
             let below = luminus_checker_state::checker::where_entry_stands(
                 check,
@@ -880,16 +880,16 @@ fn goes_down(
 /// and none where the search spent its budget.
 fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result<(), NotBelow>> {
     let Some(asked) = check.entry_type(call.fuel) else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let smaller_measure = measure_of(check, asked)?;
     let fuel = Value::Local(binder);
     let fuel_type = check.local_type(binder);
     let Some((fields, _)) = luminus_checker_report::printer::field_signs(check, fuel_type)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let Some(telescope) = fields.telescope else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let below_type = check.parameter(&telescope)?;
     let mut binders = check.telescope(below_type)?;
@@ -1088,7 +1088,7 @@ fn steps_at(
     }
     // The measure at the head of the body, over the binders of the
     // caller, as the call's is over what it passes.
-    let binder = measured.binder.ok_or(luminus_rules::Wrong::Malformed)?;
+    let binder = measured.binder.ok_or(luminus_rules::Wrong::malformed())?;
     let fuel_type = check.local_type(binder);
     let measure = measure_of(check, fuel_type)?;
     luminus_checker_state::checker::where_entry_stands(
@@ -1103,7 +1103,7 @@ fn steps_at(
 /// where `m' < m` is decided.
 fn step_at(check: &mut Walking<'_>, binder: Local, call: &Call, measure: Value) -> Stopping<Step> {
     let Some(asked) = check.entry_type(call.fuel) else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let smaller_measure = measure_of(check, asked)?;
     if check.converts_where_it_stands(smaller_measure, measure)? {
@@ -1127,10 +1127,10 @@ fn step_at(check: &mut Walking<'_>, binder: Local, call: &Call, measure: Value) 
 fn below_goal(check: &mut Walking<'_>, binder: Local, smaller_measure: Value) -> Stopping<Value> {
     let fuel_type = check.local_type(binder);
     let Some((fields, _)) = luminus_checker_report::printer::field_signs(check, fuel_type)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let Some(telescope) = fields.telescope else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let below_type = check.parameter(&telescope)?;
     let mut binders = check.telescope(below_type)?;
@@ -1264,7 +1264,7 @@ fn solve_call(check: &mut Walking<'_>, call: &Call, value: Value) -> Stopping<()
 fn solve(check: &mut Walking<'_>, unknown: Unknown, value: Value) -> Stopping<()> {
     match check.solve_to(unknown, value, None)? {
         Ok(()) => crate::steps::drain(check),
-        Err(_) => Err(luminus_rules::Wrong::Malformed.into()),
+        Err(_) => Err(luminus_rules::Wrong::malformed().into()),
     }
 }
 
@@ -1405,7 +1405,7 @@ fn walk_part<'s>(
     for (&member, &source) in members.iter().zip(sources) {
         let statement = in_statement(check, statements, source.statement);
         let function =
-            own_function(statement, source.value).ok_or(luminus_rules::Wrong::Malformed)?;
+            own_function(statement, source.value).ok_or(luminus_rules::Wrong::malformed())?;
         let names = binder_names(statement, function);
         let type_ = declared_type(check, member)?;
         let (typed, made, position) = fueled_type(check, function, type_, &names)?;
@@ -1436,7 +1436,7 @@ fn walk_part<'s>(
                     let before = std::mem::replace(&mut fuel.current, at);
                     ((), Box::new(move |fuel| fuel.current = before))
                 })
-                .ok_or(luminus_rules::Wrong::Malformed)?;
+                .ok_or(luminus_rules::Wrong::malformed())?;
             let function = walk_fueled(check, statements, again)?;
             check.logs.bodies.push((again.fueled, function));
         }
@@ -1482,7 +1482,7 @@ fn declared_type(check: &mut Walking<'_>, member: Member) -> Stopping<Value> {
             luminus_rules::terms::Declaration::Definition { type_, .. }
             | luminus_rules::terms::Declaration::Declared { type_ },
         ) => type_,
-        _ => return Err(luminus_rules::Wrong::Malformed.into()),
+        _ => return Err(luminus_rules::Wrong::malformed().into()),
     };
     Ok(check.evaluate(type_, luminus_rules::Environment::EMPTY)?)
 }
@@ -1518,7 +1518,7 @@ fn walk_fueled<'s>(
     again: &Again<'s>,
 ) -> Stopping<Typed> {
     let statement = in_statement(check, statements, again.source.statement);
-    let body = function_body(statement, again.function).ok_or(luminus_rules::Wrong::Malformed)?;
+    let body = function_body(statement, again.function).ok_or(luminus_rules::Wrong::malformed())?;
     let label = match statement.expression(again.function) {
         luminus_syntax::Expression::Function { name, .. } => name,
         _ => None,
@@ -1629,7 +1629,7 @@ fn rewritten<'s>(
                                 |check, parameter| {
                                     if parameter.position < count {
                                         let Value::Local(local) = locals[parameter.position] else {
-                                            return Err(luminus_rules::Wrong::Malformed.into());
+                                            return Err(luminus_rules::Wrong::malformed().into());
                                         };
                                         let typed =
                                             check.variable(luminus_rules::Fresh::NEW, local)?;

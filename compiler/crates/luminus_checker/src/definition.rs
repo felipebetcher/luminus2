@@ -1363,7 +1363,7 @@ fn state_instance(
                     address => {
                         let (run, writer) = check.below.state_and_rules();
                         let Some(block) = run.block_at(address) else {
-                            return Err(luminus_rules::Wrong::Malformed.into());
+                            return Err(luminus_rules::Wrong::malformed().into());
                         };
                         writer.import(block, member)
                     }
@@ -1962,7 +1962,7 @@ fn declaration_converts(
     first: usize,
 ) -> Stopping<()> {
     let Some(Declaration::Declared { type_ }) = check.writer().declaration(member) else {
-        return Err(Wrong::Malformed.into());
+        return Err(Wrong::malformed().into());
     };
     let environment = check.writer().environment_now();
     let declared_type = check.evaluate(type_, environment)?;
@@ -1980,7 +1980,7 @@ fn define_ahead(
     first: usize,
 ) -> Stopping<luminus_rules::Declared> {
     let Some(Declaration::Declared { type_ }) = check.writer().declaration(member) else {
-        return Err(Wrong::Malformed.into());
+        return Err(Wrong::malformed().into());
     };
     body(check, member, value, first)?;
     let environment = check.writer().environment_now();
@@ -2138,7 +2138,7 @@ fn definition_of<'s>(
                 .and_then(|written| finish(check, first).map(|()| written))
             })?;
         if member.is_none() || written.signature.is_none() {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         }
         let run = &mut check.below.state;
         let type_ = written.typed.type_();
@@ -2260,7 +2260,7 @@ pub(crate) fn type_in_block(
         closed,
         None,
     )?;
-    check.state.self_type().ok_or(Wrong::Malformed.into())
+    check.state.self_type().ok_or(Wrong::malformed().into())
 }
 
 /// A `type`, whose label names it in its body from its former on.
@@ -2306,7 +2306,7 @@ fn type_labelled(
         constructors: declared,
     } = statement.expression(node)
     else {
-        return Err(Wrong::Malformed.into());
+        return Err(Wrong::malformed().into());
     };
     // The class of the type is known with its last constructor.
     check.declares_types();
@@ -2329,7 +2329,7 @@ fn type_labelled(
         Some(member) => {
             // The type the declaration wrote is the type of the former.
             let Some(Declaration::Declared { type_ }) = check.writer().declaration(member) else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             let environment = check.writer().environment_now();
             let declared = check.evaluate(type_, environment)?;
@@ -2718,7 +2718,7 @@ fn at_parameters(
         count,
         |check, parameter| {
             let Value::Local(local) = check.state.scope()[depth + parameter.position].local else {
-                return Err(Stop::from(luminus_rules::Wrong::Malformed));
+                return Err(Stop::from(luminus_rules::Wrong::malformed()));
             };
             Ok::<_, Stop>(check.variable(Fresh::NEW, local)?)
         },

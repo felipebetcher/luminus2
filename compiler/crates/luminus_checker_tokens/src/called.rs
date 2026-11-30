@@ -68,7 +68,7 @@ pub(crate) type WalkEntry<'e, L> =
 /// tokens writes gives values and parts it walked, never a part of the
 /// source, so one is malformed.
 pub(crate) fn no_entry<L>(_: &mut L, _: Node, _: Node, _: Parameter, _: &Sign) -> Stopping<Answer> {
-    Err(luminus_rules::Wrong::Malformed.into())
+    Err(luminus_rules::Wrong::malformed().into())
 }
 
 /// The rule of a call of a function of the library, over operands the
@@ -650,7 +650,7 @@ pub fn refuted_body(
                     return Ok(Tried::Kept(typed));
                 }
                 luminus_rules::SplitStep::AsksBranch(_) | luminus_rules::SplitStep::Ends(_) => {
-                    return Err(luminus_rules::Wrong::Malformed.into());
+                    return Err(luminus_rules::Wrong::malformed().into());
                 }
             };
         }

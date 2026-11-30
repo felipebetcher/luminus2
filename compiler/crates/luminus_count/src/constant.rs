@@ -185,7 +185,7 @@ impl<'s> Counting<'s> {
                     if let LiteralNode::List { items, .. } = self.state().region()[literal] {
                         for at in 0..items.count() {
                             let item = self.state().region().value(items.start() + at);
-                            work.push((item.ok_or(Wrong::Malformed)?, None));
+                            work.push((item.ok_or(Wrong::malformed())?, None));
                         }
                     }
                 }
@@ -212,10 +212,10 @@ impl<'s> Counting<'s> {
                             })?;
                             let former = self
                                 .evaluating(|machine, work| machine.former_of(work, node.global()))
-                                .ok_or(Wrong::Malformed)?;
+                                .ok_or(Wrong::malformed())?;
                             let parameters = match self.state().declaration(self.work(), former) {
                                 Some(Declaration::Former { parameters, .. }) => parameters,
-                                _ => return Err(Wrong::Malformed.into()),
+                                _ => return Err(Wrong::malformed().into()),
                             };
                             (Some(self.telescope(type_)?), parameters)
                         }
@@ -321,7 +321,7 @@ impl<'s> Counting<'s> {
                 .state()
                 .region()
                 .value(parts.start() + at)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             let Some(telescope) = telescope
                 .as_mut()
                 .filter(|telescope| telescope.given() < telescope.count())

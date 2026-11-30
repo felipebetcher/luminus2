@@ -284,7 +284,7 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
         _ => None,
     };
     let Some(walk) = walk else {
-        return Err(Stop::Refusal(luminus_rules::Wrong::Malformed.into()));
+        return Err(Stop::Refusal(luminus_rules::Wrong::malformed().into()));
     };
     // A call of a loop ends its path: no statement binds what it gives.
     let jump = matches!(walk.step, Taken::Walk(Step::Turn { .. }));
@@ -423,7 +423,7 @@ fn solved_meanwhile(
     at: At,
 ) -> Stopping<()> {
     let Some(type_) = check.entry_type(placeholder) else {
-        return Err(Stop::Refusal(luminus_rules::Wrong::Malformed.into()));
+        return Err(Stop::Refusal(luminus_rules::Wrong::malformed().into()));
     };
     luminus_checker_asking::woken::fits(check, typed.type_(), type_, at)?;
     match check.given_for_solved(placeholder, typed) {
@@ -449,20 +449,20 @@ impl<'s> Step<'s> {
         match (self, choice) {
             (Self::Check { node, expected }, Choice::OwnTuple) => {
                 let Expression::Tuple { entries } = statement.expression(node) else {
-                    return Err(luminus_rules::Wrong::Malformed.into());
+                    return Err(luminus_rules::Wrong::malformed().into());
                 };
                 let typed = tuple_of_its_fields(check, node, entries)?;
                 checked(check, node, typed, expected)
             }
             (Self::Check { node, expected }, Choice::Lambda) => {
                 let Expression::Lambda { parameters, body } = statement.expression(node) else {
-                    return Err(luminus_rules::Wrong::Malformed.into());
+                    return Err(luminus_rules::Wrong::malformed().into());
                 };
                 crate::expression::walked_lambda(check, node, parameters, body, expected)
             }
             (Self::Check { node, expected }, Choice::Number) => {
                 let Expression::Number(token) = statement.expression(node) else {
-                    return Err(luminus_rules::Wrong::Malformed.into());
+                    return Err(luminus_rules::Wrong::malformed().into());
                 };
                 crate::literals::number(check, node, token, Some(expected), true)
             }
@@ -488,7 +488,7 @@ impl<'s> Step<'s> {
                 )?;
                 checked(check, node, typed, expected)
             }
-            _ => Err(luminus_rules::Wrong::Malformed.into()),
+            _ => Err(luminus_rules::Wrong::malformed().into()),
         }
     }
 
@@ -564,7 +564,7 @@ impl<'s> Taken<'s> {
     fn chosen(self, check: &mut Walking<'s>, choice: Choice) -> Stopping<Typed> {
         match self {
             Self::Walk(step) => step.chosen(check, choice),
-            Self::Tokens(_) => Err(luminus_rules::Wrong::Malformed.into()),
+            Self::Tokens(_) => Err(luminus_rules::Wrong::malformed().into()),
         }
     }
 

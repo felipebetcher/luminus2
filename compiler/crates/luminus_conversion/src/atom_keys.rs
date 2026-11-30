@@ -319,7 +319,7 @@ impl<'s> Converting<'s> {
         let key = match node.elimination() {
             Some(Elimination::Match(closure)) => {
                 let Some(waited) = node.eliminated() else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 let closure = self.state().region()[closure];
                 let (branches, default) =
@@ -329,7 +329,7 @@ impl<'s> Converting<'s> {
             }
             Some(Elimination::Take(..)) => {
                 let Some(waited) = node.eliminated() else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 self.waited_key(keys, waited)?
                     .map(|waited| keys.number(KeyPart::Taken(waited)))

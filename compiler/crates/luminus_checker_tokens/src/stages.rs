@@ -180,7 +180,7 @@ pub(crate) fn staged(
             // (`language/tokens.md`, Where the search runs): one whose
             // class is still not known waits for what it is stuck on.
             let Purpose::Token { mark, .. } = open.role else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
             let unknown_class = matches!(
                 check.held(mark, open.type_, luminus_rules::Held::Linear),
@@ -313,7 +313,7 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
             Some(held) => held,
             None => match path {
                 Some((local, _)) => check.local_type(local),
-                None => return Err(luminus_rules::Wrong::Malformed.into()),
+                None => return Err(luminus_rules::Wrong::malformed().into()),
             },
         };
         let tried = luminus_checker_state::checker::attempt(check, |check| {
@@ -409,7 +409,7 @@ pub fn propositions_with_unknowns(check: &mut Tokens<'_>, since: usize) -> Stopp
             continue;
         }
         let unknown = entry.unknown;
-        let type_ = check.entry_type(unknown).ok_or(Wrong::Malformed)?;
+        let type_ = check.entry_type(unknown).ok_or(Wrong::malformed())?;
         // A fact is the search's: it unified its open arguments with
         // each fact in scope when the statement ended.
         if in_own_scope(check, unknown, |check, _| {
@@ -479,7 +479,7 @@ pub(crate) fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) 
                 luminus_checker_state::checker::give_up(check, trial);
             }
             let (unknown, type_) = open[choices.len() - 1];
-            let top = choices.last_mut().ok_or(Wrong::Malformed)?;
+            let top = choices.last_mut().ok_or(Wrong::malformed())?;
             let Some(&(value, held)) = top.found.get(top.next) else {
                 choices.pop();
                 continue;
@@ -493,7 +493,7 @@ pub(crate) fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) 
                 )
             })??;
             if fits && drain(check).is_ok() {
-                choices.last_mut().ok_or(Wrong::Malformed)?.trial = Some(trial);
+                choices.last_mut().ok_or(Wrong::malformed())?.trial = Some(trial);
                 break;
             }
             luminus_checker_state::checker::give_up(check, trial);
@@ -704,7 +704,7 @@ pub fn pressed<'s, L: crate::layer::ReachesTokens<'s>, T>(
         // A step waits only on an unknown not solved, and one pressed is
         // solved, or the press said so.
         if asked.contains(&on) || !open(check) {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         }
         asked.push(on);
         asked_for(check.tokens(), &[on])?;
@@ -912,7 +912,7 @@ impl Open {
         }
         Ok(Some(Self {
             unknown: entry.unknown,
-            type_: check.entry_type(entry.unknown).ok_or(Wrong::Malformed)?,
+            type_: check.entry_type(entry.unknown).ok_or(Wrong::malformed())?,
             at: entry.place.at,
             role: entry.role.clone(),
         }))
@@ -1032,7 +1032,7 @@ pub(crate) fn default(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping<(
         ..
     }) = open.role
     else {
-        return Err(Wrong::Malformed.into());
+        return Err(Wrong::malformed().into());
     };
     let (unknown, at) = (open.unknown, open.at);
     let place = luminus_checker_state::checker::unknowns(check)

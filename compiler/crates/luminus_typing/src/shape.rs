@@ -358,7 +358,7 @@ impl<'s> Typing<'s> {
             }
             Value::Neutral(neutral) => Shape::Neutral(neutral),
             Value::Literal(literal) => Shape::Literal(literal),
-            Value::Suspended(_) => return Err(Wrong::Malformed),
+            Value::Suspended(_) => return Err(Wrong::malformed()),
         };
         Ok((shape, value))
     }
@@ -709,7 +709,7 @@ impl<'s> Typing<'s> {
         }
         let node = self.closure_of(telescope);
         let (_, _, Some(term)) = self.state().shape(self.work(), node)? else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         Ok(Body(ClosureNode::new(
             node.instance(),
@@ -758,7 +758,7 @@ impl<'s> Typing<'s> {
         let values = (0..arguments.count())
             .map(|at| self.state().region().value(arguments.start() + at))
             .collect::<Option<Vec<_>>>()
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         Ok(Some((function, values)))
     }
 
@@ -773,11 +773,11 @@ impl<'s> Typing<'s> {
                 Step::Unfold => self.weak_head(value)?,
                 Step::Function | Step::Argument(_) => {
                     let (function, mut arguments) =
-                        self.application(value)?.ok_or(Wrong::Malformed)?;
+                        self.application(value)?.ok_or(Wrong::malformed())?;
                     match step {
                         Step::Argument(position) => {
                             if *position as usize >= arguments.len() {
-                                return Err(Wrong::Malformed);
+                                return Err(Wrong::malformed());
                             }
                             arguments.swap_remove(*position as usize)
                         }
@@ -805,11 +805,11 @@ impl<'s> Typing<'s> {
             let unfolded = self.weak_head(value)?;
             return self.nested(|check| check.replaced(unfolded, rest, new));
         }
-        let (mut function, mut arguments) = self.application(value)?.ok_or(Wrong::Malformed)?;
+        let (mut function, mut arguments) = self.application(value)?.ok_or(Wrong::malformed())?;
         let at = match step {
             Step::Argument(position) => arguments
                 .get_mut(*position as usize)
-                .ok_or(Wrong::Malformed)?,
+                .ok_or(Wrong::malformed())?,
             _ => &mut function,
         };
         *at = self.nested(|check| check.replaced(*at, rest, new))?;
@@ -832,7 +832,7 @@ impl<'s> Typing<'s> {
         let Form::Match { scrutinee, .. } =
             self.state().form(self.work(), node.instance(), node.term())
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let Some(index) = self.variable_replaced(node.instance(), scrutinee, node.environment())?
         else {
@@ -854,7 +854,7 @@ impl<'s> Typing<'s> {
         let Form::Match { branches, .. } =
             self.state().form(self.work(), node.instance(), node.term())
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         // A term, and where it stands in the `match`.
         let mut work: Vec<(luminus_terms::Term, Inside)> = Vec::new();
@@ -899,7 +899,7 @@ impl<'s> Typing<'s> {
             self.state()
                 .form(self.work(), closure.instance(), closure.term())
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         match statements.read(reader.cursor) {
             Some((SequenceStatement::Take { value, .. }, _)) => {
@@ -953,7 +953,7 @@ impl<'s> Typing<'s> {
                     .state()
                     .region()
                     .value(start + position)
-                    .ok_or(Wrong::Malformed)?,
+                    .ok_or(Wrong::malformed())?,
             };
             self.give_value(&mut sequence, kept)?;
         }
@@ -976,11 +976,11 @@ impl<'s> Typing<'s> {
             self.state()
                 .form(self.work(), closure.instance(), closure.term())
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let Some((SequenceStatement::Take { type_, .. }, _)) = statements.read(reader.cursor)
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         Ok(self.evaluating(|machine, work| {
             machine.evaluate(work, closure.instance(), type_, reader.sequence.inside())
@@ -1086,14 +1086,14 @@ impl<'s> Typing<'s> {
         if hypotheses == 0 {
             return Ok(Vec::new());
         }
-        let frame = environment.frame().ok_or(Wrong::Malformed)?;
+        let frame = environment.frame().ok_or(Wrong::malformed())?;
         let start = self.state().region()[frame].start();
         (fields..fields + hypotheses)
             .map(|at| {
                 self.state()
                     .region()
                     .value(start + at as u32)
-                    .ok_or(Wrong::Malformed)
+                    .ok_or(Wrong::malformed())
             })
             .collect()
     }
@@ -1116,7 +1116,7 @@ impl<'s> Typing<'s> {
             self.state()
                 .form(self.work(), sequence.instance(), sequence.term())
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let Some((
             SequenceStatement::Take {
@@ -1125,18 +1125,18 @@ impl<'s> Typing<'s> {
             _,
         )) = statements.read(arms.cursor)
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let branch = match arm {
             Arm::Constructor(number) => others.get(number),
             Arm::Default => default,
             Arm::Motive | Arm::Respects => None,
         };
-        let branch = branch.ok_or(Wrong::Malformed)?;
+        let branch = branch.ok_or(Wrong::malformed())?;
         let (environment, hypotheses, body) = self.evaluating(|machine, work| {
             let form = machine.branch_form(work, sequence.instance(), branch);
             if form.fields() != values.len() {
-                return Err(Wrong::Malformed);
+                return Err(Wrong::malformed());
             }
             let given = machine.values().reserve(values.len());
             for (position, value) in values.iter().enumerate() {
@@ -1171,7 +1171,7 @@ impl<'s> Typing<'s> {
             self.state()
                 .form(self.work(), stopped.instance(), stopped.term())
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let (slots, at) = (statements.slots() as usize, statements.at(cursor));
         let before = self.state().names_before(self.work(), stopped, cursor)?;
@@ -1239,7 +1239,7 @@ impl<'s> Typing<'s> {
             self.state()
                 .form(self.work(), closure.instance(), closure.term())
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let Some((statement, next)) = statements.read(reader.cursor) else {
             return Ok(None);
@@ -1311,7 +1311,7 @@ impl<'s> Typing<'s> {
                     let mut telescope = self.telescope(type_).map_err(|refusal| match refusal {
                         luminus_work::run::Refusal::Wrong(wrong)
                         | luminus_work::run::Refusal::Differs(wrong, _) => wrong,
-                        luminus_work::run::Refusal::Stuck(_) => Wrong::Malformed,
+                        luminus_work::run::Refusal::Stuck(_) => Wrong::malformed(),
                     })?;
                     for name in names {
                         let parameter = self.parameter(&telescope)?;
@@ -1411,28 +1411,28 @@ impl<'s> Typing<'s> {
                             default,
                             number,
                         )
-                        .ok_or(Wrong::Malformed)?;
+                        .ok_or(Wrong::malformed())?;
                         let branch_fields = self
                             .state()
                             .branch_form(self.work(), closure.instance(), branch)
                             .fields();
                         let fields = (given.count() as usize)
                             .checked_sub(branch_fields)
-                            .ok_or(Wrong::Malformed)?;
+                            .ok_or(Wrong::malformed())?;
                         let values: Vec<_> = (fields as u32..given.count())
                             .map(|at| self.state().region().value(given.start() + at))
                             .collect::<Option<_>>()
-                            .ok_or(Wrong::Malformed)?;
+                            .ok_or(Wrong::malformed())?;
                         return Ok(Some(StatementShape::Other(
                             self.other_branch(&arms, arm, &values)?.0,
                         )));
                     }
                     let parameters = (given.count() as usize)
                         .checked_sub(names.len() - hypotheses.len())
-                        .ok_or(Wrong::Malformed)?;
+                        .ok_or(Wrong::malformed())?;
                     for field in parameters as u32..given.count() {
                         let field = self.state().region().value(given.start() + field);
-                        self.give_value(&mut reader.sequence, field.ok_or(Wrong::Malformed)?)?;
+                        self.give_value(&mut reader.sequence, field.ok_or(Wrong::malformed())?)?;
                     }
                     self.stated_hypotheses(closure.instance(), &hypotheses, &mut reader.sequence)?;
                     return Ok(Some(StatementShape::Fields));
@@ -1533,10 +1533,10 @@ impl<'s> Typing<'s> {
             self.state()
                 .form(self.work(), closure.instance(), closure.term())
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         if statements.read(reader.cursor).is_some() {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         Ok(Body(ClosureNode::new(
             closure.instance(),

@@ -116,7 +116,7 @@ pub(crate) fn transport<'s>(
             check.push_frame(Front::Writing(writing));
             let walked = check_against(check, *body, expected);
             let Front::Writing(writing) = check.pop_frame::<Front>()? else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
             writing.finish(check, depth, walked?)
         },

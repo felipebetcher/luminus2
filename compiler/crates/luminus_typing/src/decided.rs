@@ -124,11 +124,11 @@ impl<'s> Typing<'s> {
         let Value::FunctionType(closure) =
             self.evaluating(|machine, work| machine.force(work, goal))?
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let mut telescope = self.telescope_of(closure)?;
         if telescope.count() < locals {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         let mut types = Vec::with_capacity((telescope.count() - locals) as usize);
         for place in 0..telescope.count() {

@@ -659,7 +659,7 @@ fn folded(check: &mut Walking<'_>, sum: Sum, meet: Domain, of: Expected) -> Stop
                 let right = check.nested(|check| folded(check, right, meet, of))?;
                 let operator = operator.unwrap_or(TokenKind::Plus);
                 let operation = Operation::of_arithmetic(operator)
-                    .ok_or_else(|| Stop::from(luminus_rules::Wrong::Malformed))?;
+                    .ok_or_else(|| Stop::from(luminus_rules::Wrong::malformed()))?;
                 let spelling = Spelling::Operator(operator);
                 let part = luminus_rules::Typing::part_apart(check, |check| {
                     arithmetic(
@@ -1116,7 +1116,7 @@ fn addresses(
     }
     let [left, right]: [Operand; 2] = numbers
         .try_into()
-        .map_err(|_| Stop::from(luminus_rules::Wrong::Malformed))?;
+        .map_err(|_| Stop::from(luminus_rules::Wrong::malformed()))?;
     let equal = move |check: &mut Walking<'_>| {
         let function = library(check, node, Role::Equal, form)?;
         call_written(

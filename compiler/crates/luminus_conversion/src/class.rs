@@ -427,12 +427,12 @@ impl<'s> Converting<'s> {
             .state()
             .region()
             .value(arguments.start())
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         let length = self
             .state()
             .region()
             .value(arguments.start() + 1)
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         if self
             .closed_natural(length)?
             .is_some_and(|words| words.is_empty())
@@ -479,7 +479,7 @@ impl<'s> Converting<'s> {
                 let mut telescope = self.telescope(declared)?;
                 for position in 0..arguments.count() {
                     let argument = self.state().region().value(arguments.start() + position);
-                    self.give(&mut telescope, argument.ok_or(Wrong::Malformed)?)?;
+                    self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
                 }
                 self.result(&telescope)?
             }
@@ -513,7 +513,10 @@ impl<'s> Converting<'s> {
         for position in 0..left.count().min(count) {
             let one = self.state().region().value(left.start() + position);
             let other = self.state().region().value(right.start() + position);
-            let (one, other) = (one.ok_or(Wrong::Malformed)?, other.ok_or(Wrong::Malformed)?);
+            let (one, other) = (
+                one.ok_or(Wrong::malformed())?,
+                other.ok_or(Wrong::malformed())?,
+            );
             if !self.conversion(one, other)?.is_equal() {
                 return Ok(false);
             }

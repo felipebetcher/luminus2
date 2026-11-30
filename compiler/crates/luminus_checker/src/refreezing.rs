@@ -33,13 +33,13 @@ pub(crate) fn frozen_again(
         types: Vec::new(),
     };
     let Some(instance) = instance_of(check, Role::Freezable, &asked, Applied::Nothing)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let freezes = instance_mentioned(check, &instance)?;
     let Some(index) =
         luminus_checker_search::decisions::field_index(check, freezes.type_(), "freeze")?
     else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let freeze = luminus_checker_tokens::checked::field_written(check, freezes, index as u32)?;
     let at = value_operand(check, node, address)?;

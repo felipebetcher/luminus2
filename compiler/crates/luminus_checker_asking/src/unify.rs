@@ -549,10 +549,10 @@ fn solved_with(
     let searched = match &entry.role {
         Purpose::Late => true,
         Purpose::Token { mark, .. } => {
-            let (mark, type_) = (*mark, check.entry_type(unknown).ok_or(Wrong::Malformed)?);
+            let (mark, type_) = (*mark, check.entry_type(unknown).ok_or(Wrong::malformed())?);
             answered_by_search(check, mark, type_).map_err(|stop| match stop {
                 Stop::Refusal(Refusal::Wrong(wrong)) => wrong,
-                _ => Wrong::Malformed,
+                _ => Wrong::malformed(),
             })?
         }
         _ => false,
@@ -561,7 +561,7 @@ fn solved_with(
         return Ok(Solving::Waits(unknown));
     }
     let made_under = entry.refined;
-    let home = check.entry_environment(unknown).ok_or(Wrong::Malformed)?;
+    let home = check.entry_environment(unknown).ok_or(Wrong::malformed())?;
     // A branch entered since the unknown was made does not solve it with
     // a variable the branch learned the value of.
     if made_under != check.refinement() {
@@ -2223,7 +2223,7 @@ pub fn cannot_infer(check: &mut Asking<'_>, unknown: Unknown) -> Stop {
         .get(unknown)
         .cloned()
     else {
-        return Wrong::Malformed.into();
+        return Wrong::malformed().into();
     };
     let message = open_message(&entry.role);
     check.state.error_found_by(

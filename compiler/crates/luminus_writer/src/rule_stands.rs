@@ -831,13 +831,13 @@ impl<'s> Writing<'s> {
         let former =
             self.evaluating(|machine, work| machine.evaluate(work, instance, type_, environment))?;
         let Value::Rigid(former) = former else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let mention = self.state().region()[former].mention();
         let constructor = self
             .state()
             .constructor_mention(self.work(), mention, number)
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         Ok(self
             .state_mut()
             .values()
@@ -853,7 +853,7 @@ impl<'s> Writing<'s> {
     ) -> Asked<'s, Option<RuleRefused>> {
         for &condition in &rule.conditions {
             let Value::Local(local) = opened.variables[condition as usize] else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             let type_ = self.state().region()[local].type_();
             // The condition of an equation is a proposition; that of a
@@ -906,14 +906,14 @@ impl<'s> Writing<'s> {
             // rest, or `.Nil`, read off the `List` the list is of.
             Written::List { list, from } => {
                 let Form::List { type_, items } = rule.lemma.form(list) else {
-                    return Err(Wrong::Malformed.into());
+                    return Err(Wrong::malformed().into());
                 };
                 let number = usize::from(items.len() > from as usize);
                 self.list_constructor(instance, type_, environment, number)?
             }
         };
         let Key::Applied { arity, call, .. } = rule.keys[position] else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let mut next = position + 1;
         // Whether a call inside an argument was opened.
@@ -1041,7 +1041,7 @@ impl<'s> Writing<'s> {
         let joined = (|| {
             for ((side, parameter), at) in &defined {
                 let Value::Local(local) = sides[*side].variables[*parameter as usize] else {
-                    return Err(Wrong::Malformed.into());
+                    return Err(Wrong::malformed().into());
                 };
                 let (mut changed, mut splits) = (false, None);
                 let (value, _) = self.pattern_at(
@@ -1065,7 +1065,7 @@ impl<'s> Writing<'s> {
             } else {
                 match self.left_side(host, &sides[0], Some((position, by_inner)), None)? {
                     Computed::Value(value) => value,
-                    _ => return Err(Wrong::Malformed.into()),
+                    _ => return Err(Wrong::malformed().into()),
                 }
             };
             let right = host.right()?;
@@ -1109,7 +1109,7 @@ impl<'s> Writing<'s> {
             .variables
             .iter()
             .position(|variable| *variable == Value::Local(local))
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         let type_ = self.state().region()[local].type_();
         let Value::Rigid(former) = self.weak_head(type_)? else {
             return Ok(false);

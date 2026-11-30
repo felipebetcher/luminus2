@@ -145,7 +145,7 @@ impl<'s> Analysis<'s> for Closed {
         let closed = self.closed(entered.event);
         self.closed_parts.insert(entered.event, closed);
         if paths.standing_of(entered).is_some() {
-            let start = self.start.take().ok_or(Wrong::Malformed)?;
+            let start = self.start.take().ok_or(Wrong::malformed())?;
             if check.count.faults.len() == start.faults
                 && self.new_values == start.new_values
                 && self.refused_uses == start.refused_uses
@@ -172,9 +172,9 @@ impl<'s> Analysis<'s> for Closed {
             ..
         } = events[index]
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
-        let binder = paths.binders.last().ok_or(Wrong::Malformed)?;
+        let binder = paths.binders.last().ok_or(Wrong::malformed())?;
         // Whether it is a variable of the program: a binding is closed
         // where its value is, a field where what it is taken out of is
         // (`language/values.md`, What is closed).
@@ -238,7 +238,7 @@ impl<'s> Analysis<'s> for Closed {
         index: usize,
     ) -> Rule<()> {
         let Event::Call { no_term, .. } = events[index] else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         if no_term {
             self.opens += 1;
@@ -259,7 +259,7 @@ impl<'s> Analysis<'s> for Closed {
         _paths: &Paths,
         _place: Spot,
     ) -> Rule<()> {
-        self.start = self.functions.pop().ok_or(Wrong::Malformed)?;
+        self.start = self.functions.pop().ok_or(Wrong::malformed())?;
         Ok(())
     }
 }

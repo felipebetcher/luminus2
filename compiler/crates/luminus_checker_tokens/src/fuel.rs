@@ -212,7 +212,7 @@ pub fn library_applied(
 ) -> Stopping<(Value, Value)> {
     let (run, writer) = check.below.state_and_rules();
     let Some((block, member)) = run.role(name) else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let target = writer.import(block, member);
     Ok(luminus_checker_asking::unify::applied(
@@ -230,7 +230,7 @@ pub fn library_value(check: &mut Tokens<'_>, name: Role, values: &[Value]) -> St
 /// The measure a fuel's type reads: `m` of `Accessible(less, m)`.
 pub fn measure_of(check: &mut Tokens<'_>, type_: Value) -> Stopping<Value> {
     let weak = check.weak_head(type_)?;
-    type_argument(check, weak, 2)?.ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+    type_argument(check, weak, 2)?.ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// The definition of a cycle in work whose fuel a binder is: its type is
@@ -261,7 +261,7 @@ pub(crate) fn member_callee(
 pub(crate) fn node_of(at: At) -> Stopping<luminus_syntax::Node> {
     match at {
         At::Node(node) => Ok(node),
-        _ => Err(luminus_rules::Wrong::Malformed.into()),
+        _ => Err(luminus_rules::Wrong::malformed().into()),
     }
 }
 

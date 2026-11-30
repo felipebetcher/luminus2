@@ -95,7 +95,7 @@ pub(crate) fn started(
                 // they are then, a token as the piece of its field too.
                 let Value::Local(local) = crate::statements::bind_unnamed(check, value, None)?
                 else {
-                    return Err(luminus_rules::Wrong::Malformed.into());
+                    return Err(luminus_rules::Wrong::malformed().into());
                 };
                 given_in_scope.push((number, local));
             }
@@ -160,7 +160,7 @@ pub(crate) fn binding(
     let started = started(check, item, &address, value)?;
     check.given_up(address);
     if !started {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     }
     Ok(true)
 }
@@ -259,7 +259,7 @@ fn whole_empty(
         luminus_names::role_table::Role::Access,
         &[of, address, empty, part],
     )?
-    .ok_or(luminus_rules::Wrong::Malformed)?;
+    .ok_or(luminus_rules::Wrong::malformed())?;
     if !luminus_checker_asking::heads::is_whole(check, type_, part)? {
         return Err(check.state.error_found_by(
             Code::AccessNotWhole,

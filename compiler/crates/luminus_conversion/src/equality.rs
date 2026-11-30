@@ -317,7 +317,7 @@ impl<'s> Converting<'s> {
 
     fn row_by_head(&mut self, equality: Equality) -> Answer<Option<Row>> {
         let Some(Known::Equal { unit, empty }) = self.known_name(equality.former.global()) else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let known = |check: &mut Self, target| -> Answer<Value> {
             let global = check.companion(equality.former.global(), target)?;
@@ -519,7 +519,7 @@ impl<'s> Converting<'s> {
             machine.evaluate(work, instance, *tuple, Environment::EMPTY)
         })?
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let telescope = self.telescope_of(closure)?;
         let row = RowNode::Fields {
@@ -608,7 +608,7 @@ impl<'s> Converting<'s> {
             part,
         } = node
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         match part {
             Part::Binder { constructor, .. } => {
@@ -616,7 +616,7 @@ impl<'s> Converting<'s> {
                     self.side_binders(left, constructor)?,
                     self.side_binders(right, constructor)?,
                 ) else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 self.give_cast(&mut one, &mut other, given)?;
                 let (of_one, of_other) = if one.given() < one.count() {
@@ -652,13 +652,13 @@ impl<'s> Converting<'s> {
                 Ok(self.equal_at(former, sort, one, other))
             }
             Part::Related => {
-                let given = given.ok_or(Wrong::Malformed)?;
+                let given = given.ok_or(Wrong::malformed())?;
                 let value = |check: &Self, position| {
                     check
                         .state()
                         .region()
                         .value(given.start() + position)
-                        .ok_or(Wrong::Malformed)
+                        .ok_or(Wrong::malformed())
                 };
                 let (x, y) = (value(self, 3)?, value(self, 4)?);
                 let one = self.classes_one(left, [x, y], None)?;
@@ -686,10 +686,10 @@ impl<'s> Converting<'s> {
                 let constructor = self
                     .state()
                     .constructor_mention(self.work(), node.mention(), number as usize)
-                    .ok_or(Wrong::Malformed)?;
+                    .ok_or(Wrong::malformed())?;
                 Ok(self.fields_of(node, constructor)?.0)
             }
-            _ => Err(Wrong::Malformed),
+            _ => Err(Wrong::malformed()),
         }
     }
 
@@ -700,7 +700,7 @@ impl<'s> Converting<'s> {
     /// its relation. None for a constructor with no binder.
     pub(crate) fn row_part_binders(&mut self, node: RowNode) -> Answer<Option<Telescope>> {
         let RowNode::Over { left, part, .. } = node else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let telescope = match part {
             Part::Binder { constructor, upto } => {
@@ -712,21 +712,21 @@ impl<'s> Converting<'s> {
             Part::Index { constructor } => self.side_binders(left, Some(constructor))?,
             Part::Related => {
                 let Value::Rigid(rigid) = self.weak_head(left)? else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 let node = self.state().region()[rigid];
                 let ValuesOf::ByRelation(related) = self.values_of(node.global()) else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 let equivalent = self.companion(node.global(), related.equivalent)?;
                 let mention = self.mentioned_here(equivalent, node.mention().reading())?;
                 let declared =
                     self.evaluating(|machine, work| machine.declared_type(work, mention))?;
                 let Value::FunctionType(closure) = self.weak_head(declared)? else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 let mut telescope = self.telescope_of(closure)?;
-                let given = node.arguments().ok_or(Wrong::Malformed)?;
+                let given = node.arguments().ok_or(Wrong::malformed())?;
                 for position in 0..3 {
                     let argument = self.argument_at(given, position)?;
                     self.give(&mut telescope, argument)?;
@@ -750,7 +750,7 @@ impl<'s> Converting<'s> {
         };
         for position in one.given()..values.count() {
             let value = self.state().region().value(values.start() + position);
-            let value = value.ok_or(Wrong::Malformed)?;
+            let value = value.ok_or(Wrong::malformed())?;
             let (before, after) = (self.parameter(one)?, self.parameter(other)?);
             let seen = if self.one_shape_as_written(before, after)? {
                 value
@@ -767,13 +767,13 @@ impl<'s> Converting<'s> {
     /// former.
     fn constructor_declared(&mut self, type_: Value, number: u32) -> Answer<Value> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let node = self.state().region()[rigid];
         let constructor = self
             .state()
             .constructor_mention(self.work(), node.mention(), number as usize)
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         Ok(self.evaluating(|machine, work| machine.declared_type(work, constructor))?)
     }
 
@@ -788,7 +788,7 @@ impl<'s> Converting<'s> {
         let (Value::Rigid(of_type), Value::Rigid(of_result)) =
             (self.weak_head(type_)?, self.weak_head(result)?)
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let (of_type, of_result) = (
             self.state().region()[of_type],
@@ -796,15 +796,15 @@ impl<'s> Converting<'s> {
         );
         let parameters = self.state().parameters(self.work(), of_type.global())?;
         let (Some(at), Some(given)) = (of_type.arguments(), of_result.arguments()) else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         if at.count() != given.count() {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, of_type.mention()))?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let (mut one, mut other) = (self.telescope_of(closure)?, self.telescope_of(closure)?);
         let mut equations = Vec::new();
@@ -842,22 +842,22 @@ impl<'s> Converting<'s> {
         cast_from: Option<Value>,
     ) -> Answer<Value> {
         let Value::Rigid(rigid) = self.weak_head(quotient)? else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let node = self.state().region()[rigid];
         let ValuesOf::ByRelation(related) = self.values_of(node.global()) else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
-        let given = node.arguments().ok_or(Wrong::Malformed)?;
+        let given = node.arguments().ok_or(Wrong::malformed())?;
         let of = self.argument_at(given, 0)?;
         let values = match cast_from {
             Some(from) => {
                 let Value::Rigid(from) = self.weak_head(from)? else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 let from = self.state().region()[from]
                     .arguments()
-                    .ok_or(Wrong::Malformed)?;
+                    .ok_or(Wrong::malformed())?;
                 let from = self.argument_at(from, 0)?;
                 if self.one_shape_as_written(from, of)? {
                     values
@@ -933,7 +933,7 @@ impl<'s> Converting<'s> {
                         .state()
                         .region()
                         .value(arguments.start() + parameters)
-                        .ok_or(Wrong::Malformed)
+                        .ok_or(Wrong::malformed())
                 };
                 let values = [value(self, left)?, value(self, right)?];
                 let of = self.state_mut().values().rigid(type_);
@@ -946,7 +946,7 @@ impl<'s> Converting<'s> {
                 if left != right {
                     return Ok(Some(Row::Type(known(self, empty)?)));
                 }
-                *constructors.get(left as usize).ok_or(Wrong::Malformed)?
+                *constructors.get(left as usize).ok_or(Wrong::malformed())?
             }
             (one, other) => {
                 let [only] = constructors[..] else {
@@ -968,7 +968,7 @@ impl<'s> Converting<'s> {
         let Some(count) = self.fields_of(type_, constructor)?.0.map(|all| all.count()) else {
             // A constructor with no field: the two sides are one.
             let Some(Known::Equal { unit, .. }) = self.known_name(equality.former.global()) else {
-                return Err(Wrong::Malformed);
+                return Err(Wrong::malformed());
             };
             return Ok(Some(Row::Type(known(self, unit)?)));
         };
@@ -976,7 +976,7 @@ impl<'s> Converting<'s> {
             check
                 .fields_of(type_, constructor)?
                 .0
-                .ok_or(Wrong::Malformed)
+                .ok_or(Wrong::malformed())
         };
         self.fields_row(
             by_constructors,
@@ -1039,7 +1039,7 @@ impl<'s> Converting<'s> {
                 .state()
                 .region()
                 .value(arguments.start() + skipped + field)
-                .ok_or(Wrong::Malformed),
+                .ok_or(Wrong::malformed()),
             Side::Fields(value, skipped) => {
                 Ok(self.evaluating(|machine, work| machine.project(work, value, skipped + field))?)
             }
@@ -1133,11 +1133,11 @@ impl<'s> Converting<'s> {
         let to = self.known_value(to, equality.former.mention().reading())?;
         // `natural(width, x)` and `integer(sign, width, x)`: the
         // arguments of the type, the sign aside where it is unsigned.
-        let given = node.arguments().ok_or(Wrong::Malformed)?;
+        let given = node.arguments().ok_or(Wrong::malformed())?;
         let mut keys = Vec::with_capacity(3);
         for position in u32::from(!signed)..given.count() {
             let key = self.state().region().value(given.start() + position);
-            keys.push(key.ok_or(Wrong::Malformed)?);
+            keys.push(key.ok_or(Wrong::malformed())?);
         }
         let mut number = |check: &mut Self, side| {
             keys.push(side);
@@ -1195,14 +1195,14 @@ impl<'s> Converting<'s> {
             Value::Neutral(neutral) => match self.state().region()[neutral].head() {
                 Head::Member(rigid) => self.state().region()[rigid].mention(),
                 Head::Definition(mention) => mention,
-                _ => return Err(Wrong::Malformed),
+                _ => return Err(Wrong::malformed()),
             },
-            _ => return Err(Wrong::Malformed),
+            _ => return Err(Wrong::malformed()),
         };
         let mut type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let view = if given.count() > 0 {
             let Value::FunctionType(closure) = self.weak_head(type_)? else {
-                return Err(Wrong::Malformed);
+                return Err(Wrong::malformed());
             };
             let mut telescope = self.telescope_of(closure)?;
             for position in 0..given.count() {

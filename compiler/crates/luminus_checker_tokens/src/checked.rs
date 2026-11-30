@@ -144,7 +144,7 @@ pub(crate) fn bound_with_type(
     let binding = check.bind_in_front(&mut writing.sequence, (typed, began), None, false)?;
     writing.entered(check, None, binding);
     let Value::Local(local) = binding else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let name = check.variable(Fresh::NEW, local)?;
     writing.finish(check, depth, name)
@@ -241,7 +241,7 @@ pub(crate) fn steps<'s, L: crate::layer::ReachesTokens<'s>, A: Into<Answer>>(
             }
             CallStep::AsksAgain(asking) => match argument(check, asking.parameter())?.into() {
                 Answer::Given(part) => asking.answer(check.tokens(), part)?,
-                Answer::Last(_) => return Err(luminus_rules::Wrong::Malformed.into()),
+                Answer::Last(_) => return Err(luminus_rules::Wrong::malformed().into()),
             },
             CallStep::Waits(waiting) => {
                 luminus_checker_asking::unify::went_on(check.tokens(), *waiting)?
@@ -423,7 +423,7 @@ pub fn sized(
     luminus_checker_asking::parts::driven(check, step, |check, part, expected| match part {
         SizedPart::Type => Ok(check.written_typed(array.type_)?),
         SizedPart::Statement => luminus_checker_state::resolve::member(check, block, member),
-        SizedPart::Cells => Ok(cells.take().ok_or(luminus_rules::Wrong::Malformed)?),
+        SizedPart::Cells => Ok(cells.take().ok_or(luminus_rules::Wrong::malformed())?),
         SizedPart::Length => {
             let asked = luminus_checker_asking::parts::asked(expected)?;
             Ok(unknown_at(check, asked, at, Purpose::Hole)?.1)
@@ -505,7 +505,7 @@ pub(crate) fn view_at(
         }
     }
     let Some(some) = check.pointed(walked.type_())? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let value_type = check.view_binder(some, &values)?;
     let pointer = crate::memory_value(
@@ -513,13 +513,13 @@ pub(crate) fn view_at(
         luminus_names::role_table::Role::Pointer,
         &[value_type],
     )?
-    .ok_or(luminus_rules::Wrong::Malformed)?;
+    .ok_or(luminus_rules::Wrong::malformed())?;
     let step = check.view(Fresh::NEW, walked, values.len())?;
     let typed = luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
         luminus_rules::ViewPart::Value(position) => {
             let value = *values
                 .get(position)
-                .ok_or(luminus_rules::Wrong::Malformed)?;
+                .ok_or(luminus_rules::Wrong::malformed())?;
             Ok(check.written_typed(value)?)
         }
         luminus_rules::ViewPart::Type => Ok(check.written_typed(pointer)?),

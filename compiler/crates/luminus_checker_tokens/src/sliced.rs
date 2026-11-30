@@ -120,7 +120,7 @@ pub(super) fn cut_by(
         held = right;
     }
     let Some(rest) = array(check, &held)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     if !check.converts_where_it_stands(count, rest.count)? {
         let [left, _] = cut(check, node, &instance, &held, count)?;
@@ -145,7 +145,7 @@ fn operands(
     array: &Array,
 ) -> Stopping<Vec<(&'static str, Operand)>> {
     let Some(cells) = array.cells else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(vec![
         ("T", value_operand(check, node, array.element)?),
@@ -165,7 +165,7 @@ fn cut<'s>(
     held: &Held,
     k: Value,
 ) -> Stopping<[Held; 2]> {
-    let array = array(check, held)?.ok_or(luminus_rules::Wrong::Malformed)?;
+    let array = array(check, held)?.ok_or(luminus_rules::Wrong::malformed())?;
     let mut given = operands(check, node, &array)?;
     given.push(("k", value_operand(check, node, k)?));
     given.push(("access", token_operand(check, node, held)?));
@@ -181,9 +181,9 @@ fn as_cell<'s>(
     instance: &Instance<'s>,
     held: &Held,
 ) -> Stopping<Held> {
-    let array = array(check, held)?.ok_or(luminus_rules::Wrong::Malformed)?;
+    let array = array(check, held)?.ok_or(luminus_rules::Wrong::malformed())?;
     let Some(cells) = array.cells else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let given = vec![
         ("T", value_operand(check, node, array.element)?),
@@ -223,7 +223,7 @@ fn spread<'s>(
     instance: &Instance<'s>,
     held: &Held,
 ) -> Stopping<Held> {
-    let array = array(check, held)?.ok_or(luminus_rules::Wrong::Malformed)?;
+    let array = array(check, held)?.ok_or(luminus_rules::Wrong::malformed())?;
     let given = vec![
         ("T", value_operand(check, node, array.element)?),
         ("n", value_operand(check, node, array.count)?),
@@ -611,7 +611,7 @@ fn gather<'s>(
     instance: &Instance<'s>,
     held: &Held,
 ) -> Stopping<Held> {
-    let array = array(check, held)?.ok_or(luminus_rules::Wrong::Malformed)?;
+    let array = array(check, held)?.ok_or(luminus_rules::Wrong::malformed())?;
     let given = vec![
         ("T", value_operand(check, node, array.element)?),
         ("n", value_operand(check, node, array.count)?),
@@ -701,7 +701,7 @@ fn content_mended(check: &mut Tokens<'_>, lists: &Lists, order: &[Piece]) -> Sto
                 continue;
             }
             let Some(content) = *content else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
             mended = match piece.cell {
                 true => lists.update(check, mended, piece.start, content)?,
@@ -722,7 +722,7 @@ fn content_mended(check: &mut Tokens<'_>, lists: &Lists, order: &[Piece]) -> Sto
     let mut whole = None;
     for (piece, content) in order.iter().zip(&contents).rev() {
         let Some(content) = *content else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         let list = match piece.cell {
             true => lists.replicate(check, one, content)?,
@@ -733,7 +733,7 @@ fn content_mended(check: &mut Tokens<'_>, lists: &Lists, order: &[Piece]) -> Sto
             Some(after) => lists.append(check, list, after)?,
         });
     }
-    whole.ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+    whole.ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// Whether each piece holds its cut of `base`, as the chain of the mend
@@ -778,12 +778,12 @@ fn unchanged_pieces(
 /// The place of the content among the arguments of a token's type.
 fn content_position(check: &mut Tokens<'_>, held: &Held) -> Stopping<usize> {
     let Some(asked) = read(check, held.type_)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     asked
         .roles
         .content
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// The functions of the prelude over the contents of an array of one
@@ -860,7 +860,7 @@ impl Lists {
 
 fn library(check: &mut Tokens<'_>, role: Role, arguments: &[Value]) -> Stopping<Value> {
     luminus_checker_asking::library::library_value(check, role, arguments)?
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// A token of an array with the cell at `index` forgotten, where the cell

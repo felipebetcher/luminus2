@@ -756,7 +756,7 @@ impl<'s> State<'s> {
                     stack.push(
                         region
                             .value(node.start + position)
-                            .ok_or(Wrong::Malformed)?,
+                            .ok_or(Wrong::malformed())?,
                     );
                 }
                 at = node.parent;
@@ -771,7 +771,7 @@ impl<'s> State<'s> {
                 stack.push(
                     region
                         .value(given.start + position)
-                        .ok_or(Wrong::Malformed)?,
+                        .ok_or(Wrong::malformed())?,
                 );
             }
             Ok(())
@@ -917,7 +917,7 @@ impl<'s> State<'s> {
             ..
         } = self.form(work, closure.instance, closure.term)
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let branch = match arm {
             Arm::Motive => Some(motive),
@@ -925,7 +925,7 @@ impl<'s> State<'s> {
             Arm::Default => default,
             Arm::Respects => respects,
         };
-        Ok(self.branch_form(work, closure.instance, branch.ok_or(Wrong::Malformed)?))
+        Ok(self.branch_form(work, closure.instance, branch.ok_or(Wrong::malformed())?))
     }
 
     /// The kind of a function or of a function type, how many binders it
@@ -948,7 +948,7 @@ impl<'s> State<'s> {
                 binders,
                 body: inside,
             } => Ok((kind, binders.len(), Some(inside))),
-            _ => Err(Wrong::Malformed),
+            _ => Err(Wrong::malformed()),
         }
     }
 
@@ -966,7 +966,7 @@ impl<'s> State<'s> {
             {
                 Ok(binders.get(position))
             }
-            _ => Err(Wrong::Malformed),
+            _ => Err(Wrong::malformed()),
         }
     }
 
@@ -1000,7 +1000,7 @@ impl<'s> State<'s> {
             branches, default, ..
         } = self.form(work, closure.instance, closure.term)
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let written = branches
             .iter()
@@ -1024,7 +1024,7 @@ impl<'s> State<'s> {
     ) -> Result<(u32, Vec<u32>, bool), Wrong> {
         let Form::Sequence { statements, .. } = self.form(work, closure.instance, closure.term)
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         match statements.read(statements.at(cursor)) {
             Some((
@@ -1040,7 +1040,7 @@ impl<'s> State<'s> {
                 others.iter().map(|(number, _)| number).collect(),
                 default.is_some(),
             )),
-            _ => Err(Wrong::Malformed),
+            _ => Err(Wrong::malformed()),
         }
     }
 
@@ -1070,7 +1070,7 @@ impl<'s> State<'s> {
     ) -> Result<ClosureNode, Wrong> {
         let form = self.branch(work, closure, arm)?;
         if form.names.len() - form.hypotheses.len() != values.len() {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         let given = self.region.reserve(values.len());
         for (position, value) in values.iter().enumerate() {
@@ -1116,7 +1116,10 @@ impl<'s> State<'s> {
         let frame = self.region.frame(outside, names as usize);
         let start = self.region.frames[frame.0].start;
         for field in 0..count {
-            let value = self.region.value(fields + field).ok_or(Wrong::Malformed)?;
+            let value = self
+                .region
+                .value(fields + field)
+                .ok_or(Wrong::malformed())?;
             self.region.give(start + field, value);
         }
         self.hypotheses(work, instance, outside, frame, count, form.hypotheses)?;
@@ -1158,7 +1161,7 @@ impl<'s> State<'s> {
         let instance = self.root;
         let form = self.branch_form(work, instance, branch);
         if form.fields() != fields.len() {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         let given = self.region.reserve(fields.len());
         for (position, value) in fields.iter().enumerate() {
@@ -1361,13 +1364,13 @@ impl<'s> State<'s> {
         mut variable: Index,
     ) -> Result<Value, Wrong> {
         loop {
-            let frame = self.region.frames[environment.frame.ok_or(Wrong::Malformed)?.0];
+            let frame = self.region.frames[environment.frame.ok_or(Wrong::malformed())?.0];
             match variable.among(environment.visible) {
                 Among::Binder(position) => {
                     return self
                         .region
                         .value(frame.start + position)
-                        .ok_or(Wrong::Malformed);
+                        .ok_or(Wrong::malformed());
                 }
                 Among::Outside(outside) => variable = outside,
             }
@@ -1389,7 +1392,7 @@ impl<'s> State<'s> {
         let mut copied = Vec::new();
         let (mut at, mut variable) = (environment, variable);
         loop {
-            let frame = self.region.frames[at.frame.ok_or(Wrong::Malformed)?.0];
+            let frame = self.region.frames[at.frame.ok_or(Wrong::malformed())?.0];
             match variable.among(at.visible) {
                 Among::Binder(position) => {
                     copied.push((at, Some(position)));
@@ -1400,15 +1403,15 @@ impl<'s> State<'s> {
             copied.push((at, None));
             at = frame.parent;
         }
-        let mut parent = self.region.frames[at.frame.ok_or(Wrong::Malformed)?.0].parent;
+        let mut parent = self.region.frames[at.frame.ok_or(Wrong::malformed())?.0].parent;
         for (environment, position) in copied.into_iter().rev() {
-            let old = self.region.frames[environment.frame.ok_or(Wrong::Malformed)?.0].start;
+            let old = self.region.frames[environment.frame.ok_or(Wrong::malformed())?.0].start;
             let frame = self.region.frame(parent, environment.visible as usize);
             let start = self.region.frames[frame.0].start;
             for offset in 0..environment.visible {
                 let kept = match position {
                     Some(position) if position == offset => value,
-                    _ => self.region.value(old + offset).ok_or(Wrong::Malformed)?,
+                    _ => self.region.value(old + offset).ok_or(Wrong::malformed())?,
                 };
                 self.region.give(start + offset, kept);
             }
@@ -1428,7 +1431,7 @@ impl<'s> State<'s> {
     ) -> Result<Environment, Wrong> {
         while under >= environment.visible && under > 0 {
             under -= environment.visible;
-            environment = self.region.frames[environment.frame.ok_or(Wrong::Malformed)?.0].parent;
+            environment = self.region.frames[environment.frame.ok_or(Wrong::malformed())?.0].parent;
         }
         environment.visible -= under;
         Ok(environment)
@@ -1622,14 +1625,14 @@ impl<'s> State<'s> {
                     if self.pending.len() == base {
                         return Ok(value);
                     }
-                    let top = self.pending.pop().ok_or(Wrong::Malformed)?;
+                    let top = self.pending.pop().ok_or(Wrong::malformed())?;
                     self.resume(work, top, value)?
                 }
                 Control::Kept(neutral) => {
                     if self.pending.len() == base {
                         return Ok(Value::Neutral(neutral));
                     }
-                    match self.pending.pop().ok_or(Wrong::Malformed)? {
+                    match self.pending.pop().ok_or(Wrong::malformed())? {
                         Pending::Opened { neutral: outer, .. } => Control::Kept(outer),
                         Pending::Opening { .. } => Control::Deliver(Value::Neutral(neutral)),
                         top => self.resume(work, top, Value::Neutral(neutral))?,
@@ -1755,7 +1758,7 @@ impl<'s> State<'s> {
                 match natural {
                     Some((target, site)) => {
                         let Value::Rigid(of) = self.mention(work, instance, target, site)? else {
-                            return Err(Wrong::Malformed);
+                            return Err(Wrong::malformed());
                         };
                         self.region.literal(LiteralNode::Natural { of, magnitude })
                     }
@@ -1771,14 +1774,14 @@ impl<'s> State<'s> {
             }
             Form::Offset { type_, by, rest } => {
                 let Form::Mention(target, site) = self.form(work, instance, type_) else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 let global = self.resolve(work, instance, target);
                 if self.known(work, global) != Some(Known::Natural) {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 }
                 let Value::Rigid(of) = self.mention(work, instance, target, site)? else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 let by = self.magnitude(by)?;
                 let rest = self.argument(work, instance, rest, environment)?;
@@ -2050,7 +2053,9 @@ impl<'s> State<'s> {
                 position,
                 since,
             } => {
-                let call = self.computed_call(work, neutral).ok_or(Wrong::Malformed)?;
+                let call = self
+                    .computed_call(work, neutral)
+                    .ok_or(Wrong::malformed())?;
                 // A number more than a value is opened through the
                 // value too, so an operand is one closed part over what
                 // is no number, however it was written.
@@ -2119,7 +2124,7 @@ impl<'s> State<'s> {
             environment,
         } = closure;
         let Form::Sequence { statements, result } = self.form(work, instance, term) else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let slots = statements.slots();
         let start = self.region.frames[frame.0].start;
@@ -2176,7 +2181,7 @@ impl<'s> State<'s> {
                     self.region.give(start + given, value);
                     given += 1;
                 }
-                SequenceStatement::Join { .. } => return Err(Wrong::Malformed),
+                SequenceStatement::Join { .. } => return Err(Wrong::malformed()),
                 SequenceStatement::Open { names, .. } => {
                     let fields = names.len() as u32;
                     for field in 0..fields {
@@ -2209,7 +2214,7 @@ impl<'s> State<'s> {
                     };
                     if number != constructor {
                         let (_, branch) = other_arm(|number| others.get(number), default, number)
-                            .ok_or(Wrong::Malformed)?;
+                            .ok_or(Wrong::malformed())?;
                         let form = self.branch_form(work, instance, branch);
                         return Ok(Control::Enter(
                             self.under_fields(work, instance, form, inside, arguments)?,
@@ -2220,11 +2225,11 @@ impl<'s> State<'s> {
                     let parameters = arguments
                         .count
                         .checked_sub(fields)
-                        .ok_or(Wrong::Malformed)?;
+                        .ok_or(Wrong::malformed())?;
                     for field in 0..fields {
                         let value = self.region.value(arguments.start + parameters + field);
                         self.region
-                            .give(start + given + field, value.ok_or(Wrong::Malformed)?);
+                            .give(start + given + field, value.ok_or(Wrong::malformed())?);
                     }
                     given += fields;
                     self.hypotheses(work, instance, environment, frame, given, hypotheses)?;
@@ -2234,7 +2239,7 @@ impl<'s> State<'s> {
             cursor = next;
         }
         if given != slots {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         Ok(Control::Enter(ClosureNode {
             instance,
@@ -2257,7 +2262,7 @@ impl<'s> State<'s> {
     ) -> Result<Control, Wrong> {
         let Form::Sequence { statements, .. } = self.form(work, stopped.instance, stopped.term)
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let given = self.names_before(work, stopped, cursor)?;
         // The environment of the names bound before is the frame of the
@@ -2266,14 +2271,14 @@ impl<'s> State<'s> {
         let (outside, before) = if given == 0 {
             (stopped.environment, 0)
         } else {
-            let frame = stopped.environment.frame.ok_or(Wrong::Malformed)?;
+            let frame = stopped.environment.frame.ok_or(Wrong::malformed())?;
             let node = self.region.frames[frame.0];
             (node.parent, node.start)
         };
         let frame = self.region.frame(outside, statements.slots() as usize);
         let start = self.region.frames[frame.0].start;
         for name in 0..given {
-            let bound = self.region.value(before + name).ok_or(Wrong::Malformed)?;
+            let bound = self.region.value(before + name).ok_or(Wrong::malformed())?;
             self.region.give(start + name, bound);
         }
         let closure = ClosureNode {
@@ -2300,11 +2305,11 @@ impl<'s> State<'s> {
         let stopped = self.region.closures[sequence.0];
         let Form::Sequence { statements, .. } = self.form(work, stopped.instance, stopped.term)
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let (_, next) = statements
             .read(statements.at(cursor))
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         // The environment of the names bound before the label is the
         // frame of the sequence with those names visible, or, with none,
         // the environment around the sequence.
@@ -2312,14 +2317,14 @@ impl<'s> State<'s> {
         let (outside, before) = if given == 0 {
             (stopped.environment, 0)
         } else {
-            let frame = stopped.environment.frame.ok_or(Wrong::Malformed)?;
+            let frame = stopped.environment.frame.ok_or(Wrong::malformed())?;
             let node = self.region.frames[frame.0];
             (node.parent, node.start)
         };
         let frame = self.region.frame(outside, statements.slots() as usize);
         let start = self.region.frames[frame.0].start;
         for name in 0..given {
-            let bound = self.region.value(before + name).ok_or(Wrong::Malformed)?;
+            let bound = self.region.value(before + name).ok_or(Wrong::malformed())?;
             self.region.give(start + name, bound);
         }
         self.region.give(start + given, Value::Neutral(label));
@@ -2327,7 +2332,7 @@ impl<'s> State<'s> {
             let argument = self
                 .region
                 .value(arguments.start + position)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             self.region.give(start + given + 1 + position, argument);
         }
         let closure = ClosureNode {
@@ -2354,13 +2359,13 @@ impl<'s> State<'s> {
     ) -> Result<u32, Wrong> {
         let Form::Sequence { statements, .. } = self.form(work, sequence.instance, sequence.term)
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let cursor = statements.at(cursor);
         let mut names = 0;
         let mut at = statements.start();
         while at != cursor {
-            let (statement, next) = statements.read(at).ok_or(Wrong::Malformed)?;
+            let (statement, next) = statements.read(at).ok_or(Wrong::malformed())?;
             names += statement.slots();
             at = next;
         }
@@ -2398,7 +2403,7 @@ impl<'s> State<'s> {
         let parameters = arguments
             .count
             .checked_sub(fields)
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         Ok(ClosureNode {
             instance,
             term: form.body,
@@ -2428,14 +2433,14 @@ impl<'s> State<'s> {
             arguments,
         } = self.form(work, instance, type_)
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let Form::Mention(target, site) = self.form(work, instance, function) else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let global = self.resolve(work, instance, target);
         if self.known(work, global) != Some(known) {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         let terms: Vec<Term> = arguments.iter().collect();
         let parameters = self.region.reserve(terms.len());
@@ -2448,7 +2453,7 @@ impl<'s> State<'s> {
             mention,
             arguments: Some(parameters),
         }) else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         Ok((of, terms))
     }
@@ -2483,17 +2488,17 @@ impl<'s> State<'s> {
             parts,
         } = self.form(work, instance, term)
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let (cells, items) = (parts.get(0), parts.from(1));
         let (of, content) = self.written_known(work, instance, cells, environment, Known::List)?;
         let [content] = content[..] else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let (content, held) =
             self.written_known(work, instance, content, environment, Known::Content)?;
         let [held] = held[..] else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let held = self.argument(work, instance, held, environment)?;
         let initialized = self
@@ -2502,11 +2507,11 @@ impl<'s> State<'s> {
                 self.region.rigids[content.0].mention,
                 crate::enumerations::ContentForm::Initialized.number() as usize,
             )
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         let items: Vec<Term> = items.iter().collect();
         let repeated = if repeated {
             if items.len() != 1 {
-                return Err(Wrong::Malformed);
+                return Err(Wrong::malformed());
             }
             match copies {
                 Copies::Closed(count) => Repeated::Closed(count),
@@ -2514,7 +2519,7 @@ impl<'s> State<'s> {
                 Copies::AsItStands => {
                     let count = self
                         .repeated_count(work, closure)?
-                        .ok_or(Wrong::Malformed)?;
+                        .ok_or(Wrong::malformed())?;
                     let layer = self.layer(work, count);
                     if layer.of.is_none() || layer.rest.is_some() {
                         let closure = self.region.closure(closure);
@@ -2542,7 +2547,7 @@ impl<'s> State<'s> {
             Repeated::Open { count, replicate } => {
                 // The call of a definition, which no step of the machine
                 // opens here: a neutral, as evaluation makes one.
-                let cell = self.region.value(given.start).ok_or(Wrong::Malformed)?;
+                let cell = self.region.value(given.start).ok_or(Wrong::malformed())?;
                 let arguments = self.run_of(&[Value::Rigid(content), count, cell]);
                 self.eliminated(replicate, Elimination::Apply(arguments))?
             }
@@ -2599,10 +2604,10 @@ impl<'s> State<'s> {
             return Ok(None);
         };
         let Form::Application { arguments, .. } = self.form(work, instance, type_) else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let Some(count) = arguments.iter().nth(1) else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let mut count = self.argument(work, instance, count, environment)?;
         while let Value::Local(local) = count
@@ -2730,7 +2735,7 @@ impl<'s> State<'s> {
             // What a member with no body gives: the caller saw that it
             // is no constructor and no former.
             Value::Rigid(rigid) => (Head::Member(rigid), None),
-            _ => return Err(Wrong::Malformed),
+            _ => return Err(Wrong::malformed()),
         };
         Ok(self.region.neutral(head, of, Some(elimination)))
     }
@@ -2746,10 +2751,10 @@ impl<'s> State<'s> {
             Value::Function(closure) => {
                 let closure = self.region.closures[closure.0];
                 let (_, count, Some(body)) = self.shape(work, closure)? else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 if count != arguments.count as usize {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 }
                 let frame = self.region.frame_over(closure.environment, arguments.start);
                 Ok(Control::Enter(ClosureNode {
@@ -2763,7 +2768,7 @@ impl<'s> State<'s> {
                 if node.arguments.is_some() {
                     // What a declared function gave is called.
                     if !self.has_no_body(work, node.global()) {
-                        return Err(Wrong::Malformed);
+                        return Err(Wrong::malformed());
                     }
                     let called = Elimination::Apply(arguments);
                     return Ok(Control::Return(self.eliminated(function, called)?));
@@ -2805,7 +2810,7 @@ impl<'s> State<'s> {
     pub fn parameters(&self, work: &TermBuilder<'s>, former: Global) -> Result<u32, Wrong> {
         match self.declaration(work, former) {
             Some(Declaration::Former { parameters, .. }) => Ok(parameters),
-            _ => Err(Wrong::Malformed),
+            _ => Err(Wrong::malformed()),
         }
     }
 
@@ -2832,7 +2837,7 @@ impl<'s> State<'s> {
                 let Some(former) = self.former_of(work, rigid.global()) else {
                     // A field of what a declared function gives waits.
                     if !self.has_no_body(work, rigid.global()) {
-                        return Err(Wrong::Malformed);
+                        return Err(Wrong::malformed());
                     }
                     return self.eliminated(value, Elimination::Project(field));
                 };
@@ -2841,13 +2846,13 @@ impl<'s> State<'s> {
             }
             stuck => return self.eliminated(stuck, Elimination::Project(field)),
         };
-        let position = skipped.checked_add(field).ok_or(Wrong::Malformed)?;
+        let position = skipped.checked_add(field).ok_or(Wrong::malformed())?;
         if position >= fields.count {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         self.region
             .value(fields.start + position)
-            .ok_or(Wrong::Malformed)
+            .ok_or(Wrong::malformed())
     }
 
     /// Whether a member is declared with no body: a declared function or
@@ -2884,7 +2889,7 @@ impl<'s> State<'s> {
                 Ok(Some((number, rigid.arguments.unwrap_or(Arguments::NONE))))
             }
             _ if self.has_no_body(work, rigid.global()) => Ok(None),
-            _ => Err(Wrong::Malformed),
+            _ => Err(Wrong::malformed()),
         }
     }
 
@@ -3196,7 +3201,7 @@ impl<'s> State<'s> {
                     })
                 }
                 Some(Declaration::Declared { .. }) => Control::Kept(neutral),
-                _ => return Err(Wrong::Malformed),
+                _ => return Err(Wrong::malformed()),
             },
         })
     }
@@ -3410,7 +3415,7 @@ impl<'s> State<'s> {
     {
         let Form::Sequence { statements, .. } = self.form(work, sequence.instance, sequence.term)
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         match statements.read(statements.at(cursor)) {
             Some((
@@ -3419,7 +3424,7 @@ impl<'s> State<'s> {
                 },
                 _,
             )) => Ok((type_, value, ends)),
-            _ => Err(Wrong::Malformed),
+            _ => Err(Wrong::malformed()),
         }
     }
 

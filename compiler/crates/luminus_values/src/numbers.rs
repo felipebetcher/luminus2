@@ -299,7 +299,7 @@ impl<'s> State<'s> {
         let former = self.region.rigids[of.0];
         let mention = self
             .constructor_mention(work, former.mention, number)
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         // A constructor of no binder is its mention alone, as a term
         // writes it: no call of it exists.
         Ok(self.region.rigid(RigidNode {
@@ -382,10 +382,10 @@ impl<'s> State<'s> {
         let layer = self.layer(work, value);
         match (layer.of, layer.rest) {
             (Some(of), None) => {
-                let words = natural::difference(&layer.closed, &[by]).ok_or(Wrong::Malformed)?;
+                let words = natural::difference(&layer.closed, &[by]).ok_or(Wrong::malformed())?;
                 self.number(of, &words)
             }
-            _ => Err(Wrong::Malformed),
+            _ => Err(Wrong::malformed()),
         }
     }
 
@@ -584,7 +584,7 @@ impl<'s> State<'s> {
                     values.push(
                         self.region
                             .value(run.start + position)
-                            .ok_or(Wrong::Malformed)?,
+                            .ok_or(Wrong::malformed())?,
                     );
                 }
             }
@@ -665,14 +665,14 @@ impl<'s> State<'s> {
     pub fn argument_of(&self, call: &Call, position: u32) -> Result<Value, Wrong> {
         self.region
             .value(call.arguments.start + position)
-            .ok_or(Wrong::Malformed)
+            .ok_or(Wrong::malformed())
     }
 
     #[inline]
     pub fn operand(&self, call: &Call, position: u32) -> Result<Value, Wrong> {
         self.region
             .value(call.arguments.start + call.first + position)
-            .ok_or(Wrong::Malformed)
+            .ok_or(Wrong::malformed())
     }
 
     /// Keeps an operand, opened, in its slot, under the closed part the
@@ -791,7 +791,7 @@ impl<'s> State<'s> {
 
     /// The same function called on other numbers.
     fn called(&mut self, call: &Call, values: &[Value]) -> Result<Value, Wrong> {
-        let function = call.function.ok_or(Wrong::Malformed)?;
+        let function = call.function.ok_or(Wrong::malformed())?;
         let arguments = self.run_of(values);
         Ok(self.region.neutral(
             self.region.neutrals[function.0].head,
@@ -820,7 +820,7 @@ impl<'s> State<'s> {
             let value = self
                 .region
                 .value(opened.start + position)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             if let (
                 Computed::NumberOf(NumberOf::Natural { .. } | NumberOf::Integer { .. }),
                 Value::Literal(word),
@@ -860,7 +860,7 @@ impl<'s> State<'s> {
                 let second = self
                     .region
                     .value(opened.start + 1)
-                    .ok_or(Wrong::Malformed)?;
+                    .ok_or(Wrong::malformed())?;
                 match first.rest {
                     None => Some(self.more(of, &first.closed, second)?),
                     Some(_) if first.closed.is_empty() => None,
@@ -1050,7 +1050,7 @@ impl<'s> State<'s> {
         match call.computed {
             Computed::NumberOf(NumberOf::Natural { .. }) => {
                 if negative {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 }
                 let natural = self.companion(work, call.global, call.system)?;
                 let of = self.bare(natural)?;
@@ -1060,12 +1060,12 @@ impl<'s> State<'s> {
                 let integer = call.system;
                 let former = self.companion(work, call.global, integer)?;
                 let Some(Known::Integer { natural }) = self.known(work, former) else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 let natural = self.companion(work, former, natural)?;
                 let of = self.bare(natural)?;
                 let (constructor, field) =
-                    integer_spelling(negative, &words).ok_or(Wrong::Malformed)?;
+                    integer_spelling(negative, &words).ok_or(Wrong::malformed())?;
                 let value = self.number(of, &field)?;
                 Ok(Some(self.signed(
                     work,

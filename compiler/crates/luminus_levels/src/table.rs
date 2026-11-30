@@ -25,7 +25,7 @@ fn defined_at<'b>(
     sites: &[Site],
 ) -> Result<Option<(&'b Block, &'b [Atom])>, Wrong> {
     let [mentions @ .., last] = sites else {
-        return Err(Wrong::Malformed);
+        return Err(Wrong::malformed());
     };
     for mention in mentions {
         block = block_at(block, *mention)?.0;
@@ -78,7 +78,7 @@ pub(crate) fn read_whole(
 ///
 /// `Malformed` where the site is of no mention of another block.
 pub(crate) fn block_at(block: &Block, site: Site) -> Result<(&Arc<Block>, Member), Wrong> {
-    let import = block.of_site(site).mentioned.ok_or(Wrong::Malformed)?;
+    let import = block.of_site(site).mentioned.ok_or(Wrong::malformed())?;
     Ok(block.imported(import))
 }
 
@@ -96,7 +96,7 @@ pub(crate) fn sites_of(block: &Block, mut site: Site) -> Result<Vec<Site>, Wrong
         sites.push(inner);
         site = parent;
         if sites.len() > most {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
     }
     sites.push(site);
@@ -126,7 +126,7 @@ pub(crate) fn rank_at(mut block: &Block, mut sites: &[Site]) -> Result<u32, Wron
             return Ok(rank);
         }
         let [first, rest @ ..] = sites else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         if rest.is_empty() {
             return Ok(0);

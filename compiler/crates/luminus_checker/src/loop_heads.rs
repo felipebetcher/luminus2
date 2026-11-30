@@ -134,7 +134,7 @@ pub(crate) fn decide(check: &mut Walking<'_>, head: usize) -> Stopping<()> {
     let woken = luminus_checker_state::unknowns::woken_so_far(check);
     let unsolved = applied(check, head, &choices)?;
     if !unsolved.is_empty() {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     }
     opens(check, head)?;
     check.change_head(head, |at| {

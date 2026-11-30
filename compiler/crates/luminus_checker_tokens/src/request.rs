@@ -368,7 +368,7 @@ pub(super) fn argument_of(
         ..
     }) = headed(check, type_)?
     else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(check.argument_at(arguments, position as u32)?)
 }

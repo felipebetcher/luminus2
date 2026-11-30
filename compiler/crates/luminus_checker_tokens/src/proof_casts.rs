@@ -67,7 +67,7 @@ pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
     // in the type the cast is from, and given again in the two others.
     let mut family: Option<Typed> = None;
     let again = |check: &mut Tokens<'s>, family: &Option<Typed>| -> Stopping<Typed> {
-        let family = family.as_ref().ok_or(luminus_rules::Wrong::Malformed)?;
+        let family = family.as_ref().ok_or(luminus_rules::Wrong::malformed())?;
         Ok(check.again(family)?)
     };
     let applied = |check: &mut Tokens<'s>, function: Typed, side: Value| {
@@ -111,7 +111,7 @@ pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
             })
         }
         CastPart::Value => {
-            let value = value.take().ok_or(luminus_rules::Wrong::Malformed)?;
+            let value = value.take().ok_or(luminus_rules::Wrong::malformed())?;
             value(check, asked(expected)?)
         }
     })
@@ -154,7 +154,11 @@ pub(crate) fn family_of(
         |_, _| None,
         |check, _, local, mark| check.state.enter_marked(None, local, mark),
         |check, inside, result| {
-            let level = check.writer().depth().innermost().ok_or(Wrong::Malformed)?;
+            let level = check
+                .writer()
+                .depth()
+                .innermost()
+                .ok_or(Wrong::malformed())?;
             let over = luminus_rules::quote_abstracting(check, whole, leaf, level)
                 .map_err(escaped)?
                 .family;
@@ -581,7 +585,7 @@ pub(crate) fn waiting_proof(
     types: (Value, Value),
 ) -> Stopping<Value> {
     let Some(goal) = equation_goal(check, at_node(node), [of, one, other])? else {
-        return Err(Wrong::Malformed.into());
+        return Err(Wrong::malformed().into());
     };
     let goal = check.as_type(goal)?;
     let (hole, typed) = luminus_checker_asking::unify::unknown_at(

@@ -79,7 +79,7 @@ fn under_mention(place: Place, target: Member, inner: Variance) -> Variance {
 /// `Malformed` where a site on the way is of no mention.
 pub(crate) fn variance(block: &Block, sites: &[Site]) -> Result<Variance, Wrong> {
     if sites.is_empty() {
-        return Err(Wrong::Malformed);
+        return Err(Wrong::malformed());
     }
     // The block each site is read in, and the member it mentions there.
     let mut blocks: Vec<&Block> = vec![block];

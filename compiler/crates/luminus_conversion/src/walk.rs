@@ -473,7 +473,7 @@ impl<'s> Converting<'s> {
                         .state()
                         .region()
                         .value(given.start() + position)
-                        .ok_or(Wrong::Malformed)?;
+                        .ok_or(Wrong::malformed())?;
                     let of_a_sort = matches!(self.weak_head(binder)?, Value::Sort(..));
                     let polarity = if of_a_sort {
                         polarities.of(position)
@@ -771,7 +771,7 @@ impl<'s> Converting<'s> {
     ) -> Rule<P::Answer> {
         let node = self.state().region()[neutral];
         let Some(Elimination::Match(closure)) = node.elimination() else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let closure = self.state().region()[closure];
         let asked = property.asked();
@@ -810,7 +810,9 @@ impl<'s> Converting<'s> {
         type Branch = (Arm, Vec<Value>, Option<Value>);
         let mut arms: Vec<Branch> = Vec::new();
         for (number, _) in written {
-            let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
+            let constructor = *constructors
+                .get(number as usize)
+                .ok_or(Wrong::malformed())?;
             let constructed = self.constructed(former, constructor, closure.environment())?;
             let bound: Vec<Value> = constructed
                 .fields
@@ -937,7 +939,7 @@ impl<'s> Converting<'s> {
                 .state()
                 .region()
                 .value(arguments.start() + position)
-                .ok_or(Wrong::Malformed)
+                .ok_or(Wrong::malformed())
         };
         let mut differ = Vec::new();
         let mut within = true;
@@ -994,7 +996,7 @@ impl<'s> Converting<'s> {
         let mut arguments = Vec::with_capacity(now.count().min(parameters) as usize);
         for position in 0..now.count().min(parameters) {
             let argument = self.state().region().value(now.start() + position);
-            arguments.push(argument.ok_or(Wrong::Malformed)?);
+            arguments.push(argument.ok_or(Wrong::malformed())?);
         }
         let opened = opened.min(self.walking.made.len());
         // The variables made since that what is met now names, each with
@@ -1105,7 +1107,7 @@ impl<'s> Converting<'s> {
                         .unwrap_or(Arguments::NONE);
                     for position in 0..given.count() {
                         let argument = self.state().region().value(given.start() + position);
-                        work.push(argument.ok_or(Wrong::Malformed)?);
+                        work.push(argument.ok_or(Wrong::malformed())?);
                     }
                 }
                 Value::TupleType(closure) => {

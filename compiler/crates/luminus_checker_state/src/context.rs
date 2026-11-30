@@ -166,11 +166,11 @@ impl<'s, F: Frame<'s>> Context<'s, F> {
             .is_some_and(|&floor| self.frames.len() <= floor);
         match self.frames.last() {
             Some(entry) if !below_floor && T::of(&entry.frame).is_some() => {}
-            _ => return Err(luminus_rules::Wrong::Malformed),
+            _ => return Err(luminus_rules::Wrong::malformed()),
         }
-        let entry = self.frames.pop().ok_or(luminus_rules::Wrong::Malformed)?;
+        let entry = self.frames.pop().ok_or(luminus_rules::Wrong::malformed())?;
         self.innermost[entry.frame.kind()] = entry.hidden;
-        T::unframed(entry.frame).ok_or(luminus_rules::Wrong::Malformed)
+        T::unframed(entry.frame).ok_or(luminus_rules::Wrong::malformed())
     }
 
     /// The frame at a place, which is of the kind `T`.

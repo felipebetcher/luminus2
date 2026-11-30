@@ -174,7 +174,7 @@ impl<'s> Check<'s> {
                     return Ok(None);
                 };
                 if laid.size > 0 {
-                    parameters.push(across(laid.c.ok_or(Wrong::Malformed)?));
+                    parameters.push(across(laid.c.ok_or(Wrong::malformed())?));
                     binders.push(position);
                 }
             }
@@ -195,7 +195,7 @@ impl<'s> Check<'s> {
         };
         let result = match laid.size {
             0 => None,
-            _ => Some(across(laid.c.ok_or(Wrong::Malformed)?)),
+            _ => Some(across(laid.c.ok_or(Wrong::malformed())?)),
         };
         Ok(Some(Crossing {
             prototype: Prototype {

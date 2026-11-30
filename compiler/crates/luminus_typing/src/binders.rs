@@ -1157,7 +1157,7 @@ impl<'s> Typing<'s> {
         }
         self.take_place(type_)?;
         let Form::FunctionType { binders, .. } = self.work().form(type_.term()) else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let written: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
         let expected = self.value(type_)?;

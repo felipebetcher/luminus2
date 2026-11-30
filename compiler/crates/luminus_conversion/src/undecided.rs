@@ -419,7 +419,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn refusal_of(&self, blocked: Blocked) -> luminus_work::run::Refusal {
         match self.first_waits_on(blocked) {
             Some(unknown) => luminus_work::run::Refusal::Stuck(unknown),
-            None => Wrong::Malformed.into(),
+            None => Wrong::malformed().into(),
         }
     }
 }

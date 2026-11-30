@@ -43,7 +43,7 @@ impl<'s> Typing<'s> {
                 .state()
                 .region()
                 .value(arguments.start() + position)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             if let Some(unknown) = self.waits_on(argument)? {
                 return Ok(Some(unknown));
             }
@@ -109,7 +109,7 @@ impl<'s> Typing<'s> {
                     // the highest.
                     (true, true) => {
                         let before =
-                            natural::difference(magnitude, &[1]).ok_or(Wrong::Malformed)?;
+                            natural::difference(magnitude, &[1]).ok_or(Wrong::malformed())?;
                         natural::bits(&before) < u64::from(bits)
                     }
                 };

@@ -261,14 +261,14 @@ fn standing_for<'s>(
     let mut locals = Vec::new();
     for item in items {
         let luminus_checker_asking::function_drivers::Item::Closed(index, _) = *item else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         let closed = &check.closed[index as usize];
-        let level = closed.level.ok_or(luminus_rules::Wrong::Malformed)?;
+        let level = closed.level.ok_or(luminus_rules::Wrong::malformed())?;
         let level = luminus_checker_state::checker::position_of(run.scope(), level)
-            .ok_or(luminus_rules::Wrong::Malformed)?;
+            .ok_or(luminus_rules::Wrong::malformed())?;
         let Some(Value::Local(local)) = run.scope().get(level).map(|entry| entry.local) else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         locals.push((level, closed.name, local));
     }
@@ -379,7 +379,7 @@ fn function_member<'s>(
     match written {
         Ok(written) => {
             if written.signature.is_none() {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             }
             check.logs.bodies.push((member, written.typed));
             Ok(member)
@@ -632,7 +632,7 @@ pub(crate) fn called<'s>(
     subject: Subject,
 ) -> Stopping<Typed> {
     let Some(local) = find(check, name) else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let (member, closed) = (local.member, local.closed.clone());
     let function = own(check, member)?;
@@ -714,7 +714,7 @@ pub(crate) fn self_called<'s>(
     subject: Subject,
 ) -> Stopping<Typed> {
     let run = &check.below.state;
-    let former = run.self_type().ok_or(luminus_rules::Wrong::Malformed)?;
+    let former = run.self_type().ok_or(luminus_rules::Wrong::malformed())?;
     let closed = check.of_statement.self_closed.clone().unwrap_or_default();
     member_at(check, node, (former, &closed), entries, subject)
 }
@@ -734,18 +734,18 @@ pub(crate) fn member_at<'s>(
     let mut levels = Vec::new();
     for item in closed {
         let luminus_checker_asking::function_drivers::Item::Closed(index, _) = *item else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         let level = check.closed[index as usize]
             .level
             .and_then(|level| luminus_checker_state::checker::position_of(run.scope(), level))
-            .ok_or(luminus_rules::Wrong::Malformed)?;
+            .ok_or(luminus_rules::Wrong::malformed())?;
         levels.push(level);
     }
     let mut operands: Vec<Operand> = Vec::new();
     for level in levels {
         let Value::Local(local) = check.state.scope()[level].local else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         let part =
             luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;

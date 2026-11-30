@@ -785,7 +785,7 @@ impl<'s> Typing<'s> {
                     .termination(*other)
                     .is_none_or(|other| other.closed >= termination.closed)
             {
-                return Err(Wrong::Malformed);
+                return Err(Wrong::malformed());
             }
         }
         for (_, logged) in logged.iter().filter(|(of, _)| *of == member) {

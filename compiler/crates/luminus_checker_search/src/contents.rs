@@ -429,7 +429,7 @@ fn array_element(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Val
 /// `FilledCells(cells)` of a `held`.
 fn goal_at(check: &mut Searching<'_>, held: Value, cells: Value) -> Stopping<Value> {
     library_value(check, Role::FilledCells, &[held, cells])?
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// A hypothesis of the goal whose type is `asked` as it stands, the

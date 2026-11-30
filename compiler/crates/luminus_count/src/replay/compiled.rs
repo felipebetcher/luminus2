@@ -183,7 +183,7 @@ impl<'s> Analysis<'s> for Compiled {
         let owed = std::mem::take(&mut self.beside);
         let type_ = match events[entered.event as usize] {
             Event::EnterConstant { type_, .. } => type_,
-            _ => return Err(Wrong::Malformed.into()),
+            _ => return Err(Wrong::malformed().into()),
         };
         if check.holds_code(type_)? {
             for owed in owed {
@@ -218,7 +218,7 @@ impl<'s> Analysis<'s> for Compiled {
                 .state()
                 .region()
                 .value(arguments.start() + position)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             values.push(value);
         }
         if let Some(copy) = check.demanded(function, &values)? {

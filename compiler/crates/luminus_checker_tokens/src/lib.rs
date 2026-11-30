@@ -703,7 +703,7 @@ fn shared(
             let (index, _, ref steps) = sources[member];
             let share = cut_down(check, node, share, steps)?;
             let Some(request) = read(check, asked[index].1)? else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
             let share = match (request.roles.address, request.roles.content) {
                 (Some(_), Some(content)) => {
@@ -770,7 +770,7 @@ fn answered(check: &mut Tokens<'_>, node: Node, type_: Value, taken: &[Held]) ->
         Found::Refuted(at) => Answer::Refuted(at),
         Found::Deferred { held, on } => deferred(check, node, type_, Some(held), on)?,
         Found::Blocked(on) => deferred(check, node, type_, None, on)?,
-        Found::Missing(_) => return Err(luminus_rules::Wrong::Malformed.into()),
+        Found::Missing(_) => return Err(luminus_rules::Wrong::malformed().into()),
     })
 }
 
@@ -835,14 +835,14 @@ fn fixed_by_another(check: &mut Tokens<'_>, type_: Value, others: &[Value]) -> S
 /// instance of `Fractional` (`moves.rs`, `split`).
 pub(crate) fn halved(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping<(Held, Held)> {
     let Some(asked) = read(check, held.type_)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let Some(part) = asked.roles.part else {
         return Err(several(check, node, std::iter::once(&held)));
     };
     let has = asked.arguments[part];
     let Some(half) = memory_value(check, Role::PartHalf, &[has])? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     split(check, node, &held, (half, half))
 }

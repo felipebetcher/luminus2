@@ -59,7 +59,7 @@ pub(super) fn into_view(
         _ => return Ok(None),
     };
     let stated = memory_value(check, Role::Access, &[value_type, view, viewed, part])?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
     moved(check, node, held, stated, true).map(Some)
 }
 
@@ -135,7 +135,7 @@ pub(super) fn viewed_back(
             None => continue,
         };
         let stated = memory_value(check, Role::Access, &[some, of, back, part])?
-            .ok_or(luminus_rules::Wrong::Malformed)?;
+            .ok_or(luminus_rules::Wrong::malformed())?;
         return moved(check, node, &held, stated, false).map(Some);
     }
     Ok(None)
@@ -161,7 +161,7 @@ fn moved(
         let moved =
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
                 ViewedPart::Type => Ok(check.written_typed(stated)?),
-                ViewedPart::Token => Ok(token.take().ok_or(luminus_rules::Wrong::Malformed)?),
+                ViewedPart::Token => Ok(token.take().ok_or(luminus_rules::Wrong::malformed())?),
             })?;
         crate::in_front::opened(check, node, began, moved, 1)
     })?;

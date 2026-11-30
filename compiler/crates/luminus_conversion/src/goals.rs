@@ -146,12 +146,12 @@ impl<'s> Converting<'s> {
     /// `Malformed` where the run has no such value.
     pub fn argument_at(&self, arguments: Arguments, position: u32) -> Result<Value, Wrong> {
         if position >= arguments.count() {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         self.state()
             .region()
             .value(arguments.start() + position)
-            .ok_or(Wrong::Malformed)
+            .ok_or(Wrong::malformed())
     }
 
     /// The binders at which two environments of one scope of `depth`

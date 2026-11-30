@@ -415,12 +415,12 @@ impl<'s> Facts<'s> {
             self.nodes[here as usize].block = Some(read);
             inside = Some(read);
         }
-        inside.ok_or(Wrong::Malformed)
+        inside.ok_or(Wrong::malformed())
     }
 
     /// The block the mention at a site of the block in work reads.
     fn first(&self, site: Site) -> Result<&'s Block, Wrong> {
-        let block: &'s Arc<Block> = self.mentioned.get(&site).ok_or(Wrong::Malformed)?;
+        let block: &'s Arc<Block> = self.mentioned.get(&site).ok_or(Wrong::malformed())?;
         Ok(block.as_ref())
     }
 
@@ -439,7 +439,7 @@ impl<'s> Facts<'s> {
     /// O(depth) lookups.
     fn read_under(&self, mentions: &[Site]) -> Result<&'s Block, Wrong> {
         let [first, rest @ ..] = mentions else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let mut read = self.first(*first)?;
         for site in rest {
@@ -458,7 +458,7 @@ impl<'s> Facts<'s> {
     /// `Malformed` where a site on the way is of no mention.
     pub(crate) fn read_rank(&self, sites: &[Site]) -> Result<u32, Wrong> {
         match sites {
-            [] => Err(Wrong::Malformed),
+            [] => Err(Wrong::malformed()),
             [_] => Ok(0),
             [first, rest @ ..] => rank_at(self.first(*first)?, rest),
         }
@@ -516,7 +516,7 @@ impl<'s> Facts<'s> {
         other: &[Site],
     ) -> Result<Vec<Edge>, Wrong> {
         if !sites.starts_with(mention) || sites.len() == mention.len() {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         let mut edges = Vec::new();
         if let (Some(from), Some(to)) = (self.found(mention), self.found(other)) {
@@ -566,7 +566,7 @@ impl<'s> Facts<'s> {
     /// `Malformed` where a site on the way is of no mention.
     pub(crate) fn read(&self, sites: &[Site]) -> Result<Vec<Edge>, Wrong> {
         let [first, rest @ ..] = sites else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         if rest.is_empty() {
             return Ok(Vec::new());
@@ -591,7 +591,7 @@ impl<'s> Facts<'s> {
     /// `Malformed` where a site on the way is of no mention.
     pub(crate) fn raised_under(&self, mention: &[Site]) -> Result<Vec<Vec<Site>>, Wrong> {
         let [first, ..] = mention else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         Ok(raised_under_first(self.first(*first)?, mention)?
             .into_iter()

@@ -385,10 +385,10 @@ fn an_open_entry_is_given_one_value_of_its_type_in_its_scope() {
     // An unknown with no row is no open entry; a row is made once.
     let not_open = Err(Wrong::Given(Given::NotOpen).into());
     assert_eq!(check.give_entry(no_row, zero, Showing::nothing()), not_open);
-    assert_eq!(
+    assert!(matches!(
         check.declare_entry(entry, natural_value),
-        Err(Wrong::Malformed)
-    );
+        Err(Wrong::Malformed(_))
+    ));
 
     // A value of another type, and one that reads a binder opened after
     // the entry, are refused, and the entry stays open.
@@ -582,7 +582,7 @@ fn a_member_settled_inside_a_bracket_is_a_fault_of_the_driver() {
     // Closed in turn, whatever the code inside answered.
     let mut check = new();
     let failed = luminus_rules::Typing::aside(&mut check, |check| {
-        luminus_rules::Typing::at_last(check, |_| Err::<(), _>(Wrong::Malformed))
+        luminus_rules::Typing::at_last(check, |_| Err::<(), _>(Wrong::malformed()))
     });
     assert!(failed.is_err());
     assert!(settled(&mut check).is_ok());

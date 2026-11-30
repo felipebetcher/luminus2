@@ -232,7 +232,7 @@ pub(crate) fn record_of(
             |check, parameter| {
                 let Some(Operand::Walked { node: at, part }) = parts[parameter.position].take()
                 else {
-                    return Err(Stop::from(luminus_rules::Wrong::Malformed));
+                    return Err(Stop::from(luminus_rules::Wrong::malformed()));
                 };
                 stand_at(check, at_node(at));
                 checked(check, at, part, parameter.expected)
@@ -247,7 +247,7 @@ pub(crate) fn record_of(
     let mut operands: Vec<Operand> = Vec::with_capacity(count + parts.len());
     for position in 0..count {
         let Some(parameters) = parameters else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         let value = check.argument_at(parameters, position as u32)?;
         let part = luminus_rules::Typing::part_apart(check, |check| {

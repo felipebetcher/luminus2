@@ -316,7 +316,7 @@ impl<'s> Writing<'s> {
         steps: &[ProofStep],
         result: &ProofPart,
     ) -> Result<Result<(), Escape>, Refusal> {
-        let goal = self.entries().type_of(unknown).ok_or(Wrong::Malformed)?;
+        let goal = self.entries().type_of(unknown).ok_or(Wrong::malformed())?;
         let trial = self.checkpoint();
         let written = self.written_proof(unknown, goal, parameters, steps, result);
         let term = match written {
@@ -329,7 +329,7 @@ impl<'s> Writing<'s> {
                 };
             }
         };
-        let home = self.entry_environment(unknown).ok_or(Wrong::Malformed)?;
+        let home = self.entry_environment(unknown).ok_or(Wrong::malformed())?;
         self.enter_erased();
         // Checked against the type of the hole: a proof of what conversion
         // makes of it, as a congruence to a call that computes to a value.
@@ -494,7 +494,7 @@ impl<'s> Writing<'s> {
         match part {
             ProofPart::Value(value) => quote_within(self, *value, unknown, naming),
             ProofPart::Step(place) => {
-                let variable = *steps.get(*place).ok_or(Wrong::Malformed)?;
+                let variable = *steps.get(*place).ok_or(Wrong::malformed())?;
                 Ok(self.work_mut().builder.variable(variable))
             }
             ProofPart::Apply(callee, arguments) => {
@@ -570,7 +570,7 @@ impl<'s> Writing<'s> {
                     let Some(probe) =
                         self.probe(type_, Value::Local(taken), case.number, environment)?
                     else {
-                        return Err(Wrong::Malformed.into());
+                        return Err(Wrong::malformed().into());
                     };
                     let branch = self.nested(|check| -> Result<_, Escape> {
                         let mut naming = naming.to_vec();
@@ -647,7 +647,7 @@ impl<'s> Writing<'s> {
             let environment = self.work().environment_now();
             let Some(probe) = self.probe(type_, Value::Local(taken), case.number, environment)?
             else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             // What the rule binds where the `match` on the value is
             // checked: the hypotheses of the variable's branch, and the
@@ -671,7 +671,7 @@ impl<'s> Writing<'s> {
                 _ => None,
             };
             let branch = self.nested(|check| -> Result<_, Escape> {
-                let stated = stated.ok_or(Wrong::Malformed)?;
+                let stated = stated.ok_or(Wrong::malformed())?;
                 let mut naming = naming.to_vec();
                 let (mut names, mut types) =
                     check.case_binders(unknown, case, &[&probe, &on_value], &mut naming, steps)?;
@@ -745,10 +745,10 @@ impl<'s> Writing<'s> {
         steps: &[Variable],
     ) -> Result<(Vec<(Variable, Option<luminus_terms::Name>)>, Vec<Term>), Escape> {
         let Some(rule) = probes.first() else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         if rule.hypotheses.len() != case.hypotheses.len() {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         }
         let mut names = Vec::with_capacity(case.fields.len() + case.hypotheses.len());
         for (position, local) in case.fields.iter().enumerate() {

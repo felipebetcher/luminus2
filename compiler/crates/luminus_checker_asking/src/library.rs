@@ -80,7 +80,7 @@ pub fn role_value(check: &mut Asking<'_>, role: Role) -> Stopping<Option<Value>>
         return Ok(None);
     }
     let value = check.computed_value(|check| {
-        role_mention(check, role)?.ok_or_else(|| Stop::from(luminus_rules::Wrong::Malformed))
+        role_mention(check, role)?.ok_or_else(|| Stop::from(luminus_rules::Wrong::malformed()))
     })?;
     Ok(Some(value))
 }
@@ -227,20 +227,20 @@ pub fn library_call(
 /// `Array(Byte, count)`.
 pub fn bytes_type(check: &mut Asking<'_>, count: Value) -> Stopping<Value> {
     let byte = crate::library::library_value(check, Role::Byte, &[])?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
     crate::library::library_value(check, Role::Array, &[byte, count])?
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// `[.Uninitialized; count]`, the cells of an empty array of `element`.
 pub fn empty_cells(check: &mut Asking<'_>, element: Value, count: Value) -> Stopping<Value> {
     let content = crate::library::library_value(check, Role::Content, &[element])?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
     let Some(empty) =
         crate::unify::constructor_fields(check, content, 0, &[])?.and_then(|at| at.value)
     else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     crate::library::library_value(check, Role::Replicate, &[content, count, empty])?
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }

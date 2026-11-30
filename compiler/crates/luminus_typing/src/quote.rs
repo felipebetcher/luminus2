@@ -903,7 +903,7 @@ impl Quote {
         let mut types = Vec::with_capacity(hypotheses.len());
         for hypothesis in hypotheses {
             let Value::Local(local) = *hypothesis else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             let type_ = check.local_type(local);
             types.push(self.value(check, type_)?);
@@ -1135,7 +1135,7 @@ impl Quote {
         list: Value,
     ) -> Result<Term, Escape> {
         let (Shape::Literal(literal), _) = check.shape(list)? else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let LiteralShape::List {
             of,
@@ -1143,13 +1143,13 @@ impl Quote {
             repeated,
         } = check.literal(literal)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let mut terms = Vec::with_capacity(1 + items.count() as usize);
         for position in 0..items.count() {
             let cell = check.argument_at(items, position)?;
             let (Shape::Rigid(_, Some(fields)), _) = check.shape(cell)? else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             let item = check.argument_at(fields, 1)?;
             terms.push(check.nested(|check| self.value(check, item))?);
@@ -1312,15 +1312,15 @@ impl Quote {
         let luminus_terms::Form::Function { kind, binders, .. } =
             luminus_terms::Read::form(check.work(), term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         if binders.len() != 1 {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         }
         let binder = binders.get(0);
         let at_left = check.applied_to(family, &[left])?;
         let Some(sort) = check.type_of_value(at_left)? else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let sort = check.nested(|check| self.value(check, sort))?;
         let builder = Self::builder(check);
@@ -1343,7 +1343,7 @@ impl Quote {
         if self.defines {
             return Err(Escape::Waits(unknown));
         }
-        let home = check.entry_environment(unknown).ok_or(Wrong::Malformed)?;
+        let home = check.entry_environment(unknown).ok_or(Wrong::malformed())?;
         if environment != home {
             // Read where the solution is read, an unknown of the scope
             // the solution is written in is itself there.
@@ -1388,7 +1388,7 @@ impl Quote {
         unknown: Unknown,
         solved: Unknown,
     ) -> Result<Term, Escape> {
-        let type_ = check.entries().type_of(unknown).ok_or(Wrong::Malformed)?;
+        let type_ = check.entries().type_of(unknown).ok_or(Wrong::malformed())?;
         quote(check, type_, Target::ScopeOf(solved))?;
         let restricted = check.unknown_beside(solved, type_)?;
         let builder = Self::builder(check);
@@ -1463,7 +1463,7 @@ impl Quote {
         {
             let taken = check.state().region()[neutral]
                 .eliminated()
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             return self.match_over_variable(check, (index, taken), closure);
         }
         // What the neutral eliminates is abstracted as any value is, so
@@ -1511,7 +1511,7 @@ impl Quote {
                         ..
                     }) = check.next_statement(&mut reader)?
                     else {
-                        return Err(Wrong::Malformed.into());
+                        return Err(Wrong::malformed().into());
                     };
                     let bound = self.bound.len();
                     let (written, variable) = self.join(check, type_, value, ends, binding)?;
@@ -1577,7 +1577,7 @@ impl Quote {
                         .state()
                         .form(check.work(), node.instance(), node.term())
                     else {
-                        return Err(Wrong::Malformed.into());
+                        return Err(Wrong::malformed().into());
                     };
                     let parts: Vec<Term> = std::iter::once(type_).chain(parts.iter()).collect();
                     let mut written = Vec::with_capacity(parts.len());
@@ -1603,7 +1603,7 @@ impl Quote {
                         .state()
                         .form(check.work(), node.instance(), node.term())
                     else {
-                        return Err(Wrong::Malformed.into());
+                        return Err(Wrong::malformed().into());
                     };
                     let certificate = certificate.to_vec();
                     let value = check.evaluating(|machine, work| {

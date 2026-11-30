@@ -233,7 +233,10 @@ pub(crate) fn formed<'s>(
             }
             // The value: the former at what was written and at the
             // fields, by the rule of a call.
-            let (head, subject) = forming.head.take().ok_or(luminus_rules::Wrong::Malformed)?;
+            let (head, subject) = forming
+                .head
+                .take()
+                .ok_or(luminus_rules::Wrong::malformed())?;
             let (head, subject) = (head, subject);
             let mut arguments = std::mem::take(&mut forming.arguments).into_iter();
             let count = signs.len();
@@ -300,7 +303,7 @@ pub(crate) fn packed(
     walked: Typed,
     expected: Expected,
 ) -> Stopping<Typed> {
-    let count = fields(check, expected.type_())?.ok_or(luminus_rules::Wrong::Malformed)?;
+    let count = fields(check, expected.type_())?.ok_or(luminus_rules::Wrong::malformed())?;
     through(check, node, expected, count, |check, asked| {
         checked(check, node, walked, asked)
     })

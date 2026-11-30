@@ -166,7 +166,7 @@ impl Parts for Tag {
                     let token = check.value(&part)?;
                     check.look(vec![token], true);
                 }
-                let stated = self.stated.as_ref().ok_or(Wrong::Malformed)?.1;
+                let stated = self.stated.as_ref().ok_or(Wrong::malformed())?.1;
                 let content = check.tag_content(part.type_(), stated)?;
                 self.token = Some((part, content));
                 check.enter_type();
@@ -175,8 +175,8 @@ impl Parts for Tag {
             TagPart::Value => {
                 check.take(&part)?;
                 check.leave();
-                let (type_, stated) = self.stated.take().ok_or(Wrong::Malformed)?;
-                let (token, content) = self.token.take().ok_or(Wrong::Malformed)?;
+                let (type_, stated) = self.stated.take().ok_or(Wrong::malformed())?;
+                let (token, content) = self.token.take().ok_or(Wrong::malformed())?;
                 check.fits_alone(part.type_(), stated)?;
                 let value = check.value(&part)?;
                 check.fits_alone(content, value)?;

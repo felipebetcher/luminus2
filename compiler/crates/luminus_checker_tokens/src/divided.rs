@@ -57,7 +57,7 @@ pub(super) fn cut_through(
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
                 CutPart::Pieces => tuple_of(check, &types),
                 CutPart::Instance => instance_mentioned(check, &instance),
-                CutPart::Access => Ok(token.take().ok_or(luminus_rules::Wrong::Malformed)?),
+                CutPart::Access => Ok(token.take().ok_or(luminus_rules::Wrong::malformed())?),
             })?;
         crate::in_front::opened(check, node, began, cut, count)
     })?;
@@ -160,11 +160,11 @@ pub(super) fn mended_through(
             luminus_checker_asking::parts::driven(check, step, |check, part, _| match part {
                 MendPart::Type => Ok(check.written_typed(type_)?),
                 MendPart::Instance => instance_mentioned(check, &instance),
-                MendPart::Shell => Err(luminus_rules::Wrong::Malformed.into()),
+                MendPart::Shell => Err(luminus_rules::Wrong::malformed().into()),
                 MendPart::Piece(position) => Ok(walked
                     .get_mut(position)
                     .and_then(Option::take)
-                    .ok_or(luminus_rules::Wrong::Malformed)?),
+                    .ok_or(luminus_rules::Wrong::malformed())?),
             })?;
         crate::in_front::opened(check, node, began, mend, 1)
     })?;

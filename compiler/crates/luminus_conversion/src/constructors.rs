@@ -164,8 +164,8 @@ impl<'s> Converting<'s> {
             let left = self.state().region().value(given.start() + position);
             let right = self.state().region().value(other.start() + position);
             let (left, right) = (
-                left.ok_or(Wrong::Malformed)?,
-                right.ok_or(Wrong::Malformed)?,
+                left.ok_or(Wrong::malformed())?,
+                right.ok_or(Wrong::malformed())?,
             );
             if position >= parameters {
                 equations.push(Equation {
@@ -264,7 +264,7 @@ impl<'s> Converting<'s> {
                 let mut telescope = self.telescope_of(closure)?;
                 for position in 0..parameters {
                     let value = self.state().region().value(given.start() + position);
-                    self.give(&mut telescope, value.ok_or(Wrong::Malformed)?)
+                    self.give(&mut telescope, value.ok_or(Wrong::malformed())?)
                         .map_err(|_| Wrong::FieldCount)?;
                 }
                 Some(telescope)
@@ -302,10 +302,10 @@ impl<'s> Converting<'s> {
         for position in 0..given.count() {
             let value = if position < parameters {
                 let value = self.state().region().value(of_type.start() + position);
-                value.ok_or(Wrong::Malformed)?
+                value.ok_or(Wrong::malformed())?
             } else {
                 let Some(telescope) = &mut telescope else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 let mark = self.next_binder(telescope)?.mark;
                 let variable = self.bind(telescope)?;

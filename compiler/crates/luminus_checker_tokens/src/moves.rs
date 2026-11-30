@@ -299,8 +299,8 @@ pub(super) fn joined(
 ) -> Stopping<Held> {
     let instance = fractional_or_refused(check, node, &left)?;
     let part_of = |check: &mut Tokens<'_>, held: &Held| -> Stopping<Value> {
-        let asked = read(check, held.type_)?.ok_or(luminus_rules::Wrong::Malformed)?;
-        let position = asked.roles.part.ok_or(luminus_rules::Wrong::Malformed)?;
+        let asked = read(check, held.type_)?.ok_or(luminus_rules::Wrong::malformed())?;
+        let position = asked.roles.part.ok_or(luminus_rules::Wrong::malformed())?;
         Ok(asked.arguments[position])
     };
     let p = part_of(check, &left)?;
@@ -838,7 +838,7 @@ pub(super) fn moved_through<'s>(
         let Some(index) =
             luminus_checker_search::decisions::field_index(check, applied.type_(), field)?
         else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         let function = crate::checked::field_written(check, applied, index as u32)?;
         let call = crate::called::call_written(

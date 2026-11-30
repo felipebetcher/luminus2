@@ -219,7 +219,7 @@ pub(crate) fn opened_names(
     let mut locals = Vec::with_capacity(bindings.len());
     for binding in bindings {
         let Value::Local(local) = binding else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         locals.push(local);
     }
@@ -320,7 +320,7 @@ pub fn taken_apart(
         let step = luminus_checker_asking::unify::next(check, stated)?;
         // It has no other branch: the type leaves one constructor.
         let SplitStep::Ends(rest) = step else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         let mut step = rest.bind(check, sequence, Vec::new())?;
         loop {
@@ -395,7 +395,7 @@ fn bind_as<'s>(
     // Entered once, under the name it has from here on.
     check.state.enter(name, binding);
     let Value::Local(local) = binding else {
-        return Err(Stop::from(luminus_rules::Wrong::Malformed));
+        return Err(Stop::from(luminus_rules::Wrong::malformed()));
     };
     // A message names a part bound with no name as it is written.
     if name.is_none() {
@@ -452,7 +452,7 @@ pub(crate) fn reserved_local(
     check.reservations_open.insert(reserved.unknown(), serial);
     check.state.enter(None, binding);
     let Value::Local(local) = binding else {
-        return Err(Stop::from(luminus_rules::Wrong::Malformed));
+        return Err(Stop::from(luminus_rules::Wrong::malformed()));
     };
     if let Some(node) = node {
         stand_at(check, at_node(node));

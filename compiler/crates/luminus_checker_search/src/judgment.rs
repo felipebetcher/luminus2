@@ -394,6 +394,6 @@ fn bound_at(
 fn stopped(stop: Stop) -> Refusal {
     match stop {
         Stop::Refusal(refusal) => refusal,
-        _ => Refusal::Wrong(luminus_rules::Wrong::Malformed),
+        _ => Refusal::Wrong(luminus_rules::Wrong::malformed()),
     }
 }

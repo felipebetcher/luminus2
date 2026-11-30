@@ -43,7 +43,8 @@ pub enum Wrong {
     Bound(Budget),
     /// A term that no typed term reduces to: a variable with no binder, a
     /// call of what is no function, a `match` on what is no constructor.
-    Malformed,
+    /// It holds the rule that read it so.
+    Malformed(luminus_levels::Malformed),
     /// A mention of a member that is not declared where it is read.
     Undeclared,
     /// A typed part given to a rule in another place than the one it
@@ -334,10 +335,18 @@ impl From<Wrong> for Refusal {
 }
 
 impl Wrong {
+    /// `Malformed`, refused where the caller stands. O(1).
+    #[must_use]
+    #[track_caller]
+    #[inline]
+    pub fn malformed() -> Self {
+        Self::Malformed(luminus_levels::Malformed::here())
+    }
+
     /// What the levels refuse, as a rule refuses it.
     pub fn of_levels(wrong: luminus_levels::Wrong) -> Self {
         match wrong {
-            luminus_levels::Wrong::Malformed => Self::Malformed,
+            luminus_levels::Wrong::Malformed(malformed) => Self::Malformed(malformed),
             luminus_levels::Wrong::Steps => Self::Bound(Budget::Steps),
             luminus_levels::Wrong::Stack => Self::Bound(Budget::Stack),
             luminus_levels::Wrong::Level => Self::Level,
@@ -349,7 +358,7 @@ impl From<luminus_values::limits::Wrong> for Wrong {
     fn from(wrong: luminus_values::limits::Wrong) -> Self {
         match wrong {
             luminus_values::limits::Wrong::Bound(budget) => Self::Bound(budget),
-            luminus_values::limits::Wrong::Malformed => Self::Malformed,
+            luminus_values::limits::Wrong::Malformed(malformed) => Self::Malformed(malformed),
             luminus_values::limits::Wrong::Undeclared => Self::Undeclared,
         }
     }

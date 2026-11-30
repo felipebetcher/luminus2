@@ -339,14 +339,14 @@ impl Typing<'_> {
     /// check.
     pub fn left_in_main(&mut self, token: Typed) -> Rule<()> {
         let Some(first) = self.main_in_work() else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let type_ = token.type_();
         match self.in_static_memory(type_)? {
             Some(true) => {}
             Some(false) => return Err(Wrong::NotForgettable.into()),
             None if self.may_be_left_in_main(type_, first)? => {}
-            None => return Err(Wrong::Malformed.into()),
+            None => return Err(Wrong::malformed().into()),
         }
         self.token_begins(type_)?;
         self.take_place(&token)?;

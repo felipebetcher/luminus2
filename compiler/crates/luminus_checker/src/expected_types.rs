@@ -81,7 +81,7 @@ pub(crate) fn part_fits(
     let declared = check
         .writer()
         .declaration(of)
-        .ok_or(Wrong::Malformed)?
+        .ok_or(Wrong::malformed())?
         .type_();
     let (statement, node) = text(role, part);
     // What the comparison does is never kept: it only reads whether the
@@ -248,7 +248,7 @@ pub(crate) fn mention_in_text(check: &mut Walking<'_>, written: &str) -> Stoppin
         "the expected type of `{}` names `{written}`, which is no role",
         reading.role.name()
     );
-    let role = role.ok_or(Wrong::Malformed)?;
+    let role = role.ok_or(Wrong::malformed())?;
     if role == reading.role {
         return luminus_checker_state::roles::own(check, reading.member);
     }
@@ -258,7 +258,7 @@ pub(crate) fn mention_in_text(check: &mut Walking<'_>, written: &str) -> Stoppin
             if let Some(reading) = &mut check.reading_role {
                 reading.missing.get_or_insert(role);
             }
-            Err(Wrong::Malformed.into())
+            Err(Wrong::malformed().into())
         }
     }
 }

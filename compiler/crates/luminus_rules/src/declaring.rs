@@ -110,7 +110,7 @@ impl<'s> crate::check::Check<'s> {
     /// member has no declaration, and the part is of a sort. O(1).
     fn is_type_of_member(&mut self, member: Member, type_: &Typed) -> Result<(), Wrong> {
         if self.work().declaration(member).is_some() {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         self.alive(type_.attempt())?;
         // A type made under a refinement is a type there alone.
@@ -119,7 +119,7 @@ impl<'s> crate::check::Check<'s> {
         }
         match self.weak_head(type_.type_())? {
             crate::value::Value::Sort(..) => Ok(()),
-            _ => Err(Wrong::Malformed),
+            _ => Err(Wrong::malformed()),
         }
     }
 
@@ -270,7 +270,7 @@ impl<'s> crate::check::Check<'s> {
             || self.work().builder.unknown_depth(unknown) != Depth::OUTERMOST
             || unknown.index() < self.entries().made()
         {
-            return Err(luminus_work::run::Wrong::Malformed);
+            return Err(luminus_work::run::Wrong::malformed());
         }
         self.entry_made(unknown, type_, (Environment::EMPTY, None))
     }

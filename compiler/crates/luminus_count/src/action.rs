@@ -212,7 +212,7 @@ impl<'s> Counting<'s> {
         let mut verdict = Verdict::Term;
         for position in 0..count {
             let part = self.state().region().value(start + position);
-            let part = part.ok_or(Wrong::Malformed)?;
+            let part = part.ok_or(Wrong::malformed())?;
             verdict = verdict.max(self.nested(|check| check.known(part, members))?);
             if verdict == Verdict::NoTerm {
                 break;

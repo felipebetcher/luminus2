@@ -139,7 +139,7 @@ fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
         weak,
     )? {
         Some((mentioned, _)) => (mentioned.block.cloned(), mentioned.member),
-        None => return Err(luminus_rules::Wrong::Malformed.into()),
+        None => return Err(luminus_rules::Wrong::malformed().into()),
     };
     let written = luminus_checker_report::printer::printed(check, weak);
     let run = &check.below.state;

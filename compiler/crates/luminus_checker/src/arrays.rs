@@ -92,10 +92,10 @@ fn array_of_length(check: &mut Walking<'_>, like: ArrayType, length: Value) -> S
         like.type_,
     )?
     else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let Some(block) = former.block else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let array = check.rules.import(block, former.member);
     Ok(luminus_checker_asking::unify::applied(
@@ -232,7 +232,7 @@ fn literal<'s>(
                 )
             })
         })?;
-        let array = array_type(check, asked.type_())?.ok_or(luminus_rules::Wrong::Malformed)?;
+        let array = array_type(check, asked.type_())?.ok_or(luminus_rules::Wrong::malformed())?;
         sized(check, node, walked, array)?
     } else {
         let step = check.array(Fresh::NEW, asked, cells, items, repeated)?;

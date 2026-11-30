@@ -331,7 +331,7 @@ impl<'s> Converting<'s> {
         other: Arguments,
     ) -> Result<Vec<Equation>, Wrong> {
         if one.count() != other.count() {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         let Some(telescope) = telescope else {
             return Ok(Vec::new());
@@ -343,8 +343,8 @@ impl<'s> Converting<'s> {
             let left = self.state().region().value(one.start() + position);
             let right = self.state().region().value(other.start() + position);
             let (left, right) = (
-                left.ok_or(Wrong::Malformed)?,
-                right.ok_or(Wrong::Malformed)?,
+                left.ok_or(Wrong::malformed())?,
+                right.ok_or(Wrong::malformed())?,
             );
             if position >= parameters {
                 equations.push(Equation {

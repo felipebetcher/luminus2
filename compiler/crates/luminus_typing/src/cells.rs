@@ -404,7 +404,7 @@ impl<'s> Typing<'s> {
             .state()
             .region()
             .value(given.start())
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         Ok(Some((node, inner)))
     }
 
@@ -512,7 +512,7 @@ impl<'s> Typing<'s> {
             let mut named = Vec::new();
             for before in 0..at {
                 let Value::Local(local) = frame.binders[before].local else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 if self.names_local(frame.binders[at].type_, local)? {
                     named.push(before);
@@ -823,7 +823,7 @@ impl<'s> Typing<'s> {
                     self.state()
                         .region()
                         .value(arguments.start() + at)
-                        .ok_or(Wrong::Malformed)?,
+                        .ok_or(Wrong::malformed())?,
                 );
             }
         }
@@ -861,7 +861,7 @@ impl<'s> Typing<'s> {
                 .state()
                 .region()
                 .value(arguments.start() + at)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             self.give(&mut telescope, given)?;
         }
         let crate::shape::DefaultShape::Given(whole) = self.default_of(&telescope)? else {
@@ -900,7 +900,7 @@ impl<'s> Typing<'s> {
             return Err(self.refuse(weak, Wrong::NotARecord));
         };
         let Some(fresh) = self.frame_of_constructor(of, frame.constructor)? else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let mut pieces = Vec::new();
         for position in frame.parameters..frame.binders.len() {
@@ -1021,12 +1021,12 @@ impl<'s> Typing<'s> {
                         .state()
                         .region()
                         .value(own_arguments.start() + at)
-                        .ok_or(Wrong::Malformed)?;
+                        .ok_or(Wrong::malformed())?;
                     let theirs = self
                         .state()
                         .region()
                         .value(given_arguments.start() + at)
-                        .ok_or(Wrong::Malformed)?;
+                        .ok_or(Wrong::malformed())?;
                     if at == position {
                         if !self.is_part_product(theirs, part, mine)? {
                             return Err(Wrong::Cut.into());
@@ -1092,12 +1092,12 @@ impl<'s> Typing<'s> {
             .state()
             .region()
             .value(arguments.start())
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         let second = self
             .state()
             .region()
             .value(arguments.start() + 1)
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         Ok(self.converts_as_it_stands(first, outer)?
             && self.converts_as_it_stands(second, inner)?)
     }
@@ -1819,7 +1819,7 @@ impl Parts for Mend {
             } => {
                 check.take(&part)?;
                 check.leave();
-                let mending = read.ok_or(Wrong::Malformed)?;
+                let mending = read.ok_or(Wrong::malformed())?;
                 let next = Self::Pieces {
                     node,
                     place,
@@ -1871,7 +1871,7 @@ impl<'s> Mend {
             pieces,
         } = self
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         if pieces.len() < mending.count() {
             check.token_begins(access)?;
@@ -1943,14 +1943,14 @@ impl<'s> Typing<'s> {
                 rigid.mention(),
                 luminus_values::enumerations::ListForm::Prepend.number() as usize,
             )
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, prepend))?;
         let mut telescope = self.telescope(declared)?;
         let of = self
             .state()
             .region()
             .value(parameters.start())
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         self.give(&mut telescope, of)?;
         let mark = self.next_binder(&telescope)?.mark;
         let item = self.parameter(&telescope)?;
@@ -2002,10 +2002,10 @@ impl<'s> Typing<'s> {
             return Err(self.refuse(head, Wrong::ListUnexpected));
         };
         let [held, length] = arguments[..] else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         if repeated && count != 1 {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         }
         let closed = self.natural_form(length)?;
         let stated_count = luminus_structures::natural::from_word(count as u64);
@@ -2093,7 +2093,7 @@ impl Parts for Items {
         (): (),
     ) -> Rule<PartStep<Self>> {
         check.take(&part)?;
-        let raised = self.raised.take().ok_or(Wrong::Malformed)?;
+        let raised = self.raised.take().ok_or(Wrong::malformed())?;
         check.argument_ends(raised)?;
         if matches!(self.ends, ItemsEnd::List { .. }) && self.mark == Some(Class::Linear) {
             check.oblige(Obligation::InProgram { type_: self.item })?;
@@ -2260,7 +2260,7 @@ impl Parts for Sized {
                     return Err(Wrong::Mismatch.into());
                 };
                 let [held, count] = arguments[..] else {
-                    return Err(Wrong::Malformed.into());
+                    return Err(Wrong::malformed().into());
                 };
                 let known = check.value(&part)?;
                 let Value::Rigid(rigid) = check.weak_head(known)? else {

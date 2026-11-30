@@ -137,9 +137,12 @@ impl<'s> Converting<'s> {
         Ok(
             match self.cast_constructor(left, right, (from, to), node.value())? {
                 Some(Constructed::AtAnotherIndex(fields)) => {
-                    let field = fields.start().checked_add(field).ok_or(Wrong::Malformed)?;
+                    let field = fields
+                        .start()
+                        .checked_add(field)
+                        .ok_or(Wrong::malformed())?;
                     if field >= fields.start() + fields.count() {
-                        return Err(Wrong::Malformed);
+                        return Err(Wrong::malformed());
                     }
                     self.state().region().value(field)
                 }
@@ -237,7 +240,7 @@ impl<'s> Converting<'s> {
                         let at = self.state().region().value(given.start() + parameter);
                         self.state_mut()
                             .values()
-                            .give(arguments.start() + parameter, at.ok_or(Wrong::Malformed)?);
+                            .give(arguments.start() + parameter, at.ok_or(Wrong::malformed())?);
                     }
                     for field in 0..fields {
                         let projected =
@@ -261,7 +264,7 @@ impl<'s> Converting<'s> {
             self.state()
                 .constructor_mention(self.work(), to.mention(), number),
         ) else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let (source, _) = self.fields_of(from, at_from)?;
         let (target, _) = self.fields_of(to, at_to)?;
@@ -270,7 +273,7 @@ impl<'s> Converting<'s> {
             let of_type = self.state().region().value(seen_at.start() + parameter);
             self.state_mut().values().give(
                 arguments.start() + parameter,
-                of_type.ok_or(Wrong::Malformed)?,
+                of_type.ok_or(Wrong::malformed())?,
             );
         }
         let result = match (source, target) {
@@ -278,7 +281,7 @@ impl<'s> Converting<'s> {
                 for field in parameters..given.count() {
                     let (before, after) = (self.parameter(&source)?, self.parameter(&target)?);
                     let held = self.state().region().value(given.start() + field);
-                    let held = held.ok_or(Wrong::Malformed)?;
+                    let held = held.ok_or(Wrong::malformed())?;
                     let seen = self.cast_value(before, after, held);
                     self.give(&mut source, held)?;
                     self.give(&mut target, seen)?;
@@ -338,7 +341,7 @@ impl<'s> Converting<'s> {
         for position in 0..given.count() {
             let (source, target) = (self.parameter(&from)?, self.parameter(&to)?);
             let argument = self.state().region().value(given.start() + position);
-            let argument = argument.ok_or(Wrong::Malformed)?;
+            let argument = argument.ok_or(Wrong::malformed())?;
             let seen = self.cast_value(target, source, argument);
             self.give(&mut to, argument)?;
             self.give(&mut from, seen)?;

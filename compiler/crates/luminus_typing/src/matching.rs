@@ -553,7 +553,7 @@ impl<'s> Typing<'s> {
         }
         for hypothesis in hypotheses {
             let Value::Local(local) = *hypothesis else {
-                return Err(refusal(Wrong::Malformed));
+                return Err(refusal(Wrong::malformed()));
             };
             let type_ = self.state().region()[local].type_();
             let written = self.write_back(type_, Value::sort(None), &naming);
@@ -831,10 +831,10 @@ impl<'s> Typing<'s> {
         let mut arguments = Vec::with_capacity(given.count() as usize);
         for position in 0..given.count() {
             let argument = self.state().region().value(given.start() + position);
-            arguments.push(argument.ok_or(Wrong::Malformed)?);
+            arguments.push(argument.ok_or(Wrong::malformed())?);
         }
         if arguments.len() < parameters as usize {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         let indices = arguments.split_off(parameters as usize);
         Ok([arguments, indices])
@@ -859,12 +859,12 @@ impl<'s> Typing<'s> {
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, former.mention()))?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let mut telescope = self.telescope_of(closure)?;
         for parameter in parameters {
             self.give(&mut telescope, parameter)
-                .map_err(|_| Wrong::Malformed)?;
+                .map_err(|_| Wrong::malformed())?;
         }
         Ok(Some((telescope, indices)))
     }
@@ -908,14 +908,14 @@ impl<'s> Typing<'s> {
             Some(mut telescope) => {
                 for &field in fields {
                     self.give(&mut telescope, field)
-                        .map_err(|_| Wrong::Malformed)?;
+                        .map_err(|_| Wrong::malformed())?;
                 }
-                self.result(&telescope).map_err(|_| Wrong::Malformed)?
+                self.result(&telescope).map_err(|_| Wrong::malformed())?
             }
             None => declared,
         };
         let Value::Rigid(rigid) = self.weak_head(result)? else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let given = self.state().region()[rigid]
             .arguments()
@@ -925,7 +925,7 @@ impl<'s> Typing<'s> {
                 self.state()
                     .region()
                     .value(given.start() + position)
-                    .ok_or(Wrong::Malformed)
+                    .ok_or(Wrong::malformed())
             })
             .collect()
     }
@@ -1399,7 +1399,7 @@ impl<'s> InAttempt<AskingMotive> {
             motive_variable,
             ..
         } = self.taken(check)?;
-        let node = split.node.ok_or(Wrong::Malformed)?;
+        let node = split.node.ok_or(Wrong::malformed())?;
         match &motive {
             Motive::Family(family) => check.take(family)?,
             Motive::Constant(expected) => _ = check.asked_at(*expected)?,
@@ -1802,12 +1802,12 @@ impl<'s, K: SplitKind> InAttempt<AskingHypothesis<K>> {
             }
             (Says::Equations(equations), stated) => {
                 let stated = stated.ok_or(Wrong::FieldCount)?;
-                let equation = equations.get(position).ok_or(Wrong::Malformed)?;
+                let equation = equations.get(position).ok_or(Wrong::malformed())?;
                 check.states_equation(stated, equation)?;
                 stated
             }
             (Says::Exclusions(exclusions), Some(stated)) => {
-                let exclusion = exclusions.get(position).ok_or(Wrong::Malformed)?;
+                let exclusion = exclusions.get(position).ok_or(Wrong::malformed())?;
                 check.states_exclusion(stated, exclusion)?;
                 stated
             }
@@ -1964,7 +1964,7 @@ impl<'s> Split<OfMatch> {
             .branch_type(check, self.environment, self.scrutinee)?;
         let held = check.recursion.branch_held.split_off(self.kind.held_before);
         let holding = crate::holds::Holding::joined(held);
-        let node = self.node.ok_or(Wrong::Malformed)?;
+        let node = self.node.ok_or(Wrong::malformed())?;
         let Split {
             scrutinee_term,
             written,
@@ -2002,7 +2002,7 @@ impl<'s> Respecting {
     /// cast is between two types that convert and is its value, which
     /// gives the plain form of the rule.
     fn begin(split: Box<Split<OfMatch>>, check: &mut Typing<'s>) -> Rule<MatchEnds> {
-        let class = *split.constructors.first().ok_or(Wrong::Malformed)?;
+        let class = *split.constructors.first().ok_or(Wrong::malformed())?;
         let first = split.written.first().map(|(_, branch)| *branch);
         let given = split.former.arguments().unwrap_or(Arguments::NONE);
         let argument = |check: &Typing<'s>, position| {
@@ -2010,7 +2010,7 @@ impl<'s> Respecting {
                 .state()
                 .region()
                 .value(given.start() + position)
-                .ok_or(Wrong::Malformed)
+                .ok_or(Wrong::malformed())
         };
         let of = argument(check, 0)?;
         let related = argument(check, 1)?;
@@ -2084,7 +2084,7 @@ impl<'s> Respecting {
             left_type: to,
             right_type: to,
         };
-        let node = self.split.node.ok_or(Wrong::Malformed)?;
+        let node = self.split.node.ok_or(Wrong::malformed())?;
         let opened = check.open_branch::<Refusal>(node, &self.names, &[])?;
         check.work_mut().stand_in(node, self.inside);
         let asking = AskingRespects {
@@ -2159,7 +2159,7 @@ impl<'s> InAttempt<AskingRespects> {
             opened,
         } = self.taken(check)?;
         let split = respecting.split;
-        let node = split.node.ok_or(Wrong::Malformed)?;
+        let node = split.node.ok_or(Wrong::malformed())?;
         check.work_mut().stand_in(node, split.environment);
         check.take(&proof)?;
         check.states_equation(proof.type_(), &equation)?;
@@ -2289,7 +2289,7 @@ impl<'s> BindingRest {
             for (position, variable) in bound.iter().enumerate() {
                 if position >= fields {
                     let Value::Local(local) = *variable else {
-                        return Err(Wrong::Malformed.into());
+                        return Err(Wrong::malformed().into());
                     };
                     let type_ = check.state().region()[local].type_();
                     types.push(check.write_back(type_, Value::sort(None), &naming)?);
@@ -2363,7 +2363,7 @@ impl<'s> InAttempt<AskingRest> {
         let sequence = sequence.open(check)?;
         check.leave();
         let position = taking.bound.len() - taking.fields;
-        let equation = *taking.equations.get(position).ok_or(Wrong::Malformed)?;
+        let equation = *taking.equations.get(position).ok_or(Wrong::malformed())?;
         let stated = stated.ok_or(Wrong::FieldCount)?;
         check.states_equation(stated, &equation)?;
         let variable = check.hypothesis_bound(stated);

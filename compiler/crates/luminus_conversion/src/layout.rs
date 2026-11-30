@@ -327,7 +327,7 @@ impl<'s> Converting<'s> {
             .state()
             .region()
             .value(given.start())
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         let Some(words) = self.layout_words(node)? else {
             return Ok(None);
         };
@@ -355,7 +355,7 @@ impl<'s> Converting<'s> {
             .state()
             .region()
             .value(run.start())
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         let Some(words) = self.layout_words(member)? else {
             return Ok(None);
         };
@@ -372,7 +372,7 @@ impl<'s> Converting<'s> {
                     .state()
                     .region()
                     .value(given.start() + at)
-                    .ok_or(Wrong::Malformed)
+                    .ok_or(Wrong::malformed())
             };
             match (table, given.count()) {
                 (Some(Table::Array), 2) if !self.erased(type_)? => {
@@ -492,7 +492,7 @@ impl<'s> Converting<'s> {
         let mentions = self
             .state()
             .constructor_mentions(self.work(), node.mention());
-        let mention = *mentions.get(constructor).ok_or(Wrong::Malformed)?;
+        let mention = *mentions.get(constructor).ok_or(Wrong::malformed())?;
         let (Some(mut telescope), _) = self.fields_of(node, mention)? else {
             return Ok(None);
         };
@@ -750,10 +750,10 @@ impl<'s> Converting<'s> {
     /// The type of the member `count` is, a function of the lanes.
     fn type_of_count(&mut self, count: Value) -> Result<Value, Wrong> {
         let Value::Neutral(neutral) = count else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let crate::value::Head::Definition(mention) = self.state().region()[neutral].head() else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         Ok(self.evaluating(|machine, work| machine.declared_type(work, mention))?)
     }
@@ -829,7 +829,7 @@ impl<'s> Converting<'s> {
                 .state()
                 .region()
                 .value(given.start() + at)
-                .ok_or(Wrong::Malformed)
+                .ok_or(Wrong::malformed())
         };
         match self.known_name(global) {
             Some(Known::FixedInteger { .. }) => {
@@ -1024,7 +1024,7 @@ impl<'s> Converting<'s> {
             (0, 0) => return self.laid_empty(words, false).map(Some),
             (1, 0) => {
                 let alone = built.iter().position(|&each| each != Built::Never);
-                let alone = alone.ok_or(Wrong::Malformed)?;
+                let alone = alone.ok_or(Wrong::malformed())?;
                 return self.laid_constructor_record(words, node, declared, alone, laying);
             }
             (2.., _) => {}
@@ -1224,7 +1224,7 @@ impl<'s> Converting<'s> {
                             self.state()
                                 .region()
                                 .value(given.start() + position)
-                                .ok_or(Wrong::Malformed)?,
+                                .ok_or(Wrong::malformed())?,
                         );
                     }
                 }
@@ -1379,14 +1379,14 @@ impl<'s> Converting<'s> {
         let constructors = self
             .state()
             .constructor_mentions(self.work(), node.mention());
-        let constructor = *constructors.get(number).ok_or(Wrong::Malformed)?;
+        let constructor = *constructors.get(number).ok_or(Wrong::malformed())?;
         let (Some(telescope), _) = self.fields_of(node, constructor)? else {
             return self.laid_empty(words, false).map(Some);
         };
         let generic = self
             .state()
             .constructor_mentions(self.work(), declared.mention());
-        let generic = *generic.get(number).ok_or(Wrong::Malformed)?;
+        let generic = *generic.get(number).ok_or(Wrong::malformed())?;
         let (declared, _) = self.fields_of(declared, generic)?;
         self.laid_record(words, telescope, declared, laying)
     }

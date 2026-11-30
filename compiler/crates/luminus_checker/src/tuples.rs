@@ -150,7 +150,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
             part: Some(FieldPart::Walked(
                 typed
                     .standing_anywhere()
-                    .map_err(|_| luminus_rules::Wrong::Malformed)?,
+                    .map_err(|_| luminus_rules::Wrong::malformed())?,
             )),
             held,
         });
@@ -247,7 +247,7 @@ pub(crate) fn tuple_of<'s>(
         let typed = match (part, uses, held) {
             (Some(FieldPart::Walked(walked)), _, _) => walked,
             (None, true, Some(local)) => check.variable(Fresh::NEW, local)?,
-            _ => return Err(luminus_rules::Wrong::Malformed.into()),
+            _ => return Err(luminus_rules::Wrong::malformed().into()),
         };
         checked(check, node, typed, parameter.expected)
     })

@@ -241,7 +241,7 @@ fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
         Expression::Sort => sort(check, None, false),
         Expression::Marked { .. } if matches!(marking(statement, node), Marking::Sort(..)) => {
             let Marking::Sort(class, lowest, _) = marking(statement, node) else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
             sort(check, class, lowest)
         }
@@ -257,11 +257,11 @@ fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             let former = check
                 .state
                 .self_type()
-                .ok_or(luminus_rules::Wrong::Malformed)?;
+                .ok_or(luminus_rules::Wrong::malformed())?;
             own(check, former)
         }
         Expression::SelfValue if crate::loops::self_join(check).is_some() => {
-            let join = crate::loops::self_join(check).ok_or(luminus_rules::Wrong::Malformed)?;
+            let join = crate::loops::self_join(check).ok_or(luminus_rules::Wrong::malformed())?;
             Ok(check.variable(Fresh::NEW, join)?)
         }
         Expression::SelfValue if check.of_statement.self_value_closed.is_some() => {
@@ -273,7 +273,7 @@ fn infer_form<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             let member = check
                 .state
                 .self_value()
-                .ok_or(luminus_rules::Wrong::Malformed)?;
+                .ok_or(luminus_rules::Wrong::malformed())?;
             crate::root_module::named_inside(check, member, at_node(node));
             own(check, member)
         }
@@ -290,7 +290,7 @@ fn self_with_closed(
         .state
         .self_value()
         .zip(check.of_statement.self_value_closed.clone())
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// A mark that changes a class, out of the head of the type of a binder
@@ -348,7 +348,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
                 Ok(typed)
             }
             Marking::Holding { .. } => Err(holding_out_of_place(check, node)),
-            Marking::Plain | Marking::Sort(..) => Err(luminus_rules::Wrong::Malformed.into()),
+            Marking::Plain | Marking::Sort(..) => Err(luminus_rules::Wrong::malformed().into()),
         },
         Expression::Hole => hole(check, node, None),
         Expression::Type { .. } => crate::local::unbound_type(check, None, node),
@@ -496,7 +496,7 @@ pub(crate) fn own_body<'s>(
                     let written = self::function(check, function, kind, before, awaited)?;
                     checked(check, value, written.typed, expected)
                 }
-                _ => Err(luminus_rules::Wrong::Malformed.into()),
+                _ => Err(luminus_rules::Wrong::malformed().into()),
             }
         })
     })
@@ -568,7 +568,7 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
                 ) =>
         {
             let Marking::Kind(kind, function_node) = marking(statement, node) else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
             lifted_function(check, node, function_node, Some(kind), expected)
         }
@@ -836,7 +836,7 @@ pub(crate) fn unapplied<'s>(
                         continue;
                     }
                     let Value::Local(local) = local else {
-                        return Err(luminus_rules::Wrong::Malformed.into());
+                        return Err(luminus_rules::Wrong::malformed().into());
                     };
                     let part = luminus_rules::Typing::part_apart(check, |check| {
                         check.variable(Fresh::NEW, local)
@@ -946,7 +946,7 @@ pub(crate) fn read_at(
     at: Operand,
 ) -> Stopping<Typed> {
     let Operand::Walked { part, .. } = &at else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let pointer = match luminus_checker_asking::shapes::called(
         check,
@@ -1089,7 +1089,7 @@ fn construct_called(check: &mut Walking<'_>, node: Node, expected: Expected) -> 
         mut postfixes,
     } = statement.expression(node)
     else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let Expression::Constructor { name } = statement.expression(primary) else {
         unreachable!("the guard saw a constructor");
@@ -1236,7 +1236,7 @@ fn lifted_function(
                 signature: Some(signature),
             },
         )?;
-        let signature = written.signature.ok_or(luminus_rules::Wrong::Malformed)?;
+        let signature = written.signature.ok_or(luminus_rules::Wrong::malformed())?;
         Ok((signature, written.type_, written.typed))
     })
 }
@@ -1298,7 +1298,7 @@ fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Token) -> Stopping<Typ
     let stands = match resolve(run, written, false) {
         Resolved::Local(local) => {
             let Value::Local(local) = local else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
             // A token of the scope around a lambda is read through its
             // environment (`environment.rs`).
@@ -2057,7 +2057,7 @@ fn met_in_one_binder(
             let Operand::Walked { part, .. } =
                 crate::operators::met(check, entry, form, operand, meet, of)?
             else {
-                return Err(Stop::from(luminus_rules::Wrong::Malformed));
+                return Err(Stop::from(luminus_rules::Wrong::malformed()));
             };
             met.insert(position, Met::Entry(entry, part));
         }
@@ -2265,7 +2265,7 @@ fn given_back(
     let Some(locals) =
         luminus_checker_tokens::in_front::opened(check, node, began, called, has_names.len())?
     else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let mut operands = Vec::new();
     for (local, name) in locals.into_iter().zip(&has_names) {

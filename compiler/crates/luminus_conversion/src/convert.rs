@@ -960,7 +960,7 @@ impl<'s> Converting<'s> {
                     keeps,
                 } => {
                     let Some(Rest::Turn(turn)) = rests.last_mut() else {
-                        return Err(Wrong::Malformed);
+                        return Err(Wrong::malformed());
                     };
                     turn.answer = self.and(turn.answer, before);
                     (turn.left, turn.right, turn.mode) = (left, right, mode);
@@ -1007,7 +1007,7 @@ impl<'s> Converting<'s> {
     fn turn<A: Difference>(&mut self, rests: &mut Vec<Rest<A>>) -> Answer<Step<A>> {
         let at = rests.len().wrapping_sub(1);
         let Some(Rest::Turn(turn)) = rests.last() else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let mut turn = *turn;
         let step = self.turn_steps(rests, &mut turn);
@@ -1138,7 +1138,7 @@ impl<'s> Converting<'s> {
         answer: Conversion<A>,
     ) -> Answer<Step<A>> {
         match rest {
-            Rest::Turn(_) => Err(Wrong::Malformed),
+            Rest::Turn(_) => Err(Wrong::malformed()),
             Rest::Arguments(mut rest) => {
                 rest.answer = self.and(rest.answer, answer);
                 if rest.answer.ends() {
@@ -1239,7 +1239,7 @@ impl<'s> Converting<'s> {
                 SpineAt::Below(Some(shaped)) => {
                     self.spine_level(rests, rest.left, rest.right, rest.mode, answer, shaped)
                 }
-                SpineAt::Below(None) => Err(Wrong::Malformed),
+                SpineAt::Below(None) => Err(Wrong::malformed()),
                 SpineAt::Last { before, shaped } => {
                     let answer = self.and(before, answer);
                     Ok(Self::spine_answers(rests, answer, shaped))
@@ -1537,10 +1537,10 @@ impl<'s> Converting<'s> {
     ) -> Answer<Step<A>> {
         let (left, right) = (self.state().region()[left], self.state().region()[right]);
         let (_, count, Some(left_body)) = self.state().shape(self.work(), left)? else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let (_, right_count, Some(right_body)) = self.state().shape(self.work(), right)? else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         if count != right_count {
             return Ok(Step::Answer(self.different()));
@@ -1995,7 +1995,7 @@ impl<'s> Converting<'s> {
         fit: bool,
     ) -> Answer<Step<A>> {
         let (Some(left_head), Some(right_head)) = (self.head(left), self.head(right)) else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let same = match (left_head, right_head) {
             (Head::Local(left), Head::Local(right)) => left == right,
@@ -2321,7 +2321,7 @@ impl<'s> Converting<'s> {
                 .state()
                 .region()
                 .value(rest.fields.start() + rest.skipped + field)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             let projected =
                 check.evaluating(|machine, work| machine.project(work, rest.waiting, field))?;
             Ok([written, projected])
@@ -2413,8 +2413,8 @@ impl<'s> Converting<'s> {
                     | (Some(Elimination::Take(..)), Some(Elimination::Take(..)))
             ) {
                 let (one, other) = (
-                    left_node.eliminated().ok_or(Wrong::Malformed)?,
-                    right_node.eliminated().ok_or(Wrong::Malformed)?,
+                    left_node.eliminated().ok_or(Wrong::malformed())?,
+                    right_node.eliminated().ok_or(Wrong::malformed())?,
                 );
                 rests.push(rest(SpineAt::Value));
                 return Ok(Step::Ask {
@@ -2570,12 +2570,12 @@ impl<'s> Converting<'s> {
                 );
             }
             (Some(Elimination::Match(closure)), Some(Elimination::Match(other))) => {
-                let waited = left.eliminated().ok_or(Wrong::Malformed)?;
+                let waited = left.eliminated().ok_or(Wrong::malformed())?;
                 rests.push(rest);
                 return self.reads_begin(rests, closure, other, 0, Some(waited), mode);
             }
             (Some(Elimination::Take(closure, stopped)), Some(Elimination::Take(other, at))) => {
-                let waited = left.eliminated().ok_or(Wrong::Malformed)?;
+                let waited = left.eliminated().ok_or(Wrong::malformed())?;
                 rests.push(rest);
                 return self.takes_begin(rests, (closure, stopped), (other, at), waited, mode);
             }
@@ -2759,7 +2759,7 @@ impl<'s> Converting<'s> {
         };
         let number = rest.arms[at as usize];
         let Some(&constructor) = rest.constructors.get(number as usize) else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let built = self.constructed(rest.former, constructor, Environment::EMPTY)?;
         let one = self.evaluating(|machine, work| {
@@ -2822,7 +2822,7 @@ impl<'s> Converting<'s> {
         let mut arms = vec![(Arm::Motive, vec![scrutinee])];
         for (number, fields) in branches {
             let Some(&constructor) = constructors.get(number as usize) else {
-                return Err(Wrong::Malformed);
+                return Err(Wrong::malformed());
             };
             let mut variables = Vec::new();
             if let (Some(mut telescope), _) = self.fields_of(former, constructor)? {
@@ -2833,7 +2833,7 @@ impl<'s> Converting<'s> {
                 );
             }
             if variables.len() != fields {
-                return Err(Wrong::Malformed);
+                return Err(Wrong::malformed());
             }
             arms.push((Arm::Constructor(number), variables));
         }
@@ -3280,12 +3280,12 @@ impl<'s> Converting<'s> {
             .state()
             .region()
             .value(array_given.start())
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         let of = self
             .state()
             .region()
             .value(list_given.start())
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         let of = self.evaluating(|machine, work| machine.force(work, of))?;
         let content = if self.state().flexible(of).is_some() {
             match self.library_applied(
@@ -3461,7 +3461,7 @@ impl<'s> Converting<'s> {
     /// its comparison waits on.
     fn blocked_on<A: Difference>(&mut self, unknown: Unknown) -> Answer<Conversion<A>> {
         let Some(turn) = self.comparing else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         Ok(self.blocked(Undecided::new(
             turn.left,
@@ -3690,7 +3690,7 @@ impl<'s> Converting<'s> {
                 .state()
                 .region()
                 .value(call.arguments.start() + position)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             if let Some(unknown) = self.unknown_held(argument)? {
                 return Ok(Some(unknown));
             }
@@ -3766,7 +3766,7 @@ impl<'s> Converting<'s> {
                     .state()
                     .region()
                     .value(arguments.start() + position)
-                    .ok_or(Wrong::Malformed)?;
+                    .ok_or(Wrong::malformed())?;
                 if !self.is_closed(argument)? {
                     return Ok(None);
                 }
@@ -4054,7 +4054,7 @@ impl<'s> Converting<'s> {
         let mut telescope = self.telescope_of(closure)?;
         for position in 0..given.count() {
             let argument = self.state().region().value(given.start() + position);
-            self.give(&mut telescope, argument.ok_or(Wrong::Malformed)?)?;
+            self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
         }
         match self.call_result(Value::Rigid(rigid), &telescope) {
             Ok(result) => Ok(Some(result)),
@@ -4094,7 +4094,7 @@ impl<'s> Converting<'s> {
             .state()
             .region()
             .value(given.start())
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         if let Some(content) = self.library_applied(
             luminus_work::stated::StatedRow::Alone(Known::Content),
             Known::Content,
@@ -4164,7 +4164,7 @@ impl<'s> Converting<'s> {
         };
         let closure = self.state().region()[closure];
         let (_, count, Some(body)) = self.state().shape(self.work(), closure)? else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let frame = self
             .state_mut()
@@ -4283,7 +4283,7 @@ impl<'s> Converting<'s> {
                         let luminus_terms::Form::Decided { goal, .. } =
                             self.state().form(self.work(), node.instance(), node.term())
                         else {
-                            return Err(Wrong::Malformed);
+                            return Err(Wrong::malformed());
                         };
                         let type_ = self.evaluating(|machine, work| {
                             machine.evaluate(work, node.instance(), goal, node.environment())
@@ -4305,7 +4305,7 @@ impl<'s> Converting<'s> {
                                     type_,
                                     ..
                                 } => type_,
-                                _ => return Err(Wrong::Malformed),
+                                _ => return Err(Wrong::malformed()),
                             };
                         let type_ = self.evaluating(|machine, work| {
                             machine.evaluate(work, node.instance(), stated, node.environment())
@@ -4324,7 +4324,7 @@ impl<'s> Converting<'s> {
                     let mut telescope = self.telescope_of(closure)?;
                     for position in 0..arguments.count() {
                         let argument = self.state().region().value(arguments.start() + position);
-                        self.give(&mut telescope, argument.ok_or(Wrong::Malformed)?)?;
+                        self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
                     }
                     match self.call_result(eliminated, &telescope) {
                         Ok(result) => result,
@@ -4394,7 +4394,7 @@ impl<'s> Converting<'s> {
             self.state()
                 .region()
                 .value(arguments.start() + position)
-                .ok_or(Wrong::Malformed)
+                .ok_or(Wrong::malformed())
         };
         Ok([value(left)?, value(right)?])
     }

@@ -1932,7 +1932,7 @@ impl<'s> Converting<'s> {
                 self.state()
                     .region()
                     .value(arguments.start() + position)
-                    .ok_or(Wrong::Malformed)
+                    .ok_or(Wrong::malformed())
             })
             .collect::<Result<_, _>>()?;
         Ok(Some((global, operands)))
@@ -2304,7 +2304,7 @@ impl<'s> Converting<'s> {
                 .state()
                 .region()
                 .value(given.start() + position)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             if self.give(&mut telescope, field).is_err() {
                 return Ok(None);
             }
@@ -3044,7 +3044,7 @@ impl<'s> Converting<'s> {
                 .state()
                 .region()
                 .value(given.start())
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             let Value::Neutral(neutral) =
                 self.evaluating(|machine, work| machine.force(work, inner))?
             else {
@@ -3188,7 +3188,7 @@ impl<'s> Converting<'s> {
                 .state()
                 .region()
                 .value(arguments.start() + position)
-                .ok_or(Wrong::Malformed)
+                .ok_or(Wrong::malformed())
         };
         if arguments.count() != 2 {
             return Ok(None);
@@ -3234,7 +3234,9 @@ impl<'s> Converting<'s> {
         let constructors = self
             .state()
             .constructor_mentions(self.work(), former.mention());
-        let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
+        let constructor = *constructors
+            .get(number as usize)
+            .ok_or(Wrong::malformed())?;
         let mut read = constant(Integer::ONE);
         if let (Some(mut telescope), _) = self.fields_of(former, constructor)? {
             for position in 0..fields.count() {
@@ -3243,7 +3245,7 @@ impl<'s> Converting<'s> {
                     .state()
                     .region()
                     .value(fields.start() + position)
-                    .ok_or(Wrong::Malformed)?;
+                    .ok_or(Wrong::malformed())?;
                 self.give(&mut telescope, field)?;
                 let part = nodes_of(self, field_type, field);
                 match self.nested(|check| check.read_number(reader, part, Sort::Natural))? {
@@ -3282,7 +3284,7 @@ impl<'s> Converting<'s> {
             .state()
             .region()
             .value(arguments.start())
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         let bounds = match self.reach_of(of) {
             Ok(Some(bounds)) => bounds,
             // A bound under a binder of `P`: an atom, and still a `depth`.
@@ -3689,7 +3691,7 @@ fn bounds_itself<'s>(
     of: Option<Value>,
     part: Value,
 ) -> Result<bool, Wrong> {
-    let of = of.ok_or(Wrong::Malformed)?;
+    let of = of.ok_or(Wrong::malformed())?;
     let of = check.weak_head(of)?;
     check.converts_as_it_stands(of, part)
 }

@@ -131,7 +131,7 @@ impl<'s> Analysis<'s> for Region {
         _events: &[Event],
         _index: usize,
     ) -> Rule<()> {
-        let binder = paths.binders.last().ok_or(Wrong::Malformed)?;
+        let binder = paths.binders.last().ok_or(Wrong::malformed())?;
         if binder.held == Held::Ghost {
             return Ok(());
         }
@@ -139,11 +139,11 @@ impl<'s> Analysis<'s> for Region {
         let Some((Known::Opened, arguments)) = check.known_applied(type_)? else {
             return Ok(());
         };
-        let kind = *arguments.get(1).ok_or(Wrong::Malformed)?;
+        let kind = *arguments.get(1).ok_or(Wrong::malformed())?;
         let cells = match check.applied_constructor(kind)? {
             // `.Local(thread)` asks nothing of what runs.
             Some((1, _)) => return Ok(()),
-            Some((2, fields)) => Some(*fields.first().ok_or(Wrong::Malformed)?),
+            Some((2, fields)) => Some(*fields.first().ok_or(Wrong::malformed())?),
             // `.Atomic`, and a kind not known.
             _ => None,
         };
@@ -263,7 +263,7 @@ impl<'s> Analysis<'s> for Region {
         _paths: &Paths,
         _place: Spot,
     ) -> Rule<()> {
-        if let Some(around) = self.functions.pop().ok_or(Wrong::Malformed)? {
+        if let Some(around) = self.functions.pop().ok_or(Wrong::malformed())? {
             self.state = around;
         }
         Ok(())
@@ -286,7 +286,7 @@ impl<'s> Analysis<'s> for Region {
         if paths.never_returns {
             return Ok(());
         }
-        let branches = self.branches.last_mut().ok_or(Wrong::Malformed)?;
+        let branches = self.branches.last_mut().ok_or(Wrong::malformed())?;
         match &mut branches.after {
             Some(after) => {
                 after.spent = after.spent.or(self.state.spent);
@@ -325,7 +325,7 @@ impl<'s> Counting<'s> {
                 self.state()
                     .region()
                     .value(given.start() + position)
-                    .ok_or(Wrong::Malformed)?,
+                    .ok_or(Wrong::malformed())?,
             );
         }
         Ok(Some((number, fields)))

@@ -187,7 +187,7 @@ fn block_in<'s>(
     check.of_statement.main_body = around_main;
     check.state.return_to_aliases(aliases);
     let Front::Writing(writing) = check.pop_frame::<Front>()? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     writing.finish(check, depth, walked?)
 }
@@ -244,7 +244,7 @@ fn lend(check: &mut Walking<'_>, lent: bool) -> bool {
 /// The sequence of the block in work, taken to add a statement to it.
 pub(crate) fn writing<'s>(check: &mut Walking<'s>) -> Stopping<Writing<'s>> {
     luminus_checker_tokens::in_front::take(check)
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// Whether a value takes the type expected of it, where a `Unit` is
@@ -462,13 +462,13 @@ fn member_or_function(
         ByName::Function(crate::local::Function::InBody(signature)) => {
             let mut signature = Some(signature);
             let mut walk = |check: &mut Walking<'_>| {
-                let signature = signature.take().ok_or(luminus_rules::Wrong::Malformed)?;
+                let signature = signature.take().ok_or(luminus_rules::Wrong::malformed())?;
                 crate::expression::infer_function(check, value, signature)
             };
             let (_, binding) = bind_with(check, Some(name), None, value, Some(&mut walk))?;
             addressed(check, item, name, binding)
         }
-        ByName::Value => Err(luminus_rules::Wrong::Malformed.into()),
+        ByName::Value => Err(luminus_rules::Wrong::malformed().into()),
     }
 }
 

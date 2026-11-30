@@ -41,7 +41,7 @@ impl Asked {
     ///
     /// `Malformed` where the term holds no part there.
     pub fn ask(&mut self, place: usize) -> Result<(), Wrong> {
-        *self.asked.get_mut(place).ok_or(Wrong::Malformed)? = true;
+        *self.asked.get_mut(place).ok_or(Wrong::malformed())? = true;
         Ok(())
     }
 

@@ -1817,6 +1817,6 @@ pub fn escaped(escape: Escape) -> Stop {
     match escape {
         Escape::Waits(unknown) => Stop::Refusal(Refusal::Stuck(unknown)),
         Escape::Wrong(wrong) => wrong.into(),
-        Escape::OutOfScope | Escape::Occurs => luminus_rules::Wrong::Malformed.into(),
+        Escape::OutOfScope | Escape::Occurs => luminus_rules::Wrong::malformed().into(),
     }
 }

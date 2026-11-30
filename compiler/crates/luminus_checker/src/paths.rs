@@ -153,14 +153,14 @@ pub(crate) fn leave<'s>(
                 false => Ok(Given::Nothing),
             })?;
             let Some(expected) = expected else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
-            let at = ends.ok_or(luminus_rules::Wrong::Malformed)?;
+            let at = ends.ok_or(luminus_rules::Wrong::malformed())?;
             crate::loops::jumped(check, node, jump, at, closed, expected)
         }
         Way::End(ends) => {
             let Some(expected) = expected else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
             // A part that ends the block ends the part in work at its own
             // ends, which leave what this one does and more: this is no
@@ -377,7 +377,7 @@ pub(crate) fn frozen_in_front(check: &mut Walking<'_>, node: Node, depth: usize)
         let began = check.began();
         let call = crate::refreezing::frozen_again(check, node, thawed.address, thawed.former)?;
         if luminus_checker_tokens::in_front::bound_local(check, node, began, call)?.is_none() {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         }
         check.frozen_again(local);
     }
@@ -473,6 +473,6 @@ fn name(check: &mut Walking<'_>, value: Option<Node>, type_: Option<Value>) -> S
     crate::ends::settle_statement(check, since)?;
     match named {
         Value::Local(local) => Ok(Given::Named(local)),
-        _ => Err(luminus_rules::Wrong::Malformed.into()),
+        _ => Err(luminus_rules::Wrong::malformed().into()),
     }
 }

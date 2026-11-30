@@ -131,7 +131,7 @@ impl<'s> Typing<'s> {
         (environment, refined): (Environment, Option<Refinement>),
     ) -> Result<(), Wrong> {
         if self.state().region().depth(environment) != self.work().unknown_depth(unknown) {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         self.entries_mut().make(
             unknown,

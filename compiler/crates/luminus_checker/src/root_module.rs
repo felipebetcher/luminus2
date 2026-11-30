@@ -82,7 +82,7 @@ fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
             | luminus_rules::terms::Declaration::Declared { type_ }
             | luminus_rules::terms::Declaration::External { type_, .. },
         ) => type_,
-        _ => return Err(luminus_rules::Wrong::Malformed.into()),
+        _ => return Err(luminus_rules::Wrong::malformed().into()),
     };
     let environment = check.writer().environment_now();
     let type_ = check.evaluate(type_, environment)?;

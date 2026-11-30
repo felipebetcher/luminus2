@@ -81,7 +81,7 @@ impl<'s> Converting<'s> {
                     self.state()
                         .region()
                         .value(run.start() + position)
-                        .ok_or(Wrong::Malformed)?,
+                        .ok_or(Wrong::malformed())?,
                 );
             }
         }
@@ -118,7 +118,7 @@ impl<'s> Converting<'s> {
         let declared =
             self.evaluating(|machine, work| machine.declared_type(work, rep.mention()))?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let mut telescope = self.telescope_of(closure)?;
         self.give(&mut telescope, type_)?;
@@ -139,7 +139,7 @@ impl<'s> Converting<'s> {
                 self.state()
                     .region()
                     .value(given.start() + position)
-                    .ok_or(Wrong::Malformed)?,
+                    .ok_or(Wrong::malformed())?,
             );
         }
         Ok(Some((node, arguments)))
@@ -198,7 +198,7 @@ impl<'s> Converting<'s> {
                             return Ok(None);
                         };
                         let Value::Rigid(list_rigid) = self.state_mut().values().rigid(list) else {
-                            return Err(Wrong::Malformed);
+                            return Err(Wrong::malformed());
                         };
                         let parameters = self.state_mut().run_of(&[byte]);
                         let nil = self.evaluating(|machine, work| {
@@ -367,7 +367,7 @@ impl<'s> Converting<'s> {
         value: Value,
     ) -> Result<Value, Wrong> {
         let Value::Rigid(sides) = self.state_mut().values().rigid(sides) else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let arguments = self.state_mut().run_of(&[types[0], types[1], value]);
         Ok(self.evaluating(|machine, work| {
@@ -427,7 +427,7 @@ impl<'s> Converting<'s> {
                         return Ok(None);
                     };
                     let Value::Rigid(unit) = self.state_mut().values().rigid(unit) else {
-                        return Err(Wrong::Malformed);
+                        return Err(Wrong::malformed());
                     };
                     break self.evaluating(|machine, work| {
                         machine.constructed(work, unit, 0, Arguments::NONE)
@@ -448,7 +448,7 @@ impl<'s> Converting<'s> {
                         return Ok(None);
                     };
                     let Some(telescope) = &mut telescope else {
-                        return Err(Wrong::Malformed);
+                        return Err(Wrong::malformed());
                     };
                     let field_type = self.parameter(telescope)?;
                     self.give(telescope, field)?;

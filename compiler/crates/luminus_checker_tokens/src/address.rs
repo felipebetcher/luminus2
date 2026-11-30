@@ -428,7 +428,7 @@ pub(super) fn taken(
         return Err(no_room(check, node));
     }
     let mut pieces = pieces.into_iter();
-    let mut held = pieces.next().ok_or(luminus_rules::Wrong::Malformed)?;
+    let mut held = pieces.next().ok_or(luminus_rules::Wrong::malformed())?;
     for other in pieces {
         held = joined(check, node, held, other)?;
     }
@@ -607,7 +607,7 @@ pub(super) fn cut_down(
             .into_iter()
             .find_map(|(field, piece_held)| (field == asked).then_some(piece_held))
         else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         held = piece;
     }
@@ -713,7 +713,7 @@ pub(super) fn cast_in_front<'s, L: crate::layer::ReachesTokens<'s>>(
                 let part = walk(check)?;
                 match crate::proof_casts::cast_where_equal(check.tokens(), node, part, expected)? {
                     Ok(cast) => Ok(cast),
-                    Err(_) => Err(Stop::from(luminus_rules::Wrong::Malformed)),
+                    Err(_) => Err(Stop::from(luminus_rules::Wrong::malformed())),
                 }
             })
             .map_err(Stop::from)

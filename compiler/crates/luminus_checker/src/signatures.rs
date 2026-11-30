@@ -208,7 +208,7 @@ impl<'a> SourceBinders<'a> {
         let (BinderForm::Binder { default, .. } | BinderForm::Given { default, .. }) =
             statement.binder(binder)
         else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         let default = match default {
             None => DefaultPart::Written,

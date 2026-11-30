@@ -189,7 +189,7 @@ fn word_type(
                 _ => enumerations::Width::Bits64.number(),
             };
             construct_numbered(check, node, parameter.expected, number, |_, _| {
-                Err(Stop::from(luminus_rules::Wrong::Malformed))
+                Err(Stop::from(luminus_rules::Wrong::malformed()))
             })
         })?;
     Ok(built)
@@ -262,7 +262,7 @@ pub(crate) fn number(
         },
         Numeric::Integer => {
             let (constructor, field) = luminus_rules::integer_spelling(negative, &words)
-                .ok_or(Stop::from(luminus_rules::Wrong::Malformed))?;
+                .ok_or(Stop::from(luminus_rules::Wrong::malformed()))?;
             construct_numbered(check, node, expected, constructor, |check, asked| {
                 Ok(check.number(Fresh::NEW, asked, false, &field)?)
             })
@@ -331,7 +331,7 @@ fn float_at(
         } else {
             text.parse::<f32>().map(|x| u64::from(x.to_bits()))
         };
-        let bits = bits.map_err(|_| Stop::from(luminus_rules::Wrong::Malformed))?;
+        let bits = bits.map_err(|_| Stop::from(luminus_rules::Wrong::malformed()))?;
         Ok(natural::from_word(bits))
     };
     let precision = match luminus_checker_asking::shapes::called(
@@ -340,7 +340,7 @@ fn float_at(
         expected.type_(),
     )? {
         Some((_, Some(arguments))) if arguments.count() == 1 => check.argument_at(arguments, 0)?,
-        _ => return Err(Stop::from(luminus_rules::Wrong::Malformed)),
+        _ => return Err(Stop::from(luminus_rules::Wrong::malformed())),
     };
     let subject = check.subject();
     // At a precision that is a key, one literal for each of its values.
@@ -471,11 +471,11 @@ pub(crate) fn vector(
     }
     let counted = check
         .lanes_counted(expected.type_())?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
     let lanes_expected = check
         .known_applied(expected.type_())?
         .and_then(|(_, arguments)| arguments.get(2).copied())
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
     let (first, rest, written) = match items {
         VectorItems::Listed(items) => {
             let Some((&first, rest)) = items.split_first() else {
@@ -531,7 +531,7 @@ pub(crate) fn vector(
     };
     let lanes_type = check
         .type_of_value(lanes)?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
     let lanes_type = check.written_typed(lanes_type)?;
     let lanes_type = check.as_expected(&lanes_type)?;
     let lanes = luminus_rules::Typing::part_apart(check, |check| {

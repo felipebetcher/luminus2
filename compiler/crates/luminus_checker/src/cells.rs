@@ -259,13 +259,13 @@ fn made_by<'s>(
         Made::Statement => {
             let whole = crate::statements::bind_walked_value(check, node, walk)?;
             let Value::Local(whole) = whole else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
             crate::statements::opened_statement(check, whole, &[name, None, None])?
         }
     };
     let [at, _access, mark] = made[..] else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let held = match held {
         Some(held) => held,
@@ -273,7 +273,7 @@ fn made_by<'s>(
             let address = check.local_type(at);
             check
                 .pointed(address)?
-                .ok_or(luminus_rules::Wrong::Malformed)?
+                .ok_or(luminus_rules::Wrong::malformed())?
         }
     };
     check.logs.cells.insert(
@@ -501,7 +501,7 @@ pub(crate) fn written_statement<'s>(
 ) -> Stopping<()> {
     let whole = crate::statements::bind_walked_value(check, node, &mut walk)?;
     let Value::Local(whole) = whole else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     crate::statements::opened_statement(check, whole, &[None])?;
     Ok(())
@@ -587,7 +587,7 @@ pub(crate) fn field_of(
 ) -> Stopping<Field> {
     let written = check.state.statement().token_text(name);
     let Some(of) = check.pointed(at.type_())? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let no_such_field = |check: &mut Walking<'_>| {
         check.state.error_found_by(
@@ -657,7 +657,7 @@ pub(crate) fn field_of(
     let _ = node;
     let Some(pointer) = luminus_checker_tokens::moves::memory_value(check, Role::Pointer, &[cell])?
     else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let step = check.field_address(Fresh::NEW, at, field)?;
     let address = luminus_checker_asking::parts::driven(check, step, |check, _, _| {
@@ -679,7 +679,7 @@ pub(crate) fn content_field(
     position: u32,
 ) -> Stopping<luminus_rules::Typed> {
     let Some(of) = check.pointed(address.type_())? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let address = check.value(&address)?;
     let no_access = |check: &mut Walking<'_>| {
@@ -694,7 +694,7 @@ pub(crate) fn content_field(
         return Err(no_access(check));
     };
     let Some(record) = check.cell_record(of)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let Some(value) = luminus_checker_asking::heads::full_value(check, node, of, content)? else {
         return Err(check.state.error_found_by(
