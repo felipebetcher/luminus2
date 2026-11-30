@@ -506,6 +506,7 @@ impl TermBuilder<'_> {
                     variadic,
                     polarities,
                     depth,
+                    on_values,
                 } => (
                     Declaration::External {
                         type_: root(type_)?,
@@ -513,6 +514,7 @@ impl TermBuilder<'_> {
                         variadic,
                         polarities,
                         depth,
+                        on_values,
                     },
                     0,
                 ),

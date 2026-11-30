@@ -87,23 +87,55 @@ impl<'s> crate::check::Check<'s> {
 
     /// Declares a member with no body, of a type a rule typed, held as a
     /// mark says (`Declaration::External`): what it states is trusted,
-    /// as `extern` is the trust boundary.
+    /// as `extern` is the trust boundary, but that a machine operation on
+    /// values takes and gives no value used once, which its type shows
+    /// (`operation_on_values_fits`).
     ///
     /// # Errors
     ///
     /// `Malformed` where the member is declared already, or the part is
-    /// no type.
+    /// no type; `Misplaced` where it is stated an operation on values
+    /// and its type does not fit.
     pub fn declare_external(
         &mut self,
         member: Member,
         type_: &Typed,
         mark: Option<luminus_terms::Class>,
         variadic: Option<u32>,
-        polarities: (luminus_terms::Polarities, Option<u8>),
-    ) -> Result<(), Wrong> {
+        stated: (luminus_terms::Polarities, Option<u8>, bool),
+    ) -> luminus_work::run::Rule<()> {
         self.is_type_of_member(member, type_)?;
-        self.write_external(member, type_, mark, variadic, polarities);
+        let (_, _, on_values) = stated;
+        if on_values {
+            let value = self.value(type_)?;
+            if !self.operation_on_values_fits(value)? {
+                return Err(Wrong::Misplaced.into());
+            }
+        }
+        self.write_external(member, type_, mark, variadic, stated);
         Ok(())
+    }
+
+    /// Whether a declared type is that of a machine operation on values
+    /// (`#[operation_on_values]`, `language/syntax.md`, Attributes): a
+    /// function that runs and takes and gives no value used once (rule 6
+    /// of Rules), so no token and no access. O(the binders).
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check, and a wait on an unknown.
+    pub fn operation_on_values_fits(
+        &mut self,
+        type_: crate::value::Value,
+    ) -> luminus_work::run::Rule<bool> {
+        if !matches!(self.weak_head(type_)?, crate::value::Value::FunctionType(_)) {
+            return Ok(false);
+        }
+        let telescope = self.telescope(type_)?;
+        if self.telescope_kind(&telescope)? != luminus_terms::Kind::Runs {
+            return Ok(false);
+        }
+        Ok(!self.takes_or_gives_used_once(type_)?)
     }
 
     /// Whether a part can be the type of a member declared now: the

@@ -789,8 +789,9 @@ pub enum FaultKind {
     /// held together, each once (`language/tokens.md`, A look).
     LookedTwice,
     /// While the `Opened` of an invariant that is not `.Local` is held,
-    /// something runs that is no instruction on values and no one
-    /// atomic instruction: another call that runs, a second instruction,
+    /// something runs that is no operation on values, no resolution of a
+    /// prophecy and no one atomic instruction: another call that runs, a
+    /// second instruction,
     /// a loop; or a call that runs takes one (`language/concurrency.md`,
     /// Invariants). `other` is where the `Opened` was given.
     StepWhereOpened,

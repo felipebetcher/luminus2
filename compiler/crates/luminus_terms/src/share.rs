@@ -122,12 +122,14 @@ pub(crate) fn share(mut from: Store) -> Store {
                 variadic,
                 polarities,
                 depth,
+                on_values,
             } => Declaration::External {
                 type_: sharer.term(type_),
                 mark,
                 variadic,
                 polarities,
                 depth,
+                on_values,
             },
             Declaration::StaticCell { type_, call } => Declaration::StaticCell {
                 type_: sharer.term(type_),

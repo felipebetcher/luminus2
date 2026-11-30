@@ -765,19 +765,18 @@ pub enum Known {
     /// of `main` is entered under the whole `Device` of each declared
     /// value of type `Pointer(T)` (`language/library.md`, `main`).
     Device,
-    /// A declared function that runs and is one instruction of the target
-    /// (`language/compilation.md`, Declared functions).
+    /// A declared function an atomic region reads by its role: an
+    /// instruction of the target on memory, an observation or the
+    /// resolution of a prophecy (`language/concurrency.md`, Invariants).
     Instruction(Instruction),
 }
 
-/// What an instruction of the target is to an atomic region
-/// (`Known::Instruction`; `language/concurrency.md`, Invariants).
+/// What a declared function a role names is to an atomic region
+/// (`Known::Instruction`; `language/concurrency.md`, Invariants). An
+/// operation on values plays no role: its declaration states it
+/// (`Declaration::External`, `on_values`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Instruction {
-    /// An operation on values that touches no memory and no token. A
-    /// member states it by its role: an operation of the machine with no
-    /// role is a call that runs.
-    Value,
     /// One atomic instruction on memory (`atomic.lus`).
     Atomic,
     /// One instruction on a sequential cell, at the address its binder at
@@ -787,6 +786,10 @@ pub enum Instruction {
     /// function, which stands in a region after its one instruction, once
     /// for it (`language/concurrency.md`, A turn that waits).
     Observation,
+    /// No instruction: `resolve` of `prophecy.lus`, a declared function
+    /// that runs and emits no code, which a region admits any number of
+    /// times.
+    Resolution,
 }
 
 /// The words `rep` gives by a definition of the library (`Known::RepWord`).
@@ -1505,6 +1508,13 @@ pub enum Declaration {
         /// `language/proofs.md`, Depth): a `Natural`, or the bound of a
         /// mask. Trusted as the polarities are.
         depth: Option<u8>,
+        /// Whether it is a machine operation on values, which reads and
+        /// writes no memory (`#[operation_on_values]`,
+        /// `language/syntax.md`, Attributes). Where it is, its type takes
+        /// and gives no value used once, which the attribute's place
+        /// asks; that it touches no memory is trusted as the polarities
+        /// are.
+        on_values: bool,
     },
     /// A cell of static memory (`language/values.md`, `memory.static`):
     /// a value of its type, `Pointer(A)`, that does not unfold, the

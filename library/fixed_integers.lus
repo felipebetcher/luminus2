@@ -424,7 +424,7 @@ public ShiftedRight = function (
 // ---- The operators ---------------------------------------------------------
 
 // a + b, given that it fits.
-#[role(fixed_integer_sum)]
+#[role(fixed_integer_sum), operation_on_values]
 public external fixed_integer_sum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -435,7 +435,7 @@ public external fixed_integer_sum: function (
 ) -> (sum: FixedInteger(sign, width), same: Is(.Sum, sum, a, b));
 
 // a - b, given that it fits: on an unsigned type, that b is not above a.
-#[role(fixed_integer_difference)]
+#[role(fixed_integer_difference), operation_on_values]
 public external fixed_integer_difference: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -448,7 +448,7 @@ public external fixed_integer_difference: function (
 // a * b, given that it fits. A product of two values that are not closed is an
 // atom to a hole: it takes a proof in scope that bounds it, or the program
 // calls mul_checked.
-#[role(fixed_integer_product)]
+#[role(fixed_integer_product), operation_on_values]
 public external fixed_integer_product: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -460,7 +460,7 @@ public external fixed_integer_product: function (
 
 // a / b and a % b. On a signed type the quotient is rounded towards zero and
 // the remainder has the sign of `a`.
-#[role(fixed_integer_quotient)]
+#[role(fixed_integer_quotient), operation_on_values]
 public external fixed_integer_quotient: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -470,7 +470,7 @@ public external fixed_integer_quotient: function (
     divides: Divides(a, b),
 ) -> (quotient: FixedInteger(sign, width), same: Is(.Quotient, quotient, a, b));
 
-#[role(fixed_integer_remainder)]
+#[role(fixed_integer_remainder), operation_on_values]
 public external fixed_integer_remainder: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -483,6 +483,7 @@ public external fixed_integer_remainder: function (
 // The and, the or and the exclusive or of the bits of a and b. They owe
 // nothing. Each equation is over `bitwise` of the prelude, which a hole reads
 // as an atom.
+#[operation_on_values]
 public external and: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -493,6 +494,7 @@ public external and: function (
     same: pattern(result) == bitwise(.And, bits(width), pattern(a), pattern(b)),
 );
 
+#[operation_on_values]
 public external or: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -503,6 +505,7 @@ public external or: function (
     same: pattern(result) == bitwise(.Or, bits(width), pattern(a), pattern(b)),
 );
 
+#[operation_on_values]
 public external xor: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -516,6 +519,7 @@ public external xor: function (
 // a shifted left and right by b bits, given that the count is below the
 // width. The bits that a shift left pushes past the width are lost. A shift right of a signed integer
 // keeps its sign: it is the quotient by pow2 of the count, rounded down.
+#[operation_on_values]
 public external shift_left: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -528,6 +532,7 @@ public external shift_left: function (
     same: pattern(result) == natural_total_remainder(pattern(a) * power_of_two(shift(b)), power_of_two(bits(width))),
 );
 
+#[operation_on_values]
 public external shift_right: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -540,7 +545,7 @@ public external shift_right: function (
 // One comparison. The proof or the refutation is free: Dec is a tag. `a > b`
 // is `less` of `b` and `a`, and `a >= b` is `less_or_equal` of them: the operands are
 // bound in the order they are written before the comparison (lang.md 2.12).
-#[role(decide_fixed_integer_less)]
+#[role(decide_fixed_integer_less), operation_on_values]
 public external decide_fixed_integer_less: function (
     sign: constant Sign,
     width: constant Width,
@@ -548,7 +553,7 @@ public external decide_fixed_integer_less: function (
     b: FixedInteger(sign, width),
 ) -> Decision(FixedIntegerLess(a, b));
 
-#[role(decide_fixed_integer_less_or_equal)]
+#[role(decide_fixed_integer_less_or_equal), operation_on_values]
 public external decide_fixed_integer_less_or_equal: function (
     sign: constant Sign,
     width: constant Width,
@@ -556,7 +561,7 @@ public external decide_fixed_integer_less_or_equal: function (
     b: FixedInteger(sign, width),
 ) -> Decision(FixedIntegerLessOrEqual(a, b));
 
-#[role(decide_fixed_integer_equal)]
+#[role(decide_fixed_integer_equal), operation_on_values]
 public external decide_fixed_integer_equal: function (
     sign: constant Sign,
     width: constant Width,
@@ -564,7 +569,7 @@ public external decide_fixed_integer_equal: function (
     b: FixedInteger(sign, width),
 ) -> Decision(a == b);
 
-#[role(decide_fixed_integer_not_equal)]
+#[role(decide_fixed_integer_not_equal), operation_on_values]
 public external decide_fixed_integer_not_equal: function (
     sign: constant Sign,
     width: constant Width,
@@ -576,6 +581,7 @@ public external decide_fixed_integer_not_equal: function (
 // They owe nothing, and give the value modulo pow2 of the width. They are
 // called by name: no operator wraps.
 
+#[operation_on_values]
 public external wrapping_sum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -586,6 +592,7 @@ public external wrapping_sum: function (
     same: pattern(sum) == natural_total_remainder(pattern(a) + pattern(b), power_of_two(bits(width))),
 );
 
+#[operation_on_values]
 public external wrapping_difference: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -596,6 +603,7 @@ public external wrapping_difference: function (
     same: pattern(difference) == natural_total_remainder(pattern(a) + truncated_difference(power_of_two(bits(width)), pattern(b)), power_of_two(bits(width))),
 );
 
+#[operation_on_values]
 public external wrapping_product: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -612,6 +620,7 @@ public external wrapping_product: function (
 // gives up knows why, and on literals the checker reduces it to one side or
 // the other with no rule of its own.
 
+#[operation_on_values]
 public external checked_sum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -619,6 +628,7 @@ public external checked_sum: function (
     b: FixedInteger(sign, width),
 ) -> Result((sum: FixedInteger(sign, width), same: Is(.Sum, sum, a, b)), Misses(.Sum, a, b));
 
+#[operation_on_values]
 public external checked_difference: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -626,6 +636,7 @@ public external checked_difference: function (
     b: FixedInteger(sign, width),
 ) -> Result((difference: FixedInteger(sign, width), same: Is(.Difference, difference, a, b)), Misses(.Difference, a, b));
 
+#[operation_on_values]
 public external checked_product: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -633,6 +644,7 @@ public external checked_product: function (
     b: FixedInteger(sign, width),
 ) -> Result((product: FixedInteger(sign, width), same: Is(.Product, product, a, b)), Misses(.Product, a, b));
 
+#[operation_on_values]
 public external checked_quotient: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -643,6 +655,7 @@ public external checked_quotient: function (
     DivisionMisses(a, b),
 );
 
+#[operation_on_values]
 public external checked_remainder: function (
     sign: constant Sign,
     width: constant Width,
@@ -653,6 +666,7 @@ public external checked_remainder: function (
     DivisionMisses(a, b),
 );
 
+#[operation_on_values]
 public external checked_shift_left: function (
     sign: constant Sign,
     width: constant Width,
@@ -666,6 +680,7 @@ public external checked_shift_left: function (
     ShiftMisses(b),
 );
 
+#[operation_on_values]
 public external checked_shift_right: function (
     sign: constant Sign,
     width: constant Width,
@@ -722,37 +737,43 @@ public Maximum = function (
     }
 };
 
+#[operation_on_values]
 public external not: function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width))
     -> (result: FixedInteger(sign, width), same: Complement(result, a));
 
 // The three counts of the bits of `a`. Each has the type of `a`, so it is a
 // count of a shift of `a` as it stands. `count_leading_zeros` and `count_trailing_zeros` of zero are the width.
+#[operation_on_values]
 public external count_ones: function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width))
     -> (count: FixedInteger(sign, width), same: integer(count) == .NonNegative(ones(bits(width), pattern(a))));
 
+#[operation_on_values]
 public external count_leading_zeros: function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width)) -> (
     count: FixedInteger(sign, width),
     same: integer(count) == .NonNegative(leading_zeros(bits(width), pattern(a))),
 );
 
+#[operation_on_values]
 public external count_trailing_zeros: function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width)) -> (
     count: FixedInteger(sign, width),
     same: integer(count) == .NonNegative(trailing_zeros(bits(width), pattern(a))),
 );
 
 // The bytes of `a` in the other order, and its bits in the other order.
+#[operation_on_values]
 public external swap_bytes: function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width)) -> (
     result: FixedInteger(sign, width),
     same: pattern(result) == reverse_digits(8, natural_total_quotient(bits(width), 8), pattern(a)),
 );
 
+#[operation_on_values]
 public external reverse_bits: function (sign: constant Sign = _, width: constant Width = _, a: FixedInteger(sign, width))
     -> (
     result: FixedInteger(sign, width),
     same: pattern(result) == reverse_digits(1, bits(width), pattern(a)),
 );
 
-#[role(fixed_integer_minimum)]
+#[role(fixed_integer_minimum), operation_on_values]
 external fixed_integer_minimum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -760,7 +781,7 @@ external fixed_integer_minimum: function (
     b: FixedInteger(sign, width),
 ) -> (minimum: FixedInteger(sign, width), same: Minimum(minimum, a, b));
 
-#[role(fixed_integer_maximum)]
+#[role(fixed_integer_maximum), operation_on_values]
 external fixed_integer_maximum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -771,6 +792,7 @@ external fixed_integer_maximum: function (
 // The bits of `a` turned by the count `b`, modulo the width: those pushed past
 // one end come back at the other. The bits of `b` are its count, so on a
 // signed type -1 turns by the width less one.
+#[operation_on_values]
 public external rotate_left: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -781,6 +803,7 @@ public external rotate_left: function (
     same: pattern(result) == rotation(bits(width), natural_total_remainder(pattern(b), bits(width)), pattern(a)),
 );
 
+#[operation_on_values]
 public external rotate_right: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -793,6 +816,7 @@ public external rotate_right: function (
 
 // The whole product of two unsigned values, in two words: `low` holds its low
 // bits and `high` the bits above them. Neither is ever lost.
+#[operation_on_values]
 public external wide_product: function (
     width: constant Width = _,
     a: FixedInteger(.Unsigned, width),
@@ -806,6 +830,7 @@ public external wide_product: function (
 // The sum of two unsigned values and a carry of 0 or 1, in two words: `sum`
 // and the carry out, 0 or 1. A sum of many words is a chain of them, the carry
 // out of one the carry of the next.
+#[operation_on_values]
 public external sum_with_carry: function (
     width: constant Width = _,
     a: FixedInteger(.Unsigned, width),
@@ -820,6 +845,7 @@ public external sum_with_carry: function (
 
 // The difference a - b - borrow, with a borrow of 0 or 1, modulo pow2 of the
 // width, and the borrow out: 1 where the difference is below zero.
+#[operation_on_values]
 public external difference_with_borrow: function (
     width: constant Width = _,
     a: FixedInteger(.Unsigned, width),
@@ -851,7 +877,7 @@ public external difference_with_borrow: function (
 // source, cut to the width of the target, or extended to it by the sign of the
 // source. Its value is that of the source modulo pow2 of the width.
 
-#[role(convert)]
+#[role(convert), operation_on_values]
 public external convert: function (
     from_sign: constant Sign = _,
     from_width: constant Width = _,
@@ -869,6 +895,7 @@ public ConvertMisses = function (sign: Sign, width: Width, x: Integer) -> ghost 
     function (fits: range_low(sign, width) <= x) -> Not(x < range_high(sign, width))
 };
 
+#[operation_on_values]
 public external checked_convert: function (
     from_sign: constant Sign = _,
     from_width: constant Width = _,
@@ -880,6 +907,7 @@ public external checked_convert: function (
     ConvertMisses(sign, width, integer(x)),
 );
 
+#[operation_on_values]
 public external wrapping_convert: function (
     from_sign: constant Sign = _,
     from_width: constant Width = _,

@@ -1,0 +1,103 @@
+// concurrency.md, An atomic invariant: the resolution of a prophecy emits
+// no code and is not counted, so the region admits any number of them,
+// beside its one instruction, with a value that instruction gave, under an
+// `.Atomic` invariant and under a `.Sequential` one.
+(Pointer, Part) = std.memory;
+(Name) = std.logical;
+(Invariant, Mask, ThreadId, Stake, open, close) = std.invariant;
+(View, In, At, Seen, SequentialCell, Cell, Phase, Write, sequential_load, load) = std.atomic;
+(Prophecy, resolve, end) = std.prophecy;
+atomic = function ( //~ RULE concurrency.md#invariants/an-atomic-invariant
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    at: Pointer(u64),
+    handle: Invariant(name, P, .Atomic, 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    id: Name,
+    rule: function (value: u64) -> Phase,
+    value: ghost u64,
+    w: Write,
+    part: Part,
+    before: View,
+    cell: Cell(at, id, rule, value, w),
+    seen: Seen(at, id, part),
+    saw: In(before),
+    future: Name,
+    values: ghost List(u64),
+    prophecy: Prophecy(future, values),
+    a: u64,
+) -> (
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    now: View,
+    cell: Cell(at, id, rule, value, w),
+    seen: At(Seen(at, id, part), now),
+    saw: In(now),
+    got: u64,
+) {
+    (inside, opened) = open(handle = handle);
+    (prophecy = first) = resolve(value = a, prophecy = prophecy);
+    (got = got, now = now) = load(at = at, order = .Relaxed);
+    (prophecy = rest) = resolve(value = got, prophecy = first);
+    close(handle = handle, opened = opened, inside = inside);
+    end(prophecy = rest);
+    (stake = _, mask = _, now = now, cell = _, seen = _, saw = _, got = got)
+};
+sequential = function ( //~ RULE concurrency.md#invariants/a-sequential-invariant
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    at: Pointer(u64),
+    handle: Invariant(name, P, .Sequential([at]), 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    id: Name,
+    value: ghost u64,
+    part: Part,
+    before: View,
+    cell: SequentialCell(at, id, value),
+    seen: Seen(at, id, part),
+    saw: In(before),
+    future: Name,
+    values: ghost List(u64),
+    prophecy: Prophecy(future, values),
+) -> (
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    now: View,
+    cell: SequentialCell(at, id, value),
+    seen: At(Seen(at, id, part), now),
+    saw: In(now),
+    got: u64,
+) {
+    (inside, opened) = open(handle = handle);
+    (got = got, now = now) = sequential_load(at = at);
+    (prophecy = rest) = resolve(value = got, prophecy = prophecy);
+    close(handle = handle, opened = opened, inside = inside);
+    end(prophecy = rest);
+    (stake = _, mask = _, now = now, cell = _, seen = _, saw = _, got = got)
+};
+// A resolution alone, where the region has no instruction.
+alone = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    handle: Invariant(name, P, .Atomic, 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    future: Name,
+    values: ghost List(u64),
+    prophecy: Prophecy(future, values),
+    a: u64,
+) -> (stake: Stake(name, 1), mask: Mask(thread, .Top), x: u64) {
+    (inside, opened) = open(handle = handle);
+    (prophecy = rest) = resolve(value = a, prophecy = prophecy);
+    close(handle = handle, opened = opened, inside = inside);
+    end(prophecy = rest);
+    (stake = _, mask = _, x = a)
+};

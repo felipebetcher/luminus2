@@ -337,15 +337,10 @@ pub trait TypingForRules<'s> {
         type_: &Typed,
         mark: Option<Class>,
         variadic: Option<u32>,
-        (polarities, depth): (luminus_terms::Polarities, Option<u8>),
+        stated: (luminus_terms::Polarities, Option<u8>, bool),
     ) {
-        TypingForRules::typing_for_rules_mut(self).write_external(
-            member,
-            type_,
-            mark,
-            variadic,
-            (polarities, depth),
-        )
+        TypingForRules::typing_for_rules_mut(self)
+            .write_external(member, type_, mark, variadic, stated)
     }
 
     // verdict.rs

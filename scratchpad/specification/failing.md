@@ -432,7 +432,7 @@ on its own. A class names the program that shows it alone.
   is `move_out`. `memory/linear_local_with_an_address.lus` (LUS4001: the
   value written into the cell where it is bound is not counted).
   `luminus_checker`, `cells.rs`.
-- **1. A fact of a branch is not read in a lambda.** `memory.lus` 2330,
+- **1. A fact of a branch is not read in a lambda.** `memory.lus` 2341,
   LUS3001: `past` of `.Yes(proof = past)` is not among the hypotheses of
   the hole in `function (meet) { absurd() }`. proofs.md, Hypotheses.
   `arithmetic/branch_fact_in_a_lambda.lus`. `luminus_checker_search`,

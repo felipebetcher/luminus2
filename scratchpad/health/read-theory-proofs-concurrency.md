@@ -22,8 +22,8 @@ read below, each with its table of cases.
 
 | Verdict | theory.md | proofs.md | concurrency.md | total |
 |---|---|---|---|---|
-| `whole` | 16 | 30 | 6 | **52** |
-| `partial` | 4 | 5 | 2 | **11** |
+| `whole` | 16 | 30 | 7 | **53** |
+| `partial` | 4 | 5 | 1 | **10** |
 | `not read` | 0 | 0 | 0 | **0** |
 
 `partial`: `theory.md#where-marks-are-written/three-kinds-of-function`,
@@ -31,15 +31,15 @@ read below, each with its table of cases.
 `#conversion-and-equality/arithmetic`; `proofs.md#decided-arithmetic/terms`,
 `#decided-arithmetic/outcomes`, `#contents`, `#contents/filled`,
 `#decided-equality/two-procedures`;
-`concurrency.md#invariants/an-atomic-invariant`, `#waits/a-wait`.
+`#waits/a-wait`.
 
 The place `rules.md` names was right for every rule. Places it does not
 name: the stage `OneValue` (`checker_tokens/src/stages.rs:976`) and
 `telescope.rs` `one_value` for `proofs.md#decided-holes/one-value`;
 `luminus_terms/src/form.rs` `Judgment::at_declared` (1024-1040), which
 decides every judgment at a declared former by its class before any
-instance is read; `checker/src/definition.rs:1487-1515`, which says which
-calls are instructions, for `concurrency.md#invariants/an-atomic-invariant`;
+instance is read; `checker/src/definition.rs` `state_role`, which says which
+calls are atomic instructions, for `concurrency.md#invariants/an-atomic-invariant`;
 `checker_asking/src/views.rs` `view_of` for the views of
 `proofs.md#decided-arithmetic/terms`; `decide/src/closure.rs`
 `numbers_asked` for `proofs.md#decided-equality/two-procedures`.
@@ -87,17 +87,6 @@ calls are instructions, for `concurrency.md#invariants/an-atomic-invariant`;
   Probe `proofs-contents.lus` `out_of_range`, `write_past`: LUS3002. The
   missing piece is two lemmas of the library.
 
-**The atomic region.**
-- The resolution of a prophecy under an `Opened` is refused
-  (`concurrency.md:15-16` admits it): `resolve` is an `external` that runs
-  and no role makes it an instruction. Probe
-  `concurrency-invariants-an-atomic-invariant.lus` `resolved`: LUS4024.
-- "A machine operation on values" (`concurrency.md:21-22`) is a closed
-  list of roles (`checker/src/definition.rs:1500-1515`): `xor`, `and`,
-  `or`, the shifts, the wrapping and checked operations, `minimum` and
-  `maximum` are refused. Probe `operations`: LUS4024 on `xor` and on
-  `wrapping_sum`.
-
 **Waits.** A lock and a loop that spins are waits the checker does not
 prove (`concurrency.md:93-94`): they rest on the turn that waits, absent
 already in `rules.md`. No probe.
@@ -120,9 +109,6 @@ already in `rules.md`. No probe.
   337-350 (`among`) a `List` by constructor `1` and two fields: bare
   numbers past `luminus_values/src/enumerations.rs`, which has `ListForm`
   and nothing for `Kind`.
-- `checker/src/definition.rs:1487-1515`: which calls are instructions on
-  values is a list of library roles, where the text says any machine
-  operation on values.
 - `checker_asking/src/views.rs:46-50`: a view only where the type is a
   former applied to arguments.
 - `checker_search/src/equality.rs:1404-1409`: the closure shares with the
@@ -1155,23 +1141,22 @@ The lead-in is lines 9-12.
 |---|---|---|
 | While the `Opened` of an `.Atomic`, a `.Sequential` or a kind not known is held (14-15) | `region.rs:127-155` (`bound`: the kind read by the number of its constructor, `Some((1, _))` `.Local`, `Some((2, fields))` `.Sequential`, anything else `.Atomic`, 145-148) | tests |
 | ... nothing runs but one atomic instruction (15-16) | `region.rs:194-246` (`called`: `Instruction::Atomic` or `Sequential` spends the one instruction); which calls are instructions: the roles `Load`, `Store`, `CompareExchange`, `ReadModifyWrite`, `Fence`, `RiseLoad`, `RiseStore` and the sequential four (`checker/src/definition.rs:1487-1499`) | tests `concurrency/atomic_region.lus` |
-| ... the resolution of a prophecy (16) | **no code**: `resolve` (`prophecy.lus:57`) is an `external` that runs, with no role among the instructions, so a call of it is a call that runs | `concurrency-invariants-an-atomic-invariant.lus` `resolved`: LUS4024 |
+| ... the resolution of a prophecy (16), not counted | `region.rs` `called` (`Instruction::Resolution` costs nothing); the role `resolve` (`prophecy.lus`, `checker/src/definition.rs` `Role::Resolve`) | `resolved` accepted; tests `concurrency/region_resolution.lus` (two in one region, with a value its instruction gave, alone, under `.Atomic` and `.Sequential`) |
 | ... what is no instruction: calls of tracked and erased functions, constructors, statements on erased or tracked values, a binding with a pattern one constructor fits, a list literal, the address of a local or of a field (16-20) | `region.rs:200-206` (only an `Event::Call` with `runs: true` is asked) | `list` (a list literal) accepted; tests `concurrency/region_steps.lus` (a pattern) |
-| A step that touches no memory and no token: a machine operation on values, `old + 1`, and a `match` on a value in the program (21-24) | `region.rs:215` (`Instruction::Value` costs nothing); **only the roles listed** at `checker/src/definition.rs:1500-1515` are `Instruction::Value`: the sum, difference, product, quotient and remainder of a fixed integer, its four decisions, the four operations of a float, and three of addresses | `operations`: `xor` and `wrapping_sum` of two words under the `Opened`: LUS4024 each. A `match` on a value in the program: tests (`steps`) |
-| Any other call that runs, a loop, a read or a write of a cell, the frame of a local cell are LUS4024, naming the statement and where the `Opened` was given (24-26) | `region.rs:216-225` (`StepWhereOpened` with the place `given_at`) | tests (`read_inside`, `loop_inside`) |
+| A step that touches no memory and no token: a machine operation on values, a call of a declared function written `#[operation_on_values]`, `old + 1`, and a `match` on a value in the program (21-26) | `region.rs` `called` (`Instructed::OnValues` costs nothing); `typing/src/known.rs` `instruction` reads `on_values` of the callee's `Declaration::External`; the attribute stands where `operation_on_values_fits` (`rules/src/declaring.rs`: a function that runs, no value used once taken or given) holds, else LUS1015 (`checker_state/src/attributes.rs` `placed`), and `declare_external` asks it again | `operations` accepted; tests `concurrency/region_operations.lus` (each kind, `.Atomic` and `.Sequential`), `concurrency/operation_on_values/` (LUS1015 at a token taken, a token given, a tracked function, outside `std`) |
+| Any other call that runs, a loop, a read or a write of a cell, the frame of a local cell are LUS4024, naming the statement and where the `Opened` was given; a function of the program is such a call whatever its body (26-31) | `region.rs` `called` (`StepWhereOpened` with the place `given_at`) | tests (`read_inside`, `loop_inside`; `concurrency/region_refusals.lus`: a second load, a function of values, a device read, a frame, a write, under `.Atomic`; a read, a call that takes an access, a loop, under `.Sequential`) |
 | The rule holds from the call that gives the `Opened` to the call that takes it, at each statement (26-27) | `region.rs:127-155` (held from its binder), 157-192 (`used`: no longer held) | tests |
 | One count covers every `Opened` held, nested ones included (29-30) | `region.rs:68-73` (`State::spent`, one for all held) | not probed |
 | Only tracked functions pass one on: a call that runs and takes or gives one, and the declaration of such a function, are LUS4024 (30-31) | `region.rs:176-190` (a use given to a binder of a function that runs); `typing/src/declarations.rs` (`Obligation::NoOpened`) | tests (`passes`); `takes` (a declared function that runs and takes an `Opened`): LUS4024 |
 
-**Verdict: partial.** Two cases of the text are not built:
-- the resolution of a prophecy is refused under an `Opened` (probe
-  `resolved`), though the text admits it beside the one atomic
-  instruction;
-- "a machine operation on values" is read as a closed list of roles
-  (`definition.rs:1500-1515`). `xor`, `and`, `or`, the shifts, the
-  wrapping and checked operations, minimum and maximum have no such role
-  and are refused (probe `operations`). The text states a general rule;
-  the code decides by the name of a function of the library.
+**Verdict: whole** for the steps admitted. A machine operation on values
+is a declaration written `#[operation_on_values]` (`syntax.md`,
+Attributes), which the rules accept only on a function that runs and takes
+and gives no value used once; the region reads it from the declaration,
+and no list of roles names the operations. The resolution of a prophecy is
+the role `resolve`, admitted and not counted. `maximum` of two words is
+`fixed_integer_maximum`, so it is admitted; a function of the program is
+a call that runs, as the text says.
 
 The kind of an invariant is read by the number of its constructor
 (`region.rs:145-146`: `Some((1, _))`, `Some((2, fields))`), and the cells

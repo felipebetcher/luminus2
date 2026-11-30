@@ -1509,22 +1509,7 @@ fn state_role(
         | Role::SequentialReadModifyWrite => {
             Some(Known::Instruction(Instruction::Sequential { at: 0 }))
         }
-        Role::FixedIntegerSum
-        | Role::FixedIntegerDifference
-        | Role::FixedIntegerProduct
-        | Role::FixedIntegerQuotient
-        | Role::FixedIntegerRemainder
-        | Role::DecideFixedIntegerLess
-        | Role::DecideFixedIntegerLessOrEqual
-        | Role::DecideFixedIntegerEqual
-        | Role::DecideFixedIntegerNotEqual
-        | Role::FloatSum
-        | Role::FloatDifference
-        | Role::FloatProduct
-        | Role::FloatQuotient
-        | Role::AddressOf
-        | Role::DecideAddressEqual
-        | Role::DecideAddressNotEqual => Some(Known::Instruction(Instruction::Value)),
+        Role::Resolve => Some(Known::Instruction(Instruction::Resolution)),
         Role::TextAddress | Role::ConstantAddress => Some(Known::StaticAddress),
         Role::AtOffset => Some(Known::AtOffset),
         Role::Retype => Some(Known::Retype),
@@ -1851,7 +1836,23 @@ fn state_role(
         | Role::TokensApart
         | Role::TokensAgree
         | Role::BelowFrozen
-        | Role::Placed => None,
+        | Role::Placed
+        | Role::FixedIntegerSum
+        | Role::FixedIntegerDifference
+        | Role::FixedIntegerProduct
+        | Role::FixedIntegerQuotient
+        | Role::FixedIntegerRemainder
+        | Role::DecideFixedIntegerLess
+        | Role::DecideFixedIntegerLessOrEqual
+        | Role::DecideFixedIntegerEqual
+        | Role::DecideFixedIntegerNotEqual
+        | Role::FloatSum
+        | Role::FloatDifference
+        | Role::FloatProduct
+        | Role::FloatQuotient
+        | Role::AddressOf
+        | Role::DecideAddressEqual
+        | Role::DecideAddressNotEqual => None,
     };
     if let Some(missing) = missing {
         return Err(luminus_checker_state::roles::not_played(

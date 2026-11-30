@@ -1,0 +1,108 @@
+// concurrency.md, An atomic invariant: a machine operation on values, a
+// call of a declared function written `#[operation_on_values]`, touches no
+// memory and no token, so the region admits it beside its one instruction,
+// under an `.Atomic` invariant and under a `.Sequential` one. Each kind the
+// library declares: operations of bits, shifts and turns, wrapping and
+// checked arithmetic, comparisons, conversions between widths, operations
+// on floats, an operation of `simd.lus` and the arithmetic of addresses;
+// and a `match` on a value in the program.
+(Pointer, Part, address) = std.memory;
+(Name) = std.logical;
+(Invariant, Mask, ThreadId, Stake, open, close) = std.invariant;
+(View, In, At, Seen, SequentialCell, Cell, Phase, Write, sequential_load, load) = std.atomic;
+(f64, square_root, to_precision, is_nan) = std.floats;
+(Vector) = std.simd;
+simd = std.simd;
+atomic = function ( //~ RULE concurrency.md#invariants/an-atomic-invariant
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    at: Pointer(u64),
+    handle: Invariant(name, P, .Atomic, 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    id: Name,
+    rule: function (value: u64) -> Phase,
+    value: ghost u64,
+    w: Write,
+    part: Part,
+    before: View,
+    cell: Cell(at, id, rule, value, w),
+    seen: Seen(at, id, part),
+    saw: In(before),
+    a: u64,
+    x: f64,
+    lanes: Vector(.Unsigned, .Bits32, .X4),
+) -> (
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    now: View,
+    cell: Cell(at, id, rule, value, w),
+    seen: At(Seen(at, id, part), now),
+    saw: In(now),
+    got: u64,
+) {
+    (inside, opened) = open(handle = handle);
+    (got = got, now = now) = load(at = at, order = .Relaxed);
+    // A `match` on a value in the program.
+    kept = match got < a { .Yes { got } .No { a } };
+    (result = mixed) = xor(a = got, b = a);
+    (result = turned) = rotate_left(a = mixed, b = 3);
+    (result = shifted) = shift_right(a = turned, b = 1);
+    (count = ones) = count_ones(a = shifted);
+    (sum = wrapped) = wrapping_sum(a = ones, b = a);
+    product = checked_product(a = wrapped, b = 2);
+    above = wrapped < a;
+    (to = narrow) = wrapping_convert(sign = .Unsigned, width = .Bits8, x = wrapped);
+    (result = root) = square_root(x = x);
+    (result = single) = to_precision(precision = .Single, x = root);
+    nan = is_nan(x = root);
+    (result = flipped) = simd.xor(a = lanes, b = lanes);
+    number = address(at = at);
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, now = now, cell = _, seen = _, saw = _, got = kept)
+};
+sequential = function ( //~ RULE concurrency.md#invariants/a-sequential-invariant
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    at: Pointer(u64),
+    handle: Invariant(name, P, .Sequential([at]), 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    id: Name,
+    value: ghost u64,
+    part: Part,
+    before: View,
+    cell: SequentialCell(at, id, value),
+    seen: Seen(at, id, part),
+    saw: In(before),
+    a: u64,
+    x: f64,
+    lanes: Vector(.Unsigned, .Bits32, .X4),
+) -> (
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    now: View,
+    cell: SequentialCell(at, id, value),
+    seen: At(Seen(at, id, part), now),
+    saw: In(now),
+    got: u64,
+) {
+    (inside, opened) = open(handle = handle);
+    (result = mixed) = and(a = a, b = 255);
+    (result = shifted) = shift_left(a = mixed, b = 2);
+    (got = got, now = now) = sequential_load(at = at);
+    kept = match got < a { .Yes { got } .No { a } };
+    (difference = wrapped) = wrapping_difference(a = got, b = shifted);
+    quotient = checked_quotient(a = wrapped, b = a);
+    same = wrapped == a;
+    (to = wide) = wrapping_convert(sign = .Signed, width = .Bits32, x = wrapped);
+    (result = root) = square_root(x = x);
+    (result = flipped) = simd.not(a = lanes);
+    number = address(at = at);
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, now = now, cell = _, seen = _, saw = _, got = kept)
+};

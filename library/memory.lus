@@ -74,7 +74,9 @@ public align = function (T: Type) -> Natural { align_of(layout(T)) };
 // backend writes each as a constant from the table of layouts, which is
 // trusted already (lang.md 5): Rust's `size_of`, C's `sizeof`. A generic
 // function that lays out memory by hand computes with them, as an arena does.
+#[operation_on_values]
 public external size_word: function (T: Type) -> (n: u64, same: n == size(T));
+#[operation_on_values]
 public external align_word: function (T: Type) -> (n: u64, same: n == align(T));
 
 // The same address at another type: one word, whatever it points to. It takes
@@ -86,7 +88,7 @@ public external align_word: function (T: Type) -> (n: u64, same: n == align(T));
 // below `address`). Nothing else is known of it: the address of a field and the
 // address of its record are two addresses, at any type, even where their
 // numbers are one.
-#[role(retype)]
+#[role(retype), operation_on_values]
 public external retype: function (T: Type = _, U: Type, at: Pointer(T), fits: size(U) <= size(T) = _) -> Pointer(U);
 
 public external retype_same: function (T: Type = _, at: Pointer(T) = _, fits: size(T) <= size(T))
@@ -1115,10 +1117,11 @@ public at_cell = ghost function (T: linear Type = _, n: Natural = _, at: Pointer
     retype(U = T, at = at_offset(at, i), fits = element_fits_in_array_of_one(T))
 };
 
-#[role(index)]
+#[role(index), operation_on_values]
 public external index: function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: u64, inside: i < n = _)
     -> (cell: Pointer(T), same: Equal(cell, at_cell(at, i)));
 
+#[operation_on_values]
 public external slice: function (
     T: linear Type = _,
     n: Natural = _,
@@ -1211,7 +1214,7 @@ public offset_zero_is_retype_computes = function (
 
 // The number of an address. It takes no token, so it is a function of its
 // argument, and it exposes nothing: it is no way back to the address.
-#[role(address)]
+#[role(address), operation_on_values]
 public external address: function (T: Type = _, at: Pointer(T)) -> u64;
 
 // The same address at another type has the same number.
@@ -1257,12 +1260,12 @@ public external address_offset: function (
 // `a == b` on two addresses: one comparison of their numbers. Two addresses of
 // two allocations are never equal, whatever their numbers, so it decides
 // nothing of the addresses themselves (lang.md 2.12).
-#[role(decide_address_equal)]
+#[role(decide_address_equal), operation_on_values]
 external decide_address_equal: function (T: Type, a: Pointer(T), b: Pointer(T))
     -> Decision(address(at = a) == address(at = b));
 
 // `a != b` on two addresses, the same comparison the other way.
-#[role(decide_address_not_equal)]
+#[role(decide_address_not_equal), operation_on_values]
 external decide_address_not_equal: function (T: Type, a: Pointer(T), b: Pointer(T))
     -> Decision(address(at = a) != address(at = b));
 
@@ -1274,6 +1277,7 @@ external decide_address_not_equal: function (T: Type, a: Pointer(T), b: Pointer(
 // number is not zero, and `fits`, a cell of T at it ends below 2^64. With
 // `not_null` alone a Pointer to a record at 2^64 - 8 would be made, and the
 // address of its field at offset 8 is zero.
+#[operation_on_values]
 public external with_address: function (
     T: Type = _,
     at: Pointer(T),
@@ -1289,7 +1293,7 @@ public external with_address: function (
 // is a Pointer of the record, it is the record's address by conversion, and
 // what runs is `at` less the offset of the field. The type below is what a
 // call that is not read so would say.
-#[role(outer)]
+#[role(outer), operation_on_values]
 public external outer: function (F: Type = _, at: Pointer(F), field: ghost Pointer(F), is: Equal(at, field) = _) -> Pointer(F);
 
 // The laws that bring an address back. An address at its own number is that

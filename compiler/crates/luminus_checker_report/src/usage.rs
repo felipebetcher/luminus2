@@ -227,7 +227,7 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
             "a constant is copied wherever it is read, and this type is used once: take the value as a binder that is no key"
         }
         FaultKind::StepWhereOpened => {
-            "an invariant is open here, and this runs: while its `Opened` is held, what runs is one atomic instruction, operations on values and calls of tracked functions; close it before, or open it after"
+            "an invariant is open here, and this runs: while its `Opened` is held, what runs is one atomic instruction, operations on values, resolutions of prophecies and calls of tracked functions, and a function of the program runs as a call whatever its body; close it before, or open it after"
         }
         FaultKind::OpenedPassed => {
             "a function that runs takes or gives an `Opened`: only a tracked function passes one on"

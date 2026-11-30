@@ -121,8 +121,10 @@ file binds that name to. The roles are:
 - `Invariant`, its `Kind`, whose constructors are `.Atomic`, `.Local` and
   `.Sequential` in that order, `Opened`,
   `Mask`, `create`, `Trade` and `make`, the instructions of `atomic.lus`,
-  atomic and sequential, and the instructions on values an atomic region
-  admits ([Invariants](concurrency.md#invariants));
+  atomic and sequential, and `resolve` of `prophecy.lus`, the resolution of a
+  prophecy an atomic region admits ([Invariants](concurrency.md#invariants)).
+  An operation on values that region admits plays no role: its declaration
+  says what it is ([Attributes](syntax.md#definitions));
 - `Obligations`, `Signal`, `Below`, `make_signal`, `set_signal`, `spawn` and
   `join`, and the signals a loop waits on, `WaitsOn`, with `observe`, the
   token `Observed` it gives and the wait `waited`

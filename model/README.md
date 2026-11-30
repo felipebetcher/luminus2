@@ -709,7 +709,15 @@ concurrency.
   `prophecy_erasure` proves that the program with them taken out is safe,
   with the same results, and the backend emits nothing for them.
   `prophecy_resolve` and `prophecy_resolve_atomic` resolve a prophecy around
-  any atomic instruction, which the library does not have.
+  any atomic instruction. An atomic region admits resolutions beside its one
+  instruction, any number of them, before it or after it with a value it
+  gave (`language/concurrency.md`, Invariants; `replay/region.rs`): they
+  stand for the instruction under a `Resolve` for each. The model has no
+  lemma for that: its `Resolve` takes one instruction, not another
+  `Resolve`, and the value it carries is known before the step, where a
+  resolution after the step resolves with a function of what the step
+  gave. `resolve` alone, with no instruction in the region, is `Resolve`
+  around `NdInt`.
 - `threads.spawn` and `threads.join` are programs over `Fork`, a shared cell
   and one block from the allocator, for a state of `ns` words and a result
   of `nr` words, as the backend lowers them. The allocator is the only one

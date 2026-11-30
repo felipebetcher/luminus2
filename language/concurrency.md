@@ -18,13 +18,20 @@ instruction, and steps that touch no memory and no token. What is no
 instruction is calls of tracked and erased functions, constructors,
 statements on erased or tracked values, a binding with a pattern that one
 constructor fits, a list literal, and the address of a local or of a field. A
-step that touches no memory and no token is a machine operation on values,
-`old + 1`, and a `match` on a value in the program: it commutes with the open
-and the close, which emit no code, so the machine code is that of the step
-written outside. Any other call that runs, a loop, a read or a write of a
-cell, and the frame of a local cell are LUS4024, which names the statement and
-where the `Opened` held there was given. The rule holds from the call that
-gives the `Opened` to the call that takes it, at each statement.
+step that touches no memory and no token is a machine operation on values, a
+call of a declared function written `#[operation_on_values]`
+([Attributes](syntax.md#definitions)) as `old + 1` is, and a `match` on a value
+in the program: it commutes with the open and the close, which emit no code,
+so the machine code is that of the step written outside. The resolution of a
+prophecy, `resolve` of `prophecy.lus`, emits no code and is not counted: the
+region holds any number of them, each made with its one instruction where it
+has one, as a prophecy is resolved around an atomic step. Any other call that
+runs, a loop, a read or a write of a cell, and the frame of a local cell are
+LUS4024, which names the statement and where the `Opened` held there was
+given. A call of a function of the program that runs is such a call whatever
+its body does: what it computes on values is computed before the open or
+after the close. The rule holds from the call that gives the `Opened` to the
+call that takes it, at each statement.
 
 One count of atomic instructions covers every such `Opened` held, nested ones
 included. Only tracked functions pass one on: a call that runs and takes or
@@ -152,6 +159,8 @@ instruction admits is in `atomic.lus`.
 
 - Jung et al., *Iris from the Ground Up: A Modular Foundation for Higher-Order
   Concurrent Separation Logic*, JFP 2018. [Invariants](#invariants).
+- Jung et al., *The Future is Ours: Prophecy Variables in Separation Logic*,
+  POPL 2020. [Invariants](#invariants).
 - PulseCore and VerusBelt. [Invariants](#invariants).
 - Reinhard and Jacobs, *Ghost Signals: Verifying Termination of Busy
   Waiting*, CAV 2021. [Waits](#waits).

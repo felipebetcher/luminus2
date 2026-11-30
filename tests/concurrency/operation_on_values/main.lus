@@ -1,0 +1,11 @@
+//~ RULE syntax.md#definitions/attributes
+// A declaration says it is a machine operation on values only under the
+// root `std`, and only where its type takes and gives no token
+// (syntax.md, Attributes). This file rests on each declaration of the
+// prelude, so each error is said (errors.md, What a run reports).
+
+(Word, Token, mixed, spends, makes, moves) = std.prelude;
+
+// A C function outside `std` is no operation of the backend's table.
+#[operation_on_values] //~ ERROR LUS1015
+external hash: function (a: Word) -> Word;

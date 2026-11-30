@@ -1,0 +1,149 @@
+// concurrency.md, An atomic invariant: while the `Opened` of an `.Atomic`
+// or a `.Sequential` invariant is held, a second atomic instruction, a
+// read or a write of a cell, a loop, a call that runs and touches memory or
+// a token, a call of a function of the program, whatever its body, and the
+// frame of a local cell are LUS4024. A machine operation on values beside
+// them is admitted.
+(Pointer, Part, Access) = std.memory;
+(Name) = std.logical;
+(Invariant, Mask, ThreadId, Stake, open, close) = std.invariant;
+(View, In, At, Seen, SequentialCell, Cell, Phase, Write, sequential_load, load, at_elimination) = std.atomic;
+(Device) = std.device;
+device = std.device;
+// Steps on values alone, in a function of the program.
+scaled = function (a: u64) -> u64 {
+    (result = b) = xor(a = a, b = 1);
+    match b < 100 {
+        .Yes { b * 2 }
+        .No { 0 }
+    }
+};
+// A function of the program that takes a token.
+peek = function (at: Pointer(u64), v: ghost u64, h: Access(at, v)) -> (h: Access(at, v), x: u64) {
+    (h = _, x = at.dereference)
+};
+twice = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    at: Pointer(u64),
+    handle: Invariant(name, P, .Atomic, 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    id: Name,
+    rule: function (value: u64) -> Phase,
+    value: ghost u64,
+    w: Write,
+    part: Part,
+    before: View,
+    cell: Cell(at, id, rule, value, w),
+    seen: Seen(at, id, part),
+    saw: In(before),
+) -> (
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    now: View,
+    cell: Cell(at, id, rule, value, w),
+    seen: At(Seen(at, id, part), now),
+    saw: In(now),
+    got: u64,
+) {
+    (inside, opened) = open(handle = handle);
+    (got = first, now = middle, saw = in_middle) = load(at = at, order = .Relaxed);
+    (result = mixed) = xor(a = first, b = 1);
+    at_elimination();
+    (got = got, now = now) = load(at = at, order = .Relaxed, saw = in_middle); //~ ERROR LUS4024
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, now = now, cell = _, seen = _, saw = _, got = got)
+};
+calls = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    handle: Invariant(name, P, .Atomic, 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    port: Pointer(u64),
+    part: Part,
+    register: Device(port, part = part),
+    a: u64,
+    b: u64,
+) -> (stake: Stake(name, 1), mask: Mask(thread, .Top), register: Device(port, part = part), x: u64) {
+    (inside, opened) = open(handle = handle);
+    // Steps on values in a function of the program are a call of it.
+    y = scaled(a = a); //~ ERROR LUS4024
+    // `maximum` of two words is `fixed_integer_maximum`, an operation on
+    // values.
+    z = maximum(a = y, b = b);
+    // A read of a device register takes its `Device`.
+    (got = got) = device.read(at = port); //~ ERROR LUS4024
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, register = _, x = z)
+};
+cells = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    handle: Invariant(name, P, .Atomic, 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    at: Pointer(u64),
+    v: ghost u64,
+    h: Access(at, v),
+    a: u64,
+) -> (stake: Stake(name, 1), mask: Mask(thread, .Top), h: Access(at, v), x: u64) {
+    (inside, opened) = open(handle = handle);
+    // A local whose address is taken has a cell in the frame.
+    kept: u64 = a; //~ ERROR LUS4024
+    where = kept.pointer;
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, h = _, x = a)
+};
+written = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    handle: Invariant(name, P, .Atomic, 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    at: Pointer(u64),
+    v: ghost u64,
+    h: Access(at, v),
+    a: u64,
+) -> (stake: Stake(name, 1), mask: Mask(thread, .Top), h: Access(at, a), x: u64) {
+    (inside, opened) = open(handle = handle);
+    mutable at.dereference = a; //~ ERROR LUS4024
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, h = _, x = a)
+};
+sequential = function (
+    name: Name,
+    P: tracked Type,
+    thread: ThreadId,
+    at: Pointer(u64),
+    plain: Pointer(u64),
+    handle: Invariant(name, P, .Sequential([at]), 1),
+    objective: Objective(P),
+    stake: Stake(name, 1),
+    mask: Mask(thread, .Top),
+    v: ghost u64,
+    h: Access(plain, v),
+    count: u64,
+) -> (stake: Stake(name, 1), mask: Mask(thread, .Top), h: Access(plain, v), x: u64) {
+    (inside, opened) = open(handle = handle);
+    x = plain.dereference; //~ ERROR LUS4024
+    z = scaled(a = count); //~ ERROR LUS4024
+    (h = _, x = y) = peek(at = plain); //~ ERROR LUS4024
+    n = count;
+    loop walk { //~ ERROR LUS4024
+        .Yes = 0 < n else { .No { } };
+        mutable n = n - 1; //~ ERROR LUS4024
+        walk()
+    };
+    close(handle = handle, opened = opened, inside = inside);
+    (stake = _, mask = _, h = _, x = y)
+};
