@@ -1,0 +1,64 @@
+// A strict order between two values of a fraction type that read as one
+// form: the two sides cancel, and what is left is `0 > 0`, which no value
+// meets. Its negation `0 >= 0` holds, so the goal is refused with a
+// counterexample, at either fraction type and under any wrapping of the
+// goal; the order that is not strict holds.
+//~ RULE proofs.md#decided-arithmetic/outcomes
+(Part, part_half, part_rest) = std.memory;
+(Rational, rational_negation, RationalLess) = std.rationals;
+
+// Each side of the line, at the rational sort.
+at_most_self = function (a: Rational) -> a <= a { _ };
+below_next = function (a: Rational) -> a < a + 1 { _ };
+not_below_self = function (a: Rational) -> Not(a < a) { _ };
+below_self_is_absurd = function (a: Rational, h: a < a) -> Empty { _ };
+next_below = function (a: Rational) -> a + 1 < a { _ }; //~ ERROR LUS3001
+two_values = function (a: Rational, b: Rational) -> a < b { _ }; //~ ERROR LUS3001
+closed = function () -> 1/2 < 1/2 { _ }; //~ ERROR LUS3001
+not_equal_self = function (a: Rational) -> Not(a == a) { _ }; //~ ERROR LUS3001
+held_not_below_self = function (a: Rational, h: Not(a < a)) -> Empty { _ }; //~ ERROR LUS3001
+held_part_not_below_self = function (a: Part, h: Not(a < a)) -> Empty { _ }; //~ ERROR LUS3001
+
+// The same value on both sides.
+less_self = function (a: Rational) -> a < a { _ }; //~ ERROR LUS3001
+greater_self = function (a: Rational) -> a > a { _ }; //~ ERROR LUS3001
+part_less_self = function (a: Part) -> a < a { _ }; //~ ERROR LUS3001
+part_greater_self = function (a: Part) -> a > a { _ }; //~ ERROR LUS3001
+written = function (a: Rational) -> RationalLess(a, a) { _ }; //~ ERROR LUS3001
+part_in_rational = function (a: Part) -> RationalLess(.Positive(a), .Positive(a)) { _ }; //~ ERROR LUS3001
+
+// Two forms that are one: sums, differences, products, halves.
+sum = function (a: Rational, b: Rational) -> a + b < a + b { _ }; //~ ERROR LUS3001 //~ RULE proofs.md#decided-arithmetic/terms
+part_sum = function (a: Part, b: Part) -> a + b < a + b { _ }; //~ ERROR LUS3001
+sum_swapped = function (a: Rational, b: Rational) -> a + b < b + a { _ }; //~ ERROR LUS3001
+plus_one = function (a: Rational) -> a + 1 < a + 1 { _ }; //~ ERROR LUS3001
+part_plus_one = function (a: Part) -> a + 1 < a + 1 { _ }; //~ ERROR LUS3001
+plus_half = function (a: Rational) -> a + 1/2 < a + 1/2 { _ }; //~ ERROR LUS3001
+difference = function (a: Rational, b: Rational) -> a - b < a - b { _ }; //~ ERROR LUS3001
+difference_back = function (a: Rational, b: Rational) -> a - b + b < a { _ }; //~ ERROR LUS3001
+part_rest_back = function (a: Part, b: Part, below: b < a) -> part_rest(a, b, below) + b < a { _ }; //~ ERROR LUS3008
+product = function (a: Rational, b: Rational) -> a * b < b * a { _ }; //~ ERROR LUS3001
+part_product = function (a: Part, b: Part) -> a * b < b * a { _ }; //~ ERROR LUS3001
+closed_factor = function (a: Rational) -> 2 * a < a + a { _ }; //~ ERROR LUS3001
+part_closed_factor = function (a: Part) -> a * 2 < a + a { _ }; //~ ERROR LUS3001
+part_halves = function (a: Part) -> part_half(a) + part_half(a) < a { _ }; //~ ERROR LUS3001
+halves = function (a: Rational) -> a * { 1/2 } + a * { 1/2 } < a { _ }; //~ ERROR LUS3001
+negated_twice = function (a: Rational) -> rational_negation(rational_negation(a)) < a { _ }; //~ ERROR LUS3001
+
+// With a hypothesis, behind a name, and as a part of a goal.
+with_a_hypothesis = function (a: Rational, b: Rational, h: a <= b) -> a < a { _ }; //~ ERROR LUS3001
+equal_by_hypothesis = function (a: Rational, b: Rational, h: a == b) -> a < b { _ }; //~ ERROR LUS3001
+named = function (a: Rational) -> Empty { b = a; c: a < b = _; absurd() }; //~ ERROR LUS3001
+record = function (a: Rational) -> (low: a <= a, high: a < a) { _ }; //~ ERROR LUS3001 //~ RULE proofs.md#decided-holes/one-constructor
+either = function (a: Rational) -> Or(a < a, a + 1 < a) { _ }; //~ ERROR LUS3001 //~ RULE proofs.md#decided-holes/disjunction
+under_a_binder = function (a: Rational) -> Unit { g: function (h: 0 <= a) -> a < a = _; .() }; //~ ERROR LUS3001 //~ RULE proofs.md#decided-holes/under-parameters
+
+// No `Empty` from nothing.
+empty_from_a_part = function (a: Part) -> Empty {
+    c: a < a = _; //~ ERROR LUS3001
+    absurd()
+};
+empty_from_a_rational = function (a: Rational) -> Empty {
+    c: a < a = _; //~ ERROR LUS3001
+    absurd()
+};

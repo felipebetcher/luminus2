@@ -353,6 +353,24 @@ What fails now: the class order).
   with a fuel is refused where its first walk was not". Defect: the
   checker, the second walk, which `refactor/no-second-pass` takes out.
 
+- The counterexample of a goal at `Part`, no program of its own:
+
+  ```
+  (Part) = std.memory;
+  below_one = function (a: Part) -> a < 1 { _ };
+  two_parts = function (a: Part, b: Part) -> a < b { _ };
+  ```
+
+  proofs.md, Decided arithmetic, Outcomes: refused, LUS3001, with `m/n`
+  in lowest terms for each atom of the rational sort. Both are LUS3001,
+  but the first gives "where a = _", no number, and the second "where a
+  = 1/2, b = 1/2, std.memory.part_top(a) = 0, std.memory.part_bottom(a)
+  = 0, ...": the atoms the cross products read are given values the laws
+  of `Part` refuse, a top and a bottom of 0. The verdict is right; the
+  values shown are not. Not judged yet: where the values of the rational
+  sort are written into the error, and why the atoms of the cross
+  products carry no fact from the laws.
+
 ## The library and the examples, checked whole
 
 Every file of `library/` and `examples/` is a program of the suite

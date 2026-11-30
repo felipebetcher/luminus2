@@ -757,16 +757,18 @@ impl Reader {
         self.reading.facts.push(self.source);
     }
 
-    /// Where a fact of the rational sort does not hold: the opposite,
-    /// above zero where it was at least zero and at least zero where it
-    /// was above. Of the integer sort, `-f - 1 >= 0`.
+    /// Where a fact does not hold. A strict fact `f > 0` fails where
+    /// `-f >= 0`, at either sort, so its sort is not asked: a form whose
+    /// unknowns cancelled has none to read it from, and `0 > 0` read as
+    /// a whole fact would be negated to `-1 >= 0`. A fact `f >= 0` of the
+    /// rational sort fails where `-f > 0`, and of the integer sort where
+    /// `-f - 1 >= 0`; with no unknown its constant is whole, and the two
+    /// say the same.
     fn negated(&self, form: &Form, strict: bool) -> Said {
-        if self.reading.problem.of_rationals(form) {
-            if strict {
-                Said::Facts(vec![form.negated()])
-            } else {
-                Said::Strict(vec![form.negated()])
-            }
+        if strict {
+            Said::Facts(vec![form.negated()])
+        } else if self.reading.problem.of_rationals(form) {
+            Said::Strict(vec![form.negated()])
         } else {
             Said::Facts(vec![negation(form)])
         }
