@@ -26,6 +26,7 @@
 //! Time: O(the items) for a literal, O(1) beside its parts for a list
 //! seen as an array.
 
+use luminus_checker_state::checker::Answered as _;
 use luminus_rules::{Expected, Fresh, Typed, Value};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node};
@@ -217,7 +218,9 @@ fn literal<'s>(
     let items = if repeated {
         1
     } else {
-        usize::try_from(natural::to_word(count).unwrap_or(0)).unwrap_or(0)
+        usize::try_from(natural::to_word(count).unwrap_or(0))
+            .answer()
+            .unwrap_or(0)
     };
     let cells = cells_type(check, node, array.held)?;
     let typed = if erased_here(check) && !repeated {

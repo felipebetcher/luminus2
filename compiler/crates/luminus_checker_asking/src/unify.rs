@@ -73,7 +73,7 @@
 //! variables in the context of extensible unification", 1992): what a
 //! solution wakes is what waited on it, with no scan of what sleeps.
 
-use luminus_checker_state::checker::Decides as _;
+use luminus_checker_state::checker::Reading;
 use luminus_diagnostics::Code;
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Class, Known, Read as _, Unknown};
@@ -605,7 +605,7 @@ fn solved_with(
                 && found != unknown
                 && Some(read_in) == check.entry_environment(found)
                 && check.scope_within(unknown, found)
-                && check.solve_to(found, flexible, None)?.is_ok()
+                && deeper_solved(check, found, flexible)?
             {
                 return Ok(Solving::Solved);
             }
@@ -620,7 +620,8 @@ fn solved_with(
                 match check.solve_to_spine(unknown, type_, &spine, other, restricts)? {
                     Ok(()) => Solving::Solved,
                     Err(Escape::Waits(on)) => Solving::Waits(on),
-                    Err(_) => Solving::Waits(unknown),
+                    Err(Escape::OutOfScope | Escape::Occurs) => Solving::Waits(unknown),
+                    Err(Escape::Wrong(wrong)) => return Err(wrong),
                 },
             );
         }
@@ -644,7 +645,8 @@ fn solved_with(
         return Ok(match check.solve_to(unknown, other, Some(renaming))? {
             Ok(()) => Solving::Solved,
             Err(Escape::Waits(on)) => Solving::Waits(on),
-            Err(_) => Solving::Waits(unknown),
+            Err(Escape::OutOfScope | Escape::Occurs) => Solving::Waits(unknown),
+            Err(Escape::Wrong(wrong)) => return Err(wrong),
         });
     }
     let (shape, other) = check.shape(other)?;
@@ -662,13 +664,25 @@ fn solved_with(
         Err(Escape::OutOfScope | Escape::Occurs) => {
             // Of two unknowns the one of the deeper scope is solved.
             if let Some(found) = other_unknown
-                && check.solve_to(found, flexible, None)?.is_ok()
+                && deeper_solved(check, found, flexible)?
             {
                 return Ok(Solving::Solved);
             }
             Ok(Solving::Waits(unknown))
         }
     }
+}
+
+/// Whether the unknown of the deeper scope of a pair of two is solved to
+/// the other side: the first of two ways to solve the pair. Where it
+/// cannot be written, the pair is solved the other way, which waits
+/// where it must (`solved_with`). O(the solution written).
+fn deeper_solved(check: &mut Asking<'_>, found: Unknown, flexible: Value) -> Result<bool, Wrong> {
+    Ok(match check.solve_to(found, flexible, None)? {
+        Ok(()) => true,
+        Err(Escape::Waits(_) | Escape::OutOfScope | Escape::Occurs) => false,
+        Err(Escape::Wrong(wrong)) => return Err(wrong),
+    })
 }
 
 /// The variables an unknown is applied to, where it is read in its own
@@ -953,7 +967,10 @@ fn solved_as(
         let (_, typed) = check.hole_of(field_type)?;
         fields.push(check.value(&typed)?);
     };
-    Ok(check.solve_to(unknown, value, None)?.is_ok())
+    Ok(check
+        .solve_to(unknown, value, None)?
+        .refused_as_none()?
+        .is_some())
 }
 
 /// Runs `end` where a statement, a scope inside it or the definition
@@ -1091,6 +1108,27 @@ struct Indexed {
     stuck: bool,
     /// The unknown its type waited on where it was entered.
     waited: Option<Unknown>,
+}
+
+/// What a reading of the binder entered at `place` answered, or none
+/// where a rule refused; where it waits, the binder is stuck on what it
+/// waits on and entered again once that is solved (`entered_scope`), and
+/// is no hypothesis meanwhile. O(1).
+fn stuck_on<T>(check: &mut Asking<'_>, place: usize, read: impl Reading<T>) -> Stopping<Option<T>> {
+    match read.refused_as_none() {
+        Err(Stop::Waits(on)) => {
+            let hypotheses = &mut check.logs.hypotheses;
+            let entry = &mut hypotheses.indexed[place];
+            if !entry.stuck {
+                entry.stuck = true;
+                hypotheses.stuck.push(place as u32);
+            }
+            let entry = &mut hypotheses.indexed[place];
+            entry.waited.get_or_insert(on);
+            Ok(None)
+        }
+        read => read,
+    }
 }
 
 /// Whether what was entered under a number at a place of the scope
@@ -1330,19 +1368,24 @@ fn entered_scope(
         // A token is held `tracked`: a field of a value held so is read by
         // its fields (`language/theory.md`, The class), and a local held at
         // `ghost` holds no token in hand.
-        let held = check
-            .held_local(local)
-            .unwrap_or(luminus_rules::Held::Ghost);
+        let held = check.held_local(local);
+        let held = stuck_on(check, place, held)?.unwrap_or(luminus_rules::Held::Ghost);
         let type_ = check.local_type(local);
         if matches!(check.weak_head(type_)?, Value::Neutral(_)) {
             let waited = check.unknown_held(type_)?;
             let hypotheses = &mut check.logs.hypotheses;
             let place = hypotheses.indexed.len() - 1;
+            if !hypotheses.indexed[place].stuck {
+                hypotheses.stuck.push(place as u32);
+            }
             hypotheses.indexed[place].stuck = true;
             hypotheses.indexed[place].waited = waited;
-            hypotheses.stuck.push(place as u32);
         }
-        if matches!(check.built(type_), Ok(luminus_rules::Built::Never)) {
+        let built = check.built(type_);
+        if matches!(
+            stuck_on(check, place, built)?,
+            Some(luminus_rules::Built::Never)
+        ) {
             let found = Hypothesis {
                 position: position as u32,
                 order: next(),
@@ -1382,8 +1425,8 @@ fn entered_scope(
             if !hidden
                 && held == luminus_rules::Held::Tracked
                 && !matches!(
-                    check.known_head(type_),
-                    Ok(Some(luminus_rules::terms::Known::Frame))
+                    check.known_head(type_).refused_as_none()?.flatten(),
+                    Some(luminus_rules::terms::Known::Frame)
                 )
                 && let Some(head) = crate::token_requests::token_head(check, type_)?
             {
@@ -1459,7 +1502,8 @@ fn entered_scope(
                     .or_default()
                     .push(linked);
             }
-            if matches!(check.found_in_scope(type_), Ok(true))
+            let found = check.found_in_scope(type_);
+            if stuck_on(check, place, found)? == Some(true)
                 || crate::unify::answers(check, type_, false)?
             {
                 let head = head_of(check, type_)?;
@@ -1493,7 +1537,8 @@ fn entered_scope(
                 // A function type to a proposition that is a judgment, as
                 // `NoSize` is, is a fact of that judgment too.
                 if head.is_none()
-                    && let Some(result) = result_head(check, type_)?
+                    && let read = result_head(check, type_)
+                    && let Some(result) = stuck_on(check, place, read)?.flatten()
                 {
                     check
                         .logs
@@ -1505,10 +1550,13 @@ fn entered_scope(
                 }
                 // A record stated of values is a hypothesis, and so is
                 // each of its fields.
-                if !matches!(check.class_of(type_), Ok(class) if !class.proposition) {
+                let class = check.class_of(type_);
+                if !matches!(stuck_on(check, place, class)?, Some(class) if !class.proposition) {
                     continue;
                 }
-            } else if let Some(head) = result_head(check, type_)? {
+            } else if let read = result_head(check, type_)
+                && let Some(head) = stuck_on(check, place, read)?.flatten()
+            {
                 let found = Hypothesis {
                     position: position as u32,
                     order: next(),
@@ -1543,9 +1591,8 @@ fn entered_scope(
                     .push(found);
                 continue;
             }
-            let Ok(Some((fields, signs))) =
-                luminus_checker_report::printer::field_signs(check, type_)
-            else {
+            let fields = luminus_checker_report::printer::field_signs(check, type_);
+            let Some((fields, signs)) = stuck_on(check, place, fields)?.flatten() else {
                 continue;
             };
             let head = head_of(check, type_)?;
@@ -1565,9 +1612,9 @@ fn entered_scope(
                 crate::unify::give_fitted(check, &mut telescope, field_value)?;
                 let mut deeper = path.clone();
                 deeper.push(field as u32);
-                let field_held = check
-                    .held(mark, field_type, held)
-                    .unwrap_or(luminus_rules::Held::Ghost);
+                let field_held = check.held(mark, field_type, held);
+                let field_held =
+                    stuck_on(check, place, field_held)?.unwrap_or(luminus_rules::Held::Ghost);
                 work.push((
                     field_value,
                     field_type,
@@ -1897,8 +1944,8 @@ pub fn spent_whole(
         let field_type = check.parameter(&telescope)?;
         let held = check.held(None, field_type, luminus_rules::Held::Linear);
         if matches!(
-            held,
-            Ok(luminus_rules::Held::Linear | luminus_rules::Held::Tracked)
+            held.refused_as_none()?,
+            Some(luminus_rules::Held::Linear | luminus_rules::Held::Tracked)
         ) {
             let mut deeper = path.to_vec();
             deeper.push(field);
@@ -2071,7 +2118,7 @@ fn result_head(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<(usize, 
         check.bind(&mut telescope)?;
     }
     let result = check.result(&telescope)?;
-    if !matches!(check.found_in_scope(result), Ok(true)) {
+    if check.found_in_scope(result).refused_as_none()? != Some(true) {
         return Ok(None);
     }
     head_of(check, result)

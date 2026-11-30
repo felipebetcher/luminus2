@@ -5,6 +5,7 @@
 //!
 //! Time: O(the fields), each walked once.
 
+use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
 
 use luminus_rules::terms::Class;
@@ -150,7 +151,8 @@ pub(crate) fn tuple_of_its_fields<'s>(
             part: Some(FieldPart::Walked(
                 typed
                     .standing_anywhere()
-                    .map_err(|_| luminus_rules::Wrong::malformed())?,
+                    .answer()
+                    .ok_or(luminus_rules::Wrong::malformed())?,
             )),
             held,
         });
@@ -223,8 +225,10 @@ pub(crate) fn tuple_of<'s>(
                 .is_some_and(|binder| run.binders()[*binder as usize].mark == Some(Class::Ghost));
             let mark = (held_ghost
                 && !matches!(
-                    check.held(None, type_value, luminus_rules::Held::Linear),
-                    Ok(luminus_rules::Held::Ghost)
+                    check
+                        .held(None, type_value, luminus_rules::Held::Linear)
+                        .refused_as_none()?,
+                    Some(luminus_rules::Held::Ghost)
                 ))
             .then_some(Class::Ghost);
             let name = Some(check.rules.name(name));

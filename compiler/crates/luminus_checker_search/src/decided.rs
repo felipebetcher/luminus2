@@ -84,7 +84,7 @@ use luminus_structures::{Integer, Rational};
 
 use crate::layer::Searching;
 use luminus_checker_asking::views::view_of;
-use luminus_checker_state::checker::{Stop, Stopping};
+use luminus_checker_state::checker::{Answered as _, Reading as _, Stop, Stopping};
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
 
@@ -211,7 +211,8 @@ fn from_hypotheses(
                     }
                     Searched::Holds(_) => return Err(fault(check, goal.at())),
                 };
-                let Ok(read) = luminus_rules::refutes(&alone.problem, &certificate) else {
+                let Some(read) = luminus_rules::refutes(&alone.problem, &certificate).answer()
+                else {
                     return Err(fault(check, goal.at()));
                 };
                 let named = alone.named(&read);
@@ -403,7 +404,7 @@ pub(crate) fn in_hand_bounds(
         let Value::Local(local) = check.force(at)? else {
             continue;
         };
-        if bounded.contains(&local) || !matches!(check.in_hand(local), Ok(true)) {
+        if bounded.contains(&local) || check.in_hand(local).refused_as_none()? != Some(true) {
             continue;
         }
         bounded.push(local);
@@ -513,7 +514,9 @@ pub(crate) fn read_locals(
     let mut proofs = Vec::new();
     for &local in &scope {
         let type_ = check.local_type(local);
-        if check.local_value(local).is_some() && matches!(check.is_proposition(type_), Ok(true)) {
+        if check.local_value(local).is_some()
+            && check.is_proposition(type_).refused_as_none()? == Some(true)
+        {
             proofs.push(local);
         }
     }
@@ -822,11 +825,13 @@ pub(crate) fn through_goal(
         return Ok(None);
     };
     let equal = check.rules.import(block, member);
-    let Ok((numbers, _)) = luminus_checker_asking::unify::applied(
+    let Some((numbers, _)) = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(equal),
         &[view.system, left, right],
-    ) else {
+    )
+    .refused_as_none()?
+    else {
         return Ok(None);
     };
     let mut steps = Vec::new();
@@ -846,11 +851,13 @@ pub(crate) fn through_goal(
         found.right,
         proof,
     ];
-    let Ok((value, _)) = luminus_checker_asking::unify::applied(
+    let Some((value, _)) = luminus_checker_asking::unify::applied(
         check,
         luminus_rules::Callee::Member(target),
         &given,
-    ) else {
+    )
+    .refused_as_none()?
+    else {
         return Ok(None);
     };
     Ok(Some(crate::deciders::Answer::Proved(

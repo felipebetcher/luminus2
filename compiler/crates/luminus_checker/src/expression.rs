@@ -71,7 +71,7 @@
 //! statements of a block follow one another.
 
 use luminus_checker_asking::operands::Operand;
-use luminus_checker_state::checker::Decides as _;
+use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::Nesting;
 
@@ -796,8 +796,9 @@ pub(crate) fn unapplied<'s>(
     // A function of another kind than the one expected is no function
     // of the type expected, called or not.
     let own = check.telescope(declared)?;
-    let kinds = (check.telescope_kind(&own), check.telescope_kind(&telescope));
-    let same_kind = matches!(kinds, (Ok(one), Ok(other)) if one == other);
+    let one = check.telescope_kind(&own).refused_as_none()?;
+    let other = check.telescope_kind(&telescope).refused_as_none()?;
+    let same_kind = one.is_some() && one == other;
     if !matches!(fits, Err(Refusal::Wrong(_) | Refusal::Differs(..))) || !same_kind {
         if !redirected {
             return Ok(None);
@@ -893,14 +894,28 @@ pub(crate) fn computed(
     // walked in the place kept for it in front of its statement
     // (`luminus_checker_tokens`, `waiting.rs`, `place_written`), where the
     // constant is bound as anywhere else.
-    match front::constant(check, node, began, typed)? {
-        Ok(name) => Ok(name),
-        Err(_) => Err(front::no_statement_takes(
+    match front::constant(check, node, began, typed)?.answer() {
+        Some(name) => Ok(name),
+        None => Err(front::no_statement_takes(
             check,
             node,
             "a `constant`",
             "values.md#constants-and-keys",
         )),
+    }
+}
+
+/// Whether a number is expected, `Natural` or `Integer`. Where the type
+/// expected is not known yet none is: the form's own type fits it, and
+/// fixes it (`checked`). O(the head of the type).
+fn number_expected(check: &mut Walking<'_>, wanted: Value) -> Stopping<bool> {
+    match check.numeric(wanted).refused_as_none() {
+        Ok(numeric) => Ok(matches!(
+            numeric,
+            Some(luminus_rules::Numeric::Natural | luminus_rules::Numeric::Integer)
+        )),
+        Err(Stop::Waits(_)) => Ok(false),
+        Err(stop) => Err(stop),
     }
 }
 
@@ -912,11 +927,10 @@ fn check_inferred(check: &mut Walking<'_>, node: Node, expected: Expected) -> St
     // is packed, and where a number is, a word is read: the part then
     // stands in the rule that takes it, so it is walked apart.
     let wanted = expected.type_();
-    let read = luminus_checker_tokens::pieces::fields(check, wanted)?.is_some()
-        || matches!(
-            check.numeric(wanted),
-            Ok(luminus_rules::Numeric::Natural | luminus_rules::Numeric::Integer)
-        );
+    let read = match luminus_checker_tokens::pieces::fields(check, wanted)? {
+        Some(_) => true,
+        None => number_expected(check, wanted)?,
+    };
     let typed = if read {
         let walked = luminus_rules::Typing::part_apart(check, |check| infer(check, node))?;
         if crate::some::packs(check, walked.type_(), wanted)? {
@@ -1845,8 +1859,8 @@ fn taken_out(
     let Some(module) = run.home(mentioned.block).filter(|_| hidden) else {
         return Ok(());
     };
-    match check.class_of(field_type) {
-        Ok(class) if class.used_once != luminus_rules::Answer::No => {}
+    match check.class_of(field_type).refused_as_none()? {
+        Some(class) if class.used_once != luminus_rules::Answer::No => {}
         _ => return Ok(()),
     }
     // A field whose type is a type parameter is copied where the
@@ -2288,8 +2302,10 @@ fn given_back(
             continue;
         };
         if matches!(
-            check.held(None, type_, luminus_rules::Held::Linear),
-            Ok(luminus_rules::Held::Tracked)
+            check
+                .held(None, type_, luminus_rules::Held::Linear)
+                .refused_as_none()?,
+            Some(luminus_rules::Held::Tracked)
         ) {
             continue;
         }
@@ -2369,7 +2385,7 @@ fn refined_path<'s>(
     }
     for step in steps {
         let type_ = check.local_type(at);
-        let Ok(Some((fields, signs))) = field_signs(check, type_) else {
+        let Some((fields, signs)) = field_signs(check, type_).refused_as_none()?.flatten() else {
             return Ok(None);
         };
         let Some(index) = signs

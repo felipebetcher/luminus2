@@ -1449,7 +1449,7 @@ A wait of the checker is one value, `Stop::Waits` of the unknown
 `Result` every step gives, so `?` passes it up and reading it as "no"
 takes naming it. The rules' wait, `Refusal::Stuck`, becomes it where the
 checker reads a refusal, in one place (`From<Refusal>`, and
-`Decides::decided` for a reader that takes a refusal for "no"). This is
+`Reading::decided` for a reader that takes a refusal for "no"). This is
 Lean 4's `Exception.postpone`, caught only where `elabTermEnsuringType`
 may make a synthetic metavariable, and Agda's `patternViolation`, caught
 only by `catchConstraint`. What catches it keeps the work where it
@@ -1458,7 +1458,13 @@ request wrote and keeps the request in a place
 (`luminus_checker_tokens`, `find_among`, `found`, `answered`), the driver
 of stages, which keeps a stage that waits. Each place that names a wait,
 and each enum that carries one of its own with why, is listed in
-`luminus_cli/tests/structure.rs` (`WAITS`, `WAITING_ENUMS`).
+`luminus_cli/tests/structure.rs` (`WAITS`, `WAITING_ENUMS`). A reader
+that goes on past an error says why by the way it reads it, each of which
+passes a wait and a bound passed up (`Reading`: a refusal is "no", an
+attempt is given up, an error is said and the walk goes on, a message
+drops what it cannot word); a method of `Result` that drops an error
+whole does not pass `clippy` in the crates of the checker, and a
+pattern that does is listed with its reason (`DROPPED_ERRORS`).
 
 A step that must have its answer where it stands forces what it waits on
 through one driver (`luminus_checker_tokens`, `stages.rs`, `pressed`),

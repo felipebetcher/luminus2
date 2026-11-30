@@ -84,7 +84,9 @@ use luminus_rules::{
 use crate::layer::Searching;
 use luminus_checker_asking::unify::{Fact, Own, in_own_scope};
 use luminus_checker_report::blame::blame;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{
+    Answered as _, Reading as _, Stop, Stopping, node as at_node,
+};
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
@@ -505,7 +507,7 @@ fn place_of(code: Code, section: &str) -> u8 {
         "{section} is no section of the rule of {code}"
     );
     place
-        .and_then(|place| u8::try_from(place).ok())
+        .and_then(|place| u8::try_from(place).answer())
         .unwrap_or(0)
 }
 
@@ -1098,12 +1100,9 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
             Ok::<_, luminus_checker_state::checker::Stop>((outcome, typed))
         })();
         Ok(match made {
-            Ok((Outcome::Solved, typed)) => match check.value(&typed) {
-                Ok(value) => Tried::Kept(value),
-                Err(luminus_rules::Wrong::Bound(budget)) => {
-                    return Err(luminus_rules::Wrong::Bound(budget).into());
-                }
-                Err(_) => Tried::GivenUp(Unanswered::NoAnswer),
+            Ok((Outcome::Solved, typed)) => match check.value(&typed).refused_as_none()? {
+                Some(value) => Tried::Kept(value),
+                None => Tried::GivenUp(Unanswered::NoAnswer),
             },
             Ok((Outcome::Failed(Failure::Refuted(refutation)), _)) => {
                 Tried::GivenUp(Unanswered::Refuted(kept(check, refutation)))

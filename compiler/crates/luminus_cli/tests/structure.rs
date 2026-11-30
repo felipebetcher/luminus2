@@ -56,6 +56,12 @@
 //!   `OwnFields`, or `CheckpointPart` and `Ends` in the rules), or of a
 //!   trait each method of which is the layer's own of the same name
 //!   (`MIRRORS`). A method named as another layer's fails here.
+//! - A wait is no answer (`luminus_checker_state`, `checker.rs`, `Stop`).
+//!   `WAITS` lists who may name a wait, `WAITING_ENUMS` the enums that
+//!   keep one of their own, `BOUNDARIES` who may force one, and
+//!   `DROPPED_ERRORS` who may drop the error of a result in the checker
+//!   whole, each with why. A reader added that names, keeps, forces or
+//!   drops a wait fails here in the commit that writes it.
 //! - A limit only refuses (`CLAUDE.md`). `CONSTANTS` lists each integer
 //!   constant of the sources, with whether it is a bound and what it
 //!   refuses, or why it changes no answer. A constant that would stand
@@ -1626,6 +1632,18 @@ const DECIDERS: &[Decider] = &[
         "luminus_checker",
         &[
             (
+                "luminus_checker/src/expected_types.rs free compared",
+                "a text of a role's expected type: the bound is handed on first, and any other refusal leaves it unread",
+            ),
+            (
+                "luminus_checker/src/expected_types.rs free part_fits",
+                "the probe of a role's expected type: the bound is handed on first, and any other refusal is no fit",
+            ),
+            (
+                "luminus_checker/src/measure.rs free operand",
+                "an operand of a test as a candidate of a measure: the bound is handed on first, and any other refusal is no candidate",
+            ),
+            (
                 "luminus_checker_search/src/deciders.rs free quietly",
                 "a goal asked quietly: the bound is handed on first, and any other refusal is no answer",
             ),
@@ -2476,13 +2494,53 @@ fn each_question_is_decided_where_it_is_listed() {
 /// names, or the text has the answer taken there. The rules' own wait,
 /// `Refusal::Stuck`, is read in the checker only where its refusal is the
 /// checker's answer to a question the rules answer, each listed too; every
-/// other reader goes through `?` or `Decides::decided`, which make it
+/// other reader goes through `?` or a way of `Reading`, which make it
 /// `Stop::Waits`. A new reader fails here until it is listed with its
 /// reason.
 const WAITS: &[(&str, &[(&str, &str)])] = &[
     (
         "Stop::Waits",
         &[
+            (
+                "luminus_checker/src/meetings.rs free decided_if_read",
+                "the type expected is read for the scrutinee as written where the `match` is read (`language/syntax.md`, Refinement: its occurrences in the expected type, as written, are read as the constructor): what is not known yet holds no occurrence of it",
+            ),
+            (
+                "luminus_checker/src/meetings.rs free decided_unless_carried",
+                "a join point whose class waits is read as one that carries nothing used once, as before it was read: what a call of it gives is read where it stands",
+            ),
+            (
+                "luminus_checker_tokens/src/motives.rs free motive_read_off",
+                "a type expected that holds what is not known yet is read as it stands: the motive is constant, and the rules fit each branch to it",
+            ),
+            (
+                "luminus_checker/src/expression.rs free number_expected",
+                "a type expected not known yet expects no number: the form's own type fits it, and fixes it (`checked`)",
+            ),
+            (
+                "luminus_checker/src/expected_types.rs free compared",
+                "a text of a role's expected type that does not check is not read (`Fit::TextUnread`), and one that waits waits",
+            ),
+            (
+                "luminus_checker/src/expected_types.rs free part_fits",
+                "the probe of a role's expected type answers whether the two fit: a wait passes up once the statement it set aside is back",
+            ),
+            (
+                "luminus_checker/src/functions.rs free warn_defaults",
+                "LUS2053 is said where no stage can answer a binder (`language/syntax.md`, What is left out): where whether one can waits, nothing is said",
+            ),
+            (
+                "luminus_checker/src/measure.rs free operand",
+                "an operand of a test that reads what the head does not hold is no candidate (`language/values.md`, How it ends), and one that waits waits",
+            ),
+            (
+                "luminus_checker/src/statements.rs free unit_where_known",
+                "a type not known yet is neither the unit nor another: the value of the block is checked against the type expected, which solves it or refuses (`language/syntax.md`, Blocks)",
+            ),
+            (
+                "luminus_checker_asking/src/actions.rs free settle",
+                "a statement reserved in front whose part was never walked stands in a statement that failed and said why: what it waits on says nothing more",
+            ),
             (
                 "luminus_checker/src/call.rs free hole",
                 "a `_` whose class waits asks a value: it is a hole, which waits as any other where its statement ends",
@@ -2514,6 +2572,10 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
             (
                 "luminus_checker/src/waits.rs free named",
                 "a quiet probe whether an observation's signal is one a loop names, taken back whole: one that waits shows no wait, and the call's measure must go down",
+            ),
+            (
+                "luminus_checker_asking/src/unify.rs free stuck_on",
+                "a binder of the scope whose reading waits is stuck on what it waits on, and entered again once that is solved (`entered_scope`)",
             ),
             (
                 "luminus_checker_asking/src/heads.rs free where_it_stands",
@@ -2578,10 +2640,6 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
             (
                 "luminus_checker_state/src/checker.rs free waits",
                 "the one maker of a wait of the checker",
-            ),
-            (
-                "luminus_checker_state/src/checker.rs method decided",
-                "the one reading of a refusal as no answer, which passes a wait up",
             ),
             (
                 "luminus_checker_tokens/src/address.rs free compare",
@@ -2676,6 +2734,14 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
                 "a comparison that waits keeps the token chosen with the wait, as a part's does (`moves.rs`, `part_taken`)",
             ),
             (
+                "luminus_checker_tokens/src/stages.rs free answer_all",
+                "a choice of a hypothesis that waits where the statement ends answers nothing: the next is tried, and what stays open is said where the definition ends (`language/syntax.md`, A proposition left out)",
+            ),
+            (
+                "luminus_checker_tokens/src/stages.rs free propositions_with_unknowns",
+                "a proposition whose type waits where the statement ends stays open, and is said where the definition ends (`language/syntax.md`, A proposition left out)",
+            ),
+            (
                 "luminus_checker_tokens/src/stages.rs free one_value",
                 "a type that waits has no one value as it stands: the stage gives way to those after it, as one of a type of several values does",
             ),
@@ -2705,6 +2771,10 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
         "Refusal::Stuck",
         &[
             (
+                "luminus_checker_search/src/judgment.rs free bound_at",
+                "a bound read as it stands bounds nothing where it waits: the decider asks the next fact",
+            ),
+            (
                 "luminus_checker_report/src/blame.rs free blame",
                 "the refusal of a `Refused`, which is never a wait",
             ),
@@ -2713,16 +2783,41 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
                 "a stop of a walk that reads no source, as the rules' refusal: a wait is the rules' wait again",
             ),
             (
-                "luminus_checker_state/src/checker.rs method decided",
-                "the one place the checker reads the rules' wait, as `Stop::Waits`",
-            ),
-            (
                 "luminus_checker_state/src/checker.rs method from",
                 "the one place the checker reads the rules' wait, as `Stop::Waits`",
             ),
             (
                 "luminus_checker_state/src/checker.rs method wrong",
                 "a `Refused` is never a wait",
+            ),
+        ],
+    ),
+    (
+        "Escape::Waits",
+        &[
+            (
+                "luminus_checker/src/meetings.rs free decide",
+                "where the solution of a part cannot be written, the two are compared, which waits where it must",
+            ),
+            (
+                "luminus_checker_asking/src/heads.rs free solve",
+                "the decision of a head is made where its paths meet (`language/values.md`, The carried type): a candidate whose solution cannot be written there is none, and the part follows the next",
+            ),
+            (
+                "luminus_checker_asking/src/unify.rs free deeper_solved",
+                "the first of two ways to solve a pair: where the deeper unknown cannot be solved, the pair is solved the other way, which waits where it must",
+            ),
+            (
+                "luminus_checker_asking/src/unify.rs free solved_with",
+                "a pair whose solution waits stays owed, the rules' row its keeper",
+            ),
+            (
+                "luminus_checker_search/src/deciders.rs free written",
+                "a proof whose solution waits on another unknown is written once that is solved; one that waits on its own hole is refused",
+            ),
+            (
+                "luminus_checker_state/src/checker.rs free escaped",
+                "an escape of a solution that waits is a wait",
             ),
         ],
     ),
@@ -2922,6 +3017,358 @@ fn a_wait_is_carried_by_the_listed_enums_alone() {
     assert!(
         unlisted.is_empty() && gone.is_empty(),
         "an enum of the checker that carries a wait of its own, not listed: {unlisted:#?}\nlisted and carrying none: {gone:#?}"
+    );
+}
+
+/// Who may drop the error of a result in the checker without reading it,
+/// each with why. An error of the checker may be a wait (`Stop::Waits`,
+/// the rules' `Refusal::Stuck`, an `Escape::Waits`), and a reader that
+/// drops it whole turns a wait into an answer without naming it, the
+/// mistake `WAITS` is against, or a refusal into a wait. A method of
+/// `Result` that drops its error, and `let _ =` of a result, do not pass
+/// `clippy` in the crates of the checker (`clippy.toml`); a pattern that
+/// drops it is found here: `Err(_)` or `Err(..)`, a `let Ok(` that drops
+/// what is not `Ok`, a `matches!` with `Ok(`, a `match` with an arm `Ok(`
+/// or `Err(` and one `_`, `map_err(|_|`, and `let _name`. An `Err(_)` or a
+/// `_` in a `match` an arm of which before it names the wait (`Waits(`,
+/// `Stuck(`) holds none: that arm is `WAITS`'s. A reader goes on past an
+/// error by one of the named ways, each of which passes a wait up
+/// (`luminus_checker_state`, `checker.rs`, `Reading`), or is listed here
+/// with its reason, and so is a lint `clippy` is told to let pass.
+const DROPPED_ERRORS: &[(&str, &str)] = &[
+    (
+        "luminus_checker/src/definition.rs free decide_by_type",
+        "what a member is is decided by its type as soon as that is known, and where that waits or is not read, where the block ends (`actions.rs`, `settle`)",
+    ),
+    (
+        "luminus_checker/src/functions.rs free compared_ahead",
+        "a comparison ahead of the rule of the function, taken back where it does not fit: the rule compares the two again once the body is read, and refuses or waits there",
+    ),
+    (
+        "luminus_checker/src/loops.rs free recursive_join",
+        "the stop of the order passes up once the join point is ended, which it is on every path",
+    ),
+    (
+        "luminus_checker/src/measure.rs free fueled_type",
+        "a binder given its value where the driver enters it, which has no way to stop: the rule reads it again, and refuses or waits where it does not fit",
+    ),
+    (
+        "luminus_checker/src/operators.rs free read_number_operations",
+        "an operation of a number not read yet is read again by the next block, which may stand on the instance",
+    ),
+    (
+        "luminus_checker/src/rows.rs free own_row",
+        "the place of a constructor in a sorted list, which no step gives",
+    ),
+    (
+        "luminus_checker/src/some.rs free left_out",
+        "a binder given its value where the driver enters it, which has no way to stop: the rule reads it again, and refuses or waits where it does not fit",
+    ),
+    (
+        "luminus_checker_asking/src/instances.rs free instance_written",
+        "the words of the fix of a message: an instance whose head waits is not named",
+    ),
+    (
+        "luminus_checker_asking/src/unify.rs free under_number",
+        "a pair of a number against an unknown word is read here or not at all: one not read waits with the other pairs, and is asked again once what it waits on is solved (`undecided`)",
+    ),
+    (
+        "luminus_checker_report/src/printer.rs method worded",
+        "the one reading of a result for the words of a message, which decide nothing of the program (`Worded`)",
+    ),
+    (
+        "luminus_checker_search/src/cases.rs free split_variable",
+        "the case a refuted branch fails in, read for the words of its message: the answer itself is handed on whole",
+    ),
+    (
+        "luminus_checker_search/src/conditional.rs free decided",
+        "a condition not proved, failing or waiting, is asked by its negation, and is undecided where neither is proved: the rule is split on it (`Applied::Undecided`), and each case asked again",
+    ),
+    (
+        "luminus_checker_search/src/deciders.rs free does_not_fit",
+        "the words of LUS2015: a type whose numbers wait is not named with its range",
+    ),
+    (
+        "luminus_checker_search/src/valid.rs free alone_proved",
+        "one way of the decider of `Kept` among two: a part not proved here, failing or waiting, gives way to `.Exact`",
+    ),
+    (
+        "luminus_checker_search/src/valid.rs free digit_of_scope",
+        "one way of reading a digit among several: an equation not proved, failing or waiting, gives way to the split on the tag",
+    ),
+    (
+        "luminus_checker_search/src/valid.rs free stretch_scalar",
+        "a stretch whose parts are not proved is not read (`Unread`): the decider of `Valid` says what it could not read",
+    ),
+    (
+        "luminus_checker_search/src/valid.rs free word_read",
+        "a word whose equation is not proved is not read (`Unread`): the decider of `Valid` says what it could not read",
+    ),
+    (
+        "luminus_checker_state/src/checker.rs method answer",
+        "the one reading of an error that is no stop of a step (`Answered`)",
+    ),
+    (
+        "luminus_checker_tokens/src/address.rs free went",
+        "the words of a message: where a missing token went, none named where that waits",
+    ),
+    (
+        "luminus_checker_tokens/src/errors.rs free ghost_held",
+        "the words of a message: a local held `ghost`, none named where its class waits",
+    ),
+    (
+        "luminus_checker_tokens/src/motives.rs free excluded",
+        "a field given its value where the driver enters it, which has no way to stop: the rule reads it again, and refuses or waits where it does not fit",
+    ),
+    (
+        "luminus_checker_tokens/src/motives.rs free indexed_sides",
+        "a binder given its value where the driver enters it, which has no way to stop: the rule reads it again, and refuses or waits where it does not fit",
+    ),
+    (
+        "luminus_checker_tokens/src/moves.rs free part_short",
+        "the words of a message: a part not worded where it waits is `_`",
+    ),
+    (
+        "luminus_checker_tokens/src/stages.rs free one_value",
+        "the error of the one value is read by `decided` once the scope of the unknown is left: the solution is asked only of a value",
+    ),
+];
+
+/// Each place in a text where a pattern drops the error of a result,
+/// with the form it takes.
+fn dropped_errors(text: &str) -> Vec<(usize, &'static str)> {
+    let bytes = text.as_bytes();
+    let starts = |pattern: &str| -> Vec<usize> {
+        let mut found = Vec::new();
+        let mut from = 0;
+        while let Some(at) = text[from..].find(pattern) {
+            let at = from + at;
+            from = at + pattern.len();
+            if at == 0 || !is_word(bytes[at - 1]) {
+                found.push(at);
+            }
+        }
+        found
+    };
+    // The patterns of the arms from the first that names a wait on, in
+    // each `match`: those hold no wait.
+    let mut after_a_wait = Vec::new();
+    let mut found = Vec::new();
+    for at in starts("match ") {
+        let arms = match_arms(bytes, at + "match ".len());
+        let names_a_wait = |arm: &str| arm.contains("Waits(") || arm.contains("Stuck(");
+        let first_wait = arms.iter().position(|(_, _, arm)| names_a_wait(arm));
+        if let Some(first) = first_wait {
+            after_a_wait.extend(arms[first..].iter().map(|(start, end, _)| (*start, *end)));
+        }
+        let of_result = arms.iter().any(|(_, _, arm)| {
+            let arm = arm.trim_start();
+            arm.starts_with("Ok(") || arm.starts_with("Err(")
+        });
+        let catch_all = arms.iter().enumerate().any(|(place, (_, _, arm))| {
+            let arm = arm.trim();
+            (arm == "_" || arm.starts_with("_ if ")) && first_wait.is_none_or(|first| place < first)
+        });
+        if of_result && catch_all {
+            found.push((at, "a `match` of a result with an arm `_`"));
+        }
+    }
+    for at in starts("Err(") {
+        if after_a_wait
+            .iter()
+            .any(|(start, end)| *start <= at && at < *end)
+        {
+            continue;
+        }
+        let inside = &text[at + 4..];
+        let wildcard = inside.starts_with('_')
+            && inside[1..]
+                .bytes()
+                .next()
+                .is_some_and(|byte| byte == b')' || is_word(byte));
+        if wildcard || inside.starts_with("..)") {
+            found.push((at, "Err(_)"));
+        }
+    }
+    found.extend(starts("let Ok(").into_iter().map(|at| (at, "let Ok(")));
+    // `let _ =` of a result `clippy` refuses (`let_underscore_must_use`);
+    // a name that starts with `_` it does not.
+    found.extend(
+        starts("let _")
+            .into_iter()
+            .filter(|at| bytes.get(at + 5).is_some_and(|byte| is_word(*byte)))
+            .map(|at| (at, "let _name =")),
+    );
+    found.extend(
+        starts("map_err(|_")
+            .into_iter()
+            .map(|at| (at, "map_err(|_|")),
+    );
+    found.extend(
+        starts("clippy::disallowed_methods")
+            .into_iter()
+            .filter(|at| !text[..*at].ends_with("#![warn("))
+            .map(|at| (at, "a method of `Result` let pass")),
+    );
+    found.extend(
+        starts("clippy::let_underscore_must_use")
+            .into_iter()
+            .filter(|at| !text[..*at].ends_with("warn(clippy::disallowed_methods, "))
+            .map(|at| (at, "`let _ =` of a result let pass")),
+    );
+    for at in starts("matches!(") {
+        let open = at + "matches!".len();
+        let close = closing(bytes, open);
+        let arguments = &text[open + 1..close - 1];
+        // The pattern is past the first comma outside brackets.
+        let mut depth = 0_usize;
+        let comma = arguments.bytes().position(|byte| {
+            match byte {
+                b'(' | b'[' | b'{' => depth += 1,
+                b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            byte == b',' && depth == 0
+        });
+        if let Some(comma) = comma {
+            let pattern = &arguments[comma..];
+            if pattern
+                .match_indices("Ok(")
+                .any(|(at, _)| !is_word(pattern.as_bytes()[at - 1]))
+            {
+                found.push((at, "matches!(_, Ok(_))"));
+            }
+        }
+    }
+    found
+}
+
+/// The patterns of the arms of a `match` whose scrutinee starts at
+/// `from`, each with where it starts and ends: the arms open at the first
+/// brace outside brackets, each a pattern before `=>` and a body that
+/// ends at a `,` or a block.
+fn match_arms(bytes: &[u8], from: usize) -> Vec<(usize, usize, String)> {
+    let mut depth = 0_usize;
+    let Some(open) = bytes[from..].iter().position(|&byte| {
+        match byte {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        (byte == b'{' && depth == 0) || byte == b';'
+    }) else {
+        return Vec::new();
+    };
+    let open = from + open;
+    if bytes[open] != b'{' {
+        return Vec::new();
+    }
+    let close = closing(bytes, open) - 1;
+    let mut arms = Vec::new();
+    let mut at = open + 1;
+    while at < close {
+        // The pattern, up to `=>` outside brackets.
+        let start = at;
+        let mut depth = 0_usize;
+        while at < close && !(depth == 0 && bytes[at] == b'=' && bytes.get(at + 1) == Some(&b'>')) {
+            match bytes[at] {
+                b'(' | b'[' | b'{' => depth += 1,
+                b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            at += 1;
+        }
+        if at >= close {
+            break;
+        }
+        arms.push((
+            start,
+            at,
+            String::from_utf8_lossy(&bytes[start..at]).into_owned(),
+        ));
+        at += 2;
+        while at < close && bytes[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        // The body: a block, or an expression up to a `,` outside brackets.
+        if bytes[at] == b'{' {
+            at = closing(bytes, at);
+            while at < close && bytes[at].is_ascii_whitespace() {
+                at += 1;
+            }
+            if at < close && bytes[at] == b',' {
+                at += 1;
+            }
+        } else {
+            let mut depth = 0_usize;
+            while at < close && !(depth == 0 && bytes[at] == b',') {
+                match bytes[at] {
+                    b'(' | b'[' | b'{' => depth += 1,
+                    b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+                at += 1;
+            }
+            at += 1;
+        }
+    }
+    arms
+}
+
+#[test]
+fn an_error_is_dropped_only_where_listed() {
+    let mut found = BTreeMap::new();
+    let mut unrefused = Vec::new();
+    for file in sources() {
+        let name = name_of(&file);
+        if !name.starts_with("luminus_checker") {
+            continue;
+        }
+        let source = std::fs::read_to_string(&file).expect("a source is read");
+        if name.ends_with("/src/lib.rs")
+            && !source
+                .contains("#![warn(clippy::disallowed_methods, clippy::let_underscore_must_use)]")
+        {
+            unrefused.push(name.clone());
+        }
+        let text = strip(&source);
+        let functions = functions(&text);
+        for (at, form) in dropped_errors(&text) {
+            // An attribute before a function is of that function.
+            let around = functions
+                .iter()
+                .filter(|(_, open, close)| *open < at && at < *close)
+                .min_by_key(|(_, open, close)| close - open)
+                .or_else(|| {
+                    functions
+                        .iter()
+                        .filter(|(_, open, _)| at < *open)
+                        .min_by_key(|(_, open, _)| *open)
+                })
+                .map_or("the module", |(function, _, _)| function.as_str());
+            let line = text[..at].matches('\n').count() + 1;
+            found
+                .entry(format!("{name} {around}"))
+                .or_insert_with(Vec::new)
+                .push(format!("{line}: {form}"));
+        }
+    }
+    let listed: BTreeSet<&str> = DROPPED_ERRORS.iter().map(|(place, _)| *place).collect();
+    let unlisted: Vec<_> = found
+        .iter()
+        .filter(|(place, _)| !listed.contains(place.as_str()))
+        .collect();
+    let gone: Vec<_> = listed
+        .iter()
+        .filter(|place| !found.contains_key(**place))
+        .collect();
+    assert!(
+        unrefused.is_empty(),
+        "a crate of the checker whose root does not turn on the lints that refuse a method that drops an error: {unrefused:#?}"
+    );
+    assert!(
+        unlisted.is_empty() && gone.is_empty(),
+        "an error dropped where it is not listed: {unlisted:#?}\nlisted and dropping none: {gone:#?}"
     );
 }
 

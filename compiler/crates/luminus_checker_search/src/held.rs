@@ -72,7 +72,7 @@ use luminus_structures::{Integer, Map, Rational, Set};
 
 use crate::deciders::Goal;
 use crate::layer::Searching;
-use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::checker::{Answered as _, Stopping};
 
 /// The problem one question holds.
 pub(crate) struct Held {
@@ -286,10 +286,9 @@ impl Held {
         );
         let asked = match searched {
             Searched::Refuted(certificate) => {
-                match luminus_rules::refutes(&reading.problem, &certificate) {
-                    Ok(read) => Some(Asked::Refuted(reading.named(&read))),
-                    Err(_) => None,
-                }
+                luminus_rules::refutes(&reading.problem, &certificate)
+                    .answer()
+                    .map(|read| Asked::Refuted(reading.named(&read)))
             }
             Searched::Holds(values) => Some(Asked::Holds(Box::new(Solved {
                 broken: products_broken(reading, &values),

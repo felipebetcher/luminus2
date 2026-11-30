@@ -105,7 +105,7 @@ use luminus_syntax::Node;
 use crate::layer::Asking;
 use crate::token_requests::Held;
 use luminus_checker_state::checker::{
-    Decides as _, Parts, Refused, Stop, Stopping, node as at_node,
+    Parts, Reading as _, Refused, Stop, Stopping, node as at_node,
 };
 
 /// The head of a loop in work or decided, by its place among
@@ -779,9 +779,17 @@ fn solve(check: &mut Asking<'_>, head: usize, part: usize, choice: Choice) -> St
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let restricts = luminus_rules::Restricts::Nothing;
-    Ok(check
-        .solve_to_spine(unknown, type_, &spine, value, restricts)?
-        .is_ok())
+    Ok(
+        match check.solve_to_spine(unknown, type_, &spine, value, restricts)? {
+            Ok(()) => true,
+            // The decision is made where the paths meet (`language/
+            // values.md`, The carried type): a candidate that cannot be
+            // written there is none, and the part follows the next.
+            Err(luminus_rules::Escape::Waits(_))
+            | Err(luminus_rules::Escape::OutOfScope | luminus_rules::Escape::Occurs) => false,
+            Err(luminus_rules::Escape::Wrong(wrong)) => return Err(wrong.into()),
+        },
+    )
 }
 
 /// What a part is where the body stands, as its choice makes it: none

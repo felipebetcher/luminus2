@@ -348,7 +348,7 @@ pub fn rows_told(check: &mut Checker<'_>) -> Vec<luminus_rules::StatedRow> {
                     (former.block(), former.member()),
                 );
                 if let crate::resolve::InTable::RestsOn(name, failure) = run.instance(slot) {
-                    crate::resolve::untyped(run, name, failure);
+                    crate::resolve::mentioned(run, name, failure);
                 }
                 continue;
             }

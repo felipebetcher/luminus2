@@ -91,7 +91,7 @@ fn handed_to_label<'s>(
     node: Node,
 ) -> Stopping<(Vec<&'s str>, Vec<Handed<'s>>)> {
     let written = written_locals(check, node)?;
-    let written = read_after(check, node, &written);
+    let written = read_after(check, node, &written)?;
     let run = &mut check.below.state;
     let statement = run.statement();
     // A call of the loop in work after the part passes all it writes

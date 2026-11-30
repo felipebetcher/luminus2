@@ -131,10 +131,16 @@ pub fn untyped<'s>(
     written: &'s str,
     failure: Option<&Failure>,
 ) -> Stop {
+    mentioned(run, written, failure);
+    Stop::Reported
+}
+
+/// The name of the file a definition failed in is mentioned, where the
+/// walk goes on past it (`untyped`).
+pub fn mentioned<'s>(run: &mut CheckerState<'s>, written: &'s str, failure: Option<&Failure>) {
     run.of_statement
         .mentions_untyped
         .get_or_insert_with(|| (written, failure.cloned()));
-    Stop::Reported
 }
 
 /// Where a path stands before its next step.

@@ -91,6 +91,7 @@
 //! order; the columns at most `MOST_COLUMNS`. A definition of the block
 //! is walked twice. Space: one entry for each call, and the table.
 
+use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::{Member, Read as _, Unknown};
@@ -188,7 +189,7 @@ pub(crate) fn fueled_type<'s>(
 ) -> Stopping<(Typed, Made, usize)> {
     let telescope = check.telescope(type_)?;
     let count = telescope.count() as usize;
-    let kind = check.telescope_kind(&telescope).ok();
+    let kind = check.telescope_kind(&telescope).refused_as_none()?;
     let depth = check.state.scope().len();
     let telescope = std::cell::RefCell::new(telescope);
     let mut made = None;
@@ -248,6 +249,9 @@ pub(crate) fn fueled_type<'s>(
             // function; its type is read off the function's type at it.
             let name = names.get(position).copied().flatten();
             check.state.enter_marked(name, local, None);
+            // Read by the rule again, which refuses or waits where it does
+            // not fit.
+            #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
             let _ = luminus_checker_asking::unify::give_fitted(
                 check,
                 &mut telescope.borrow_mut(),
@@ -415,12 +419,12 @@ fn gap(
         (second, first)
     };
     let type_ = check.weak_head(type_)?;
-    Ok(match check.numeric(type_) {
-        Ok(luminus_rules::Numeric::Natural) => Some(Candidate {
+    Ok(match check.numeric(type_).refused_as_none()? {
+        Some(luminus_rules::Numeric::Natural) => Some(Candidate {
             text: format!("truncated_difference({b_text}, {a_text})"),
             value: library_value(check, Role::TruncatedDifference, &[b, a])?,
         }),
-        Ok(luminus_rules::Numeric::Fixed {
+        Some(luminus_rules::Numeric::Fixed {
             signed: Some(false),
             ..
         }) => {
@@ -465,7 +469,11 @@ fn operand(
         });
         Ok(match read {
             Ok(read) => Tried::Kept(read),
-            Err(_) => Tried::GivenUp(()),
+            // An operand that reads what the head does not hold is no
+            // candidate; one that waits waits.
+            Err(Stop::Waits(on)) => return Err(Stop::Waits(on)),
+            Err(Stop::Refusal(refused)) if refused.is_bound() => return Err(refused.into()),
+            Err(Stop::Reported | Stop::Refusal(_)) => Tried::GivenUp(()),
         })
     })?;
     Ok(match tried {
@@ -487,9 +495,8 @@ fn candidate(
     let name = name.unwrap_or("_");
     let type_ = check.local_type(of);
     let type_ = check.weak_head(type_)?;
-    let numeric = match check.numeric(type_) {
-        Ok(numeric) => numeric,
-        Err(_) => return Ok(None),
+    let Some(numeric) = check.numeric(type_).refused_as_none()? else {
+        return Ok(None);
     };
     Ok(match numeric {
         luminus_rules::Numeric::Natural => Some(Candidate {
@@ -1362,10 +1369,10 @@ fn solve_call(check: &mut Walking<'_>, call: &Call, value: Value) -> Stopping<()
 }
 
 fn solve(check: &mut Walking<'_>, unknown: Unknown, value: Value) -> Stopping<()> {
-    match check.solve_to(unknown, value, None)? {
-        Ok(()) => crate::steps::drain(check),
-        Err(_) => Err(luminus_rules::Wrong::malformed().into()),
-    }
+    check
+        .solve_to(unknown, value, None)?
+        .map_err(luminus_checker_state::checker::escaped)?;
+    crate::steps::drain(check)
 }
 
 /// The source of a definition whose value, under its mark, is a
@@ -1767,10 +1774,9 @@ fn rewritten<'s>(
     });
     // The rules write the new body where the statement ends.
     let outcome = body.map(|body| check.logs.bodies.push((again.member, body)));
-    let failed = outcome.is_err();
-    crate::definition::statement_ends(check, outcome, diagnostics, declared);
+    let walked = crate::definition::statement_ends(check, outcome, diagnostics, declared);
     verdicts_only(check, diagnostics);
-    if failed {
+    if !walked {
         check.rules.failed(again.member);
     }
 }

@@ -925,6 +925,10 @@ pub fn instance_mentioned<'s>(check: &mut Tokens<'s>, instance: &Instance<'s>) -
 /// part it holds and the part asked, with a note where each part of a
 /// token at the same address that a use spent went
 /// (`language/tokens.md`, What a request takes).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the words of a message: what waits is not named"
+)]
 pub(crate) fn part_short(
     check: &mut Tokens<'_>,
     node: Node,

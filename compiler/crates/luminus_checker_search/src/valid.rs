@@ -76,7 +76,7 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use crate::contents;
 use crate::deciders::{Answer, Failure, Goal, Proof, Said, Split};
 use crate::layer::Searching;
-use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::checker::{Answered as _, Reading as _, Stopping};
 use luminus_names::role_table::Role;
 
 /// The decider of `Valid(T, bytes)` (`deciders.rs`).
@@ -622,7 +622,7 @@ fn held_bounded(
     value: Value,
     asked: Value,
 ) -> Stopping<Option<Value>> {
-    if !matches!(check.in_hand_value(value, type_), Ok(true)) {
+    if check.in_hand_value(value, type_).refused_as_none()? != Some(true) {
         return Ok(None);
     }
     let Some((proof, bounded)) = contents::lemma(check, Role::HeldBounded, &[type_, value])? else {
@@ -652,7 +652,7 @@ fn in_hand_read(
         match value {
             Value::Local(local) => {
                 if !found.iter().any(|(other, _)| *other == local)
-                    && matches!(check.in_hand(local), Ok(true))
+                    && check.in_hand(local).refused_as_none()? == Some(true)
                 {
                     let type_ = check.local_type(local);
                     found.push((local, type_));
@@ -782,7 +782,10 @@ impl Bytes {
         let end = start.checked_add(size)?;
         let written = self
             .written
-            .get(usize::try_from(start.min(length)).ok()?..usize::try_from(end.min(length)).ok()?)?
+            .get(
+                usize::try_from(start.min(length)).answer()?
+                    ..usize::try_from(end.min(length)).answer()?,
+            )?
             .to_vec();
         if end <= length {
             return Some(Window {
@@ -1044,7 +1047,7 @@ fn value_here(
                     let Some(other) = number.checked_sub(u128::from(low)) else {
                         return not_read;
                     };
-                    let Ok(other) = u64::try_from(other) else {
+                    let Some(other) = u64::try_from(other).answer() else {
                         return not_read;
                     };
                     if other < held_number {
@@ -1381,7 +1384,7 @@ fn closed_bytes(check: &mut Searching<'_>, contents: &[Value]) -> Stopping<Optio
         let [n] = call[..] else {
             return Ok(None);
         };
-        let Some(digit) = closed_number(check, n)?.and_then(|n| u8::try_from(n).ok()) else {
+        let Some(digit) = closed_number(check, n)?.and_then(|n| u8::try_from(n).answer()) else {
             return Ok(None);
         };
         digits.push(digit);
@@ -1628,7 +1631,7 @@ fn array(
     ) else {
         return Ok(Err(Unread::Because(NOT_WHOLE)));
     };
-    let mut items = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
+    let mut items = Vec::with_capacity(usize::try_from(count).answer().unwrap_or(0));
     for index in 0..count {
         match value_at(
             check,
@@ -1802,7 +1805,9 @@ fn record(
             let Some(constructors) = check.state.constructors(former.block, former.member) else {
                 return not_read;
             };
-            let place = usize::try_from(chosen.unwrap_or(0)).unwrap_or(usize::MAX);
+            let place = usize::try_from(chosen.unwrap_or(0))
+                .answer()
+                .unwrap_or(usize::MAX);
             let Some(constructor) = constructors.get(place).map(|c| c.member) else {
                 return not_read;
             };

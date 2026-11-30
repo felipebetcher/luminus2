@@ -11,6 +11,12 @@ publish = false
 [workspace.lints.rust]
 unsafe_code = "deny"
 
+# The methods `clippy.toml` refuses are those of `Result` that drop an
+# error, refused in the crates of the checker alone, each of which turns
+# the lint on at its root.
+[workspace.lints.clippy]
+disallowed_methods = "allow"
+
 [workspace.dependencies]
 luminus_structures = { path = "crates/luminus_structures" }
 luminus_terms = { path = "crates/luminus_terms" }

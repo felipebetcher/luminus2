@@ -4,6 +4,10 @@
 //! instances, a member of the library by its role, the drivers of binders
 //! and of a function, and what a request for a token reads.
 
+// An error here may be a wait: read past only by a way of `Reading`
+// (`luminus_checker_state`, `checker.rs`).
+#![warn(clippy::disallowed_methods, clippy::let_underscore_must_use)]
+
 pub mod actions;
 pub mod addresses;
 pub mod crossing;

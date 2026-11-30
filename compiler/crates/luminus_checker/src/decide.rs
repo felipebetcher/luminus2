@@ -101,7 +101,7 @@ pub(crate) fn decision(
     });
     let part = match part {
         Ok(part) => part,
-        Err(_) if !found => return Ok(None),
+        Err(luminus_checker_state::checker::Stop::Reported) if !found => return Ok(None),
         Err(stop) => return Err(stop),
     };
     let function =

@@ -23,6 +23,7 @@
 //! Time: O(1) for each statement beside the walk of its parts, and
 //! O(log statements) for each name found while the block is checked_block.
 
+use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
 
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
@@ -35,7 +36,7 @@ use crate::layer::Walking;
 use crate::paths::{Closing, Leaves, leave};
 use luminus_checker_asking::unify::{Since, unknown_at};
 use luminus_checker_report::blame::blame;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node, token as at_token};
+use luminus_checker_state::checker::{Refused, Stop, Stopping, node as at_node, token as at_token};
 use luminus_checker_state::roles::role_mention;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::called::{no_value, refuted_body};
@@ -139,7 +140,7 @@ fn block_in<'s>(
         true => check.of_statement.main_body.replace(depth),
         false => check.of_statement.main_body,
     };
-    if !owed.is_empty() && walked.is_ok() {
+    if !owed.is_empty() {
         let begun = check.statement_depth();
         statement_begins(check, begun, false);
         let since = Since::begin(check);
@@ -148,7 +149,7 @@ fn block_in<'s>(
             .map_err(|stop| luminus_checker_report::blame::blame_ended(check, stop, at_node(node)));
     }
     for item in items {
-        if walked.is_err() {
+        if walked.answer().is_none() {
             break;
         }
         let first = check.state.scope().len();
@@ -162,7 +163,7 @@ fn block_in<'s>(
             // that leaves it before (`paths.rs`).
             .and_then(|()| crate::paths::close(check, item, first, Closing::Statement))
             .map_err(|stop| luminus_checker_report::blame::blame_ended(check, stop, at_node(item)));
-        if walked.is_err() {
+        if walked.answer().is_none() {
             break;
         }
         count_finished(check);
@@ -178,7 +179,7 @@ fn block_in<'s>(
     };
     // The block's value leaves it, and the cells it bound end on the way
     // (`paths.rs`).
-    let walked = walked.and_then(|()| {
+    let walked = walked.map_err(Stop::from).and_then(|()| {
         let since = Since::begin(check);
         let written = leave(check, node, value, Leaves::Block(depth), expected)?;
         luminus_checker_tokens::stages::settle_hypotheses(check, since)?;
@@ -190,6 +191,18 @@ fn block_in<'s>(
         return Err(luminus_rules::Wrong::malformed().into());
     };
     writing.finish(check, depth, walked?)
+}
+
+/// Whether a type is the unit, where that is known: none where it waits,
+/// or is no type the rules read so. A block whose value is of such a type
+/// is checked against the type expected, which solves it or refuses
+/// (`language/syntax.md`, Blocks). O(the head of the type).
+pub(crate) fn unit_where_known(check: &mut Walking<'_>, type_: Value) -> Stopping<Option<bool>> {
+    match check.is_the_unit(type_).decided() {
+        Ok(Ok(unit)) => Ok(Some(unit)),
+        Ok(Err(Refused { .. })) | Err(Stop::Waits(_)) => Ok(None),
+        Err(stop) => Err(stop),
+    }
 }
 
 /// The statement in work of the sequence in work begins at `begun`;
@@ -292,10 +305,10 @@ pub(crate) fn block_value(
         }
         (Some(value), Some(expected)) => {
             if !takes_its_type(check, value)
-                && matches!(check.is_the_unit(expected.type_()), Ok(true))
+                && unit_where_known(check, expected.type_())? == Some(true)
             {
                 let typed = infer(check, value)?;
-                if !matches!(check.is_the_unit(typed.type_()), Ok(true) | Err(_)) {
+                if unit_where_known(check, typed.type_())? == Some(false) {
                     return Err(check.state.error_found_by(
                         Code::BlockHasValue,
                         "syntax.md#blocks",
@@ -632,7 +645,7 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                     writing.new_statement();
                     // The other branches give the value of the block, and
                     // a proof is taken apart for what the block gives.
-                    let of_proof = matches!(check.is_proposition(type_), Ok(true));
+                    let of_proof = check.is_proposition(type_).refused_as_none()? == Some(true);
                     let typed_block = match others.is_empty() && !of_proof {
                         true => Ok(()),
                         false => block_type(check, &mut writing),
@@ -703,7 +716,7 @@ fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
     // where the statement stands, so the rules say what they refuse of a
     // mention there, as of the static cell anywhere but as the whole
     // value of a definition (`language/values.md`, `memory.static`).
-    if let (Err(_), Stands::Member(..)) = (pattern, stands) {
+    if pattern.answer().is_none() && matches!(stands, Stands::Member(..)) {
         let walked = luminus_rules::Typing::part_apart(check, |check| {
             crate::expression::infer(check, value)
         })?;

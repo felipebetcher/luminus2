@@ -160,6 +160,10 @@ pub(crate) fn several_facts(
 /// as in an erased function, where a reader may take it for a token
 /// (`language/tokens.md`, Candidates): its name. O(the scope), on the
 /// way to an error.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the words of a message: what waits is not named"
+)]
 fn ghost_held(check: &mut Tokens<'_>, head: Head) -> Option<String> {
     for position in (0..check.state.scope().len()).rev() {
         let Value::Local(local) = check.state.scope()[position].local else {

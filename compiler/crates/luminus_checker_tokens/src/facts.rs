@@ -166,8 +166,13 @@ pub(crate) fn fact(
     }
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         Ok(
-            match luminus_checker_asking::unify::fit(check, held, type_).is_ok()
-                && check.solve_to(own.unknown(), value, None)?.is_ok()
+            match luminus_checker_asking::unify::fit(check, held, type_)
+                .refused_as_none()?
+                .is_some()
+                && check
+                    .solve_to(own.unknown(), value, None)?
+                    .refused_as_none()?
+                    .is_some()
             {
                 true => luminus_checker_state::checker::Tried::Kept(()),
                 false => luminus_checker_state::checker::Tried::GivenUp(()),

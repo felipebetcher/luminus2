@@ -7,7 +7,7 @@
 
 use crate::layer::Walking;
 use luminus_checker_state::checker::Parts;
-use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::roles::{differs, names_fit, not_played, signatures_agree, text};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
@@ -109,16 +109,21 @@ pub(crate) fn part_fits(
         // A text that is not checked, but for a role it reads that
         // the run does not play, is a fault of the table, whatever the
         // declaration is: none.
+        // A wait passes up once the statement set aside is back; a text
+        // that does not check, or reports, is no fit.
         let fits = match fits {
-            Ok(Fit::TextUnread) if missing.is_none() => None,
-            fits => Some(matches!(fits, Ok(Fit::Fits))),
+            Ok(Fit::TextUnread) if missing.is_none() => Ok(None),
+            Ok(fit) => Ok(Some(matches!(fit, Fit::Fits))),
+            Err(Stop::Waits(on)) => Err(Stop::Waits(on)),
+            Err(Stop::Refusal(refused)) if refused.is_bound() => Err(refused.into()),
+            Err(Stop::Reported | Stop::Refusal(_)) => Ok(Some(false)),
         };
         run.replace_statement(statement);
         run.replace_of_statement(of_statement);
         run.stand_in(surrounding);
         luminus_checker_state::layer::CheckerLayer::bring_back(check, parts);
         Ok(luminus_checker_state::checker::Tried::<(), _>::GivenUp((
-            fits, missing,
+            fits?, missing,
         )))
     })?;
     let (fits, missing) = match tried {
@@ -157,10 +162,14 @@ pub(crate) fn compared(
     first: usize,
     constructor: bool,
 ) -> Stopping<Fit> {
-    let Ok(typed) = crate::definition::declared_driven(check, |check| {
+    // A text that does not check is not read; a wait passes up.
+    let typed = match crate::definition::declared_driven(check, |check| {
         crate::expression::type_form(check, node)
-    }) else {
-        return Ok(Fit::TextUnread);
+    }) {
+        Ok(typed) => typed,
+        Err(Stop::Waits(on)) => return Err(Stop::Waits(on)),
+        Err(Stop::Refusal(refused)) if refused.is_bound() => return Err(refused.into()),
+        Err(Stop::Reported | Stop::Refusal(_)) => return Ok(Fit::TextUnread),
     };
     let expected = check.value(&typed)?;
     let declared = check.evaluate(declared, Environment::EMPTY)?;

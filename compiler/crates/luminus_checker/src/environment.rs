@@ -177,9 +177,11 @@ pub(crate) fn closes(check: &mut Walking<'_>) -> Stopping<()> {
             let solved = check.evaluate(solution, environment)?;
             luminus_checker_asking::unify::fits_or_waits(check, value, solved).map_err(Stop::from)
         }
-        None => match check.solve_to(kept, value, None)? {
-            Ok(()) => crate::steps::drain(check),
-            Err(_) => Err(luminus_rules::Wrong::malformed().into()),
-        },
+        None => {
+            check
+                .solve_to(kept, value, None)?
+                .map_err(luminus_checker_state::checker::escaped)?;
+            crate::steps::drain(check)
+        }
     }
 }

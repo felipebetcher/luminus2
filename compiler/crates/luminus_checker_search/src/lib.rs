@@ -3,6 +3,10 @@
 //! rules with a condition, the facts of tokens, and the decision the
 //! table gives for the head of a goal.
 
+// An error here may be a wait: read past only by a way of `Reading`
+// (`luminus_checker_state`, `checker.rs`).
+#![warn(clippy::disallowed_methods, clippy::let_underscore_must_use)]
+
 pub mod cases;
 pub(crate) mod conditional;
 pub(crate) mod contents;

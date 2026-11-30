@@ -21,7 +21,7 @@ use luminus_rules::{Numeric, Value};
 
 use crate::instances::{is_former, key_of};
 use crate::layer::Asking;
-use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
 
 /// The view of a type: the instance applied, a value of `View(T, N)`,
@@ -66,8 +66,9 @@ pub fn view_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<ViewOf>>
     for position in 0..arguments.count() {
         values.push(check.argument_at(arguments, position)?);
     }
-    let Ok((view, view_type)) =
+    let Some((view, view_type)) =
         crate::unify::applied(check, luminus_rules::Callee::Member(target), &values)
+            .refused_as_none()?
     else {
         return Ok(None);
     };
@@ -105,12 +106,7 @@ pub fn lemma(
     let target = check.rules.import(block, member);
     let mut given = vec![view.of, view.system, view.view];
     given.extend_from_slice(values);
-    let Ok((proof, type_)) =
-        crate::unify::applied(check, luminus_rules::Callee::Member(target), &given)
-    else {
-        return Ok(None);
-    };
-    Ok(Some((proof, type_)))
+    crate::unify::applied(check, luminus_rules::Callee::Member(target), &given).refused_as_none()
 }
 
 /// The range of an atom a reading met, where it is the number of a view

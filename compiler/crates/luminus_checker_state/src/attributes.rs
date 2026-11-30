@@ -63,7 +63,9 @@ use luminus_rules::Declared;
 use luminus_rules::terms::{Kind, Polarities, Polarity, TagWidth};
 use luminus_syntax::{Children, Expression, Node, Statement, Token};
 
-use crate::checker::{Checker, Stop, Stopping, node as at_node, token as at_token};
+use crate::checker::{
+    Answered as _, Checker, Reading as _, Stop, Stopping, node as at_node, token as at_token,
+};
 use luminus_names::marks::{Marking, marking};
 use luminus_names::role_table::Role;
 
@@ -515,15 +517,17 @@ pub fn placed(
             let position = binders
                 .iter()
                 .position(|(binder, _)| binder.as_deref() == Some(text))
-                .and_then(|position| u8::try_from(position).ok());
+                .and_then(|position| u8::try_from(position).answer());
             // The binder is of the `Natural` or of the bound of a mask.
+            let of_depth = match (position, type_) {
+                (Some(position), Some(type_)) => check
+                    .depth_binder(type_, &[], position)
+                    .refused_as_none()?
+                    .is_some(),
+                _ => false,
+            };
             match position {
-                Some(position)
-                    if type_
-                        .is_some_and(|type_| check.depth_binder(type_, &[], position).is_ok()) =>
-                {
-                    Some(position)
-                }
+                Some(position) if of_depth => Some(position),
                 _ => return Err(misplaced(check, entry_of(check, node), node)),
             }
         }

@@ -13,7 +13,7 @@ use crate::layer::Tokens;
 use luminus_checker_asking::layer::ReachesAsking;
 use luminus_checker_report::blame::text;
 use luminus_checker_state::checker::{
-    Decides as _, Stop, Stopping, node as at_node, token as at_token,
+    Reading as _, Stop, Stopping, node as at_node, token as at_token,
 };
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::terms::Class;
@@ -289,7 +289,7 @@ pub fn taken_apart(
     let probed = luminus_checker_asking::heads::where_it_stands(check, |check| {
         let asked = (type_, Value::Local(proof), constructor, environment);
         // A refusal is the rule's to say where the statement is written.
-        let _refused = luminus_rules::Typing::probing(check, asked, |_, _| ()).decided()?;
+        luminus_rules::Typing::probing(check, asked, |_, _| ()).refused_as_none()?;
         Ok(())
     });
     // What the probe still waits on, the rule reads again where the

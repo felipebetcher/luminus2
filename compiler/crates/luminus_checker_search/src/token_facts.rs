@@ -60,7 +60,7 @@ use crate::equality::Reader;
 use crate::layer::Searching;
 use luminus_checker_asking::token_requests::Held;
 use luminus_checker_asking::unify::Spoken;
-use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::checker::{Reading as _, Stopping};
 use luminus_names::role_table::Role;
 
 /// A fact: its proof and its type.
@@ -434,33 +434,42 @@ fn fact_of(
         return Ok(Vec::new());
     };
     let target = check.rules.import(block, member);
-    let Ok((_, type_)) = luminus_checker_asking::unify::applied(check, Callee::Member(target), &[])
+    let Some((_, type_)) =
+        luminus_checker_asking::unify::applied(check, Callee::Member(target), &[])
+            .refused_as_none()?
     else {
         return Ok(Vec::new());
     };
-    let Ok(mut telescope) = check.telescope(type_) else {
+    let Some(mut telescope) = check.telescope(type_).refused_as_none()? else {
         return Ok(Vec::new());
     };
     let mut values = Vec::with_capacity(given.len() + premises + tokens.len());
     for &value in given {
-        if luminus_checker_asking::unify::give_fitted(check, &mut telescope, value).is_err() {
+        if luminus_checker_asking::unify::give_fitted(check, &mut telescope, value)
+            .refused_as_none()?
+            .is_none()
+        {
             return Ok(Vec::new());
         }
         values.push(value);
     }
     for _ in 0..premises {
         let premise = check.parameter(&telescope)?;
-        let Ok(Some(proof)) = check.one_value(premise) else {
+        let Some(proof) = check.one_value(premise).refused_as_none()?.flatten() else {
             return Ok(Vec::new());
         };
-        if luminus_checker_asking::unify::give_fitted(check, &mut telescope, proof).is_err() {
+        if luminus_checker_asking::unify::give_fitted(check, &mut telescope, proof)
+            .refused_as_none()?
+            .is_none()
+        {
             return Ok(Vec::new());
         }
         values.push(proof);
     }
     values.extend_from_slice(tokens);
-    let Ok((value, _)) =
+    let Some((value, _)) =
         luminus_checker_asking::unify::applied(check, Callee::Member(target), &values)
+            .refused_as_none()?
     else {
         return Ok(Vec::new());
     };
@@ -548,10 +557,7 @@ fn held(check: &mut Searching<'_>, token: &Held) -> Stopping<Option<Value>> {
     for &field in &token.path {
         value = check.field_of(value, field)?;
     }
-    Ok(match check.looked_in_hand(value) {
-        Ok(true) => Some(value),
-        Ok(false) | Err(_) => None,
-    })
+    Ok((check.looked_in_hand(value).refused_as_none()? == Some(true)).then_some(value))
 }
 
 /// Whether two tokens are in hand together, as the rules' look asks

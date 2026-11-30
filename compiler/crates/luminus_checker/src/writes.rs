@@ -51,6 +51,7 @@
 use luminus_checker_asking::heads::Rebinding;
 use luminus_checker_asking::heads::WriterLevel;
 use luminus_checker_asking::heads::local_of;
+use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Subject, Typed, Value};
 use luminus_syntax::{Children, Node, NodeKind, Postfix, Token};
@@ -126,7 +127,7 @@ pub(crate) fn read_after<'s>(
     check: &mut Walking<'s>,
     node: Node,
     names: &[&'s str],
-) -> Vec<&'s str> {
+) -> Stopping<Vec<&'s str>> {
     let run = &mut check.below.state;
     let statement = run.statement();
     let body = check.of_statement.body.unwrap_or_else(|| statement.root());
@@ -192,10 +193,10 @@ pub(crate) fn read_after<'s>(
     // the same end (`language/values.md`, `loop`, After the loop).
     let mut work: Vec<usize> = (0..names.len()).filter(|&at| read[at]).collect();
     while let Some(at) = work.pop() {
-        let Ok(type_) = type_of(check, names[at]) else {
+        let Some(type_) = type_of(check, names[at]).refused_as_none()? else {
             continue;
         };
-        let Ok(named) = check.locals_named(type_) else {
+        let Some(named) = check.locals_named(type_).refused_as_none()? else {
             continue;
         };
         for (other, name) in names.iter().enumerate() {
@@ -207,11 +208,11 @@ pub(crate) fn read_after<'s>(
             }
         }
     }
-    names
+    Ok(names
         .iter()
         .zip(read)
         .filter_map(|(name, read)| read.then_some(*name))
-        .collect()
+        .collect())
 }
 
 /// Whether a local handed on is read by a name.
@@ -230,7 +231,7 @@ pub(crate) fn handed_out<'s>(
     carried: &[Handed<'s>],
 ) -> Stopping<Vec<Handed<'s>>> {
     let named: Vec<&'s str> = carried.iter().filter_map(|handed| handed.name).collect();
-    let read = read_after(check, node, &named);
+    let read = read_after(check, node, &named)?;
     let mut out = Vec::new();
     let mut locals = Vec::new();
     for &handed in carried {
@@ -243,7 +244,7 @@ pub(crate) fn handed_out<'s>(
             _ if handed.token && of_a_cell(check, local)? => true,
             Some(name) if read.contains(&name) => true,
             _ => {
-                !used_once(check, local) && {
+                !used_once(check, local)? && {
                     let type_ = check.local_type(local);
                     check.names_any(type_, &locals)?
                 }
@@ -739,7 +740,7 @@ pub(crate) fn writing_part<'s>(
         return label(check, node, expected).map(Some);
     }
     let written = written_locals(check, node)?;
-    let written = read_after(check, node, &written);
+    let written = read_after(check, node, &written)?;
     // Where nothing runs nothing is counted, and no token is spent on a
     // path: the ends meet only where code runs or is tracked.
     let meets = meets && !check.position_here().erased();

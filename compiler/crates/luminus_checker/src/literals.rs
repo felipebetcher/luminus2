@@ -70,6 +70,7 @@
 //! below the count, each computed, and a count of lanes found among the
 //! constructors of the lanes.
 
+use luminus_checker_state::checker::Answered as _;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::{Expected, Fresh, Numeric, Typed, Value, enumerations};
 use luminus_structures::natural;
@@ -335,7 +336,9 @@ fn float_at(
         } else {
             text.parse::<f32>().map(|x| u64::from(x.to_bits()))
         };
-        let bits = bits.map_err(|_| Stop::from(luminus_rules::Wrong::malformed()))?;
+        let bits = bits
+            .answer()
+            .ok_or(Stop::from(luminus_rules::Wrong::malformed()))?;
         Ok(natural::from_word(bits))
     };
     let precision = match luminus_checker_asking::shapes::called(

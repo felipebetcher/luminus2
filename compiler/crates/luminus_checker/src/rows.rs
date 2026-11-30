@@ -100,6 +100,7 @@
 //! `n`, as any decision tree does (Maranget 2008, section 9). Space: the
 //! rows of the splits on the way.
 
+use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::Nesting;
 use luminus_rules::terms::ConstructorNumber;
@@ -398,7 +399,8 @@ pub(crate) fn bind_rows<'s>(
 /// would leave its uses there, whatever the rows make of it.
 fn scrutinee_apart(root: Typed) -> Stopping<Typed> {
     root.standing_anywhere()
-        .map_err(|_| Wrong::Misplaced.into())
+        .answer()
+        .ok_or(Wrong::Misplaced.into())
 }
 
 impl Rows {
@@ -530,7 +532,7 @@ impl Rows {
             return Ok(check.variable(Fresh::NEW, local)?);
         }
         let root = self.root.take().ok_or(Wrong::Misplaced)?;
-        self.root = check.again(&root).ok();
+        self.root = check.again(&root).refused_as_none()?;
         Ok(root)
     }
 
@@ -575,7 +577,15 @@ impl Rows {
             }
             _ => None,
         };
-        match constructors.filter(|_| check.has_constructors(type_).unwrap_or(false)) {
+        let constructors = match constructors {
+            Some(constructors)
+                if check.has_constructors(type_).refused_as_none()? == Some(true) =>
+            {
+                Some(constructors)
+            }
+            _ => None,
+        };
+        match constructors {
             Some(constructors) => Ok(Kind::Variant(constructors, of)),
             None => {
                 let blamed = self.blamed(place, pattern);
@@ -1595,9 +1605,12 @@ impl Rows {
                     .checked_sub(given.len())
                     .and_then(|at| facts.get(at))
                 {
-                    let type_ = check
+                    let Some(type_) = check
                         .written_typed_naming(fact, &naming(given.len()))
-                        .map_err(|_| paths_disagree(check, body))?;
+                        .refused_as_none()?
+                    else {
+                        return Err(paths_disagree(check, body));
+                    };
                     return Ok(BinderPart {
                         name: None,
                         mark: None,
@@ -1606,9 +1619,12 @@ impl Rows {
                     });
                 }
                 let (name, type_, mark) = given[position];
-                let type_ = check
+                let Some(type_) = check
                     .written_typed_naming(type_, &naming(position))
-                    .map_err(|_| paths_disagree(check, body))?;
+                    .refused_as_none()?
+                else {
+                    return Err(paths_disagree(check, body));
+                };
                 let name = name.map(|name| check.rules.name(name));
                 Ok::<_, Stop>(BinderPart {
                     name,
@@ -1789,7 +1805,7 @@ impl Rows {
                 // The default branch is code where a constructor with no
                 // row of its own fits.
                 for number in ConstructorNumber::each(constructors.len()) {
-                    if own.binary_search(&number).is_ok() {
+                    if own_row(&own, number) {
                         continue;
                     }
                     let asked = (type_, value, number, environment);
@@ -2589,4 +2605,14 @@ fn difference(check: &mut Walking<'_>, node: Node, sides: [Value; 3]) -> Stoppin
     );
     let (typed, _) = typed?;
     Ok(check.value(&typed)?)
+}
+
+/// Whether the sorted list of the constructors that have a row of their
+/// own holds `number`. O(log of the list).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the place of a number in a sorted list, which no step gives"
+)]
+fn own_row(own: &[ConstructorNumber], number: ConstructorNumber) -> bool {
+    own.binary_search(&number).is_ok()
 }

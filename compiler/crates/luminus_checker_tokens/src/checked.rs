@@ -23,6 +23,7 @@ use luminus_checker_asking::woken::fits;
 use luminus_checker_state::checker::Stop;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::checker::node as at_node;
+use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_checker_state::unknowns::Purpose;
 use luminus_diagnostics::Code;
 use luminus_diagnostics::Message;
@@ -278,7 +279,7 @@ pub(crate) fn met(
     // a cast, and any other pair the mismatch.
     let sorts = (check.weak_head(found)?, check.weak_head(wanted)?);
     if !matches!(sorts, (Value::Sort(..), Value::Sort(..)))
-        && let Ok(cast) = cast_where_equal(check, node, typed, wanted)?
+        && let Some(cast) = cast_where_equal(check, node, typed, wanted)?.answer()
     {
         return Ok(cast);
     }
@@ -477,7 +478,10 @@ pub(crate) fn viewed(
         values.push(value);
     }
     let value_type = check.view_binder(some, &values)?;
-    if luminus_checker_asking::unify::fit(check, value_type, wanted).is_err() {
+    if luminus_checker_asking::unify::fit(check, value_type, wanted)
+        .refused_as_none()?
+        .is_none()
+    {
         return Ok(Err(walked));
     }
     view_at(check, node, walked, expected, values).map(Ok)

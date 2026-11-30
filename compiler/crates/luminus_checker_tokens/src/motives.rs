@@ -9,6 +9,7 @@
 //! exclusion for each constructor with a branch of its own.
 
 use crate::layer::Tokens;
+use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, node as at_node};
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::{
@@ -25,7 +26,7 @@ use luminus_syntax::Node;
 pub fn abstracts(check: &mut Tokens<'_>, value: Value, type_: Value) -> Stopping<bool> {
     Ok(!matches!(check.weak_head(value)?, Value::Local(_))
         && !check.one_value_type(type_)?
-        && matches!(check.one_value(type_), Ok(None)))
+        && check.one_value(type_).refused_as_none()? == Some(None))
 }
 
 /// The motive of a `match` on `value` at the type expected, its rule's
@@ -51,14 +52,19 @@ pub fn motive_read_off(
         .depth()
         .innermost()
         .ok_or(Wrong::malformed())?;
-    Ok(
-        match luminus_rules::quote_abstracting(check, expected.type_(), value, level) {
-            Ok(read) if read.occurs => {
-                family_motive(check, read.family, inside)?.unwrap_or(constant)
-            }
-            _ => constant,
-        },
-    )
+    // A type expected that holds what is not known yet is read as it
+    // stands: the motive is constant, and the rules fit each branch to it.
+    let read = match luminus_rules::quote_abstracting(check, expected.type_(), value, level)
+        .refused_as_none()
+    {
+        Ok(read) => read,
+        Err(Stop::Waits(_)) => None,
+        Err(stop) => return Err(stop),
+    };
+    Ok(match read {
+        Some(read) if read.occurs => family_motive(check, read.family, inside)?.unwrap_or(constant),
+        _ => constant,
+    })
 }
 
 /// The motive of a `match` read off the type expected, the scrutinee
@@ -70,10 +76,7 @@ pub(crate) fn family_motive(
     inside: luminus_rules::Environment,
 ) -> Stopping<Option<Motive>> {
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        Ok(match check.infer(family, inside) {
-            Ok(family) => Tried::Kept(family),
-            Err(_) => Tried::GivenUp(()),
-        })
+        check.infer(family, inside).given_up_where_refused()
     })?;
     Ok(match tried {
         Tried::Kept(family) => Some(Motive::Family(family)),
@@ -169,7 +172,9 @@ pub(crate) fn excluded(
                 let mut guard = state.borrow_mut();
                 let (fields, bound) = &mut *guard;
                 if let Some(fields) = fields {
-                    // A field given its value is read by the rule again.
+                    // A field given its value is read by the rule again,
+                    // which refuses or waits where it does not fit.
+                    #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
                     let _ = luminus_checker_asking::unify::give_fitted(check, fields, local);
                 }
                 bound.push(local);
@@ -221,6 +226,9 @@ pub(crate) fn indexed_sides(
             if position < count {
                 let mut guard = state.borrow_mut();
                 let (family, bound) = &mut *guard;
+                // Read by the rule again, which refuses or waits where it
+                // does not fit.
+                #[expect(clippy::let_underscore_must_use, reason = "the rule reads it again")]
                 let _ = luminus_checker_asking::unify::give_fitted(check, family, local);
                 bound.push(local);
             }

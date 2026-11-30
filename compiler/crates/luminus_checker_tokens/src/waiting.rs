@@ -395,10 +395,9 @@ fn fitted(
     if let Some(node) = node {
         return crate::checked::checked(check, node, part, expected);
     }
-    match crate::checked::by_rule(check, part, expected)? {
-        Ok(checked) => Ok(checked),
-        Err(_) => Err(luminus_rules::Wrong::malformed().into()),
-    }
+    crate::checked::by_rule(check, part, expected)?
+        .answer()
+        .ok_or(luminus_rules::Wrong::malformed().into())
 }
 
 /// What a block of a place leaves, bound since the scope stood at

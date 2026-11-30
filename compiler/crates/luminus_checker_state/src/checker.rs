@@ -410,7 +410,7 @@ pub fn where_entry_stands<'s, L: CheckerLayer<'s>, T>(
 /// presses what a step waits on at a boundary the text names
 /// (`luminus_checker_tokens`, `stages.rs`, `pressed`); each is listed in
 /// `luminus_cli/tests/structure.rs`, `WAITS`. A refusal that answers "no"
-/// is read by `Decides::decided`, which passes a wait up. This is Lean 4's
+/// is read by `Reading::decided`, which passes a wait up. This is Lean 4's
 /// `Exception.postpone`, which `elabTermEnsuringType` catches only where
 /// `catchExPostpone` lets it make a synthetic metavariable and which
 /// `observing` rethrows after restoring the state
@@ -427,6 +427,7 @@ pub fn where_entry_stands<'s, L: CheckerLayer<'s>, T>(
 /// waits on one unknown at a time (`unknowns.rs`), so no set of them, as
 /// Agda's `UnblockOnAll`, is needed.
 #[derive(Clone, Copy, Debug)]
+#[must_use]
 pub enum Stop {
     /// The diagnostic is written, or the definition is listed as not
     /// checked.
@@ -439,7 +440,7 @@ pub enum Stop {
 }
 
 /// A refusal of a rule that is no wait: `Refusal::Stuck` is `Stop::Waits`
-/// (`Stop`). Made only here, by `From<Refusal>` and `Decides::decided`.
+/// (`Stop`). Made only here, by `From<Refusal>` and `From<Wrong>`.
 #[derive(Clone, Copy, Debug)]
 pub struct Refused(Refusal);
 
@@ -454,6 +455,14 @@ impl Refused {
         self.0.is_mismatch()
     }
 
+    /// Whether it is a bound passed (`Wrong::Bound`), which is no answer.
+    pub fn is_bound(&self) -> bool {
+        matches!(
+            self.0,
+            Refusal::Wrong(Wrong::Bound(_)) | Refusal::Differs(Wrong::Bound(_), _)
+        )
+    }
+
     /// What is wrong, the two types of a mismatch dropped.
     pub fn wrong(self) -> Wrong {
         match self.0 {
@@ -463,30 +472,124 @@ impl Refused {
     }
 }
 
-/// What a step that may wait answered, its refusal kept as an answer of
-/// "no" and a wait or a report passed up: the one way a reader of the
-/// checker takes a refusal for "no" (`Stop`). Time: O(1).
-pub trait Decides<T> {
-    fn decided(self) -> Stopping<Result<T, Refused>>;
+/// An error a step gives, read as the checker's `Stop`: the checker's
+/// own, the rules' `Refusal` (a wait, `Refusal::Stuck`, or a bound passed
+/// among its `Wrong`s), a `Wrong`, and an `Escape` of a solution
+/// (`Escape::Waits`; one out of scope, or one that holds its own unknown,
+/// is refused).
+pub trait Stops {
+    fn stop(self) -> Stop;
 }
 
-impl<T> Decides<T> for Result<T, Refusal> {
-    fn decided(self) -> Stopping<Result<T, Refused>> {
-        match self {
-            Ok(answer) => Ok(Ok(answer)),
-            Err(Refusal::Stuck(on)) => Err(Stop::Waits(on)),
-            Err(refusal) => Ok(Err(Refused(refusal))),
-        }
+impl Stops for Stop {
+    fn stop(self) -> Stop {
+        self
     }
 }
 
-impl<T> Decides<T> for Stopping<T> {
+impl Stops for Refusal {
+    fn stop(self) -> Stop {
+        self.into()
+    }
+}
+
+impl Stops for Refused {
+    fn stop(self) -> Stop {
+        Stop::Refusal(self)
+    }
+}
+
+impl Stops for Wrong {
+    fn stop(self) -> Stop {
+        self.into()
+    }
+}
+
+impl Stops for Escape {
+    fn stop(self) -> Stop {
+        escaped(self)
+    }
+}
+
+/// The ways a reader goes on past the error of a step, each of which
+/// passes a wait, a report and a bound passed up (`Stop`; `CLAUDE.md`, A
+/// limit only refuses). A reader has one of four reasons to go on past an
+/// error, and says which by the way it reads it: a refusal is the answer
+/// "no" (`decided`, `refused_as_none`); an attempt a rule refused is given
+/// up and taken back (`given_up_where_refused`, read by `attempt`); an
+/// error is said where the walk goes on past it (`luminus_checker_report`,
+/// `said` and `blamed`); and a message drops what it cannot word
+/// (`luminus_checker_report`, `Worded`). An error that is no stop of a
+/// step is read by `Answered`. The methods of `Result` that drop an error
+/// whole do not pass `clippy` in the crates of the checker
+/// (`clippy.toml`), and the patterns that do are listed in
+/// `luminus_cli/tests/structure.rs`, `DROPPED_ERRORS`. Time: O(1) each.
+pub trait Reading<T>: Sized {
+    /// The answer, or the refusal that is the answer "no".
+    fn decided(self) -> Stopping<Result<T, Refused>>;
+
+    /// The answer, or none where a rule refused: a bound passed is no
+    /// "no", and passes up.
+    fn refused_as_none(self) -> Stopping<Option<T>> {
+        match self.decided()? {
+            Ok(answer) => Ok(Some(answer)),
+            Err(refused) if refused.is_bound() => Err(refused.into()),
+            Err(Refused { .. }) => Ok(None),
+        }
+    }
+
+    /// The answer of an attempt, kept, or the attempt given up where a
+    /// rule refused (`attempt`).
+    fn given_up_where_refused(self) -> Stopping<Tried<T, ()>> {
+        Ok(match self.refused_as_none()? {
+            Some(answer) => Tried::Kept(answer),
+            None => Tried::GivenUp(()),
+        })
+    }
+}
+
+impl<T, E: Stops> Reading<T> for Result<T, E> {
     fn decided(self) -> Stopping<Result<T, Refused>> {
-        match self {
+        match self.map_err(Stops::stop) {
             Ok(answer) => Ok(Ok(answer)),
             Err(Stop::Refusal(refused)) => Ok(Err(refused)),
             Err(stop) => Err(stop),
         }
+    }
+}
+
+/// An error that is no stop of a step: a number out of the range of a
+/// type, a part a rule handed back, the words of why a reader did not
+/// read, a report said. A result of one is read past by
+/// `Answered::answer`.
+pub trait NeverWaits {}
+
+impl NeverWaits for std::num::TryFromIntError {}
+impl NeverWaits for std::num::ParseFloatError {}
+impl NeverWaits for luminus_rules::Unrefuted {}
+impl NeverWaits for luminus_rules::Mismatched {}
+impl NeverWaits for luminus_rules::NotFrozen {}
+/// A part a rule handed back, as a cast that was not written does.
+impl NeverWaits for luminus_rules::Typed {}
+/// What a reader says of why it did not read, as words.
+impl NeverWaits for String {}
+/// The name a pattern of a binding is, where it is no pattern.
+impl NeverWaits for Token {}
+impl<E: NeverWaits> NeverWaits for &E {}
+
+/// The answer of a result whose error is no stop of a step, or none.
+/// Time: O(1).
+pub trait Answered<T> {
+    fn answer(self) -> Option<T>;
+}
+
+impl<T, E: NeverWaits> Answered<T> for Result<T, E> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one reading of an error that is no stop of a step"
+    )]
+    fn answer(self) -> Option<T> {
+        self.ok()
     }
 }
 
@@ -516,9 +619,28 @@ impl From<luminus_rules::Mismatched> for Stop {
     }
 }
 
+/// A stop that is said: the diagnostic is written. Never a wait, and
+/// read past where the walk goes on (`NeverWaits`).
+#[derive(Clone, Copy, Debug)]
+pub struct Reported;
+
+impl From<Reported> for Stop {
+    fn from(_: Reported) -> Self {
+        Self::Reported
+    }
+}
+
+impl NeverWaits for Reported {}
+
+impl From<Wrong> for Refused {
+    fn from(wrong: Wrong) -> Self {
+        Self(Refusal::Wrong(wrong))
+    }
+}
+
 impl From<Wrong> for Stop {
     fn from(wrong: Wrong) -> Self {
-        Self::Refusal(Refused(Refusal::Wrong(wrong)))
+        Self::Refusal(wrong.into())
     }
 }
 

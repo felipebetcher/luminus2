@@ -11,6 +11,30 @@ use super::*;
 use crate::layer::Tokens;
 use luminus_checker_asking::token_requests::holds_unknown;
 
+/// Where a token of the address asked went, for the note of the error
+/// that it is missing: the first spent whose address converts with it.
+/// Read for the words of a message, which decide nothing: one that
+/// waits or is refused is not named.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the words of a message: what waits is not named"
+)]
+fn went(
+    check: &mut Tokens<'_>,
+    spent: Vec<(Held, Option<luminus_names::names::Place>)>,
+    at: usize,
+    address: Value,
+) -> Option<luminus_names::names::Place> {
+    spent.into_iter().find_map(|(held, place)| {
+        let theirs = argument_of(check, held.type_, at).ok()?;
+        check
+            .converts_where_it_stands(theirs, address)
+            .ok()?
+            .then_some(place)
+            .flatten()
+    })
+}
+
 /// The answer of a former with an address.
 pub(super) fn by_address(
     check: &mut Tokens<'_>,
@@ -146,15 +170,7 @@ pub(super) fn by_address(
         {
             return Ok(Found::Token(thawed));
         }
-        let went = spent.into_iter().find_map(|(held, place)| {
-            let theirs = argument_of(check, held.type_, at).ok()?;
-            check
-                .converts_where_it_stands(theirs, address)
-                .ok()?
-                .then_some(place)
-                .flatten()
-        });
-        return Ok(Found::Missing(went));
+        return Ok(Found::Missing(went(check, spent, at, address)));
     }
     // Where some address converts, or is linked to the one asked, those
     // answer: an address proved the same otherwise, by a contradiction in
@@ -327,9 +343,11 @@ pub(super) fn mended_below(
         },
     )?;
     for held in overlapping {
-        match super::sliced::inside(check, node, asked, at, held)? {
-            Some(Ok(piece)) => covered.push(piece),
-            Some(Err(_)) | None => return Ok(None),
+        match super::sliced::inside(check, node, asked, at, held)?
+            .and_then(|inside| inside.answer())
+        {
+            Some(piece) => covered.push(piece),
+            None => return Ok(None),
         }
     }
     if covered.is_empty() {
@@ -718,10 +736,9 @@ pub(super) fn cast_in_front<'s, L: crate::layer::ReachesTokens<'s>>(
         let cast = luminus_rules::Typing::part_apart(check, |check| {
             luminus_rules::Typing::given_to_name(check, expected, |check| {
                 let part = walk(check)?;
-                match crate::proof_casts::cast_where_equal(check.tokens(), node, part, expected)? {
-                    Ok(cast) => Ok(cast),
-                    Err(_) => Err(Stop::from(luminus_rules::Wrong::malformed())),
-                }
+                crate::proof_casts::cast_where_equal(check.tokens(), node, part, expected)?
+                    .answer()
+                    .ok_or(Stop::from(luminus_rules::Wrong::malformed()))
             })
             .map_err(Stop::from)
             .and_then(|cast| cast)

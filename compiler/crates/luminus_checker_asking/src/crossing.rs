@@ -62,9 +62,12 @@ pub fn declared(
                 "pass a `Pointer` to it, or vectors of 8 or 16 bytes, which every target passes in its vector registers"
             }
         };
-        let _ = check
-            .state
-            .error(refused_code(refused), at, Message::new(message));
+        let place = check.state.place(at);
+        check.state.say(luminus_diagnostics::Diagnostic::new(
+            refused_code(refused),
+            place,
+            Message::new(message),
+        ));
     }
     let written = match symbol {
         Some(symbol) => luminus_syntax::string_bytes(statement.token_text(symbol)),

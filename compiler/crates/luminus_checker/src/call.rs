@@ -43,7 +43,7 @@
 //! and by a map where the binders are many. Space: one slot for each
 //! binder.
 
-use luminus_checker_state::checker::Decides as _;
+use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_rules::terms::Class;
 use luminus_rules::{Asked, Expected, Held, Parameter, Sign, Standing, Typed};
