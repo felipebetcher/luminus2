@@ -174,8 +174,20 @@ pub(crate) fn wait(
     Ok(Err(obligations))
 }
 
+/// What the decision whether a signal is among those named answers.
+enum Named {
+    Yes,
+    No,
+    /// The search spent this budget: a limit, which only refuses.
+    Stopped(luminus_rules::Budget),
+}
+
+/// Holds no value of the region: it may leave an attempt given up.
+impl luminus_checker_state::checker::Leaves for Named {}
+
 /// Whether `signal` is among `signals`: the goal of the binder `named` of
-/// `waited` at the two, decided quietly, and nothing of it kept.
+/// `waited` at the two, decided quietly, and nothing of it kept. A search
+/// that spends its budget says so, as a limit does.
 fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> Stopping<bool> {
     let tried = attempt(check, |check| {
         let function = luminus_checker_asking::library::library(
@@ -190,13 +202,33 @@ fn named(check: &mut Walking<'_>, node: Node, signals: Value, signal: Value) -> 
         // The observation, which the goal does not read.
         check.bind(&mut binders)?;
         let goal = check.parameter(&binders)?;
-        let answer =
-            luminus_checker_search::deciders::hole_quietly(check, goal, at_node(node), None);
-        let holds = matches!(answer, Ok((Quietly::Proved(()), _, _)));
-        Ok(Tried::<(), bool>::GivenUp(holds))
+        let read = match luminus_checker_search::deciders::hole_quietly(
+            check,
+            goal,
+            at_node(node),
+            None,
+        ) {
+            Ok((Quietly::Proved(()), _, _)) => Named::Yes,
+            Ok((Quietly::Stopped(budget), _, _)) => Named::Stopped(budget),
+            // A probe that waits says nothing of the signal: the call is no
+            // wait, and its measure must go down.
+            Ok((Quietly::Refuted(_) | Quietly::NoAnswer, _, _))
+            | Err(luminus_checker_state::checker::Stop::Waits(_)) => Named::No,
+            Err(stop) => return Err(stop),
+        };
+        Ok(Tried::<(), Named>::GivenUp(read))
     })?;
-    Ok(match tried {
-        Tried::GivenUp(holds) => holds,
-        Tried::Kept(()) => false,
-    })
+    match tried {
+        Tried::GivenUp(Named::Yes) => Ok(true),
+        Tried::GivenUp(Named::No) | Tried::Kept(()) => Ok(false),
+        Tried::GivenUp(Named::Stopped(budget)) => Err(check.state.error_found_by(
+            luminus_diagnostics::Code::BudgetPassed,
+            "errors.md#limits",
+            at_node(node),
+            luminus_checker_state::checker::passed(
+                "the decision whether the signal of an observation is one the loop names",
+                budget,
+            ),
+        )),
+    }
 }

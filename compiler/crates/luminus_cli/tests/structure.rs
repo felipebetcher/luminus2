@@ -1477,6 +1477,10 @@ const DECIDERS: &[Decider] = &[
                 "luminus_checker/src/measure.rs the module",
                 "`Down` and `Step`, a measure's verdicts: no value",
             ),
+            (
+                "luminus_checker/src/waits.rs the module",
+                "`Named`, whether a signal is among those named: no value",
+            ),
         ],
     ),
     // What a path leaves is read where it meets another, and the rest of
@@ -2504,6 +2508,10 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
             (
                 "luminus_checker/src/measure.rs free step_at",
                 "an order of the measure whose step waits is not chosen: another order may go down, and `decide` presses what waits where the text has the measure decided",
+            ),
+            (
+                "luminus_checker/src/waits.rs free named",
+                "a quiet probe whether an observation's signal is one a loop names, taken back whole: one that waits shows no wait, and the call's measure must go down",
             ),
             (
                 "luminus_checker_asking/src/heads.rs free where_it_stands",

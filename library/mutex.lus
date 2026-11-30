@@ -258,9 +258,12 @@ settle = tracked function (
 
 // Takes the mutex, for a ticket. It gives what the mutex protects, and the
 // guard. It comes back only with the mutex: the loop has no bound. It waits on
-// the thread that holds the mutex, which may never unlock: its loop is
-// `unbounded`, so it asks the `Obligations` of its thread with nothing owed
-// and gives it back (syntax.md, May not end).
+// the thread that holds the mutex, and each thread that takes it is another
+// holder: the signals it would wait on are no set it names at its entry, so
+// no turn of it waits (concurrency.md, A turn that waits), and a waiter may
+// meet one holder after another without end. Its loop is `unbounded`, so it
+// asks the `Obligations` of its thread with nothing owed and gives it back
+// (syntax.md, May not end).
 public lock = function (
     P: tracked Type = _,
     flag: Pointer(u64),

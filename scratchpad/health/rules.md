@@ -8,7 +8,7 @@ below the summary, file by file.
 
 ### Counts
 
-The enumeration of `coverage.rs` gives **309** rules. A state `parser` is
+The enumeration of `coverage.rs` gives **310** rules. A state `parser` is
 added for the grammar, which the parser decides. Where a rule is both
 decided in several places and missing a case, it is counted `partial`.
 
@@ -20,12 +20,12 @@ decided in several places and missing a case, it is counted `partial`.
 | tokens.md | 2 | 24 | 2 | 1 | 0 | 0 | 0 | 0 | 29 |
 | memory.md | 19 | 5 | 4 | 0 | 0 | 0 | 1 | 0 | 29 |
 | proofs.md | 36 | 4 | 2 | 0 | 0 | 0 | 1 | 0 | 43 |
-| concurrency.md | 8 | 0 | 1 | 0 | 1 | 0 | 2 | 0 | 12 |
+| concurrency.md | 10 | 0 | 1 | 0 | 0 | 0 | 2 | 0 | 13 |
 | library.md | 0 | 3 | 1 | 2 | 0 | 0 | 1 | 0 | 7 |
 | compilation.md | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 5 | 8 |
 | errors.md | 0 | 5 | 0 | 2 | 0 | 0 | 0 | 0 | 7 |
-| README.md | 1 | 0 | 0 | 2 | 0 | 0 | 4 | 0 | 7 |
-| **total** | **132** | **97** | **39** | **14** | **1** | **9** | **12** | **5** | **309** |
+| README.md | 2 | 0 | 0 | 1 | 0 | 0 | 4 | 0 | 7 |
+| **total** | **135** | **97** | **39** | **13** | **0** | **9** | **12** | **5** | **310** |
 
 After the second pass, **65** rows are `read` (the code of each place
 named was read, the body and not only the comment) and **244**
@@ -59,19 +59,18 @@ named was read, the body and not only the comment) and **244**
 
 ### What is left to build (`absent` and `partial`), by theme
 
-**How a loop ends.** Two of the five ways the text accepts are absent:
-a turn that waits on an unset signal, and a server loop measured by
-observable events. No candidate in `checker/src/measure.rs`, and no
-role for them (`Observable`, the signals a loop waits on) in
-`names/src/role_table.rs`. The library's `lock` is written `unbounded`
-for that reason.
-- `concurrency.md#waits/a-turn-that-waits` (absent)
-- `values.md#loop/how-it-ends` (items 3 and 4)
+**How a loop ends.** One of the five ways the text accepts is absent: a
+server loop measured by observable events. No candidate in
+`checker/src/measure.rs`, and no role `Observable` in
+`names/src/role_table.rs`. A turn that waits is read now
+(`concurrency.md#waits/a-turn-that-waits`); the library's `lock` is still
+written `unbounded`, since a lock that serves in no order is no such loop
+(`scratchpad/specification/failing.md`).
+- `values.md#loop/how-it-ends` (item 4)
 - `library.md#the-trace` (`Observable`)
 - `library.md#roles` (the roles the text lists that the table lacks; most
-  are read by their types alone, these two are not)
-- `README.md#what-is-guaranteed/ending`, `README.md#what-is-guaranteed/waits`
-  (restate the above)
+  are read by their types alone, `Observable` is not)
+- `README.md#what-is-guaranteed/ending` (restates the above)
 
 **Forms that are LUS9004.** Shown by a probe:
 - `syntax.md#application/constructors`: a step after a constructor with no
@@ -550,7 +549,7 @@ check nothing of them". Those rows say `checker`, by design.
 | `values.md#loop/tokens` | checker | `checker_asking/src/heads.rs`, `checker/src/loop_heads.rs` (what is carried) |  | searched |
 | `values.md#loop/the-carried-type` | checker | `checker_asking/src/heads.rs` (`where_it_stands`, simultaneous rounds), `checker/src/loop_heads.rs` | A proposer's decision; the rules check each call against the join point's telescope. | searched |
 | `values.md#loop/what-is-written` | checker | `checker_asking/src/heads.rs` |  | searched |
-| `values.md#loop/how-it-ends` | partial | `checker/src/measure.rs` (items 1 and 2: lists, then the inferred measure, LUS5005 at `:729,1289`); `checker/src/loops.rs:861` | **Absent**: item 3, *turns that wait* (a turn that observed an unset signal), and item 4, *a server loop* (a measure of observable events). No code reads a signal a loop waits on or an observable event: `measure.rs` has no such candidate, and the role table (`names/src/role_table.rs`) has no role `Observable` and none for "the signals a loop waits on", which `library.md#roles` lists. The library declares exactly the roles of the table. No probe: a program would need the roles. The paragraph *unbounded* (no rule of its own, its lead-in has no period) is here: rules; `typing/src/join.rs:346-390` (`carries_obligations`), `checker_state/src/termination.rs` (LUS5003) | read (measure.rs comment), searched (roles) |
+| `values.md#loop/how-it-ends` | partial | `checker/src/measure.rs` (items 1 and 2: lists, then the inferred measure, LUS5005); `checker/src/loops.rs`; item 3 as `concurrency.md#waits/a-turn-that-waits` | **Absent**: item 4, *a server loop* (a measure of observable events): no role `Observable` in the role table (`names/src/role_table.rs`), which `library.md#roles` lists. The paragraph *unbounded* (no rule of its own, its lead-in has no period) is here: rules; `typing/src/join.rs` (`carries_obligations`), `checker_state/src/termination.rs` (LUS5003) | read |
 | `values.md#loop/the-translation` | rules | `typing/src/join.rs`, `checker/src/labels.rs` (the label for the code after a part that jumps) |  | searched |
 | `values.md#constants-and-keys` | rules | `count/src/constant.rs`, `count/src/replay/closed.rs` (closed, computed), `rules/src/copies.rs` (copies) |  | searched |
 | `values.md#constants-and-keys/grammar` | checker | `checker/src/expression.rs:884`, `functions.rs:274`, `local.rs:303,674`, `definition.rs:871` (LUS2018 where `constant` stands out of place); `Wrong::KeyOutOfPlace` (`typing`) | The positions of `constant` are decided by the checker in five places and by a rule (`KeyOutOfPlace`) for keys. | searched |
@@ -716,7 +715,8 @@ check what the search found, and names both.
 | `concurrency.md#waits/obligations` | rules | library (`threads.lus`: `spawn`, `make_signal`, `set_signal`); `rules/src/known.rs:552` (`Known::Obligations`); `typing/src/join.rs:346-390` (an `unbounded` loop carries `Obligations(_, .Nil)`) | The role table has `Obligations` and `Signal`, not `spawn`, `make_signal`, `set_signal`, `Below`, which `library.md#roles` lists as roles: they are read by their types alone. | searched |
 | `concurrency.md#waits/levels` | rules | library |  | searched |
 | `concurrency.md#waits/a-wait` | rules | library (`Below(level, owed)` a hole of decided arithmetic) |  | searched |
-| `concurrency.md#waits/a-turn-that-waits` | absent | none | No code reads a turn that waits: `checker/src/measure.rs` has no candidate for it, and no role names the signals a loop waits on (`names/src/role_table.rs`). The library's own `lock` (`mutex.lus:290`) is written `unbounded` for that reason ("the loop has no bound"). Same gap as `values.md#loop/how-it-ends`. No probe. | read (measure.rs comment, role table) |
+| `concurrency.md#waits/a-turn-that-waits` | rules | `typing/src/join.rs` (a call that gives, at a binder, a wait made of that binder is a turn that waits), `typing/src/termination.rs` (`Passed::Waited`: the known `waited` applied, its `Obligations` the binder itself, its signals naming no binder); `checker/src/waits.rs` proposes the wait where an observation made since the loop's entry is of a named signal, `checker/src/measure.rs` passes the maker's fuel at such a call; library `threads.lus` (`WaitsOn`, `Observed`, `observe`, `waited`, `Unset`) | The bound on the turn after a wait holds by construction: a loop's measure is an order of its own, under the measures of what is around it, which a call of those from inside the loop goes down by from their own head. `mutex.lus`'s `lock` is no such loop (`failing.md`). | read |
+| `concurrency.md#waits/an-observation` | rules | `count/src/replay/region.rs` (an observation, `Instruction::Observation`, after the region's instruction, once for it, else LUS4031 `ObservationOutsideStep`); library `threads.lus` (`observe`, `Unset` from `make_signal` to `set_signal`) |  | read |
 | `concurrency.md#atomics/facts-of-a-thread` | rules | `conversion/src/judgment.rs` (`Objective`), `typing/src/proposition.rs` (a fact of a thread is no proposition: a field not objective, LUS2047) |  | searched |
 | `concurrency.md#atomics/orders` | rules | `atomic.lus` (the order a key, its proposition computed on the key), decided arithmetic (LUS3001) |  | searched |
 
@@ -727,7 +727,7 @@ check what the search found, and names both.
 | `library.md#system-library` | checker | `cli/src/sources.rs` (`std.prelude` and `std.fixed_integers` bare in every file), `names/src/names.rs` |  | searched |
 | `library.md#system-library/the-target` | checker | `cli/src/target.rs` (the module `std.target` written for the run; no `target.lus` read) | `luminus build` and `luminus run`, which the text names, do not exist: `cli/src/arguments.rs` `USAGE` has `check`, `dump core` and `codes` only (backend). | read (USAGE) |
 | `library.md#system-library/files` | no verdict |  | A table of which file holds what. | read |
-| `library.md#roles` | partial | `names/src/role_table.rs` (`roles!`, one table; the expected type of each role), `checker_state/src/roles.rs` (the one lookup; LUS1015 at `:180,209`), `checker/src/expected_types.rs` `fits_expected`, `rules/src/known.rs` (the shape of a role the rules read), `luminus_values/src/enumerations.rs` (constructors read by place) | **The text lists roles the table does not have**: `Observable`, "the signals a loop waits on", `Invariant`, `Below`, `make_signal`, `set_signal`, `spawn`, `join`, `Trade`, `make`, `create`, `cast`, `from_bytes`, `with_address`, `freeze_bytes`, `layout_apart`, `value_piece`. The library declares exactly the roles of the table (compared by script: 279 and 279). Most of these are read by their types alone, so nothing is lost; `Observable` and the signals of a loop are the roles of the two absent ways a loop ends (`values.md#loop/how-it-ends`). | read (table vs text by script) |
+| `library.md#roles` | partial | `names/src/role_table.rs` (`roles!`, one table; the expected type of each role), `checker_state/src/roles.rs` (the one lookup; LUS1015 at `:180,209`), `checker/src/expected_types.rs` `fits_expected`, `rules/src/known.rs` (the shape of a role the rules read), `luminus_values/src/enumerations.rs` (constructors read by place) | **The text lists roles the table does not have**: `Observable`, `Invariant`, `Below`, `make_signal`, `set_signal`, `spawn`, `join`, `Trade`, `make`, `create`, `cast`, `from_bytes`, `with_address`, `freeze_bytes`, `layout_apart`, `value_piece`. The library declares exactly the roles of the table (compared by script: 279 and 279). Most of these are read by their types alone, so nothing is lost; `Observable` is the role of the absent way a loop ends (`values.md#loop/how-it-ends`, item 4). | read (table vs text by script) |
 | `library.md#main` | several | `typing/src/main_type.rs` `main_fits`, `left_in_main` (the three types, the binders entered under, what the body may leave; LUS6005, LUS4006); `checker/src/root_module.rs` (proposes the binders; LUS2041 for a mention of `main` in code that runs, at `:126,151`, by name); `cli/src/check.rs:971` (LUS6005 for a root module with no `main`) | LUS2041 is decided by the checker alone. | read (both module comments) |
 | `library.md#the-trace` | partial | `checker_asking/src/log_entries.rs` (`did` found by taking `done` off, through the opposite monoid of `append`) | **Absent**: "An event is observable where the role `Observable` ... decides it ... A loop with no measure whose every turn does an observable event is accepted": no role `Observable` and no code. | searched |
 | `library.md#the-stack` | checker | `checker/src/cells.rs` (`alloca` role: the cell of a local with no `Allocation`, ended at the `}`), `checker/src/paths.rs` `closed` |  | searched |
@@ -772,5 +772,5 @@ the diagnostics and the command.
 | `README.md#principle` | no verdict |  |  | read |
 | `README.md#what-is-trusted` | rules | `rules/src/admitted.rs`, `rules/src/ends.rs` (LUS7001 where a block the rules accepted is refused at admission) |  | searched |
 | `README.md#what-is-guaranteed/safety` | no verdict |  | The sum of the rules of `memory.md`, `tokens.md` and `theory.md`. | read |
-| `README.md#what-is-guaranteed/ending` | partial | `checker/src/measure.rs`, `typing/src/termination.rs` | Restates `values.md#loop/how-it-ends`: the two ways that are absent (turns that wait, server loops) are absent here too. | read |
-| `README.md#what-is-guaranteed/waits` | partial | library (`threads.lus`), `typing/src/join.rs` (an `unbounded` loop carries `Obligations(_, .Nil)`) | Restates `concurrency.md#waits`; a loop that spins and waits on a signal is not accepted as ending (see `concurrency.md#waits/a-turn-that-waits`). | read |
+| `README.md#what-is-guaranteed/ending` | partial | `checker/src/measure.rs`, `typing/src/termination.rs` | Restates `values.md#loop/how-it-ends`: the way that is absent (server loops) is absent here too. | read |
+| `README.md#what-is-guaranteed/waits` | rules | library (`threads.lus`), `typing/src/join.rs` (an `unbounded` loop carries `Obligations(_, .Nil)`; a turn that waits) | Restates `concurrency.md#waits`, and a loop that spins and waits on a signal is accepted as ending (`concurrency.md#waits/a-turn-that-waits`). | read |
