@@ -265,6 +265,9 @@ pub trait TypingForRules<'s> {
     fn take_formers_owed(&mut self) -> Vec<luminus_terms::Member> {
         TypingForRules::typing_for_rules_mut(self).take_formers_owed()
     }
+    fn take_declaration_refused(&mut self) -> Option<(Option<luminus_terms::Member>, Wrong)> {
+        TypingForRules::typing_for_rules_mut(self).take_declaration_refused()
+    }
     fn judging_ended(&mut self) {
         TypingForRules::typing_for_rules_mut(self).judging_ended()
     }

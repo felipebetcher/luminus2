@@ -32,6 +32,7 @@ use crate::termination::{Recursion, RecursionMark};
 use luminus_conversion::level::Found;
 use luminus_count::layer::{Counting, CountingMark};
 use luminus_work::layer::{Layer, Work};
+use luminus_work::run::{Refusal, Wrong};
 
 /// The check at the layer of typing.
 pub struct Typing<'s> {
@@ -63,6 +64,13 @@ pub struct Typing<'s> {
     /// had its last constructor: they are asked where the block ends
     /// (`former_ends`), which no attempt takes back.
     pub(crate) formers_owed: Vec<luminus_terms::Member>,
+    /// The first refusal of what a declaration's class asks
+    /// (`declared_class`) or of what a `type`'s stated class and
+    /// proposition ask (`Formed::judged`), with the former where it is
+    /// one: the rules answer it to their driver, and the end of the
+    /// block refuses by it whatever the driver did with it. Asked where
+    /// a statement is declared, which no attempt cuts.
+    pub(crate) declaration_refused: Option<(Option<luminus_terms::Member>, Wrong)>,
     /// The marks of each checkpoint open, innermost last.
     checkpoints: Vec<Marks<'s>>,
 }
@@ -96,6 +104,7 @@ impl<'s> Typing<'s> {
             reading_back: false,
             judging: None,
             formers_owed: Vec::new(),
+            declaration_refused: None,
             checkpoints: Vec::new(),
         }
     }
@@ -121,6 +130,7 @@ impl<'s> Typing<'s> {
             // Read where the statement ends, which no attempt cuts.
             judging: _,
             formers_owed: _,
+            declaration_refused: _,
             checkpoints,
         } = self;
         checkpoints.push(Marks {
@@ -230,6 +240,27 @@ impl<'s> Typing<'s> {
     /// ends, taken.
     pub(crate) fn take_formers_owed(&mut self) -> Vec<luminus_terms::Member> {
         std::mem::take(&mut self.formers_owed)
+    }
+
+    /// Keeps the first refusal of a declaration (`declaration_refused`).
+    /// O(1).
+    pub(crate) fn declaration_refuses(
+        &mut self,
+        former: Option<luminus_terms::Member>,
+        refusal: &Refusal,
+    ) {
+        let wrong = match refusal {
+            Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => *wrong,
+            Refusal::Stuck(_) => Wrong::malformed(),
+        };
+        self.declaration_refused = self.declaration_refused.or(Some((former, wrong)));
+    }
+
+    /// The first refusal of a declaration, taken (`declaration_refused`).
+    pub(crate) fn take_declaration_refused(
+        &mut self,
+    ) -> Option<(Option<luminus_terms::Member>, Wrong)> {
+        self.declaration_refused.take()
     }
 
     /// The statement in work ended: no `type` of the next waits to have

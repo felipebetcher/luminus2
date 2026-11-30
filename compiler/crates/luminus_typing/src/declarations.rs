@@ -49,11 +49,29 @@ impl<'s> Typing<'s> {
     /// The answer says what the declaration is, which is where its
     /// attributes may stand (`language/syntax.md`, Attributes).
     ///
+    /// The check keeps the first refusal, and the end of the block
+    /// refuses by it (`BlockEnd::refused`), whatever the driver does
+    /// with the answer.
+    ///
     /// # Errors
     ///
     /// `BareType`, `DeclaredValueNothingGives`, and what `class_of`
     /// refuses.
     pub fn declared_class(
+        &mut self,
+        type_: Value,
+        external: bool,
+        mark: Option<Class>,
+    ) -> Result<Declared, Refusal> {
+        let declared = self.class_asked(type_, external, mark);
+        if let Err(refusal) = &declared {
+            self.declaration_refuses(None, refusal);
+        }
+        declared
+    }
+
+    /// What `declared_class` answers, before it keeps a refusal.
+    fn class_asked(
         &mut self,
         type_: Value,
         external: bool,
@@ -577,7 +595,9 @@ pub struct Formed {
 
 impl InAttempt<Formed> {
     /// Asks what its stated class and the `proposition` it states ask of
-    /// its fields (`Check::former_ends`).
+    /// its fields (`Check::former_ends`). The check keeps the first
+    /// refusal, and the end of the block refuses by it
+    /// (`BlockEnd::refused`), whatever the driver does with the answer.
     ///
     /// # Errors
     ///
@@ -585,7 +605,11 @@ impl InAttempt<Formed> {
     pub fn judged<'s>(self, check: &mut Typing<'s>) -> Result<(), Refusal> {
         let former = self.taken(check)?.former;
         check.judging = None;
-        check.former_ends(former)
+        let judged = check.former_ends(former);
+        if let Err(refusal) = &judged {
+            check.declaration_refuses(Some(former), refusal);
+        }
+        judged
     }
 }
 

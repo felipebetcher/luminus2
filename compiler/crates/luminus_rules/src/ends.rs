@@ -165,6 +165,12 @@ pub struct BlockEnd {
     /// (`StatementEnded::faults`): whoever writes the block said it where
     /// the statement ended, and the block does not stand on its word.
     pub counted: Option<Wrong>,
+    /// The first refusal of a declaration's class or of a `type`'s
+    /// stated class and proposition, which the rules answered the driver
+    /// where it was asked (`Check::declared_class`, `Formed::judged`),
+    /// with the former where it is one: the block does not stand on what
+    /// the driver did with it.
+    pub declared: Option<(Option<Member>, Wrong)>,
     /// Each spot where what stands leaned on a member not decided yet, or
     /// on a statement reserved in front, that the block states an action:
     /// a call that gives a new value where nothing runs, in the order the
@@ -206,6 +212,9 @@ impl BlockEnd {
         }
         if let Some(wrong) = self.counted {
             return refused(None, wrong);
+        }
+        if let Some((member, wrong)) = self.declared {
+            return refused(member, wrong);
         }
         if !self.leaned.is_empty() {
             return refused(None, Wrong::Fault(FaultKind::NoTermWhereNothingRuns));
@@ -368,9 +377,11 @@ impl<'s> Check<'s> {
     }
 
     /// The statement in work failed: what it logged is dropped with it,
-    /// and each member it reserved that has no body is one a statement
-    /// that failed left, of the tuple type of no field, which is closed:
-    /// nothing mentions it.
+    /// and each member it reserved is one a statement that failed left
+    /// (`Writer::fail`), so the block does not stand: one with no type,
+    /// or declared in it ahead, is of the tuple type of no field, which
+    /// is closed, so nothing mentions it; a `type` or an `external` it
+    /// declared stays as it was declared.
     ///
     /// # Errors
     ///
@@ -392,12 +403,6 @@ impl<'s> Check<'s> {
             .work()
             .members()
             .skip(self.ended.members_before)
-            .filter(|&member| {
-                matches!(
-                    self.work().declaration(member),
-                    None | Some(Declaration::Declared { .. })
-                )
-            })
             .collect();
         for member in left {
             self.work_mut().fail(member, true);
@@ -497,6 +502,7 @@ impl<'s> Check<'s> {
         let stated = self.block_stated(&ended, grows);
         let leaned = self.leaned_actions();
         self.ended.rows_asked = ended.rows_asked;
+        let declared = self.take_declaration_refused();
         let stood = self.checkpoint();
         Judged {
             stood,
@@ -511,6 +517,7 @@ impl<'s> Check<'s> {
                 comparisons,
                 walk_not_given,
                 counted: ended.counted,
+                declared,
                 leaned,
             },
         }
