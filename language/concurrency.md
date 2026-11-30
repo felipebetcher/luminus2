@@ -12,8 +12,8 @@ holds a type, at any depth, is refused as Universes says. What `create` owes of 
 `depth(P(name)) < level`, is decided by [Depth](proofs.md#depth).
 
 **An atomic invariant.** While the `Opened` of an `.Atomic` or a `.Sequential`
-invariant, or of a kind not known, is held, nothing runs but one atomic
-instruction ([Atomics](#atomics)), the resolution of a prophecy, what is no
+invariant, or of a kind not known, is held, the thread runs only one
+atomic instruction ([Atomics](#atomics)), the resolution of a prophecy, what is no
 instruction, and steps that touch no memory and no token. What is no
 instruction is calls of tracked and erased functions, constructors,
 statements on erased or tracked values, a binding with a pattern that one

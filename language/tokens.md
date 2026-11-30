@@ -494,9 +494,9 @@ of these moves: the modules of the roles are in every run
 
 A tracked function whose type gives back each token it takes, at the type it
 took it, and gives nothing else that is counted, changes no token: a call of
-it **looks** at its tokens. Where code runs it is a call as any other, which
-takes its tokens and gives them back. Where nothing runs it is a term, which
-takes none of them, under three conditions:
+it **looks** at its tokens. Outside an erased position it is a call as any
+other, which takes its tokens and gives them back. In an erased position it
+is a term, which takes none of them, under three conditions:
 
 - each token it is given is a variable held in the program, at `tracked` or
   `linear`, or a field of one at any depth: not a binder held at `ghost`, and
@@ -597,7 +597,8 @@ instance of `Addition`, `Subtraction`, `Multiplication`, `Division` and
 member its field calls, applied to the operands. Where no sort is expected, a
 comparison is the instance's decision: `less`, `less_or_equal`, `decide`
 and `differ` of the `DecidableOrder` and the `DecidableEquality` the table
-gives the type, and where it gives none, where nothing runs, `decide_less`,
+gives the type, and where it gives none, where the operation is erased
+([Where an operator stands](values.md#operators)), `decide_less`,
 `decide_less_or_equal` and `decide_equal` of its `Order`. A field written
 `function` holds a function that runs at every instance
 ([Where marks are written](theory.md#where-marks-are-written), Three kinds of function), and a `Decision` is data,

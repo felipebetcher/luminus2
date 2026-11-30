@@ -141,7 +141,7 @@ and its mark give. A function:
   known, `a: T` with `T: Type`, does not make it run: `symmetry` of the prelude
   is erased. An erased function counts nothing: every binder is held `ghost`.
   A function whose result is a type is a **type former**: it unfolds where
-  types are compared, and stands only where nothing runs. In a `ghost
+  types are compared, and a call of it is erased wherever it stands. In a `ghost
   function`, a binder of a type known to be used once that writes no mark is a
   warning (LUS2057), whose fix writes `ghost`: the call does not take it.
 - **is tracked** when it is written `tracked function`. It emits no code and
@@ -151,8 +151,9 @@ and its mark give. A function:
   `linear` or `tracked` one `tracked`. So a `free` field of its result is
   erased, and a value given there is not counted. Its type is `ghost`, yet a
   value of it is called where code runs, so its body counts its tokens
-  wherever it stands, a binder held `ghost` included. Nothing in its body runs
-  (rule 6 of [Rules](#rules)), it admits any `match` (rule 5), and it ends
+  wherever it stands, a binder held `ghost` included. Its body is erased or
+  tracked code (rule 6 of [Rules](#rules)), it admits any `match` (rule 5),
+  and it ends
   ([Termination](syntax.md#termination)). It is called from a function that
   runs or from another tracked function.
 - **runs** otherwise. A function whose result is of a class not known, a
@@ -260,11 +261,23 @@ an address: used as a value where code runs, either is LUS4002.
    not in the program it is allowed whatever its constructors; one whose
    branches run is LUS4003 there. A `match` on an
    address is that of [A `match` on an address](syntax.md#match).
-6. **An action is not a term.** A function type **takes or gives a value used
-   once** when the function runs or is tracked and a binder or the result is
-   declared of a type known to be used once, or a binder is written `tracked`.
+6. **An action is not a term.** Two sets of positions are read apart, here
+   and in every file. **Erased or tracked code** is an erased position and
+   the body of a tracked function or of a function inside one: no
+   instruction is emitted there. **Where only terms stand** is an erased
+   position, the value of a definition at the top level and the content a
+   cell of static memory starts with
+   ([The top level](syntax.md#definitions)): no call there gives a new
+   value (below). The body of a tracked function is not where only terms
+   stand, and the value of a definition at the top level is not erased or
+   tracked code.
+
+   A function type **takes or gives a value used once** when the function
+   runs or is tracked and a binder or the result is declared of a type known
+   to be used once, or a binder is written `tracked`.
    A definition is an **action** when its type is such a type, or when its
-   body, where it runs, mentions an action or binds a local with an address
+   body, outside erased or tracked code, mentions an action or binds a local
+   with an address
    ([A local with an address](memory.md#a-local-with-an-address)). A call through a function value of such a
    type, a parameter or a field of a key, mentions an action, and so does
    handing an action on: `twice(f = boxed, n = a)`. The body of a function
@@ -290,12 +303,13 @@ an address: used as a value where code runs, either is LUS4002.
    ([Constants and keys](values.md#constants-and-keys)) and holds no action as
    it computes. A key the caller passes on holds no action there. Any other
    call stands only in code, in a position that runs or is tracked, and never
-   in a type, a `ghost` binding, an erased function or the value of a
-   top-level definition, where nothing runs (LUS4021). It never reduces, and
+   where only terms stand: in a type, a `ghost` binding, an erased function
+   or the value of a top-level definition (LUS4021). It never reduces, and
    gives new values that only its result type speaks of: two calls of
-   `memory.allocate` give two addresses. In a tracked function a call of an
-   action that runs is LUS4021, and a call of a function that runs and is no
-   action is a term.
+   `memory.allocate` give two addresses. In erased or tracked code a call of
+   an action that runs is LUS4021, and what may not end is refused
+   ([Termination](syntax.md#termination)). In a tracked function a call of a
+   function that runs and is no action is a term.
 
    A constructor application is no call. So an instance of a trait is a value
    form ([Constants and keys](values.md#constants-and-keys)) and no action, and
