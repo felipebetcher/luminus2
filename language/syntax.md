@@ -772,9 +772,9 @@ is read so too, in the scope it was made in: each variable of that scope it
 reads is the value it was made with, which every call of it inside its body
 shares, and each of its parameters is a variable. An argument for such a
 parameter is checked by these rules; any other argument holds nothing being
-defined. Where the body names a type being defined, or a variable whose
-place these rules read, it is read once more with each parameter a
-variable. So `Rose(count: Natural, children: Tuple(count, Self))`, with
+defined. Where the body names a type being defined, or a parameter of a
+`type` these rules read that a local function closes over, it is read once
+more with each parameter a variable. So `Rose(count: Natural, children: Tuple(count, Self))`, with
 `Tuple(n, T)` a `match` on `n` building tuples of `T`, is accepted. What a
 definition gives is read as a type is: a record of types field by field, and
 a family of types by its result, with nothing being defined in the type of a
