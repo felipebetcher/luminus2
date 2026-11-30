@@ -540,27 +540,42 @@ fn element_read(check: &mut Walking<'_>, node: Node, array: Typed, index: Node) 
     };
     let began = check.began();
     let depth = check.state.scope().len();
+    let made = luminus_checker_state::checker::unknowns(check).made();
     let call = element_call(check, node, name, array, Operand::Node(index))?;
-    known_read(check, node, (began, depth), call)
+    known_read(check, node, (began, depth, made), call)
 }
 
 /// What a read gives, `(got, same, access)`, bound in front from `began`
 /// and opened into names with none written: the access it gives back
 /// comes into scope, and the equation `same` is taken apart, so that the
 /// value read is the content, by conversion (`language/memory.md`,
-/// Access). What a `Frozen` gave the read since the scope stood at
-/// `depth` is frozen again after it (`paths.rs`, `frozen_in_front`). The
-/// one end of every read, of a cell and of an element.
+/// Access). Taking it apart reads where it stands what the read rests
+/// on, so what the read left open, from the unknown of number `made` on,
+/// as the hole that its content is full, is pressed first (`stages.rs`,
+/// `defaults_for`): a read of a content that is not full is the hole's
+/// error, not the equation's. What a `Frozen` gave the read since the
+/// scope stood at `depth` is frozen again after it (`paths.rs`,
+/// `frozen_in_front`). The one end of every read, of a cell and of an
+/// element.
 pub(crate) fn known_read(
     check: &mut Walking<'_>,
     node: Node,
-    (began, depth): (luminus_rules::Began, usize),
+    (began, depth, made): (luminus_rules::Began, usize, usize),
     read: Typed,
 ) -> Stopping<Typed> {
     let names = opened(check, node, began, read, 3)?;
     let (Some(&value), Some(&same)) = (names.first(), names.get(1)) else {
         return Err(luminus_rules::Wrong::Malformed.into());
     };
+    let left_open: Vec<luminus_rules::terms::Unknown> = (made
+        ..luminus_checker_state::checker::unknowns(check).made())
+        .map(|index| {
+            luminus_checker_state::checker::unknowns(check)
+                .at(index)
+                .unknown
+        })
+        .collect();
+    luminus_checker_tokens::stages::defaults_for(check, &left_open)?;
     luminus_checker_tokens::in_front::taken_apart(check, node, same, 0)?;
     crate::paths::frozen_in_front(check, node, depth)?;
     Ok(check.variable(Fresh::NEW, value)?)

@@ -82,6 +82,16 @@
 //! the threading whole only by holding its output place, the statement
 //! reserved, and its input, the claim, from the start.
 //!
+//! **Where nothing holds its moves.** Where nothing runs, or where the
+//! front of its statement has closed, no statement stands in front to
+//! reserve (`reservable`). A request that chose its token then takes it
+//! where it stands: what it waits on is pressed (`stages.rs`, `pressed`)
+//! and it is answered as it is then, LUS2002 where pressing fixes nothing.
+//! One a claim keeps waiting waits as a request whose type is not known
+//! does, for the end of its statement, where the stage of the token
+//! answers it as it stands once the claim's moves are written
+//! (`nowhere_to_reserve`).
+//!
 //! **A request never answered.** The unknown it waited on is never
 //! solved, and the end of the definition says "cannot infer" (LUS2002)
 //! for the oldest unknown left, where it was made: what to write. Where
@@ -129,7 +139,8 @@ impl Moves {
 
 /// A request deferred, or blocked by a claim, at a call: the statement
 /// reserved in front for its moves, its step kept on `on`, and its token
-/// claimed. LUS2002 where no statement stands to reserve moves in.
+/// claimed. Where no statement stands to reserve moves in, as where
+/// nothing runs, the request is answered as `nowhere_to_reserve` says.
 pub(super) fn deferred(
     check: &mut Tokens<'_>,
     node: Node,
@@ -152,9 +163,9 @@ pub(super) fn deferred(
         },
     };
     let claimed_type = token.as_ref().map_or(type_, |held| held.type_);
-    if !crate::waiting::may_reserve(check) {
-        return Err(luminus_checker_asking::unify::waits_not_yet(check, on, at));
-    }
+    let Some(statement) = reservable(check) else {
+        return nowhere_to_reserve(check, node, type_, from);
+    };
     let expected = moved_type(check, at)?;
     let moves = Moves {
         node,
@@ -162,14 +173,11 @@ pub(super) fn deferred(
         expected,
         from,
     };
-    let Some(crate::waiting::MovesKept {
+    let MovesKept {
         names: [token_name, rest],
         until,
         mark,
-    }) = crate::waiting::keep_moves(check, moves, on, at)?
-    else {
-        return Err(luminus_checker_asking::unify::waits_not_yet(check, on, at));
-    };
+    } = keep_moves(check, statement, moves, on, at)?;
     check.claim(Claim {
         token,
         type_: claimed_type,
@@ -290,26 +298,56 @@ fn asked_at_binder(check: &mut Tokens<'_>, expected: Expected) -> Stopping<Optio
 /// the moves `part_taken` writes, then what it takes of the content; or,
 /// where the comparison waits again, its moves reserved again here.
 fn from_token(check: &mut Tokens<'_>, node: Node, type_: Value, held: Held) -> Stopping<Answer> {
+    match taken_from(check, node, type_, held)? {
+        Taken::Held(held) => Ok(Answer::Held(held)),
+        Taken::Waits { held, on } => deferred(check, node, type_, Some(held), on),
+    }
+}
+
+/// What a request takes of the token it chose: its part, then, at an
+/// address, its content; or the token and what a comparison waits on.
+fn taken_from(check: &mut Tokens<'_>, node: Node, type_: Value, held: Held) -> Stopping<Taken> {
     let asked = read(check, type_)?.ok_or(luminus_rules::Wrong::Malformed)?;
     let position = asked.roles.part.ok_or(luminus_rules::Wrong::Malformed)?;
     let address = asked.roles.address.map(|at| asked.arguments[at]);
     let held = match part_taken(check, node, &asked, address, held, position, true)? {
         Taken::Held(held) => held,
-        Taken::Waits { held, on } => return deferred(check, node, type_, Some(held), on),
+        waits @ Taken::Waits { .. } => return Ok(waits),
     };
-    Ok(Answer::Held(
-        match (asked.roles.address, asked.roles.content) {
-            (Some(_), Some(content)) => {
-                match content_taken(check, node, &asked, held, content, (true, false))? {
-                    Taken::Held(held) => held,
-                    Taken::Waits { held, on } => {
-                        return deferred(check, node, type_, Some(held), on);
-                    }
-                }
-            }
-            _ => held,
-        },
-    ))
+    match (asked.roles.address, asked.roles.content) {
+        (Some(_), Some(content)) => {
+            content_taken(check, node, &asked, held, content, (true, false))
+        }
+        _ => Ok(Taken::Held(held)),
+    }
+}
+
+/// A request that waits where no statement stands in front to hold its
+/// moves: where nothing runs, or where its statement's front has closed.
+/// One that chose its token must take it where it stands, so what its
+/// comparison waits on is pressed (`stages.rs`, `pressed`), LUS2002 where
+/// that fixes nothing. One a claim keeps waiting takes what the claimed
+/// one leaves only once that one's moves are written, which the walk
+/// does: it waits for the end of its statement as a request whose type
+/// is not known does, and is answered there as it stands (`stages.rs`,
+/// `token`).
+fn nowhere_to_reserve(
+    check: &mut Tokens<'_>,
+    node: Node,
+    type_: Value,
+    from: Option<Held>,
+) -> Stopping<Answer> {
+    use luminus_checker_state::unknowns::Ready;
+    let Some(held) = from else {
+        return Ok(Answer::Waits);
+    };
+    let held = crate::stages::pressed(check, |check| {
+        Ok(match taken_from(check, node, type_, held.clone())? {
+            Taken::Held(held) => Ready::Now(held),
+            Taken::Waits { on, .. } => Ready::Waits(on),
+        })
+    })?;
+    Ok(Answer::Held(held))
 }
 
 /// The tuple type of these types, its binders unnamed.
@@ -347,6 +385,16 @@ fn holding(check: &mut Tokens<'_>) -> Vec<Claim> {
                     .is_none_or(|at| luminus_checker_state::path_index::on_the_path(check, at))
         })
         .collect()
+}
+
+/// What the request that holds the claim ending at `until` waits on.
+pub(super) fn claim_waits_on(check: &Tokens<'_>, until: Unknown) -> Option<Unknown> {
+    check
+        .claims()
+        .iter()
+        .rev()
+        .find(|claim| claim.until == until)
+        .map(|claim| claim.on)
 }
 
 /// The unknown whose solution ends the claim on a token in hand, where a
@@ -667,31 +715,29 @@ fn keep(check: &mut Tokens<'_>, postponed: Postponed<TokensStep>, on: Unknown, a
         .wait_walk(on, Waiting::new(Waits::Tokens(index), place));
 }
 
-/// Whether a statement may be reserved in front of the statement in work
-/// (`in_front::reserved`): code runs there, and a sequence stands to take
-/// it.
-pub(crate) fn may_reserve(check: &Tokens<'_>) -> bool {
-    !matches!(check.standing(), luminus_rules::Standing::Erased)
-        && crate::in_front::statement_began(check).is_some()
+/// The statement in work, where a statement may be reserved in front of
+/// it (`in_front::reserved`): code runs there, and a sequence stands to
+/// take it.
+fn reservable(check: &Tokens<'_>) -> Option<luminus_rules::StatementDepth> {
+    if matches!(check.standing(), luminus_rules::Standing::Erased) {
+        return None;
+    }
+    crate::in_front::statement_began(check)
 }
 
 /// Keeps the moves of a request until `on` is solved, in a statement
-/// reserved in front of the statement in work, of the tuple type `moves`
-/// says (`waiting.rs`), opened at once into a name for each of its
-/// two fields: those two names, the unknown its part is, and the event of
-/// the log its part stands at. None where no statement may be reserved
-/// (`may_reserve`), and then nothing is made. O(1) beside the type
+/// reserved in front of the statement in work, which `reservable` gave,
+/// of the tuple type `moves` says (`waiting.rs`), opened at once into a
+/// name for each of its two fields: those two names, the unknown its part
+/// is, and the event of the log its part stands at. O(1) beside the type
 /// written.
-pub(crate) fn keep_moves<'s>(
-    check: &mut Tokens<'s>,
-    moves: crate::Moves,
+fn keep_moves(
+    check: &mut Tokens<'_>,
+    statement: luminus_rules::StatementDepth,
+    moves: Moves,
     on: Unknown,
     at: At,
-) -> Stopping<Option<MovesKept>> {
-    let Some(statement) = crate::in_front::statement_began(check).filter(|_| may_reserve(check))
-    else {
-        return Ok(None);
-    };
+) -> Stopping<MovesKept> {
     // The moves stand in front of the statement, as the moves the search
     // writes at once do: their part is marked there.
     let (began, later) = crate::in_front::write_in_front(check, statement, (), |check, ()| {
@@ -727,21 +773,21 @@ pub(crate) fn keep_moves<'s>(
         reservation: Some(reservation),
     };
     keep(check, postponed, on, at);
-    Ok(Some(MovesKept {
+    Ok(MovesKept {
         names: [token, rest],
         until: placeholder,
         mark,
-    }))
+    })
 }
 
 /// The moves of a request kept until what it waits on is solved
 /// (`keep_moves`): the two names the statement reserved for them opens
 /// into, the token and what the moves leave; the unknown their part is;
 /// and the event of the log their part stands at.
-pub(crate) struct MovesKept {
-    pub(crate) names: [luminus_rules::Local; 2],
-    pub(crate) until: Unknown,
-    pub(crate) mark: Option<u32>,
+struct MovesKept {
+    names: [luminus_rules::Local; 2],
+    until: Unknown,
+    mark: Option<u32>,
 }
 
 /// What a request that waits will take (`waiting.rs`): the token

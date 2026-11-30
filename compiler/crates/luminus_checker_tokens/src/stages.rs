@@ -663,7 +663,7 @@ pub(crate) fn comparisons_asked(check: &mut Tokens<'_>, unknowns: &[Unknown]) ->
 /// statement ends, defaults and all: a step that reads where it stands
 /// presses them, as at the end of their statement (`waiting.rs`,
 /// `pressed`). One no stage answers stays open.
-pub(crate) fn defaults_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()> {
+pub fn defaults_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()> {
     at_an_end(check, |check| {
         for &unknown in unknowns {
             if check.writer().solution(unknown).is_none() && !check.entry_given_up(unknown) {
@@ -672,6 +672,57 @@ pub(crate) fn defaults_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stop
         }
         drain(check)
     })
+}
+
+/// A step that must have its answer where it stands, where nothing holds
+/// its work until later: it is asked, and where it waits on an unknown
+/// that unknown is pressed as where its statement ends, the comparisons
+/// that wait on it asked at last (`asked_for`) and its stages given,
+/// defaults and all (`defaults_for`), and the step is asked again. Where
+/// pressing leaves the unknown open, the answer is LUS2002 for it, where
+/// it was left out, the error the end of the definition gives
+/// (`language/syntax.md`, Unification). This is the one way a step that
+/// cannot be kept forces what it reads; a step that can be kept waits on
+/// the unknown (`luminus_checker_state`, `unknowns.rs`, `Waits`).
+///
+/// Lean elaborates so where it may not postpone
+/// (`synthesizeSyntheticMVars` with `postpone := .no`: the pending
+/// problems run again, the default instances are given, and what is still
+/// stuck is reported), and GHC defaults what a binding group leaves.
+///
+/// Time: one press for each unknown the step waits on, each the
+/// comparisons that wait on it and its stages, and one run of the step
+/// more for each.
+pub fn pressed<'s, L: crate::layer::ReachesTokens<'s>, T>(
+    check: &mut L,
+    mut step: impl FnMut(&mut L) -> Stopping<luminus_checker_state::unknowns::Ready<T>>,
+) -> Stopping<T> {
+    use luminus_checker_state::unknowns::Ready;
+    let mut asked: Vec<Unknown> = Vec::new();
+    loop {
+        let on = match step(check)? {
+            Ready::Now(answer) => return Ok(answer),
+            Ready::Waits(on) => on,
+        };
+        let open = |check: &mut L| {
+            let tokens = check.tokens();
+            tokens.writer().solution(on).is_none() && !tokens.entry_given_up(on)
+        };
+        // A step waits only on an unknown not solved, and one pressed is
+        // solved, or the press said so.
+        if asked.contains(&on) || !open(check) {
+            return Err(Wrong::Malformed.into());
+        }
+        asked.push(on);
+        asked_for(check.tokens(), &[on])?;
+        defaults_for(check.tokens(), &[on])?;
+        if open(check) {
+            return Err(luminus_checker_asking::unify::cannot_infer(
+                check.tokens(),
+                on,
+            ));
+        }
+    }
 }
 
 /// A stage of the list, in its order (`language/syntax.md`, What is left

@@ -71,6 +71,12 @@
 //! `natural_first_pairs_are_accessible` over the rest, at the measure
 //! (`fitted`).
 //!
+//! **What it waits on.** A decision at a call that reads an unknown not
+//! solved yet rules no column out. The measure is searched where its
+//! part ends, and nothing holds the search until later: where no column
+//! nor order goes down, what a column waited on is pressed and the search
+//! made again (`luminus_checker_tokens`, `stages.rs`, `pressed`).
+//!
 //! Time: where the lists go down, nothing more. Otherwise, for C
 //! columns and K calls, at most C · K decisions for the columns, and a
 //! decision for each call and each pair of choices it meets for the
@@ -78,6 +84,7 @@
 //! is walked twice. Space: one entry for each call, and the table.
 
 use luminus_checker_state::layer::CheckerLayer;
+use luminus_checker_state::unknowns::Ready;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::{Member, Read as _, Unknown};
 use luminus_rules::{BinderPart, Budget, DefaultPart, DefaultShape, Local, Passed, Typed, Value};
@@ -645,6 +652,19 @@ const MOST_COLUMNS: usize = 64;
 /// a search stopped at. Time: for C columns and K calls, C · K decisions
 /// for the first, and the table's for the order. Space: the table.
 fn decide(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) -> Stopping<Value> {
+    luminus_checker_tokens::stages::pressed(check, |check| decided(check, part, place, what))
+}
+
+/// One search of `decide`: the maker of the entry's fuel, or, where no
+/// column nor order goes down and a column read an unknown not solved
+/// yet, that unknown, which `decide` presses: the measure is searched
+/// where its part ends, and nothing holds the search until later.
+fn decided(
+    check: &mut Walking<'_>,
+    part: &Fuel,
+    place: Place,
+    what: Recursion,
+) -> Stopping<Ready<Value>> {
     let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
     let Some(columns) = columns(part) else {
         return Err(check.state.error_found_by(
@@ -673,7 +693,7 @@ fn decide(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) -
             })
         })?;
         match tried {
-            Tried::Kept(()) | Tried::GivenUp(Down::Every) => return Ok(every),
+            Tried::Kept(()) | Tried::GivenUp(Down::Every) => return Ok(Ready::Now(every)),
             Tried::GivenUp(Down::Until { decided, fails }) => {
                 if best.as_ref().is_none_or(|(most, ..)| decided > *most) {
                     best = Some((decided, column_text(part, column), fails));
@@ -689,7 +709,7 @@ fn decide(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) -
     }
     // Else an order of the columns, the first counting most.
     if let Some(maker) = order(check, part, &columns, (every, every_type), place)? {
-        return Ok(maker);
+        return Ok(Ready::Now(maker));
     }
     // A candidate a limit kept undecided is not ruled out.
     if let Some((measure, budget)) = stopped {
@@ -704,12 +724,9 @@ fn decide(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) -
         ));
     }
     // A column that read an unknown not solved yet is not ruled out
-    // either: the measure is searched where its part ends and cannot
-    // wait, so it stops with what it waited on (LUS2002).
+    // either: what it waited on is pressed, and the search made again.
     if let Some(on) = waited {
-        return Err(luminus_checker_asking::unify::waits_not_yet(
-            check, on, place.at,
-        ));
+        return Ok(Ready::Waits(on));
     }
     let tried: Vec<String> = part
         .members

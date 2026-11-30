@@ -10,6 +10,7 @@
 use crate::layer::Tokens;
 use luminus_checker_asking::addresses::*;
 use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::unknowns::Ready;
 use luminus_names::role_table::Role;
 use luminus_rules::Value;
 use luminus_syntax::Node;
@@ -439,18 +440,20 @@ impl Numbers<'_, '_> {
     /// against it, and a budget that stopped it, kept.
     fn proved(&mut self, goal: Value) -> Stopping<bool> {
         Ok(match crate::prove(self.check, self.node, goal)? {
-            crate::Proved::Yes(_) => true,
-            crate::Proved::No(why) => {
+            Ready::Now(crate::Proved::Yes(_)) => true,
+            Ready::Now(crate::Proved::No(why)) => {
                 if self.why.is_empty() {
                     self.why = why;
                 }
                 false
             }
-            crate::Proved::Stopped(budget) => {
+            Ready::Now(crate::Proved::Stopped(budget)) => {
                 self.stopped.get_or_insert(budget);
                 false
             }
-            crate::Proved::Waits(_) => false,
+            // Not proved yet: the two are in doubt, as the search reads
+            // an address it cannot place.
+            Ready::Waits(_) => false,
         })
     }
 

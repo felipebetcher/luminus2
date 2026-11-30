@@ -37,6 +37,14 @@
 //! only by `wait`, and only `wake` takes a list off, for each entry the
 //! rules say it gave a value or a kind (`told`).
 //!
+//! **A step that meets one.** A step that reads an unknown not solved
+//! yet answers `Ready::Waits` of it and reads nothing past it: it is kept
+//! here, on the list of that unknown, where its layer can hold its work,
+//! or it is pressed where it must answer where it stands
+//! (`luminus_checker_tokens`, `stages.rs`, `pressed`), LUS2002 for the
+//! unknown where pressing fixes nothing. No third answer exists: nothing
+//! says a step cannot wait.
+//!
 //! **Who takes a step up.** A step woken is taken up by the layer of the
 //! checker it is a step of (`TakenUpBy`): a comparison or a kind by the
 //! askers (`luminus_checker_asking`, `woken.rs`), the stages by their driver
@@ -106,6 +114,17 @@ pub enum Purpose {
     /// mentions it, and the rule that finds kinds answers for it
     /// (`luminus_rules`, `log.rs`, `kind_of`).
     Kind,
+}
+
+/// What a step that reads an unknown gives: its answer, or the unknown
+/// not solved yet that it waits on, which it has not read past. A step
+/// that meets one answers nothing else of it: it is kept on the unknown
+/// where its work can be held (`Waits`), or pressed where it must answer
+/// where it stands (`luminus_checker_tokens`, `stages.rs`, `pressed`).
+#[must_use]
+pub enum Ready<T> {
+    Now(T),
+    Waits(Unknown),
 }
 
 #[derive(Clone)]

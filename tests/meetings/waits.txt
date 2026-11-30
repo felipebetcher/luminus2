@@ -7,3 +7,9 @@ traits/instances.lus under-or-pattern shows_pair LUS2034 checker: a key premise 
 traits/instances.lus under-or-pattern shows_pair LUS4021 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
 traits/instances.lus binding-with-else shows_pair LUS2034 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
 traits/instances.lus binding-with-else shows_pair LUS4021 checker: a key premise the table fills is written as a constant where the statement stands, not where its branch does
+tokens/a_request_pressed.lus under-match meet LUS4018 checker: a token a meeting inside a branch casts in front is not found where the outer path ends
+tokens/a_request_pressed.lus under-waiting-match meet LUS4018 checker: a token a meeting inside a branch casts in front is not found where the outer path ends
+tokens/a_request_pressed.lus under-default meet LUS4018 checker: a token a meeting inside a branch casts in front is not found where the outer path ends
+tokens/a_request_pressed.lus under-or-pattern meet LUS4018 checker: a token a meeting inside a branch casts in front is not found where the outer path ends
+tokens/a_request_pressed.lus under-proof meet LUS4018 checker: a token a meeting inside a branch casts in front is not found where the outer path ends
+tokens/a_request_pressed.lus binding-with-else meet LUS4018 checker: a token a meeting inside a branch casts in front is not found where the outer path ends

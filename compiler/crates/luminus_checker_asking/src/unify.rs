@@ -2234,24 +2234,6 @@ pub fn cannot_infer(check: &mut Asking<'_>, unknown: Unknown) -> Stop {
     )
 }
 
-/// LUS9004 for what a part cannot wait for yet, said at the place of the
-/// unknown it read, or at `at` where it is none of the block's: the
-/// search for tokens writes its moves where it stands, and the measure is
-/// searched where its part ends (`scratchpad/foundation/audit/plan/plan.md`,
-/// unit 26).
-pub fn waits_not_yet(check: &mut Asking<'_>, on: Unknown, at: At) -> Stop {
-    let at = luminus_checker_state::checker::unknowns(check)
-        .get(on)
-        .map_or(at, |entry| entry.place.at);
-    check.state.error(
-        Code::NotBuiltYet,
-        at,
-        Message::new(
-            "what is read here is fixed later, and the compiler does not wait for it there yet: write it",
-        ),
-    )
-}
-
 /// LUS2021: a `_` where a value of the program is asked, with the value
 /// unification gave it, "write `head` here" (`language/syntax.md`,
 /// Holes).

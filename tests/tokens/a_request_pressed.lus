@@ -1,0 +1,56 @@
+//~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+// A request whose token is read where it stands does not wait: what it
+// waits on is pressed there, and it is answered as it is then
+// (`language/tokens.md`, A request that waits; `language/syntax.md`,
+// Unification). `half_of(?n) <= p` holds `?n`, which the equation
+// `Sized(add(?n, 2))` against `Sized(add(1, 2))` fixes only as a last step.
+
+(Pointer, Access, Part) = std.memory;
+
+Sized = type (size: Natural) { Make };
+add = function (a: Natural, b: Natural) -> Natural {
+    match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
+};
+half_of = function (n: Natural) -> Part { match n { .Zero { 1/2 } .Successor(m) { 1/2 } } };
+external at_most: function (n: Natural, sized: Sized(add(n, 2)), p: Part) -> half_of(n) <= p;
+external reshape: function (at: Pointer(u64), v: ghost u64 = _, p: Part, h: Access(at, v, part = p) = _)
+    -> (g: Access(at, v, part = 1/2));
+external look_half: tracked function (at: Pointer(u64), v: ghost u64 = _, h: Access(at, v, part = 1/2) = _)
+    -> (h, fact: v == v);
+
+// Where the paths of the `match` meet, the second end is asked the token
+// the first leaves, at part `p`, and holds part 1/2: the two are one once
+// `big` reads `1/2 <= p`, which pressing `?n` gives.
+meet = function (at: Pointer(u64), v: ghost u64, sized: Sized(add(1, 2)), p: Part,
+                 upper: p <= 1/2, h: Access(at, v, part = p), b: u64)
+    -> (left: Access(at, v, part = _), x: u64) {
+    big = at_most(n = _, sized = sized, p = p);
+    y = match b == 0 {
+        .Yes { 0 }
+        .No { reshape(at = at, p = p); 1 }
+    };
+    (left = _, x = y)
+};
+
+// Nothing fixes `?n`: pressing it fixes nothing, and the one error is said
+// where it was left out.
+never = function (at: Pointer(u64), v: ghost u64, p: Part,
+                  upper: p <= 1/2, h: Access(at, v, part = p), b: u64)
+    -> (left: Access(at, v, part = _), x: u64) {
+    big = at_most(n = _, sized = .Make, p = p); //~ ERROR LUS2002
+    y = match b == 0 {
+        .Yes { 0 }
+        .No { reshape(at = at, p = p); 1 }
+    };
+    (left = _, x = y)
+};
+
+// Where nothing runs nothing stands in front to hold moves: the look is
+// answered as it would be had `?n` been fixed first, by `h` cast to part
+// 1/2, a value made where the look stands, which a look does not take.
+erased = function (at: Pointer(u64), v: ghost u64, sized: Sized(add(1, 2)), p: Part,
+                   upper: p <= 1/2, h: Access(at, v, part = p))
+    -> (left: Access(at, v, part = _), fact: v == v) {
+    big = at_most(n = _, sized = sized, p = p);
+    (left = _, fact = look_half(at = at).fact) //~ ERROR LUS4021
+};

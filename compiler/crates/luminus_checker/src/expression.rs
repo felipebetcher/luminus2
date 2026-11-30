@@ -893,13 +893,19 @@ pub(crate) fn computed(
         check.began_unused(began)?;
         return Ok(typed);
     }
+    // A part read only once a later part of its statement gave its type
+    // stands past where its statement began: no statement is in front
+    // of it to bind the constant (`language/values.md`, Constants and
+    // keys).
     match front::constant(check, node, began, typed)? {
         Ok(name) => Ok(name),
-        Err(_) => Err(not_built(
-            check,
-            node,
-            "`constant` in a part whose type was found late",
+        Err(_) => Err(check.state.error_found_by(
+            Code::CannotInfer,
             "values.md#constants-and-keys",
+            at_node(node),
+            Message::new(
+                "the type of the part around this was found only after its statement was read, and a `constant` is bound in front of its statement: bind it first, `c = constant e;`",
+            ),
         )),
     }
 }
@@ -986,8 +992,9 @@ pub(crate) fn read_at(
     };
     let function = luminus_checker_state::resolve::member(check, block, member)?;
     let depth = check.state.scope().len();
+    let made = luminus_checker_state::checker::unknowns(check).made();
     let read = call_written(check, node, function, vec![(Some("at"), at)])?;
-    crate::places::known_read(check, node, (began, depth), read)
+    crate::places::known_read(check, node, (began, depth, made), read)
 }
 
 /// A `T` where a `Content(T)` is expected is its `.Initialized`
