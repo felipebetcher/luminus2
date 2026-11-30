@@ -321,6 +321,28 @@ What fails now: the class order).
   of constructors), which must read first whether the type is a
   proposition, as `values_of.rs` is read for a quotient.
 
+- No program of the suite: a hole for a field of the row of an equality
+  at a constructor, where the field's type reads a field before it:
+
+  ```
+  Q = type { (x: Natural, small: x < 10) };
+  q_hole = function (a: Q, b: Q, sx: a.x == b.x) -> a == b { (sx, _) };
+  ```
+
+  theory.md, Equality: the row is the tuple of the equalities of the
+  fields, the second at a proposition, `Unit`, so the hole is decided
+  (proofs.md, Decided holes, One value); accepted, as `(sx, Unit.())` is.
+  It is LUS2001, "type mismatch", at `dcf228872` too. The type of the
+  second field is `Equal(b.x < 10, cast(a.x < 10, b.x < 10, a.small),
+  b.small)`, whose cast the row writes with no proof
+  (`luminus_conversion/src/equality.rs`, `fields_row`, `cast_value`), and
+  the hole's type, written back, cannot say it (`luminus_typing/src/quote.rs`,
+  "a cast a rule made on the way holds no proof", `Escape::OutOfScope`).
+  Leaving the proof uncast in the row is no fix: the goal is then built
+  by the rule of a call, which refuses `a.small` at `b.x < 10`. Defect:
+  the rules, quote of a cast that holds no proof, between propositions
+  its value (theory.md, Cast).
+
 - `termination/measure_with_a_part_left_out.lus`. syntax.md, Termination,
   A measure: a function whose calls go down by an inferred measure is
   accepted. Where a binder's type leaves a part out, `Access(at, _)`, the
@@ -335,8 +357,8 @@ What fails now: the class order).
 
 Every file of `library/` and `examples/` is a program of the suite
 (`tests/CLAUDE.md`, The library and the examples), named by its folder,
-`library/mutex.lus`; an example is built. Of 49, 24 fail: 86 errors and
-warnings stand in their own files, 23 in 14 examples and 63 in 10 files
+`library/mutex.lus`; an example is built. Of 49, 24 fail: 85 errors and
+warnings stand in their own files, 23 in 14 examples and 62 in 10 files
 of the library. A program also says the errors of a module it reaches:
 the 20 of `logical.lus` at `arc`, `mutex`, `arc_shared`, `mutex_counter`
 and `slots`, and those of `rounding.lus` at `error`. Each error was read
@@ -351,16 +373,19 @@ What is left is the compiler's, by class, largest first; "at a read"
 marks an error judged from its line and the class's program, not reduced
 on its own. A class names the program that shows it alone.
 
-- **17. The certificate of a congruence captures what it does not
-  change.** `logical.lus` 1239, 1405, 1411, 1417, 1423, 1429, 1435, 1441,
-  1468, 1478, 1489, 1499, 1510, 1521, 1533, 1899, and `linked_list.lus` 254
-  at a read: holes of `Equal` at a type variable, LUS4028. The program
-  writes no lambda (proofs.md, Decided equality). `equality/
-  congruence_at_a_type_variable.lus`. `luminus_checker_search`,
-  `equality.rs`: the certificate is `congruence` of a lambda over the
-  other arguments, which the rule of capture refuses at a type no
-  judgment decides; it must take them as `held` of `congruence_with`, or
-  be checked as the family of an `ap`, a type position.
+- **16. The certificate of a congruence of two calls captures what it
+  does not change.** `logical.lus` 1239, 1405, 1411, 1417, 1423, 1429,
+  1435, 1441, 1468, 1478, 1489, 1499, 1510, 1521, 1533, 1899 at a read:
+  holes of `Equal` at a type variable, LUS4028. The program writes no
+  lambda (proofs.md, Decided equality). `equality/
+  congruence_at_a_type_variable.lus`, `calls`; its `nodes`, of a
+  constructor, is accepted, since the congruence of two values of one
+  constructor is the row of their equality and holds no lambda.
+  `luminus_checker_search`, `equality.rs`: the certificate of two calls
+  of a member is `congruence` of a lambda over the other arguments,
+  which the rule of capture refuses at a type no judgment decides; it
+  must take them as `held` of `congruence_with`, or be checked as the
+  family of an `ap`, a type position.
 - **6. A budget passed, LUS9002.** `rounding.lus` 2478; `system.lus`
   360; `stream.lus` 312, `splits` at the call of a loop, behind LUS9004;
   `floating.lus` 180; `lanes.lus` 124, 278. Each runs out the default
