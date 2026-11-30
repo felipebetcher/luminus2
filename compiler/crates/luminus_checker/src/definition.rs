@@ -1011,9 +1011,16 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             }
             let written = new_name(check, name)?;
             if is_type {
-                // The type it declares, at which its former stands.
+                // The type it declares, at which its former stands: the
+                // member is declared at it before its former is, as one
+                // declared ahead is.
                 let declared = declared_type
-                    .map(|node| declared(check, node, first, None).map(|(_, type_)| (type_, node)))
+                    .map(|node| {
+                        let (typed, type_) = declared(check, node, first, None)?;
+                        let member = reserve(check, at_token(name));
+                        check.rules.declare(member, &typed)?;
+                        Ok::<_, Stop>((member, (type_, at_node(node))))
+                    })
                     .transpose();
                 let mut constructors = Vec::new();
                 let outcome = declared.and_then(|declared| {
@@ -1022,7 +1029,10 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                         (name, class, form, tag),
                         first,
                         &mut constructors,
-                        (None, declared.map(|(type_, node)| (type_, at_node(node)))),
+                        (
+                            declared.map(|(member, _)| member),
+                            declared.map(|(_, at)| at),
+                        ),
                     )
                 });
                 let member = check.state.self_type();
@@ -2198,11 +2208,12 @@ fn top_level_class(
 /// A `type`: its former, of the type its parameters give, then each
 /// constructor, of the type its fields give under the parameters. The
 /// former is `Self` from its parameters on, and stays where a constructor
-/// fails, with the constructors before that one. `ahead` is the member a
-/// forward declaration made, and `declared` the type it is declared at,
-/// with where that type is written: the class of its sort is the class
-/// of a `type` that writes none, and the former stands at it
-/// (`Check::declare_former`).
+/// fails, with the constructors before that one. `ahead` is the member
+/// declared ahead, by a forward declaration or at the type the
+/// definition writes, and `declared` that type, with where it is
+/// written: the class of its sort is the class of a `type` that writes
+/// none, and the former stands at it, which the rule reads of the
+/// member (`Check::declare_former`).
 fn type_definition(
     check: &mut Walking<'_>,
     (name, class, node, tag): (
@@ -2354,13 +2365,7 @@ fn type_labelled(
     if declared_at.is_some() {
         luminus_checker_tokens::checked::stand_at(check, at);
     }
-    let forming = check.declare_former(
-        former,
-        &former_type,
-        declared_at.map(|(type_, _)| type_),
-        stated as u32,
-        tag,
-    );
+    let forming = check.declare_former(former, &former_type, stated as u32, tag);
     if declared_at.is_some() {
         check.rules.at(standing);
     }

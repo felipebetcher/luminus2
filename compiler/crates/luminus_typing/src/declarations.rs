@@ -305,8 +305,10 @@ impl<'s> Typing<'s> {
 
     /// The rule of a former of a block being written, of a type a rule
     /// typed, with `parameters` parameters and the bytes of the tag an
-    /// attribute fixes, and the type a declaration of it states where one
-    /// does, at which it stands (`stands_at_declared`). Its next steps are
+    /// attribute fixes. Where the member is declared ahead, by a forward
+    /// declaration or by the type its definition writes, it stands at
+    /// that type (`stands_at_declared`), which the rule reads of the
+    /// member's declaration itself. Its next steps are
     /// its constructors (`Forming::declare_constructor`), then its end
     /// (`Forming::ends`): until then its class is not final, which the
     /// rules read (`state.forming`), and the statement does not end while
@@ -314,16 +316,25 @@ impl<'s> Typing<'s> {
     ///
     /// # Errors
     ///
-    /// What the rule of a former refuses, and what `stands_at_declared`
-    /// refuses.
+    /// What the rule of a former refuses, what `stands_at_declared`
+    /// refuses, and `Malformed` where the member is declared otherwise
+    /// than ahead.
     pub fn declare_former(
         &mut self,
         member: Member,
         type_: &Typed,
-        declared: Option<Value>,
         parameters: u32,
         tag: Option<luminus_terms::TagWidth>,
     ) -> Result<InAttempt<Forming>, Refusal> {
+        let declared = match self.work().declaration(member) {
+            None => None,
+            Some(Declaration::Declared { type_ }) => Some(type_),
+            Some(_) => return Err(Wrong::malformed().into()),
+        };
+        let declared = match declared {
+            Some(declared) => Some(self.evaluate(declared, Environment::EMPTY)?),
+            None => None,
+        };
         self.write_former(member, type_, parameters, tag);
         self.former(type_.term, parameters)?;
         self.declares(true);
