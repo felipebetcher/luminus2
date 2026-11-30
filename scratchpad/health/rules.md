@@ -353,3 +353,20 @@ check what the search found, and names both.
 | `proofs.md#capturable` | rules | `conversion/src/judgment.rs`, `count/src/replay/captured.rs` | | searched |
 | `proofs.md#onevalue` | rules | `conversion/src/judgment.rs`, `checker_search/src/judgment.rs` (LUS3004) | | searched |
 | `proofs.md#the-classical-module` | rules | `classical.lus`; LUS4003 for a `match` on a proof of `Or` in code that runs (`count/src/replay/runs.rs`), LUS2029 for a `constant` stuck at choice | | searched |
+
+## concurrency.md (12 rules)
+
+| Rule | State | Places | What the code does, what is missing | How |
+|---|---|---|---|---|
+| `concurrency.md#concurrency` | no verdict | | Says where the tokens are declared. | read |
+| `concurrency.md#invariants` | rules | the content `P` of an `Invariant` is a `lowest tracked Type` by the library's declaration, refused by the levels (`theory.md#universes`, probe `theory-universes-lowest.lus`); `depth(P(name)) < level` by `conversion/src/judgment.rs` and `checker_search/src/judgment.rs` (LUS3006) | | searched |
+| `concurrency.md#invariants/an-atomic-invariant` | rules | `count/src/replay/region.rs` (the atomic region: one atomic instruction, LUS4024 `StepWhereOpened`), `typing/src/declarations.rs` `declared_class` (`Obligation::NoOpened`: a declaration that runs and takes or gives an `Opened`) | One engine of the replay. | read (region.rs comment, declarations.rs 54-100) |
+| `concurrency.md#invariants/a-sequential-invariant` | rules | `count/src/replay/region.rs` (LUS4029 `InstructionNotAdmitted`) | | read (comment) |
+| `concurrency.md#invariants/masks` | several | `rules` end of a block: `of_its_thread` (a field of a `type`, said at `checker/src/definition.rs:2624`, LUS4025); `checker_search/src/judgment.rs:246` (`NoMask` as a goal, LUS4025); `conversion/src/judgment.rs` (the walk); the other three places (state of `spawn`, content of an invariant, kept part of a `Trade`) by the library's types asking `NoMask` | One walk; two askers (the rules for a field of a `type`, the decider for a goal). | searched |
+| `concurrency.md#waits` | no verdict | | Introduces the section. | read |
+| `concurrency.md#waits/obligations` | rules | library (`threads.lus`: `spawn`, `make_signal`, `set_signal`); `rules/src/known.rs:552` (`Known::Obligations`); `typing/src/join.rs:346-390` (an `unbounded` loop carries `Obligations(_, .Nil)`) | The role table has `Obligations` and `Signal`, not `spawn`, `make_signal`, `set_signal`, `Below`, which `library.md#roles` lists as roles: they are read by their types alone. | searched |
+| `concurrency.md#waits/levels` | rules | library | | searched |
+| `concurrency.md#waits/a-wait` | rules | library (`Below(level, owed)` a hole of decided arithmetic) | | searched |
+| `concurrency.md#waits/a-turn-that-waits` | absent | none | No code reads a turn that waits: `checker/src/measure.rs` has no candidate for it, and no role names the signals a loop waits on (`names/src/role_table.rs`). The library's own `lock` (`mutex.lus:290`) is written `unbounded` for that reason ("the loop has no bound"). Same gap as `values.md#loop/how-it-ends`. No probe. | read (measure.rs comment, role table) |
+| `concurrency.md#atomics/facts-of-a-thread` | rules | `conversion/src/judgment.rs` (`Objective`), `typing/src/proposition.rs` (a fact of a thread is no proposition: a field not objective, LUS2047) | | searched |
+| `concurrency.md#atomics/orders` | rules | `atomic.lus` (the order a key, its proposition computed on the key), decided arithmetic (LUS3001) | | searched |
