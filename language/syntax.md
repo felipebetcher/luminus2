@@ -561,11 +561,8 @@ inverted: an application of it with an unknown argument, against a
 constructor, takes that branch ([Decided equality](proofs.md#decided-equality)). An equation
 still waiting when the definition ends is LUS2002 for the oldest unknown
 left. What reads an unknown not fixed yet waits for it, and is read once it
-is fixed, as where it stands. What must take its answer where it stands,
-with nothing in front of it to hold what it writes until later, presses
-the unknown there instead: the equations that wait on it are unified as a
-last step and its defaults given, as where its statement ends, and where
-that fixes nothing it is LUS2002 for that unknown, where it was left out.
+is fixed, as where it stands; what still waits on it when the definition
+ends says nothing of its own.
 
 **Holes.** `_` in place of an expression is a hole, found as a binder left out
 is, and LUS2002 where nothing fills it. It stands only where the value given

@@ -752,12 +752,6 @@ external with no equation", "stuck at `spin`, which may not end", "stuck at
 hole of the operation is not reported beside it. Evaluation works within the
 limits of the run ([Limits](errors.md#limits)). A call that is no term runs
 where it is written, in the order of its block, whatever its binder.
-Where code runs, `constant e` is computed in front of the statement it stands
-in, as a call that is no term is bound there ([Blocks](syntax.md#blocks)). One
-in a part that waits for a later part of its statement to give its type, as an
-entry of a tuple whose type a later argument fixes, is read once that type is
-known, past where its statement began: it is LUS2002, and is bound first,
-`c = constant e;`.
 
 **In code that runs** a value of `constant T` stands as its value form
 ([Values](compilation.md#values)). A value code that runs uses holds no token

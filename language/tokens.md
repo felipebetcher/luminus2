@@ -184,14 +184,7 @@ the order they are written. Where paths meet, what each path leaves is read
 there, so a request on it that waits is pressed the same way, and where the
 unknown is still not fixed the error is LUS2002 for that unknown, where it
 was left out, as where the definition ends; where it is fixed and the part
-asked is more than is held, LUS4019 at the request. A request with nothing
-in front of its statement to hold its moves, as where nothing runs, and one
-whose token is read where it stands, as a request where paths meet or the
-access a write that starts a cell takes, presses what it waits on the same
-way, and is answered as it is then ([Unification](syntax.md#unification)):
-a look whose token waited is answered as it would have been had the unknown
-been fixed before. So is a fact a move needs, as of a record mended or of a
-cell read off its bytes, decided where the move is written.
+asked is more than is held, LUS4019 at the request.
 
 ```
 big = at_most(n = _, sized = sized, p = p);   // `half_of(?n) <= p`: `?n` is fixed where the definition ends
