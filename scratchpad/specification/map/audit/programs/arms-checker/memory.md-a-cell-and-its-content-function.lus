@@ -1,0 +1,11 @@
+// memory.md, A cell and its content: "A `T` where a `Content(T)` is expected
+// is its `.Initialized`". The same value at `ghost function` is accepted (control).
+control = function () -> Unit {
+    c: ghost function (n: u64) -> u64 = function (n: u64) -> u64 { n };
+};
+function_form = function () -> Unit {
+    c: ghost Content(function (n: u64) -> u64) = function (n: u64) -> u64 { n };
+};
+lambda = function () -> Unit {
+    c: ghost Content(function (n: u64) -> u64) = function (y) { y };
+};

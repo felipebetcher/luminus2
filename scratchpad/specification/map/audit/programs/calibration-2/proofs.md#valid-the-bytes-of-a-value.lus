@@ -1,0 +1,10 @@
+// proofs.md, `Valid`, The bytes of a value: "A byte no rule reads fails the
+// hole, and the error names it."
+(Valid, to_bytes) = std.bytes;
+Pair = type { (left: u8, right: u16) };
+
+// The padding byte of a `Pair` read as a number: the hole fails, and the
+// message says "the bytes are not read as a value of this type" with no byte.
+padding = function (p: Pair) -> Valid(Array(u8, 4), to_bytes(p)) { _ };   // LUS3005, data: asked, reason
+// control: four numbers of a tuple
+four = function (p: (a: u8, b: u8, c: u8, d: u8)) -> Valid(Array(u8, 4), to_bytes(p)) { _ };

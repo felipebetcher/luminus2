@@ -1,0 +1,9 @@
+// memory.md, A cell and its content: "A `T` where a `Content(T)` is expected
+// is its `.Initialized`". The same value at `ghost Text` is accepted (control).
+(Text) = std.memory;
+control = function () -> Unit {
+    c: ghost Text = "abc";
+};
+string = function () -> Unit {
+    c: ghost Content(Text) = "abc";
+};

@@ -1,0 +1,512 @@
+{
+ "batch": "calibration-2",
+ "rules": [
+  {
+   "rule": "syntax.md#functions/what-no-lambda-captures",
+   "cases": 12,
+   "shown_as_the_text_says": 11,
+   "divergences": [],
+   "not_shown": [
+    {
+     "case": "a mention in the branch hypotheses of a `match`, and the family of an `ap`, is no capture",
+     "why": "the motive and the types of a binder, a lambda, a local function, a result and a `cast` were shown, but a branch hypothesis that mentions a captured fact needs a scrutinee that is no name and mentions only a path narrowed to a field, and the family of `congruence` is a lambda of the value position that the compiler judges as any lambda; no program separated them"
+    }
+   ],
+   "text_does_not_decide": [
+    {
+     "sentences": "language/syntax.md:898-902: 'a mention in a type position is no capture: the type of a binder, of a lambda or of a local function, a result type, the motive and branch hypotheses of a `match`, and the types of a `cast` and the family of an `ap`'. The list does not say a type given as an argument of a call.",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/syntax.md#functions-what-no-lambda-captures.lus (statements binding_type, type_argument)",
+     "compiler_says": "`m: ghost ReadsSeen(v, seen) = 0` in a lambda is accepted; `id_type(T = ReadsSeen(v, seen), t = 0)` in the same lambda is LUS4028 at `seen` (the same for `A = ...` and `B = ...` of `congruence`)"
+    },
+    {
+     "sentences": "language/syntax.md:883-888 'A lambda captures no variable ... Such a mention, in the body ... is LUS4028, in a lambda of any kind' and 898-902/906-910 'An erased lambda ... whose result is objective ... may capture anything of its scope'. A lambda that runs holds an erased lambda that mentions `seen`: the body of the outer lambda mentions it, inside a lambda that captures freely.",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/syntax.md#functions-what-no-lambda-captures.lus (statements runs_and_holds_a_ghost_lambda, runs_and_mentions)",
+     "compiler_says": "accepted: the capture is judged against the innermost lambda only (luminus_count/replay/captured.rs, Check::captured with innermost_lambda); the same mention written directly in the lambda that runs is LUS4028"
+    }
+   ]
+  },
+  {
+   "rule": "proofs.md#objective",
+   "cases": 12,
+   "shown_as_the_text_says": 9,
+   "divergences": [
+    {
+     "sentence": "on a type variable of any sort, an application of a variable or a projection, and a call that does not reduce, a fact `Objective` in scope answers.",
+     "where_in_text": "language/proofs.md:776-777",
+     "found_from": "the text",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#objective.lus",
+     "statement": "part_twice (and part_twice_in_a_tuple, part_twice_in_a_field_type)",
+     "text_says": "accepted: `o: Objective(T)` answers for `T` at each place `T` stands in `Pair(T, T)`, `(a: T, b: T)`, `Triple(T)`",
+     "compiler_says": "LUS9003: a fault of the compiler: the checker wrote a part of a proof its rule does not read. The same with `Splits(Pair(T, T))`, `Capturable(Pair(T, T))` and `Plain` of a record of two equal arrays",
+     "kind": "a fault of the compiler (LUS9003, LUS9004)",
+     "where_in_code": "luminus_checker_search/judgment.rs `judged` writes the term with one use of a fact for each part the walk reads (`used`), and luminus_typing/asked.rs `Asked::whole` refuses a part the rule did not ask for (Wrong::Unread); the rules' walk reads the same fact once for a repeated part (luminus_conversion/judgment.rs `fact_answering`). Not pinned down further.",
+     "control": "part_once: `Objective(Pair(T, Natural))` with the same fact is accepted; two_variables: `Objective(Pair(T, U))` with a fact for each is accepted"
+    },
+    {
+     "sentence": "one of class `ghost` or `tracked` is objective where it has an instance of `Objective`, and the premises of the instance hold",
+     "where_in_text": "language/proofs.md:769-771",
+     "found_from": "the code",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#objective.lus",
+     "statement": "boxed_twice",
+     "text_says": "accepted: `Box(Box(u64))` is objective by the instance of `Box`, whose premise `Objective(Box(u64))` holds by the same instance, whose premise `Objective(u64)` holds",
+     "compiler_says": "LUS2001 type mismatch: 'the instance the table gives here asks, through its premises, for itself: the chain of instances does not end'",
+     "kind": "refuses what the text accepts",
+     "where_in_code": "luminus_checker_asking/src/instances.rs `from_table`: a premise of the same slot as an ancestor is compared with the ancestor by `fit` both ways, and unknowns of the premise make the two fit; the text refuses only a goal that is one before it on the path (tokens.md, The table of instances)",
+     "control": "boxed_once: `Objective(Box(u64))` is accepted; boxed_in_a_tuple: `Objective(Box((a: Box(u64), b: Box(u64))))` is accepted (a tuple between the two Box heads); the same refusal with `Plain(Array(Array(u16, 2), 2))` (see proofs.md#valid/plain)"
+    },
+    {
+     "sentence": "A hole that fails is LUS3007, which names the token and where it stands: \"the content holds an `Access`: put it under `At`\".",
+     "where_in_text": "language/proofs.md:783-785",
+     "found_from": "the text",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#objective.lus",
+     "statement": "names_the_part",
+     "text_says": "LUS3007 whose message names the token that fails (an `Access`)",
+     "compiler_says": "LUS3007 '`_`, a part of `Cell(u64)`, depends on what a thread has seen' with data part = '_': a field whose type reads an earlier field is printed `_`; the same happens for `ArrayList(items = items)`",
+     "kind": "the message lacks what the text says",
+     "where_in_code": null,
+     "control": "written_directly: the same `Access(at, value)` asked directly names it, part = 'Access(at, .Initialized(value))'"
+    }
+   ],
+   "not_shown": [],
+   "text_does_not_decide": [
+    {
+     "sentences": "language/proofs.md:777-780 'a `Law(S)` that holds `plain: Objective(S)` answers for `S` wherever the `Law` is' against the capture of a value of type `S` in a lambda (syntax.md:894-896)",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#capturable.lus",
+     "compiler_says": "answers for a hole, refused at the lambda (recorded under proofs.md#capturable)"
+    }
+   ]
+  },
+  {
+   "rule": "proofs.md#capturable",
+   "cases": 5,
+   "shown_as_the_text_says": 3,
+   "divergences": [
+    {
+     "sentence": "A fact `Capturable` or `Objective` in scope answers for a part not decided, so only a generic definition writes it.",
+     "where_in_text": "language/proofs.md:801-802 (and 777-780 for the record field)",
+     "found_from": "a program of the repository",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#capturable.lus",
+     "statement": "by_field (also by_field_capturable, by_tuple); the repository program is tests/judgments/objective_in_a_field.lus, which marks no error",
+     "text_says": "accepted: the fact `plain: Objective(S)` is an erased field of a record in scope, a hypothesis, and answers for `x: S` captured by the lambda",
+     "compiler_says": "LUS4028 'a lambda captures a fact that is not objective: `x` is a fact that `Capturable` does not say any thread holds' at the `x` captured",
+     "kind": "refuses what the text accepts",
+     "where_in_code": "luminus_conversion/judgment.rs `facts_among`: the facts of a capture are the locals of its environment whose type is a judgment or a proposition; a record or tuple holding a judgment in a field is not opened (the decided hole opens it, luminus_checker_search/judgment.rs `judged` through `facts_of_head`)",
+     "control": "by_binder: the same fact as a binder is accepted; as_a_hole: the same record answers `Objective(S)` as a hole"
+    },
+    {
+     "sentence": "It is decided as `Objective` is.",
+     "where_in_text": "language/proofs.md:797-799",
+     "found_from": "the text",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#capturable.lus",
+     "statement": "part_twice",
+     "text_says": "accepted: `c: Capturable(T)` answers for both `T` of `Pair(T, T)`",
+     "compiler_says": "LUS9003: a fault of the compiler: the checker wrote a part of a proof its rule does not read",
+     "kind": "a fault of the compiler (LUS9003, LUS9004)",
+     "where_in_code": "same as proofs.md#objective, part_twice",
+     "control": "part_once: `Capturable(Pair(T, Natural))` is accepted"
+    }
+   ],
+   "not_shown": [],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "tokens.md#traits-and-instances",
+   "cases": 8,
+   "shown_as_the_text_says": 7,
+   "divergences": [],
+   "not_shown": [
+    {
+     "case": "'a call that names one runs that one': of two instances at one type a call runs the one it names",
+     "why": "the compiler builds no program, so what a call runs cannot be observed; only that both instances check and both can be named was shown"
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "syntax.md#match/refinement",
+   "cases": 8,
+   "shown_as_the_text_says": 7,
+   "divergences": [],
+   "not_shown": [
+    {
+     "case": "where the abstracted type of an expression scrutinee does not check, a type mismatch names what stayed unrefined",
+     "why": "every expected type I wrote abstracted the expression and checked; I found no type whose abstraction fails to check, so I could not reach the sentence's error"
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "syntax.md#match/the-hypotheses-of-a-branch",
+   "cases": 11,
+   "shown_as_the_text_says": 10,
+   "divergences": [],
+   "not_shown": [
+    {
+     "case": "a run where no declaration plays `Equal` or `Empty` states no hypothesis",
+     "why": "roles are declared only under `std` (library.md), so a program cannot omit them but with no library, where no hole can be written to witness the absence; a run with no library accepts a match on an indexed type, and shadowing `Equal` and `Empty` in the file leaves the hypotheses stated, as the text says"
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "proofs.md#decided-arithmetic/outcomes",
+   "cases": 7,
+   "shown_as_the_text_says": 5,
+   "divergences": [
+    {
+     "sentence": "Both sorts are decidable, and the procedure is complete on both. Without a product the goal holds, or the error is a counterexample (LUS3001)",
+     "where_in_text": "language/proofs.md:224-226",
+     "found_from": "the text",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#decided-arithmetic-outcomes.lus",
+     "statement": "part_less_self (and part_sum_less_self, rational_less_self, rational_sum_less_self, part_product_less_self, empty_from_nothing)",
+     "text_says": "LUS3001 with a counterexample: `a < a` holds of no value",
+     "compiler_says": "accepted: the hole `a < a` over `Part` or `Rational` is decided, so a proof of `Empty` follows (empty_from_nothing is accepted)",
+     "kind": "accepts what the text refuses",
+     "where_in_code": "luminus_decide (the search of the rational sort: simplex.rs strict facts, products.rs facts of products), reading `RationalLess(x, x)` as `top(x) * bottom(x) < top(x) * bottom(x)`; not pinned down further. The same goal over `Natural` and `Integer` is refused",
+     "control": "natural_less_self, integer_less_self, natural_sum_less_self: LUS3001 `a = 0`; part_closed_less, rational_closed_less, rational_shifted: LUS3001"
+    },
+    {
+     "sentence": "a natural number for each of the integer sort and `m/n` in lowest terms for each of the rational sort",
+     "where_in_text": "language/proofs.md:226-228",
+     "found_from": "the text",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#decided-arithmetic-outcomes.lus",
+     "statement": "prints_a_hole (also prints_a_hole_too, prints_a_constructor)",
+     "text_says": "LUS3001 with `m/n` for each atom of the rational sort",
+     "compiler_says": "LUS3001 with x = `_` (and `_ = Natural.Zero`), or x = `Rational.Zero`, in the data `values`",
+     "kind": "the message lacks what the text says",
+     "where_in_code": null,
+     "control": "prints_a_fraction: x = 1/2; prints_a_number: x = 0, y = 0"
+    }
+   ],
+   "not_shown": [],
+   "text_does_not_decide": [
+    {
+     "sentences": "language/proofs.md:225-227 'a natural number for each of the integer sort' against 150-152 'the integer sort, of `Natural` and `Integer`'",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#decided-arithmetic-outcomes.lus (integer_atom)",
+     "compiler_says": "`0 <= x` over `Integer` gives LUS3001 with x = -1; no natural number breaks that goal"
+    }
+   ]
+  },
+  {
+   "rule": "proofs.md#decided-arithmetic/the-facts-of-products",
+   "cases": 7,
+   "shown_as_the_text_says": 4,
+   "divergences": [
+    {
+     "sentence": "each fact that names a product or a factor ... times each proper divisor of the product",
+     "where_in_text": "language/proofs.md:217-218",
+     "found_from": "the code",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#decided-arithmetic-the-facts-of-products.lus",
+     "statement": "nine (and ten)",
+     "text_says": "accepted: `a <= 2` times the divisor `b*c*...*i` gives `a*b*...*i <= 2*b*...*i`",
+     "compiler_says": "LUS3008 'a product of numbers that are not closed is in play ... even with the facts of products'",
+     "kind": "refuses what the text accepts",
+     "where_in_code": "luminus_decide/src/products.rs `divisors`: DIVIDED = 8, a product of more than eight factors brings no divisor fact; the bound is silent, and the error says the facts of products were used",
+     "control": "eight: the same goal over eight factors is accepted"
+    }
+   ],
+   "not_shown": [
+    {
+     "case": "a fact that holds under a condition is multiplied with its condition by each proper divisor",
+     "why": "a goal that needs a guarded fact and cannot be proved without it was not found; the ones I wrote follow from the integer facts alone"
+    },
+    {
+     "case": "the set is read off the problem, not off the search",
+     "why": "not observable from a verdict: only a count of facts, which no message shows"
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "values.md#constants-and-keys/computing",
+   "cases": 7,
+   "shown_as_the_text_says": 3,
+   "divergences": [
+    {
+     "sentence": "Otherwise it is LUS2029, naming the head that stopped it: \"stuck at `input`, a parameter\", \"stuck at `puts`, an external with no equation\", \"stuck at `spin`, which may not end\", \"stuck at `fixed_integer_sum`, whose result does not fit\".",
+     "where_in_text": "language/values.md:758-761",
+     "found_from": "the text",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/values.md#constants-and-keys-computing.lus",
+     "statement": "stuck_external",
+     "text_says": "LUS2029 whose message says the head is an external with no equation (and, for another head, a definition that may not end)",
+     "compiler_says": "LUS2029 'stuck at `puts(1)`, a call that does not unfold: a declared function with no equation, a definition that may not end, or an action': one wording for the three causes, which does not say which one it is",
+     "kind": "the message lacks what the text says",
+     "where_in_code": null,
+     "control": "stuck_sum: the message says 'an operation whose result does not fit', as the text says of `fixed_integer_sum`"
+    },
+    {
+     "sentence": "That is the one error: the hole of the operation is not reported beside it.",
+     "where_in_text": "language/values.md:761-762",
+     "found_from": "the code",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/values.md#constants-and-keys-computing.lus",
+     "statement": "one_mistake",
+     "text_says": "one error for a call of a function the checker runs, given a variable of the program",
+     "compiler_says": "two errors at the one place: LUS2029 'stuck at `x`, a variable that is no key' and LUS2030 '`x` is a variable of the program'",
+     "kind": "two errors for one mistake",
+     "where_in_code": null,
+     "control": "control_key: `pick(n = x)` at a key is LUS2030 alone; control_constant: `constant x` is LUS2030 alone; stuck_sum is LUS2029 alone"
+    }
+   ],
+   "not_shown": [
+    {
+     "case": "evaluation works within the limits of the run (LUS9002 at a budget)",
+     "why": "a program that runs the default budget out costs about a minute of checking, and no run of a minute or less was allowed"
+    },
+    {
+     "case": "a call that is no term runs where it is written, in the order of its block, whatever its binder",
+     "why": "what runs is not observable: the compiler builds no program"
+    }
+   ],
+   "text_does_not_decide": [
+    {
+     "sentences": "language/values.md:758-759 'stuck at `input`, a parameter' (LUS2029) against 713-714 'a term that mentions a variable of the program there is LUS2030'",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/values.md#constants-and-keys-computing.lus (parameter)",
+     "compiler_says": "`constant input` with `input` a parameter is LUS2030"
+    },
+    {
+     "sentences": "language/values.md:755-758 'An array literal is a value form of the array type when its length is that of the type ... Otherwise it is LUS2029' against theory.md:631-633 'A term whose type does not convert with the type asked of it ... is a type mismatch, LUS2001'",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/values.md#constants-and-keys-computing.lus (too_long)",
+     "compiler_says": "`constant [1, 2, 3]` at `Array(u64, 2)` is LUS2001; at `Array(u64, 1 + 2)` it is accepted"
+    }
+   ]
+  },
+  {
+   "rule": "values.md#constants-and-keys/keys",
+   "cases": 12,
+   "shown_as_the_text_says": 10,
+   "divergences": [
+    {
+     "sentence": "Mentioning a variable of the caller it is LUS2030: \"`n` is a key: give it a constant\", listing the instances in scope for an instance.",
+     "where_in_text": "language/values.md:829-830",
+     "found_from": "the text",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/values.md#constants-and-keys-keys.lus",
+     "statement": "variable_instance",
+     "text_says": "LUS2030 whose message says the argument is a key and lists the instances in scope (by_one, by_two, by_three)",
+     "compiler_says": "LUS2030 '`item` is a variable of the program, and the checker computes this: give a key or a constant a closed term', data {name: item}: no list of instances",
+     "kind": "the message lacks what the text says",
+     "where_in_code": null,
+     "control": "variable_flag: the same LUS2030 for a plain key; from_the_table and named_constant: the instance key from the table, or by a name, is accepted"
+    },
+    {
+     "sentence": "Mentioning a variable of the caller it is LUS2030",
+     "where_in_text": "language/values.md:829-830",
+     "found_from": "the text",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/values.md#constants-and-keys-keys.lus",
+     "statement": "variable_instance",
+     "text_says": "one error, LUS2030, at the argument",
+     "compiler_says": "two errors at the argument: LUS2030 and LUS4021 'the type of the function calls through this binder: give it a definition or a function that runs no action'",
+     "kind": "two errors for one mistake",
+     "where_in_code": null,
+     "control": "variable_flag: LUS2030 alone for a key of type `Flag`"
+    }
+   ],
+   "not_shown": [],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "proofs.md#valid/the-length",
+   "cases": 6,
+   "shown_as_the_text_says": 2,
+   "divergences": [
+    {
+     "sentence": "The hole owes `Equal(length(bytes), size(T))` first",
+     "where_in_text": "language/proofs.md:663",
+     "found_from": "the code",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#valid-the-length.lus",
+     "statement": "two_empty",
+     "text_says": "LUS3005 for the length: two bytes for a `u8` (reason: the length of the bytes is not shown to be the size of the type)",
+     "compiler_says": "LUS3005 with reason 'the bytes are not read as a value of this type': the bytes are read first, the length is the field asked after",
+     "kind": "the message lacks what the text says",
+     "where_in_code": "luminus_checker_search/valid.rs `valid_value`: `laid.as_read` fails with NOT_READ before the field `long` is asked (NOT_LONG)",
+     "control": "two_numbers: two closed numbers for a `u8` give the length reason; one_empty has the right length and gives 'not read'"
+    },
+    {
+     "sentence": "LUS3005, with the counterexample of Decided arithmetic",
+     "where_in_text": "language/proofs.md:665-666",
+     "found_from": "the text",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#valid-the-length.lus",
+     "statement": "too_short",
+     "text_says": "LUS3005 for the length with the counterexample of Decided arithmetic",
+     "compiler_says": "LUS3005 'the length of the bytes is not shown to be the size of the type', data {asked, reason} only",
+     "kind": "the message lacks what the text says",
+     "where_in_code": null,
+     "control": "symbolic: the length of a symbolic list gives data {values, goal} too"
+    },
+    {
+     "sentence": "A type no bytes are a value of, or whose layout is not known, fails before.",
+     "where_in_text": "language/proofs.md:666-667",
+     "found_from": "the text",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#valid-the-length.lus",
+     "statement": "no_bytes",
+     "text_says": "LUS3005 saying no bytes are a value of a function type, before the length",
+     "compiler_says": "LUS3005 with the length reason: 'the length of the bytes is not shown to be the size of the type'",
+     "kind": "the message lacks what the text says",
+     "where_in_code": "luminus_checker_search/valid.rs `valid_value` reads NOT_WHOLE only for a type with no known layout or size, and a function type has both",
+     "control": "unknown: a type variable says 'no bytes are a value of this type: its layout is not known, or not whole'"
+    }
+   ],
+   "not_shown": [
+    {
+     "case": "bytes before the first stretch whose count is no number are read at their place; past it nothing is, but a stretch `contents(numbers(values))` that ends the list",
+     "why": "my lists with a stretch followed by bytes, or a stretch that does not end the list, were refused for a length I could not state exactly; I could not tell the stretch rule from the length rule in the one LUS3005"
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "proofs.md#valid/plain",
+   "cases": 11,
+   "shown_as_the_text_says": 8,
+   "divergences": [
+    {
+     "sentence": "an array of one whose cells have a byte",
+     "where_in_text": "language/proofs.md:655-656",
+     "found_from": "the text",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#valid-plain.lus",
+     "statement": "array_of_arrays (and array_of_arrays_of_arrays)",
+     "text_says": "accepted: an array of plain cells with a byte is plain, and an array is plain",
+     "compiler_says": "LUS2001 'the instance the table gives here asks, through its premises, for itself: the chain of instances does not end'",
+     "kind": "refuses what the text accepts",
+     "where_in_code": "luminus_checker_asking/src/instances.rs `from_table` (see proofs.md#objective, boxed_twice)",
+     "control": "array_of_integers and array_of_a_record are accepted"
+    },
+    {
+     "sentence": "Tuples and records of plain types are plain",
+     "where_in_text": "language/proofs.md:656-657",
+     "found_from": "the code",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#valid-plain.lus",
+     "statement": "record_of_two_arrays",
+     "text_says": "accepted: a record of two plain arrays is plain",
+     "compiler_says": "LUS9003: a fault of the compiler: the checker wrote a part of a proof its rule does not read",
+     "kind": "a fault of the compiler (LUS9003, LUS9004)",
+     "where_in_code": "same as proofs.md#objective, part_twice (the instance of the array is read twice)",
+     "control": "record_of_one_array and record_of_two_integers are accepted"
+    }
+   ],
+   "not_shown": [
+    {
+     "case": "`device.read` asks it",
+     "why": "needs a device and a cell; the program would test `device`, not `Plain`"
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "proofs.md#valid/the-bytes-of-a-value",
+   "cases": 10,
+   "shown_as_the_text_says": 9,
+   "divergences": [
+    {
+     "sentence": "A byte no rule reads fails the hole, and the error names it.",
+     "where_in_text": "language/proofs.md:580-581",
+     "found_from": "the text",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/proofs.md#valid-the-bytes-of-a-value.lus",
+     "statement": "padding",
+     "text_says": "LUS3005 naming the byte no rule reads (the padding of a `Pair` read as a number)",
+     "compiler_says": "LUS3005 'the bytes are not read as a value of this type', data {asked, reason}: no byte is named",
+     "kind": "the message lacks what the text says",
+     "where_in_code": "luminus_checker_search/valid.rs: the reason is the constant NOT_READ; no code names a byte",
+     "control": "four: four numbers of a tuple, accepted"
+    }
+   ],
+   "not_shown": [],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "proofs.md#decided-equality/constructors",
+   "cases": 8,
+   "shown_as_the_text_says": 7,
+   "divergences": [],
+   "not_shown": [
+    {
+     "case": "constructors are injective except `.Class` of a quotient: no rule takes `.Class` apart",
+     "why": "the program needs a quotient and a hole that would be decided by taking its class apart; repository test tests/equality/quotients.lus covers it (run, accepted as marked) but I wrote no program of my own"
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "theory.md#conversion-and-equality/equality",
+   "cases": 19,
+   "shown_as_the_text_says": 17,
+   "divergences": [
+    {
+     "sentence": "`Type`: two applications of one former | what its constructors hold ... `Phantom = type (T: Type) { Phantom }` ... a `type` whose fields do not name a parameter says nothing of it.",
+     "where_in_text": "language/theory.md:705, 735-737",
+     "found_from": "the text",
+     "program": "scratchpad/specification/map/audit/programs/calibration-2/theory.md#conversion-and-equality-equality.lus",
+     "statement": "as_a_result",
+     "text_says": "accepted: `Equal(Phantom(A), Phantom(B))` is what the constructor holds, nothing, so it holds",
+     "compiler_says": "LUS3002 'Phantom(A) and Phantom(B) are not proved equal by the equations in scope: they differ at argument 1', for the hole as the result and as a lemma; the same goal as a statement `same: Equal(...) = _;` is accepted, and given back after it is accepted",
+     "kind": "refuses what the text accepts",
+     "where_in_code": null,
+     "control": "as_a_binding and as_a_result_bound are accepted; holds_as_a_binding (a field that names the parameter) and different are LUS3002"
+    }
+   ],
+   "not_shown": [
+    {
+     "case": "floats, addresses and arrays are compared as the types they stand for",
+     "why": "needs a program that proves an equality of two floats or addresses by their representation; no hole or cast of mine separated it from plain equality"
+    }
+   ],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "proofs.md#decided-holes/one-constructor",
+   "cases": 4,
+   "shown_as_the_text_says": 4,
+   "divergences": [],
+   "not_shown": [],
+   "text_does_not_decide": []
+  },
+  {
+   "rule": "theory.md#universes/variance",
+   "cases": 13,
+   "shown_as_the_text_says": 3,
+   "divergences": [],
+   "not_shown": [
+    {
+     "case": "a level is irrelevant, covariant or invariant by where its terms name it",
+     "why": "levels are inferred and never written; the only visible effect is a cycle (LUS2006), and no program of mine separated one class from another"
+    },
+    {
+     "case": "two calls of one definition are one where their arguments and non-irrelevant levels are one, binder levels aside",
+     "why": "as above: no verdict differs"
+    },
+    {
+     "case": "two mentions of a `type`, its former or a constructor are one where arguments and invariant and covariant levels are one",
+     "why": "as above"
+    },
+    {
+     "case": "one mention fits another where its covariant levels are at most the other's",
+     "why": "as above"
+    },
+    {
+     "case": "a lemma is compared by its body",
+     "why": "as above"
+    },
+    {
+     "case": "conversion makes two sorts it meets one level",
+     "why": "as above"
+    },
+    {
+     "case": "a mark on `Type` other than `lowest` does not change its level",
+     "why": "as above"
+    },
+    {
+     "case": "no sort is impredicative",
+     "why": "I could not write a program that closes a cycle inside one block by a sort; `Box(Type)` holding `Box(Type)` is accepted at two instances, which the text allows"
+    },
+    {
+     "case": "the equality a `cast` is along, and its `ap`, add no constraint",
+     "why": "as above: no verdict differs"
+    },
+    {
+     "case": "the global of a `type` statement is its former applied to its parameters, whose binders are read nowhere",
+     "why": "as above"
+    }
+   ],
+   "text_does_not_decide": []
+  }
+ ]
+}

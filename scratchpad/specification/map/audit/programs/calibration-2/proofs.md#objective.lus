@@ -1,0 +1,33 @@
+// proofs.md, `Objective`. Each statement below is the one a divergence is
+// recorded on, with its control beside it.
+
+(Pointer, Access) = std.memory;
+
+// --- A fact `Objective(T)` in scope answers for a type variable, wherever
+// it stands in the type asked: a part read twice faults the checker
+// (LUS9003, "the checker wrote a part of a proof its rule does not read").
+Pair = type (A: Type, B: Type) { (first: A, second: B) };
+Triple = type (A: Type) { (a: A, b: A) };
+part_once = function (T: Type, o: Objective(T)) -> Objective(Pair(T, Natural)) { _ };
+part_twice = function (T: Type, o: Objective(T)) -> Objective(Pair(T, T)) { _ }; // LUS9003
+part_twice_in_a_tuple = function (T: Type, o: Objective(T)) -> Objective((a: T, b: T)) { _ }; // LUS9003
+part_twice_in_a_field_type = function (T: Type, o: Objective(T)) -> Objective(Triple(T)) { _ }; // LUS9003
+two_variables = function (T: Type, U: Type, o: Objective(T), p: Objective(U)) -> Objective(Pair(T, U)) { _ };
+
+// --- A declared former of class `tracked` with an instance whose premise is
+// `Objective` of its argument: `Box(Box(u64))` asks the premise at
+// `Box(u64)`, a goal that is not one above it; the checker refuses it with
+// LUS2001, "the chain of instances does not end".
+external Box: function (T: Type) -> tracked Type;
+#[instance]
+external box_objective: function (T: Type, objective: Objective(T)) -> Objective(Box(T));
+boxed_once: Objective(Box(u64)) = _;
+boxed_twice: Objective(Box(Box(u64))) = _; // LUS2001
+boxed_in_a_tuple: Objective(Box((a: Box(u64), b: Box(u64)))) = _;
+
+// --- "A hole that fails is LUS3007, which names the token and where it
+// stands". Where the token's type reads an earlier field, the message names
+// it `_`.
+Cell = type (T: Type) { (at: Pointer(T), value: ghost T, read: Access(at, value)) };
+names_the_part: Objective(Cell(u64)) = _; // LUS3007, part = "_"
+written_directly = function (T: Type, at: Pointer(T), value: ghost T) -> Objective(Access(at, value)) { _ }; // LUS3007, part = "Access(at, .Initialized(value))"

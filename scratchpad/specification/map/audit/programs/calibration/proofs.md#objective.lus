@@ -1,0 +1,19 @@
+(Pointer, Access) = std.memory;
+(View, In) = std.atomic;
+
+// "A hole that fails is LUS3007, which names the token and where it stands: ..."
+// (language/proofs.md:783-785)
+// Text: the message names the token. The token is an `Access` that reads the field `a`
+// before it; the message names the part `_` (data: type="(n: Natural, a: ghost u64,
+// acc: Access(at, .Initialized(a)))" part="_").
+token_reads_an_earlier_field = function (at: Pointer(u64)) -> Objective((n: Natural, a: ghost u64, acc: Access(at, a))) { _ };
+// Control: the token of a field that reads no earlier field is named (part="Access(at, .Uninitialized)").
+token_reads_no_field = function (at: Pointer(u64)) -> Objective((n: Natural, acc: Access(at, .Uninitialized))) { _ };
+// Control: a type of constructors, the same: named when the token reads no field
+// (part="Access(at, .Uninitialized)"), and `_` when it does.
+Holder = type (at: Pointer(u64)) { Mk(content: ghost u64, a: Access(at, content), n: Natural) };
+holder_reads_an_earlier_field = function (at: Pointer(u64)) -> Objective(Holder(at)) { _ };
+Holder2 = type (at: Pointer(u64)) { Mk(n: Natural, a: Access(at, .Uninitialized)) };
+holder_reads_no_field = function (at: Pointer(u64)) -> Objective(Holder2(at)) { _ };
+// Control: the token directly, named.
+token_alone = function (at: Pointer(u64), a: ghost u64) -> Objective(Access(at, a)) { _ };

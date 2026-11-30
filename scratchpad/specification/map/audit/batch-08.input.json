@@ -1,0 +1,288 @@
+{
+ "batch": "batch-08",
+ "rules": [
+  {
+   "rule": "concurrency.md#concurrency",
+   "text": "language/concurrency.md:1-6",
+   "lines": 4,
+   "programs_that_name_it": [
+    "tests/concurrency/spawned.lus"
+   ],
+   "links_to": [],
+   "modules_of_the_compiler": []
+  },
+  {
+   "rule": "concurrency.md#invariants/masks",
+   "text": "language/concurrency.md:50-80",
+   "lines": 25,
+   "programs_that_name_it": [
+    "tests/concurrency/kept_part.lus",
+    "tests/concurrency/spawned.lus"
+   ],
+   "links_to": [
+    "syntax.md#functions",
+    "theory.md#what-a-type-is-made-of"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/definition.rs",
+    "luminus_checker_search/judgment.rs",
+    "luminus_conversion/judgment.rs",
+    "luminus_work/run.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#a-cell-and-its-content",
+   "text": "language/memory.md:66-87",
+   "lines": 18,
+   "programs_that_name_it": [
+    "tests/memory/full_variant.lus",
+    "tests/memory/uninitialized_as_a_value.lus"
+   ],
+   "links_to": [
+    "library.md#roles",
+    "proofs.md#decided-arithmetic",
+    "syntax.md#definitions"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_tokens/called.rs",
+    "luminus_typing/cells.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#an-index",
+   "text": "language/memory.md:368-396",
+   "lines": 24,
+   "programs_that_name_it": [
+    "tests/memory/index_record.lus"
+   ],
+   "links_to": [
+    "proofs.md#decided-arithmetic",
+    "proofs.md#decided-equality",
+    "proofs.md#equal-types",
+    "syntax.md#match",
+    "theory.md#conversion-and-equality"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_tokens/mend.rs",
+    "luminus_typing/cells.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#arrays",
+   "text": "language/memory.md:446-494",
+   "lines": 41,
+   "programs_that_name_it": [
+    "tests/equality/array_contents.lus"
+   ],
+   "links_to": [
+    "compilation.md#layout",
+    "library.md#the-stack",
+    "proofs.md#decided-arithmetic",
+    "proofs.md#decided-equality",
+    "proofs.md#valid",
+    "values.md#constants-and-keys",
+    "values.md#literals"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/arrays.rs",
+    "luminus_checker_search/equality.rs",
+    "luminus_checker_tokens/checked.rs",
+    "luminus_conversion/class.rs",
+    "luminus_conversion/convert.rs",
+    "luminus_conversion/layout.rs",
+    "luminus_count/log.rs",
+    "luminus_terms/form.rs",
+    "luminus_typing/cells.rs",
+    "luminus_work/run.rs"
+   ]
+  },
+  {
+   "rule": "memory.md#at-an-index",
+   "text": "language/memory.md:508-606",
+   "lines": 83,
+   "programs_that_name_it": [
+    "tests/equality/array_contents.lus"
+   ],
+   "links_to": [
+    "proofs.md#decided-equality",
+    "theory.md#conversion-and-equality",
+    "tokens.md#the-search-for-tokens"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/places.rs",
+    "luminus_checker_asking/addresses.rs",
+    "luminus_checker_tokens/sliced.rs"
+   ]
+  },
+  {
+   "rule": "proofs.md#proofs",
+   "text": "language/proofs.md:1-28",
+   "lines": 25,
+   "programs_that_name_it": [
+    "tests/propositions/one_constructor.lus"
+   ],
+   "links_to": [
+    "concurrency.md#invariants",
+    "proofs.md#capturable",
+    "proofs.md#decided-arithmetic",
+    "proofs.md#decided-equality",
+    "proofs.md#no-size",
+    "proofs.md#objective",
+    "proofs.md#onevalue",
+    "proofs.md#splits",
+    "proofs.md#the-classical-module",
+    "proofs.md#valid",
+    "syntax.md#functions",
+    "syntax.md#match"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_asking/unify.rs",
+    "luminus_terms/builder.rs",
+    "luminus_terms/form.rs",
+    "luminus_typing/asked.rs",
+    "luminus_typing/decided.rs"
+   ]
+  },
+  {
+   "rule": "proofs.md#decided-equality/inversion",
+   "text": "language/proofs.md:383-393",
+   "lines": 10,
+   "programs_that_name_it": [
+    "tests/equality/inversion.lus"
+   ],
+   "links_to": [],
+   "modules_of_the_compiler": [
+    "luminus_checker_asking/unify.rs",
+    "luminus_checker_search/equality.rs"
+   ]
+  },
+  {
+   "rule": "proofs.md#decided-equality/fixed-arguments",
+   "text": "language/proofs.md:414-424",
+   "lines": 10,
+   "programs_that_name_it": [
+    "tests/tokens/cells.lus"
+   ],
+   "links_to": [
+    "memory.md#at-an-index",
+    "proofs.md#decided-arithmetic",
+    "tokens.md#the-search-for-tokens"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_tokens/request.rs"
+   ]
+  },
+  {
+   "rule": "proofs.md#equal-types",
+   "text": "language/proofs.md:460-497",
+   "lines": 33,
+   "programs_that_name_it": [
+    "tests/equality/cases_written_back.lus"
+   ],
+   "links_to": [
+    "compilation.md#values",
+    "proofs.md#decided-arithmetic",
+    "proofs.md#decided-equality"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/casts.rs",
+    "luminus_checker_search/deciders.rs",
+    "luminus_checker_tokens/checked.rs",
+    "luminus_checker_tokens/proof_casts.rs"
+   ]
+  },
+  {
+   "rule": "theory.md#universes/blocks",
+   "text": "language/theory.md:562-586",
+   "lines": 23,
+   "programs_that_name_it": [
+    "tests/computation/polymorphic.lus"
+   ],
+   "links_to": [],
+   "modules_of_the_compiler": [
+    "luminus_cli/order.rs",
+    "luminus_levels/variance.rs",
+    "luminus_names/blocks.rs"
+   ]
+  },
+  {
+   "rule": "theory.md#conversion-and-equality/declared-formers",
+   "text": "language/theory.md:677-686",
+   "lines": 9,
+   "programs_that_name_it": [
+    "tests/tokens/open_arguments.lus"
+   ],
+   "links_to": [
+    "syntax.md#application",
+    "syntax.md#match",
+    "theory.md#universes"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_asking/unify.rs",
+    "luminus_conversion/convert.rs",
+    "luminus_conversion/unify.rs"
+   ]
+  },
+  {
+   "rule": "theory.md#conversion-and-equality/cast",
+   "text": "language/theory.md:800-812",
+   "lines": 12,
+   "programs_that_name_it": [
+    "tests/equality/casts.lus"
+   ],
+   "links_to": [],
+   "modules_of_the_compiler": [
+    "luminus_checker/casts.rs",
+    "luminus_checker_tokens/checked.rs",
+    "luminus_checker_tokens/proof_casts.rs",
+    "luminus_conversion/cast.rs",
+    "luminus_terms/form.rs",
+    "luminus_typing/equality.rs"
+   ]
+  },
+  {
+   "rule": "theory.md#conversion-and-equality/rules-of-computation",
+   "text": "language/theory.md:860-933",
+   "lines": 68,
+   "programs_that_name_it": [
+    "tests/computation/computed_as_defined.lus",
+    "tests/meetings/computations.lus"
+   ],
+   "links_to": [
+    "proofs.md#decided-arithmetic",
+    "proofs.md#decided-equality",
+    "proofs.md#decided-holes",
+    "proofs.md#equal-types",
+    "theory.md#universes"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/definition.rs",
+    "luminus_checker_search/conditional.rs",
+    "luminus_conversion/computation.rs",
+    "luminus_conversion/equation.rs",
+    "luminus_work/rules_in_force.rs",
+    "luminus_writer/rule_stands.rs"
+   ]
+  },
+  {
+   "rule": "theory.md#conversion-and-equality/rules-of-a-goal",
+   "text": "language/theory.md:934-955",
+   "lines": 21,
+   "programs_that_name_it": [
+    "tests/computation/rules_of_a_goal.lus"
+   ],
+   "links_to": [
+    "proofs.md#decided-holes",
+    "theory.md#what-a-type-is-made-of"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/definition.rs",
+    "luminus_checker_search/conditional.rs",
+    "luminus_rules/known.rs",
+    "luminus_terms/form.rs",
+    "luminus_work/rules_in_force.rs",
+    "luminus_writer/rule_stands.rs"
+   ]
+  }
+ ]
+}

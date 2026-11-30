@@ -1,0 +1,986 @@
+{
+ "batch": "arms-checker",
+ "tables": [
+  {
+   "table": "compiler/crates/luminus_checker/src/definition.rs:1206",
+   "function": "laid_out_former",
+   "decides": "Which declared formers of the library the backend's table lays out (Byte, Pointer, Thread, Array, Unaligned, Float) and so are not laid out by the class rule.",
+   "rule": "compilation.md#layout",
+   "falls_in_the_catch_all": [
+    "Access",
+    "Shell",
+    "and in the function as written, the other 280 of the 288 roles (only Access and Shell reach it: the one caller, definition.rs:1456, passes Thread, Shell, Access, Pointer, Byte, Unaligned, Float; Array has its own arm above it)"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"A field held at `ghost` or `tracked` has no byte\" and \"`Text` has no layout of its own, and neither has any other declared type of class `free` or `linear` that the table does not hold\" (language/compilation.md:22-23, 38-40). Access and Shell are `tracked` (memory.md:951-952), so no table row is the text's answer for them.",
+   "hidden": [],
+   "variants_in_the_catch_all": 2,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker/src/definition.rs:1212",
+   "function": "laid_out_former",
+   "decides": "Which declared formers a record in a cell reads as a Pointer, an Access or a Shell (the three formers the cut, the mend and the view of a cell are built in for).",
+   "rule": "memory.md#a-cell-and-its-content",
+   "falls_in_the_catch_all": [
+    "Byte",
+    "Thread",
+    "Unaligned",
+    "Float",
+    "and Array only if it were passed (it has its own arm at the caller)"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"`Pointer` and `Array` name them, and a new record adds no `external`.\" and \"The same cut and mend take a token of another former through its instance of `Divisible`, with no shell, or of `Shelled`\" (language/memory.md:947-951): a former other than the three is read through an instance of the library, not through this kind, so no other answer is the text's.",
+   "hidden": [],
+   "variants_in_the_catch_all": 4,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker/src/expression.rs:1043",
+   "function": "initialized",
+   "decides": "Which written forms are a constructor of T (so taken at T when a Content(T) is expected); a form that is no constructor is checked against the Content as it stands unless it is a literal form listed after.",
+   "rule": "memory.md#a-cell-and-its-content",
+   "falls_in_the_catch_all": [
+    "Name",
+    "Number",
+    "Float",
+    "String",
+    "Hole",
+    "Sort",
+    "SelfValue",
+    "SelfType",
+    "Marked",
+    "TupleType",
+    "Tuple",
+    "List",
+    "Array",
+    "Block",
+    "Type",
+    "Function",
+    "Lambda",
+    "Match",
+    "Loop",
+    "Operation",
+    "Error",
+    "(Number, Float, Tuple, List and Array are then taken at T by the matches! after the table; Name and Operand are inferred; every other falls to the check against Content)"
+   ],
+   "verdict": "a case is hidden",
+   "sentence": "\"A `T` where a `Content(T)` is expected is its `.Initialized`, and so is a constructor of `T` or a call whose type only that place fixes, taken at `T`.\" (language/memory.md:79-80)",
+   "hidden": [
+    {
+     "case": "an operation (Expression::Operation) at Content(T)",
+     "text_says": "a value of T where Content(T) is expected is its .Initialized, so `ghost Content(Natural) = 1 + 2` is accepted as `ghost Natural = 1 + 2` is",
+     "program": "scratchpad/specification/map/audit/programs/arms-checker/memory.md-a-cell-and-its-content-operation.lus",
+     "statement": "operation",
+     "compiler_says": "error[LUS2001]: type mismatch: expected `Content(Natural)`, found `Natural` (the control at ghost Natural is accepted)"
+    },
+    {
+     "case": "a string literal (Expression::String) at Content(Text)",
+     "text_says": "`ghost Content(Text) = \"abc\"` is accepted as `ghost Text = \"abc\"` is",
+     "program": "scratchpad/specification/map/audit/programs/arms-checker/memory.md-a-cell-and-its-content-string.lus",
+     "statement": "string",
+     "compiler_says": "error[LUS2001]: type mismatch: expected `Content(Text)`, found `Text`"
+    },
+    {
+     "case": "a function form and a lambda (Expression::Function, Expression::Lambda) at Content(function type)",
+     "text_says": "a function value at Content of its type is its .Initialized",
+     "program": "scratchpad/specification/map/audit/programs/arms-checker/memory.md-a-cell-and-its-content-function.lus",
+     "statement": "function_form and lambda",
+     "compiler_says": "error[LUS2001]: expected `Content(function (n: u64) -> u64)`, found `function (n: u64) -> u64`; and for the lambda: a function stands where no function is expected"
+    }
+   ],
+   "variants_in_the_catch_all": 21,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker/src/expression.rs:1535",
+   "function": "operand",
+   "decides": "Whether the head of an operand is `Self`, or the label of a `type` that closes over locals, so that it is applied to the locals it closes over before the call that follows it.",
+   "rule": "syntax.md#inductive-types",
+   "falls_in_the_catch_all": [
+    "Number",
+    "Float",
+    "String",
+    "Hole",
+    "Sort",
+    "Constructor",
+    "Marked",
+    "Operand",
+    "UnnamedConstructor",
+    "TupleType",
+    "Tuple",
+    "List",
+    "Array",
+    "Block",
+    "Type",
+    "Function",
+    "Lambda",
+    "Match",
+    "Loop",
+    "Operation",
+    "Error",
+    "and Name that is no label of a closed type is covered by its own arm (answers None through the label)"
+   ],
+   "verdict": "not of the language",
+   "sentence": null,
+   "hidden": [],
+   "variants_in_the_catch_all": 21,
+   "could_be_written_out": true,
+   "note": "How the checker applies a local type to the locals it closes over is a device of the checker; the text (syntax.md:776) speaks only of how positivity reads such a type. A head that is not a name or Self cannot be the label of a type. The text gives no other answer to any of these."
+  },
+  {
+   "table": "compiler/crates/luminus_checker/src/measure.rs:353",
+   "function": "tests_of",
+   "decides": "Where the walk of a loop or function body, looking for the tests `a < b` that give the candidates of an inferred measure, goes on: through the children of any node that is not a `match`, a block, or a nested loop, function or lambda.",
+   "rule": "values.md#how-it-ends",
+   "falls_in_the_catch_all": [
+    "every NodeKind but Function, Lambda, Loop, Match and Block (43 of 48): the walk takes their children and finds no test of their own. The catch-all answers nothing: it is the traversal, and `work.extend(statement.children(at))` follows it."
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"`truncated_difference(natural(b), natural(a))` for each test `a < b` with a side that leaves\" (language/values.md:555-556): a test is one a `match` or a binding with `else` takes apart (the node kinds the arms name); no other node kind is a test, and a nested function, lambda or loop has its own tests (explicit arm).",
+   "hidden": [],
+   "variants_in_the_catch_all": 43,
+   "could_be_written_out": false,
+   "note": "Writing 43 kinds out would add nothing: the arm is the descent into children, and a new kind has children walked by default, which is the right answer for any kind that is not a test."
+  },
+  {
+   "table": "compiler/crates/luminus_checker/src/places.rs:94",
+   "function": "Step::of",
+   "decides": "Which postfixes are a step of a path of a place (a field, an index, a dereference) and which end the place.",
+   "rule": "memory.md#paths",
+   "falls_in_the_catch_all": [
+    "Call",
+    "Pointer",
+    "Break",
+    "UnnamedConstructor",
+    "Error"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"`.pointer` gives the address of a place, comes last, and touches no access.\" (language/memory.md:168-169); a call, a constructor after an operand and `.break` are not steps (syntax.md:92-97). The one caller (expression.rs:1659) answers each of the five explicitly after a None: Pointer, Call, UnnamedConstructor, Break (LUS2011 NoSuchField), and an error for the rest.",
+   "hidden": [],
+   "variants_in_the_catch_all": 5,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker/src/rows.rs:1209",
+   "function": "branch",
+   "decides": "Whether the branch of a split hands the scrutinee back to the rows: the default branch of a local, or of the root of the scrutinee (and which use of it the branch makes). Any other branch has nothing to hand back.",
+   "rule": "syntax.md#match/usage",
+   "falls_in_the_catch_all": [
+    "a branch of a constructor (offer.given_back is None)",
+    "a default branch at a place that is not the root and whose value is no local of the scope"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"A catch-all branch does not take the value apart: its name is the scrutinee, and where the scrutinee is used once the one use is the branch's to make, through that name. Usage is counted per branch, and the branches agree.\" (language/syntax.md:1070-1073). A constructor branch has no such name. A catch-all nested in a pattern at a field was tried: `.Both(first = other, second)` takes `first` once (accepted), twice (LUS4001), and `_` leaves it unused (LUS4001), as the text says.",
+   "hidden": [],
+   "variants_in_the_catch_all": 2,
+   "could_be_written_out": false,
+   "note": "The match is over a pair (Place, Option), so the catch-all holds combinations; the first is every constructor branch, the second the default branch at a place that is neither a live local nor the root."
+  },
+  {
+   "table": "compiler/crates/luminus_checker/src/rows.rs:2287",
+   "function": "has_sides",
+   "decides": "Whether a pattern has an or-pattern at any depth.",
+   "rule": "syntax.md#match/rows",
+   "falls_in_the_catch_all": [
+    "Name",
+    "Hole",
+    "Constructor with no entries written (fields: None)",
+    "Error"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"Patterns nest, and `p | q` binds the same names at the same types in both (LUS2056).\" (language/syntax.md:1161-1162). A pattern with no entries (a bare name, `_`, `.Yes`) holds no pattern inside it, so it has no side.",
+   "hidden": [],
+   "variants_in_the_catch_all": 4,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker/src/rows.rs:2415",
+   "function": "opens",
+   "decides": "The name a pattern that opens a record writes, to find the constructor of the record it names: a tuple pattern on a tuple, the constructor of the record on a record.",
+   "rule": "syntax.md#match/patterns",
+   "falls_in_the_catch_all": [
+    "UnnamedConstructor (the case the arm really answers: the constructor with no name, written None)",
+    "Name",
+    "Hole",
+    "Alternatives",
+    "As",
+    "Error (these reach `opens` only if a row test is not a constructor or a tuple; the rows give it constructor and tuple patterns only)"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"A constructor in a pattern is `.name`, or `.(...)` where it has no name (no look-through, Application).\" (language/syntax.md:1157-1158). Tried: `.(…)` on a record with a named constructor is LUS2024, `.Pair(…)` on a record with none is LUS2024, `.(…)` on a nameless record is accepted.",
+   "hidden": [],
+   "variants_in_the_catch_all": 6,
+   "could_be_written_out": true,
+   "note": "The arm that does the work for the pattern `.(...)` is the catch-all; written out, `UnnamedConstructor => None` would say it, and the rest would be unreachable."
+  },
+  {
+   "table": "compiler/crates/luminus_checker/src/rows.rs:2463",
+   "function": "same_names",
+   "decides": "The names a pattern binds, to refuse an or-pattern whose sides bind different names.",
+   "rule": "syntax.md#match/rows",
+   "falls_in_the_catch_all": [
+    "Hole",
+    "Constructor with no entries written (fields: None)",
+    "Error"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"`p | q` binds the same names at the same types in both (LUS2056)\" (language/syntax.md:1161-1162): `_`, a bare constructor and an error bind no name.",
+   "hidden": [],
+   "variants_in_the_catch_all": 3,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_asking/src/function_drivers.rs:84",
+   "function": "argument_holes",
+   "decides": "Which `_` of the type of a parameter stand in the place of an argument, each a new binder with no name.",
+   "rule": "syntax.md#application/_-in-a-signature",
+   "falls_in_the_catch_all": [
+    "Name",
+    "Number",
+    "Float",
+    "String",
+    "Sort",
+    "SelfValue",
+    "SelfType",
+    "Constructor",
+    "UnnamedConstructor",
+    "TupleType",
+    "Tuple",
+    "List",
+    "Array",
+    "Block",
+    "Type",
+    "Function",
+    "Lambda",
+    "Match",
+    "Loop",
+    "Operation",
+    "Error",
+    "and Hole where no call has it for an entry"
+   ],
+   "verdict": "a case is hidden",
+   "sentence": "\"In the type of a parameter, `_` in the place of an argument of class `ghost` is a new binder with no name\" (language/syntax.md:488-489); \"The entries of a call, a constructor, a tuple value and a pattern stand in the order of the declaration, at every callee\" (syntax.md:326-327), so the entries of a constructor are its arguments.",
+   "hidden": [
+    {
+     "case": "UnnamedConstructor as an expression: the entries of `.(a = 1, b = _)` are the arguments of the constructor, as those of `.Pair(a = 1, b = _)` and `Plain.(a = 1, b = _)` (both arms above: Operand with a Call or UnnamedConstructor postfix) are",
+     "text_says": "the `_` is a new binder with no name, as with the same constructor written with its name or with the type before it",
+     "program": "scratchpad/specification/map/audit/programs/arms-checker/syntax.md-underscore-in-a-signature-constructor-entries.lus",
+     "statement": "unnamed_constructor",
+     "compiler_says": "error[LUS2002]: cannot infer: nothing fixes the value of this `_`: write it (the controls control_named and control_plain are accepted)"
+    },
+    {
+     "case": "Tuple value as an expression: `(a = 1, b = _)` (the text lists a tuple value among the things whose entries stand in order at a callee; whether its entries are the arguments of a signature is less plain than the constructor's)",
+     "text_says": "the same as for a constructor, if the entries of a tuple value are arguments",
+     "program": "scratchpad/specification/map/audit/programs/arms-checker/syntax.md-underscore-in-a-signature-constructor-entries.lus",
+     "statement": "tuple_value",
+     "compiler_says": "error[LUS2002]: cannot infer: nothing fixes the value of this `_`: write it"
+    }
+   ],
+   "variants_in_the_catch_all": 21,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_asking/src/token_requests.rs:61",
+   "function": "headed",
+   "decides": "Whether the type of a token request has a head the search compares: a declared former or constructor called (Rigid), a type variable (Local), or a spine that does not reduce (Neutral).",
+   "rule": "tokens.md#the-search-for-tokens",
+   "falls_in_the_catch_all": [
+    "Sort",
+    "FunctionType",
+    "Function",
+    "TupleType",
+    "Tuple",
+    "Unknown",
+    "Literal"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"The head of a request is what its type reduces to at its head: a declared former, the former of a type, a type variable ..., a projection that does not reduce ..., or a match or a statement that waits on a variable ... A request is a type, and one that computes to no former is answered as any other.\" (language/tokens.md:65-70). A sort and a function type have none of these heads: tried, a request `f: tracked function (n: u64) -> u64 = _` and `T: tracked Type = _` are `cannot infer` (LUS2002), as any other binder left out. A tuple type request is built from its fields by the search elsewhere (tests/tokens/heads.lus, `built`; tried `p: (a: Tok(0), b: Tok(1)) = _` accepted) and a type waiting on an unknown is the case `by_later_argument` of that test.",
+   "hidden": [],
+   "variants_in_the_catch_all": 7,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_asking/src/token_requests.rs:82",
+   "function": "headed",
+   "decides": "The root of the spine a request's type is: a local, a definition or a member that does not unfold.",
+   "rule": "tokens.md#the-search-for-tokens",
+   "falls_in_the_catch_all": [
+    "Unknown",
+    "Cast",
+    "Unopened",
+    "Ap",
+    "Join",
+    "Decided"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"The head of a request is what its type reduces to at its head: a declared former, the former of a type, a type variable such as `inner: P`, a projection that does not reduce, ... or a `match` or a statement that waits on a variable\" (language/tokens.md:65-68): a stuck cast, an `ap`, a join point, a decided hole or an unopened term is none of the heads named, so \"answered as any other\" (line 69); a spine on an unknown is the request that waits (\"A type that waits on an unknown waits for it\", line 74-75), tried in tests/tokens/heads.lus `by_later_argument`.",
+   "hidden": [],
+   "variants_in_the_catch_all": 6,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_asking/src/token_requests.rs:91",
+   "function": "headed",
+   "decides": "The function a spine's last call is applied to, given what is under it and what stands at its head.",
+   "rule": "tokens.md#the-search-for-tokens",
+   "falls_in_the_catch_all": [
+    "(None, Definition) and (None, Unknown | Cast | Unopened | Ap | Join | Decided): none reaches it, since `Definition` with a call and nothing under it returns as the former of a type before, and the other heads returned None at the root match (table token_requests.rs:82)"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "No program reaches it: the match on shape.head above (token_requests.rs:82) returned Ok(None) for every head but Local, Definition and Member, and a Definition with a call and nothing under it returned as a former (token_requests.rs:72-80). Its two root arms are then the only ones with `of` None.",
+   "hidden": [],
+   "variants_in_the_catch_all": 7,
+   "could_be_written_out": true,
+   "note": "Written as a match over the roots the previous match kept (Local, Member), the arm that cannot be reached would not exist."
+  },
+  {
+   "table": "compiler/crates/luminus_checker_asking/src/token_requests.rs:238",
+   "function": "read",
+   "decides": "Which binders of the former of a request play a role the search reads: the first `Pointer(_)` is the address, the first `Part` its part, the first `Content` its content.",
+   "rule": "tokens.md#the-search-for-tokens/the-address",
+   "falls_in_the_catch_all": [
+    "None (no known head)",
+    "every Known but Former of Pointer, Part and Content (56 of 59), and a second Pointer, Part or Content (by the guards)"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"Where the former of a request has a binder of type `Pointer(_)`, the first such argument is its **address**\" (language/tokens.md:104-105); the other binders are arguments compared as any (\"each argument the request fixes is proved the same as its own\", line 76-77).",
+   "hidden": [],
+   "variants_in_the_catch_all": 57,
+   "could_be_written_out": false,
+   "note": "The Known list has 59 variants; the arms guard on `.is_none()`, so a second binder of a role falls in the catch-all by intent."
+  },
+  {
+   "table": "compiler/crates/luminus_checker_report/src/printer.rs:583",
+   "function": "type_at_hand",
+   "decides": "Where the type of a value a message writes is at hand, so that a field read off it is written by its name and the branch of a `match` by its constructor: a binder of the term, a binder of the scope, or a call or mention of a member.",
+   "rule": "errors.md#terms",
+   "falls_in_the_catch_all": [
+    "Sort",
+    "FunctionType",
+    "Function",
+    "Match",
+    "Sequence",
+    "TupleType",
+    "Tuple",
+    "Projection",
+    "Primitive",
+    "Cast",
+    "Decided",
+    "Ap",
+    "Number",
+    "Offset",
+    "List",
+    "Unknown",
+    "and an Application whose function is no Mention"
+   ],
+   "verdict": "a case is hidden",
+   "sentence": "\"An error writes a term so that it resolves where the error stands\" (language/errors.md:22-23) and \"A message prints a type as written\" (errors.md:60). The module says the number stands where the type is not at hand, \"as off a field of a field\" (printer.rs:33-35).",
+   "hidden": [
+    {
+     "case": "Form::Projection as the value: a field of a field, `p.inner.value`",
+     "text_says": "the term is written so that it resolves: `Box(p.inner.value)`",
+     "program": "scratchpad/specification/map/audit/programs/arms-checker/errors.md-terms-field-of-a-field.lus",
+     "statement": "field_of_a_field",
+     "compiler_says": "error[LUS2001]: type mismatch: expected `Box(p.inner.0)`, found `u8` (`0` is no field of Inner; the control `p.other` is written by name)"
+    }
+   ],
+   "variants_in_the_catch_all": 16,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_report/src/printer.rs:1274",
+   "function": "local_names",
+   "decides": "Which binders of the scope a term reads a field of, takes apart by a `match`, or reads the address of a field of, so that their field and constructor names are asked of the scope for the message.",
+   "rule": "errors.md#terms",
+   "falls_in_the_catch_all": [
+    "Variable",
+    "Mention",
+    "Sort",
+    "FunctionType",
+    "Function",
+    "Application",
+    "Sequence (a statement that takes a binder apart)",
+    "TupleType",
+    "Tuple",
+    "Cast",
+    "Decided",
+    "Ap",
+    "Number",
+    "Offset",
+    "List",
+    "Unknown",
+    "and a Primitive other than FieldAddress and View"
+   ],
+   "verdict": "a case is hidden",
+   "sentence": "\"An error writes a term so that it resolves where the error stands ... A constructor is `.name` or `.(...)`\" (language/errors.md:22-30).",
+   "hidden": [
+    {
+     "case": "Form::Sequence whose statement takes a local apart by a constructor and has `else` branches: `{ .Some(value = v) = p else { .None { 0 } }; v }`",
+     "text_says": "the binding is written with the names of the constructors of the type of `p`",
+     "program": "scratchpad/specification/map/audit/programs/arms-checker/errors.md-terms-statement-takes-a-local-apart.lus",
+     "statement": "statement_takes_apart",
+     "compiler_says": "error[LUS2001]: type mismatch: expected `Box({ .1(v) = p else { .0() { 0 } }; v })`, found `u8` (constructors written by their numbers; the control, a `match p`, is written `.None()` and `.Some(_)`)"
+    }
+   ],
+   "variants_in_the_catch_all": 17,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_report/src/printer.rs:1745",
+   "function": "operator_of",
+   "decides": "Which roles an error writes as an operator where a call of one stands: the fractions as `/`, `Before` as `<`, `BeforeOrSame` as `<=`, then the function of each operation of the table, one more lookup in `FUNCTIONS` after the catch-all.",
+   "rule": "errors.md#terms",
+   "falls_in_the_catch_all": [
+    "every role but PartFraction, RationalFraction, Before and BeforeOrSame (284 of 288), of which the nine in FUNCTIONS are then written as operators (SumOf, DifferenceOf, ProductOf, QuotientOf, RemainderOf, Less, LessOrEqual; Minimum and Maximum have no symbol), and the rest get None, among them Same, Equal and Not"
+   ],
+   "verdict": "a case is hidden",
+   "sentence": "\"It writes an operator where one stands for the call ([Operators](values.md#operators))\" (language/errors.md:26-28); values.md:208-209: \"At two floats of one type, `<`, `<=` and `==` are `Before(a, b)`, `BeforeOrSame(a, b)` and `Same(a, b)`, IEEE 754's\"; values.md:205: \"`a == b` is `Equal(a, b)` and `a != b` is `Not(Equal(a, b))`\".",
+   "hidden": [
+    {
+     "case": "Role::Same (the proposition `a == b` at two floats), beside Before and BeforeOrSame that are written `<` and `<=`; Role::Equal and `Not` of it are the same (the program shows them too)",
+     "text_says": "an operator stands for `Same(a, b)` as for `Before(a, b)` and `BeforeOrSame(a, b)`: `a == b`, and `a != b` for its negation",
+     "program": "scratchpad/specification/map/audit/programs/arms-checker/errors.md-terms-operator-of-a-call.lus",
+     "statement": "same, not_same (and equal)",
+     "compiler_says": "expected `std.floats.Same(a, b)` and `Not(std.floats.Same(a, b))`, where `a < b` and `a <= b` are written as operators; `Equal(a, b)` at u64 is written as the call, as is `Not(Equal(a, b))`"
+    }
+   ],
+   "variants_in_the_catch_all": 284,
+   "could_be_written_out": false,
+   "note": "The roles are a list of 288, so the arm cannot name them; the arms of the table are a list of the roles an operator stands for, which the text gives (+ - * / % < <= > >= == !=) and which one lookup (FUNCTIONS) and three arms write twice. A table of the operators, keyed by the operator, each with its role or roles, would carry Same, Equal and Not and the swapped `>`, `>=`."
+  },
+  {
+   "table": "compiler/crates/luminus_checker_search/src/cases.rs:510",
+   "function": "waited",
+   "decides": "Which scrutinee a `match` that a goal waits on gives the proof by cases to split: a variable, the value a neutral eliminates, or a member with no body and the variables among its arguments.",
+   "rule": "proofs.md#decided-holes/cases",
+   "falls_in_the_catch_all": [
+    "(None, Unknown)",
+    "and (None, Definition | Cast | Unopened | Ap | Join | Decided), which no value has: a `match` whose neutral has no `of` is made only by `eliminated` (luminus_values, evaluate.rs:2731), whose head is then a Local, an Unknown or a Member, and a neutral of any other head eliminated has `of` set"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"A goal that waits on a `match` stuck on a variable `s` of a `type` is decided by cases ... A goal that waits on a `match` stuck on a value `e` that is no variable, as a call or a field of one, takes `e` over by a new variable\" (language/proofs.md:76-85). A `match` on an unknown is neither: the goal waits for the unknown to be solved.",
+   "hidden": [],
+   "variants_in_the_catch_all": 7,
+   "could_be_written_out": true,
+   "note": "Only (None, Unknown) can be reached; the other six cannot be built. A neighbouring defect found while looking for a program: tests/equality/casts_open.lus `as_it_stands` with the proof `_` in place of `.Reflexivity` is LUS9003, a fault of the compiler (`the checker built a value whose argument is not of the type of its binder: expected Vector(Natural, .Zero), found Vector(Natural, n)`), through the arm `(Some(of), _)`, not this catch-all."
+  },
+  {
+   "table": "compiler/crates/luminus_checker_search/src/decided.rs:311",
+   "function": "typed_atoms",
+   "decides": "Which unknowns of a problem of decided arithmetic stand for an atom of a type (a Natural, the two parts of an Integer, a fraction), so that the locals of the proof term and the values of the counterexample have a type.",
+   "rule": "proofs.md#decided-arithmetic",
+   "falls_in_the_catch_all": [
+    "StandsFor::Made (what a `truncated_difference` or `half` call, or the half or closed value of a fraction, stands for)",
+    "StandsFor::Product (a product of other unknowns)"
+   ],
+   "verdict": "not of the language",
+   "sentence": null,
+   "hidden": [],
+   "variants_in_the_catch_all": 2,
+   "could_be_written_out": true,
+   "note": "A Made unknown and a product are no value of the scope, so they have no local to read and no type to state; which unknowns are atoms is the reading of Terms (proofs.md:150-166), and what the proof term holds (`decided` with its locals) is the checker's own form."
+  },
+  {
+   "table": "compiler/crates/luminus_checker_search/src/decisions.rs:267",
+   "function": "head_member",
+   "decides": "The first member outside the instance that the field of an instance of a trait opens to, which an operator or the function of an operation is written as.",
+   "rule": "tokens.md#traits-and-instances/operators",
+   "falls_in_the_catch_all": [
+    "Sort",
+    "FunctionType",
+    "TupleType",
+    "Tuple",
+    "Local",
+    "Unknown",
+    "Literal"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"Each is written as the definition the instance's field holds: the member its field calls, applied to the operands.\" (language/tokens.md:596-597). A field that is none of a call of a member, a neutral or a function (a variable, a literal, a tuple) calls no member, so None; decisions.rs:11-14 reads such a field as the field.",
+   "hidden": [],
+   "variants_in_the_catch_all": 7,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_search/src/equality.rs:2405",
+   "function": "computed",
+   "decides": "Where the walk that opens a value as far as it computes stops: at a value with nothing to compute at its head.",
+   "rule": "proofs.md#decided-equality",
+   "falls_in_the_catch_all": [
+    "Sort",
+    "FunctionType",
+    "Function",
+    "TupleType",
+    "Tuple",
+    "Unknown",
+    "Suspended",
+    "Over",
+    "Literal"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"Both sides and every hypothesis are first brought to normal form by computation\" (language/proofs.md:308-310); a literal, a tuple, a function and a type are normal; an unknown is solved or waited for. The match has the three kinds that open a step (a call, a variable bound to a value, a member).",
+   "hidden": [],
+   "variants_in_the_catch_all": 9,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_search/src/equality.rs:2457",
+   "function": "same_stuck",
+   "decides": "Whether a step that opened a stuck neutral gave back the same stuck neutral made again, so that the walk of `computed` stops instead of repeating it.",
+   "rule": "proofs.md#decided-equality",
+   "falls_in_the_catch_all": [
+    "(Apply, Apply)",
+    "(Take, Take)",
+    "(View, View)",
+    "and every pair of two kinds, which the discriminant test before the match has already refused"
+   ],
+   "verdict": "not of the language",
+   "sentence": null,
+   "hidden": [],
+   "variants_in_the_catch_all": 3,
+   "could_be_written_out": true,
+   "note": "A guard against repeating a step inside the checker (the answer `false` makes the walk go on to the next value); no sentence of the text gives an answer for it. The three kinds that answer `false` here are not stopped by this guard; `computed` stops them where unfold gives None."
+  },
+  {
+   "table": "compiler/crates/luminus_checker_search/src/equality.rs:2754",
+   "function": "field_node",
+   "decides": "The value a field projects from, in decided equality: the neutral the projection eliminates, a variable, or a member with no body.",
+   "rule": "proofs.md#decided-equality",
+   "falls_in_the_catch_all": [
+    "(None, Unknown)",
+    "and (None, Definition | Cast | Unopened | Ap | Join | Decided), which no projection has (see table cases.rs:510)"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"A field `e.f` whose type does not depend on the value is the function that takes the field, applied to `e`.\" (language/proofs.md:322-323). A field of an unknown is read once the unknown is solved; as a node it is None, an atom of the closure.",
+   "hidden": [],
+   "variants_in_the_catch_all": 7,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_search/src/valid.rs:908",
+   "function": "closed_number",
+   "decides": "The words of a closed number a layout reads (a size, a tag, a start): a number of three words or more is not read.",
+   "rule": "proofs.md#valid",
+   "falls_in_the_catch_all": [
+    "a closed number of three or more 32-bit words (2^64 and above)"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"a type of `2^64` bytes or more\" has no layout (LUS6002) (language/compilation.md:98); a size, a tag and a start of a layout are numbers below that, so a number of three words is none of them.",
+   "hidden": [],
+   "variants_in_the_catch_all": 1,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_search/src/valid.rs:921",
+   "function": "closed_number",
+   "decides": "Whether a value is a closed number the walk of `Valid` can read: a literal, `.Zero`, or `.Successor` of one.",
+   "rule": "proofs.md#valid",
+   "falls_in_the_catch_all": [
+    "Sort",
+    "FunctionType",
+    "Function",
+    "TupleType",
+    "Tuple",
+    "Local",
+    "Unknown",
+    "Neutral",
+    "a Rigid called with other than one argument"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"Where the width or the count is not a constructor, `layout` of it is stuck.\" (language/compilation.md:34-35) and \"A tag is read from closed numbers, or from a byte `bytes.number(n = t)` ... A niche is read from closed numbers only.\" (proofs.md:557-563): a size, tag or start that is no closed number is not read, and the hole fails (LUS3005) or the cases of the tag apply.",
+   "hidden": [],
+   "variants_in_the_catch_all": 9,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_search/src/valid.rs:983",
+   "function": "value_here",
+   "decides": "How the value of a scalar is read from the bytes at its place: an integer from its numbers, a Byte as the byte, an address from its eight pieces.",
+   "rule": "proofs.md#valid",
+   "falls_in_the_catch_all": [
+    "ScalarKind::Code (the address of code)"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"`whole(layout)` is `.Yes` where the bytes of a value give all of it: no field erased or tracked, no scalar the address of code ...\" (language/proofs.md:520-523) and \"At a function type no bytes are a value\" (proofs.md:563-564): no bytes are a value where a scalar is code.",
+   "hidden": [],
+   "variants_in_the_catch_all": 1,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_search/src/valid.rs:1359",
+   "function": "chosen_record",
+   "decides": "The chain of fields of the record of the constructor a tag names, in a chain of choices.",
+   "rule": "proofs.md#valid",
+   "falls_in_the_catch_all": [
+    "a `Last` whose place is not the one chosen (a constructor past the last)",
+    "None (no node)",
+    "every LayoutNode but Choice and Last: Scalar, Array, Unaligned, Record, Field, Erased, End, Tagged, Untagged, Niche"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"past the last [digit] Decided arithmetic shows that the facts keep `t` below the count of constructors\" (language/proofs.md:558-560): no constructor is named past the last, and the contradiction of the driver refutes the branch (valid.rs:21-24). A node that is no chain of choices is no layout of a type of several constructors.",
+   "hidden": [],
+   "variants_in_the_catch_all": 11,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_state/src/attributes.rs:398",
+   "function": "read",
+   "decides": "Whether an attribute stands on the statement it is written before: the place of its row of the table against the target (a definition of a function or of a type, or an external).",
+   "rule": "syntax.md#definitions/attributes",
+   "falls_in_the_catch_all": [
+    "a running-function place (inline), a function place (unfolds_only_when_closed), a type place (tag) or a definition place (budget) before an external",
+    "a sort place (polarity, depth) before a definition, of a function, of a type or of another form (3)",
+    "the library-external place (operation_on_values) before a definition of any of the three forms (3)"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"An attribute anywhere but where its entry says, with other arguments, or written twice, is LUS1015.\" (language/syntax.md:254-255). Each row of TABLE was read against its entry in syntax.md:186-251: inline, tag, unfolds_only_when_closed before a definition only; rarely_called, instance before a definition or an external; budget before any definition; polarity and depth before an external; operation_on_values before a library external; log before a former.",
+   "hidden": [],
+   "variants_in_the_catch_all": 10,
+   "could_be_written_out": false,
+   "note": "Ten of the forty pairs of a place (ten) and a target (a definition of a function, of a type or of another form, and an external) fall here; every other is an arm."
+  },
+  {
+   "table": "compiler/crates/luminus_checker_state/src/path_index.rs:220",
+   "function": "take",
+   "decides": "Which events of the log of the count the search's index of the path keeps: the uses, the bindings, the branches of a `match`.",
+   "rule": "tokens.md#the-search-for-tokens",
+   "falls_in_the_catch_all": [
+    "Front",
+    "FrontEnd",
+    "Projected",
+    "Opened",
+    "Other"
+   ],
+   "verdict": "not of the language",
+   "sentence": null,
+   "hidden": [],
+   "variants_in_the_catch_all": 5,
+   "could_be_written_out": true,
+   "note": "An index derived from the log of the rules (path_index.rs:1-5, 'derived data'); the text states where a token went in an error (tokens.md:97-100) and nothing of which events of the log an index reads. `Opened` is read elsewhere from the log itself (`opened_into_names`)."
+  },
+  {
+   "table": "compiler/crates/luminus_checker_state/src/resolve.rs:311",
+   "function": "path",
+   "decides": "Whether the name at the head of an operand is a root or a module, so that the fields after it are the steps of a path to a member.",
+   "rule": "syntax.md#modules-and-visibility",
+   "falls_in_the_catch_all": [
+    "Resolved::Local",
+    "Resolved::Own",
+    "Resolved::Stands of a member or of a failed path",
+    "Resolved::Outside where no field follows"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"Root names and the names bare in every file ... form a scope outside every file, which a definition or local of the file hides.\" (language/syntax.md:1518-1520). Tried: `mem = 1; mem.Pointer` after `mem = std.memory;` is a field of a number (LUS2011); a name that stands for a module with no field after it is a binding (`z = mem;`) read by `stands_for`.",
+   "hidden": [],
+   "variants_in_the_catch_all": 4,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_state/src/roles.rs:151",
+   "function": "constructor_names",
+   "decides": "The roles whose constructors the rules read by their place, with the names and order each has, which the attribute of the role checks.",
+   "rule": "library.md#roles",
+   "falls_in_the_catch_all": [
+    "272 of the 288 roles: every role but Sign, Width, Precision, Bool, Integer, Result, List, Content, Bound, Natural, Option, Decision, InvariantKind, Kept, Layout and Scalar (and NamedPiece, read as one constructor, which `of_one_constructor` answers)"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"A type whose constructors the checker reads by their place lists them by the names and in the order the role reads: `Sign` ..., `Width` ..., `Precision` ..., `Bool` ..., `Natural` ..., the `Integer` ..., `List` ..., `Content` ..., `Option` ..., `Result` ..., `Decision` ..., `Bound` ..., `Kind` of an invariant ..., `Kept` ..., and `Layout` and `Scalar` of the prelude ...; and `Piece`, which it reads as its one constructor\" (language/library.md:60-67): the sixteen arms are that list, and `Piece` the one other.",
+   "hidden": [],
+   "variants_in_the_catch_all": 272,
+   "could_be_written_out": false,
+   "note": "The roles of the table (role_table.rs) are 288. A column of the `roles!` list, a row's constructors, would make the answer one place with the role; the 272 cannot be named in an arm."
+  },
+  {
+   "table": "compiler/crates/luminus_checker_tokens/src/address.rs:832",
+   "function": "at_address",
+   "decides": "The tokens in scope at an address: those whose address is the same as the address asked, and, where `above` asks it, those above it.",
+   "rule": "tokens.md#the-search-for-tokens/the-address",
+   "falls_in_the_catch_all": [
+    "Relation::Equal (the same address proved by decided arithmetic)",
+    "Covers",
+    "Apart",
+    "Overlap",
+    "Doubt",
+    "Other",
+    "and Inside where `above` is false"
+   ],
+   "verdict": "a case is hidden",
+   "sentence": "\"For each other candidate the checker asks whether its address is the same as the one asked or apart from it (Decided equality): ... otherwise one proved the same answers, whatever is known of the others\" (language/tokens.md:111-117).",
+   "hidden": [
+    {
+     "case": "Relation::Equal: an access at `at_cell(base, i)` and an address asked `at_cell(base, j)` with `i == j` in scope, so the two are the same by decided arithmetic and not by conversion. The users of at_address are the read of the tag by a `match` on an address (tags.rs:102), `held_at` and `access_part_at`",
+     "text_says": "the candidate proved the same answers, as it does for a request",
+     "program": "scratchpad/specification/map/audit/programs/arms-checker/tokens.md-the-address-proved-the-same.lus",
+     "statement": "tag (control: request, which is accepted)",
+     "compiler_says": "error[LUS4018]: there is no access here: a `match` on an address reads the tag through the access to the cell, or the shell of its cut, and none is in scope (the request `look(at = at_cell(base, j))` of the same access is found)"
+    }
+   ],
+   "variants_in_the_catch_all": 7,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_checker_tokens/src/moves.rs:182",
+   "function": "field_instance",
+   "decides": "The record whose field a spine `r.f` of a request projects from, to find the instance of the trait its sibling field holds.",
+   "rule": "tokens.md#the-search-for-tokens",
+   "falls_in_the_catch_all": [
+    "(None, Unknown)",
+    "and (None, Definition | Cast | Unopened | Ap | Join | Decided), which no projection has (see cases.rs:510)"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"The head of a request is what its type reduces to at its head: ... a projection that does not reduce, such as `A.Owned` of an allocator `A` that is a key\" (language/tokens.md:65-67): a spine's record is a variable or a member; a projection of an unknown waits for the unknown (tokens.md:74-75).",
+   "hidden": [],
+   "variants_in_the_catch_all": 7,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_names/src/operations.rs:137",
+   "function": "of_arithmetic",
+   "decides": "Which token of the reader is an operator of arithmetic, and the operation it stands for.",
+   "rule": "values.md#operators",
+   "falls_in_the_catch_all": [
+    "the other 52 of the 57 TokenKind: the comparisons (Less, LessEqual, Greater, GreaterEqual, EqualEqual, NotEqual, which the comparison table reads), the brackets, Comma, Colon, Dot, Arrow, Bar, Equal, the keywords and the words, numbers, strings and the ends"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"The operators are `+`, `-`, `*`, `/` and `%`, and the comparisons `<`, `<=`, `>`, `>=`, `==` and `!=`.\" (language/values.md:141-142) and \"No operator stands for an operation of bits: `and`, `or`, `xor`, `not`, `shift_left` and `shift_right` are called by name\" (values.md:186-187).",
+   "hidden": [],
+   "variants_in_the_catch_all": 52,
+   "could_be_written_out": false,
+   "note": "TokenKind is the reader's list of tokens; the five operators of arithmetic are the whole of the text's list."
+  },
+  {
+   "table": "compiler/crates/luminus_names/src/role_table.rs:89",
+   "function": "known_alone",
+   "decides": "The roles whose member the rules know by its name alone, with no member beside it (`layout`, `replicate`, `Content`, `List`, `Effects`, `Event`, `Exited`, `Result`), the other direction of `answering`.",
+   "rule": "library.md#roles",
+   "falls_in_the_catch_all": [
+    "the other 280 of the 288 roles"
+   ],
+   "verdict": "not of the language",
+   "sentence": null,
+   "hidden": [],
+   "variants_in_the_catch_all": 280,
+   "could_be_written_out": false,
+   "note": "Which roles the rules recognise alone, and which need a companion (definition.rs:1425), is how the checker keys its table, and the text gives the list of roles (library.md:95-146) and not that split. A role that was added and read alone would fall here and be known as no member, without any error."
+  },
+  {
+   "table": "compiler/crates/luminus_syntax/src/form.rs:410",
+   "function": "expression",
+   "decides": "The mark a `Marked` node holds, read from three bits of its flags.",
+   "rule": "syntax.md#grammar",
+   "falls_in_the_catch_all": [
+    "0 (no mark: `constant` or `lowest` alone)",
+    "6",
+    "7"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"mark ::= free | linear | ghost | tracked | proposition\" and \"prefix ::= mark | constant ... | lowest mark\" (language/syntax.md:23-24): five marks, so five of the eight values; 0 is a prefix with no mark, and 6 and 7 are written by no parse.",
+   "hidden": [],
+   "variants_in_the_catch_all": 3,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_syntax/src/form.rs:479",
+   "function": "expression",
+   "decides": "Which node of the tree is an expression and which expression it is.",
+   "rule": "syntax.md#grammar",
+   "falls_in_the_catch_all": [
+    "Error",
+    "Definition",
+    "Declaration",
+    "External",
+    "Binding",
+    "Write",
+    "Path",
+    "Attributes",
+    "Attribute",
+    "Call",
+    "Field",
+    "Dereference",
+    "Pointer",
+    "Break",
+    "Index",
+    "Entry",
+    "Binder",
+    "Given",
+    "Variadic",
+    "ConstructorDeclaration",
+    "Branch",
+    "Alternatives",
+    "As"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"expr ::= prefix* operand | expr operation expr\" and the `primary` of the grammar (language/syntax.md:20-40): the 25 arms are its forms (a name, a number, a string, `_`, `Type`, `self`, `Self`, `.Ctor`, `.(..)`, a tuple type, a tuple, a list, an array, a block, a `type`, a `function`, a lambda, a `match`, a `loop`, a mark, an operand, the three levels of operation, and the float literal); the others are statements, postfixes, entries, binders, branches and patterns.",
+   "hidden": [],
+   "variants_in_the_catch_all": 23,
+   "could_be_written_out": true
+  },
+  {
+   "table": "compiler/crates/luminus_syntax/src/form.rs:541",
+   "function": "pattern",
+   "decides": "Which node of the tree is a pattern and which pattern it is.",
+   "rule": "syntax.md#match/patterns",
+   "falls_in_the_catch_all": [
+    "41 of the 48 NodeKind: every one but Name, Hole, Constructor, UnnamedConstructor, Tuple, Alternatives and As, among them Number, String and Operand"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"pattern ::= . Ctor [ ( field, ... ) ] | . ( field, ... ) | ( field, ... ) | name | _ | pattern | pattern | pattern as name\" (language/syntax.md:47-49). Tried: a number, a string, a call and a list as a pattern are each LUS0001 (`found a number, expected a pattern`, `a path is not a pattern`, `write .Prepend(a, rest)`).",
+   "hidden": [],
+   "variants_in_the_catch_all": 41,
+   "could_be_written_out": false
+  },
+  {
+   "table": "compiler/crates/luminus_syntax/src/lexer.rs:156",
+   "function": "string_bytes",
+   "decides": "The byte an escape of a string stands for.",
+   "rule": "syntax.md#grammar/tokens",
+   "falls_in_the_catch_all": [
+    "every byte after a backslash but n, t, \\\\, \", 0 and x",
+    "a backslash at the end",
+    "an `\\x` not followed by two hexadecimal digits"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"A string is between `\"` and `\"` on one line, with the escapes `\\n`, `\\t`, `\\\\`, `\\\"`, `\\0` and `\\xHH`. ... any other escape LUS0004.\" (language/syntax.md:155-157). The lexer reports each other escape (`UnknownEscape`, lexer.rs:176-186), so a run with one is refused before any byte is read.",
+   "hidden": [],
+   "variants_in_the_catch_all": 250,
+   "could_be_written_out": false,
+   "note": "The arm stands for what the lexer already refused (its doc: an escape the lexer refused stands for nothing)."
+  },
+  {
+   "table": "compiler/crates/luminus_syntax/src/parser.rs:303",
+   "function": "awaits",
+   "decides": "Whether a state of the parser takes a token when the recovery from a syntax error comes back to it.",
+   "rule": "errors.md#what-a-run-reports",
+   "falls_in_the_catch_all": [
+    "Statement",
+    "StatementHead",
+    "WritePath",
+    "Entry",
+    "Operand",
+    "Postfix",
+    "Chain",
+    "Alternatives",
+    "BinderType",
+    "BranchBody",
+    "TypeBody",
+    "ConstructorResult",
+    "FunctionAfterBinders",
+    "FunctionBody",
+    "LambdaBody",
+    "MatchBody",
+    "LoopHead",
+    "Finish, and a List or Constructors that is not after an item (18 of the 30 Frame variants and two guards)"
+   ],
+   "verdict": "not of the language",
+   "sentence": null,
+   "hidden": [],
+   "variants_in_the_catch_all": 18,
+   "could_be_written_out": true,
+   "note": "Recovery (parser.rs:37, Kladov's recovery sets) decides how much of a file with a syntax error is read on; the text says only that every syntax error of every file is reported (errors.md:66). The table has no case for which the language gives an answer."
+  },
+  {
+   "table": "compiler/crates/luminus_syntax/src/parser.rs:321",
+   "function": "anchor",
+   "decides": "Which kind of bracket or statement end a parser state stands for in the recovery.",
+   "rule": "errors.md#what-a-run-reports",
+   "falls_in_the_catch_all": [
+    "File",
+    "Statement",
+    "StatementHead",
+    "WritePath",
+    "Entry",
+    "Operand",
+    "Postfix",
+    "Chain",
+    "Alternatives",
+    "BinderType",
+    "BranchBody",
+    "TypeBody",
+    "ConstructorResult",
+    "FunctionAfterBinders",
+    "FunctionBody",
+    "LambdaBody",
+    "MatchBody",
+    "LoopHead",
+    "Finish"
+   ],
+   "verdict": "not of the language",
+   "sentence": null,
+   "hidden": [],
+   "variants_in_the_catch_all": 19,
+   "could_be_written_out": true,
+   "note": "Same as table parser.rs:303: recovery of the parser."
+  },
+  {
+   "table": "compiler/crates/luminus_syntax/src/parser.rs:511",
+   "function": "skip_group",
+   "decides": "The depth of brackets while the parser skips a group in a recovery or in a pattern that is a list.",
+   "rule": "errors.md#messages",
+   "falls_in_the_catch_all": [
+    "every token but the three openers, the three closers and End (51 of 57)"
+   ],
+   "verdict": "not of the language",
+   "sentence": null,
+   "hidden": [],
+   "variants_in_the_catch_all": 51,
+   "could_be_written_out": false,
+   "note": "A token that opens no group and closes none changes no depth; the three kinds of bracket are counted as one depth, not paired."
+  },
+  {
+   "table": "compiler/crates/luminus_syntax/src/parser.rs:687",
+   "function": "awaiting",
+   "decides": "The state of the stack that takes a token a recovery meets: the end of the file, `}`, `)`, `]`, `,` and `;`.",
+   "rule": "errors.md#what-a-run-reports",
+   "falls_in_the_catch_all": [
+    "every TokenKind but End, RightBrace, RightParenthesis, RightBracket, Comma and Semicolon (51 of 57)"
+   ],
+   "verdict": "not of the language",
+   "sentence": null,
+   "hidden": [],
+   "variants_in_the_catch_all": 51,
+   "could_be_written_out": false
+  },
+  {
+   "table": "compiler/crates/luminus_syntax/src/parser.rs:834",
+   "function": "check_expression",
+   "decides": "Which forms of an entry read as an expression only a pattern has: an or-pattern, `as`, and `public` before an entry.",
+   "rule": "syntax.md#grammar",
+   "falls_in_the_catch_all": [
+    "every node kind but Block, Match, Lambda, Function, Loop and Type (which are skipped whole by their own arm), Alternatives, As and a public Entry"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"pattern | pattern an or-pattern\", \"pattern as name\" and \"field ::= [public] pattern\" are of the pattern; `expr` has none of them (language/syntax.md:20-49, and 'public before each entry' at errors.md:58); a node that is an expression's own form is no fault.",
+   "hidden": [],
+   "variants_in_the_catch_all": 40,
+   "could_be_written_out": false
+  },
+  {
+   "table": "compiler/crates/luminus_syntax/src/parser.rs:1477",
+   "function": "primary",
+   "decides": "Which tokens start a primary (the leaves are read before), and what each starts.",
+   "rule": "syntax.md#grammar",
+   "falls_in_the_catch_all": [
+    "a pair of tokens that starts no primary: the first token is none of Name, Number, Float, String, Underscore, Sort, self, Self, `.`, `(`, `[`, `{`, `type`, `function`, `match`, `loop`, `break` (39 of the 57 TokenKind)"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"primary ::= Type | self | Self | name | number | string | _ | . Ctor | . ( arg, ... ) | ( binder, ... ) | ( arg, ... ) | [ expr, ... ] | [ expr ; expr ] | block | [mark] type ... | [mark] function ... | function ( field, ... ) block | match expr { branch* } | loop name ...\" (language/syntax.md:28-40): the arms are those forms, and a token that starts none is \"found t, expected ...\".",
+   "hidden": [],
+   "variants_in_the_catch_all": 39,
+   "could_be_written_out": false
+  },
+  {
+   "table": "compiler/crates/luminus_syntax/src/parser.rs:1660",
+   "function": "postfix",
+   "decides": "Where the postfixes of an operand end: at any pair of tokens that is no call, step, `.pointer`, `.break`, `.(` or `[`.",
+   "rule": "syntax.md#grammar",
+   "falls_in_the_catch_all": [
+    "every pair of tokens that does not start with `(` or `[`, or with `.` followed by a name, `dereference`, `pointer`, `break` or `(` (a `.` followed by another token has its own arm)"
+   ],
+   "verdict": "the default is the text's",
+   "sentence": "\"postfix ::= ( arg, ... ) | step | . pointer | . break | . ( arg, ... )\" and \"step ::= . name | . dereference | [ expr ]\" (language/syntax.md:25-27): the arms are the postfixes; what follows an operand and is none of them ends the operand (a call may follow a call: `compose(f, g)(x)`).",
+   "hidden": [],
+   "variants_in_the_catch_all": 54,
+   "could_be_written_out": false
+  }
+ ]
+}

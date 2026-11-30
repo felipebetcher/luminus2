@@ -1,0 +1,331 @@
+{
+ "batch": "batch-10",
+ "rules": [
+  {
+   "rule": "concurrency.md#waits",
+   "text": "language/concurrency.md:81-85",
+   "lines": 3,
+   "programs_that_name_it": [
+    "tests/concurrency/observation_outside_a_step.lus",
+    "tests/concurrency/turn_that_waits.lus"
+   ],
+   "links_to": [],
+   "modules_of_the_compiler": [
+    "luminus_checker_report/usage.rs",
+    "luminus_terms/form.rs"
+   ]
+  },
+  {
+   "rule": "concurrency.md#waits/a-turn-that-waits",
+   "text": "language/concurrency.md:107-127",
+   "lines": 17,
+   "programs_that_name_it": [
+    "tests/concurrency/turn_that_waits.lus",
+    "tests/concurrency/waits_cycle.lus",
+    "tests/concurrency/waits_from_outside.lus",
+    "tests/concurrency/waits_goes_down.lus",
+    "tests/concurrency/waits_named_per_turn.lus",
+    "tests/concurrency/waits_not_named.lus",
+    "tests/concurrency/waits_observed_before_the_decision.lus"
+   ],
+   "links_to": [
+    "values.md#loop"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/measure.rs",
+    "luminus_checker/waits.rs",
+    "luminus_count/replay/region.rs",
+    "luminus_names/role_table.rs",
+    "luminus_terms/form.rs",
+    "luminus_typing/join.rs",
+    "luminus_typing/termination.rs",
+    "luminus_work/run.rs"
+   ]
+  },
+  {
+   "rule": "concurrency.md#waits/an-observation",
+   "text": "language/concurrency.md:128-138",
+   "lines": 10,
+   "programs_that_name_it": [
+    "tests/concurrency/turn_that_waits.lus"
+   ],
+   "links_to": [
+    "concurrency.md#invariants"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_count/replay/region.rs"
+   ]
+  },
+  {
+   "rule": "concurrency.md#waits/the-librarys-lock",
+   "text": "language/concurrency.md:139-166",
+   "lines": 26,
+   "programs_that_name_it": [
+    "tests/concurrency/lock_held_at_the_end.lus",
+    "tests/concurrency/lock_twice.lus",
+    "tests/concurrency/lock_two_threads.lus",
+    "tests/concurrency/lock_while_owing_below.lus",
+    "tests/concurrency/unlock_in_any_order.lus"
+   ],
+   "links_to": [
+    "README.md#what-is-guaranteed",
+    "concurrency.md#atomics",
+    "proofs.md#decided-arithmetic",
+    "syntax.md#termination"
+   ],
+   "modules_of_the_compiler": []
+  },
+  {
+   "rule": "proofs.md#no-size/a-tag",
+   "text": "language/proofs.md:427-437",
+   "lines": 10,
+   "programs_that_name_it": [
+    "tests/memory/layouts.lus"
+   ],
+   "links_to": [
+    "compilation.md#layout",
+    "syntax.md#match",
+    "theory.md#conversion-and-equality",
+    "theory.md#rules"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker_search/judgment.rs",
+    "luminus_conversion/constructors.rs",
+    "luminus_count/matching.rs",
+    "luminus_typing/matching.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#termination",
+   "text": "language/syntax.md:1356-1365",
+   "lines": 8,
+   "programs_that_name_it": [
+    "tests/termination/structural.lus"
+   ],
+   "links_to": [
+    "concurrency.md#waits",
+    "values.md#loop"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/definition.rs",
+    "luminus_checker/measure.rs",
+    "luminus_checker_report/usage.rs",
+    "luminus_checker_state/termination.rs",
+    "luminus_rules/termination.rs",
+    "luminus_terms/form.rs",
+    "luminus_typing/holds.rs",
+    "luminus_typing/termination.rs",
+    "luminus_values/evaluate.rs",
+    "luminus_work/run.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#termination/structural",
+   "text": "language/syntax.md:1366-1399",
+   "lines": 31,
+   "programs_that_name_it": [
+    "tests/meetings/contradictions.lus"
+   ],
+   "links_to": [],
+   "modules_of_the_compiler": [
+    "luminus_checker_state/termination.rs",
+    "luminus_rules/termination.rs",
+    "luminus_typing/termination.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#termination/a-measure",
+   "text": "language/syntax.md:1400-1408",
+   "lines": 8,
+   "programs_that_name_it": [
+    "tests/termination/inferred.lus",
+    "tests/termination/measure_with_a_part_left_out.lus"
+   ],
+   "links_to": [
+    "values.md#loop"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/loops.rs",
+    "luminus_checker/measure.rs"
+   ]
+  },
+  {
+   "rule": "syntax.md#termination/may-not-end",
+   "text": "language/syntax.md:1451-1472",
+   "lines": 21,
+   "programs_that_name_it": [
+    "tests/concurrency/waits_carried.lus",
+    "tests/loops/may_not_end.lus"
+   ],
+   "links_to": [
+    "concurrency.md#waits",
+    "values.md#constants-and-keys",
+    "values.md#loop"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/loops.rs",
+    "luminus_checker_asking/function_drivers.rs",
+    "luminus_checker_state/termination.rs",
+    "luminus_rules/termination.rs",
+    "luminus_terms/form.rs",
+    "luminus_typing/holds.rs",
+    "luminus_typing/join.rs",
+    "luminus_values/holds.rs",
+    "luminus_work/run.rs"
+   ]
+  },
+  {
+   "rule": "theory.md#rules",
+   "text": "language/theory.md:184-360",
+   "lines": 163,
+   "programs_that_name_it": [
+    "tests/propositions/rule_four_errors.lus",
+    "tests/termination/walked_later_called_through.lus",
+    "tests/judgments/declared_proposition.lus",
+    "tests/usage/erased_call_matched.lus",
+    "tests/actions/calls.lus",
+    "tests/actions/local_with_an_address.lus"
+   ],
+   "links_to": [
+    "compilation.md#instances",
+    "compilation.md#layout",
+    "concurrency.md#atomics",
+    "library.md#the-trace",
+    "memory.md#a-local-with-an-address",
+    "proofs.md#no-size",
+    "proofs.md#objective",
+    "syntax.md#blocks",
+    "syntax.md#definitions",
+    "syntax.md#match",
+    "syntax.md#termination",
+    "theory.md#conversion-and-equality",
+    "theory.md#the-class",
+    "theory.md#what-a-type-is-made-of",
+    "values.md#constants-and-keys"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/cells.rs",
+    "luminus_checker/definition.rs",
+    "luminus_checker/front.rs",
+    "luminus_checker/meetings.rs",
+    "luminus_checker/statements.rs",
+    "luminus_checker_asking/actions.rs",
+    "luminus_checker_report/usage.rs",
+    "luminus_checker_search/equality.rs",
+    "luminus_conversion/built.rs",
+    "luminus_count/action.rs",
+    "luminus_count/here.rs",
+    "luminus_count/log.rs",
+    "luminus_count/matching.rs",
+    "luminus_count/replay.rs",
+    "luminus_count/replay/runs.rs",
+    "luminus_rules/ends.rs",
+    "luminus_typing/call.rs",
+    "luminus_typing/forms.rs",
+    "luminus_typing/proposition.rs",
+    "luminus_typing/verdict.rs"
+   ]
+  },
+  {
+   "rule": "values.md#constants-and-keys/grammar",
+   "text": "language/values.md:696-705",
+   "lines": 9,
+   "programs_that_name_it": [
+    "tests/constants/keys.lus"
+   ],
+   "links_to": [
+    "syntax.md#grammar"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/expression.rs"
+   ]
+  },
+  {
+   "rule": "values.md#constants-and-keys/what-runs",
+   "text": "language/values.md:771-800",
+   "lines": 27,
+   "programs_that_name_it": [
+    "tests/constants/function_beside_a_constant.lus"
+   ],
+   "links_to": [
+    "compilation.md#layout",
+    "syntax.md#blocks"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_count/replay/compiled.rs"
+   ]
+  },
+  {
+   "rule": "values.md#constants-and-keys/the-address-of-a-constant",
+   "text": "language/values.md:801-820",
+   "lines": 18,
+   "programs_that_name_it": [
+    "tests/constants/static_address.lus"
+   ],
+   "links_to": [
+    "tokens.md#the-search-for-tokens"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_checker/cells.rs",
+    "luminus_checker/expression.rs",
+    "luminus_checker/places.rs",
+    "luminus_checker_tokens/frozen.rs"
+   ]
+  },
+  {
+   "rule": "values.md#constants-and-keys/what-is-chosen-at-compile-time-belongs-to-a-definition",
+   "text": "language/values.md:849-889",
+   "lines": 36,
+   "programs_that_name_it": [
+    "tests/constants/keys.lus"
+   ],
+   "links_to": [],
+   "modules_of_the_compiler": [
+    "luminus_checker/definition.rs",
+    "luminus_checker/local.rs",
+    "luminus_checker_state/termination.rs",
+    "luminus_rules/copies.rs"
+   ]
+  },
+  {
+   "rule": "values.md#constants-and-keys/the-checkers-memory",
+   "text": "language/values.md:911-949",
+   "lines": 37,
+   "programs_that_name_it": [
+    "tests/memory/static_cells/main.lus",
+    "tests/constants/checker_memory.lus"
+   ],
+   "links_to": [
+    "compilation.md#layout",
+    "errors.md#limits",
+    "proofs.md#valid"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_conversion/equation.rs",
+    "luminus_count/log.rs",
+    "luminus_count/replay/closed.rs",
+    "luminus_values/evaluate.rs",
+    "luminus_values/value.rs",
+    "luminus_work/run.rs"
+   ]
+  },
+  {
+   "rule": "values.md#constants-and-keys/what-the-checker-evaluates",
+   "text": "language/values.md:992-1025",
+   "lines": 31,
+   "programs_that_name_it": [
+    "tests/constants/checked_convert_literal.lus",
+    "tests/constants/declared_that_reduces.lus"
+   ],
+   "links_to": [
+    "syntax.md#termination",
+    "theory.md#rules",
+    "theory.md#where-marks-are-written"
+   ],
+   "modules_of_the_compiler": [
+    "luminus_conversion/equation.rs",
+    "luminus_conversion/floats.rs"
+   ]
+  }
+ ]
+}

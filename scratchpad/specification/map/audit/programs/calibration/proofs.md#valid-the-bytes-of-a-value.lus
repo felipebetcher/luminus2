@@ -1,0 +1,16 @@
+(Valid, to_bytes, number) = std.bytes;
+
+Pair = type { (left: u8, right: u16) };
+
+// "A byte no rule reads fails the hole, and the error names it." (language/proofs.md:581)
+// Text: LUS3005 naming the byte. Compiler: LUS3005 "`Valid` fails: the bytes are not read as a
+// value of this type" for each of these, with data {asked: "Valid", reason: ...} and no byte named.
+empty_byte: Valid(u8, [.Uninitialized]) = _;
+// The padding byte of a record read at an integer type.
+padding_read = function (p: Pair) -> Valid(u32, to_bytes(p)) { _ };
+// Control: the same record read at its own type is accepted.
+padding_at_its_type = function (p: Pair) -> Valid(Pair, to_bytes(p)) { _ };
+// Control: a record with no padding read at the integer type is accepted.
+no_padding = function (q: (a: u8, b: u8, c: u16)) -> Valid(u32, to_bytes(q)) { _ };
+// Control: a byte that is read is accepted.
+full_byte: Valid(u8, [.Initialized(number(n = 1))]) = _;

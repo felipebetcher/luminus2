@@ -1,0 +1,12 @@
+// values.md, Constants and keys: "A proof a keyed term owes, such as a
+// literal that fits or what an operation owes, is a hole decided at the
+// definition, with the key a variable, by cases where its type is finite."
+// 200 fits every unsigned width. Expected: accepted.
+literal = function (w: constant Width) -> FixedInteger(.Unsigned, w) { 200 };
+// 300 does not fit `u8`. Expected: LUS2015.
+too_big = function (w: constant Width) -> FixedInteger(.Unsigned, w) { 300 };
+// What `+` owes, with the width a key: below 100 plus 1 fits every width.
+// Expected: accepted.
+sum = function (w: constant Width, x: FixedInteger(.Unsigned, w), small: natural(x) < 100) -> FixedInteger(.Unsigned, w) { x + 1 };
+// Below 300 plus 1 does not fit `u8`. Expected: LUS3001.
+sum_over = function (w: constant Width, x: FixedInteger(.Unsigned, w), small: natural(x) < 300) -> FixedInteger(.Unsigned, w) { x + 1 };
