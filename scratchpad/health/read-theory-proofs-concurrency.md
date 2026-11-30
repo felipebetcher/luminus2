@@ -276,3 +276,129 @@ function takes a value used once, is an action, and never reduces
 member and is not stated; its calls reduce by beta, which proof
 irrelevance makes invisible.
 
+### `theory.md#conversion-and-equality/tokens`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| Two values of a declared former that has an instance of `OneValue` convert, as any type of one value (650-652) | `conversion/src/convert.rs:3546-3560` (`single_type`: a declared former by `one_value_walk`); `judgment.rs:361-376` (the walk with no fact, premises failing) | `theory-conversion-and-equality-tokens.lus` `accesses` accepted; `coins` (no instance) LUS2001 |
+| Each is still used once (652) | the count (`theory.md#classes/counting`) reads the class, not conversion | tests |
+| Conversion reads whether a type has one value with no fact in scope; a fact `OneValue(T)` proves a goal and never makes two values one (652-656) | `judgment.rs:365` (`JudgedFacts::Given(&[])`), 348-354 (`one_value_type`) | `by_fact` LUS2001, `goal` accepted |
+
+**Verdict: whole.**
+
+### `theory.md#conversion-and-equality/equality`
+
+`conversion/src/equality.rs` `row_by_head` (318-430) gives the row by the
+head of `T`; a side read as written first (`convert.rs`, module comment
+161-166).
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| Row: a proposition → `Unit` (673) | `equality.rs:326-328` | `theory-conversion-and-equality-equality.lus` `proofs` accepted |
+| Row: a function type → pointwise (674) | `equality.rs:330-341` (`Row::Pointwise`) | tests |
+| Row: `proposition Type`, or a sort where `a` and `b` are propositions → `(to, back)` (675) | `equality.rs:343-347` (`both_ways`, 1249) | tests |
+| Row: a declared former with a view into a number system → `Equal(v(a), v(b))` (676) | `equality.rs:1168-1247` (`row_of_view`: an `external` only, the instance the block states it read, a system `Natural` or `Integer`); fixed integers by `row_of_numbers` (1102) | tests (earlier pass read `row_of_view`) |
+| Row: a tuple type → the tuple of the equalities of its fields, each under the earlier ones (677) | `equality.rs:365-372` (`fields_row`) | tests |
+| Row: a `type`, both written with one constructor → its fields (678) | `equality.rs:943-950`, `fields_row` | `named` (`same.predecessor`) accepted |
+| Row: a `type` of one constructor, a side not written → the same by eta, whatever indices (679) | `equality.rs:951-962` (`let [only] = constructors`, no test of indices) | not probed |
+| Row: a `type`, two constructors → `Empty` (680) | `equality.rs:944-946` | `two_constructors` accepted |
+| Row: a quotient, both written `.Class` → `Equivalent` (681) | `equality.rs:924-940` (`ValuesOf::ByRelation`, `classes_one` 838) | not probed |
+| Row: `Type`, two function types of one kind → parameters then results; `Empty` for different counts (682) | `equality.rs:350-361` (`type_head` carries kind and count), `row_of_one_shape` 469-538 | `counts` accepted |
+| Row: `Type`, two tuple types → each field type; `Empty` for different lengths (683) | same (`TypeHead::Tuple(count)`) | `lengths` accepted |
+| Row: `Type`, two function types of two kinds → `Empty` (684) | same (`TypeHead::Function(kind, _)`) | `kinds` accepted |
+| Row: `Type`, two different formers, or a former and a function type, neither a proposition → `Empty` (685) | `equality.rs:350-353`; `type_head` (1061-1093) is none for a proposition, which leaves the equality as written | `formers` accepted; `one_proposition` stays as written (LUS2001), as the text's last line says |
+| Row: `Type`, two applications of one former → what its constructors hold (686) | `row_of_one_shape` → `row_of_one_former` (543-580) | see the next rule |
+| Fields named by the field; `to` and `back` (688-691) | `fields_row`, `both_ways` | `named` |
+| A field whose type mentions earlier fields is cast along `ap` of its type over them (691-693) | `equality.rs:742-766` (`give_cast`), module comment 43-47 (no cast where the two types are one as written) | not probed |
+| Where a side is stuck the equality is stuck, but at a type of one constructor; where neither side is written and the type reaches itself, it stays as written (693-697) | `equality.rs:951-959` (`reaches_itself`, 1261) | not probed |
+| Two function types are of one kind where conversion makes them one; where a class is not known their equality stays as written (697-699) | `equality.rs:1066-1075` (a kind that waits → none) | not probed |
+| A view is injective: an `Equal` of two values with a view and one of their numbers convert (699-702) | `row_of_view` gives `Row::Type` of the numbers' equality, which conversion compares | tests |
+| A `type` keeps its row by its constructors (702-706) | `row_of_view` reads only an `external` (1173-1178) | not probed |
+| Floats, addresses and arrays compared as the types they stand for (706-708) | `equality.rs:405-409` (floats by their bits, `floats.rs`); addresses and arrays: not found in `row_by_head` | not probed |
+| Any other two equalities are compared by their arguments (708-709) | `row_by_head` returns none (`_ => Ok(None)`) | `one_proposition` |
+
+**Verdict: whole**, with one row the text does not have. Two function
+types or two tuple types of one kind and one count whose binders hold
+their values otherwise (a mark differs, both classes known) are `Empty`
+(`equality.rs:354-359`, `binders_apart` 433-466, `class.rs:378-396`
+`marks_apart`). The text's table gives them the tuple of the equalities
+of their parameters and results, which `u64` against `u64` proves. Probe
+`marks`: `Equal(function (a: u64) -> u64, function (a: ghost u64) -> u64)`
+is taken as `Empty`. The code is the sound reading (a cast along such an
+equality would erase a binder that runs); the text's table lacks the
+row, though `theory.md:469-471` says two function types are one "mark
+for mark". Addresses and arrays have no row of their own in
+`row_by_head`; what "compared as the types they stand for" decides was
+not found.
+
+### `theory.md#conversion-and-equality/two-applications-of-one-type`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| For each constructor, for each field, the equality of its two types under the fields before it cast (739-740) | `conversion/src/equality.rs:543-580` (`row_of_one_former`: a `Part::Binder` for each field of each constructor), `part_past_its_binders` 598-673 | tests `equality/types_of_one_former.lus` (`same_index`, `field_back`) |
+| Where the type has an index, under all the fields, the equality of the two equations of the index, each `Equal(X, x, y)` cast to `X` (741-745) | `equality.rs:566-570` (`Part::Index`), `index_equation` 787-831 (the side cast unless one shape as written) | tests (`apart`) |
+| One equation for one index, their conjunction for several (744-745) | `equality.rs:827-830` (`conjunction`, 887-896) | `theory-conversion-and-equality-two-applications-of-one-type.lus`: two indices, the second equation refuted, accepted |
+| The two are propositions, so their equality is `(to, back)` (745-746) | the `Equal` at a sort of two propositions (`row_by_head`, 343-347) | tests |
+| For a quotient, under two values, the equality of `Equivalent(r, x, y)` and `Equivalent(r', cast(x), cast(y))` (748-751) | `equality.rs:573-575` (`Part::Related`), `classes_one` 838-885 (cast from the other quotient) | tests (`one_quotient`, `agreement`) |
+| Two relations that join the same values give one type: their least equivalences are compared (752-753) | `classes_one` builds `Equivalent` (the least equivalence), not the relation | tests `equality/quotients_errors.lus` (`one_type`) |
+| `Equal(IsZero(0), IsZero(1))` only where `0 == 0` gives `1 == 0`; `Equal(Quotient(r), Quotient(r'))` only where they join the same values (755-759) | as above | tests |
+
+**Verdict: whole.**
+
+### `theory.md#conversion-and-equality/quotients`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `Quotient(T, Related, objective)`; `.Class(value)` makes one, held as its value with no tag (766-768) | the library's declaration; the layout (`compilation.md`, not read) | not probed |
+| Two classes are equal where their values are `Equivalent(Related, u, v)` (768-769) | `equality.rs:924-940` (`ByRelation` → `classes_one`) | tests `equality/quotients.lus` |
+| Its constructor that joins two steps holds a value no index fixes, so both ask `Objective(T)` (770-771) | the `proposition type` rule of rule 4 (`typing/src/proposition.rs`, not read here) | `theory-conversion-and-equality-quotients.lus` `generic`: LUS3007 |
+| `.Class` is no record: no eta, path or index unification reads it (771-772) | `values_of.rs:76-84` read by eta (`telescope.rs:88`), unification (`unify.rs:245`), the row (`equality.rs:925`), the reading of numbers (`reading.rs:3155`), a path (`count/src/records.rs:54`), `typing/src/matching.rs:998,1072`, `proposition.rs:231` | tests (`field`: LUS2011; `refuted`: LUS2014) |
+| Two equal classes say nothing more of their values (772-773) | the rules: as above; **decided equality reads `.Class` by its own test of the role** (`checker_search/src/equality.rs:515-519`, 2787-2793: `reader.quotient == Some(former_key)`), not by `values_of` | `decided`, `boxed`: LUS3002, as written |
+| Of every other `type`, two values are one exactly where one constructor builds them of equal fields (773-775) | `values_of.rs:79-84` (`ByConstructors` for every other former) | tests |
+| A rule that takes two values apart by their constructors reads first which of the two a `type` is (775-777) | `ByConstructors` has no public maker (`values_of.rs:35-40`); every reader in the rules listed above | — |
+| Only a `match` reads the value, and its result is one for related values (777-779) | `typing/src/matching.rs` (LUS2002 where no proof; LUS2060 for a statement that takes a class apart) | tests |
+
+**Verdict: whole.** A second reader of "how two values of a `type` are
+one" stands in the checker: the congruence closure of decided equality
+tests the quotient's role itself (`checker_search/src/equality.rs:2787`)
+in place of asking `values_of`, which says of itself that the role "is
+read here and nowhere else in the rules". The closure is a proposer whose
+term the rules check, so a mistake there would be refused, not accepted;
+the probes show the two agree.
+
+### `theory.md#conversion-and-equality/ap`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| `ap(F, a, b, e)`, `F` a function of one binder to a sort `S`, proves `Equal(F(a), F(b))` at `S` (794-795) | `typing/src/equality.rs:171-275` (`Ap`: one binder, `ArgumentCount` otherwise; the result a sort, `is_sort`; the type `equal_at(former, sort, F(a), F(b))`) | tests `equality/equal_types.lus` (`along`) |
+| The proof of a `cast` or an `ap` states its two sides in either order; no rule reads the proof (795-797) | `conversion/src/equality.rs:1508-1534` (`proves_equal`: both orders) | not probed |
+| It has no level of its own and adds no constraint (797-798) | `typing/src/equality.rs:255-265` (its type is made, not typed); `proves_equal` compares under `levels_aside` (1521); `levels/src/variance.rs:303-312` (every part irrelevant) | not probed |
+| Only the checker writes it, for the casts it writes (798-799) | no form of the source writes `ap` (no keyword in `syntax`); its one writer is `checker_tokens/src/proof_casts.rs:97` | — |
+
+**Verdict: whole.**
+
+### `theory.md#conversion-and-equality/cast-reflexivity`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| Where `A` and `B` convert, `cast(A, B, e, x)` converts with `x`, whatever `e` is (801-802) | `conversion/src/cast.rs:152-176` (`cast_alone`: `from == to`, then `converts_as_it_stands`, with no unknown solved); 261-264 (read after the rules of the heads) | tests `equality/casts.lus` (`on_reflexivity`); `theory-conversion-and-equality-indexed-types.lus` `reflexive` accepted |
+
+**Verdict: whole.** "Convert" is read as "convert with no unknown
+solved": a cast between two types that convert only once an unknown is
+solved waits. The text does not say which.
+
+### `theory.md#conversion-and-equality/indexed-types`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| A constructor whose result fixes an index holds the equality of that index; where the program builds it, `.Reflexivity`, nothing written (804-806) | the equation is the row's (`equality.rs` `index_equation`); the constructor's rule checks the index by conversion (typing, not read) | tests |
+| A `cast` between two applications of such a type, on a constructor, computes where the type the constructor gives at the cast fields converts with the second type: the constructor stands there, its fields cast (806-809) | `cast.rs:206-338` (`cast_constructor`, 316-330: the index compared by `converts_as_it_stands`) | tests (`on_constructors`, no index) |
+| Otherwise the cast waits, and a `match` on it waits with it (809-812) | `cast.rs:327-329` (`AtAnotherIndex`: `cast_alone` gives none, 166-168) | not probed |
+| A path on it is the field cast along it (812-815) | `cast.rs:130-150` (`cast_projected`) | `theory-conversion-and-equality-indexed-types.lus` `path` accepted |
+| A closed equality of two indices computes, so a closed cast does not wait (815-816) | by `converts_as_it_stands` on closed types; no code of its own | not probed |
+| Such a type has no eta (816) | `telescope.rs:106-110` (`record`: a `type` with an index is none) | `no_eta` LUS2001. Through `Equal`, `equal_by_row` is accepted: the row "a `type` of one constructor, a side not written" reads it by its fields whatever its indices (679), so the text's own table proves what eta would |
+| A `match` on a value of a type of one constructor that is a proof or has no field is that constructor's branch once the indices convert, whatever the value (816-818) | `conversion/src/proposition.rs:31-96` (`match_step`) | tests (`by_indices`, a proof); `no_field` (no field, not a proof) accepted |
+| Comparing indices there solves no unknown (819) | `proposition.rs:86` (`converts_as_it_stands`) | not probed |
+
+**Verdict: whole.**
+

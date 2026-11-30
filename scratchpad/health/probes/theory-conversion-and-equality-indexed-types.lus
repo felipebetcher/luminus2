@@ -1,0 +1,54 @@
+// theory.md, Conversion and equality, Indexed types (804-819) and
+// Cast-Reflexivity (801-802).
+Natural = type { Zero, Successor(predecessor: Self) };
+external Any: function (T: Type, value: T) -> ghost Type;
+cast = function (
+    T: Type = _,
+    from: ghost T = _,
+    to: ghost T = _,
+    Family: function (x: T) -> Type,
+    value: Family(from),
+    equal: Equal(from, to) = _,
+) -> Family(to) {
+    match equal {
+        .Reflexivity { value }
+    }
+};
+
+// "A `match` on a value of a type of one constructor that is a proof or
+// has no field is that constructor's branch once the indices convert,
+// whatever the value is": one with no field that is no proof. Expected:
+// accepted.
+IsZero = type (n: Natural) { Yes: Self(Natural.Zero) };
+no_field = function (p: IsZero(Natural.Zero), v: Natural, any: Any(Natural, match p { .Yes { v } })) -> Any(Natural, v) { any };
+
+// "Otherwise the cast waits ... A path on it is the field cast along it"
+// (811-815): a constructor fixed at `.Zero` cast to the index `b`.
+// Expected: accepted (the field `Natural` cast to `Natural` is its value).
+Tagged = type (n: Natural) { Mk(value: Natural): Self(Natural.Zero) };
+path = function (
+    b: Natural,
+    e: Equal(Natural.Zero, b),
+    v: Natural,
+    any: Any(Natural, cast(Family = function (k: Natural) -> Type { Tagged(k) }, value = Tagged.Mk(value = v), equal = e).value),
+) -> Any(Natural, v) { any };
+
+// "Such a type has no eta" (816). Asked through `Equal` it is accepted,
+// since the row of `Equal` at a `type` of one constructor reads a side
+// not written by its fields "whatever indices the constructor refines"
+// (679). Expected: accepted.
+equal_by_row = ghost function (t: Tagged(Natural.Zero)) -> Equal(t, Tagged.Mk(value = t.value)) { .Reflexivity };
+// Asked of conversion alone. Expected: LUS2001.
+no_eta = function (t: Tagged(Natural.Zero), any: Any(Tagged(Natural.Zero), t)) -> Any(Tagged(Natural.Zero), Tagged.Mk(value = t.value)) { any };
+
+// "Where `A` and `B` convert, `cast(A, B, e, x)` converts with `x`,
+// whatever `e` is": at a variable family. Expected: accepted.
+reflexive = function (
+    F: function (n: Natural) -> Type,
+    n: Natural,
+    m: Natural,
+    same: Equal(n, m),
+    e: Equal(n, n),
+    v: F(n),
+    any: Any(F(n), cast(Family = F, value = v, equal = e)),
+) -> Any(F(n), v) { any };

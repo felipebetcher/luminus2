@@ -1,0 +1,12 @@
+// theory.md, Conversion and equality, Two applications of one `type`
+// (730-759): "one equation where there is one index, the tuple of the
+// equations, their conjunction, where there are several". The tests have
+// one index; this has two.
+Natural = type { Zero, Successor(predecessor: Self) };
+Pair = type (m: Natural, n: Natural) { Mk: Self(Natural.Zero, Natural.Zero) };
+// Expected: accepted (the second equation of the conjunction is refuted).
+apart = function (same: Equal(Pair(Natural.Zero, Natural.Zero), Pair(Natural.Zero, Natural.Successor(Natural.Zero)))) -> Empty {
+    (index) = same;
+    (first, second) = index.to(p = (.Reflexivity, .Reflexivity));
+    match second { }
+};
