@@ -258,3 +258,43 @@ not. These rows say `checker` for that reason, by design.
 | `tokens.md#traits-and-instances/coherence` | checker | `checker_state/src/attributes.rs:437`, `checker/src/definition.rs` (LUS1007 for a slot written twice) | | searched |
 | `tokens.md#traits-and-instances/operators` | checker | `checker/src/operators.rs`, `checker_search/src/decisions.rs` ("An operation is the field of an instance") | | searched |
 | `tokens.md#traits-and-instances/a-trait-with-a-type-in-it` | checker | `checker_tokens/src/called.rs` `left_out` (a binder whose type is not known waits; a token found where the call ends) | | searched |
+
+## memory.md (29 rules)
+
+Most of memory.md is the library (`memory.lus`): a read, a write, an
+allocation are calls of externals whose types say what they ask, typed
+by the rules as any call. The rows name the code that is the
+compiler's own: the four forms built in (`#what-is-built-in`), the
+paths, the cell of a local, and the layout.
+
+| Rule | State | Places | What the code does, what is missing | How |
+|---|---|---|---|---|
+| `memory.md#addresses` | rules | `conversion/src/addresses.rs` (`address_step`, one reader of a step), `checker_tokens/src/relation.rs` (same or apart, for the search) | Two allocations apart: read by the search's relation and by decided equality (`checker_search/src/equality.rs`). | searched |
+| `memory.md#a-cell-and-its-content` | rules | `memory.lus` (`Content`), `typing/src/cells.rs`; LUS2024 for `.Uninitialized` as a value: `checker_tokens/src/called.rs:578` | | searched |
+| `memory.md#access` | several | the library's `read`, `write`, `move_out` types (`Full`, part 1), decided by `checker_search/src/contents.rs` (`Full`, LUS4005 `not_full`); and in an erased position by `checker/src/cells.rs:422,712` and `checker/src/tags.rs:81` (LUS4005 where `content_value` gives no `.Initialized`) | **Whether a content is full** is decided by the decider of `Full` where code runs and by `content_value` reading `.Initialized(v)` where nothing runs (`cells.rs`, `tags.rs`). The second reads the written form of the content only; a content shown full by a fact would pass the decider and fail the erased read. Not probed. | read (cells.rs 400-430, 700-720; tags.rs 70-90; contents.rs 290-310) |
+| `memory.md#forgetting` | several | `checker_tokens/src/moves.rs:558,617,655` (`forgotten` through `Forgettable`, LUS4006 at `:655`); `typing/src/cells.rs:2340` (`Wrong::NotForgettable`); `checker/src/root_module.rs:535` (LUS4006 for `main`) | | searched |
+| `memory.md#paths` | checker | `checker/src/places.rs` (one place: root and steps; LUS2038 at `:849,859`, LUS2016 at `:836`), `checker/src/cells.rs:557` (LUS2038), rules' `Wrong::NoCell` (`typing/src/cells.rs:559`) | LUS2038 "`.pointer` on what is no place": three checker sites and one rule. | read (places.rs comment) |
+| `memory.md#a-local-with-an-address` | checker | `checker/src/cells.rs` (the cell made in the frame, `alloca`/`cell`/`end_cell` roles, LUS4018 at `:409,693`), `checker/src/paths.rs` `closed` (the cell ended at the end of the path) | The cell is the checker's by the text ("The cell of a local with an address is the checker's too"). | searched |
+| `memory.md#records` | rules | `count/src/replay/uses.rs` (a record counted by its fields), `typing/src/forms.rs` (`record_by_constructor`), `checker/src/records.rs` (LUS4022 at `:127,272`) | | searched |
+| `memory.md#a-record-in-a-cell` | rules | `typing/src/cells.rs` (the frame, the address of a field), `conversion/src/addresses.rs` | Built in by the text. | read (cells.rs comment) |
+| `memory.md#the-cells-of-the-fields` | rules | `typing/src/cells.rs`, `conversion/src/mentions.rs` | | searched |
+| `memory.md#views` | rules | `typing/src/cell_views.rs` (the two moves of a view, one rule), `checker_tokens/src/viewed.rs` | | searched |
+| `memory.md#the-shell` | rules | `typing/src/cells.rs`, `typing/src/divided.rs` | | searched |
+| `memory.md#the-cut` | rules | `typing/src/divided.rs`, `checker_tokens/src/pieces.rs` (where the search cuts) | | searched |
+| `memory.md#the-mend` | several | `typing/src/divided.rs`, `checker_tokens/src/mend.rs` (LUS4005 at `:176`, LUS4019 at `:197`), `checker_tokens/src/pieces.rs:430` | | searched |
+| `memory.md#an-index` | rules | `typing/src/cells.rs` | | searched |
+| `memory.md#a-variant-in-a-cell` | several | `checker/src/starts.rs` (a write that starts a constructor, LUS4018 at `:251,274`, LUS4019 at `:265`), `checker/src/tags.rs` (LUS4018 at `:46,64,180`), `typing/src/tags.rs` | | searched |
+| `memory.md#arrays` | rules | `conversion/src/class.rs` `array_class`, `conversion/src/layout.rs` (LUS6002), `memory.lus` | | read (`array_class`) |
+| `memory.md#the-length-of-a-content` | rules | `checker_search/src/contents.rs` `length_step`, arithmetic hole (LUS3001) | | searched |
+| `memory.md#at-an-index` | checker | `checker_tokens/src/sliced.rs` (cut and mend by range and cell), `checker/src/places.rs` (`Element`) | | searched |
+| `memory.md#layout` | rules | `conversion/src/layout.rs` (`layout(T)` as data), `layout_node.rs` | | searched |
+| `memory.md#size-and-alignment` | rules | `conversion/src/layout.rs` | | searched |
+| `memory.md#floats` | rules | `conversion/src/floats.rs`, `values/src/floats.rs`, `conversion/src/equation.rs` (the externals of `floats.lus` on literals) | | searched |
+| `memory.md#vectors` | checker | `checker/src/literals.rs` (a list literal of exactly the count of lanes; `[e; n]` is `splat`), `conversion/src/equation.rs` (`lane`); probe `memory-vectors.lus`: 3 items and `[7; 5]` at `u32x4` are LUS2001, 4 items and `[7; 4]` accepted | | searched (probe) |
+| `memory.md#parts` | rules | `memory.lus` definitions; `conversion/src/reading.rs` (parts read by decided arithmetic) | | searched |
+| `memory.md#rationals` | rules | `rationals.lus`; `conversion/src/reading.rs` | | searched |
+| `memory.md#one-address-at-another-type` | rules | `memory.lus` `retype` and its laws; `conversion/src/addresses.rs` (`retype` a step of an address), `checker_tokens/src/reinterpreted.rs` | | searched |
+| `memory.md#the-record-of-a-field` | checker | `memory.lus` `outer`; LUS2011 where `field` is no address of a field: not located | | searched |
+| `memory.md#the-number-of-an-address` | rules | `memory.lus` (four functions), `checker_tokens/src/relation.rs` | | searched |
+| `memory.md#bytes` | rules | `checker_search/src/valid.rs` (`Valid`, `Kept`, LUS3005), `conversion/src/rep.rs` (`rep(T, value)`), `checker_tokens/src/reinterpreted.rs` | | searched |
+| `memory.md#what-is-built-in` | no verdict | | Lists the four forms built in; each has its row above. | read |

@@ -1,0 +1,8 @@
+// memory.md, Vectors: "a list literal of exactly `count(lanes)` items of the
+// lane type builds one, and `[e; n]` with `n` the count is `splat(e)`;
+// another count is LUS2001."
+(u32x4) = std.simd;
+four: u32x4 = [1, 2, 3, 4];
+splat: u32x4 = [7; 4];
+three: u32x4 = [1, 2, 3]; // expected LUS2001
+five: u32x4 = [7; 5]; // expected LUS2001
