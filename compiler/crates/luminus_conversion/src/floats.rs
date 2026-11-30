@@ -56,7 +56,7 @@ impl<'s> Converting<'s> {
             .state()
             .region()
             .value(arguments.start() + arguments.count() - 1)
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         if self.evaluating(|machine, work| machine.force(work, read))? != variable {
             return Ok(None);
         }

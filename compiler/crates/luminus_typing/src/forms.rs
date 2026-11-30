@@ -906,7 +906,7 @@ impl<'s> Typing<'s> {
                 .state()
                 .region()
                 .value(from + at)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             self.give(&mut again, value)?;
         }
         Ok(again)
@@ -1021,7 +1021,7 @@ impl<'s> Typing<'s> {
         let site = match Typing::<'s>::existing(node) {
             Some((term, _)) => match self.work().form(term) {
                 Form::Sort(_, site) => site,
-                _ => return Err(Wrong::Malformed.into()),
+                _ => return Err(Wrong::malformed().into()),
             },
             None if lowest => None,
             None => Some(self.new_site()?),
@@ -1041,7 +1041,7 @@ impl<'s> Typing<'s> {
         let site = match Typing::<'s>::existing(node) {
             Some((term, _)) => match self.work().form(term) {
                 Form::Mention(_, site) => site,
-                _ => return Err(Wrong::Malformed.into()),
+                _ => return Err(Wrong::malformed().into()),
             },
             None => match target {
                 Target::Own(_) => None,
@@ -1230,7 +1230,7 @@ impl<'s> Typing<'s> {
 
     pub(crate) fn give_value(&mut self, sequence: &mut Names, value: Value) -> Result<(), Wrong> {
         if sequence.given == sequence.slots {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         self.state_mut()
             .values()
@@ -1506,7 +1506,7 @@ impl<'s> Typing<'s> {
         let mut bindings = Vec::with_capacity(count);
         for (field, &name) in names.iter().enumerate() {
             let Some(telescope) = &mut record.telescope else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             let mark = self.next_binder(telescope)?.mark;
             let type_ = self.parameter(telescope)?;
@@ -1529,7 +1529,7 @@ impl<'s> Typing<'s> {
                 }
             };
             let Some(telescope) = &mut record.telescope else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             self.give(telescope, binding)?;
             bindings.push(binding);
@@ -1862,7 +1862,7 @@ impl<'s> Typing<'s> {
             // A block read from bytes may hold any count of parts.
             Form::Primitive {
                 primitive, parts, ..
-            } if !primitive.takes(parts.len()) => Err(Wrong::Malformed.into()),
+            } if !primitive.takes(parts.len()) => Err(Wrong::malformed().into()),
             Form::Primitive { primitive, .. } => match primitive {
                 Primitive::FieldAddress { .. } => self.infer_field(term, environment),
                 Primitive::Cut { .. } => self.infer_cut(term, environment),
@@ -1883,11 +1883,11 @@ impl<'s> Typing<'s> {
             // has the type whoever runs the rules gave it.
             // Where it stands is the builder's, which answers its type.
             Form::Unknown { unknown, under: _ } => {
-                let type_ = self.entries().type_of(unknown).ok_or(Wrong::Malformed)?;
+                let type_ = self.entries().type_of(unknown).ok_or(Wrong::malformed())?;
                 Ok(self.found(term, environment, type_, None))
             }
             // Refused above (`checked_only`).
-            Form::Function { .. } | Form::Tuple { .. } => Err(Wrong::Malformed.into()),
+            Form::Function { .. } | Form::Tuple { .. } => Err(Wrong::malformed().into()),
             Form::TupleType { .. } => self.infer_tuple_type(term, environment),
             Form::Number { .. } | Form::List { .. } | Form::Offset { .. } => {
                 self.infer_literal(term, environment)
@@ -1917,12 +1917,12 @@ impl<'s> Typing<'s> {
             // at its high end.
             Form::Offset { type_, by, rest } => {
                 if by.last().is_none_or(|high| *high == 0) {
-                    return Err(Wrong::Malformed.into());
+                    return Err(Wrong::malformed().into());
                 }
                 (type_, Some((false, Vec::new())), vec![rest])
             }
             Form::List { type_, items } => (type_, None, items.iter().collect()),
-            _ => return Err(Wrong::Malformed.into()),
+            _ => return Err(Wrong::malformed().into()),
         };
         self.enter_type();
         let sort = self.infer(stated, environment).map(|typed| typed.type_());
@@ -1952,11 +1952,11 @@ impl<'s> Typing<'s> {
             Some((negative, magnitude)) => {
                 let natural = self.numeric(type_)? == Numeric::Natural;
                 if natural && written != Written::Mention {
-                    return Err(Wrong::Malformed.into());
+                    return Err(Wrong::malformed().into());
                 }
                 if let [rest] = items[..] {
                     if !natural {
-                        return Err(Wrong::Malformed.into());
+                        return Err(Wrong::malformed().into());
                     }
                     self.number_fits(type_, negative, &magnitude)?;
                     // The number holds what its rest holds, read at the
@@ -1977,7 +1977,7 @@ impl<'s> Typing<'s> {
             }
             None => {
                 if written != Written::Applied {
-                    return Err(Wrong::Malformed.into());
+                    return Err(Wrong::malformed().into());
                 }
                 let expected = self.expected(type_);
                 let step = self.list(Self::read_node(term, environment), expected, items.len())?;
@@ -1998,7 +1998,7 @@ impl<'s> Typing<'s> {
             parts,
         } = self.work().form(term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let cells = parts.get(0);
         let items: Vec<Term> = parts.from(1).iter().collect();
@@ -2031,7 +2031,7 @@ impl<'s> Typing<'s> {
             parts,
         } = self.work().form(term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let (cells, length, statement) = (parts.get(0), parts.get(1), parts.get(2));
         let step = self.sized(Self::read_node(term, environment));
@@ -2054,7 +2054,7 @@ impl<'s> Typing<'s> {
     #[inline(never)]
     fn infer_tuple_type(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::TupleType { binders } = self.work().form(term) else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
         let step = self.tuple_type(Self::read_node(term, environment), binders.len())?;
@@ -2094,7 +2094,7 @@ impl<'s> Typing<'s> {
     ) -> Rule<Typed> {
         match self.state().lookup(environment, index)? {
             Value::Local(local) => self.variable(Self::read_node(term, environment), local),
-            _ => Err(Wrong::Malformed.into()),
+            _ => Err(Wrong::malformed().into()),
         }
     }
 
@@ -2109,7 +2109,7 @@ impl<'s> Typing<'s> {
     pub fn variable(&mut self, node: Fresh, local: crate::value::Local) -> Rule<Typed> {
         let level = match Typing::<'s>::existing(node) {
             Some(_) => None,
-            None => Some(self.local_level(local, None).ok_or(Wrong::Malformed)?),
+            None => Some(self.local_level(local, None).ok_or(Wrong::malformed())?),
         };
         let type_ = self.mention_local(local);
         let environment = self.work().environment(node);
@@ -2136,7 +2136,7 @@ impl<'s> Typing<'s> {
     #[inline(never)]
     fn infer_projection(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Projection { value, field } = self.work().form(term) else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let subject = self.subject();
         let value = self.infer(value, environment)?;
@@ -2152,7 +2152,7 @@ impl<'s> Typing<'s> {
             parts,
         } = self.work().form(term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let at = self.infer(parts.get(0), environment)?;
         let field = crate::cells::FieldAt::new(constructor, field);
@@ -2169,7 +2169,7 @@ impl<'s> Typing<'s> {
             parts,
         } = self.work().form(term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let address = parts.get(0);
         let values: Vec<Term> = parts.from(1).iter().collect();
@@ -2177,7 +2177,7 @@ impl<'s> Typing<'s> {
         let step = self.view(Self::read_node(term, environment), at, values.len())?;
         self.parts_driven(step, |check, part, _| {
             let term = match part {
-                ViewPart::Value(position) => *values.get(position).ok_or(Wrong::Malformed)?,
+                ViewPart::Value(position) => *values.get(position).ok_or(Wrong::malformed())?,
                 ViewPart::Type => type_,
             };
             check.infer(term, environment)
@@ -2188,7 +2188,7 @@ impl<'s> Typing<'s> {
     #[inline(never)]
     fn infer_viewed(&mut self, term: Term, environment: Environment, into: bool) -> Rule<Typed> {
         let Form::Primitive { type_, parts, .. } = self.work().form(term) else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let token = parts.get(0);
         let step = self.viewed(Self::read_node(term, environment), into);
@@ -2206,7 +2206,7 @@ impl<'s> Typing<'s> {
     #[inline(never)]
     fn infer_tag(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
         let Form::Primitive { type_, parts, .. } = self.work().form(term) else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let (token, value) = (parts.get(0), parts.get(1));
         let step = self.tag(Self::read_node(term, environment));
@@ -2229,7 +2229,7 @@ impl<'s> Typing<'s> {
             parts,
         } = self.work().form(term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let (instance, access) = match through {
             true => (Some(parts.get(0)), parts.get(1)),
@@ -2239,7 +2239,7 @@ impl<'s> Typing<'s> {
         self.parts_driven(step, |check, part, _| {
             let term = match part {
                 CutPart::Pieces => pieces,
-                CutPart::Instance => instance.ok_or(Wrong::Malformed)?,
+                CutPart::Instance => instance.ok_or(Wrong::malformed())?,
                 CutPart::Access => access,
             };
             check.infer(term, environment)
@@ -2255,7 +2255,7 @@ impl<'s> Typing<'s> {
             parts,
         } = self.work().form(term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let shell = parts.get(0);
         let pieces: Vec<Term> = parts.from(1).iter().collect();
@@ -2264,7 +2264,7 @@ impl<'s> Typing<'s> {
             let term = match part {
                 MendPart::Type => type_,
                 MendPart::Shell | MendPart::Instance => shell,
-                MendPart::Piece(position) => *pieces.get(position).ok_or(Wrong::Malformed)?,
+                MendPart::Piece(position) => *pieces.get(position).ok_or(Wrong::malformed())?,
             };
             check.infer(term, environment)
         })
@@ -2278,7 +2278,7 @@ impl<'s> Typing<'s> {
             arguments,
         } = self.work().form(term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let arguments: Vec<Term> = arguments.iter().collect();
         let subject = self.subject();
@@ -2390,7 +2390,7 @@ impl<'s> Typing<'s> {
             respects,
         } = self.work().form(term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let own: Vec<u32> = branches.iter().map(|(number, _)| number).collect();
         let default = default.is_some();
@@ -2469,7 +2469,7 @@ impl<'s> Typing<'s> {
             value,
         } = self.work().form(term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let step = self.cast(Self::read_node(term, environment));
         self.parts_driven(step, |check, part, expected| {
@@ -2493,7 +2493,7 @@ impl<'s> Typing<'s> {
             certificate,
         } = self.work().form(term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let step = self.decided(
             Self::read_node(term, environment),
@@ -2513,7 +2513,7 @@ impl<'s> Typing<'s> {
             proof,
         } = self.work().form(term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let step = self.ap(Self::read_node(term, environment));
         self.parts_driven(step, |check, part, expected| {
@@ -2550,9 +2550,9 @@ impl<'s> Typing<'s> {
                     },
                     _,
                 )) => (others, default),
-                _ => return Err(Wrong::Malformed),
+                _ => return Err(Wrong::malformed()),
             },
-            _ => return Err(Wrong::Malformed),
+            _ => return Err(Wrong::malformed()),
         };
         Ok(match arm {
             Arm::Constructor(number) => branches.get(number),
@@ -2694,7 +2694,7 @@ impl<'s> Typing<'s> {
             result,
         } = self.work().form(term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
         // A finished term states its kind; one the writer wrote back may
@@ -2719,7 +2719,7 @@ impl<'s> Typing<'s> {
         expected: Option<Expected>,
     ) -> Rule<(InAttempt<Sequence>, Term)> {
         let Form::Sequence { statements, result } = self.work().form(term) else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let (slots, mut cursor) = (statements.slots() as usize, statements.start());
         let mut sequence = self.sequence(Self::read_node(term, environment), expected, slots);
@@ -2801,7 +2801,7 @@ impl<'s> Typing<'s> {
                     let declaring = self.bind_type(Self::read_node(term, inside), mark, constant);
                     let written = self.infer(type_, declaring.inside())?;
                     let binding = declaring.answer(self, Some(written))?;
-                    let declared = binding.declared().ok_or(Wrong::Malformed)?;
+                    let declared = binding.declared().ok_or(Wrong::malformed())?;
                     let inside = sequence.inside();
                     let value = self.check_term(value, inside, declared)?;
                     let valued = binding.answer(self, value)?;
@@ -2884,7 +2884,7 @@ impl<'s> Typing<'s> {
             cursor = next;
         }
         if sequence.names.given != sequence.names.slots {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         }
         Ok((sequence, result))
     }
@@ -2949,7 +2949,7 @@ impl<'s> Typing<'s> {
         body: AwaitedBody,
     ) -> Rule<Typed> {
         if !matches!(self.work().form(term), Form::Function { .. }) {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         }
         Self::part(self, |check| {
             check.walk_checked(term, environment, expected, Some(body))
@@ -3005,7 +3005,7 @@ impl<'s> Typing<'s> {
             body,
         } = self.work().form(term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
         // As a function type's (`infer_function_type_levels`).
@@ -3042,7 +3042,7 @@ impl<'s> Typing<'s> {
         expected: Value,
     ) -> Rule<Typed> {
         let Form::Tuple { fields } = self.work().form(term) else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let fields: Vec<Term> = fields.iter().collect();
         let expected = self.expected(expected);
@@ -3120,7 +3120,7 @@ impl Statements {}
 fn missing(arm: Arm) -> Wrong {
     match arm {
         Arm::Constructor(number) => Wrong::MissingBranch(number),
-        Arm::Default | Arm::Motive | Arm::Respects => Wrong::Malformed,
+        Arm::Default | Arm::Motive | Arm::Respects => Wrong::malformed(),
     }
 }
 

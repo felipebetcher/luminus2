@@ -401,7 +401,7 @@ impl<'s> InAttempt<Asking> {
             erased,
         } = self.taken(check)?;
         if computed.is_some() {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         }
         let expected = parameter.expected.type_();
         let value = check.new_variable(expected);
@@ -524,7 +524,7 @@ impl<'s> AskingAgain {
             asked,
         } = call.at
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         check.give(&mut real, value)?;
         call.arguments[position].0 = Some(part);
@@ -551,7 +551,7 @@ impl GoesOn for CallWaits {
                     asked,
                 } = call.at
                 else {
-                    return Err(Wrong::Malformed.into());
+                    return Err(Wrong::malformed().into());
                 };
                 check.give(&mut real, call.arguments[position].1)?;
                 call.at = At::Again {
@@ -607,7 +607,7 @@ impl<'s> Call {
     /// The next binder in its turn, or the step after them.
     fn next_in_turn(self: Box<Self>, check: &mut Typing<'s>) -> Rule<CallStep> {
         let At::InTurn(position) = self.at else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         if position < self.count {
             let erased = self.erased || self.first + position < self.parameters;
@@ -638,7 +638,7 @@ impl<'s> Call {
             asked,
         } = std::mem::replace(&mut self.at, At::InTurn(0))
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         while position < self.arguments.len() {
             let binder = check.parameter(&real)?;
@@ -772,7 +772,7 @@ impl<'s> Call {
         } = self;
         let parts: Vec<Typed> = arguments
             .into_iter()
-            .map(|(part, _)| part.ok_or(Wrong::Malformed))
+            .map(|(part, _)| part.ok_or(Wrong::malformed()))
             .collect::<Result<_, _>>()?;
         let typed = match ends {
             Ends::Tuple { expected } => {
@@ -851,7 +851,7 @@ impl<'s> Function {
             let arguments: Vec<Value> = (0..given.count())
                 .map(|position| check.state().region().value(given.start() + position))
                 .collect::<Option<_>>()
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             match check.looks(function_type, &arguments)? {
                 Some(positions) => {
                     let tokens = positions
@@ -960,7 +960,7 @@ impl InAttempt<GivenLast> {
         let mut last = this.last;
         for &position in searched {
             if !this.asked.contains(&position) {
-                return Err(Wrong::Malformed);
+                return Err(Wrong::malformed());
             }
             last[position] = true;
         }
@@ -1197,7 +1197,7 @@ impl<'s> Typing<'s> {
                 .state()
                 .region()
                 .value(arguments.start() + position)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             let constant = self.next_binder(&telescope)?.constant;
             let type_ = self.parameter(&telescope)?;
             if constant || self.chosen_at_compile_time(type_)? {
@@ -1221,7 +1221,7 @@ impl<'s> Typing<'s> {
             Some(Declaration::Constructor { .. }) => {
                 let former = self
                     .evaluating(|machine, work| machine.former_of(work, global))
-                    .ok_or(Wrong::Malformed)?;
+                    .ok_or(Wrong::malformed())?;
                 let parameters = self.state().parameters(self.work(), former)?;
                 Some(Builds::Constructor { parameters })
             }
@@ -1248,12 +1248,12 @@ impl<'s> Typing<'s> {
             .state()
             .region()
             .value(given.start() + given.count() - 1)
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         let held = self
             .state()
             .region()
             .value(given.start())
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         let in_hand = matches!(self.in_hand_value(value, held), Ok(true));
         if in_hand {
             Ok(())
@@ -1342,7 +1342,7 @@ impl<'s> Typing<'s> {
             last.push(token);
             types.push(type_);
             let Value::Local(local) = self.bind(&mut walk)? else {
-                return Err(Wrong::Malformed);
+                return Err(Wrong::malformed());
             };
             locals.push(local);
         }

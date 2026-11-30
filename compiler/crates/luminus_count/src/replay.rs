@@ -966,7 +966,7 @@ impl<'s> Counting<'s> {
                 // The positions entered since the statement began are set
                 // aside, and given back where the statement in front ends.
                 let paths = &mut replay.paths;
-                let depth = paths.begun.get(&began).copied().ok_or(Wrong::Malformed)?;
+                let depth = paths.begun.get(&began).copied().ok_or(Wrong::malformed())?;
                 let depth = (depth as usize).min(paths.entered.len());
                 let inside = paths.entered.split_off(depth);
                 let mut aside = Vec::new();
@@ -979,7 +979,7 @@ impl<'s> Counting<'s> {
             }
             Event::EndFront => {
                 let paths = &mut replay.paths;
-                let (inside, aside) = paths.fronts.pop().ok_or(Wrong::Malformed)?;
+                let (inside, aside) = paths.fronts.pop().ok_or(Wrong::malformed())?;
                 paths.entered.extend(inside);
                 for set_aside in aside.into_iter().rev() {
                     paths.positions.enter_again(set_aside);
@@ -1029,7 +1029,7 @@ impl<'s> Counting<'s> {
             Event::EndFunction { place } => {
                 each_checked!(replay, self, function_ends(place))?;
                 let paths = &mut replay.paths;
-                let frame = paths.functions.pop().ok_or(Wrong::Malformed)?;
+                let frame = paths.functions.pop().ok_or(Wrong::malformed())?;
                 if frame.framed == Framed::Function {
                     paths.closures.pop();
                 }
@@ -1057,7 +1057,7 @@ impl<'s> Counting<'s> {
             Event::Branch => {
                 let refined = self.state().region().refined();
                 let paths = &mut replay.paths;
-                let branches = paths.matches.last_mut().ok_or(Wrong::Malformed)?;
+                let branches = paths.matches.last_mut().ok_or(Wrong::malformed())?;
                 paths.never_returns = branches.never_returns;
                 branches.refined = refined;
                 each!(replay, branch_begins());
@@ -1081,7 +1081,7 @@ impl<'s> Counting<'s> {
             Event::EndBranch { place } => {
                 let paths = &mut replay.paths;
                 let returns = !paths.never_returns;
-                let branches = paths.matches.last_mut().ok_or(Wrong::Malformed)?;
+                let branches = paths.matches.last_mut().ok_or(Wrong::malformed())?;
                 if returns {
                     branches.returning += 1;
                 }
@@ -1092,7 +1092,7 @@ impl<'s> Counting<'s> {
             }
             Event::EndBranches => {
                 let paths = &mut replay.paths;
-                let ended = paths.matches.pop().ok_or(Wrong::Malformed)?;
+                let ended = paths.matches.pop().ok_or(Wrong::malformed())?;
                 paths.never_returns = ended.returning == 0 || ended.never_returns;
                 if ended.returning == 0 {
                     paths.excused();
@@ -1136,7 +1136,7 @@ impl<'s> Counting<'s> {
             ..
         } = events[event as usize]
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let own = match (paths.subjects.get(&event), events[event as usize]) {
             // The value in a cell read for its tag is erased: its fields
@@ -1294,7 +1294,7 @@ impl<'s> Counting<'s> {
                 event: index as u32,
             },
             SubjectKind::Held { .. } | SubjectKind::Computed { .. } => {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             }
         }))
     }
@@ -1398,7 +1398,7 @@ impl<'s> Counting<'s> {
             };
             let parameters = self.state().parameters(self.work(), former)?;
             let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
-            let position = parameters.checked_add(field).ok_or(Wrong::Malformed)?;
+            let position = parameters.checked_add(field).ok_or(Wrong::malformed())?;
             if position >= given.count() {
                 break;
             }

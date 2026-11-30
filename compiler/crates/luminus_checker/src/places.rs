@@ -199,7 +199,7 @@ pub(crate) fn write(
         At::Cell(at) => write_cell(check, item, at, value, false),
         At::Packed(at) => write_cell(check, item, at, value, true),
         At::Element(at, index, _) => element_written(check, item, at, index, value),
-        At::Value(_) | At::Constant { .. } => Err(luminus_rules::Wrong::Malformed.into()),
+        At::Value(_) | At::Constant { .. } => Err(luminus_rules::Wrong::malformed().into()),
     }
 }
 
@@ -384,7 +384,7 @@ fn taken(
             }
             At::Cell(address) => {
                 let Some(held) = check.pointed(address.type_())? else {
-                    return Err(luminus_rules::Wrong::Malformed.into());
+                    return Err(luminus_rules::Wrong::malformed().into());
                 };
                 if check.pointed(held)?.is_some() {
                     // The cell holds an address: it is read, and the
@@ -566,7 +566,7 @@ pub(crate) fn known_read(
 ) -> Stopping<Typed> {
     let names = opened(check, node, began, read, 3)?;
     let (Some(&value), Some(&same)) = (names.first(), names.get(1)) else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let left_open: Vec<luminus_rules::terms::Unknown> = (made
         ..luminus_checker_state::checker::unknowns(check).made())
@@ -739,7 +739,7 @@ pub(crate) fn write_cell(
     }
     let write = crate::cells::role(check, item, Role::Write)?;
     let Some(held) = check.pointed(at.type_())? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let at = check.value(&at)?;
     crate::cells::written_statement(check, item, move |check| {
@@ -830,7 +830,7 @@ fn in_front(
 ) -> Stopping<Typed> {
     let bindings = opened(check, node, began, call, count)?;
     let Some(&value) = bindings.first() else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(check.variable(Fresh::NEW, value)?)
 }

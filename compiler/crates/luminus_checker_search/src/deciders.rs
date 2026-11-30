@@ -899,7 +899,7 @@ pub(crate) fn budget<'c>(
     check
         .question_budget
         .as_mut()
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// When a goal is asked.
@@ -1024,7 +1024,7 @@ pub fn hole_quietly(
     left: Option<Failing>,
 ) -> Stopping<(Quietly<(), Refutation>, Unknown, luminus_rules::Typed)> {
     if check.question_budget.is_some() {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     }
     let expected = check.as_type(goal)?;
     let (hole, typed) = luminus_checker_asking::unify::unknown_at(
@@ -1075,7 +1075,7 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
     // so a decider never asks one: inside one a question is a part of its
     // goal (`Goal::part`).
     if given.is_none() && check.question_budget.is_some() {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     }
     // An unknown the attempt makes is gone once it is given up: what
     // waits on one waits on nothing that outlives the attempt.
@@ -1641,7 +1641,7 @@ fn one_constructor_built<'s>(
             luminus_checker_asking::unify::give_fitted(
                 check,
                 &mut telescope,
-                *values.last().ok_or(luminus_rules::Wrong::Malformed)?,
+                *values.last().ok_or(luminus_rules::Wrong::malformed())?,
             )?;
         }
         let tuple = luminus_checker_asking::unify::tuple_at(check, type_, &values)?;

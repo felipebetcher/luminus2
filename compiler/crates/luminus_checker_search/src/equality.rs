@@ -1666,7 +1666,7 @@ fn reflexivity(check: &mut Searching<'_>, lemmas: &Lemmas, opened: &Opened) -> S
     Ok(
         luminus_checker_asking::unify::constructor_fields(check, type_, 0, &[])?
             .and_then(|at| at.value)
-            .ok_or(luminus_rules::Wrong::Malformed)?,
+            .ok_or(luminus_rules::Wrong::malformed())?,
     )
 }
 
@@ -3087,7 +3087,7 @@ fn written_step(
             let reflexivity =
                 luminus_checker_asking::unify::constructor_fields(check, reflexive, 0, &[])?
                     .and_then(|at| at.value)
-                    .ok_or(luminus_rules::Wrong::Malformed)?;
+                    .ok_or(luminus_rules::Wrong::malformed())?;
             writing.push(type_, Part::Value(reflexivity))
         }
         By::Field {
@@ -3164,7 +3164,7 @@ fn congruence(
         import,
         callee: reader.nodes[left.0 as usize]
             .callee
-            .ok_or(luminus_rules::Wrong::Malformed)?,
+            .ok_or(luminus_rules::Wrong::malformed())?,
         result: reader.nodes[left.0 as usize].type_,
     };
     let left_values: Vec<Value> = left_arguments.iter().map(|&at| value_of(at)).collect();
@@ -3192,7 +3192,7 @@ fn congruence_of_seen(
     proofs: &[(u32, usize)],
 ) -> Stopping<usize> {
     let (Some(lemma), [(_, proof)]) = (lemmas.equal_arrays, proofs) else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let value_of = |at: Node| reader.nodes[at.0 as usize].value;
     let type_ = equation_of(check, reader, lemmas, left, right)?;
@@ -3229,11 +3229,11 @@ fn congruence_of_tuple(
     let (_, right_arguments) = reader.closure.applied(right).expect("a call");
     let callee = &reader.callees[head.0 as usize];
     let Calls::Member(import) = callee.kind else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let callee_type = reader.nodes[left.0 as usize]
         .callee
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
     let value_of = |at: Node| reader.nodes[at.0 as usize].value;
     let result_type = reader.nodes[left.0 as usize].type_;
     let mut fields: Vec<usize> = proofs.iter().map(|&(at, _)| at as usize).collect();
@@ -3267,7 +3267,7 @@ fn congruence_of_tuple(
     // named by a variable, and the body is written over it as parts.
     let whole = check.proof_name();
     let Some(head_value) = head_alone(check, value_of(left), import)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let arguments: Vec<Part> = left_values
         .iter()
@@ -3307,7 +3307,7 @@ fn congruence_of_tuple(
                 let reflexivity =
                     luminus_checker_asking::unify::constructor_fields(check, type_, 0, &[])?
                         .and_then(|at| at.value)
-                        .ok_or(luminus_rules::Wrong::Malformed)?;
+                        .ok_or(luminus_rules::Wrong::malformed())?;
                 equalities.push(Part::Value(reflexivity));
             }
         }
@@ -3379,7 +3379,7 @@ fn congruence_of_tuples(
                 let reflexivity =
                     luminus_checker_asking::unify::constructor_fields(check, type_, 0, &[])?
                         .and_then(|at| at.value)
-                        .ok_or(luminus_rules::Wrong::Malformed)?;
+                        .ok_or(luminus_rules::Wrong::malformed())?;
                 fields.push(Part::Value(reflexivity));
             }
         }
@@ -3400,14 +3400,14 @@ fn congruence_of_field(
     proofs: &[(u32, usize)],
 ) -> Stopping<usize> {
     let [(_, proof)] = proofs else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let (_, left_subject) = reader.closure.applied(left).expect("a field");
     let (_, right_subject) = reader.closure.applied(right).expect("a field");
     let read = &reader.nodes[left.0 as usize];
     let (result_type, record) = (
         read.type_,
-        read.callee.ok_or(luminus_rules::Wrong::Malformed)?,
+        read.callee.ok_or(luminus_rules::Wrong::malformed())?,
     );
     let variable = check.proof_binder(record);
     let type_ = equation_of(check, reader, lemmas, left, right)?;
@@ -3760,13 +3760,13 @@ fn refuted(
             let (head, arguments) = reader
                 .closure
                 .applied(*call)
-                .ok_or(luminus_rules::Wrong::Malformed)?;
+                .ok_or(luminus_rules::Wrong::malformed())?;
             let constructor = reader
                 .closure
                 .head_form(head)
                 .constructor
                 .as_ref()
-                .ok_or(luminus_rules::Wrong::Malformed)?;
+                .ok_or(luminus_rules::Wrong::malformed())?;
             let fields: Vec<Value> = arguments
                 .iter()
                 .zip(&constructor.fields)
@@ -3805,15 +3805,15 @@ fn excluded_equality(
     }
     let equation = check.parameter(&telescope)?;
     let Some([of, left, right]) = check.equal_sides(equation)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     if !matches!(check.weak_head(of)?, Value::TupleType(_)) {
         return Ok(Part::Step(proof));
     }
     let Some((signs, _)) = luminus_checker_report::printer::field_signs(check, of)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
-    let mut tuple = signs.telescope.ok_or(luminus_rules::Wrong::Malformed)?;
+    let mut tuple = signs.telescope.ok_or(luminus_rules::Wrong::malformed())?;
     let mut equalities = Vec::with_capacity(signs.count);
     for field in 0..signs.count.saturating_sub(1) as u32 {
         let type_ = check.parameter(&tuple)?;
@@ -3836,7 +3836,7 @@ fn excluded_equality(
             let reflexivity =
                 luminus_checker_asking::unify::constructor_fields(check, reflexive, 0, &[])?
                     .and_then(|at| at.value)
-                    .ok_or(luminus_rules::Wrong::Malformed)?;
+                    .ok_or(luminus_rules::Wrong::malformed())?;
             equalities.push(Part::Value(reflexivity));
         }
     }
@@ -3866,7 +3866,7 @@ fn proof_of(
         .0;
         let proof = luminus_checker_asking::unify::constructor_fields(check, type_, 0, &[])?
             .and_then(|at| at.value)
-            .ok_or(luminus_rules::Wrong::Malformed)?;
+            .ok_or(luminus_rules::Wrong::malformed())?;
         return Ok(writing.push(type_, Part::Value(proof)));
     }
     let (steps, last) = reader.closure.explain(left, right).expect("one class");
@@ -3900,7 +3900,7 @@ fn cycle_refuted(
     for &(constructor, position) in cycle.iter().rev() {
         let (head, arguments) = reader.closure.applied(constructor).expect("a constructor");
         let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         let mut values: Vec<Value> = arguments.iter().map(|&at| value_of(reader, at)).collect();
         values[position as usize] = over_x;
@@ -3989,11 +3989,11 @@ fn cycle_refuted(
         };
         // `c_k == t_k`, by congruence at the field.
         let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         let callee_type = reader.nodes[constructor.0 as usize]
             .callee
-            .ok_or(luminus_rules::Wrong::Malformed)?;
+            .ok_or(luminus_rules::Wrong::malformed())?;
         let values: Vec<Value> = arguments
             .iter()
             .map(|&node| value_of(reader, node))

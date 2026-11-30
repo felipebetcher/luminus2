@@ -949,7 +949,7 @@ fn generalized(
     .0;
     let reflexivity = luminus_checker_asking::unify::constructor_fields(check, reflexive, 0, &[])?
         .and_then(|at| at.value)
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
     // A value of another type than the variable, an array taken over by
     // the list of its cells, is no scrutinee of the rule of a `match`:
     // the proof is the function of the variable, its equation and the
@@ -995,7 +995,7 @@ fn generalized(
             },
     } = cases
     else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     // The `match` on the value itself, so that the proof is written back
     // as it was checked (`TakenOver`): the variable and its equation are

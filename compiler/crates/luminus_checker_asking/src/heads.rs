@@ -661,7 +661,7 @@ pub fn full_value(
                 &[of, content],
             )?
             else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
             let asked = check.as_type(full)?;
             let hole = luminus_checker_state::unknowns::Purpose::Hole;
@@ -773,7 +773,7 @@ fn solve(check: &mut Asking<'_>, head: usize, part: usize, choice: Choice) -> St
             .as_ref()
             .map(|body| body.spine.clone()),
     ) else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let restricts = luminus_rules::Restricts::Nothing;
     Ok(check
@@ -794,7 +794,7 @@ fn value_of(
         let opened = body.spine.last().copied();
         (body.rebinding.clone(), body.level, body.given, opened)
     }) else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let typed = match choice {
         Choice::Kept => match rebinding.written(check, entry, level, given) {
@@ -824,14 +824,14 @@ fn value_of(
         }
         Choice::Opened(field) => {
             let Some(binder) = opened else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
             // A value, read where no use is counted: the part stands in
             // types.
             let field = check.field_of(Value::Local(binder), field)?;
             return Ok(Some(field));
         }
-        Choice::Fixed => return Err(luminus_rules::Wrong::Malformed.into()),
+        Choice::Fixed => return Err(luminus_rules::Wrong::malformed().into()),
     };
     Ok(Some(check.value(&typed)?))
 }
@@ -1005,7 +1005,7 @@ pub fn argument_types(
 ) -> Stopping<Vec<Value>> {
     let forced = check.force(value)?;
     let Some(declared) = check.head_type(forced)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let mut telescope = check.telescope(declared)?;
     let mut types = Vec::with_capacity(values.len());
@@ -1031,7 +1031,7 @@ pub fn standing_for(
 ) -> Stopping<luminus_rules::Local> {
     match check.state.standing_for(origin) {
         Some((_, local)) => Ok(local),
-        None => Err(luminus_rules::Wrong::Malformed.into()),
+        None => Err(luminus_rules::Wrong::malformed().into()),
     }
 }
 

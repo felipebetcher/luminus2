@@ -1493,6 +1493,8 @@ The block in work is the check's writer (`Check::work`).
   walk of a type found, each kept with what its reading read.
 - A rule refuses with a `Wrong`, and never panics on a term: a term that
   cannot be typed is `Malformed`, and the bounds of a check give `Bound`.
+  `Malformed` holds the place of the rule that refused
+  (`Wrong::malformed`, `luminus_levels::Malformed`), which LUS9003 names.
 
 ## What the rules cover
 

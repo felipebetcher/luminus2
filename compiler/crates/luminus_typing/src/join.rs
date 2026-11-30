@@ -204,7 +204,7 @@ impl InAttempt<DeclaringJoin> {
         check.give_value(&mut sequence.names, name_value)?;
         check.bound_to(name_value, None, entry);
         let Value::Local(local) = name_value else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         check
             .state_mut()
@@ -467,7 +467,7 @@ impl InAttempt<LabelTyped> {
         check.give_value(&mut sequence.names, name_value)?;
         check.bound_to(name_value, None, entry);
         let Value::Local(local) = name_value else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         check
             .state_mut()
@@ -569,7 +569,7 @@ impl InAttempt<LabelEntry> {
         let LabelEntry { binding, entry } = self.taken(check)?;
         let sequence = sequence.open(check)?;
         if names.len() != binding.parameters as usize {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         }
         check.take(&entry)?;
         let mut telescope = check.telescope(binding.type_)?;

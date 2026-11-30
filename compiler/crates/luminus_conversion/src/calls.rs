@@ -51,7 +51,7 @@ impl<'s> Converting<'s> {
             .state()
             .region()
             .value(given.start() + 2)
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         let field = self.weak_head(field)?;
         let Some((record, _)) = self.address_of_field(field)? else {
             return Err(Wrong::NotAFieldAddress.into());

@@ -428,7 +428,7 @@ fn call_loop<'s>(
         )
     };
     let Value::Local(join) = join else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     call_join(
         check,
@@ -1138,7 +1138,7 @@ fn part_unknowns(
 ) -> Stopping<Vec<Option<(luminus_rules::terms::Unknown, Value)>>> {
     let forced = check.force(type_)?;
     let Some(declared) = check.head_type(forced)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let rebinding = Rebinding::of(check, written, false, &[])?;
     let mut made: Vec<Option<(luminus_rules::terms::Unknown, Value)>> =
@@ -1338,7 +1338,8 @@ fn signature<'s>(
                 name: None,
                 mark: Some(luminus_rules::terms::Class::Ghost),
                 constant: false,
-                type_: check.written_typed(opened_type.ok_or(luminus_rules::Wrong::Malformed)?)?,
+                type_: check
+                    .written_typed(opened_type.ok_or(luminus_rules::Wrong::malformed())?)?,
             }),
             // What is carried is typed over the binders before it.
             Place::Carried(index) => {
@@ -1353,7 +1354,7 @@ fn signature<'s>(
                         .collect();
                     let value = check.value(&type_)?;
                     let mut arguments = luminus_checker_asking::heads::arguments(check, value)?
-                        .ok_or(luminus_rules::Wrong::Malformed)?;
+                        .ok_or(luminus_rules::Wrong::malformed())?;
                     for (position, (argument, part)) in
                         arguments.iter_mut().zip(&made[at]).enumerate()
                     {
@@ -1366,7 +1367,7 @@ fn signature<'s>(
                     }
                     let with = check
                         .with_arguments(value, &arguments)?
-                        .ok_or(luminus_rules::Wrong::Malformed)?;
+                        .ok_or(luminus_rules::Wrong::malformed())?;
                     type_ = check.written_typed(with)?;
                 }
                 let name = carried[index].name.map(|name| check.rules.name(name));
@@ -1381,7 +1382,7 @@ fn signature<'s>(
             // binders.
             Place::Invariant(at) => {
                 let Some(entry) = entry else {
-                    return Err(luminus_rules::Wrong::Malformed.into());
+                    return Err(luminus_rules::Wrong::malformed().into());
                 };
                 let read = (written.len(), depth);
                 let type_ = invariant_type(check, entry.shape, read, (depth + layout.given(), at))?;
@@ -1451,7 +1452,7 @@ fn signature<'s>(
                 let value = check.value(&typed)?;
                 let inner = check
                     .waits_on(value)?
-                    .ok_or(luminus_rules::Wrong::Malformed)?;
+                    .ok_or(luminus_rules::Wrong::malformed())?;
                 crate::meetings::read_under(
                     check,
                     meeting,
@@ -1579,7 +1580,7 @@ fn entry_invariants<'s>(
     })?;
     crate::ends::settle_statement(check, since)?;
     let Value::Local(whole) = whole else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let opened = crate::statements::opened_statement(check, whole, &vec![None; count])?;
     Ok(Some(Entry {
@@ -1758,7 +1759,7 @@ fn call_loop_at_entry<'s>(
     entry: &[luminus_rules::Local],
 ) -> Stopping<Typed> {
     let Value::Local(local) = join.join else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     // The entry gives a value carried with a log cast to `join(t0, unit)`
     // where that does not convert, as a call casts its own.
@@ -1853,7 +1854,7 @@ pub(crate) fn handed_type<'s>(
     let handed = carried[index];
     if handed.cell {
         let held = crate::cells::cell_of(check, handed.origin)
-            .ok_or(luminus_rules::Wrong::Malformed)?
+            .ok_or(luminus_rules::Wrong::malformed())?
             .held;
         return Ok((held, Some(luminus_rules::terms::Class::Ghost)));
     }
@@ -2148,7 +2149,7 @@ pub(crate) fn local_recursion<'s>(
     result: Expected,
 ) -> Stopping<Typed> {
     let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let statement = writing.statement;
     let joined =
@@ -2162,7 +2163,7 @@ pub(crate) fn local_recursion<'s>(
     let mut operands = Vec::with_capacity(parameters.len());
     for parameter in parameters {
         let Value::Local(local) = *parameter else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         let part =
             luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
@@ -2197,7 +2198,7 @@ fn recursive_join<'s>(
     };
     let (binding, awaited) = declaring.answer(check, &mut writing.sequence, written)?;
     let Value::Local(join) = binding.name() else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     check.state.enter(None, binding.name());
     let depth = check.state.scope().len();

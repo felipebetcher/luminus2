@@ -195,7 +195,7 @@ pub fn driven<'s, L: crate::layer::ReachesAsking<'s>>(
                 for &(position, local, mark) in asking.entered() {
                     entered(check, position, local, mark);
                 }
-                let body = body.take().ok_or(luminus_rules::Wrong::Malformed)?;
+                let body = body.take().ok_or(luminus_rules::Wrong::malformed())?;
                 let walked = body(check, asking.inside(), asking.expected())?;
                 asking.answer(check.asking(), walked)?
             }

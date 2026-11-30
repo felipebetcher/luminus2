@@ -2044,10 +2044,10 @@ impl<'s> Counting<'s> {
                         let element = self.state().region()[of]
                             .arguments()
                             .and_then(|given| self.state().region().value(given.start()))
-                            .ok_or(Wrong::Malformed)?;
+                            .ok_or(Wrong::malformed())?;
                         for position in 0..items.count() {
                             let item = self.state().region().value(items.start() + position);
-                            work.push((item.ok_or(Wrong::Malformed)?, element));
+                            work.push((item.ok_or(Wrong::malformed())?, element));
                         }
                     }
                 }
@@ -2084,7 +2084,7 @@ impl<'s> Counting<'s> {
                     let (Some(telescope), _) = self.fields_of(former, node.mention())? else {
                         continue;
                     };
-                    let given = node.arguments().ok_or(Wrong::Malformed)?;
+                    let given = node.arguments().ok_or(Wrong::malformed())?;
                     self.fields_in_hand(telescope, given, &mut work)?;
                 }
                 Value::Neutral(neutral) => {
@@ -2128,7 +2128,7 @@ impl<'s> Counting<'s> {
                 .state()
                 .region()
                 .value(values.start() + position)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             let type_ = self.parameter(&telescope)?;
             let mark = self
                 .state()

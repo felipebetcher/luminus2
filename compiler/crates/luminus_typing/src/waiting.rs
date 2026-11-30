@@ -80,7 +80,7 @@ impl<S> Waiting<S> {
                 let refused = check.levels_refused_since(levels);
                 let refusal = match check.fitted_after(self.comparison, apart, refused) {
                     Err(refusal) => refusal,
-                    Ok(()) => Wrong::Malformed.into(),
+                    Ok(()) => Wrong::malformed().into(),
                 };
                 Ok((self.rule.refused(check, refusal)?, None))
             }
@@ -284,7 +284,7 @@ impl<T> Fitted<T> {
         match check.fitted_after(comparison, apart, levels_refused) {
             Err(refusal) if of_values && refusal.is_mismatch() => refusal.unfitted(),
             Err(refusal) => refusal,
-            Ok(()) => Wrong::Malformed.into(),
+            Ok(()) => Wrong::malformed().into(),
         }
     }
 }

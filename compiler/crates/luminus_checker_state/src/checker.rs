@@ -458,7 +458,7 @@ impl Refused {
     pub fn wrong(self) -> Wrong {
         match self.0 {
             Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => wrong,
-            Refusal::Stuck(_) => Wrong::Malformed,
+            Refusal::Stuck(_) => Wrong::malformed(),
         }
     }
 }
@@ -1921,6 +1921,6 @@ pub fn escaped(escape: Escape) -> Stop {
     match escape {
         Escape::Waits(unknown) => Stop::Waits(unknown),
         Escape::Wrong(wrong) => wrong.into(),
-        Escape::OutOfScope | Escape::Occurs => luminus_rules::Wrong::Malformed.into(),
+        Escape::OutOfScope | Escape::Occurs => luminus_rules::Wrong::malformed().into(),
     }
 }

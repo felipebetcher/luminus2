@@ -297,7 +297,7 @@ impl<'s> Converting<'s> {
             .state()
             .region()
             .value(arguments.start())
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         Ok(Some((judgment, part)))
     }
 
@@ -524,7 +524,7 @@ impl<'s> Converting<'s> {
             let type_ = self.parameter(&telescope)?;
             let variable = self.state_mut().values().local(type_);
             let Value::Local(local) = variable else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             self.give(&mut telescope, variable)?;
             binders.push(local);
@@ -623,7 +623,7 @@ impl<'s> Converting<'s> {
                 self.state().region().value(pattern.start() + position),
                 self.state().region().value(target.start() + position),
             ) else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             if !self.matched(one, other, binders, found)? {
                 return Ok(false);
@@ -850,7 +850,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
             }
             Shape::Waiting => self.waiting(check, type_),
             Shape::Ahead(_) => Err(check.refuse(type_, Wrong::NotAType)),
-            Shape::Unknown(_) => Err(Wrong::Malformed.into()),
+            Shape::Unknown(_) => Err(Wrong::malformed().into()),
         }
     }
 
@@ -1141,10 +1141,12 @@ impl<'s> Judging<'_, '_> {
         let values: Vec<Value> = (0..arguments.count())
             .map(|position| check.state().region().value(arguments.start() + position))
             .collect::<Option<_>>()
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         let declared =
             check.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
-        let bound = *values.get(usize::from(position)).ok_or(Wrong::Malformed)?;
+        let bound = *values
+            .get(usize::from(position))
+            .ok_or(Wrong::malformed())?;
         match check.depth_binder(declared, &values, position)? {
             DepthBinder::Natural => self.bounds.push(Bound::Number(bound)),
             DepthBinder::Bound => {
@@ -1156,10 +1158,10 @@ impl<'s> Judging<'_, '_> {
                             .state()
                             .region()
                             .value(fields.start())
-                            .ok_or(Wrong::Malformed)?;
+                            .ok_or(Wrong::malformed())?;
                         self.bounds.push(Bound::Number(at));
                     }
-                    Some(_) => return Err(Wrong::Malformed.into()),
+                    Some(_) => return Err(Wrong::malformed().into()),
                     None => {
                         let whole = check.state_mut().values().rigid(node);
                         self.bounds.push(Bound::Part(whole));
@@ -1210,7 +1212,7 @@ impl<'s> Converting<'s> {
             return Ok(DepthBinder::Natural);
         }
         if !self.is_bound(binder)? {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         }
         Ok(DepthBinder::Bound)
     }

@@ -849,20 +849,20 @@ fn closed_size(check: &mut Searching<'_>, held: Value) -> Stopping<Option<u64>> 
 /// `size(T)`, `size_of(layout(T))`, as a value, closed or not.
 pub fn size(check: &mut Searching<'_>, of: Value) -> Stopping<Value> {
     let layout = luminus_checker_asking::library::library_value(check, Role::LayoutOf, &[of])?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
     size_of(check, layout)
 }
 
 /// `Valid(T, bytes)`, the goal of a move from bytes to a cell.
 pub fn goal(check: &mut Searching<'_>, of: Value, bytes: Value) -> Stopping<Value> {
     luminus_checker_asking::library::library_value(check, Role::Valid, &[of, bytes])?
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// `size_of(layout)`.
 fn size_of(check: &mut Searching<'_>, layout: Value) -> Stopping<Value> {
     luminus_checker_asking::library::library_value(check, Role::SizeOf, &[layout])?
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// The number a value is, where it is a closed `Natural`, `.Successor`
@@ -1530,7 +1530,7 @@ fn word_read(
 fn natural(check: &mut Searching<'_>, natural: Value, number: u64) -> Stopping<Value> {
     check
         .natural_of(natural, &words(number))?
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// A `Byte` from its byte, the content written there.

@@ -326,7 +326,7 @@ impl<'s> Converting<'s> {
                         Some(Declaration::Constructor { .. }) => {
                             let former = check
                                 .evaluating(|machine, work| machine.former_of(work, rigid.global()))
-                                .ok_or(Wrong::Malformed)?;
+                                .ok_or(Wrong::malformed())?;
                             let parameters = check.state().parameters(check.work(), former)?;
                             let fields_from = match check.values_of(former).by_constructors() {
                                 Some(_) => parameters,
@@ -366,7 +366,7 @@ impl<'s> Converting<'s> {
             Value::Over(over) => {
                 let crate::value::RowNode::Over { left, right, .. } = check.state().region()[over]
                 else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 let mut mentions = Mentions::No;
                 for side in [left, right] {

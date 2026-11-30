@@ -702,7 +702,7 @@ impl<'s> Check<'s> {
                         .values()
                         .rigid(RigidNode::new(unsigned, None));
                     let Value::Rigid(unsigned) = unsigned else {
-                        return Err(Wrong::Malformed.into());
+                        return Err(Wrong::malformed().into());
                     };
                     [Value::Rigid(unsigned), variables[0]]
                 }
@@ -1710,7 +1710,7 @@ impl<'s> Check<'s> {
         }
         for (position, argument) in arguments.iter().enumerate() {
             let found = self.state().region().value(given.start() + position as u32);
-            if !self.same(found.ok_or(Wrong::Malformed)?, *argument)? {
+            if !self.same(found.ok_or(Wrong::malformed())?, *argument)? {
                 return Ok(false);
             }
         }
@@ -2456,7 +2456,7 @@ impl<'s> Check<'s> {
                 .state()
                 .region()
                 .value(arguments.start())
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             Ok(matches!(
                 check.known_name(node.global()),
                 Some(Known::Former {
@@ -2498,7 +2498,7 @@ impl<'s> Check<'s> {
             .state()
             .region()
             .value(arguments.start())
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         Ok(self.state().same_global(node.global(), unaligned)
             && self.same(of, variables[0])?
             && self.same(plain, variables[0])?)

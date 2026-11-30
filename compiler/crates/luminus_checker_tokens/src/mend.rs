@@ -79,7 +79,7 @@ pub(super) fn mended_at(
                     return Err(missing(check, node, None, None));
                 };
                 let Some([_, _, content, _]) = check.family_parts(family, held.type_)? else {
-                    return Err(luminus_rules::Wrong::Malformed.into());
+                    return Err(luminus_rules::Wrong::malformed().into());
                 };
                 let now = luminus_checker_asking::heads::content_value(
                     check,
@@ -256,7 +256,7 @@ pub(super) fn emptied(
     family: Value,
 ) -> Stopping<Held> {
     let Some([_, _, content, _]) = check.family_parts(family, held.type_)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     if matches!(
         luminus_checker_asking::heads::content_value(

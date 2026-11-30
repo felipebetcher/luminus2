@@ -76,7 +76,7 @@ pub(crate) fn thawed(
         {
             let type_ = check
                 .type_of_waiting(fact)?
-                .ok_or(luminus_rules::Wrong::Malformed)?;
+                .ok_or(luminus_rules::Wrong::malformed())?;
             facts.push((fact, type_));
         }
     }

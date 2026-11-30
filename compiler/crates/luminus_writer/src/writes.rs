@@ -124,7 +124,7 @@ impl<'s> Writing<'s> {
         // mentions of the block in work is logged as the driver of a finished term
         // logs it there.
         if self.own_written() != mentions {
-            let home = self.entry_environment(unknown).ok_or(Wrong::Malformed)?;
+            let home = self.entry_environment(unknown).ok_or(Wrong::malformed())?;
             self.written_read(term, home)?;
         }
         Ok(self.give_entry(unknown, term, Showing::nothing())?)
@@ -205,7 +205,7 @@ impl<'s> Writing<'s> {
         let proved = quote_closed(self, *goal, &naming)?;
         let builder = &mut self.work_mut().builder;
         let closed = builder.function_type(luminus_terms::Kind::Erased, &binders, proved);
-        let count = u32::try_from(locals.len()).map_err(|_| Escape::Wrong(Wrong::Malformed))?;
+        let count = u32::try_from(locals.len()).map_err(|_| Escape::Wrong(Wrong::malformed()))?;
         let callee = builder.decided(closed, count, certificate);
         let mut arguments = Vec::with_capacity(binders.len());
         for value in locals
@@ -358,7 +358,7 @@ impl<'s> Writing<'s> {
                         self.state()
                             .region()
                             .value(given.start() + position)
-                            .ok_or(Wrong::Malformed)?,
+                            .ok_or(Wrong::malformed())?,
                     );
                 }
                 arguments.extend_from_slice(fields);
@@ -626,7 +626,7 @@ impl<'s> Writing<'s> {
             Ok(term) => term,
             Err(Escape::Waits(on)) => return Err(Refusal::Stuck(on)),
             Err(Escape::Wrong(wrong)) => return Err(wrong.into()),
-            Err(Escape::OutOfScope | Escape::Occurs) => return Err(Wrong::Malformed.into()),
+            Err(Escape::OutOfScope | Escape::Occurs) => return Err(Wrong::malformed().into()),
         };
         self.written_read_back(term, ReadAs::Signature(signature))
     }
@@ -727,7 +727,7 @@ impl<'s> Writing<'s> {
         self.give_value(sequence.names_mut(), binding)?;
         self.bound_to(binding, None, began.entry());
         let Value::Local(local) = binding else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let at = sequence.next_at();
         let stated = self.statement_written(at, stated, Value::sort(None))?;

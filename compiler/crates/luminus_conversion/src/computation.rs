@@ -424,7 +424,7 @@ impl<'s> Converting<'s> {
                                     .state()
                                     .region()
                                     .value(arguments.start() + position)
-                                    .ok_or(Wrong::Malformed)?;
+                                    .ok_or(Wrong::malformed())?;
                                 below.push(argument);
                             }
                             let kept = bound.len();
@@ -470,7 +470,7 @@ impl<'s> Converting<'s> {
                 .state()
                 .region()
                 .value(call.arguments.start() + position);
-            todo.push(argument.ok_or(Wrong::Malformed)?);
+            todo.push(argument.ok_or(Wrong::malformed())?);
         }
         let (mut bound, mut waits) = (Vec::new(), None);
         let found = self.nested(|check| {
@@ -526,7 +526,7 @@ impl<'s> Converting<'s> {
                 .state()
                 .region()
                 .value(call.arguments.start() + position);
-            todo.push(argument.ok_or(Wrong::Malformed)?);
+            todo.push(argument.ok_or(Wrong::malformed())?);
         }
         let (mut bound, mut waits, mut every) = (Vec::new(), None, Some(Vec::new()));
         self.nested(|check| {
@@ -621,7 +621,7 @@ impl<'s> Converting<'s> {
             Conversion::Apart(_) => return Ok(Reading::None),
             Conversion::Blocked(blocked) => {
                 let Some(unknown) = self.first_waits_on(blocked) else {
-                    return Err(Wrong::Malformed);
+                    return Err(Wrong::malformed());
                 };
                 return Ok(Reading::Waits(unknown));
             }
@@ -753,7 +753,7 @@ impl<'s> Converting<'s> {
                         (None, Some(through)) => {
                             let (Some(of), Some(elimination)) = (node.of(), node.elimination())
                             else {
-                                return Err(Wrong::Malformed);
+                                return Err(Wrong::malformed());
                             };
                             let inside = Value::Neutral(of);
                             match self.nested(|check| check.read_until(inside, None, true))? {

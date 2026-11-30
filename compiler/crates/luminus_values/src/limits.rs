@@ -14,19 +14,29 @@ pub enum Wrong {
     /// A bound of the check was passed.
     Bound(Budget),
     /// A term or a value is not what its rule made it: no rule wrote it.
-    Malformed,
+    /// It holds the rule that read it so.
+    Malformed(luminus_levels::Malformed),
     /// A member read is not declared yet.
     Undeclared,
 }
 
 impl Wrong {
+    /// `Malformed`, refused where the caller stands. O(1).
+    #[must_use]
+    #[track_caller]
+    #[inline]
+    pub fn malformed() -> Self {
+        Self::Malformed(luminus_levels::Malformed::here())
+    }
+
     /// What the levels refuse, as evaluation refuses it. A level refused
     /// is the rules' to say; here it is malformed.
     #[must_use]
     #[inline]
     pub(crate) fn of_levels(wrong: luminus_levels::Wrong) -> Self {
         match wrong {
-            luminus_levels::Wrong::Malformed | luminus_levels::Wrong::Level => Self::Malformed,
+            luminus_levels::Wrong::Malformed(malformed) => Self::Malformed(malformed),
+            luminus_levels::Wrong::Level => Self::malformed(),
             luminus_levels::Wrong::Steps => Self::Bound(Budget::Steps),
             luminus_levels::Wrong::Stack => Self::Bound(Budget::Stack),
         }

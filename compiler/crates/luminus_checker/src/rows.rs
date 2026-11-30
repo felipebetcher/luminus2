@@ -424,7 +424,7 @@ impl Rows {
             Stands::Level(_) => {
                 let subject = check.subject();
                 let Value::Local(local) = value else {
-                    return Err(Wrong::Malformed.into());
+                    return Err(Wrong::malformed().into());
                 };
                 Ok((check.variable(Fresh::NEW, local)?, subject))
             }
@@ -473,7 +473,7 @@ impl Rows {
             }
             (Stands::Root, _) => self.root(check),
             (Stands::Level(_), Value::Local(local)) => Ok(check.variable(Fresh::NEW, local)?),
-            (Stands::Level(_), _) => Err(Wrong::Malformed.into()),
+            (Stands::Level(_), _) => Err(Wrong::malformed().into()),
         }
     }
 
@@ -734,7 +734,7 @@ impl Rows {
     ) -> Stopping<Vec<Row>> {
         let Place { type_, .. } = self.places[place];
         let Some((fields, signs)) = field_signs(check, type_)? else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let first = self.places.len();
         let split = self.split(check, rows, place, &signs, first, |check, pattern| {
@@ -756,7 +756,7 @@ impl Rows {
         for ((level, binding), sign) in bindings.into_iter().zip(&signs) {
             let type_ = match binding {
                 Value::Local(local) => check.local_type(local),
-                _ => return Err(Wrong::Malformed.into()),
+                _ => return Err(Wrong::malformed().into()),
             };
             self.from
                 .insert(self.places.len(), (place, sign.name.clone()));
@@ -788,7 +788,7 @@ impl Rows {
         for (level, binding) in bindings {
             let type_ = match binding {
                 Value::Local(local) => check.local_type(local),
-                _ => return Err(Wrong::Malformed.into()),
+                _ => return Err(Wrong::malformed().into()),
             };
             self.places.push(Place {
                 at: Stands::Level(level),
@@ -868,7 +868,7 @@ impl Rows {
             run.enter(written, *field);
             let type_ = match field {
                 Value::Local(local) => check.local_type(*local),
-                _ => return Err(Wrong::Malformed.into()),
+                _ => return Err(Wrong::malformed().into()),
             };
             self.places.push(Place {
                 at: Stands::Level(level),
@@ -922,7 +922,7 @@ impl Rows {
                 check.push_frame(Front::Writing(writing));
                 let body = check.nested(|check| self.tree(check, split, expected));
                 let Front::Writing(writing) = check.pop_frame::<Front>()? else {
-                    return Err(Wrong::Malformed.into());
+                    return Err(Wrong::malformed().into());
                 };
                 writing.finish(check, depth, body?)
             }
@@ -974,7 +974,7 @@ impl Rows {
                 let mut ends = self.split_driven(check, step, &arms)?;
                 let eliminated = loop {
                     ends = match ends {
-                        MatchEnds::AsksBranchAt(_) => return Err(Wrong::Malformed.into()),
+                        MatchEnds::AsksBranchAt(_) => return Err(Wrong::malformed().into()),
                         MatchEnds::AsksRespects(asking) => {
                             let proved = respected(check, node, asking.names(), asking.equation());
                             check.state.leave(depth);
@@ -1216,7 +1216,7 @@ impl Rows {
             // what is written, with no name.
             self.untaken = false;
             let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             let bound = self.bind_place(check, &mut writing, 0, None);
             luminus_checker_tokens::in_front::put(check, writing);
@@ -1256,7 +1256,7 @@ impl Rows {
             // block, the label it calls.
             Gives::Rest => {
                 let Some(join) = &self.rest else {
-                    return Err(Wrong::Malformed.into());
+                    return Err(Wrong::malformed().into());
                 };
                 let (local, names, carried) =
                     (join.local, join.names.clone(), join.carried.clone());
@@ -1285,7 +1285,7 @@ impl Rows {
                 .iter()
                 .find(|(bound, _)| statement.token_text(*bound) == name)
             else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             let part = luminus_rules::Typing::part_apart(check, |check| self.placed(check, place))?;
             operands.push(Operand::Walked { node: body, part });
@@ -1297,7 +1297,7 @@ impl Rows {
         stand_at(check, at_node(body));
         let subject = check.subject();
         let Value::Local(local) = local else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let function = check.variable(Fresh::NEW, local)?;
         // The facts of the path, which the call leaves out, are proved
@@ -1632,7 +1632,7 @@ impl Rows {
                     let typed =
                         luminus_checker_tokens::checked::unknown_type(check, at_node(body))?;
                     let value = check.value(&typed)?;
-                    let inner = check.waits_on(value)?.ok_or(Wrong::Malformed)?;
+                    let inner = check.waits_on(value)?.ok_or(Wrong::malformed())?;
                     let rebinding =
                         luminus_checker_asking::heads::Rebinding::standing_for(stands_for.clone());
                     crate::meetings::read_under(
@@ -1702,7 +1702,7 @@ impl Rows {
         match self.kind(check, place, pattern)? {
             Kind::Record => {
                 let Some((fields, signs)) = field_signs(check, type_)? else {
-                    return Err(Wrong::Malformed.into());
+                    return Err(Wrong::malformed().into());
                 };
                 let first = self.places.len();
                 let split = self.split(check, &rows, place, &signs, first, |check, pattern| {
@@ -1759,7 +1759,7 @@ impl Rows {
                                 .and_then(|split| {
                                     for field in &probe.fields {
                                         let Value::Local(local) = field else {
-                                            return Err(Wrong::Malformed.into());
+                                            return Err(Wrong::malformed().into());
                                         };
                                         let type_ = check.local_type(*local);
                                         self.places.push(Place {
@@ -1841,7 +1841,7 @@ impl Rows {
                 .iter()
                 .find(|(bound, _)| statement.token_text(*bound) == written)
             else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             let Place { type_, value, .. } = self.places[place];
             let held = match value {
@@ -1960,7 +1960,7 @@ impl Rows {
         })?;
         let order = self.order.take().unwrap_or_default();
         let Some((_, signs)) = field_signs(check, motive.type_())? else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let subject = check.subject();
         stand_at(check, at_node(pattern));
@@ -2055,7 +2055,7 @@ impl Rows {
             }
             stand_at(check, at_token(name));
             let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             let bound = self.bind_place(check, &mut writing, place, Some(name));
             luminus_checker_tokens::in_front::put(check, writing);
@@ -2076,7 +2076,7 @@ impl Rows {
             rows = self.read(check, rows)?;
             // A pattern with sides is read by its sides (`bind_rows`).
             let Some(first) = rows.first().filter(|row| row.gives == Gives::Rest) else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             let Some(&(place, pattern)) = first.tests.first() else {
                 let statement = check.state.statement();
@@ -2113,7 +2113,7 @@ impl Rows {
                         self.places[place].type_,
                     )?;
                     let Some(taken) = all[0] else {
-                        return Err(Wrong::Malformed.into());
+                        return Err(Wrong::malformed().into());
                     };
                     let others = &rows[1..];
                     let (numbers, own, default) = Self::arms(
@@ -2202,7 +2202,7 @@ impl Rows {
                         let level = writing.entered(check, written, binding);
                         let type_ = match binding {
                             Value::Local(local) => check.local_type(local),
-                            _ => return Err(Wrong::Malformed.into()),
+                            _ => return Err(Wrong::malformed().into()),
                         };
                         self.from
                             .insert(self.places.len(), (place, sign.name.clone()));
@@ -2298,7 +2298,7 @@ fn respected(
         let mut fits = true;
         for name in names {
             let Value::Local(given) = name else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             let (asked, has) = (check.parameter(&telescope)?, check.local_type(given));
             if !check.converts_where_it_stands(asked, has)? {
@@ -2321,7 +2321,7 @@ fn respected(
                 3,
                 |check, parameter| {
                     let Value::Local(name) = names[parameter.position] else {
-                        return Err(Stop::from(Wrong::Malformed));
+                        return Err(Stop::from(Wrong::malformed()));
                     };
                     Ok(check.variable(Fresh::NEW, name)?)
                 },

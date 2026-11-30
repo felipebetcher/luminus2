@@ -93,7 +93,7 @@ impl<'s> Writing<'s> {
         let (function, type_) = match callee {
             Callee::Member(target) => self.member_typed(target)?,
             Callee::Value(function) => {
-                let type_ = self.type_of_value(function)?.ok_or(Wrong::Malformed)?;
+                let type_ = self.type_of_value(function)?.ok_or(Wrong::malformed())?;
                 (function, type_)
             }
             Callee::Typed(function, type_) => {
@@ -101,7 +101,7 @@ impl<'s> Writing<'s> {
                 (function, type_)
             }
             Callee::Field(record, field) => {
-                let record_type = self.type_of_value(record)?.ok_or(Wrong::Malformed)?;
+                let record_type = self.type_of_value(record)?.ok_or(Wrong::malformed())?;
                 let (_, type_) = self.field_type(record_type, record, field)?;
                 (self.field_of(record, field)?, type_)
             }

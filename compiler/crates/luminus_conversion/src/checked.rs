@@ -83,7 +83,7 @@ impl<'s> Converting<'s> {
                     .state()
                     .region()
                     .value(given.start() + position)
-                    .ok_or(Wrong::Malformed)?;
+                    .ok_or(Wrong::malformed())?;
                 parts.push(check.value_form(part)?);
             }
             Ok::<_, Wrong>(check.state_mut().run_of(&parts))

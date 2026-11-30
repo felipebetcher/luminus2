@@ -412,7 +412,7 @@ pub(crate) fn end<'s>(
         .frames
         .get::<crate::writes::Ends>(ends)
         .meeting()
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
     // A meeting decided before its ends were walked, with nothing
     // crossing, gives each end's value, or its tuple, as any part does,
     // at the type its branch is checked at (`decided_asked`). One where
@@ -461,7 +461,7 @@ pub(crate) fn end<'s>(
     let value = match closed.given() {
         crate::paths::Given::Named(local) => EndValue::Named(local),
         crate::paths::Given::Part(part) => EndValue::Part(part),
-        crate::paths::Given::Nothing => return Err(luminus_rules::Wrong::Malformed.into()),
+        crate::paths::Given::Nothing => return Err(luminus_rules::Wrong::malformed().into()),
     };
     met(check, node, (meeting, reach), value, expected)
 }
@@ -576,7 +576,7 @@ pub(crate) fn broken<'s>(
             match tuple_asked(check, reach, meeting)? || reach == Reach::Refuted {
                 true => match named_value(check, node, None, asked)? {
                     crate::paths::Given::Named(local) => EndValue::Named(local),
-                    _ => return Err(luminus_rules::Wrong::Malformed.into()),
+                    _ => return Err(luminus_rules::Wrong::malformed().into()),
                 },
                 false => EndValue::Part(crate::statements::block_value(
                     check,
@@ -720,7 +720,7 @@ fn met<'s>(
         return give(check, node, given, expected);
     }
     let Some(on) = check.waits_on(expected.type_())? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let holds = match &given.value {
         EndValue::Part(part) => Some(part.holds_what()),
@@ -757,7 +757,7 @@ fn named_value(
     crate::ends::settle_statement(check, since)?;
     match named {
         Value::Local(local) => Ok(crate::paths::Given::Named(local)),
-        _ => Err(luminus_rules::Wrong::Malformed.into()),
+        _ => Err(luminus_rules::Wrong::malformed().into()),
     }
 }
 
@@ -1066,7 +1066,7 @@ fn open_arguments(
     for (at, value) in values.iter_mut().enumerate() {
         if opened.iter().any(|path| path.first() == Some(&(at as u32))) {
             let Some(&binder) = types.get(at) else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
             let typed = check.written_typed(binder)?;
             let expected = check.as_expected(&typed)?;
@@ -1234,7 +1234,7 @@ fn replaced(check: &mut Walking<'_>, value: Value, parts: &[(&[u32], Value)]) ->
         return Ok(value);
     }
     let Some(mut values) = arguments(check, value)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     for (at, argument) in values.iter_mut().enumerate() {
         let below: Vec<(&[u32], Value)> = parts
@@ -1248,7 +1248,7 @@ fn replaced(check: &mut Walking<'_>, value: Value, parts: &[(&[u32], Value)]) ->
     }
     Ok(check
         .with_arguments(value, &values)?
-        .ok_or(luminus_rules::Wrong::Malformed)?)
+        .ok_or(luminus_rules::Wrong::malformed())?)
 }
 
 /// The value of an opened part at an end: the part of its answer's type
@@ -1263,7 +1263,7 @@ fn opened_at(
     (crossing, part): (usize, &Opening),
 ) -> Stopping<Value> {
     let End::Reached(reached) = &check.meetings[meeting].ends[end] else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let held = reached.answers[crossing].type_;
     let path = match part {
@@ -1291,7 +1291,7 @@ fn opened_at(
     let fixed = check.meetings[meeting].crossing.as_ref().unwrap()[crossing].type_;
     part_at(check, fixed, path)?
         .map(|(value, _)| value)
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// The type of an opened part: of the argument at its path in the type the
@@ -1539,7 +1539,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
     for members in &shared {
         let (at, part) = &members[0];
         let Some(type_) = opened_type(check, meeting, (*at, part))? else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         fields.push((None, type_, Some(luminus_rules::terms::Class::Ghost)));
     }
@@ -1549,7 +1549,7 @@ fn result_type(check: &mut Walking<'_>, meeting: usize) -> Stopping<Typed> {
             luminus_names::role_table::Role::Empty,
             &[],
         )?
-        .ok_or(luminus_rules::Wrong::Malformed)?;
+        .ok_or(luminus_rules::Wrong::malformed())?;
         fields.push((None, empty, Some(luminus_rules::terms::Class::Ghost)));
     }
     let first = fields.len();
@@ -1636,7 +1636,7 @@ pub(crate) fn give<'s>(
         let decided = meeting
             .decided
             .as_ref()
-            .ok_or(luminus_rules::Wrong::Malformed)?;
+            .ok_or(luminus_rules::Wrong::malformed())?;
         (
             meeting.written.clone(),
             meeting.handed.clone(),
@@ -1656,7 +1656,7 @@ pub(crate) fn give<'s>(
         End::Refuted => {
             return match value {
                 EndValue::Named(_) => refuted(check, node, expected),
-                EndValue::Part(_) => Err(luminus_rules::Wrong::Malformed.into()),
+                EndValue::Part(_) => Err(luminus_rules::Wrong::malformed().into()),
             };
         }
         // Its value was walked as a part where no tuple was asked of an
@@ -1674,7 +1674,7 @@ pub(crate) fn give<'s>(
         EndValue::Part(part) if !tuple => {
             return luminus_checker_tokens::checked::checked(check, node, part, expected);
         }
-        EndValue::Part(_) => return Err(luminus_rules::Wrong::Malformed.into()),
+        EndValue::Part(_) => return Err(luminus_rules::Wrong::malformed().into()),
     };
     if !tuple {
         let typed = check.variable(Fresh::NEW, value)?;

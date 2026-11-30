@@ -178,7 +178,7 @@ impl BlockEnd {
         let refused = |member, reason| Some(Refused { member, reason });
         let wrong = |refusal: &Refusal| match refusal {
             Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => *wrong,
-            Refusal::Stuck(_) => Wrong::Malformed,
+            Refusal::Stuck(_) => Wrong::malformed(),
         };
         match &self.owed {
             Err(wrong) => return refused(None, *wrong),
@@ -286,7 +286,7 @@ impl<'s> Check<'s> {
         self.statement_leans(spot);
         // A `type` it declared ends whole and judged.
         if !self.state().former_whole_all() || self.judging().is_some() {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         }
         let typing = self.first_body();
         let before = self.ended.members_before;
@@ -296,7 +296,7 @@ impl<'s> Check<'s> {
             match self.work().declaration(*member) {
                 Some(Declaration::Declared { .. }) if own => {}
                 Some(Declaration::Definition { .. }) if own => rewritten.push(*member),
-                _ => return Err(Wrong::Malformed),
+                _ => return Err(Wrong::malformed()),
             }
         }
         for (member, body) in bodies {
@@ -635,7 +635,7 @@ impl<'s> Check<'s> {
     fn shape_judged(&mut self, former: Member) -> Result<(), Wrong> {
         let wrong = |refusal: Refusal| match refusal {
             Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => wrong,
-            Refusal::Stuck(_) => Wrong::Malformed,
+            Refusal::Stuck(_) => Wrong::malformed(),
         };
         self.stated_class_fits(former)
             .and_then(|()| self.proposition_holds(former))
@@ -701,7 +701,7 @@ impl<'s> Check<'s> {
                 .and_then(|type_| self.acts_by_type(type_))
                 .map_err(|refusal| match refusal {
                     Refusal::Wrong(reason) | Refusal::Differs(reason, _) => reason,
-                    Refusal::Stuck(_) => Wrong::Malformed,
+                    Refusal::Stuck(_) => Wrong::malformed(),
                 })
                 .map_err(refused(member))?;
             if by_type {

@@ -399,6 +399,6 @@ fn stopped(stop: Stop) -> Refusal {
     match stop {
         Stop::Refusal(refused) => refused.refusal(),
         Stop::Waits(on) => Refusal::Stuck(on),
-        Stop::Reported => Refusal::Wrong(luminus_rules::Wrong::Malformed),
+        Stop::Reported => Refusal::Wrong(luminus_rules::Wrong::malformed()),
     }
 }

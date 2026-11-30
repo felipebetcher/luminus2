@@ -347,7 +347,7 @@ impl<'s> Typing<'s> {
         }
         for (position, parameter) in parameters.iter().enumerate() {
             let argument = self.state().region().value(start + position as u32);
-            let argument = argument.ok_or(Wrong::Malformed)?;
+            let argument = argument.ok_or(Wrong::malformed())?;
             if self.evaluating(|machine, work| machine.force(work, argument))? != *parameter {
                 return Ok(false);
             }

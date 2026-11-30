@@ -195,7 +195,7 @@ fn through<'s>(
                 let Some(step) = step else {
                     return match reached {
                         Some(stands) => Ok((stands, taken)),
-                        None => Err(luminus_rules::Wrong::Malformed.into()),
+                        None => Err(luminus_rules::Wrong::malformed().into()),
                     };
                 };
                 taken += 1;

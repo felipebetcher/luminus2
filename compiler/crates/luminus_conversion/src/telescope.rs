@@ -161,7 +161,7 @@ impl<'s> Converting<'s> {
     /// proof of it is erased.
     pub(crate) fn over_telescope(&mut self, over: crate::value::Over) -> Result<Telescope, Wrong> {
         let node = self.state().region()[over];
-        let mut telescope = self.row_part_binders(node)?.ok_or(Wrong::Malformed)?;
+        let mut telescope = self.row_part_binders(node)?.ok_or(Wrong::malformed())?;
         telescope.kind = Some(Kind::Erased);
         telescope.row = Some(over);
         Ok(telescope)
@@ -205,7 +205,7 @@ impl<'s> Converting<'s> {
                 .state()
                 .region()
                 .value(types.start() + field)
-                .ok_or(Wrong::Malformed);
+                .ok_or(Wrong::malformed());
         }
         let binder = self.next_binder(telescope)?;
         let instance = self.state().region()[telescope.closure].instance();
@@ -261,7 +261,7 @@ impl<'s> Converting<'s> {
         }
         let node = self.state().region()[telescope.closure];
         let (_, _, Some(result)) = self.state().shape(self.work(), node)? else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         let result = self.evaluating(|machine, work| {
             machine.evaluate(work, node.instance(), result, Self::inside(telescope))
@@ -323,7 +323,7 @@ impl<'s> Converting<'s> {
         let mut whole = true;
         for _ in 0..record.fields() {
             let Some(telescope) = &mut record.telescope else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             let field = self.parameter(telescope)?;
             let Some(value) = self.nested(|check| check.one_value_inside(field, inside))? else {
@@ -331,7 +331,7 @@ impl<'s> Converting<'s> {
                 break;
             };
             let Some(telescope) = &mut record.telescope else {
-                return Err(Wrong::Malformed.into());
+                return Err(Wrong::malformed().into());
             };
             self.give(telescope, value)?;
         }

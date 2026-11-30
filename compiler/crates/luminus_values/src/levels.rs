@@ -172,7 +172,7 @@ impl<'s> State<'s> {
             return if self.same_block(known, source) {
                 Ok(instance)
             } else {
-                Err(Wrong::Malformed)
+                Err(Wrong::malformed())
             };
         }
         let instance = Instance(self.region.instances.push(InstanceNode {
@@ -214,7 +214,7 @@ impl<'s> State<'s> {
             None => work.of_site(inner).mentioned,
             Some(block) => block.of_site(inner).mentioned,
         };
-        let import = import.ok_or(Wrong::Malformed)?;
+        let import = import.ok_or(Wrong::malformed())?;
         let global = self.resolve(work, under, luminus_terms::Target::Imported(import));
         self.instance_under(under, Some(inner), global.source)
     }
@@ -303,7 +303,7 @@ impl<'s> State<'s> {
             };
             // A level defined as itself would never be read to its end.
             if part == Some(level) {
-                return Err(Wrong::Malformed);
+                return Err(Wrong::malformed());
             }
             parts.push((part, atom.steps));
         }

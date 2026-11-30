@@ -46,7 +46,11 @@ pub fn motive_read_off(
     if !abstracted {
         return Ok(constant);
     }
-    let level = check.writer().depth().innermost().ok_or(Wrong::Malformed)?;
+    let level = check
+        .writer()
+        .depth()
+        .innermost()
+        .ok_or(Wrong::malformed())?;
     Ok(
         match luminus_rules::quote_abstracting(check, expected.type_(), value, level) {
             Ok(read) if read.occurs => {
@@ -138,7 +142,7 @@ pub(crate) fn excluded(
             let type_ = {
                 let (fields, bound) = &*state.borrow();
                 if position < count {
-                    check.parameter(fields.as_ref().ok_or(Wrong::Malformed)?)?
+                    check.parameter(fields.as_ref().ok_or(Wrong::malformed())?)?
                 } else {
                     let value = check.excluded_value(&exclusion, bound)?;
                     let sides = match check.exclusion_indices(&exclusion)? {

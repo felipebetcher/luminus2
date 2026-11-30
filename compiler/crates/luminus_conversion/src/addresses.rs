@@ -313,7 +313,7 @@ impl<'s> Converting<'s> {
             region.value(arguments.start()),
             region.value(arguments.start() + 1),
         ) else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         Ok(Some((held, content)))
     }
@@ -339,7 +339,7 @@ impl<'s> Converting<'s> {
                 self.state()
                     .region()
                     .value(arguments.start() + place)
-                    .ok_or(Wrong::Malformed)?,
+                    .ok_or(Wrong::malformed())?,
             );
         }
         Ok(Some((known, values)))

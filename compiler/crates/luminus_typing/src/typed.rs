@@ -366,7 +366,7 @@ impl<'s> Typing<'s> {
         slot: impl FnOnce(Form<'_, Unknown>) -> Option<Term>,
     ) -> Result<Term, Refusal> {
         match Self::existing(node) {
-            Some((term, _)) => Ok(slot(self.work().form(term)).ok_or(Wrong::Malformed)?),
+            Some((term, _)) => Ok(slot(self.work().form(term)).ok_or(Wrong::malformed())?),
             None => self.write_back(value, type_, &[]),
         }
     }

@@ -349,7 +349,7 @@ pub(crate) fn current_local<'s>(
     let Some(local) =
         run.innermost_named_unless(name, |run, local| run.hides(run.origin_of(local)))
     else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     // A record whose fields were written is the record of them now.
     let node = check.state.statement().root();
@@ -388,7 +388,7 @@ pub(crate) fn mark_of(check: &Walking<'_>, name: &str) -> Option<luminus_rules::
 /// The type of a local a name is bound to where the walk stands.
 pub(crate) fn type_of(check: &Walking<'_>, name: &str) -> Stopping<Value> {
     let Some((Value::Local(local), _)) = local_of(check, name) else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(check.local_type(local))
 }
@@ -528,7 +528,7 @@ pub(crate) fn exit<'s>(
     let value = match closed.given() {
         crate::paths::Given::Named(local) => Some(local),
         crate::paths::Given::Nothing => None,
-        crate::paths::Given::Part(_) => return Err(luminus_rules::Wrong::Malformed.into()),
+        crate::paths::Given::Part(_) => return Err(luminus_rules::Wrong::malformed().into()),
     };
     let (written, carried) = {
         let ends = &check.frames.get::<Ends>(ends);
@@ -715,7 +715,7 @@ pub(crate) fn opened<'s>(
     outcome?;
     stand_at(check, at_node(node));
     let Some(Value::Local(value)) = value else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     Ok(check.variable(Fresh::NEW, value)?)
 }
@@ -813,7 +813,7 @@ pub(crate) fn writing_part<'s>(
     let opened = opened(check, node, &subject, walked, &written, &after)?;
     for name in constants {
         let Some((Value::Local(local), _)) = local_of(check, name) else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         let began = check.began();
         let part =
@@ -853,7 +853,7 @@ pub(crate) fn write<'s>(
             steps: Vec::with_capacity(steps.len()),
         };
         for step in steps.into_iter().skip(taken) {
-            let step = crate::places::Step::of(step).ok_or(luminus_rules::Wrong::Malformed)?;
+            let step = crate::places::Step::of(step).ok_or(luminus_rules::Wrong::malformed())?;
             place.steps.push((step, check.subject()));
         }
         return crate::places::write(check, item, place, value);

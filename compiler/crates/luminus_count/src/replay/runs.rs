@@ -131,7 +131,7 @@ impl<'s> Analysis<'s> for Runs {
             ..
         } = events[index]
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         // A call that runs and is a term asks nothing here.
         if !erased && !checked && !no_term {
@@ -236,7 +236,7 @@ impl Runs {
         event: u32,
     ) -> Rule<()> {
         let Event::EnterSubject { kind, place, .. } = events[event as usize] else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let (type_, mut constructors, environment) = match kind {
             // The tag of a value in a cell is in the cell: a `match` on it
@@ -249,10 +249,10 @@ impl Runs {
                 ..
             } => (type_, constructors, environment),
             SubjectKind::Opened { type_ } => (type_, 1, None),
-            _ => return Err(Wrong::Malformed.into()),
+            _ => return Err(Wrong::malformed().into()),
         };
         // How the engine found it held (`Check::subject_held`).
-        let &(own, held) = paths.subjects.get(&event).ok_or(Wrong::Malformed)?;
+        let &(own, held) = paths.subjects.get(&event).ok_or(Wrong::malformed())?;
         let erased = paths.runs_nothing_taking(own);
         // The constructors that fit counted, and those a default branch
         // stood for: where the answer matters, each is asked whether it

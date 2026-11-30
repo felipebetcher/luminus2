@@ -140,7 +140,7 @@ pub(crate) fn field_written(
     };
     let held = crate::statements::bind_unnamed(check, value, Some(type_))?;
     let Value::Local(held) = held else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let at = check.state.scope().len() - 1;
     check.logs.written_fields.push(Written {
@@ -165,7 +165,7 @@ pub(crate) fn path_written(
     value: Node,
 ) -> Stopping<()> {
     let [first, ref rest @ ..] = fields[..] else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     if rest.is_empty() {
         return field_written(check, item, local, first, value);
@@ -188,7 +188,7 @@ pub(crate) fn path_written(
         |check: &mut Walking<'_>| rebuilt(check, item, (base, &path), type_, &rest, value);
     let held = crate::statements::bind_walked_value(check, item, &mut walk)?;
     let Value::Local(held) = held else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let at = check.state.scope().len() - 1;
     check.logs.written_fields.push(Written {
@@ -212,7 +212,7 @@ fn rebuilt(
     value: Node,
 ) -> Stopping<Typed> {
     let [first, ref rest @ ..] = fields[..] else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     if luminus_checker_asking::unify::private_constructor(check, type_)? {
         return Err(private(check, first));
@@ -228,7 +228,7 @@ fn rebuilt(
         return Err(no_field(check, first));
     };
     let Some(mut telescope) = record.telescope else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     // The record as it is, read along the path where a field is asked.
     let along = |check: &mut Walking<'_>, field: u32| -> Stopping<Typed> {
@@ -300,19 +300,19 @@ pub(crate) fn whole<'s>(
     }
     let type_ = check.local_type(local);
     let Some((fields, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     // The type of each field at the fields as they are now, and as they
     // were when the local was bound: two telescopes, as a telescope given
     // a value writes its frame.
     let Some((before, _)) = luminus_checker_report::printer::field_signs(check, type_)? else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let (mut now, mut was) = (fields.telescope, before.telescope);
     let mut parts = Vec::with_capacity(fields.count);
     for field in 0..fields.count as u32 {
         let (Some(now), Some(was)) = (&mut now, &mut was) else {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         };
         let type_now = check.parameter(now)?;
         let type_was = check.parameter(was)?;

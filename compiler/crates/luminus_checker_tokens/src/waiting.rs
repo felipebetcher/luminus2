@@ -186,7 +186,7 @@ pub(super) fn deferred_typed(
         Some(held) => Some(held.clone()),
         None => match read(check, type_)? {
             Some(asked) => blocking(check, node, &asked)?.and_then(|(_, held)| held),
-            None => return Err(luminus_rules::Wrong::Malformed.into()),
+            None => return Err(luminus_rules::Wrong::malformed().into()),
         },
     };
     let claimed_type = token.as_ref().map_or(type_, |held| held.type_);
@@ -300,7 +300,7 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
             return deferred_here(check, node, expected, held, on);
         }
         Answer::Fact(_) | Answer::AtItsStatementEnd | Answer::Built | Answer::Refuted(_) => {
-            return Err(luminus_rules::Wrong::Malformed.into());
+            return Err(luminus_rules::Wrong::malformed().into());
         }
     };
     token_walked(check, &token)
@@ -343,7 +343,7 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
             _ => {
                 let stands = node.map(at_node);
                 let local = crate::in_front::bound_as(check, (text, stands), began, term)?
-                    .ok_or(luminus_rules::Wrong::Malformed)?;
+                    .ok_or(luminus_rules::Wrong::malformed())?;
                 First::Bound(local)
             }
         };
@@ -364,7 +364,7 @@ pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
                     let rest = tuple_type_of(check, &types)?;
                     let mut tokens = left.iter();
                     crate::checked::tupled(check, rest, left.len(), |check, field| {
-                        let held = tokens.next().ok_or(luminus_rules::Wrong::Malformed)?;
+                        let held = tokens.next().ok_or(luminus_rules::Wrong::malformed())?;
                         let part = token_walked(check, held)?;
                         fitted(check, node, part, field.expected)
                     })?
@@ -397,7 +397,7 @@ fn fitted(
     }
     match crate::checked::by_rule(check, part, expected)? {
         Ok(checked) => Ok(checked),
-        Err(_) => Err(luminus_rules::Wrong::Malformed.into()),
+        Err(_) => Err(luminus_rules::Wrong::malformed().into()),
     }
 }
 
@@ -451,8 +451,8 @@ fn from_token(check: &mut Tokens<'_>, node: Node, type_: Value, held: Held) -> S
 /// What a request takes of the token it chose: its part, then, at an
 /// address, its content; or the token and what a comparison waits on.
 fn taken_from(check: &mut Tokens<'_>, node: Node, type_: Value, held: Held) -> Stopping<Taken> {
-    let asked = read(check, type_)?.ok_or(luminus_rules::Wrong::Malformed)?;
-    let position = asked.roles.part.ok_or(luminus_rules::Wrong::Malformed)?;
+    let asked = read(check, type_)?.ok_or(luminus_rules::Wrong::malformed())?;
+    let position = asked.roles.part.ok_or(luminus_rules::Wrong::malformed())?;
     let address = asked.roles.address.map(|at| asked.arguments[at]);
     let held = match part_taken(check, node, &asked, address, held, position, true)? {
         Taken::Held(held) => held,
@@ -853,11 +853,11 @@ fn reserve_place(
     let Some((local, reservation)) =
         crate::in_front::reserved_local(check, (text.clone(), node), began, &typed)?
     else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let Some(&[value, rest]) = crate::in_front::opened_names(check, stands, local, 2)?.as_deref()
     else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     check.logs.rests.push(rest);
     Ok((

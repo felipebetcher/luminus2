@@ -43,7 +43,7 @@ pub fn taken_up(check: &mut Asking<'_>, kept: u32) -> Stopping<()> {
             asked.map_err(|refusal| blame(check, refusal.into(), place.at))
         }
         Waits::Walk(_) | Waits::Tokens(_) | Waits::Stages { .. } => {
-            Err(luminus_rules::Wrong::Malformed.into())
+            Err(luminus_rules::Wrong::malformed().into())
         }
     }
 }

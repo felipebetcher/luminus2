@@ -324,7 +324,7 @@ impl<'s> Analysis<'s> for Uses {
         index: usize,
     ) -> Rule<()> {
         let Event::Bind { inside, field, .. } = events[index] else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let opened = inside.and_then(|event| self.opened.get(&event).copied());
         let binder = paths.binders.len() as u32 - 1;
@@ -415,7 +415,7 @@ impl<'s> Analysis<'s> for Uses {
                     ..
                 } = events[event as usize]
                 else {
-                    return Err(Wrong::Malformed.into());
+                    return Err(Wrong::malformed().into());
                 };
                 let no_field = check
                     .record(type_)?
@@ -543,7 +543,7 @@ impl<'s> Analysis<'s> for Uses {
     }
 
     fn function_ends(&mut self, check: &mut Counting<'s>, paths: &Paths, place: Spot) -> Rule<()> {
-        let bound = self.functions.pop().ok_or(Wrong::Malformed)?;
+        let bound = self.functions.pop().ok_or(Wrong::malformed())?;
         self.close(check, paths, bound, place)
     }
 
@@ -592,7 +592,7 @@ impl<'s> Analysis<'s> for Uses {
             && let Some(&node) = self.taken.get(&subject)
             && let Some(used) = self.nodes[node as usize].used.take()
         {
-            let branches = self.branches.last_mut().ok_or(Wrong::Malformed)?;
+            let branches = self.branches.last_mut().ok_or(Wrong::malformed())?;
             branches.given_back = Some((node, used));
         }
         Ok(())
@@ -611,7 +611,7 @@ impl Uses {
         paths: &Paths,
         place: Spot,
     ) -> Rule<()> {
-        let branches = self.branches.last_mut().ok_or(Wrong::Malformed)?;
+        let branches = self.branches.last_mut().ok_or(Wrong::malformed())?;
         let Some((node, first)) = branches.given_back.take() else {
             return Ok(());
         };
@@ -652,21 +652,21 @@ impl Uses {
         place: Spot,
     ) -> Rule<()> {
         let (bound, trail, binders) = {
-            let branches = self.branches.last().ok_or(Wrong::Malformed)?;
+            let branches = self.branches.last().ok_or(Wrong::malformed())?;
             (branches.bound, branches.trail, branches.binders)
         };
-        let ended = paths.matches.last().ok_or(Wrong::Malformed)?;
+        let ended = paths.matches.last().ok_or(Wrong::malformed())?;
         let (number, returning) = (ended.number, ended.returning);
         self.close(check, paths, bound, place)?;
         // A log whose branch began past what was filled is no log the
         // walk writes: refused, never a panic.
         if trail > self.trail.len() {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         }
         let filled = self.trail.split_off(trail);
         let filled = self.whole_by_fields(check, paths, filled, binders)?;
         let returns = !paths.never_returns;
-        let branches = self.branches.last_mut().ok_or(Wrong::Malformed)?;
+        let branches = self.branches.last_mut().ok_or(Wrong::malformed())?;
         let mut agreed = 0;
         let mut lacking = Vec::new();
         for node in filled {
@@ -818,7 +818,7 @@ impl Uses {
         // A scope that began past the binders bound is no log the walk
         // writes: refused, never a panic.
         if bound > self.bound.len() {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         }
         for binder in self.bound.split_off(bound) {
             let (local, held, place, ends) = {

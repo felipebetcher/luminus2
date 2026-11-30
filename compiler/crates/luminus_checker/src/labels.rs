@@ -108,7 +108,7 @@ fn handed_to_label<'s>(
                 .collect::<Vec<_>>(),
         )
     }) else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let (places, _) = check
         .of_statement
@@ -240,7 +240,7 @@ pub(crate) fn label<'s>(
     held?;
     stand_at(check, at_node(node));
     let Some(&(_, Value::Local(value))) = bound.get(written.len()) else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let parameter = check.variable(Fresh::NEW, value)?;
     luminus_checker_tokens::checked::checked(check, node, parameter, declared_value)

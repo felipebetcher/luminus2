@@ -510,7 +510,7 @@ impl<'s> Typing<'s> {
             let begun = serial
                 .checked_sub(recursion.bodies_from)
                 .and_then(|index| recursion.begun_bodies.get(index as usize))
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             bodies.push((serial, *begun));
             at = begun.around;
         }
@@ -521,7 +521,7 @@ impl<'s> Typing<'s> {
             let (label, around) = *recursion
                 .begun_labels
                 .get(serial as usize)
-                .ok_or(Wrong::Malformed)?;
+                .ok_or(Wrong::malformed())?;
             entries.push((serial, label));
             at = around;
         }
@@ -596,7 +596,7 @@ impl<'s> Typing<'s> {
     pub(crate) fn join_body_calls(&mut self, ends: bool) -> Result<Vec<Box<[Passed]>>, Wrong> {
         let caller = match self.recursion.callers.last() {
             Some(caller) if matches!(caller.body, Body::Join(_)) && !caller.ended => caller,
-            _ => return Err(Wrong::Malformed),
+            _ => return Err(Wrong::malformed()),
         };
         let (parameters, calls) = (
             self.recursion.parameters[caller.parameters].clone(),
@@ -646,7 +646,7 @@ impl<'s> Typing<'s> {
     pub(crate) fn function_of_caller(&mut self, awaited: AwaitedBody) -> Result<bool, Wrong> {
         let caller = match self.recursion.callers.last_mut() {
             Some(caller) if caller.serial == awaited.serial => caller,
-            _ => return Err(Wrong::Malformed),
+            _ => return Err(Wrong::malformed()),
         };
         let join = matches!(caller.body, Body::Join(_));
         self.fresh_parameters();
@@ -659,7 +659,7 @@ impl<'s> Typing<'s> {
     pub(crate) fn signature_of_caller(&mut self, awaited: AwaitedSignature) -> Result<(), Wrong> {
         match self.recursion.callers.last() {
             Some(caller) if caller.serial == awaited.serial => {}
-            _ => return Err(Wrong::Malformed),
+            _ => return Err(Wrong::malformed()),
         }
         self.fresh_parameters();
         Ok(())
@@ -778,7 +778,7 @@ impl<'s> Typing<'s> {
         arguments: Arguments,
         instances: Instances,
     ) -> Result<(), Wrong> {
-        let (_, parameters) = self.member_in_work().ok_or(Wrong::Malformed)?;
+        let (_, parameters) = self.member_in_work().ok_or(Wrong::malformed())?;
         let mut read = self.arguments_of(arguments, parameters)?;
         // Inside the function of a join point, an argument read as no
         // piece may be one of a binder of the join point, which the calls
@@ -796,7 +796,7 @@ impl<'s> Typing<'s> {
                         .state()
                         .region()
                         .value(arguments.start() + position as u32)
-                        .ok_or(Wrong::Malformed)?;
+                        .ok_or(Wrong::malformed())?;
                     *argument = Argument::Later(value);
                 }
             }
@@ -874,7 +874,7 @@ impl<'s> Typing<'s> {
                     self.state()
                         .region()
                         .value(arguments.start() + position)
-                        .ok_or(Wrong::Malformed)
+                        .ok_or(Wrong::malformed())
                 })
                 .collect::<Result<Box<[_]>, _>>()?;
             self.recursion.labels[at].calls.push(given);
@@ -900,7 +900,7 @@ impl<'s> Typing<'s> {
                         .state()
                         .region()
                         .value(arguments.start() + position as u32)
-                        .ok_or(Wrong::Malformed)?;
+                        .ok_or(Wrong::malformed())?;
                     match self
                         .recursion
                         .stands_for
@@ -938,7 +938,7 @@ impl<'s> Typing<'s> {
                     .state()
                     .region()
                     .value(arguments.start() + position)
-                    .ok_or(Wrong::Malformed)?;
+                    .ok_or(Wrong::malformed())?;
                 let forced = self.evaluating(|machine, work| machine.force(work, value))?;
                 Ok(if self.state().flexible(forced).is_some() {
                     Argument::Later(value)

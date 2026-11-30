@@ -492,7 +492,7 @@ impl Rule {
 
     /// The right side, of an equation.
     pub fn right(&self) -> Result<Term, crate::run::Wrong> {
-        self.rhs.ok_or(crate::run::Wrong::Malformed)
+        self.rhs.ok_or(crate::run::Wrong::malformed())
     }
 
     /// The lemma: its block and its member there.

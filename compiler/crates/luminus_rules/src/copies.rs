@@ -340,7 +340,7 @@ impl<'s> Check<'s> {
         // result at the copy.
         let stated = self.evaluating(|machine, work| machine.declared_type(work, copy.mention))?;
         let Value::FunctionType(stated) = self.weak_head(stated)? else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let mut signature = self.telescope_of(stated)?;
         let mut erased = Vec::new();
@@ -390,7 +390,7 @@ impl<'s> Check<'s> {
         }
         let Form::Function { body: inside, .. } = self.state().form(self.work(), instance, body)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         let mut parts = vec![Part2 {
             term: inside,
@@ -602,7 +602,7 @@ impl<'s> Check<'s> {
         }
         let Form::Function { body, .. } = self.state().form(self.work(), instance, part.term)
         else {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         };
         parts.push(Part2 {
             term: body,
@@ -817,7 +817,7 @@ impl<'s> Check<'s> {
                     let parameters = arguments
                         .count()
                         .checked_sub(fields)
-                        .ok_or(Wrong::Malformed)?;
+                        .ok_or(Wrong::malformed())?;
                     let body = form.body;
                     Ok::<_, Wrong>((
                         machine.under_names(
@@ -973,7 +973,7 @@ impl<'s> Check<'s> {
                     names,
                     hypotheses,
                 } => {
-                    let (arms, default) = others.next().ok_or(Wrong::Malformed)?;
+                    let (arms, default) = others.next().ok_or(Wrong::malformed())?;
                     parts.push(here(value));
                     let taken = self.evaluating(|machine, work| {
                         machine.evaluate(work, instance, value, inside)
@@ -985,13 +985,13 @@ impl<'s> Check<'s> {
                             let parameters = arguments
                                 .count()
                                 .checked_sub(fields)
-                                .ok_or(Wrong::Malformed)?;
+                                .ok_or(Wrong::malformed())?;
                             for field in 0..fields {
                                 let value = self
                                     .state()
                                     .region()
                                     .value(arguments.start() + parameters + field)
-                                    .ok_or(Wrong::Malformed)?;
+                                    .ok_or(Wrong::malformed())?;
                                 self.state_mut().values().give(start + given + field, value);
                             }
                             for hypothesis in fields..names {
@@ -1009,14 +1009,14 @@ impl<'s> Check<'s> {
                                 .find(|(arm, _)| *arm == number)
                                 .map(|(_, branch)| *branch)
                                 .or(*default)
-                                .ok_or(Wrong::Malformed)?;
+                                .ok_or(Wrong::malformed())?;
                             let (environment, body) = self.evaluating(|machine, work| {
                                 let form = machine.branch_form(work, instance, arm);
                                 let fields = (form.names.len() - form.hypotheses.len()) as u32;
                                 let parameters = arguments
                                     .count()
                                     .checked_sub(fields)
-                                    .ok_or(Wrong::Malformed)?;
+                                    .ok_or(Wrong::malformed())?;
                                 let body = form.body;
                                 Ok::<_, Wrong>((
                                     machine.under_names(

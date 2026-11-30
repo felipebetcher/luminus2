@@ -137,7 +137,7 @@ impl Signature {
         let mut binders = Vec::with_capacity(closed.len());
         for item in &closed {
             let Item::Closed(index, _) = *item else {
-                return Err(luminus_rules::Wrong::Malformed.into());
+                return Err(luminus_rules::Wrong::malformed().into());
             };
             let local = check.closed[index as usize];
             let (mark, constant) = local.binder();
@@ -258,7 +258,7 @@ fn signature_walked(
         binders, result, ..
     }) = form(statement, node)
     else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     // A result written `constant U` makes a function the checker runs,
     // of result `U` (`language/values.md`, Functions the checker runs).
@@ -351,7 +351,7 @@ pub(crate) fn function_read<'s>(
         ..
     }) = form(statement, node)
     else {
-        return Err(luminus_rules::Wrong::Malformed.into());
+        return Err(luminus_rules::Wrong::malformed().into());
     };
     let Signature {
         typed: signature,
@@ -558,7 +558,7 @@ pub(crate) fn lambda<'s>(
                 .collect();
             if let Some((position, kept)) = environment {
                 let Value::Local(binder) = check.state.scope()[depth + position].local else {
-                    return Err(luminus_rules::Wrong::Malformed.into());
+                    return Err(luminus_rules::Wrong::malformed().into());
                 };
                 crate::environment::begins(check, node, binder, kept);
             }
@@ -568,7 +568,7 @@ pub(crate) fn lambda<'s>(
                     // front of the body.
                     for (pattern, local) in opened {
                         let Value::Local(binder) = local else {
-                            return Err(luminus_rules::Wrong::Malformed.into());
+                            return Err(luminus_rules::Wrong::malformed().into());
                         };
                         let typed = luminus_rules::Typing::part_apart(check, |check| {
                             check.variable(Fresh::NEW, binder)

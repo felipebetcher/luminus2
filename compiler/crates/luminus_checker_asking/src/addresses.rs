@@ -203,7 +203,7 @@ pub fn sum(check: &mut Asking<'_>, one: Value, other: Value) -> Stopping<Value> 
         return Ok(other);
     }
     crate::library::library_value(check, Role::NaturalSum, &[one, other])?
-        .ok_or_else(|| luminus_rules::Wrong::Malformed.into())
+        .ok_or_else(|| luminus_rules::Wrong::malformed().into())
 }
 
 /// Whether a number computes to 0.

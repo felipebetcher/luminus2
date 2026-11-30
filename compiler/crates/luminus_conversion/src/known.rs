@@ -103,9 +103,9 @@ impl<'s> Converting<'s> {
             Value::Neutral(neutral) => match self.state().region()[neutral].head() {
                 Head::Member(rigid) => self.state().region()[rigid].mention(),
                 Head::Definition(mention) => mention,
-                _ => return Err(Wrong::Malformed.into()),
+                _ => return Err(Wrong::malformed().into()),
             },
-            _ => return Err(Wrong::Malformed.into()),
+            _ => return Err(Wrong::malformed().into()),
         };
         let type_ = self.evaluating(|machine, work| machine.declared_type(work, mention))?;
         let arguments = node.arguments().unwrap_or(crate::value::Arguments::NONE);
@@ -141,7 +141,7 @@ impl<'s> Converting<'s> {
                 self.bind(&mut telescope)?;
             }
         } else if arguments.count() > u32::from(part.is_some()) {
-            return Err(Wrong::Malformed.into());
+            return Err(Wrong::malformed().into());
         }
         Ok(Some(premises))
     }
@@ -319,7 +319,7 @@ impl<'s> Converting<'s> {
         let Value::Rigid(rigid) =
             self.evaluating(|machine, work| machine.mention(work, root, target, Some(site)))?
         else {
-            return Err(Wrong::Malformed);
+            return Err(Wrong::malformed());
         };
         Ok(self.state().region()[rigid].mention())
     }
@@ -348,7 +348,7 @@ impl<'s> Converting<'s> {
                 self.state()
                     .region()
                     .value(given.start() + position)
-                    .ok_or(Wrong::Malformed)?,
+                    .ok_or(Wrong::malformed())?,
             );
         }
         Ok(Some((known, arguments)))
@@ -369,7 +369,7 @@ impl<'s> Converting<'s> {
         };
         let former = self
             .evaluating(|machine, work| machine.former_of(work, constructor.global()))
-            .ok_or(Wrong::Malformed)?;
+            .ok_or(Wrong::malformed())?;
         Ok(self.known_name(former).map(|known| (known, number)))
     }
 

@@ -84,7 +84,7 @@ impl<'s> Counting<'s> {
             // A number named past the constructors is no field.
             return match named {
                 true => Ok(None),
-                false => Err(Wrong::Malformed.into()),
+                false => Err(Wrong::malformed().into()),
             };
         };
         let (telescope, _) = self.fields_of(former, mention)?;

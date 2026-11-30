@@ -64,7 +64,7 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
     };
     let (code, section, message) = match refusal {
         // `Refused` is never a wait (`Stop`).
-        Refusal::Stuck(_) => return luminus_rules::Wrong::Malformed.into(),
+        Refusal::Stuck(_) => return luminus_rules::Wrong::malformed().into(),
         Refusal::Differs(Wrong::Mismatch, differ) => {
             return crate::printer::mismatch(
                 check,
@@ -239,8 +239,20 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
                 crate::usage::section(kind),
                 crate::usage::text(kind),
             ),
-            Wrong::Malformed
-            | Wrong::HypothesisType
+            Wrong::Malformed(malformed) => {
+                // The place of the rule that refused is the data: two
+                // faults with nothing else in common are told apart by
+                // it, and whoever meets one starts from it. It may be a
+                // rule or a reader of the checker's own.
+                return check.state.error_found_by(
+                    Code::CompilerFault,
+                    "errors.md#errors",
+                    at,
+                    Message::new("what the compiler reads at `{rule}` is malformed")
+                        .with("rule", luminus_diagnostics::Value::Text(malformed.rule())),
+                );
+            }
+            Wrong::HypothesisType
             | Wrong::KnownShape
             | Wrong::NoRule
             | Wrong::NotStatedAsRead
