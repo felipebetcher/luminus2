@@ -85,6 +85,14 @@ Not shown by a probe (the code names them):
   numbers" (`checker/src/operators.rs:973`)
 - `tokens.md#the-search-for-tokens/a-request-that-waits`: `waits_not_yet`
   (`checker_asking/src/unify.rs`), a part that cannot wait yet
+- the rest of the compiler's own list (section below, 12 gaps in all):
+  `constant` in a part whose type was found late (`expression.rs:898`),
+  a step after `Self(...)` (`expression.rs:1524`), an inferred measure
+  that read an unknown (`measure.rs:710`), and the requests of the search
+  that must wait where no statement can hold their moves: at a meeting,
+  where nothing runs, in a mended field, in a reinterpreted cell
+  (`checker_tokens/src/lib.rs:942,961`, `waiting.rs:156,171`,
+  `pieces.rs:709`, `reinterpreted.rs:409`)
 
 **Budgets.** `#[budget(n)]` is read and placed, and no stage reads it.
 - `errors.md#limits`, `syntax.md#definitions/attributes`
