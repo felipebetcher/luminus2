@@ -1597,7 +1597,11 @@ fn state_role(
                 .and_then(|(unit, empty)| operation(Operation::LessOrEqual { unit, empty }, of))
         }
         Role::NaturalSum => operation(Operation::Sum, companion(Role::Natural)),
-        Role::TruncatedDifference => operation(Operation::Difference, companion(Role::Natural)),
+        // The truncated difference, and the one that holds the proof
+        // that its second operand is at most its first, by its binders.
+        Role::TruncatedDifference | Role::NaturalDifference => {
+            operation(Operation::Difference, companion(Role::Natural))
+        }
         Role::Half => operation(Operation::Half, companion(Role::Natural)),
         Role::QuotientCount => operation(Operation::QuotientCount, companion(Role::Natural)),
         Role::RemainderCount => operation(Operation::RemainderCount, companion(Role::Natural)),
@@ -1745,7 +1749,6 @@ fn state_role(
         | Role::NumberAt
         | Role::NumberAtReadsAsByte
         | Role::SizeOf
-        | Role::NaturalDifference
         | Role::NaturalQuotient
         | Role::NaturalRemainder
         | Role::NaturalLess

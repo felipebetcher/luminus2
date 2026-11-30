@@ -613,17 +613,26 @@ impl<'s> Check<'s> {
 
     /// Whether a member stated to be an operation of the number system
     /// `of` is that operation. The check follows how the system is
-    /// built: an operation the `Natural` computes in binary, by the
-    /// equations that define it (`stated_computed`); any other of the
-    /// `Natural` or the `Integer`, by the reading at each run of
-    /// constructors of its operands (`reading.rs`, `stated_by_reading`);
-    /// one of a fraction type, by its body (`stated_fraction_function`,
-    /// `stated_fraction_order`).
+    /// built: an operation the `Natural` computes in binary, at the
+    /// binders the machine computes it at, by the equations that define
+    /// it (`stated_computed`); any other of the `Natural` or the
+    /// `Integer`, as the difference that holds its proof, by the reading
+    /// (`reading.rs`, `stated_by_reading`); one of a fraction type, by
+    /// its body (`stated_fraction_function`, `stated_fraction_order`).
     fn stated_operation(&mut self, global: Global, operation: Operation, of: Global) -> Rule<bool> {
+        let computed = match luminus_values::numbers::computed_operands(operation) {
+            Some((first, operands)) => {
+                let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+                let binders = match self.weak_head(type_)? {
+                    Value::FunctionType(_) => self.telescope(type_)?.count(),
+                    _ => 0,
+                };
+                binders == first + operands
+            }
+            None => false,
+        };
         Ok(match self.known_name(of) {
-            Some(Known::Natural)
-                if luminus_values::numbers::computed_operands(operation).is_some() =>
-            {
+            Some(Known::Natural) if computed => {
                 // The definition alone answers for its equations.
                 let computing = self.state_mut().compute(false);
                 let holds = self.stated_computed(global, operation, of);

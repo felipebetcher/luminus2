@@ -1,0 +1,7 @@
+//~ RULE theory.md#conversion-and-equality/arithmetic
+// The difference of `Natural` that holds a proof of `b <= a` is read as
+// `a - b` only where its role states it is: its body, under the proof,
+// is checked to be the difference. This file rests on the declaration
+// of the prelude, so its error is said (errors.md, What a run reports).
+
+(natural_difference) = std.prelude;

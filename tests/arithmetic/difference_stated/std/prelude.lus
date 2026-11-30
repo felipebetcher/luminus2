@@ -1,0 +1,47 @@
+// A prelude of the program's own whose difference of `Natural` that
+// holds its proof is not the difference: conversion reads a call of it
+// as `a - b`, so the role is refused at its attribute.
+
+#[role(Unit)]
+public Unit = proposition type { public () };
+
+#[role(Empty)]
+public Empty = proposition type { };
+
+#[role(Natural)]
+public Natural = type {
+    public Zero,
+    public Successor(predecessor: Self),
+};
+
+#[role(NaturalLessOrEqual)]
+public NaturalLessOrEqual = function (m: Natural, n: Natural) -> proposition Type {
+    match m {
+        .Zero { Unit }
+        .Successor(m1) {
+            match n {
+                .Zero { Empty }
+                .Successor(n1) { self(m1, n1) }
+            }
+        }
+    }
+};
+
+#[role(truncated_difference)]
+public truncated_difference = function (a: Natural, b: Natural) -> Natural {
+    match b {
+        .Zero { a }
+        .Successor(b1) {
+            match a {
+                .Zero { .Zero }
+                .Successor(a1) { self(a1, b1) }
+            }
+        }
+    }
+};
+
+// One less than the difference.
+#[role(natural_difference)] //~ ERROR LUS1015
+public natural_difference = function (a: Natural, b: Natural, fits: NaturalLessOrEqual(b, a)) -> Natural {
+    truncated_difference(a, .Successor(b))
+};

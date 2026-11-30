@@ -1,0 +1,155 @@
+//~ RULE theory.md#conversion-and-equality/arithmetic
+// Two values of one number system convert where they are one linear form.
+// Each pair is the body of two functions compared by conversion: under
+// a binder no cast of the checker stands for it, so each statement shows
+// what conversion alone says, in each system for each thing the rule
+// reads. `Natural` and `Part` have no negation.
+(Part, part_half, part_rest) = std.memory;
+(Rational, rational_negation) = std.rationals;
+
+// ---- `Natural` -------------------------------------------------------------
+
+natural_sum = ghost function (a: Natural) -> Equal(
+    function (x: Natural) -> Natural { a + x },
+    function (x: Natural) -> Natural { x + a },
+) { .Reflexivity };
+// The difference that holds a proof of `b <= a` is `a - b`.
+natural_difference = ghost function (a: Natural, b: Natural, below: b <= a) -> Equal(
+    function (x: Natural) -> Natural { a - b + b + x },
+    function (x: Natural) -> Natural { a + x },
+) { .Reflexivity };
+natural_closed_product = ghost function () -> Equal(
+    function (x: Natural) -> Natural { 2 * x },
+    function (x: Natural) -> Natural { x + x },
+) { .Reflexivity };
+// A product of two atoms is an atom of its own, not the other.
+natural_product_of_atoms = ghost function (a: Natural) -> Equal(
+    function (x: Natural) -> Natural { a * x },
+    function (x: Natural) -> Natural { x * a },
+) { .Reflexivity }; //~ ERROR LUS2001
+natural_literal = ghost function () -> Equal(
+    function (x: Natural) -> Natural { 2 + x + 3 },
+    function (x: Natural) -> Natural { x + 5 },
+) { .Reflexivity };
+natural_zero = ghost function () -> Equal(
+    function (x: Natural) -> Natural { x + Natural.Zero },
+    function (x: Natural) -> Natural { x },
+) { .Reflexivity };
+natural_successor = ghost function () -> Equal(
+    function (x: Natural) -> Natural { Natural.Successor(x) },
+    function (x: Natural) -> Natural { x + 1 },
+) { .Reflexivity };
+// The signed difference of two `Natural` is their difference at the
+// `Integer`.
+natural_signed_difference = ghost function (a: Natural) -> Equal(
+    function (x: Natural) -> Integer { signed_difference(a + x, a) },
+    function (x: Natural) -> Integer { Integer.NonNegative(x) },
+) { .Reflexivity };
+
+// ---- `Integer` -------------------------------------------------------------
+
+integer_sum = ghost function (y: Integer) -> Equal(
+    function (x: Integer) -> Integer { y + x },
+    function (x: Integer) -> Integer { x + y },
+) { .Reflexivity };
+integer_difference = ghost function (y: Integer) -> Equal(
+    function (x: Integer) -> Integer { x - y + y },
+    function (x: Integer) -> Integer { x },
+) { .Reflexivity };
+integer_negation_cancels = ghost function () -> Equal(
+    function (x: Integer) -> Integer { x + integer_negation(x) },
+    function (x: Integer) -> Integer { 0 },
+) { .Reflexivity };
+integer_closed_product = ghost function () -> Equal(
+    function (x: Integer) -> Integer { 2 * x },
+    function (x: Integer) -> Integer { x + x },
+) { .Reflexivity };
+integer_product_of_atoms = ghost function (y: Integer) -> Equal(
+    function (x: Integer) -> Integer { y * x },
+    function (x: Integer) -> Integer { x * y },
+) { .Reflexivity }; //~ ERROR LUS2001
+integer_literal = ghost function () -> Equal(
+    function (x: Integer) -> Integer { 2 + x + 3 },
+    function (x: Integer) -> Integer { x + 5 },
+) { .Reflexivity };
+// `.NonNegative(m)` is `m`, and `.Negative(p)` is `-(p + 1)`.
+integer_non_negative = ghost function () -> Equal(
+    function (m: Natural) -> Integer { Integer.NonNegative(m + 1) },
+    function (m: Natural) -> Integer { Integer.NonNegative(m) + 1 },
+) { .Reflexivity };
+integer_negative = ghost function () -> Equal(
+    function (p: Natural) -> Integer { Integer.Negative(p) },
+    function (p: Natural) -> Integer { -1 - Integer.NonNegative(p) },
+) { .Reflexivity };
+
+// ---- `Part` ----------------------------------------------------------------
+
+part_sum = ghost function (p: Part) -> Equal(
+    function (q: Part) -> Part { p + q },
+    function (q: Part) -> Part { q + p },
+) { .Reflexivity };
+// A part has no `-`: its difference is `part_rest`, which holds the
+// proof that what it takes is below what it takes it of.
+part_difference = ghost function (p: Part) -> Equal(
+    function (q: Part) -> Part { part_rest(p + q, q, _) },
+    function (q: Part) -> Part { p },
+) { .Reflexivity };
+part_halves = ghost function () -> Equal(
+    function (q: Part) -> Part { part_half(q) + part_half(q) },
+    function (q: Part) -> Part { q },
+) { .Reflexivity };
+part_closed_product = ghost function () -> Equal(
+    function (q: Part) -> Part { q * { 1/2 } + q * { 1/2 } },
+    function (q: Part) -> Part { q },
+) { .Reflexivity };
+part_product_of_atoms = ghost function (p: Part) -> Equal(
+    function (q: Part) -> Part { p * q },
+    function (q: Part) -> Part { q * p },
+) { .Reflexivity }; //~ ERROR LUS2001
+part_literal = ghost function () -> Equal(
+    function (q: Part) -> Part { q + 1/2 + 1/2 },
+    function (q: Part) -> Part { q + 1 },
+) { .Reflexivity };
+
+// ---- `Rational` ------------------------------------------------------------
+
+rational_sum = ghost function (y: Rational) -> Equal(
+    function (x: Rational) -> Rational { y + x },
+    function (x: Rational) -> Rational { x + y },
+) { .Reflexivity };
+rational_difference = ghost function (y: Rational) -> Equal(
+    function (x: Rational) -> Rational { x - y + y },
+    function (x: Rational) -> Rational { x },
+) { .Reflexivity };
+rational_negation_cancels = ghost function () -> Equal(
+    function (x: Rational) -> Rational { x + rational_negation(x) },
+    function (x: Rational) -> Rational { .Zero },
+) { .Reflexivity };
+rational_closed_product = ghost function () -> Equal(
+    function (x: Rational) -> Rational { x * .Positive(2) },
+    function (x: Rational) -> Rational { x + x },
+) { .Reflexivity };
+rational_product_of_atoms = ghost function (y: Rational) -> Equal(
+    function (x: Rational) -> Rational { y * x },
+    function (x: Rational) -> Rational { x * y },
+) { .Reflexivity }; //~ ERROR LUS2001
+rational_literal = ghost function () -> Equal(
+    function (x: Rational) -> Rational { x + 1/2 + 1/2 },
+    function (x: Rational) -> Rational { x + 1 },
+) { .Reflexivity };
+rational_constructors = ghost function () -> Equal(
+    function (x: Rational) -> Rational { x + .Positive(1/2) + .Negative(1/2) + .Zero },
+    function (x: Rational) -> Rational { x },
+) { .Reflexivity };
+
+// ---- No hypothesis ---------------------------------------------------------
+
+// An equation in scope makes no two forms one.
+equation_in_scope = ghost function (n: Natural, m: Natural, same: n == m) -> Equal(
+    function (x: Natural) -> Natural { n + x },
+    function (x: Natural) -> Natural { m + x },
+) { .Reflexivity }; //~ ERROR LUS2001
+// Outside a binder it is a cast the checker writes (proofs.md, Equal
+// types), not conversion.
+Sized = type (n: Natural) { () };
+cast_by_equation = function (n: Natural, m: Natural, same: n == m, value: Sized(n)) -> Sized(m) { value };

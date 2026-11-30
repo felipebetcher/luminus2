@@ -1,0 +1,47 @@
+//~ RULE theory.md#conversion-and-equality/arithmetic
+// The difference of `Natural` that holds a proof of `b <= a` is exactly
+// `a - b` to conversion, whatever the proof is. Each pair is compared
+// under a binder, where no cast of the checker stands for conversion.
+
+// The proof a variable in scope.
+proof_in_scope = ghost function (a: Natural, b: Natural, below: b <= a) -> Equal(
+    function (x: Natural) -> Natural { subtraction_of_natural.difference(a, b, owes = below) + b + x },
+    function (x: Natural) -> Natural { a + x },
+) { .Reflexivity };
+// The proof a hole the checker decides, under the binder.
+proof_decided = ghost function () -> Equal(
+    function (x: Natural) -> Natural { x + 3 - 1 },
+    function (x: Natural) -> Natural { x + 2 },
+) { .Reflexivity };
+// The proof a binder of the function compared.
+proof_of_the_binder = ghost function (b: Natural) -> Equal(
+    function (x: Natural, below: b <= x) -> Natural { x - b + b },
+    function (x: Natural, below: b <= x) -> Natural { x },
+) { .Reflexivity };
+// A proof that is a call that waits is a proof too.
+proof_neutral = ghost function (a: Natural, b: Natural, given: function (n: Natural) -> b <= a) -> Equal(
+    function (x: Natural) -> Natural { subtraction_of_natural.difference(a, b, owes = given(x)) + b + x },
+    function (x: Natural) -> Natural { a + x },
+) { .Reflexivity };
+// Inside a type.
+in_a_type = ghost function (T: linear Type, a: Natural, b: Natural, below: b <= a) -> Equal(
+    function (x: Natural) -> linear Type { Array(T, a - b + b + x) },
+    function (x: Natural) -> linear Type { Array(T, a + x) },
+) { .Reflexivity };
+
+// The truncated difference is no difference that holds a proof: a call
+// of it that waits is an atom, a proof of `b <= a` in scope or not.
+truncated_waits = ghost function (a: Natural, b: Natural, below: b <= a) -> Equal(
+    function (x: Natural) -> Natural { truncated_difference(a, b) + b + x },
+    function (x: Natural) -> Natural { a + x },
+) { .Reflexivity }; //~ ERROR LUS2001
+// One that computes is what it computes to.
+truncated_computes = ghost function () -> Equal(
+    function (x: Natural) -> Natural { truncated_difference(3 + x, 1) },
+    function (x: Natural) -> Natural { x + 2 },
+) { .Reflexivity };
+// A difference whose proof does not hold cannot be written.
+no_proof = ghost function (a: Natural, b: Natural) -> Equal(
+    function (x: Natural) -> Natural { a - b + b + x }, //~ ERROR LUS3001
+    function (x: Natural) -> Natural { a + x },
+) { .Reflexivity };

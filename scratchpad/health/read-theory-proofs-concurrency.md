@@ -22,17 +22,18 @@ read below, each with its table of cases.
 
 | Verdict | theory.md | proofs.md | concurrency.md | total |
 |---|---|---|---|---|
-| `whole` | 16 | 32 | 7 | **55** |
-| `partial` | 4 | 3 | 1 | **8** |
+| `whole` | 17 | 32 | 7 | **56** |
+| `partial` | 3 | 3 | 1 | **7** |
 | `not read` | 0 | 0 | 0 | **0** |
 
 `partial`: `theory.md#where-marks-are-written/three-kinds-of-function`,
-`#what-a-type-is-made-of`, `#universes/variance`,
-`#conversion-and-equality/arithmetic`;
+`#what-a-type-is-made-of`, `#universes/variance`;
 `proofs.md#decided-arithmetic/outcomes`, `#contents`, `#contents/filled`;
 `#waits/a-wait`. `proofs.md#decided-arithmetic/terms` and
-`#decided-equality/two-procedures` were partial for the views, built on
-`rules/open-items` (their sections below).
+`#decided-equality/two-procedures` were partial for the views, and
+`theory.md#conversion-and-equality/arithmetic` for the difference of
+`Natural` that holds its proof, built on `rules/open-items` (their
+sections below).
 
 The place `rules.md` names was right for every rule. Places it does not
 name: the stage `OneValue` (`checker_tokens/src/stages.rs:976`) and
@@ -48,13 +49,6 @@ calls are atomic instructions, for `concurrency.md#invariants/an-atomic-invarian
 ### Cases with no code, by theme
 
 **Arithmetic.**
-- The difference of `Natural` that holds a proof of `b <= a` is not read
-  by conversion as `a - b` (`theory.md:834-836`). `linear_operation`
-  (`conversion/src/reading.rs:1186-1197`) reads `Sum`, `Product` and
-  `SignedDifference` only. Probe
-  `theory-conversion-and-equality-arithmetic-more.lus` `difference`
-  (under a binder): LUS2001. Outside a binder the checker's cast hides it
-  (`outside`, accepted).
 - At the rational sort a failing goal is never the counterexample
   LUS3001 the text promises (`proofs.md:223-227`): a value of `Part` or
   `Rational` is read through its top and its bottom, which are products,
@@ -547,20 +541,16 @@ solved waits. The text does not say which.
 | Case of the text | Code that decides it | Probe |
 |---|---|---|
 | Two values of one number system, `Natural`, `Integer`, `Part` or `Rational`, convert where they are one linear form (821-823) | `conversion/src/convert.rs:1059-1064`, 1090-1098 (asked before and after opening); `conversion/src/reading.rs:989-1056` (`linear_one`: both read at one sort, the sums compared first, then the polynomials); a fraction type only where the block states its one spelling (1003-1007) | earlier `theory-conversion-and-equality-arithmetic.lus`; `theory-conversion-and-equality-arithmetic-more.lus` `parts` (at `Part`, under a binder) accepted |
-| The library states the sum, difference, negation and product of a system; conversion reads the sum, the difference and the negation as such (823-827) | `reading.rs:1182-1232` (`linear_operation`: a computed call of `Sum`, `Product`, `SignedDifference`; a declared operation of `Integer`: sum, product, negation; of a fraction type: sum, product, difference, negation, half) | earlier probe |
+| The library states the sum, difference, negation and product of a system; conversion reads the sum, the difference and the negation as such (823-827) | `reading.rs` (`linear_operation`: a computed call of `Sum`, `Product`, `SignedDifference`; a declared operation of `Natural`: the difference with its proof; of `Integer`: sum, product, negation; of a fraction type: sum, product, difference, negation, half). The difference of `Integer` is no operation of its own: its definition, a sum and a negation, is opened | tests `arithmetic/linear_forms_under_a_binder.lus`, a cell for each system and each operation under a binder |
 | ... and a product only where a factor is closed (827-828) | the reading at `Extent::Linear` (not read through) | `products` (`a * x` against `x * a` under a binder): LUS2001, as written; `closed_factor` accepted |
-| Two values one linear form gives are equal by the laws of the system, which the role names as lemmas and the rules check (828-831) | `rules/src/known.rs:584-586` (`FractionLaw`, `stated_law`) and `stated_known` (the shape of each member a block states) | not probed |
+| Two values one linear form gives are equal by the laws of the system, which the role names as lemmas and the rules check (828-831) | `rules/src/known.rs` (`FractionLaw`, `stated_law`; `stated_operation`: an operation the `Natural` computes by its equations, `stated_computed`, at the binders it is computed at; the difference of `Natural` with its proof and of `Part` by their bodies under the proof read as a fact, `reading.rs`, `stated_guarded_difference`, `stated_fraction_function`) | test `arithmetic/difference_stated/` (a difference one less than `a - b` refused, LUS1015) |
 | A literal is a constant; `.Zero` is 0, `.Successor(m)` `m + 1`, `.NonNegative(m)` `m`, `.Negative(p)` `-(p + 1)` (831-834) | `reading.rs:1060-1074` (`is_arithmetic`: a natural literal, a layer of `.Successor`, an integer constructor); `arithmetic.rs` (`natural_form`, `cancelled`) | earlier probe (`built`, `negative`); `successor` under a binder accepted |
-| The difference of `Natural` that holds a proof of `b <= a` is exactly `a - b` (834-836) | **no code in conversion**: `linear_operation` (1186-1197) reads a computed call of `Sum`, `Product` or `SignedDifference`, not the guarded `Difference` of `Natural` (the reading of the procedure has it, 3461-3503, at another extent) | `difference`: `a - b + b + x` against `a + x` under a binder is LUS2001; the text says they convert |
-| Anything else is an atom, compared by conversion (836-837) | `linear_one` returns none where each side is its one atom (1036-1046) | not probed |
-| The rule reads no hypothesis: `Array(T, a + b)` is `Array(T, b + a)`; with `Equal(n, m)` in scope it is a cast (837-839) | `linear_one` takes no fact | earlier probe `swapped` |
+| The difference of `Natural` that holds a proof of `b <= a` is exactly `a - b` (834-836) | `checker/src/definition.rs` (`state_role`: `natural_difference` is the `Difference` of the `Natural`, with three binders); `reading.rs` (`linear_operation` and `operation_call` read it by its role whatever its proof, `interpret` gives `a - b`, of closed operands what it computes to) | `difference` accepted; tests `arithmetic/difference_with_its_proof.lus` (a proof in scope, decided, a binder, a call that waits; inside a type; the truncated difference an atom, LUS2001, or what it computes to) |
+| Anything else is an atom, compared by conversion (836-837) | `linear_one` returns none where each side is its one atom | tests: a product of two atoms in each system, LUS2001 |
+| The rule reads no hypothesis: `Array(T, a + b)` is `Array(T, b + a)`; with `Equal(n, m)` in scope it is a cast (837-839) | `linear_one` takes no fact | earlier probe `swapped`; test `equation_in_scope` (under a binder, LUS2001) and `cast_by_equation` (outside one, a cast) |
 
-**Verdict: partial.** Missing: the guarded difference of `Natural` is not
-read by conversion as `a - b` (probe `difference`). Outside a binder the
-same equation is accepted through the cast the checker writes (decided
-arithmetic reads the difference), so the gap shows only where no cast can
-stand, as under a binder or in a type compared whole. `Rational` was not
-probed.
+**Verdict: whole.** Each cell of systems and operations is a statement of
+`arithmetic/linear_forms_under_a_binder.lus`, under a binder.
 
 ### `proofs.md#decided-holes`
 

@@ -1273,7 +1273,9 @@ impl Primitive {
 pub enum Operation {
     /// `a + b`.
     Sum,
-    /// `a - b`: of the `Natural`, zero where `b` is above `a`.
+    /// `a - b`: of the `Natural`, zero where `b` is above `a`, but where
+    /// a third binder holds the proof that `b <= a`; of a fraction type
+    /// with no sign, given that `b` is below `a`.
     Difference,
     /// `a - b` of two `Natural`, an `integer`.
     SignedDifference { integer: Target },

@@ -35,7 +35,13 @@
 //! closed number is its value, `.Successor` one more, the sum and the
 //! signed difference their parts, `.NonNegative(n)` the `n` and
 //! `.Negative(p)` `-1 - p`, a product the product of its two
-//! polynomials, multiplied out. `truncated_difference(a, b)` is an
+//! polynomials, multiplied out. The difference of the `Natural` that
+//! holds the proof that `b <= a` is `a - b`, whatever the proof, and at
+//! the extent of decided arithmetic a fact made that it is not below
+//! zero; on closed operands it is what it computes to. Its role is
+//! checked by its body, under its proof read as a fact
+//! (`stated_guarded_difference`), as the difference of a fraction type
+//! with no sign is. `truncated_difference(a, b)` is an
 //! unknown `d` with two guarded facts, `d = a - b` where `a >= b` and
 //! `d = 0` where `a < b`, or `a - b` itself where that is never below
 //! zero or a fact the reading made states it; `half(n)` an unknown `h`
@@ -1179,7 +1185,8 @@ impl<'s> Converting<'s> {
     /// A call of an operation conversion reads, with every operand: the
     /// operation and the member of the system it is stated of. Of the
     /// `Natural`, a call the machine computes (`State::computed_call`),
-    /// which a check of its own equations does not. O(1).
+    /// which a check of its own equations does not, or the difference
+    /// that holds its proof. O(1).
     fn linear_operation(
         &mut self,
         neutral: crate::value::Neutral,
@@ -1216,6 +1223,9 @@ impl<'s> Converting<'s> {
         };
         let of = self.companion(global, of)?;
         let operands = match (operation, self.known_name(of)) {
+            // The difference of the `Natural` that holds its proof; the
+            // truncated one is a call the machine computes, above.
+            (Operation::Difference, Some(Known::Natural)) => 3,
             (Operation::Sum | Operation::Product { .. }, Some(Known::Integer { .. })) => 2,
             (Operation::Negation, Some(Known::Integer { .. })) => 1,
             (Operation::Sum | Operation::Product { .. }, Some(Known::Fraction { .. })) => 2,
@@ -1896,7 +1906,11 @@ impl<'s> Converting<'s> {
             _ => return Ok(None),
         };
         match sorts(operation, system) {
-            Some(sorts) if sorts.len() == operands.len() => Ok(Some((operation, system, operands))),
+            Some(sorts) if sorts.len() + proofs(operation, system) == operands.len() => {
+                let mut operands = operands;
+                operands.truncate(sorts.len());
+                Ok(Some((operation, system, operands)))
+            }
             _ => Ok(None),
         }
     }
@@ -2391,6 +2405,9 @@ impl<'s> Converting<'s> {
             Some(Known::Natural) => (number, number, Sort::Natural),
             _ => return Ok(false),
         };
+        if (operation, system) == (Operation::Difference, Sort::Natural) {
+            return self.stated_guarded_difference(global, natural);
+        }
         let Some(sorts) = sorts(operation, system) else {
             return Ok(false);
         };
@@ -2457,6 +2474,68 @@ impl<'s> Converting<'s> {
             }
         }
         Ok(true)
+    }
+
+    /// Whether a member is the difference of the `Natural` that holds the
+    /// proof that its second operand is at most its first: of two
+    /// binders of the `Natural` and a third its guard, which is read as
+    /// a fact, its body at new variables is their difference, as the
+    /// difference of a fraction type with no sign is checked
+    /// (`stated_fraction_function`). Its body reads the truncated
+    /// difference, which the fact makes exact, so the reading rests on
+    /// the equations of that one (`luminus_rules`, `stated_computed`).
+    /// O(one reading of its body).
+    fn stated_guarded_difference(
+        &mut self,
+        global: Global,
+        natural: Global,
+    ) -> Result<bool, Wrong> {
+        let of_type = Value::Rigid(self.state_mut().bare(natural)?);
+        let type_ = self.evaluating(|machine, work| machine.type_by_rule(work, global))?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        if telescope.count() != 3 {
+            return Ok(false);
+        }
+        let mut reader = Reader::new(Some(global));
+        let mut values = Vec::with_capacity(3);
+        let mut read = Vec::with_capacity(2);
+        for _ in 0..2 {
+            let binder = self.parameter(&telescope)?;
+            if !self.converts_as_it_stands(binder, of_type)? {
+                return Ok(false);
+            }
+            let value = self.bind(&mut telescope)?;
+            let Ok(polynomial) = self.read_number(&mut reader, value, Sort::Natural)? else {
+                return Ok(false);
+            };
+            values.push(value);
+            read.push(polynomial);
+        }
+        if !self.guard_said(&mut reader, global, &values)? {
+            return Ok(false);
+        }
+        values.extend(
+            self.open_binders(&mut telescope)?
+                .into_iter()
+                .map(|(_, variable)| variable),
+        );
+        let result = self.result(&telescope)?;
+        if !self.converts_as_it_stands(result, of_type)? {
+            return Ok(false);
+        }
+        let call = self.member_called(global, &values)?;
+        let Some(opened) = self.opened_value(call)? else {
+            return Ok(false);
+        };
+        let Ok(found) = self.read_number(&mut reader, opened, Sort::Natural)? else {
+            return Ok(false);
+        };
+        let mut difference = read[0].clone();
+        add(&mut difference, read[1].clone(), &Integer::from(-1));
+        Ok(reader.form(found) == reader.form(difference))
     }
 
     /// What the fraction member `fraction` is stated with: its type, its
@@ -3553,8 +3632,11 @@ impl<'s> Converting<'s> {
                 && !matches!(operation, Operation::LessOrEqual { .. })
             {
                 let linear_operation = matches!(
-                    operation,
-                    Operation::Sum | Operation::Negation | Operation::Product { .. }
+                    (operation, system),
+                    (
+                        Operation::Sum | Operation::Negation | Operation::Product { .. },
+                        _
+                    ) | (Operation::Difference, Sort::Natural)
                 );
                 if linear && !linear_operation {
                     break;
@@ -3845,6 +3927,23 @@ fn interpret(
             let left = next();
             multiplied(&left, &next())
         }
+        // The difference that holds the proof that `b <= a` is `a - b`
+        // (`language/theory.md`, Arithmetic), a fact of decided
+        // arithmetic; of closed operands it is what it computes to.
+        (Operation::Difference, Sort::Natural) => {
+            let (a, b) = (reader.form(next()), reader.form(next()));
+            if a.is_constant() && b.is_constant() {
+                let computed = truncated_of(reader, a, b);
+                return polynomial_of(reader, &computed);
+            }
+            let difference = a.plus(&b.negated());
+            if reader.extent == Extent::Whole {
+                let source = std::mem::replace(&mut reader.source, Source::Made);
+                reader.fact(difference.clone());
+                reader.source = source;
+            }
+            polynomial_of(reader, &difference)
+        }
         (Operation::Quotient, Sort::Natural) => {
             let (a, n) = (reader.form(next()), reader.form(next()));
             quotient(reader, a, n)
@@ -3874,7 +3973,7 @@ fn interpret(
 /// `Integer` read by its rule; none for one not read so.
 fn sorts(operation: Operation, system: Sort) -> Option<&'static [Sort]> {
     Some(match (operation, system) {
-        (Operation::Quotient | Operation::Remainder, Sort::Natural) => {
+        (Operation::Quotient | Operation::Remainder | Operation::Difference, Sort::Natural) => {
             &[Sort::Natural, Sort::Natural]
         }
         (Operation::Negation, Sort::Integer) => &[Sort::Integer],
@@ -3893,6 +3992,13 @@ fn sorts(operation: Operation, system: Sort) -> Option<&'static [Sort]> {
         }
         _ => return None,
     })
+}
+
+/// How many proofs an operation read by its rule takes after its
+/// operands, which the reading does not read: the difference of the
+/// `Natural` read so takes the proof that it does not truncate.
+fn proofs(operation: Operation, system: Sort) -> usize {
+    usize::from((operation, system) == (Operation::Difference, Sort::Natural))
 }
 
 /// The sort of what an operation read by its rule gives.
