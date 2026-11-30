@@ -1022,3 +1022,59 @@ of a `.Sequential` by `List`'s constructor `1` and two fields
 **Verdict: whole.** The same reading of `Kind` and `List` by bare
 numbers as above.
 
+### `concurrency.md#waits/obligations`
+
+Every case is a declaration of `library/threads.lus`; the compiler reads
+`Obligations` and `Signal` as roles (`names/src/role_table.rs`) only for
+what `unbounded` asks (`typing/src/join.rs`, outside this reading).
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| Each thread holds one token `Obligations(thread, owed)`, `owed` the finite list of the signals it has to set (79-80) | `threads.lus:48`; `main` holds one from its first statement (`library.md`) | tests `concurrency/waits.lus` |
+| It is of its thread (80-81) | `Obligations` is `tracked` with no instance of `NoMask` (`judgment.rs`, `form.rs:1038`) | `concurrency-waits-obligations.lus` `Kept` (a field that holds one): LUS4025 |
+| `spawn` alone splits it: the child gets `.Prepend(end, given)` and gives back `[end]` (83-85) | `threads.lus:111-133` (the type of `spawn`); no instance of `Fractional`, so no move of the search splits it | not probed beyond the type |
+| `make_signal(level)` adds a signal to `owed`; `set_signal` removes one (86) | `threads.lus:60-67` | `made_and_set` accepted; `not_set` (a signal made and not set): LUS2001 at the result |
+
+**Verdict: whole.**
+
+### `concurrency.md#waits/levels`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| A signal has a level; a level is a pair of naturals in lexicographic order, well founded, with no largest (88-89) | `threads.lus:32-35` (`Level`, `LevelBelow` as an `Or` of two goal forms), decided as a disjunction (`proofs.md#decided-holes/disjunction`) | `concurrency-waits-levels.lus` `first`, `second` accepted; `equal` LUS3001 |
+
+**Verdict: whole.**
+
+### `concurrency.md#waits/a-wait`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| A thread waits on another agent only on a signal whose level is below every level it owes: `Below(level, owed)`, a hole of decided arithmetic (91-93) | `threads.lus:52-57` (`Below`), a binder of `join` (`threads.lus:147`, `below: Below(level_of(thread), owed) = _`) | `concurrency-waits-a-wait.lus` `free_to_wait` (owing nothing) accepted; `owing` (owing a signal at `(0, 0)`) LUS3001 |
+| A lock, a `join`, a bell and a loop that spins are waits (93-94) | `join`: as above. A lock: `mutex.lus` writes its loop `unbounded`, and a loop that spins has no code (`rules.md`, `concurrency.md#waits/a-turn-that-waits`, absent) | not probed |
+
+**Verdict: partial.** A `join` asks `Below`; a lock and a loop that spins
+are not waits the checker proves: they rest on the turn that waits,
+which has no code (already in `rules.md` as absent). A bell was not
+found in the library.
+
+### `concurrency.md#atomics/facts-of-a-thread`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| A view is a set of writes; what a thread has seen only grows; a token that is not objective is true of what its thread has seen (121-123) | the model and the library (`atomic.lus`); no verdict of its own | — |
+| `In`, `Acquires` and `Releases` are facts of a thread (123-124) | `atomic.lus:178-180` (each `ghost Type`, with no instance of `Objective`) | `concurrency-atomics-facts-of-a-thread.lus` `not_objective` (`Acquires`): LUS3007 |
+| Each fact of a thread is monotone in its views, and none is a proposition (124-126) | rule 4 (`typing/src/proposition.rs`, LUS2047: a field of a proposition that is not objective) | `Holds` (a `proposition type` with a field `In(v)`): LUS2047 |
+| That a fact of a thread an `external` adds is monotone is an assumption of the library, proved in `model/` (126-128) | `model/` (not read) | — |
+
+**Verdict: whole.**
+
+### `concurrency.md#atomics/orders`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| An instruction takes its memory order as a key, and a proposition of `atomic.lus` that the key admits that order, computed on the key (130-132) | `atomic.lus:70-89` (`LoadOrder`, `StoreOrder`), the binder `admitted: LoadOrder(order) = _` of `load` (774-778) | tests (the library's own uses) |
+| A call at an order its instruction does not admit fails that hole: the proposition computes to `Empty`, a goal of decided arithmetic, LUS3001 (133-136) | the goal `Empty` (`deciders.rs` `refuted`) | `concurrency-atomics-orders.lus` `admitted` accepted, `refused` LUS3001; `passed` (a key passed on, with the fact) accepted |
+| Which orders each instruction admits is in `atomic.lus` (136-137) | `atomic.lus` | — |
+
+**Verdict: whole.**
+
