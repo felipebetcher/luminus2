@@ -1,0 +1,27 @@
+// theory.md, Conversion and equality, Arithmetic (821-839): the cases
+// the earlier probe (`theory-conversion-and-equality-arithmetic.lus`)
+// lacks.
+(Part) = std.memory;
+
+// "a product only where a factor is closed": under a binder, where no
+// cast of the checker can stand, `a * x` and `x * a` are two atoms.
+// Expected: LUS2001.
+products = ghost function (a: Natural) -> Equal(function (x: Natural) -> Natural { a * x }, function (x: Natural) -> Natural { x * a }) { .Reflexivity };
+// The same with a closed factor. Expected: accepted.
+closed_factor = ghost function (a: Natural) -> Equal(function (x: Natural) -> Natural { 2 * x }, function (x: Natural) -> Natural { x + x }) { .Reflexivity };
+
+// "Two values of one number system, `Natural`, `Integer`, `Part` or
+// `Rational`, convert where they are one linear form" at `Part`, under a
+// binder. Expected: accepted.
+parts = ghost function (p: Part) -> Equal(function (q: Part) -> Part { p + q }, function (q: Part) -> Part { q + p }) { .Reflexivity };
+
+// "The difference of `Natural` that holds a proof of `b <= a` is exactly
+// `a - b`". Expected: accepted.
+difference = ghost function (a: Natural, b: Natural, below: b <= a) -> Equal(function (x: Natural) -> Natural { a - b + b + x }, function (x: Natural) -> Natural { a + x }) { .Reflexivity };
+
+// "`.Successor(m)` is `m + 1`" under a binder. Expected: accepted.
+successor = ghost function () -> Equal(function (m: Natural) -> Natural { Natural.Successor(predecessor = m) }, function (m: Natural) -> Natural { m + 1 }) { .Reflexivity };
+// The same outside a binder: accepted, through the cast the checker
+// writes where decided arithmetic proves the two equal, not by
+// conversion.
+outside = ghost function (a: Natural, b: Natural, below: b <= a) -> Equal(a - b + b, a) { .Reflexivity };

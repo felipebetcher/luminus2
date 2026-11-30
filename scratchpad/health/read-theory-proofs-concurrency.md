@@ -402,3 +402,23 @@ solved waits. The text does not say which.
 
 **Verdict: whole.**
 
+### `theory.md#conversion-and-equality/arithmetic`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| Two values of one number system, `Natural`, `Integer`, `Part` or `Rational`, convert where they are one linear form (821-823) | `conversion/src/convert.rs:1059-1064`, 1090-1098 (asked before and after opening); `conversion/src/reading.rs:989-1056` (`linear_one`: both read at one sort, the sums compared first, then the polynomials); a fraction type only where the block states its one spelling (1003-1007) | earlier `theory-conversion-and-equality-arithmetic.lus`; `theory-conversion-and-equality-arithmetic-more.lus` `parts` (at `Part`, under a binder) accepted |
+| The library states the sum, difference, negation and product of a system; conversion reads the sum, the difference and the negation as such (823-827) | `reading.rs:1182-1232` (`linear_operation`: a computed call of `Sum`, `Product`, `SignedDifference`; a declared operation of `Integer`: sum, product, negation; of a fraction type: sum, product, difference, negation, half) | earlier probe |
+| ... and a product only where a factor is closed (827-828) | the reading at `Extent::Linear` (not read through) | `products` (`a * x` against `x * a` under a binder): LUS2001, as written; `closed_factor` accepted |
+| Two values one linear form gives are equal by the laws of the system, which the role names as lemmas and the rules check (828-831) | `rules/src/known.rs:584-586` (`FractionLaw`, `stated_law`) and `stated_known` (the shape of each member a block states) | not probed |
+| A literal is a constant; `.Zero` is 0, `.Successor(m)` `m + 1`, `.NonNegative(m)` `m`, `.Negative(p)` `-(p + 1)` (831-834) | `reading.rs:1060-1074` (`is_arithmetic`: a natural literal, a layer of `.Successor`, an integer constructor); `arithmetic.rs` (`natural_form`, `cancelled`) | earlier probe (`built`, `negative`); `successor` under a binder accepted |
+| The difference of `Natural` that holds a proof of `b <= a` is exactly `a - b` (834-836) | **no code in conversion**: `linear_operation` (1186-1197) reads a computed call of `Sum`, `Product` or `SignedDifference`, not the guarded `Difference` of `Natural` (the reading of the procedure has it, 3461-3503, at another extent) | `difference`: `a - b + b + x` against `a + x` under a binder is LUS2001; the text says they convert |
+| Anything else is an atom, compared by conversion (836-837) | `linear_one` returns none where each side is its one atom (1036-1046) | not probed |
+| The rule reads no hypothesis: `Array(T, a + b)` is `Array(T, b + a)`; with `Equal(n, m)` in scope it is a cast (837-839) | `linear_one` takes no fact | earlier probe `swapped` |
+
+**Verdict: partial.** Missing: the guarded difference of `Natural` is not
+read by conversion as `a - b` (probe `difference`). Outside a binder the
+same equation is accepted through the cast the checker writes (decided
+arithmetic reads the difference), so the gap shows only where no cast can
+stand, as under a binder or in a type compared whole. `Rational` was not
+probed.
+
