@@ -1,0 +1,10 @@
+//~ RULE memory.md#records
+// memory.md, Records: a field of a value of a `type` of one constructor
+// is a path, with an index or none, and its type stands under the fields
+// before it. A type that waits on such a field is a type: `a.v < a.w`
+// waits on `a.w` inside the branch `<` opens to.
+
+Pair = type (k: Natural) { Make(v: Natural, w: Natural, below: v < w): Self(v) };
+
+below = function (k: Natural, a: Pair(k), less: a.v < a.w) -> a.v < a.w { less };
+above = function (k: Natural, a: Pair(k), x: Natural, less: x < a.w) -> Natural { x };

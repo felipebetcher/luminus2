@@ -27,6 +27,7 @@ use crate::mentions::Mentions;
 use crate::mentions::Walk;
 use crate::telescope::Record;
 use crate::telescope::Telescope;
+use crate::telescope::Told;
 use crate::undecided::Blocked;
 use crate::undecided::Comparison;
 use crate::undecided::Conversion;
@@ -490,6 +491,20 @@ pub trait ConvertingForRules<'s> {
     }
     fn record(&mut self, type_: Value) -> Result<Option<Record>, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).record(type_)
+    }
+    fn record_by_constructor(
+        &mut self,
+        type_: Value,
+        value: Option<Value>,
+    ) -> Rule<Option<(Record, luminus_terms::ConstructorNumber)>> {
+        ConvertingForRules::converting_for_rules_mut(self).record_by_constructor(type_, value)
+    }
+    fn record_told(
+        &mut self,
+        type_: Value,
+        told: Told,
+    ) -> Rule<Option<(Record, luminus_terms::ConstructorNumber)>> {
+        ConvertingForRules::converting_for_rules_mut(self).record_told(type_, told)
     }
     fn telescope_of(&mut self, closure: Closure) -> Result<Telescope, Wrong> {
         ConvertingForRules::converting_for_rules_mut(self).telescope_of(closure)

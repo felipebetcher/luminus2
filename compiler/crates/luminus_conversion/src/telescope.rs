@@ -1,6 +1,7 @@
 //! The telescope: the binders of a function type or the fields of a tuple
 //! type read one at a time, each at its type under the values given to
-//! those before it, and the record of a value read by its type.
+//! those before it, and the record of a value read by its type or by its
+//! constructor (`record_by_constructor`).
 //!
 //! A walk over every binder not given yet is `Aside::over_binders`
 //! (`layer.rs`), on whatever layer runs it: each binder is met at its
@@ -12,8 +13,9 @@
 //! types compared), those that give a binder a value read from a frame
 //! by its position, and some whose body is longer than the walk's.
 //!
-//! Time: O(1) for each binder beside what evaluating its type costs.
-//! Space: the values given.
+//! Time: O(1) for each binder beside what evaluating its type costs; a
+//! record by its constructor, O(1) beside `record` and, where the value
+//! tells nothing, `alone`. Space: the values given.
 
 use crate::layer::Converting;
 use crate::value::Arguments;
@@ -24,6 +26,7 @@ use crate::value::Global;
 use crate::value::RigidNode;
 use crate::value::Value;
 use luminus_terms::Binder;
+use luminus_terms::ConstructorNumber;
 use luminus_terms::Declaration;
 use luminus_terms::Kind;
 use luminus_terms::Kinded;
@@ -124,6 +127,95 @@ impl<'s> Converting<'s> {
             parameters,
             constructor: Some(constructor),
         }))
+    }
+
+    /// The fields of a value of a type, read off its constructor
+    /// (`language/memory.md`, Records), with the number of the
+    /// constructor: those of the record (`record`), else of the
+    /// constructor `value` is at its weak head, as a branch that refined
+    /// it knows, else of the one constructor its type leaves by its
+    /// indices and can be built (`alone`). None where nothing tells the
+    /// constructor. A field is read through it, by a projection or in a
+    /// cell, and the type of a field that waits is read through it too
+    /// (`type_of_waiting`); only a record has eta. O(1) beside `record`,
+    /// and `alone` where the value tells nothing.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type or an index waits on, and the bound.
+    pub(crate) fn record_by_constructor(
+        &mut self,
+        type_: Value,
+        value: Option<Value>,
+    ) -> Rule<Option<(Record, ConstructorNumber)>> {
+        self.record_told(type_, Told::Value(value))
+    }
+
+    /// The fields of a value of a type by the constructor told: of the
+    /// record, of the one a value is at or else the one its type leaves
+    /// alone, or of the one named.
+    pub(crate) fn record_told(
+        &mut self,
+        type_: Value,
+        told: Told,
+    ) -> Rule<Option<(Record, ConstructorNumber)>> {
+        if let Some(record) = self.record(type_)? {
+            return Ok(match told {
+                Told::Constructor(number) if number != ConstructorNumber::ONLY => None,
+                _ => Some((record, ConstructorNumber::ONLY)),
+            });
+        }
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let former = self.state().region()[rigid];
+        // A class of a quotient has no field: only a `match` reads it.
+        if self.values_of(former.global()).by_constructors().is_none() {
+            return Ok(None);
+        }
+        let Some(Declaration::Former { parameters, .. }) =
+            self.state().declaration(self.work(), former.global())
+        else {
+            return Ok(None);
+        };
+        let named = matches!(told, Told::Constructor(_));
+        let told = match told {
+            Told::Value(Some(value)) => {
+                let weak = self.weak_head(value)?;
+                self.evaluating(|machine, work| machine.constructor_of(work, weak))?
+                    .map(|(_, number)| number)
+            }
+            Told::Value(None) => None,
+            Told::Constructor(number) => Some(number),
+        };
+        let number = match told {
+            Some(number) => number,
+            None => match self.alone(type_)? {
+                Some(number) => number,
+                None => return Ok(None),
+            },
+        };
+        let mentions = self
+            .state()
+            .constructor_mentions(self.work(), former.mention());
+        let Some(&mention) = number.item(&mentions) else {
+            // A number named past the constructors is no field.
+            return match named {
+                true => Ok(None),
+                false => Err(Wrong::malformed().into()),
+            };
+        };
+        let (telescope, _) = self.fields_of(former, mention)?;
+        // The constructor at the parameters of the type, its indices left.
+        let arguments = former.arguments().map(|given| given.first(parameters));
+        Ok(Some((
+            Record {
+                telescope,
+                parameters,
+                constructor: Some(RigidNode::new(mention, arguments)),
+            },
+            number,
+        )))
     }
 
     pub(crate) fn telescope_of(&mut self, closure: Closure) -> Result<Telescope, Wrong> {
@@ -417,4 +509,15 @@ impl Record {
             .as_ref()
             .map_or(0, |telescope| telescope.count - self.parameters)
     }
+}
+
+/// What tells the constructor a record is read at
+/// (`Check::record_told`).
+#[derive(Clone, Copy)]
+pub enum Told {
+    /// A value, whose constructor at its weak head tells it, or else the
+    /// one its type leaves alone; none, the one its type leaves.
+    Value(Option<Value>),
+    /// The constructor of that number.
+    Constructor(ConstructorNumber),
 }

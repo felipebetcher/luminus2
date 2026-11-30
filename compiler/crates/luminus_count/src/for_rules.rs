@@ -29,12 +29,10 @@ use crate::log::Raised;
 use crate::log::StuckAt;
 use crate::log::Subject;
 use crate::log::{Computes, Faults, Framed, Given, SubjectKind};
-use crate::records::Told;
 use crate::value::Mention;
 use crate::value::RigidNode;
 use crate::value::{Global, Local, Value};
 use luminus_conversion::layer::Converting;
-use luminus_conversion::telescope::Record;
 use luminus_conversion::telescope::Telescope;
 use luminus_terms::Kind;
 use luminus_terms::Unknown;
@@ -481,22 +479,6 @@ pub trait CountingForRules<'s> {
     // looks.rs
     fn looks(&mut self, function_type: Value, arguments: &[Value]) -> Rule<Option<Vec<usize>>> {
         CountingForRules::counting_for_rules_mut(self).looks(function_type, arguments)
-    }
-
-    // records.rs
-    fn record_by_constructor(
-        &mut self,
-        type_: Value,
-        value: Option<Value>,
-    ) -> Rule<Option<(Record, luminus_terms::ConstructorNumber)>> {
-        CountingForRules::counting_for_rules_mut(self).record_by_constructor(type_, value)
-    }
-    fn record_told(
-        &mut self,
-        type_: Value,
-        told: Told,
-    ) -> Rule<Option<(Record, luminus_terms::ConstructorNumber)>> {
-        CountingForRules::counting_for_rules_mut(self).record_told(type_, told)
     }
 
     // replay.rs

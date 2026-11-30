@@ -45,7 +45,8 @@ which holds this layer beneath its own.
 - `telescope.rs`, `walk.rs`, `class.rs`, `built.rs`, `judgment.rs`,
   `constructors.rs`, `kinds.rs`, `level.rs`, `mentions.rs`, `unify.rs`,
   `known.rs`, `goals.rs`, `sites.rs`, `values_of.rs`: what conversion
-  asks of a type and of a value: the telescope, the walk of a type and its
+  asks of a type and of a value: the telescope and the constructor a field
+  is read through (`record_by_constructor`), the walk of a type and its
   properties, the class, what can be built, the judgments, the
   constructors of a `type`, kinds, levels, mentions, the unification of
   indices, the names the rules know, the head of a goal, a new site, and

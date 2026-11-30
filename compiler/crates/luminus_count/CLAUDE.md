@@ -44,4 +44,4 @@ typing's, and the count holds only where the part stood
   `looks.rs` a look; `logged.rs` the log as a reader outside the rules
   reads it; `entries.rs`, `frames.rs`, `matching.rs`, `records.rs` what
   the count reads of the open entries, of a type that holds a frame,
-  of a `match` and of a record.
+  of a `match` and of the type of a field.

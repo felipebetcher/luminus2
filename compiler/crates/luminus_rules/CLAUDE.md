@@ -802,8 +802,9 @@ The block in work is the check's writer (`Check::work`).
   has eta for it (`convert.rs`). A field of any value is read through its
   constructor (`record_by_constructor`): the record's, else the one the
   value is at its weak head, as a branch that refined it knows, else the
-  one its type leaves by its indices (`alone`). A projection and the frame
-  of a cell read it; only a record has eta. In the count a path through a
+  one its type leaves by its indices (`alone`). A projection, the frame
+  of a cell and the type of a field that waits (`type_of_waiting`) read
+  it; only a record has eta. In the count a path through a
   local a branch refined is a path through the field it bound there
   (`through_refined`), and the driver says where each field of a branch
   stands (`field_stands_at`), as the rule binds them before it offers the

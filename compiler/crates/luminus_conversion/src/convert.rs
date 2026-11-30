@@ -4349,8 +4349,19 @@ impl<'s> Converting<'s> {
                         machine.evaluate(work, node.instance(), node.term(), node.environment())
                     })?
                 }
+                // Read through the constructor the value is at, or the one
+                // its type leaves, as the rule of a field reads it
+                // (`record_by_constructor`): a field of a value of a `type`
+                // with an index is of a type too.
                 Some(Elimination::Project(field)) => {
-                    let Some(record) = self.record(before)? else {
+                    let record = match self.record_by_constructor(before, Some(eliminated)) {
+                        Ok(record) => record.map(|(record, _)| record),
+                        Err(Refusal::Stuck(_)) => None,
+                        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => {
+                            return Err(wrong);
+                        }
+                    };
+                    let Some(record) = record else {
                         return Ok(None);
                     };
                     let fields = record.fields();
