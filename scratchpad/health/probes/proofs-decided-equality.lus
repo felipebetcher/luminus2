@@ -1,0 +1,36 @@
+// proofs.md, Decided equality, the lead-in (304-326): shapes the tests
+// lack.
+external Token: tracked Type;
+external Map: ghost Type;
+external at: function (m: Map, k: Natural) -> Natural;
+
+// "an argument whose binder is a proposition is skipped, so
+// `nth(items, i, p)` and `nth(items, j, q)` are equal where `i` and `j`
+// are". Expected: accepted.
+skipped = function (items: List(u8), i: Natural, j: Natural, p: i < length(items), q: j < length(items), same: Equal(i, j)) -> Equal(nth(items, i, p), nth(items, j, q)) { _ };
+
+// "A hypothesis `Equal(e, (a, b))` says `Equal(e.f, a)` of each such
+// field". Expected: accepted.
+fields = function (e: (f: Map, g: Map), a: Map, b: Map, h: Equal(e, (f = a, g = b))) -> Equal(e.f, a) { _ };
+
+// "A lemma is no hypothesis: the closure uses what a program calls, and
+// instantiates none". Expected: LUS3002.
+external same_at: function (m: Map, k: Natural) -> Equal(at(m, k), at(m, k + 0));
+external swap: function (m: Map, k: Natural, j: Natural) -> Equal(at(m, k), at(m, j));
+no_instance = function (m: Map) -> Equal(at(m, 1), at(m, 2)) { _ };
+// The same lemma called. Expected: accepted.
+called = function (m: Map) -> Natural {
+    swap(m = m, k = 1, j = 2);
+    proved: Equal(at(m, 1), at(m, 2)) = _;
+    0
+};
+
+// "No congruence is taken under a call that is no term": two calls of an
+// action at one argument give two values. Expected: LUS3002.
+external draw: function (n: u64, token: Token) -> (v: u64, token: Token);
+actions = function (n: u64, token: Token) -> Token {
+    (v = a, token = t1) = draw(n = n, token = token);
+    (v = b, token = t2) = draw(n = n, token = t1);
+    proved: Equal(a, b) = _;
+    t2
+};

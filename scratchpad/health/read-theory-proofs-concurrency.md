@@ -670,3 +670,72 @@ not written out, is not read field by field: `filled_goal` asks a fact,
 array, and a value in hand, and fails (LUS4005). `pack(x)` at
 `Unaligned(U)` was not probed.
 
+### `proofs.md#decided-equality`
+
+The lead-in is lines 304-326. The closure is `decide/src/closure.rs`; its
+reader and the proof are `checker_search/src/equality.rs` (module comment
+1-127).
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| A hole `Equal(a, b)` at any type is decided by congruence closure over the `Equal` hypotheses in scope (304-305) | `checker_search/src/equality.rs:264-372` (`equal`, `closure`) over `decide/src/closure.rs` (`close` 446, `merge` 609) | tests `equality/decided.lus` |
+| A lemma is no hypothesis: the closure uses what a program calls, and instantiates none (305-306) | the hypotheses are the locals in scope (`checker_asking/src/unify.rs` `hypotheses_in_scope`); a call's erased result is one (statement `e;`) | `proofs-decided-equality.lus` `no_instance` refused (LUS3001, the goal being of numbers), `called` accepted |
+| Both sides and every hypothesis brought to normal form by computation, with the externals on literals and the rules of Contents; the closure does not compute; two sides that convert by `.Reflexivity` (308-312) | `equality.rs:2200-2280` (`computed`), `reduced` 846 (a call whose argument's class holds a constructor is equal to what it computes to), `reflexivity` 1656 | tests |
+| Equal up to symmetry, transitivity and congruence (313-314) | `closure.rs` (`merge`, `congruent_call` 329, `explain` 937) | tests (`through`, `congruent`) |
+| Congruence at each argument whose position the result's type does not mention; a proposition is skipped (315-317) | `equality.rs` module comment 13-18 (`Position::Fixed`, `Skipped`, `Compared`, `Cast`), `head_of` 2678 | `skipped` (`nth(items, i, p)`, `nth(items, j, q)`) accepted |
+| Where a later parameter's type mentions a position whose arguments differ, the later argument is cast along the equation (318-321) | `equality.rs:2822-2871` (`arguments_cast`), `closure.rs:813-935` (`casts_asked`, `cast_congruence`) | tests `equality/decided_dependent.lus` |
+| A field `e.f` whose type does not depend on the value is the function that takes the field; `Equal(e, (a, b))` says `Equal(e.f, a)` (322-324) | `equality.rs:2577-2663` (`field_node`, `field_head`) | `fields` accepted |
+| No congruence under a call that is no term (325-326) | such a call is bound in front of its statement and is a local to the closure, never a call node: by construction | `actions` (two calls of an action at one argument): not proved equal (LUS3001) |
+
+**Verdict: whole.**
+
+### `proofs.md#decided-equality/two-procedures`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| Decided equality and decided arithmetic share every equality between terms they both see, to a fixpoint (328-330) | `equality.rs:1430-1522` (`exchanged`), `shared` 1627 | tests |
+| A number inside a term is named first: `Equal(.Some(a), .Some(b + 1))` gives `a == b + 1` (330-332) | `shared` | `proofs-decided-equality-constructors.lus` `arithmetic` accepted |
+| Two `Natural`, `Integer` or `Part` arguments are equal where the arithmetic decides it (332-333) | `decide/src/closure.rs:741-811` (`numbers_asked`: positions `Compared { number: true }`); `equality.rs:1404-1409` (`is_number_type`: `Natural`, `Integer`, `Part`, `Rational`) | tests `equality/shared_parts_in_constructor.lus` |
+| A call of an operation of a number is one number to the closure, not opened (333-334) | module comment 26-31 | `proofs-decided-equality-two-procedures.lus` `operation` accepted |
+| An equation or a difference of a type with a view is read through the view (334-335) | the arithmetic reads it (`decided.rs`, `through_views`); **the closure does not**: `is_number_type` takes the four systems only, so two calls that differ in an argument of a type with a view are never asked of the arithmetic | `viewed`: `at(m, x)` and `at(m, y)`, `x, y: u8`, with `natural(x) == natural(y)`: LUS3001. With `x == y` in scope the same goal is accepted |
+| The integers are not convex: the example with `g(1)`, `g(2)` (335-337) | `cases.rs` `split_decision`, named by `splits_named` (`equality.rs:1565`) | tests `equality/shared_by_cases.lus` |
+| Where not proved, two numbers that would make two calls one are split on by cases (337-340) | `cases.rs:285-302` (`Split::Equality`, last) | tests |
+| Within the budget of the splits this decides every goal the two theories together decide (341-342) | — | `viewed` is a goal the two decide together (the view's injectivity, then congruence) that is not decided |
+
+**Verdict: partial.** The combination asks the arithmetic only of
+arguments of the four number systems (`is_number_type`). An argument of a
+fixed integer type, or of any type with a view, is not shared: the probe
+`viewed` fails where the text says the two procedures decide it. This is
+a decision by the type's number system where the text reads every type
+with a view.
+
+### `proofs.md#decided-equality/constructors`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| These hold of every `type`, one with an index too (344-345) | the reader takes a constructor of any former (`equality.rs:2770-2805`, `Constructor { of, number, fields, taken_apart }`) | `proofs-decided-equality-constructors.lus` `indexed`, `disjoint` (at `Vector(n)`, `Pick(n)`) accepted |
+| A function call is not injective, but for the inversion (346-347) | calls are heads with no injectivity in `closure.rs` | tests `equality/decided_errors.lus` (`not_injective`) |
+| Constructors are injective, except `.Class`; one side written or computing to it; of each field whose type depends on no other field, and again of a field written with a constructor (349-354) | `equality.rs:2787-2793` (`taken_apart`: not for the quotient, not for a field whose type names an earlier one); `closure.rs:571-607` (`constructors_meet`); `reduced` 846 (a side computing to it) | `computing` (`wrap(a)` against `.Some(b)`) accepted; tests |
+| Constructors are disjoint (355-356) | `closure.rs` `constructors_meet` (a `Conflict`) | `disjoint` accepted |
+| No value is its own part, at fields whose type reads no other field (357-361) | `closure.rs:662-739` (`cycle`); the proof `cycle_refuted` (`equality.rs:3884`) | tests (`cycle`, `cycle_of_a_call`) |
+| These hold of what the closure makes equal, read again until nothing is new (362) | `closure.rs` `close` (the loop of merges) | tests |
+| What the constructors say of a hypothesis is a fact of the scope, which decided arithmetic reads; a parameter of a goal of function type is read as it stands (363-365) | `exchanged`/`shared` | `arithmetic` accepted |
+
+**Verdict: whole.**
+
+### `proofs.md#decided-equality/differences`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| The closure reads `Not(Equal(c, d))` at a type the arithmetic does not read (378-379) | `closure.rs:382` (`difference`), `equality.rs` (the reader) | tests |
+| ... and a hypothesis of a default branch, `function (fields, Equal(e, .C(fields))) -> Empty`, as `e` no value of `.C` (379-382) | `equality.rs:1829-1884` (`exclusion`), `closure.rs:389` (`excluded`), `excluded_equality` 3793 | tests `equality/default_branch.lus` |
+| Of a `type` with an index the equation is of the tuples of the indices and the value (382-384) | `equality.rs:1886-1909` (`indexed_last`) | `proofs-decided-equality-differences.lus` `indexed` accepted |
+| A goal `Not(Equal(a, b))` holds where, with `Equal(a, b)` added, the closure makes the two sides of such a hypothesis equal (384-386) | the driver opens `Not` (a function type to `Empty`) and the closure refutes it (`refuted` 3730) | `goal` accepted |
+| The chain proves the goal at the type it is stated at; an equation at `List(Content(T))` proves nothing at `Array(T, n)` (388-391) | `equality.rs:2442-2505` (`seen_node`: a list seen as an array under a head of its own, `equal_contents_give_equal_arrays`) | tests `equality/array_contents.lus` |
+| The outcome is a proof or LUS3002, with the two normal forms and the first place they differ (393-394) | `equality.rs:4152` (`differ_at`) | the probes' errors |
+| Nothing about `List` is built in (394-396) | the lemmas the closure reads are found by role (`lemmas` 1007) | — |
+
+**Verdict: whole.** A goal `Equal` at a number type that fails is
+LUS3001 of the arithmetic, not LUS3002, since the arithmetic's decider
+takes it first; the text does not say which of the two answers.
+
