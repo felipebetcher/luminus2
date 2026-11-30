@@ -422,3 +422,61 @@ arithmetic reads the difference), so the gap shows only where no cast can
 stand, as under a binder or in a type compared whole. `Rational` was not
 probed.
 
+### `proofs.md#decided-holes`
+
+The lead-in is one sentence (31): "These hold of a hole of every kind."
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| The rules of the section hold of a hole of every kind (31) | one driver for every hole: `checker_search/src/deciders.rs` (module comment 1-70; a decider chosen by the role of the goal's head, then the rules of the goal, then a contradiction, then cases); the term is `decided`, checked by the rules (`typing/src/decided.rs`) | probes below (holes of arithmetic, equality, a judgment, a user former) |
+
+**Verdict: whole.**
+
+### `proofs.md#decided-holes/one-value`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| A binder or a hole whose type has one value that constructors build is that value: a tuple type, or a `type` of one constructor and no index other than a quotient, each field of such a value (33-36) | `checker_tokens/src/stages.rs:976-995` (the stage `OneValue`); `conversion/src/telescope.rs:294-330` (`one_value`: `record`, each field built, a record met again inside itself none) | `proofs-decided-holes-one-value.lus` `left_out` accepted |
+| Such a binder is left out of a call, and such a field of a result is not given (36-37) | the stage runs where a statement ends (`stages.rs:774`); a field of a result: the same unknown left open | `left_out`, `result` accepted |
+| A proposition, a token and a function type into a type of one value have one value too, which says only that two values are one: none is made from nothing (37-40) | `telescope.rs:284-293` (`one_value` gives none for them: no term builds them) | `from_nothing`: a token binder with no token in scope is LUS4018 |
+| A token is found by the search, a proof decided as a goal, a function type decided under its parameters (40-43) | the stages after `OneValue` (`stages.rs:182-240`: `Token`, `Deciders`) | `left_proof`, `left_function` accepted |
+
+**Verdict: whole.**
+
+### `proofs.md#decided-holes/one-constructor`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| A hole whose type is a `type` of one constructor is that constructor (45) | `checker_search/src/deciders.rs:1535-1575` (`one_constructor`: a tuple type or a former of one constructor) | tests `propositions/one_constructor.lus` |
+| The equations of its indices are decided (decided equality) (45-47) | `deciders.rs:1666-1700` (where the type built does not convert with the goal, the `Equal` of the two is a part, and the value is cast along it) | `proofs-decided-holes-one-constructor.lus` `by_equation` accepted, `no_equation` LUS3002 |
+| Each field is a hole; a record of goals is decided field by field (47-48) | `deciders.rs:1599-1640` (`named_part` for each field, at the fields before it) | `fields` accepted |
+
+**Verdict: whole.**
+
+### `proofs.md#decided-holes/under-parameters`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| A hole whose type is a function type into a goal is decided under its parameters, which are hypotheses there (50-51) | `conversion/src/goals.rs:76`, 109-110 (the reader of a goal's head opens a function type, its binders new variables); `deciders.rs` module comment 10-15 and 55-58 (a part of function type is decided under its binders) | tests `propositions/under_parameters.lus` |
+| A bare `_` is read as the lambda `function (h) { _ }`, of the kind of that type (51-52) | the proof of a part of function type is "the function of them over a sequence of its own steps" (`deciders.rs:55-58`); written by `writer/src/proof.rs` (not read) | tests |
+| `Not(P)` is such a type (52-53) | `Not` is a definition the reader opens a step to a function type to `Empty` | tests (`flips`) |
+| A lambda for a tracked function type uses each token once and a goal none: a hole of a tracked function type that takes a token is LUS4001 (53-57) | the count of the lambda the hole is (`count/src/replay.rs:1007-1009`, a tracked body counts its tokens) | tests `propositions/tracked_function_to_a_proposition.lus` (`forged`: LUS4001; `grows` accepted) |
+
+**Verdict: whole.**
+
+### `proofs.md#decided-holes/contradiction`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| Any contradiction in scope decides a hole of any kind (59) | `deciders.rs:1714-1742` (`refuted`), asked by the driver after the head's decider fails, and at the end of the definition (module comment 41-46) | `proofs-decided-holes-contradiction.lus` `judgment` (an `Objective` goal) accepted |
+| A hypothesis that computes to `Empty` (62) | `checker_asking/src/unify.rs:1710-1719` (`never_built_here`: the facts in scope of a type never built, `Empty` among them) | `computes` (an `Equal` of two constructors) accepted |
+| A value of a type no constructor of which can be built, refuted by the `match` on it or on its field of such a type, down to a type of no constructor (63-65) | `checker_search/src/equality.rs:3570-3660` (`refuted_by_scope`, `refutation`: a type met again on the way down is not refuted, as `Chain`) | `in_a_field` accepted |
+| Hypotheses that decided arithmetic refutes (66) | `deciders.rs:1735` (`decided::arithmetic` at `Empty`) | `judgment` |
+| Two different constructors made equal (67) | `deciders.rs:1739-1741` (`equality::closure` at `Empty`) | `computes` |
+| A value made equal to a term that holds it under constructors (68) | the closure (`checker_search/src/equality.rs`, not read through) | `cycle` accepted |
+| A difference whose two sides the closure makes equal (69-70) | the closure | `difference` accepted |
+| The proof is a proof of `Empty` and the `match` with no branch on it (72-73) | `deciders.rs` module comment 41-46; the driver writes it at the goal | — |
+| A branch whose hypotheses contradict still gives a value of its type (73-74) | `syntax.md#match`, outside this reading | not probed |
+
+**Verdict: whole.**
+

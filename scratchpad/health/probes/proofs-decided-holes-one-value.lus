@@ -1,0 +1,26 @@
+// proofs.md, Decided holes, One value (33-43).
+external Token: tracked Type;
+Both = type { (a: Unit, b: (c: Unit)) };
+
+// "Such a binder is left out of a call": a record whose fields have one
+// value each. Expected: accepted.
+takes = function (both: Both, n: u64) -> u64 { n };
+left_out = function () -> u64 { takes(n = 1) };
+
+// "and such a field of a result is not given". Expected: accepted.
+result = function (n: u64) -> (value: u64, both: Both) { (value = n) };
+
+// "A proposition ... [has] one value too ... a proof is decided as a
+// goal": a binder of a proposition left out. Expected: accepted.
+proved = function (n: Natural, small: n < n + 1, m: u64) -> u64 { m };
+left_proof = function (n: Natural) -> u64 { proved(n = n, m = 1) };
+
+// "a function type is decided under its parameters": a binder of a
+// function type into a type of one value. Expected: accepted.
+into_one = function (k: ghost function (n: u64) -> Both, m: u64) -> u64 { m };
+left_function = function () -> u64 { into_one(m = 1) };
+
+// "no value of them is made from nothing": a token binder left out with
+// no token in scope. Expected: refused (no token to find).
+external spends: function (token: Token, m: u64) -> u64;
+from_nothing = function () -> u64 { spends(m = 1) };
