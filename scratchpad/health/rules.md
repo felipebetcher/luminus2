@@ -1,8 +1,216 @@
 # The rules of `language/` against the compiler
 
-The summary at the top is written once the table is complete. Until
-then this document is the table, file by file, in the order it was
-read.
+One row per rule of `language/`, at `e30b22be4`: the places of the
+compiler that decide it, its state, and how that was found. The table is
+below the summary, file by file.
+
+## Summary
+
+### Counts
+
+The enumeration of `coverage.rs` gives **309** rules, not 659 (see How
+the table was made). A state `parser` is added for the grammar, which
+the parser decides. Where a rule is both decided in several places and
+missing a case, it is counted `partial`.
+
+| File | `rules` | `checker` | `several` | `partial` | `absent` | `parser` | `no verdict` | `backend` | total |
+|---|---|---|---|---|---|---|---|---|---|
+| theory.md | 22 | 0 | 7 | 1 | 0 | 0 | 0 | 0 | 30 |
+| syntax.md | 23 | 36 | 16 | 4 | 0 | 9 | 3 | 0 | 91 |
+| values.md | 18 | 20 | 6 | 2 | 0 | 0 | 0 | 0 | 46 |
+| tokens.md | 2 | 24 | 2 | 1 | 0 | 0 | 0 | 0 | 29 |
+| memory.md | 19 | 5 | 4 | 0 | 0 | 0 | 1 | 0 | 29 |
+| proofs.md | 36 | 4 | 2 | 0 | 0 | 0 | 1 | 0 | 43 |
+| concurrency.md | 8 | 0 | 1 | 0 | 1 | 0 | 2 | 0 | 12 |
+| library.md | 0 | 3 | 1 | 2 | 0 | 0 | 1 | 0 | 7 |
+| compilation.md | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 5 | 8 |
+| errors.md | 0 | 5 | 0 | 2 | 0 | 0 | 0 | 0 | 7 |
+| README.md | 1 | 0 | 0 | 2 | 0 | 0 | 4 | 0 | 7 |
+| **total** | **132** | **97** | **39** | **14** | **1** | **9** | **12** | **5** | **309** |
+
+Of the 309 rows, **59** are `read` (the code of each place named was
+read) and **250** `searched` (found by search, the comments read, the
+bodies not read through). 14 probe files ran, one per rule, under `probes/`.
+
+### What is left to build (`absent` and `partial`), by theme
+
+**How a loop ends.** Two of the five ways the text accepts are absent:
+a turn that waits on an unset signal, and a server loop measured by
+observable events. No candidate in `checker/src/measure.rs`, and no
+role for them (`Observable`, the signals a loop waits on) in
+`names/src/role_table.rs`. The library's `lock` is written `unbounded`
+for that reason.
+- `concurrency.md#waits/a-turn-that-waits` (absent)
+- `values.md#loop/how-it-ends` (items 3 and 4)
+- `library.md#the-trace` (`Observable`)
+- `library.md#roles` (the roles the text lists that the table lacks; most
+  are read by their types alone, these two are not)
+- `README.md#what-is-guaranteed/ending`, `README.md#what-is-guaranteed/waits`
+  (restate the above)
+
+**Forms that are LUS9004.** Shown by a probe:
+- `syntax.md#inductive-types`: a `type` given a declared type,
+  `Flag: Type = type { Up, Down };`
+- `syntax.md#application/constructors`: a step after a constructor with no
+  type, `.Some(value = 1).value`, is LUS9004 where the text says LUS2025
+- `syntax.md#definitions/attributes`: `#[log]` before a forward
+  declaration
+Not shown by a probe (the code names them):
+- `values.md#operators/propositions-over-numbers`: "`!=` deciding two
+  numbers" (`checker/src/operators.rs:973`)
+- `tokens.md#the-search-for-tokens/a-request-that-waits`: `waits_not_yet`
+  (`checker_asking/src/unify.rs`), a part that cannot wait yet
+
+**Budgets.** `#[budget(n)]` is read and placed, and no stage reads it.
+- `errors.md#limits`, `syntax.md#definitions/attributes`
+
+**A rule decided only when its input is known early.**
+- `syntax.md#application/what-is-left-out`: "a binder that runs is never
+  found". Probe: `f(T = u64)` is LUS2008, but `f()` where the type
+  expected fixes `T` and `x` is accepted: the runtime binder `x` was found
+  by unification. The checker asks the class of the binder where the call
+  is walked (`checker_tokens/src/called.rs` `left_out`), and again only for
+  an unknown still open at the end (`stages.rs`). No rule checks it.
+
+**Universe levels of the program.**
+- `theory.md#universes/blocks`: the levels the type of a cell of static
+  memory names are read as new levels at each mention
+  (`levels/src/variance.rs`, `Irrelevant`), and no check over the whole
+  program was found. Reading only; no probe.
+
+**What a run reports.**
+- `errors.md#what-a-run-reports`: a forward declaration that failed
+  (LUS9004) makes its definition LUS1007, an error resting on the first.
+
+### Several places for one question, by concept
+
+Ranked by the number of places. "Can disagree" says whether two of them
+can give two answers to one program.
+
+1. **Whether a position runs, and whether a binder that runs was given**
+   (11 places). Rules: `count/src/layer.rs` `nothing_runs_here`,
+   `count/src/log.rs` `nothing_runs_since` and `called` (LUS4021),
+   `typing/src/call.rs:863`, `count/src/replay/runs.rs`. Checker:
+   `checker/src/front.rs:142`, `loops.rs:675`, `writes.rs:663,671`
+   (LUS4021 where there is no statement in front to bind into),
+   `checker_tokens/src/called.rs` `left_out` and `stages.rs:944-958`
+   (LUS2008, LUS2021), `checker_asking/src/unify.rs` `hole_runs` (LUS2021).
+   Can disagree, and does: probe `syntax-application-what-is-left-out.lus`.
+   One place: a rule that checks, where the statement ends, that every
+   binder held in the program was given by the source, the way the count
+   checks a use, so the checker asks it and never decides it.
+2. **Where a mark or `constant` may stand** (10). `conversion/src/class.rs`
+   `refuses`, `changed_by`; `count/src/log.rs` `judge` (`Fits`, `Unchanged`,
+   `Belongs`, `NotCounted`); `typing/src/declarations.rs`
+   `stated_class_fits`; `Wrong::KeyOutOfPlace`; checker
+   `expression.rs` `holding_out_of_place` and `:884`, `functions.rs:274`,
+   `local.rs:303,674`, `definition.rs:871`. Each takes another position;
+   not shown to disagree. One place: the rules' obligation on a mark,
+   given the position of the mark as data, for `constant` as for a class.
+3. **Where a path has ended, and where no value reaches** (6).
+   `count/src/replay.rs` (`never_returns`: a binder of a type never built,
+   `Event::Unreached`, a join point whose function never returned,
+   branches that all ended); `checker/src/meetings.rs` `ended_since`;
+   `checker/src/statements.rs` `contradiction_bound`;
+   `checker_tokens` `contradicts`, `refuted_in_front`, the `unreached`
+   counter of `checker_tokens/src/layer.rs`. Can disagree: the count ends a
+   path at a call of a join point that never returns, which `meetings.rs`
+   does not read. Not shown by a probe. One place: the count's replay
+   answers "has this path ended" for the meeting too, as one read the
+   checker asks.
+4. **Whether a content is full** (5). `checker_search/src/contents.rs`
+   (the decider of `Full`) where code runs; `checker/src/cells.rs:422,712`
+   and `checker/src/tags.rs:81` where nothing runs, by reading
+   `.Initialized(v)` as written; `checker_tokens/src/mend.rs:176`. Can
+   disagree: a content shown full by a fact passes the decider and fails
+   the erased read. Not probed. One place: the decider of `Full`, asked
+   wherever a content is read.
+5. **Where an operator may stand** (LUS2016, 5): `checker/src/operators.rs:596`,
+   `cells.rs:381`, `places.rs:836`, `records.rs:370`,
+   `checker_asking/src/instances.rs:357`. Checker only. One place: one
+   function of the operator's call that every reader goes through.
+6. **A value that holds tokens opened outside its module** (LUS4022, 5):
+   `checker/src/records.rs:127,272`, `expression.rs:1860`,
+   `checker_tokens/src/lib.rs:1061`, beside `CheckerState::may_write`.
+   Checker only, by design (architecture.md, Modules). One place: every
+   opening asks `may_write`, as every building does.
+7. **Termination said twice** (5): `checker_state/src/termination.rs`
+   (LUS5001, LUS5003 from the log), `rules/src/termination.rs`
+   (`Recursion`, `MayNotEnd` on the same log), LUS5005 at
+   `checker/src/measure.rs:729,1289` and `loops.rs:861`. A disagreement
+   would be LUS7001, never an accepted program. One place: the rules'
+   check, whose refusal the checker says.
+8. **`.pointer` or an index on what is no place** (LUS2038, 4):
+   `checker/src/cells.rs:557`, `places.rs:849,859`, `typing/src/cells.rs:559`.
+9. **A constructor with nothing to give its type** (LUS2025, 4):
+   `checker/src/ends.rs:202`, `expression.rs:429,1374`,
+   `checker_tokens/src/called.rs:479`; and LUS9004 at `expression.rs:1108`
+   for the case the four do not take (probe).
+10. **A module where a value is asked** (LUS1010, 4):
+    `checker_state/src/resolve.rs:121,173`, `checker/src/expression.rs:1326,1331`.
+11. **A rule of computation stands** (3): `writer/src/rule_stands.rs`; the
+    home-file condition and the order between modules in
+    `checker/src/definition.rs:330-400`; `conversion/src/computation.rs`.
+    `rule_stands` is asked by the checker after admission and is no
+    judgment of `block_ends`. One place: a judgment the rules owe where
+    the block ends, given the order as data.
+12. **Data taken out of a proof** (3): `typing/src/forms.rs` `projection`,
+    the statement that takes a value apart (`forms.rs:1515`,
+    `gives_a_proof`), `typing/src/proposition.rs` `match_reads`. Only the
+    `match` reads the singleton condition; probe
+    `theory-rules-4-singleton.lus` found no disagreement.
+13. **Whether a block has a value** (LUS2027, LUS2012, 3):
+    `checker/src/statements.rs:300`, `paths.rs:454` `broken`,
+    `checker_tokens/src/called.rs` `no_value`.
+14. **A declared former is not injective** (3): `conversion/src/convert.rs`,
+    `conversion/src/unify.rs`, `checker_asking/src/unify.rs`.
+15. **`main`** (3): `typing/src/main_type.rs`, `checker/src/root_module.rs`
+    (LUS2041 by name), `cli/src/check.rs:971` (LUS6005).
+16. Two places each: inversion (`checker_search/src/equality.rs`,
+    `checker_asking/src/unify.rs`); a default on what runs (LUS2022:
+    count `Obligation::Defaulted`, `checker/src/loops.rs:1700`); a literal
+    that fits (LUS2015: `typing/src/numbers.rs` closed,
+    `checker_search/src/deciders.rs` keyed and more than 64 bits); masks
+    (the rules' end of a block and the decider of `NoMask`, one walk);
+    LUS5002 (`checker/src/loops.rs:324` and a fault of the count).
+
+The other rows in state `several` are a proposer and the rule that
+checks what it proposed (a cast, a cut, a mend, a move), which is the
+architecture's division and not a second decision.
+
+### Rows in state `checker`
+
+97 rows. Most are so by the architecture: names, paths, visibility and
+modules (`syntax.md#modules-and-visibility` and its leads,
+`tokens.md#private-constructors`); the reading of entries
+(`syntax.md#application/*`, one place, `checker/src/call.rs`); the
+search for tokens (every lead of `tokens.md#the-search-for-tokens`);
+meetings and the heads of loops (`syntax.md#where-paths-meet/*`,
+`values.md#loop/*`); the table of instances and operators
+(`tokens.md#traits-and-instances/*`, `values.md#operators/*`); and the
+reports of a run (`errors.md`). Those where a verdict of the language is
+the checker's alone and no rule checks it after:
+- LUS2016, where an operator stands (`values.md#operators/where-an-operator-stands`);
+- LUS2041, a mention of `main` (`library.md#main`);
+- LUS2040, a write to a top-level definition (`syntax.md#blocks/writes`);
+- LUS2037, a parameter and a field of one name (`syntax.md#inductive-types/parameters-left-out`);
+- LUS2056, the names of an or-pattern (`syntax.md#match/rows`);
+- LUS2014 as the checker's rows find it (`syntax.md#match`, beside the rules' `MissingBranch`);
+- LUS4022 and LUS4020, LUS4018, LUS4019, LUS4008 of the search.
+
+### What was not done
+
+- 250 rows are `searched`: their places were found and their comments
+  read, the bodies not read. Their states rest on that.
+- The rules marked `rules` with one place were not probed for the cases
+  the text states beyond the simplest; "partial" was looked for mainly
+  where the code says LUS9004 or names no role, and by 14 probe files.
+- Not read at all: `conversion/src/convert.rs` (4,445 lines),
+  `conversion/src/reading.rs`, `checker_search/src/equality.rs`,
+  `checker/src/meetings.rs` past `ended_since`, `checker_asking/src/heads.rs`,
+  `checker/src/rows.rs`.
+- No program was found for the fallbacks of LUS9004 at
+  `checker/src/definition.rs:2383` and `expression.rs:1527`.
 
 ## How the table was made
 
@@ -409,7 +617,7 @@ the diagnostics and the command.
 | `errors.md#errors` | checker | `diagnostics/src/code.rs` (the codes, each once), LUS9003, LUS9004 (`checker/src/expression.rs` `not_built`) | | read (code.rs table) |
 | `errors.md#terms` | checker | `checker_report/src/printer.rs` (a term written as the source would write it) | The printer writes `_` for both types of a mismatch of two `type`s that nothing binds (probe `syntax-inductive-types-a-type-inside-another-value.lus`). | searched |
 | `errors.md#messages` | checker | `diagnostics/src/diagnostic.rs` (`Message`, a template and its values) | | searched |
-| `errors.md#what-a-run-reports` | checker | `cli/src/check.rs` (`reached_failures`, the order by height then path, `not checked`), `checker` (a part that failed stands as a value assumed) | A forward declaration that failed with LUS9004 is not read as a declaration, and its definition is then LUS1007, an error that rests on the first (probe `syntax-definitions-attributes.lus`). | searched |
+| `errors.md#what-a-run-reports` | partial | `cli/src/check.rs` (`reached_failures`, the order by height then path, `not checked`), `checker` (a part that failed stands as a value assumed) | A forward declaration that failed with LUS9004 is not read as a declaration, and its definition is then LUS1007, an error that rests on the first (probe `syntax-definitions-attributes.lus`). | searched |
 | `errors.md#warnings` | checker | `diagnostics/src/text.rs`, `json.rs`, `cli/src/arguments.rs` (`--deny-warnings`) | | searched |
 | `errors.md#fixes` | checker | `cli/src/fix.rs` (rounds), `diagnostics/src/fix.rs` (`FixRound`) | | searched |
 | `errors.md#limits` | partial | `work/src/run.rs` (`Limits`), `values/src/limits.rs`; LUS9002 from `blame` (`Wrong::Bound`) and twelve sites | **Absent**: "A definition raises its budgets in its source by the attribute `budget`": the attribute is read and placed (`checker_state/src/attributes.rs`) and no stage reads it, as `compiler/architecture.md` (Limits) says itself. Not probed. (`architecture.md` names a LUS9005 for a `constant`; no such code exists and the text says LUS9002.) | searched |
