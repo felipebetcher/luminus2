@@ -49,7 +49,7 @@ use luminus_structures::Map;
 /// part, by its role and its constructor.
 struct Texts {
     tree: SyntaxTree,
-    statements: Map<(Role, Option<u32>), usize>,
+    statements: Map<(Role, Option<luminus_rules::terms::ConstructorNumber>), usize>,
 }
 
 fn texts() -> &'static Texts {
@@ -105,7 +105,10 @@ pub fn binder_names(role: Role) -> Option<Vec<Option<&'static str>>> {
 }
 
 /// The statement of a part of an expected type, and the node of its type.
-pub fn text(role: Role, part: Option<u32>) -> (Statement<'static>, Node) {
+pub fn text(
+    role: Role,
+    part: Option<luminus_rules::terms::ConstructorNumber>,
+) -> (Statement<'static>, Node) {
     let texts = texts();
     let index = texts.statements[&(role, part)];
     let statement = texts
@@ -138,6 +141,11 @@ fn constructor_names(role: Role) -> Option<&'static [&'static str]> {
         Role::List => enumerations::ListForm::NAMES,
         Role::Content => enumerations::ContentForm::NAMES,
         Role::Bound => enumerations::BoundForm::NAMES,
+        Role::Natural => enumerations::NaturalForm::NAMES,
+        Role::Option => enumerations::OptionForm::NAMES,
+        Role::Decision => enumerations::DecisionForm::NAMES,
+        Role::InvariantKind => enumerations::InvariantKind::NAMES,
+        Role::Kept => enumerations::KeptForm::NAMES,
         Role::Layout => luminus_rules::LayoutNode::<Value>::NAMES,
         Role::Scalar => luminus_rules::ScalarKind::<Value>::NAMES,
         _ => return None,
@@ -146,7 +154,13 @@ fn constructor_names(role: Role) -> Option<&'static [&'static str]> {
 
 /// Whether a role's constructors are read by their place.
 pub fn reads_constructors(role: Role) -> bool {
-    constructor_names(role).is_some()
+    constructor_names(role).is_some() || of_one_constructor(role)
+}
+
+/// Whether the rules read the type that plays a role as a type of one
+/// constructor (`ConstructorNumber::ONLY`), which its role then checks.
+fn of_one_constructor(role: Role) -> bool {
+    matches!(role, Role::NamedPiece)
 }
 
 /// LUS1015 where the constructors of the type that plays a role are not
@@ -157,6 +171,22 @@ pub fn names_fit(
     member: Member,
     attribute: Node,
 ) -> Stopping<()> {
+    if of_one_constructor(role) {
+        if check
+            .state
+            .constructors(None, member)
+            .is_some_and(|constructors| constructors.len() == 1)
+        {
+            return Ok(());
+        }
+        return Err(check.state.error_found_by(
+            Code::AttributeDoesNotFit,
+            "library.md#roles",
+            at_node(attribute),
+            Message::new("the role `{role}` reads the one constructor of its type: it has one")
+                .with("role", Named::Text(role.name().to_owned())),
+        ));
+    }
     let Some(names) = constructor_names(role) else {
         return Ok(());
     };

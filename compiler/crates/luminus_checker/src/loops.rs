@@ -1632,7 +1632,7 @@ fn owed_at_entry(
         let thread = check.value(&thread)?;
         luminus_checker_asking::unify::give_fitted(check, &mut telescope, thread)?;
         let list = check.parameter(&telescope)?;
-        let empty = luminus_rules::enumerations::ListForm::Nil.number() as usize;
+        let empty = luminus_rules::enumerations::ListForm::Nil.number();
         let Some(nothing) =
             luminus_checker_asking::unify::constructor_fields(check, list, empty, &[])?
                 .and_then(|at| at.value)

@@ -1743,6 +1743,7 @@ fn state_role(
         | Role::ThreadId
         | Role::FirstThread
         | Role::Bound
+        | Role::InvariantKind
         | Role::Signal
         | Role::Forgettable
         | Role::Sliceable

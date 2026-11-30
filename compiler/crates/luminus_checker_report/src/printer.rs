@@ -308,8 +308,8 @@ impl<R: Read> Printer<'_, R> {
                 then.push(Work::Text(" {"));
                 let constructors = self.constructor_names(scrutinee);
                 for (number, branch) in branches.iter() {
-                    let constructor = constructors
-                        .get(number as usize)
+                    let constructor = number
+                        .item(&constructors)
                         .cloned()
                         .flatten()
                         .unwrap_or_else(|| number.to_string());
@@ -1725,7 +1725,7 @@ pub fn constructor_field_signs(
 pub fn constructor_field_signs_at(
     check: &mut Checker<'_>,
     type_: Value,
-    constructor: u32,
+    constructor: luminus_rules::terms::ConstructorNumber,
 ) -> Stopping<Option<(luminus_rules::Fields, Vec<Sign>)>> {
     let fields = check.fields_at_constructor(type_, constructor)?;
     signs_of(check, type_, fields)

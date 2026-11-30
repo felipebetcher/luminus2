@@ -94,7 +94,7 @@ pub trait ConvertingForRules<'s> {
     fn constructor_built(
         &mut self,
         node: RigidNode,
-        number: u32,
+        number: luminus_terms::ConstructorNumber,
         constructor: Mention,
     ) -> Rule<Built> {
         ConvertingForRules::converting_for_rules_mut(self).constructor_built(

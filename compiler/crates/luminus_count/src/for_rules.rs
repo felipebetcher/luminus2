@@ -488,10 +488,14 @@ pub trait CountingForRules<'s> {
         &mut self,
         type_: Value,
         value: Option<Value>,
-    ) -> Rule<Option<(Record, u32)>> {
+    ) -> Rule<Option<(Record, luminus_terms::ConstructorNumber)>> {
         CountingForRules::counting_for_rules_mut(self).record_by_constructor(type_, value)
     }
-    fn record_told(&mut self, type_: Value, told: Told) -> Rule<Option<(Record, u32)>> {
+    fn record_told(
+        &mut self,
+        type_: Value,
+        told: Told,
+    ) -> Rule<Option<(Record, luminus_terms::ConstructorNumber)>> {
         CountingForRules::counting_for_rules_mut(self).record_told(type_, told)
     }
 

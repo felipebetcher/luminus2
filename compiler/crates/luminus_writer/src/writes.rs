@@ -296,7 +296,7 @@ impl<'s> Writing<'s> {
     pub fn constructor_fields(
         &mut self,
         of: Value,
-        number: usize,
+        number: luminus_terms::ConstructorNumber,
         fields: &[Value],
     ) -> Result<Fitted<Option<ConstructorAt>>, Refusal> {
         let mut waits = Vec::new();
@@ -309,7 +309,7 @@ impl<'s> Writing<'s> {
     fn constructor_fields_waiting(
         &mut self,
         of: Value,
-        number: usize,
+        number: luminus_terms::ConstructorNumber,
         fields: &[Value],
         waits: &mut luminus_typing::writes::Waits,
     ) -> Result<Option<ConstructorAt>, Refusal> {

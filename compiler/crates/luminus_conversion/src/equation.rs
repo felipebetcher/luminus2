@@ -71,8 +71,9 @@
 //! Time: the binders of the declared type, and the steps that read the
 //! equation. Space: the values those make.
 
+use crate::enumerations::OptionForm;
 use crate::layer::{Aside as _, Gives};
-use luminus_terms::{Declaration, Known, NumberOf, Operation};
+use luminus_terms::{ConstructorNumber, Declaration, Known, NumberOf, Operation};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
@@ -646,7 +647,9 @@ impl<'s> Converting<'s> {
             _ => self.state_mut().values().allocated(held),
         };
         let arguments = self.state_mut().run_of(&[held, inside]);
-        let some = self.evaluating(|machine, work| machine.constructed(work, of, 1, arguments))?;
+        let some = self.evaluating(|machine, work| {
+            machine.constructed(work, of, OptionForm::Some.number(), arguments)
+        })?;
         values.push(some);
         let values = self.state_mut().run_of(&values);
         Ok(Some(self.state_mut().values().tuple(values)))
@@ -854,7 +857,7 @@ impl<'s> Converting<'s> {
             return Ok(None);
         }
         let parameters = self.state().parameters(self.work(), former.global())?;
-        for (number, constructor) in constructors.into_iter().enumerate() {
+        for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
             let (Some(telescope), _) = self.fields_of(former, constructor)? else {
                 return Ok(None);
             };

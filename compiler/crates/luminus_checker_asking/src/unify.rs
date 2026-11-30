@@ -375,7 +375,7 @@ pub fn give_fitted(
 pub fn constructor_fields(
     check: &mut Asking<'_>,
     of: Value,
-    number: usize,
+    number: luminus_rules::terms::ConstructorNumber,
     fields: &[Value],
 ) -> Result<Option<luminus_rules::ConstructorAt>, Refusal> {
     let fitted = check.constructor_fields(of, number, fields)?;
@@ -900,7 +900,7 @@ fn inverted(
     };
     let mut heads = Vec::with_capacity(count);
     let mut chosen = None;
-    for number in 0..count {
+    for number in luminus_rules::terms::ConstructorNumber::each(count) {
         // The head the constructor gives is read, and solving taken back.
         let tried = luminus_checker_state::checker::attempt(check, |check| {
             let head = solved_as(check, unknown, type_, number).and_then(|solved| match solved {
@@ -937,7 +937,7 @@ fn solved_as(
     check: &mut Asking<'_>,
     unknown: Unknown,
     type_: Value,
-    number: usize,
+    number: luminus_rules::terms::ConstructorNumber,
 ) -> Stopping<bool> {
     let mut fields = Vec::new();
     let value = loop {

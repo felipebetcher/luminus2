@@ -145,7 +145,7 @@ enum KeyPart {
     Field(u32, u32),
     /// A `match` that waits on what a key is, with branches for those
     /// constructors, of those many fields, and a default or not.
-    Matched(u32, Vec<(u32, usize)>, bool),
+    Matched(u32, Vec<(luminus_terms::ConstructorNumber, usize)>, bool),
     /// A sequence stopped at a statement that takes apart what a key is.
     Taken(u32),
     /// An address of a field, or a view, of what a key is.

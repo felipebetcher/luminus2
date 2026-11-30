@@ -72,8 +72,9 @@ use luminus_structures::{Id, Names, Table};
 
 use crate::block::Block;
 use crate::form::{
-    Binders, Branch, BranchForm, BranchNames, Branches, Class, Declaration, Default, Form, Kind,
-    Kinded, Member, Offsets, Primitive, Site, Statements, Target, Term, Terms, Unknown,
+    Binders, Branch, BranchForm, BranchNames, Branches, Class, ConstructorNumber, Declaration,
+    Default, Form, Kind, Kinded, Member, Offsets, Primitive, Site, Statements, Target, Term, Terms,
+    Unknown,
 };
 use crate::{Import, Read};
 
@@ -321,7 +322,7 @@ const PRIMITIVE_BITS: u32 = 4;
 /// above its four bits.
 pub(crate) fn pack_primitive(primitive: Primitive) -> [u32; 2] {
     let (kind, number, second) = match primitive {
-        Primitive::FieldAddress { constructor, field } => (0, constructor, field),
+        Primitive::FieldAddress { constructor, field } => (0, constructor.0, field),
         Primitive::Cut { through } => (1, u32::from(through), 0),
         Primitive::Mend { through } => (2, u32::from(through), 0),
         Primitive::Array { repeated } => (3, u32::from(repeated), 0),
@@ -341,7 +342,7 @@ pub(crate) fn unpack_primitive(word: u32, second: u32) -> Primitive {
     let number = word >> PRIMITIVE_BITS;
     match word & ((1 << PRIMITIVE_BITS) - 1) {
         0 => Primitive::FieldAddress {
-            constructor: number,
+            constructor: ConstructorNumber(number),
             field: second,
         },
         1 => Primitive::Cut {

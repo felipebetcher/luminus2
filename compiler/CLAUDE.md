@@ -29,14 +29,19 @@ why nothing can.
 - **The general case.** A declaration of the library is named in one
   table, `roles!` (`luminus_names`, `role_table.rs`), and a role's
   expected type is checked at its attribute. A constructor of the library
-  the rules read by its place is read through one table of names
-  (`luminus_rules`, `enumerations.rs`), which the role of its type checks
-  the library against, and the structure test that each table is
-  checked; a rule written later that reads one by a bare number, past
-  that table, is refused by nothing but a review. Nothing more can be
-  written: a name compared by hand is a string, which a scan cannot tell
-  from a word of the language (`self`, `decide`) or an entry of a call a
-  role states.
+  the rules read or build by its place is read through one table of
+  names (`luminus_rules`, `enumerations.rs`), which the role of its type
+  checks the library against, and the structure test that each table is
+  checked. A constructor's number is a type no literal matches and none
+  makes (`luminus_terms`, `ConstructorNumber`), so a rule that reads or
+  builds one by a bare number does not compile; its number is read and
+  made only by the term and the tables, and a list of a type's
+  constructors indexed by a literal fails the structure test
+  (`RAW_CONSTRUCTOR_NUMBERS`). What a scan cannot tell is a list taken
+  apart by place, `let [a, b] = constructors[..]`, which a review
+  refuses. Nothing more can be written: a name compared by hand is a
+  string, which a scan cannot tell from a word of the language (`self`,
+  `decide`) or an entry of a call a role states.
 - **One place for each piece of information.** A table the checker
   keeps across steps is listed with what keeps it (`TABLES`), and an
   answer the rules keep takes what it read, which only the region

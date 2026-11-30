@@ -42,6 +42,7 @@ public external first: ThreadId;
 //   .Local(thread)      that thread only, across any number of instructions
 //   .Sequential(cells)  any thread, around one instruction over a sequential
 //                       cell at one of the addresses `cells` (atomic.lus)
+#[role(Kind)]
 public Kind = ghost type {
     public Atomic,
     public Local(thread: ThreadId),

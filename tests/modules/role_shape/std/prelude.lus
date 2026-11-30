@@ -75,3 +75,10 @@ public length = function (T: Type = _, items: Sequence(T)) -> Natural { .Zero };
 // lambda may not capture.
 #[role(Splits)] //~ ERROR LUS1015
 public external Splits: function (T: Type) -> ghost Type;
+
+// Two constructors: the rules read a piece as its one constructor.
+#[role(Piece)] //~ ERROR LUS1015
+public Piece = ghost type {
+    public Named(T: tracked Type = _, token: ghost T),
+    public Nothing,
+};

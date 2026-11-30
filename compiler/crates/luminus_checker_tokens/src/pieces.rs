@@ -36,6 +36,7 @@
 //! Time: O(the fields of the record) a cut or a mend, each piece one
 //! value written back.
 
+use luminus_rules::enumerations::{ContentForm, ListForm, OptionForm};
 use luminus_rules::{
     BinderPart, CutPart, DefaultPart, Fresh, MendPart, Piece, Typed, Value, Wrong,
 };
@@ -69,7 +70,7 @@ fn library_at(check: &mut Tokens<'_>, name: Role, arguments: &[Value]) -> Stoppi
 fn constructor_at(
     check: &mut Tokens<'_>,
     name: Role,
-    number: usize,
+    number: luminus_rules::terms::ConstructorNumber,
     arguments: &[Value],
 ) -> Stopping<Value> {
     let found = check.state.role(name);
@@ -79,7 +80,7 @@ fn constructor_at(
     let Some(constructor) = check
         .state
         .constructors(Some(block), member)
-        .and_then(|constructors| constructors.get(number))
+        .and_then(|constructors| number.item(constructors))
         .map(|constructor| constructor.member)
     else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -97,8 +98,18 @@ fn constructor_at(
 /// `.Initialized(value)`.
 pub fn content(check: &mut Tokens<'_>, of: Value, value: Option<Value>) -> Stopping<Value> {
     match value {
-        None => constructor_at(check, Role::Content, 0, &[of]),
-        Some(value) => constructor_at(check, Role::Content, 1, &[of, value]),
+        None => constructor_at(
+            check,
+            Role::Content,
+            ContentForm::Uninitialized.number(),
+            &[of],
+        ),
+        Some(value) => constructor_at(
+            check,
+            Role::Content,
+            ContentForm::Initialized.number(),
+            &[of, value],
+        ),
     }
 }
 
@@ -154,10 +165,10 @@ pub(crate) fn access_family(check: &mut Tokens<'_>, access: [Value; 4]) -> Stopp
         return Err(luminus_rules::Wrong::malformed().into());
     };
     let piece = library_at(check, Role::NamedPiece, &[])?;
-    let taken = constructor_at(check, Role::List, 0, &[piece])?;
+    let taken = constructor_at(check, Role::List, ListForm::Nil.number(), &[piece])?;
     let natural = luminus_checker_asking::library::library_value(check, Role::Natural, &[])?
         .ok_or(luminus_rules::Wrong::malformed())?;
-    let kept = constructor_at(check, Role::Option, 0, &[natural])?;
+    let kept = constructor_at(check, Role::Option, OptionForm::None.number(), &[natural])?;
     let declared = sited_type(check, (block, member))?;
     let mut telescope = check.telescope(declared)?;
     let [of, at, content, part] = access;
@@ -264,22 +275,37 @@ fn shell_type(
     node: Node,
     (access, family): ([Value; 4], Value),
     named: &[(Value, Value)],
-    kept: Option<u32>,
+    kept: Option<luminus_rules::terms::ConstructorNumber>,
 ) -> Stopping<Value> {
     let piece = library_at(check, Role::NamedPiece, &[])?;
-    let mut taken = constructor_at(check, Role::List, 0, &[piece])?;
+    let mut taken = constructor_at(check, Role::List, ListForm::Nil.number(), &[piece])?;
     for &(type_, token) in named.iter().rev() {
-        let item = constructor_at(check, Role::NamedPiece, 0, &[type_, token])?;
-        taken = constructor_at(check, Role::List, 1, &[piece, item, taken])?;
+        let item = constructor_at(
+            check,
+            Role::NamedPiece,
+            luminus_rules::terms::ConstructorNumber::ONLY,
+            &[type_, token],
+        )?;
+        taken = constructor_at(
+            check,
+            Role::List,
+            ListForm::Prepend.number(),
+            &[piece, item, taken],
+        )?;
     }
     let natural = luminus_checker_asking::library::library_value(check, Role::Natural, &[])?
         .ok_or(luminus_rules::Wrong::malformed())?;
     let kept = match kept {
-        None => constructor_at(check, Role::Option, 0, &[natural])?,
+        None => constructor_at(check, Role::Option, OptionForm::None.number(), &[natural])?,
         Some(number) => {
-            let words: &[u32] = if number == 0 { &[] } else { &[number] };
-            let number = luminus_checker_asking::library::natural_value(check, node, words)?;
-            constructor_at(check, Role::Option, 1, &[natural, number])?
+            let words = number.natural();
+            let number = luminus_checker_asking::library::natural_value(check, node, &words)?;
+            constructor_at(
+                check,
+                Role::Option,
+                OptionForm::Some.number(),
+                &[natural, number],
+            )?
         }
     };
     let [of, at, held, part] = access;
@@ -299,7 +325,7 @@ fn pieces_type(
     node: Node,
     (access, family): ([Value; 4], Value),
     pieces: &[Piece],
-    kept: Option<u32>,
+    kept: Option<luminus_rules::terms::ConstructorNumber>,
 ) -> Stopping<Typed> {
     let [of, at, _, part] = access;
     let bound = std::cell::RefCell::new(Vec::with_capacity(pieces.len()));
@@ -360,7 +386,7 @@ pub fn cut_at(
     check: &mut Tokens<'_>,
     node: Node,
     held: &Held,
-    kept: Option<u32>,
+    kept: Option<luminus_rules::terms::ConstructorNumber>,
 ) -> Stopping<(Vec<(Piece, Held)>, luminus_rules::Local)> {
     let Some(access) = check.access_parts(held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -393,7 +419,7 @@ fn cut_of<'s>(
     node: Node,
     held: &Held,
     (family, instance): (Value, Option<Through<'_, 's>>),
-    kept: Option<u32>,
+    kept: Option<luminus_rules::terms::ConstructorNumber>,
 ) -> Stopping<(Vec<(Piece, Held)>, luminus_rules::Local)> {
     let Some(access) = check.family_parts(family, held.type_)? else {
         return Err(luminus_rules::Wrong::malformed().into());
@@ -597,7 +623,10 @@ pub(crate) fn record_of(
     check: &mut Tokens<'_>,
     node: Node,
     of: Value,
-    (before, kept): (Option<Value>, Option<u32>),
+    (before, kept): (
+        Option<Value>,
+        Option<luminus_rules::terms::ConstructorNumber>,
+    ),
     fields: &[(u32, Value)],
 ) -> Stopping<Option<Value>> {
     // A packed record is the record read through `unpack`, its fields
@@ -646,7 +675,7 @@ pub(crate) fn record_of(
 pub(crate) fn every_field_given(
     check: &mut Tokens<'_>,
     of: Value,
-    constructor: Option<u32>,
+    constructor: Option<luminus_rules::terms::ConstructorNumber>,
     fields: &[(u32, Value)],
 ) -> Stopping<bool> {
     let record = check.unaligned_of(of)?.unwrap_or(of);
@@ -667,7 +696,10 @@ fn record_of_cell(
     check: &mut Tokens<'_>,
     node: Node,
     of: Value,
-    (before, kept): (Option<Value>, Option<u32>),
+    (before, kept): (
+        Option<Value>,
+        Option<luminus_rules::terms::ConstructorNumber>,
+    ),
     fields: &[(u32, Value)],
 ) -> Stopping<Option<Value>> {
     // The record within the cell type: the type itself, or the value of
@@ -786,7 +818,7 @@ fn record_of_cell(
             let Some(constructor) = check
                 .state
                 .constructors(mentioned.block, mentioned.member)
-                .and_then(|constructors| constructors.get(record_fields.constructor as usize))
+                .and_then(|constructors| record_fields.constructor.item(constructors))
                 .map(|constructor| constructor.member)
             else {
                 return Ok(None);

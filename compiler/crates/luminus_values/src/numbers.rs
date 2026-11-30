@@ -80,9 +80,9 @@
 //! Reading a literal as a constructor is O(n) for the number before it
 //! and O(1) for a list. Space: the result.
 
-use crate::enumerations::IntegerForm;
+use crate::enumerations::{IntegerForm, ListForm, NaturalForm};
 use luminus_structures::natural;
-use luminus_terms::{Declaration, Known, NumberOf, Operation, Read, Target};
+use luminus_terms::{ConstructorNumber, Declaration, Known, NumberOf, Operation, Read, Target};
 
 use crate::evaluate::State;
 use crate::limits::Wrong;
@@ -293,7 +293,7 @@ impl<'s> State<'s> {
         &mut self,
         work: &TermBuilder<'s>,
         of: Rigid,
-        number: usize,
+        number: ConstructorNumber,
         arguments: Arguments,
     ) -> Result<Value, Wrong> {
         let former = self.region.rigids[of.0];
@@ -403,7 +403,7 @@ impl<'s> State<'s> {
         &mut self,
         work: &TermBuilder<'s>,
         rigid: RigidNode,
-    ) -> Option<(u32, Rigid)> {
+    ) -> Option<(NaturalForm, Rigid)> {
         let Declaration::Constructor { number, .. } = self.declaration(work, rigid.global())?
         else {
             return None;
@@ -412,7 +412,7 @@ impl<'s> State<'s> {
         if self.known(work, former.global()) != Some(Known::Natural) {
             return None;
         }
-        Some((number, self.rigid_member(former)))
+        Some((NaturalForm::of_number(number)?, self.rigid_member(former)))
     }
 
     /// A value whose head is opened, read as a number one layer deep. A
@@ -441,12 +441,12 @@ impl<'s> State<'s> {
             Value::Rigid(rigid) => {
                 let node = self.region.rigids[rigid.0];
                 match self.natural_constructor(work, node) {
-                    Some((0, of)) => Layer {
+                    Some((NaturalForm::Zero, of)) => Layer {
                         closed: Vec::new(),
                         rest: None,
                         of: Some(of),
                     },
-                    Some((_, of)) => {
+                    Some((NaturalForm::Successor, of)) => {
                         let field = node
                             .arguments
                             .filter(|arguments| arguments.count == 1)
@@ -477,7 +477,7 @@ impl<'s> State<'s> {
     pub(crate) fn constructor_parts(
         &mut self,
         value: Value,
-    ) -> Result<Option<(u32, Arguments)>, Wrong> {
+    ) -> Result<Option<(ConstructorNumber, Arguments)>, Wrong> {
         let Value::Literal(literal) = value else {
             return Ok(None);
         };
@@ -485,17 +485,23 @@ impl<'s> State<'s> {
             LiteralNode::Natural { of, magnitude } => {
                 let words = self.region.words(magnitude);
                 if words.is_empty() {
-                    return Ok(Some((0, Arguments::NONE)));
+                    return Ok(Some((NaturalForm::Zero.number(), Arguments::NONE)));
                 }
                 let before = natural::difference(&words, &[1]).expect("above zero");
                 let before = self.number(of, &before)?;
-                Ok(Some((1, self.run_of(&[before]))))
+                Ok(Some((
+                    NaturalForm::Successor.number(),
+                    self.run_of(&[before]),
+                )))
             }
             LiteralNode::Offset { of, by, rest } => {
                 let words = self.region.words(by);
                 let before = natural::difference(&words, &[1]).expect("above zero");
                 let before = self.more(of, &before, rest)?;
-                Ok(Some((1, self.run_of(&[before]))))
+                Ok(Some((
+                    NaturalForm::Successor.number(),
+                    self.run_of(&[before]),
+                )))
             }
             LiteralNode::List {
                 of,
@@ -522,7 +528,10 @@ impl<'s> State<'s> {
                         repeated: Some(fewer),
                     })
                 };
-                Ok(Some((1, self.run_of(&[first, rest]))))
+                Ok(Some((
+                    ListForm::Prepend.number(),
+                    self.run_of(&[first, rest]),
+                )))
             }
             LiteralNode::List {
                 of,
@@ -530,7 +539,7 @@ impl<'s> State<'s> {
                 repeated: None,
             } => {
                 if items.count == 0 {
-                    return Ok(Some((0, Arguments::NONE)));
+                    return Ok(Some((ListForm::Nil.number(), Arguments::NONE)));
                 }
                 let Some(first) = self.region.value(items.start) else {
                     return Ok(None);
@@ -543,7 +552,10 @@ impl<'s> State<'s> {
                     },
                     repeated: None,
                 });
-                Ok(Some((1, self.run_of(&[first, rest]))))
+                Ok(Some((
+                    ListForm::Prepend.number(),
+                    self.run_of(&[first, rest]),
+                )))
             }
             LiteralNode::Word { .. } => Ok(None),
         }
@@ -590,7 +602,7 @@ impl<'s> State<'s> {
             }
             self.run_of(&values)
         };
-        self.constructed(work, of, number as usize, arguments)
+        self.constructed(work, of, number, arguments)
     }
 
     /// Whether a neutral is a call, with every argument, of a function
@@ -892,7 +904,7 @@ impl<'s> State<'s> {
                     }
                     Operation::SignedDifference { integer } if right.is_zero() => {
                         let value = self.rebuilt(left, of)?;
-                        Some(self.signed(work, call, integer, 0, value)?)
+                        Some(self.signed(work, call, integer, IntegerForm::NonNegative, value)?)
                     }
                     Operation::SignedDifference { integer }
                         if left.is_zero() && right.is_positive() =>
@@ -903,7 +915,7 @@ impl<'s> State<'s> {
                             of: None,
                         };
                         let value = self.rebuilt(&before, of)?;
-                        Some(self.signed(work, call, integer, 1, value)?)
+                        Some(self.signed(work, call, integer, IntegerForm::Negative, value)?)
                     }
                     _ if dropped => {
                         // The call again, on what each is more than as it
@@ -1021,13 +1033,13 @@ impl<'s> State<'s> {
         work: &TermBuilder<'s>,
         call: &Call,
         integer: Target,
-        constructor: usize,
+        constructor: IntegerForm,
         value: Value,
     ) -> Result<Value, Wrong> {
         let integer = self.companion(work, call.global, integer)?;
         let of = self.bare(integer)?;
         let arguments = self.run_of(&[value]);
-        self.constructed(work, of, constructor, arguments)
+        self.constructed(work, of, constructor.number(), arguments)
     }
 
     /// The number of a literal of a fixed type: its magnitude, and for
@@ -1071,7 +1083,7 @@ impl<'s> State<'s> {
                     work,
                     call,
                     integer,
-                    constructor as usize,
+                    constructor,
                     value,
                 )?))
             }
@@ -1081,16 +1093,13 @@ impl<'s> State<'s> {
 }
 
 /// How an integer is written with the constructors of the `Integer`:
-/// the number of its constructor, and the magnitude of its field. None
+/// its constructor, and the magnitude of its field. None
 /// for zero below zero, which no integer is. O(the words).
 #[must_use]
-pub fn integer_spelling(negative: bool, words: &[u32]) -> Option<(u32, Vec<u32>)> {
+pub fn integer_spelling(negative: bool, words: &[u32]) -> Option<(IntegerForm, Vec<u32>)> {
     if negative {
-        Some((
-            IntegerForm::Negative.number(),
-            natural::difference(words, &[1])?,
-        ))
+        Some((IntegerForm::Negative, natural::difference(words, &[1])?))
     } else {
-        Some((IntegerForm::NonNegative.number(), words.to_vec()))
+        Some((IntegerForm::NonNegative, words.to_vec()))
     }
 }

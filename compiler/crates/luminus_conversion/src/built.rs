@@ -30,7 +30,7 @@
 use crate::layer::Converting;
 use crate::value::{Mention, RigidNode, Value};
 use crate::walk::{Asked, Kept, Part, Property, Shape};
-use luminus_terms::Polarity;
+use luminus_terms::{ConstructorNumber, Polarity};
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
@@ -153,8 +153,8 @@ impl<'s> Converting<'s> {
             .state()
             .constructor_mentions(self.work(), node.mention());
         let mut built = Vec::with_capacity(constructors.len());
-        for (number, constructor) in constructors.into_iter().enumerate() {
-            built.push(self.constructor_built(node, number as u32, constructor)?);
+        for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
+            built.push(self.constructor_built(node, number, constructor)?);
         }
         Ok(built)
     }
@@ -168,7 +168,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn constructor_built(
         &mut self,
         node: RigidNode,
-        number: u32,
+        number: ConstructorNumber,
         constructor: Mention,
     ) -> Rule<Built> {
         let mut product = Built::Yes;

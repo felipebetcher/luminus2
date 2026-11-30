@@ -277,7 +277,7 @@ pub fn taken_apart(
     check: &mut Tokens<'_>,
     node: Node,
     proof: luminus_rules::Local,
-    constructor: u32,
+    constructor: luminus_rules::terms::ConstructorNumber,
 ) -> Stopping<bool> {
     // The statement unifies the indices of the proof's type with the
     // constructor's where it stands, and cannot wait: what that reads of
@@ -616,7 +616,10 @@ pub(crate) fn written_name(check: &Tokens<'_>, local: Local, path: &[u32]) -> St
 /// one it has, or the one its indices leave that can be built
 /// (`Check::alone`). It reads the indices where it stands
 /// (`heads::where_it_stands`), and waits on what it cannot read.
-pub(crate) fn alone(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<u32>> {
+pub(crate) fn alone(
+    check: &mut Tokens<'_>,
+    type_: Value,
+) -> Stopping<Option<luminus_rules::terms::ConstructorNumber>> {
     match luminus_checker_asking::heads::refusing_where_it_stands(check, |check| {
         check.alone(type_)
     })? {

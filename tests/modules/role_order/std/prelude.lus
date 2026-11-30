@@ -34,3 +34,44 @@ public List = ghost type (T: Type) {
     public Empty,
     public Prepend(head: T, tail: Self(T)),
 };
+
+// The two numbers swapped: a closed number would be read with zero as
+// its successor.
+#[role(Natural)] //~ ERROR LUS1015
+public Natural = type {
+    public Successor(predecessor: Self),
+    public Zero,
+};
+
+// The two sides swapped: a shell that keeps no constructor would be
+// read as keeping one.
+#[role(Option)] //~ ERROR LUS1015
+public Option = type (T: Type) {
+    public Some(value: T),
+    public None,
+};
+
+// The two sides swapped, of one shape: the search would prove a case by
+// its refutation.
+#[role(Decision)] //~ ERROR LUS1015
+public Decision = free type (P: ghost Type) {
+    public No(refutation: P = _),
+    public Yes(proof: P = _),
+};
+
+// Two kinds of one shape swapped: an invariant open to one thread would
+// be read as one open around a sequential cell.
+#[role(Kind)] //~ ERROR LUS1015
+public Kind = ghost type {
+    public Atomic,
+    public Sequential(cells: List(Bool)),
+    public Local(thread: Bool),
+};
+
+// The two reasons swapped: the search would offer `.Exact` where it
+// proved `.Alone`.
+#[role(Kept)] //~ ERROR LUS1015
+public Kept = ghost type {
+    public Exact(value: Bool),
+    public Alone,
+};

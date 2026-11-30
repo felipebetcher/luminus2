@@ -92,8 +92,11 @@ pub(crate) fn full(check: &mut Searching<'_>, goal: &Goal<'_>) -> Stopping<Answe
     let Some(constructor) = check
         .state
         .constructors(Some(full_block), full)
-        .and_then(|constructors| constructors.first())
-        .map(|constructor| constructor.member)
+        // A type of one constructor: `Full` and `Equal`.
+        .and_then(|constructors| match constructors {
+            [only] => Some(only.member),
+            _ => None,
+        })
     else {
         return Ok(Answer::NotMine);
     };
@@ -379,7 +382,11 @@ pub(crate) fn initialized_value(
     let initialized = check
         .state
         .constructors(Some(content_block), content_member)
-        .and_then(|constructors| constructors.get(1))
+        .and_then(|constructors| {
+            luminus_rules::enumerations::ContentForm::Initialized
+                .number()
+                .item(constructors)
+        })
         .map(|constructor| constructor.member);
     Ok(
         match luminus_checker_asking::shapes::called(
@@ -550,8 +557,11 @@ pub(crate) fn reflexive(
     let Some(constructor) = check
         .state
         .constructors(mentioned.block, mentioned.member)
-        .and_then(|constructors| constructors.first())
-        .map(|constructor| constructor.member)
+        // A type of one constructor: `Full` and `Equal`.
+        .and_then(|constructors| match constructors {
+            [only] => Some(only.member),
+            _ => None,
+        })
     else {
         return Ok(None);
     };

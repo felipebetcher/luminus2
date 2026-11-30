@@ -33,6 +33,8 @@
 //! Time: O(the entries of the write), each field one write.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_names::names::Constructor;
+use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Typed, Value};
 use luminus_syntax::{Expression, Node, Postfix, Statement, Token};
 
@@ -208,7 +210,7 @@ fn constructor_number(
     check: &mut Walking<'_>,
     of: Value,
     name: Option<Token>,
-) -> Stopping<Option<u32>> {
+) -> Stopping<Option<ConstructorNumber>> {
     let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
         check,
         luminus_checker_asking::shapes::Stands::WhereTheStepStands,
@@ -226,14 +228,8 @@ fn constructor_number(
     };
     let statement = check.state.statement();
     Ok(match name {
-        None => (constructors.len() == 1).then_some(0),
-        Some(name) => {
-            let written = statement.token_text(name);
-            constructors
-                .iter()
-                .position(|constructor| constructor.name.as_deref() == Some(written))
-                .map(|number| number as u32)
-        }
+        None => (constructors.len() == 1).then_some(ConstructorNumber::ONLY),
+        Some(name) => Constructor::numbered(&constructors, Some(statement.token_text(name))),
     })
 }
 

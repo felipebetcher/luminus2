@@ -119,7 +119,21 @@ fn addition_by(naturals: &Naturals, order: &[Measure]) -> (Block, Member) {
     let successor = builder.mention(successor, None);
     let next = builder.application(successor, &[rest]);
     let successor = builder.branch(&[(p, None)], next);
-    let chosen = builder.match_(scrutinee, motive, &[(0, zero), (1, successor)], None);
+    let chosen = builder.match_(
+        scrutinee,
+        motive,
+        &[
+            (
+                luminus_rules::enumerations::NaturalForm::Zero.number(),
+                zero,
+            ),
+            (
+                luminus_rules::enumerations::NaturalForm::Successor.number(),
+                successor,
+            ),
+        ],
+        None,
+    );
     let body = builder.function(
         Kind::Erased,
         &[(a, binder(natural)), (b, binder(natural))],
@@ -285,7 +299,21 @@ fn a_value_found_to_wait_opens_once_what_it_read_is_solved() {
     let at_zero = builder.branch(&[], one);
     let p = builder.bind();
     let at_successor = builder.branch(&[(p, None)], zero);
-    let chosen = builder.match_(called, motive, &[(0, at_zero), (1, at_successor)], None);
+    let chosen = builder.match_(
+        called,
+        motive,
+        &[
+            (
+                luminus_rules::enumerations::NaturalForm::Zero.number(),
+                at_zero,
+            ),
+            (
+                luminus_rules::enumerations::NaturalForm::Successor.number(),
+                at_successor,
+            ),
+        ],
+        None,
+    );
     let mut check = checked(builder);
     let natural = value_of(&mut check, natural);
     check.declare_entry(unknown, natural).unwrap();
@@ -596,7 +624,13 @@ fn a_frozen_block_reads_as_it_was_written() {
     else {
         panic!("the successor is a constructor");
     };
-    assert_eq!((former, number), (naturals.natural, 1));
+    assert_eq!(
+        (former, number),
+        (
+            naturals.natural,
+            luminus_rules::enumerations::NaturalForm::Successor.number()
+        )
+    );
     assert_eq!(
         naturals.block.constructors(naturals.natural),
         [naturals.zero, naturals.successor]

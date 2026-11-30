@@ -158,7 +158,10 @@ pub(crate) struct Meeting<'s> {
     /// Where it is a `match` on a variable, the variable, and for each
     /// end, in the order walked, the number of the constructor the
     /// variable is there, none where the end knows of none.
-    over: Option<(luminus_rules::Local, Vec<Option<u32>>)>,
+    over: Option<(
+        luminus_rules::Local,
+        Vec<Option<luminus_rules::terms::ConstructorNumber>>,
+    )>,
     /// Whether no value reached where it began: a branch of a constructor
     /// that does not fit stood around it, or a value of a type no
     /// constructor of which can be built was in scope. What follows it
@@ -1945,7 +1948,10 @@ pub(crate) fn over(check: &mut Walking<'_>, node: Node, variable: luminus_rules:
 
 /// The number of the constructor the variable a meeting is over is where
 /// the walk stands, where the branches around it say.
-fn constructor_here(check: &mut Walking<'_>, meeting: usize) -> Stopping<Option<u32>> {
+fn constructor_here(
+    check: &mut Walking<'_>,
+    meeting: usize,
+) -> Stopping<Option<luminus_rules::terms::ConstructorNumber>> {
     let Some((variable, _)) = check.meetings[meeting]
         .over
         .as_ref()
@@ -1974,11 +1980,11 @@ fn constructor_here(check: &mut Walking<'_>, meeting: usize) -> Stopping<Option<
     Ok(run
         .constructors(former.block, former.member)
         .and_then(|constructors| {
-            constructors
-                .iter()
-                .position(|one| one.member == constructor.member)
+            luminus_rules::terms::ConstructorNumber::each(constructors.len())
+                .zip(constructors)
+                .find(|(_, one)| one.member == constructor.member)
         })
-        .map(|number| number as u32))
+        .map(|(number, _)| number))
 }
 
 /// A part the ends of a `match` on a variable leave different, as the
@@ -1999,7 +2005,7 @@ fn read_back(
         return Ok(None);
     };
     let depth = check.meetings[meeting].depth;
-    let mut values: Vec<(u32, Value)> = Vec::new();
+    let mut values: Vec<(luminus_rules::terms::ConstructorNumber, Value)> = Vec::new();
     for (end, number) in on.iter().enumerate() {
         if check.meetings[meeting].ends[end].answers().is_none() {
             continue;
@@ -2040,7 +2046,7 @@ fn read_back(
     };
     let environment = check.writer().environment_now();
     let mut branches = Vec::with_capacity(count);
-    for number in 0..count as u32 {
+    for number in luminus_rules::terms::ConstructorNumber::each(count) {
         let asked = (of, Value::Local(variable), number, environment);
         let Some(bound) = luminus_rules::Typing::probing(check, asked, |check, probe| {
             luminus_checker_search::cases::case_bound(check, probe)

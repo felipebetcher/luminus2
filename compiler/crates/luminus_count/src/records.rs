@@ -9,7 +9,7 @@ use crate::value::Value;
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::telescope::Record;
 use luminus_terms::Class;
-use luminus_terms::Declaration;
+use luminus_terms::{ConstructorNumber, Declaration};
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
@@ -32,18 +32,22 @@ impl<'s> Counting<'s> {
         &mut self,
         type_: Value,
         value: Option<Value>,
-    ) -> Rule<Option<(Record, u32)>> {
+    ) -> Rule<Option<(Record, ConstructorNumber)>> {
         self.record_told(type_, Told::Value(value))
     }
 
     /// The fields of a value of a type by the constructor told: of the
     /// record, of the one a value is at or else the one its type leaves
     /// alone, or of the one named.
-    pub(crate) fn record_told(&mut self, type_: Value, told: Told) -> Rule<Option<(Record, u32)>> {
+    pub(crate) fn record_told(
+        &mut self,
+        type_: Value,
+        told: Told,
+    ) -> Rule<Option<(Record, ConstructorNumber)>> {
         if let Some(record) = self.record(type_)? {
             return Ok(match told {
-                Told::Constructor(number) if number != 0 => None,
-                _ => Some((record, 0)),
+                Told::Constructor(number) if number != ConstructorNumber::ONLY => None,
+                _ => Some((record, ConstructorNumber::ONLY)),
             });
         }
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
@@ -76,11 +80,10 @@ impl<'s> Counting<'s> {
                 None => return Ok(None),
             },
         };
-        let Some(&mention) = self
+        let mentions = self
             .state()
-            .constructor_mentions(self.work(), former.mention())
-            .get(number as usize)
-        else {
+            .constructor_mentions(self.work(), former.mention());
+        let Some(&mention) = number.item(&mentions) else {
             // A number named past the constructors is no field.
             return match named {
                 true => Ok(None),
@@ -139,5 +142,5 @@ pub enum Told {
     /// one its type leaves alone; none, the one its type leaves.
     Value(Option<Value>),
     /// The constructor of that number.
-    Constructor(u32),
+    Constructor(ConstructorNumber),
 }

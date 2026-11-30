@@ -48,14 +48,15 @@ use crate::log::{Event, Framed};
 use crate::value::Value;
 use luminus_conversion::class::Held;
 use luminus_conversion::for_rules::ConvertingForRules;
-use luminus_terms::{Instruction, Known};
+use luminus_terms::{ConstructorNumber, Instruction, Known};
+use luminus_values::enumerations::{InvariantKind, ListForm};
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::FaultKind;
 use luminus_work::run::Spot;
 use luminus_work::run::Wrong;
 
 /// The number of a constructor and its fields.
-type Applied = (u32, Vec<Value>);
+type Applied = (ConstructorNumber, Vec<Value>);
 
 /// An `Opened` held: its binder, and the cells of a `.Sequential` one.
 #[derive(Clone, Copy)]
@@ -140,10 +141,14 @@ impl<'s> Analysis<'s> for Region {
             return Ok(());
         };
         let kind = *arguments.get(1).ok_or(Wrong::malformed())?;
-        let cells = match check.applied_constructor(kind)? {
+        let applied = check.applied_constructor(kind)?;
+        let cells = match applied.map(|(number, fields)| (InvariantKind::of_number(number), fields))
+        {
             // `.Local(thread)` asks nothing of what runs.
-            Some((1, _)) => return Ok(()),
-            Some((2, fields)) => Some(*fields.first().ok_or(Wrong::malformed())?),
+            Some((Some(InvariantKind::Local), _)) => return Ok(()),
+            Some((Some(InvariantKind::Sequential), fields)) => {
+                Some(*fields.first().ok_or(Wrong::malformed())?)
+            }
             // `.Atomic`, and a kind not known.
             _ => None,
         };
@@ -337,7 +342,9 @@ impl<'s> Counting<'s> {
     fn among(&mut self, address: Value, mut list: Value) -> Rule<bool> {
         loop {
             match self.applied_constructor(list)? {
-                Some((1, fields)) if fields.len() == 2 => {
+                Some((number, fields))
+                    if number == ListForm::Prepend.number() && fields.len() == 2 =>
+                {
                     if self.converts_as_it_stands(fields[0], address)? {
                         return Ok(true);
                     }

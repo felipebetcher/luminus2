@@ -118,6 +118,21 @@ pub struct Constructor {
     pub public: bool,
 }
 
+impl Constructor {
+    /// The constructor of a name among those of a `type`, by its number:
+    /// the one of no name where `name` is none. O(the constructors).
+    #[must_use]
+    pub fn numbered(
+        constructors: &[Self],
+        name: Option<&str>,
+    ) -> Option<luminus_rules::terms::ConstructorNumber> {
+        luminus_rules::terms::ConstructorNumber::each(constructors.len())
+            .zip(constructors)
+            .find(|(_, constructor)| constructor.name.as_deref() == name)
+            .map(|(number, _)| number)
+    }
+}
+
 /// What a name of a file stands for.
 #[derive(Clone)]
 pub enum Stands {

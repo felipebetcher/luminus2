@@ -142,7 +142,7 @@ pub struct DecidedPart {
 /// whose places are its own.
 #[derive(Clone, Debug)]
 pub struct ProofCase {
-    pub number: u32,
+    pub number: luminus_terms::ConstructorNumber,
     pub fields: Vec<Local>,
     pub hypotheses: Vec<Local>,
     pub steps: Vec<ProofStep>,

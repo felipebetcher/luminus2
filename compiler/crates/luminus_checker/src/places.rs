@@ -578,7 +578,9 @@ pub(crate) fn known_read(
         .collect();
     let at = luminus_checker_tokens::stages::Boundary::statement_ends();
     luminus_checker_tokens::stages::press(check, at, &left_open)?;
-    luminus_checker_tokens::in_front::taken_apart(check, node, same, 0)?;
+    // `same` is an `Equal`, of one constructor.
+    let only = luminus_rules::terms::ConstructorNumber::ONLY;
+    luminus_checker_tokens::in_front::taken_apart(check, node, same, only)?;
     crate::paths::frozen_in_front(check, node, depth)?;
     Ok(check.variable(Fresh::NEW, value)?)
 }

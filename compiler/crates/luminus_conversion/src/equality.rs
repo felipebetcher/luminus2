@@ -92,7 +92,8 @@ use luminus_work::for_rules::WorkForRules;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use luminus_terms::{
-    Binder, Block, Declaration, Default, Kind, Known, Read, Stating, Term, TermBuilder,
+    Binder, Block, ConstructorNumber, Declaration, Default, Kind, Known, Read, Stating, Term,
+    TermBuilder,
 };
 
 use crate::layer::Aside;
@@ -555,7 +556,7 @@ impl<'s> Converting<'s> {
             .state()
             .constructor_mentions(self.work(), node.mention());
         let mut parts = Vec::new();
-        for (number, constructor) in (0..).zip(constructors) {
+        for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
             let fields = self
                 .fields_of(node, constructor)?
                 .0
@@ -675,7 +676,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn side_binders(
         &mut self,
         type_: Value,
-        constructor: Option<u32>,
+        constructor: Option<ConstructorNumber>,
     ) -> Answer<Option<Telescope>> {
         match (self.weak_head(type_)?, constructor) {
             (Value::FunctionType(closure) | Value::TupleType(closure), None) => {
@@ -685,7 +686,7 @@ impl<'s> Converting<'s> {
                 let node = self.state().region()[rigid];
                 let constructor = self
                     .state()
-                    .constructor_mention(self.work(), node.mention(), number as usize)
+                    .constructor_mention(self.work(), node.mention(), number)
                     .ok_or(Wrong::malformed())?;
                 Ok(self.fields_of(node, constructor)?.0)
             }
@@ -765,14 +766,14 @@ impl<'s> Converting<'s> {
 
     /// The type a constructor with no binder gives, read at a side's
     /// former.
-    fn constructor_declared(&mut self, type_: Value, number: u32) -> Answer<Value> {
+    fn constructor_declared(&mut self, type_: Value, number: ConstructorNumber) -> Answer<Value> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Err(Wrong::malformed());
         };
         let node = self.state().region()[rigid];
         let constructor = self
             .state()
-            .constructor_mention(self.work(), node.mention(), number as usize)
+            .constructor_mention(self.work(), node.mention(), number)
             .ok_or(Wrong::malformed())?;
         Ok(self.evaluating(|machine, work| machine.declared_type(work, constructor))?)
     }
@@ -908,7 +909,7 @@ impl<'s> Converting<'s> {
         else {
             return Ok(None);
         };
-        let written = |check: &mut Self, side| -> Answer<Option<(u32, Arguments)>> {
+        let written = |check: &mut Self, side| -> Answer<Option<(ConstructorNumber, Arguments)>> {
             let side = check.weak_head(side)?;
             Ok(check
                 .evaluating(|machine, work| machine.constructor_of(work, side))?
@@ -946,7 +947,7 @@ impl<'s> Converting<'s> {
                 if left != right {
                     return Ok(Some(Row::Type(known(self, empty)?)));
                 }
-                *constructors.get(left as usize).ok_or(Wrong::malformed())?
+                *left.item(&constructors).ok_or(Wrong::malformed())?
             }
             (one, other) => {
                 let [only] = constructors[..] else {
@@ -960,7 +961,7 @@ impl<'s> Converting<'s> {
                 only
             }
         };
-        let side = |written: Option<(u32, Arguments)>, value| match written {
+        let side = |written: Option<(ConstructorNumber, Arguments)>, value| match written {
             Some((_, arguments)) => Side::Written(arguments, parameters),
             None => Side::Fields(value, 0),
         };

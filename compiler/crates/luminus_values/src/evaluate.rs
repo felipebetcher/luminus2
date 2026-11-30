@@ -113,8 +113,8 @@ use luminus_terms::Unknown;
 use std::fmt::Debug;
 
 use luminus_terms::{
-    Among, Binder, Block, BranchForm, Declaration, Depth, Ends, Form, Index, Kind, Kinded, Known,
-    Primitive, Read, SequenceStatement, Site, Target, Term,
+    Among, Binder, Block, BranchForm, ConstructorNumber, Declaration, Depth, Ends, Form, Index,
+    Kind, Kinded, Known, Primitive, Read, SequenceStatement, Site, Target, Term,
 };
 
 use std::sync::Arc;
@@ -218,7 +218,7 @@ pub enum Kinding {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Arm {
     Motive,
-    Constructor(u32),
+    Constructor(ConstructorNumber),
     Default,
     Respects,
 }
@@ -995,7 +995,7 @@ impl<'s> State<'s> {
         &self,
         work: &TermBuilder<'s>,
         closure: ClosureNode,
-    ) -> Result<(Vec<(u32, usize)>, bool), Wrong> {
+    ) -> Result<(Vec<(ConstructorNumber, usize)>, bool), Wrong> {
         let Form::Match {
             branches, default, ..
         } = self.form(work, closure.instance, closure.term)
@@ -1021,7 +1021,7 @@ impl<'s> State<'s> {
         work: &TermBuilder<'s>,
         closure: ClosureNode,
         cursor: u32,
-    ) -> Result<(u32, Vec<u32>, bool), Wrong> {
+    ) -> Result<(ConstructorNumber, Vec<ConstructorNumber>, bool), Wrong> {
         let Form::Sequence { statements, .. } = self.form(work, closure.instance, closure.term)
         else {
             return Err(Wrong::malformed());
@@ -2505,7 +2505,7 @@ impl<'s> State<'s> {
             .constructor_mention(
                 work,
                 self.region.rigids[content.0].mention,
-                crate::enumerations::ContentForm::Initialized.number() as usize,
+                crate::enumerations::ContentForm::Initialized.number(),
             )
             .ok_or(Wrong::malformed())?;
         let items: Vec<Term> = items.iter().collect();
@@ -2879,7 +2879,7 @@ impl<'s> State<'s> {
         &mut self,
         work: &TermBuilder<'s>,
         value: Value,
-    ) -> Result<Option<(u32, Arguments)>, Wrong> {
+    ) -> Result<Option<(ConstructorNumber, Arguments)>, Wrong> {
         let Value::Rigid(handle) = value else {
             return self.constructor_parts(value);
         };
@@ -2902,7 +2902,7 @@ impl<'s> State<'s> {
         &mut self,
         work: &TermBuilder<'s>,
         value: Value,
-    ) -> Result<Option<(RigidNode, u32)>, Wrong> {
+    ) -> Result<Option<(RigidNode, ConstructorNumber)>, Wrong> {
         let Value::Rigid(handle) = self.constructor_form(work, value)? else {
             return Ok(None);
         };
@@ -3489,9 +3489,9 @@ impl<'s> State<'s> {
 /// among those it holds, or the default one, with its arm. O(the
 /// lookup).
 pub fn other_arm(
-    own: impl FnOnce(u32) -> Option<luminus_terms::Branch>,
+    own: impl FnOnce(ConstructorNumber) -> Option<luminus_terms::Branch>,
     default: Option<luminus_terms::Branch>,
-    number: u32,
+    number: ConstructorNumber,
 ) -> Option<(Arm, luminus_terms::Branch)> {
     match own(number) {
         Some(branch) => Some((Arm::Constructor(number), branch)),

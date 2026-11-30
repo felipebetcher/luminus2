@@ -502,13 +502,9 @@ pub fn constructing(
         });
     };
     let number = match which {
-        Which::Name(_) => constructors
-            .iter()
-            .position(|constructor| constructor.name.as_deref() == written),
-        Which::Only => alone(check, weak)?.map(|number| number as usize),
-        Which::Numbered(number) => {
-            Some(number as usize).filter(|number| *number < constructors.len())
-        }
+        Which::Name(_) => Constructor::numbered(&constructors, written),
+        Which::Only => alone(check, weak)?,
+        Which::Numbered(number) => number.item(&constructors).map(|_| number),
     };
     let Some(number) = number else {
         return Err(match which {
@@ -518,14 +514,16 @@ pub fn constructing(
             Which::Only => no_value(check, node),
         });
     };
-    let constructor = &constructors[number];
+    let constructor = number
+        .item(&constructors)
+        .ok_or(luminus_rules::Wrong::malformed())?;
     check
         .state
         .may_write(address(mentioned.block), constructor, at_node(node))?;
     // The parameters of the type come from the type expected; its
     // indices are what the constructor gives.
     let count = check
-        .fields_at(expected, number as u32)?
+        .fields_at(expected, number)?
         .map_or(0, |telescope| telescope.given() as usize);
 
     let target = match mentioned.block {
@@ -692,7 +690,7 @@ pub enum Which {
     /// The only one the type has: what a block with no value gives.
     Only,
     /// The one of that number: what a literal of the type stands for.
-    Numbered(u32),
+    Numbered(luminus_rules::terms::ConstructorNumber),
 }
 
 /// The constructor a value is written with, found in the type expected.

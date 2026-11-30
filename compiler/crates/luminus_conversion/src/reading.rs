@@ -154,6 +154,7 @@
 //! was read since the mark). Space: the problem, the atoms, the shapes
 //! and the keys.
 
+use crate::enumerations::{IntegerForm, NaturalForm};
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{FractionLaw, Known, LawKind, Operation, Stating};
@@ -2400,18 +2401,21 @@ impl<'s> Converting<'s> {
             let mut values = Vec::with_capacity(sorts.len());
             let mut read = Vec::with_capacity(sorts.len());
             for (position, sort) in sorts.iter().enumerate() {
-                let constructor = ((case >> position) & 1) as usize;
-                let (former, arguments) = match (sort, constructor) {
-                    (Sort::Natural, 0) => (natural, self.state_mut().run_of(&[])),
-                    _ => {
-                        let variable = self.state_mut().values().local(Value::Rigid(natural));
-                        let former = if *sort == Sort::Natural {
-                            natural
-                        } else {
-                            integer
-                        };
-                        (former, self.state_mut().run_of(&[variable]))
-                    }
+                // The first constructor of its sort where the bit of the
+                // position is clear, the second where it is set.
+                let second = (case >> position) & 1 == 1;
+                // Each constructor but zero has one field, a `Natural`.
+                let (former, constructor, field) = match (sort, second) {
+                    (Sort::Natural, false) => (natural, NaturalForm::Zero.number(), false),
+                    (Sort::Natural, true) => (natural, NaturalForm::Successor.number(), true),
+                    (_, false) => (integer, IntegerForm::NonNegative.number(), true),
+                    (_, true) => (integer, IntegerForm::Negative.number(), true),
+                };
+                let arguments = if field {
+                    let variable = self.state_mut().values().local(Value::Rigid(natural));
+                    self.state_mut().run_of(&[variable])
+                } else {
+                    self.state_mut().run_of(&[])
                 };
                 let value = self.evaluating(|machine, work| {
                     machine.constructed(work, former, constructor, arguments)
@@ -3234,9 +3238,7 @@ impl<'s> Converting<'s> {
         let constructors = self
             .state()
             .constructor_mentions(self.work(), former.mention());
-        let constructor = *constructors
-            .get(number as usize)
-            .ok_or(Wrong::malformed())?;
+        let constructor = *number.item(&constructors).ok_or(Wrong::malformed())?;
         let mut read = constant(Integer::ONE);
         if let (Some(mut telescope), _) = self.fields_of(former, constructor)? {
             for position in 0..fields.count() {
@@ -3419,7 +3421,7 @@ impl<'s> Converting<'s> {
                         Ok(field) => field,
                         Err(unread) => return Ok(Err(unread)),
                     };
-                if number == crate::enumerations::IntegerForm::Negative.number() {
+                if number == crate::enumerations::IntegerForm::Negative {
                     let mut negative = constant(Integer::from(-1));
                     add(&mut negative, field, &Integer::from(-1));
                     return Ok(Ok(negative));

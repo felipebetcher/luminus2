@@ -1750,6 +1750,7 @@ impl Leaves for () {}
 impl Leaves for bool {}
 impl Leaves for usize {}
 impl Leaves for u32 {}
+impl Leaves for luminus_rules::terms::ConstructorNumber {}
 impl Leaves for String {}
 impl Leaves for Unknown {}
 impl Leaves for Message {}

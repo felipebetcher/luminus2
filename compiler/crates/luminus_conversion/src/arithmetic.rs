@@ -144,7 +144,10 @@ impl<'s> Converting<'s> {
 
     /// The constructor of an `Integer` a value is written with, and its
     /// field.
-    pub(crate) fn integer_constructor(&mut self, value: Value) -> Option<(u32, Value)> {
+    pub(crate) fn integer_constructor(
+        &mut self,
+        value: Value,
+    ) -> Option<(crate::enumerations::IntegerForm, Value)> {
         let Value::Rigid(rigid) = value else {
             return None;
         };
@@ -161,6 +164,9 @@ impl<'s> Converting<'s> {
         let arguments = node
             .arguments()
             .filter(|arguments| arguments.count() == 1)?;
-        Some((number, self.state().region().value(arguments.start())?))
+        Some((
+            crate::enumerations::IntegerForm::of_number(number)?,
+            self.state().region().value(arguments.start())?,
+        ))
     }
 }

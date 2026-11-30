@@ -160,7 +160,7 @@ pub(crate) fn construct_numbered(
     check: &mut Walking<'_>,
     node: Node,
     expected: Expected,
-    number: u32,
+    number: luminus_rules::terms::ConstructorNumber,
     field: impl FnOnce(&mut Walking<'_>, Expected) -> Stopping<Typed>,
 ) -> Stopping<Typed> {
     let Constructing {

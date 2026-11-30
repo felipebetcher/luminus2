@@ -157,7 +157,7 @@ pub enum Wrong {
     BranchCount,
     /// A constructor that fits the type of the scrutinee has no branch:
     /// its number.
-    MissingBranch(u32),
+    MissingBranch(luminus_terms::ConstructorNumber),
     /// The type a branch states for a hypothesis is not the `Equal` of
     /// the equation its unification left.
     HypothesisType,

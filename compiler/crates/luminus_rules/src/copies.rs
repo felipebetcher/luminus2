@@ -157,7 +157,7 @@ enum Statement {
     },
     Take {
         value: Term,
-        constructor: u32,
+        constructor: luminus_terms::ConstructorNumber,
         names: u32,
         hypotheses: u32,
     },
@@ -171,7 +171,7 @@ enum Statement {
 
 /// The other arms of each statement that takes a value apart, in order.
 type OtherArms = Vec<(
-    Vec<(u32, luminus_terms::Branch)>,
+    Vec<(luminus_terms::ConstructorNumber, luminus_terms::Branch)>,
     Option<luminus_terms::Branch>,
 )>;
 
@@ -499,7 +499,8 @@ impl<'s> Check<'s> {
                 default,
                 ..
             } => {
-                let arms: Vec<(u32, luminus_terms::Branch)> = branches.iter().collect();
+                let arms: Vec<(luminus_terms::ConstructorNumber, luminus_terms::Branch)> =
+                    branches.iter().collect();
                 return self.copy_match(
                     instance,
                     environment,
@@ -784,7 +785,7 @@ impl<'s> Check<'s> {
         instance: Instance,
         environment: Environment,
         scrutinee: Term,
-        arms: &[(u32, luminus_terms::Branch)],
+        arms: &[(luminus_terms::ConstructorNumber, luminus_terms::Branch)],
         default: Option<luminus_terms::Branch>,
         erased: &[crate::value::Local],
         parts: &mut Vec<Part2>,
@@ -864,7 +865,7 @@ impl<'s> Check<'s> {
         environment: Environment,
         branch: luminus_terms::Branch,
         scrutinee_type: Option<Value>,
-        constructor: Option<u32>,
+        constructor: Option<luminus_terms::ConstructorNumber>,
     ) -> Result<Environment, Wrong> {
         let form = self.state().branch_form(self.work(), instance, branch);
         let names = form.names.len();
@@ -880,7 +881,7 @@ impl<'s> Check<'s> {
             let mentions = self
                 .state()
                 .constructor_mentions(self.work(), former.mention());
-            if let Some(&mention) = mentions.get(number as usize)
+            if let Some(&mention) = number.item(&mentions)
                 && let (Some(mut telescope), _) = self.fields_of(former, mention)?
             {
                 while telescope.given() < telescope.count() && types.len() < fields {

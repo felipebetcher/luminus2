@@ -131,11 +131,14 @@
 //! part. Space: the `type`s and `match`es being read and read to their
 //! end, and what was read.
 
-use luminus_terms::{AtDeclared, Class, Declaration, Kind, Known, Member, Polarity, Target};
+use luminus_terms::{
+    AtDeclared, Class, ConstructorNumber, Declaration, Kind, Known, Member, Polarity, Target,
+};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::built::Built;
 use crate::class::Answer;
+use crate::enumerations::BoundForm;
 
 use crate::goals::GoalHead;
 use crate::known::Premise;
@@ -911,8 +914,8 @@ impl<'s> Property<'s> for Judging<'_, '_> {
                     .constructor_mentions(check.work(), node.mention())
                     .len();
                 Ok(Some(
-                    (0..count)
-                        .map(|number| alone == Some(number as u32))
+                    ConstructorNumber::each(count)
+                        .map(|number| alone == Some(number))
                         .collect(),
                 ))
             }
@@ -1151,9 +1154,10 @@ impl<'s> Judging<'_, '_> {
             DepthBinder::Natural => self.bounds.push(Bound::Number(bound)),
             DepthBinder::Bound => {
                 let bound = check.weak_head(bound)?;
-                match check.evaluating(|machine, work| machine.taken(work, bound))? {
-                    Some((0, _)) => self.bounds.push(Bound::Top),
-                    Some((_, fields)) if fields.count() == 1 => {
+                let taken = check.evaluating(|machine, work| machine.taken(work, bound))?;
+                match taken.map(|(number, fields)| (BoundForm::of_number(number), fields)) {
+                    Some((Some(BoundForm::Top), _)) => self.bounds.push(Bound::Top),
+                    Some((Some(BoundForm::At), fields)) if fields.count() == 1 => {
                         let at = check
                             .state()
                             .region()

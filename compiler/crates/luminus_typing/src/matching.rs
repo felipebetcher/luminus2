@@ -90,6 +90,7 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
+use luminus_terms::ConstructorNumber;
 use luminus_terms::{Branch, Class, Declaration, Known, Name, Term, Variable};
 use luminus_work::for_rules::WorkForRules;
 
@@ -254,7 +255,7 @@ pub struct AskingStated {
 /// states is taken: where the statement stands, and the value as a
 /// subject of the count.
 pub struct Stating {
-    constructor: u32,
+    constructor: ConstructorNumber,
     expected: Value,
     at: StatementAt,
     subject: Subject,
@@ -284,16 +285,16 @@ pub struct Split<K> {
     taken: Option<u32>,
     former: RigidNode,
     constructors: Vec<Mention>,
-    own: Vec<u32>,
+    own: Vec<ConstructorNumber>,
     default: bool,
     /// The constructor a statement takes the value apart by: the rest
     /// of its sequence is its branch.
-    but: Option<u32>,
+    but: Option<ConstructorNumber>,
     /// The constructors asked in turn, and how many were; one past them
     /// is the default branch.
-    numbers: Vec<u32>,
+    numbers: Vec<ConstructorNumber>,
     next: usize,
-    written: Vec<(u32, Branch)>,
+    written: Vec<(ConstructorNumber, Branch)>,
     otherwise: Option<Branch>,
     fitting: usize,
     kind: K,
@@ -379,7 +380,7 @@ pub struct OfMatch {
 /// type expected of its sequence, which each other branch has, and the
 /// terms of the value and of the type it states.
 pub struct OfTake {
-    constructor: u32,
+    constructor: ConstructorNumber,
     expected: Value,
     type_term: Term,
     /// Where what the other branches hold begins among the holdings of
@@ -599,7 +600,7 @@ impl<'s> Typing<'s> {
     fn enter_constructor(
         &mut self,
         former: RigidNode,
-        (constructor, number): (Mention, u32),
+        (constructor, number): (Mention, ConstructorNumber),
         has_branch: bool,
         (scrutinee_type, scrutinee, taken): (Value, Value, Option<u32>),
         environment: Environment,
@@ -1089,7 +1090,11 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and for a type no typed term has.
-    pub fn fields_at(&mut self, type_: Value, number: u32) -> Result<Option<Telescope>, Wrong> {
+    pub fn fields_at(
+        &mut self,
+        type_: Value,
+        number: ConstructorNumber,
+    ) -> Result<Option<Telescope>, Wrong> {
         let Value::Rigid(former) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -1101,7 +1106,7 @@ impl<'s> Typing<'s> {
         };
         let Some(constructor) =
             self.state()
-                .constructor_mention(self.work(), former.mention(), number as usize)
+                .constructor_mention(self.work(), former.mention(), number)
         else {
             return Ok(None);
         };
@@ -1150,19 +1155,23 @@ impl<'s> Typing<'s> {
 
 /// The constructors a rule asks in turn: those with a branch of their
 /// own where there is a default branch, every one otherwise.
-fn asked_in_turn(own: &[u32], default: bool, count: usize) -> Vec<u32> {
+fn asked_in_turn(own: &[ConstructorNumber], default: bool, count: usize) -> Vec<ConstructorNumber> {
     if default {
         own.to_vec()
     } else {
-        (0..count as u32).collect()
+        ConstructorNumber::each(count).collect()
     }
 }
 
 /// Refuses unless the constructors with a branch of their own are in
 /// order and of the type, and the one a statement takes, `but`, is of
 /// the type and has none.
-fn branches_stand(own: &[u32], but: Option<u32>, count: usize) -> Result<(), Wrong> {
-    let out = |number: u32| number as usize >= count;
+fn branches_stand(
+    own: &[ConstructorNumber],
+    but: Option<ConstructorNumber>,
+    count: usize,
+) -> Result<(), Wrong> {
+    let out = |number: ConstructorNumber| ConstructorNumber::each(count).all(|each| each != number);
     if !own.is_sorted_by(|one, other| one < other)
         || own.last().is_some_and(|last| out(*last))
         || but.is_some_and(|but| out(but) || own.binary_search(&but).is_ok())
@@ -1199,7 +1208,7 @@ impl<'s> Typing<'s> {
         node: Fresh,
         scrutinee: Typed,
         subject: &Subject,
-        own: Vec<u32>,
+        own: Vec<ConstructorNumber>,
         default: bool,
     ) -> Rule<InAttempt<AskingMotive>> {
         let environment = self.work().environment(node);
@@ -1282,8 +1291,8 @@ impl<'s> Typing<'s> {
         sequence: &crate::forms::Sequence,
         value: Typed,
         subject: Subject,
-        constructor: u32,
-        own: Vec<u32>,
+        constructor: ConstructorNumber,
+        own: Vec<ConstructorNumber>,
         default: bool,
     ) -> Rule<InAttempt<AskingStated>> {
         // The other branches give the value of the sequence, which has a
@@ -1344,7 +1353,7 @@ impl<'s> Typing<'s> {
         &mut self,
         former: RigidNode,
         constructors: &[Mention],
-        numbers: &[u32],
+        numbers: &[ConstructorNumber],
         (scrutinee, scrutinee_type): (Value, Value),
     ) -> Result<Vec<Exclusion>, Wrong> {
         let parameters = self.state().parameters(self.work(), former.global())?;
@@ -1356,9 +1365,7 @@ impl<'s> Typing<'s> {
             .map(|&number| {
                 Ok(Exclusion {
                     former,
-                    constructor: *constructors
-                        .get(number as usize)
-                        .ok_or(Wrong::BranchCount)?,
+                    constructor: *number.item(constructors).ok_or(Wrong::BranchCount)?,
                     scrutinee,
                     scrutinee_type,
                 })
@@ -1592,10 +1599,7 @@ impl<'s, K: SplitKind> Split<K> {
                 continue;
             }
             let has_branch = self.own.binary_search(&number).is_ok();
-            let constructor = *self
-                .constructors
-                .get(number as usize)
-                .ok_or(Wrong::BranchCount)?;
+            let constructor = *number.item(&self.constructors).ok_or(Wrong::BranchCount)?;
             let subject = (self.scrutinee_type, self.scrutinee, self.taken);
             let entry = check.enter_constructor(
                 self.former,
@@ -2002,7 +2006,9 @@ impl<'s> Respecting {
     /// cast is between two types that convert and is its value, which
     /// gives the plain form of the rule.
     fn begin(split: Box<Split<OfMatch>>, check: &mut Typing<'s>) -> Rule<MatchEnds> {
-        let class = *split.constructors.first().ok_or(Wrong::malformed())?;
+        let [class] = split.constructors[..] else {
+            return Err(Wrong::malformed().into());
+        };
         let first = split.written.first().map(|(_, branch)| *branch);
         let given = split.former.arguments().unwrap_or(Arguments::NONE);
         let argument = |check: &Typing<'s>, position| {
@@ -2203,9 +2209,8 @@ impl<'s> InAttempt<Rest> {
         let sequence = sequence.open(check)?;
         let before = check.refinement();
         let constructor = split.kind.constructor;
-        let mention = *split
-            .constructors
-            .get(constructor as usize)
+        let mention = *constructor
+            .item(&split.constructors)
             .ok_or(Wrong::BranchCount)?;
         let fitted = check.fit::<Refusal>(
             split.former,

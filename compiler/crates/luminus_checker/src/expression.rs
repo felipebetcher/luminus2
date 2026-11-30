@@ -1031,7 +1031,8 @@ fn initialized(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopp
     let takes_its_type = match constructor {
         // `.Uninitialized` and `.Initialized(v)` are of `Content`.
         Some(Some(name))
-            if matches!(statement.token_text(name), "Uninitialized" | "Initialized") =>
+            if luminus_rules::enumerations::ContentForm::NAMES
+                .contains(&statement.token_text(name)) =>
         {
             return Ok(None);
         }
@@ -1045,8 +1046,9 @@ fn initialized(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopp
                 | Expression::Tuple { .. }
         ),
     };
+    let initialized = luminus_rules::enumerations::ContentForm::Initialized.number();
     if takes_its_type {
-        return construct_numbered(check, node, expected, 1, move |check, asked| {
+        return construct_numbered(check, node, expected, initialized, move |check, asked| {
             check_against(check, node, asked)
         })
         .map(Some);
@@ -1072,7 +1074,7 @@ fn initialized(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopp
     }
     // A value of the full type is packed where the content is of some
     // value of it.
-    construct_numbered(check, node, expected, 1, move |check, asked| {
+    construct_numbered(check, node, expected, initialized, move |check, asked| {
         if crate::some::packs(check, part.type_(), asked.type_())? {
             return crate::some::packed(check, node, part, asked);
         }

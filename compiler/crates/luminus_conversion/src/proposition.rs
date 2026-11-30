@@ -90,7 +90,12 @@ impl<'s> Converting<'s> {
         }
         let closure = self.state().region()[closure];
         let branch = self.evaluating(|machine, work| {
-            machine.enter_branch(work, closure, Arm::Constructor(0), &fields)
+            machine.enter_branch(
+                work,
+                closure,
+                Arm::Constructor(luminus_terms::ConstructorNumber::ONLY),
+                &fields,
+            )
         })?;
         Ok(Some(Stepped::kept(spine, waiting, branch)))
     }

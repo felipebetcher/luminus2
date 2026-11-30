@@ -35,7 +35,9 @@ macro_rules! roles {
     (@expected $type_:literal { $($number:literal : $constructor:literal),* $(,)? }) => {
         Some(Expected {
             type_: $type_,
-            constructors: &[$(($number, $constructor)),*],
+            constructors: const {
+                &[$((luminus_rules::terms::ConstructorNumber::of_raw($number), $constructor)),*]
+            },
         })
     };
     ($($variant:ident = $name:literal
@@ -112,6 +114,10 @@ roles! {
     ThreadId = "ThreadId": "ghost Type",
     FirstThread = "first": "ThreadId",
     Bound = "Bound": "ghost Type",
+    // Who opens an invariant, which the count reads by the place of its
+    // constructors (`luminus_values`, `enumerations.rs`), and the token of
+    // one open, of that kind.
+    InvariantKind = "Kind": "ghost Type" { 1: "function (thread: ThreadId) -> Kind", 2: "function (cells: List(Pointer(FixedInteger(.Unsigned, .Bits64)))) -> Kind" },
     Mask = "Mask",
     Signal = "Signal": "ghost Type",
     Device = "Device",
@@ -166,7 +172,7 @@ roles! {
     EqualContentsGiveEqualArrays = "equal_contents_give_equal_arrays": "function (T: linear Type = _, n: Natural = _, a: ghost Array(T, n) = _, b: ghost Array(T, n) = _, same: Equal(T = List(Content(T)), a, b)) -> a == b",
     // The token of an invariant that is open, and the instructions of the
     // target an atomic region admits (`luminus_rules`, `replay/region.rs`).
-    Opened = "Opened",
+    Opened = "Opened": "function (name: _, kind: Kind, thread: ThreadId, bound: Bound) -> tracked Type",
     Fence = "fence",
     Load = "load",
     Store = "store",
@@ -502,7 +508,7 @@ pub fn declared(statements: &[Statement<'_>]) -> Vec<(Role, u32)> {
 #[derive(Clone, Copy, Debug)]
 pub struct Expected {
     pub type_: &'static str,
-    pub constructors: &'static [(u32, &'static str)],
+    pub constructors: &'static [(luminus_rules::terms::ConstructorNumber, &'static str)],
 }
 
 impl Role {

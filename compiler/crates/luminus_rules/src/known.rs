@@ -16,7 +16,9 @@
 //! Time: O(the binders and the constructors of the member) to check a
 //! shape, once for each block; O(1) to ask what a member is.
 
-use crate::enumerations::{BoundForm, IntegerForm, ListForm};
+use crate::enumerations::{
+    BoundForm, IntegerForm, InvariantKind, ListForm, NaturalForm, OptionForm,
+};
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_typing::for_rules::TypingForRules;
 use luminus_work::for_rules::WorkForRules;
@@ -691,7 +693,7 @@ impl<'s> Check<'s> {
                     }
                     // The unsigned sign, with no argument.
                     let sign = self.state_mut().by_rule(sign)?;
-                    let number = crate::enumerations::Sign::Unsigned.number() as usize;
+                    let number = crate::enumerations::Sign::Unsigned.number();
                     let Some(unsigned) =
                         self.state().constructor_mention(self.work(), sign, number)
                     else {
@@ -758,11 +760,14 @@ impl<'s> Check<'s> {
         let of = self.state_mut().bare(natural)?;
         let type_ = Value::Rigid(of);
         let function = self.state_mut().defined(global)?;
-        let zero =
-            self.evaluating(|machine, work| machine.constructed(work, of, 0, Arguments::NONE))?;
+        let zero = self.evaluating(|machine, work| {
+            machine.constructed(work, of, NaturalForm::Zero.number(), Arguments::NONE)
+        })?;
         let next = |check: &mut Self, value| {
             let arguments = check.state_mut().run_of(&[value]);
-            check.evaluating(|machine, work| machine.constructed(work, of, 1, arguments))
+            check.evaluating(|machine, work| {
+                machine.constructed(work, of, NaturalForm::Successor.number(), arguments)
+            })
         };
         let at = |check: &mut Self, function, values: &[Value]| {
             let arguments = check.state_mut().run_of(values);
@@ -905,8 +910,8 @@ impl<'s> Check<'s> {
                         machine.constructed(work, integer, constructor, arguments)
                     })
                 };
-                let non_negative = IntegerForm::NonNegative.number() as usize;
-                let negative = IntegerForm::Negative.number() as usize;
+                let non_negative = IntegerForm::NonNegative.number();
+                let negative = IntegerForm::Negative.number();
                 equations.push((
                     at(self, function, &[a, zero])?,
                     signed(self, non_negative, a)?,
@@ -958,7 +963,14 @@ impl<'s> Check<'s> {
         if !matches!(self.weak_head(type_)?, Value::Sort(..)) {
             return Ok(false);
         }
-        let [zero, successor] = self.constructor_types(global)?[..] else {
+        let types = self.constructor_types(global)?;
+        if types.len() != NaturalForm::NAMES.len() {
+            return Ok(false);
+        }
+        let (Some(&zero), Some(&successor)) = (
+            NaturalForm::Zero.number().item(&types),
+            NaturalForm::Successor.number().item(&types),
+        ) else {
             return Ok(false);
         };
         if !self.is_bare(zero, global)? {
@@ -1063,8 +1075,12 @@ impl<'s> Check<'s> {
         if types.len() != ListForm::NAMES.len() {
             return Ok(false);
         }
-        let empty = types[ListForm::Nil.number() as usize];
-        let prepend = types[ListForm::Prepend.number() as usize];
+        let (Some(&empty), Some(&prepend)) = (
+            ListForm::Nil.number().item(&types),
+            ListForm::Prepend.number().item(&types),
+        ) else {
+            return Ok(false);
+        };
         let Some((_, own, result)) = self.opened_binders(empty, 1)? else {
             return Ok(false);
         };
@@ -1099,8 +1115,12 @@ impl<'s> Check<'s> {
         if types.len() != ContentForm::NAMES.len() {
             return Ok(false);
         }
-        let empty = types[ContentForm::Uninitialized.number() as usize];
-        let initialized = types[ContentForm::Initialized.number() as usize];
+        let (Some(&empty), Some(&initialized)) = (
+            ContentForm::Uninitialized.number().item(&types),
+            ContentForm::Initialized.number().item(&types),
+        ) else {
+            return Ok(false);
+        };
         let Some((_, own, result)) = self.opened_binders(empty, 1)? else {
             return Ok(false);
         };
@@ -1199,16 +1219,16 @@ impl<'s> Check<'s> {
             let arguments = check.state_mut().run_of(values);
             check.evaluating(|machine, work| machine.constructed(work, of, number, arguments))
         };
-        let zero = built(self, natural, 0, &[])?;
-        let after = built(self, natural, 1, &[count])?;
+        let zero = built(self, natural, NaturalForm::Zero.number(), &[])?;
+        let after = built(self, natural, NaturalForm::Successor.number(), &[count])?;
         let none = at(self, &[element, zero, item])?;
-        let empty = built(self, list, ListForm::Nil.number() as usize, &[element])?;
+        let empty = built(self, list, ListForm::Nil.number(), &[element])?;
         let more = at(self, &[element, after, item])?;
         let fewer = at(self, &[element, count, item])?;
         let prepended = built(
             self,
             list,
-            ListForm::Prepend.number() as usize,
+            ListForm::Prepend.number(),
             &[element, item, fewer],
         )?;
         Ok(self.same(none, empty)? && self.same(more, prepended)?)
@@ -1369,7 +1389,15 @@ impl<'s> Check<'s> {
         if !self.is_bare(types[1], kind)? {
             return Ok(false);
         }
-        let [atomic, local, sequential] = self.constructor_types(kind)?[..] else {
+        let types = self.constructor_types(kind)?;
+        if types.len() != InvariantKind::NAMES.len() {
+            return Ok(false);
+        }
+        let (Some(&atomic), Some(&local), Some(&sequential)) = (
+            InvariantKind::Atomic.number().item(&types),
+            InvariantKind::Local.number().item(&types),
+            InvariantKind::Sequential.number().item(&types),
+        ) else {
             return Ok(false);
         };
         if !self.is_bare(atomic, kind)? {
@@ -1426,8 +1454,12 @@ impl<'s> Check<'s> {
         if constructors.len() != BoundForm::NAMES.len() {
             return Ok(false);
         }
-        let top = constructors[BoundForm::Top.number() as usize];
-        let at = constructors[BoundForm::At.number() as usize];
+        let (Some(&top), Some(&at)) = (
+            BoundForm::Top.number().item(&constructors),
+            BoundForm::At.number().item(&constructors),
+        ) else {
+            return Ok(false);
+        };
         Ok(self.is_bare(top, bound)?
             && matches!(self.opened_binders(at, 1)?, Some((_, _, result)) if self.is_bare(result, bound)?))
     }
@@ -2268,7 +2300,10 @@ impl<'s> Check<'s> {
         if !self.has_fields(kind, &counts)? {
             return Ok(false);
         }
-        let number = self.constructor_types(kind)?[0];
+        let types = self.constructor_types(kind)?;
+        let Some(&number) = ScalarKind::Number { signed: () }.number().item(&types) else {
+            return Ok(false);
+        };
         let Some((fields, _, _)) = self.opened_binders(number, 1)? else {
             return Ok(false);
         };
@@ -2535,8 +2570,15 @@ impl<'s> Check<'s> {
         let Some((_, 1)) = self.former_type(former)? else {
             return Ok(false);
         };
+        // Read as an `Option`, through its table.
         let constructors = self.constructor_types(former)?;
-        let [none, some] = constructors[..] else {
+        if constructors.len() != OptionForm::NAMES.len() {
+            return Ok(false);
+        }
+        let (Some(&none), Some(&some)) = (
+            OptionForm::None.number().item(&constructors),
+            OptionForm::Some.number().item(&constructors),
+        ) else {
             return Ok(false);
         };
         // Each constructor is read with the parameter: `None` of it

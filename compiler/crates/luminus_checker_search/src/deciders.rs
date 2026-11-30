@@ -72,6 +72,7 @@
 //! the proof.
 
 use luminus_rules::Nesting;
+use luminus_rules::terms::ConstructorNumber;
 use std::rc::Rc;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
@@ -1657,7 +1658,12 @@ fn one_constructor_built<'s>(
     // The fields, each at the fields before it.
     let mut fields = Vec::new();
     loop {
-        let Some(at) = luminus_checker_asking::unify::constructor_fields(check, type_, 0, &fields)?
+        let Some(at) = luminus_checker_asking::unify::constructor_fields(
+            check,
+            type_,
+            ConstructorNumber::ONLY,
+            &fields,
+        )?
         else {
             return Ok(Err(Answer::NotMine));
         };

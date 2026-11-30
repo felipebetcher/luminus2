@@ -19,7 +19,7 @@ use crate::value::Refinement;
 use crate::value::RigidNode;
 use crate::value::Value;
 use luminus_terms::Class;
-use luminus_terms::Declaration;
+use luminus_terms::{ConstructorNumber, Declaration};
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Refusal;
 use luminus_work::run::Wrong;
@@ -36,7 +36,7 @@ impl<'s> Converting<'s> {
     /// # Errors
     ///
     /// The unknown the type, an index or a field waits on.
-    pub fn alone(&mut self, type_: Value) -> Result<Option<u32>, Refusal> {
+    pub fn alone(&mut self, type_: Value) -> Result<Option<ConstructorNumber>, Refusal> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -51,12 +51,12 @@ impl<'s> Converting<'s> {
             .state()
             .constructor_mentions(self.work(), former.mention());
         if let [constructor] = constructors[..] {
-            let built = self.constructor_built(former, 0, constructor)?;
-            return Ok((built != crate::built::Built::Never).then_some(0));
+            let only = ConstructorNumber::ONLY;
+            let built = self.constructor_built(former, only, constructor)?;
+            return Ok((built != crate::built::Built::Never).then_some(only));
         }
         let mut alone = None;
-        for (number, constructor) in constructors.into_iter().enumerate() {
-            let number = number as u32;
+        for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
             if self.constructor_built(former, number, constructor)? == crate::built::Built::Never {
                 continue;
             }

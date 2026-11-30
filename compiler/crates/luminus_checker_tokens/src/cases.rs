@@ -85,7 +85,7 @@ struct Scrutinee {
     value: Value,
     variable: Local,
     type_: Value,
-    numbers: Vec<u32>,
+    numbers: Vec<luminus_rules::terms::ConstructorNumber>,
 }
 
 impl Scrutinee {
@@ -301,7 +301,7 @@ fn scrutinee(
             numbers: Vec::new(),
         };
         let mut numbers = Vec::with_capacity(count);
-        for number in 0..count as u32 {
+        for number in luminus_rules::terms::ConstructorNumber::each(count) {
             if under_fitting(check, &scrutinee, number, |_| Ok(()))?.is_some() {
                 numbers.push(number);
             }
@@ -371,7 +371,7 @@ fn sides(check: &mut Tokens<'_>, value: Value) -> Stopping<Vec<Value>> {
 fn under_fitting<'s, L: crate::layer::ReachesTokens<'s>, T>(
     check: &mut L,
     scrutinee: &Scrutinee,
-    number: u32,
+    number: luminus_rules::terms::ConstructorNumber,
     ask: impl FnOnce(&mut L) -> Stopping<T>,
 ) -> Stopping<Option<T>> {
     let environment = check.tokens().writer().environment_now();
@@ -391,7 +391,7 @@ fn under_fitting<'s, L: crate::layer::ReachesTokens<'s>, T>(
 fn under<'s, L: crate::layer::ReachesTokens<'s>, T>(
     check: &mut L,
     scrutinee: &Scrutinee,
-    number: u32,
+    number: luminus_rules::terms::ConstructorNumber,
     ask: impl FnOnce(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
     match under_fitting(check, scrutinee, number, ask)? {

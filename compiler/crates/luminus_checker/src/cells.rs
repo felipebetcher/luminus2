@@ -583,7 +583,7 @@ pub(crate) fn field_of(
     node: Node,
     at: luminus_rules::Typed,
     name: Token,
-    known: Option<u32>,
+    known: Option<luminus_rules::terms::ConstructorNumber>,
 ) -> Stopping<Field> {
     let written = check.state.statement().token_text(name);
     let Some(of) = check.pointed(at.type_())? else {

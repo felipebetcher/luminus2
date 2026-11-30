@@ -74,7 +74,7 @@
 use crate::layer::Aside as _;
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
-use luminus_terms::{Class, Declaration, Polarities, Polarity};
+use luminus_terms::{Class, ConstructorNumber, Declaration, Polarities, Polarity};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::class::TypeClass;
@@ -128,7 +128,7 @@ pub enum Shape {
 
 /// Where a field is: the former, the number of its constructor, and the
 /// number of the field.
-pub type FieldPlace = (Global, u32, u32);
+pub type FieldPlace = (Global, ConstructorNumber, u32);
 
 /// A part of a type: its type, the polarity it stands at, and the mark of
 /// its binder. An argument of a declared former for a binder that is no
@@ -449,8 +449,10 @@ impl<'s> Converting<'s> {
                 let constructors = self
                     .state()
                     .constructor_mentions(self.work(), node.mention());
-                for (number, constructor) in constructors.into_iter().enumerate() {
-                    let of = Some((node.global(), number as u32));
+                for (number, constructor) in
+                    ConstructorNumber::each(constructors.len()).zip(constructors)
+                {
+                    let of = Some((node.global(), number));
                     if let (Some(telescope), _) = self.fields_of(node, constructor)?
                         && self.each_field(telescope, of, each)?
                     {
@@ -510,7 +512,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn each_field(
         &mut self,
         telescope: crate::telescope::Telescope,
-        of: Option<(Global, u32)>,
+        of: Option<(Global, ConstructorNumber)>,
         each: &mut EachPart<'_, 's>,
     ) -> Rule<bool> {
         let chosen = self.walking.chosen.len();
@@ -523,7 +525,7 @@ impl<'s> Converting<'s> {
     fn each_field_chosen(
         &mut self,
         mut telescope: crate::telescope::Telescope,
-        of: Option<(Global, u32)>,
+        of: Option<(Global, ConstructorNumber)>,
         each: &mut EachPart<'_, 's>,
     ) -> Rule<bool> {
         let mut number = 0;
@@ -715,16 +717,16 @@ impl<'s> Converting<'s> {
             .constructor_mentions(self.work(), node.mention());
         let read = property.constructors_read(self, node)?;
         let mut sum: Option<P::Answer> = None;
-        for (number, constructor) in constructors.into_iter().enumerate() {
+        for (number, constructor) in ConstructorNumber::each(constructors.len()).zip(constructors) {
             if read
                 .as_ref()
-                .is_some_and(|read| !read.get(number).copied().unwrap_or(true))
+                .is_some_and(|read| !number.item(read).copied().unwrap_or(true))
             {
                 continue;
             }
             let mut product = property.start(shape);
             if let (Some(telescope), _) = self.fields_of(node, constructor)? {
-                let of = Some((node.global(), number as u32));
+                let of = Some((node.global(), number));
                 self.each_field(telescope, of, &mut |check, part| {
                     check.join_part(property, &mut product, part)
                 })?;
@@ -810,9 +812,7 @@ impl<'s> Converting<'s> {
         type Branch = (Arm, Vec<Value>, Option<Value>);
         let mut arms: Vec<Branch> = Vec::new();
         for (number, _) in written {
-            let constructor = *constructors
-                .get(number as usize)
-                .ok_or(Wrong::malformed())?;
+            let constructor = *number.item(&constructors).ok_or(Wrong::malformed())?;
             let constructed = self.constructed(former, constructor, closure.environment())?;
             let bound: Vec<Value> = constructed
                 .fields

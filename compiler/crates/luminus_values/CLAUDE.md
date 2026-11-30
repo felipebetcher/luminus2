@@ -46,7 +46,7 @@ function's type calls through it are the rules' tables.
 - `holds.rs` is what a definition holds that may not end, read from what
   its block states, which evaluation reads to leave such a one unopened.
 - `enumerations.rs` is the types of the library whose constructors a
-  rule reads by their place.
+  rule reads or builds by their place.
 - `limits.rs` is what evaluation refuses (`Wrong`), the budgets
   (`Budget`), what evaluation spends (`Bounds`) and its shortcuts.
 
@@ -202,10 +202,12 @@ one another.
 - `shape.rs` is the shape of a value as it stands, each node numbered
   once in a table, so that two values of one shape are found as one;
   the reading of numbers finds a value and an atom by it.
-- `enumerations.rs` is the types of the library whose constructors no
-  shape tells apart and a rule reads by their place: `Sign`, `Width`,
-  `Precision`, `Bool`, the `Integer` and `Result`, each an enum of one
-  table that numbers and names them, which every rule reads through. The
+- `enumerations.rs` is the types of the library whose constructors a
+  rule reads or builds by their place, each an enum of one table that
+  numbers and names them, which every rule reads through: a
+  constructor's number is a `ConstructorNumber` (`luminus_terms`), which
+  no literal matches and which the table alone makes from a number. The
   role of each type checks the library lists those names in that order
   (`luminus_checker_state`, `roles.rs`, `constructor_names`), and the
-  structure test that each table is checked there.
+  structure test that each table is checked there and that no other
+  place reads or makes a number (`RAW_CONSTRUCTOR_NUMBERS`).

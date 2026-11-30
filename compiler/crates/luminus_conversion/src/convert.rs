@@ -214,7 +214,7 @@
 
 use luminus_terms::Read as _;
 use luminus_terms::Unknown;
-use luminus_terms::{Declaration, Kinded, Known, OneKind, Term};
+use luminus_terms::{ConstructorNumber, Declaration, Kinded, Known, OneKind, Term};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::arithmetic::Cancelled;
@@ -575,7 +575,7 @@ struct ReadsRest<A> {
 struct TakesRest<A> {
     former: crate::value::RigidNode,
     constructors: Vec<crate::value::Mention>,
-    arms: Vec<u32>,
+    arms: Vec<ConstructorNumber>,
     cursor: Cursor,
     left: (Closure, u32),
     right: (Closure, u32),
@@ -2732,7 +2732,7 @@ impl<'s> Converting<'s> {
         // enough to take both up at.
         if default
             && let Some(left_out) =
-                (0..constructors.len() as u32).find(|number| !arms.contains(number))
+                ConstructorNumber::each(constructors.len()).find(|number| !arms.contains(number))
         {
             arms.push(left_out);
         }
@@ -2758,7 +2758,7 @@ impl<'s> Converting<'s> {
             return self.matches_end(rest.answer);
         };
         let number = rest.arms[at as usize];
-        let Some(&constructor) = rest.constructors.get(number as usize) else {
+        let Some(&constructor) = number.item(&rest.constructors) else {
             return Err(Wrong::malformed());
         };
         let built = self.constructed(rest.former, constructor, Environment::EMPTY)?;
@@ -2821,7 +2821,7 @@ impl<'s> Converting<'s> {
         let scrutinee = self.state_mut().values().local(type_);
         let mut arms = vec![(Arm::Motive, vec![scrutinee])];
         for (number, fields) in branches {
-            let Some(&constructor) = constructors.get(number as usize) else {
+            let Some(&constructor) = number.item(&constructors) else {
                 return Err(Wrong::malformed());
             };
             let mut variables = Vec::new();

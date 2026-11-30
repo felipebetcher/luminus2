@@ -34,6 +34,8 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::Nesting;
+use luminus_rules::enumerations::DecisionForm;
+use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Local, ProofCase, ProofPart, ProofStep, Value};
 
 use crate::deciders::{Answer, Failure, Goal, Proof};
@@ -43,7 +45,7 @@ use luminus_checker_state::checker::Stopping;
 /// A case of the disjunction: its number, and its fields, each a new
 /// variable and its type.
 struct Case {
-    number: usize,
+    number: ConstructorNumber,
     fields: Vec<(Local, Value)>,
 }
 
@@ -136,7 +138,7 @@ fn cases(check: &mut Searching<'_>, type_: Value) -> Stopping<Option<Vec<Case>>>
         _ => return Ok(None),
     };
     let mut found = Vec::with_capacity(count);
-    for number in 0..count {
+    for number in ConstructorNumber::each(count) {
         let mut fields: Vec<(Local, Value)> = Vec::new();
         loop {
             let given: Vec<Value> = fields
@@ -306,7 +308,8 @@ impl Chain<'_, '_> {
         let variable = check.proof_binder(decision_type);
         let environment = check.writer().environment_now();
         let type_ = self.type_;
-        let asked = (decision_type, Value::Local(variable), 0, environment);
+        let yes = DecisionForm::Yes.number();
+        let asked = (decision_type, Value::Local(variable), yes, environment);
         let probed = luminus_rules::Typing::probing(check, asked, |check, probe| {
             let Some(bound) = single_field(check, probe)? else {
                 return Ok(None);
@@ -340,7 +343,7 @@ impl Chain<'_, '_> {
                 };
                 match branch? {
                     Ok(proof) => branches.push(ProofCase {
-                        number: 0,
+                        number: yes,
                         fields: bound.fields,
                         hypotheses: bound.hypotheses,
                         steps: proof.steps,
@@ -363,7 +366,7 @@ impl Chain<'_, '_> {
         Ok(Some((
             decision_type,
             Value::Local(variable),
-            1,
+            DecisionForm::No.number(),
             environment,
         )))
     }
@@ -445,7 +448,7 @@ impl<'s> luminus_rules::ProbesInTurn<Searching<'s>> for Chain<'_, '_> {
         self.inner = Some(match (branch, level.no.take()) {
             (Ok(proof), Some(bound)) => {
                 level.branches.push(ProofCase {
-                    number: 1,
+                    number: DecisionForm::No.number(),
                     fields: bound.fields,
                     hypotheses: bound.hypotheses,
                     steps: proof.steps,

@@ -13,6 +13,7 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
+use luminus_terms::ConstructorNumber;
 use luminus_terms::Unknown;
 use luminus_work::for_rules::WorkForRules;
 use std::sync::Arc;
@@ -233,14 +234,14 @@ pub enum StatementShape {
         value: Value,
         /// The type of the sequence, as the statement states it.
         type_: Value,
-        constructor: u32,
+        constructor: ConstructorNumber,
         names: Vec<Option<String>>,
         bindings: Vec<Value>,
         /// How many of the last names are hypotheses.
         hypotheses: usize,
         /// The other constructors that have a branch, each with how many
         /// fields its branch binds, in order.
-        others: Vec<(u32, usize)>,
+        others: Vec<(ConstructorNumber, usize)>,
         default: bool,
         arms: Arms,
     },
@@ -677,7 +678,10 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Malformed` where the closure is of no `match`.
-    pub(crate) fn branches(&self, closure: Closure) -> Result<(Vec<(u32, usize)>, bool), Wrong> {
+    pub(crate) fn branches(
+        &self,
+        closure: Closure,
+    ) -> Result<(Vec<(ConstructorNumber, usize)>, bool), Wrong> {
         Ok(self
             .state()
             .match_branches(self.work(), self.match_of(closure))?)
@@ -1387,7 +1391,8 @@ impl<'s> Typing<'s> {
                     .map(|at| text(self, names.get(at)))
                     .collect();
                 let hypotheses: Vec<luminus_terms::Term> = hypotheses.iter().collect();
-                let others: Vec<(u32, luminus_terms::Branch)> = others.iter().collect();
+                let others: Vec<(ConstructorNumber, luminus_terms::Branch)> =
+                    others.iter().collect();
                 let arms = Arms {
                     sequence: closure,
                     cursor: at,
@@ -1446,7 +1451,7 @@ impl<'s> Typing<'s> {
                             match self.state().constructor_mention(
                                 self.work(),
                                 former.mention(),
-                                constructor as usize,
+                                constructor,
                             ) {
                                 Some(mention) => self.fields_of(former, mention)?.0,
                                 None => None,
@@ -1474,7 +1479,7 @@ impl<'s> Typing<'s> {
                     &hypotheses,
                     &mut reader.sequence,
                 )?);
-                let others: Vec<(u32, usize)> = others
+                let others: Vec<(ConstructorNumber, usize)> = others
                     .iter()
                     .map(|&(number, branch)| {
                         let form =

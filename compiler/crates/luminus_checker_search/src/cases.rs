@@ -91,6 +91,8 @@
 use luminus_checker_asking::shapes::ConstructorHead;
 use luminus_checker_asking::shapes::Former;
 use luminus_rules::Nesting;
+use luminus_rules::enumerations::DecisionForm;
+use luminus_rules::terms::ConstructorNumber;
 use std::rc::Rc;
 
 use luminus_rules::{
@@ -378,7 +380,7 @@ fn bounds(check: &mut Searching<'_>, atom: Value) -> Stopping<Option<Bounds>> {
     let environment = check.writer().environment_now();
     let mut least: Option<(Vec<u32>, Value)> = None;
     let mut greatest: Option<(Vec<u32>, Value)> = None;
-    for number in 0..count as u32 {
+    for number in luminus_rules::terms::ConstructorNumber::each(count) {
         let asked = (type_, Value::Local(variable), number, environment);
         let Some(words) =
             luminus_rules::Typing::probing(check, asked, |check, _| match check.weak_head(atom) {
@@ -566,7 +568,7 @@ fn split_variable(
         .collect();
     let environment = check.writer().environment_now();
     let mut branches = Vec::with_capacity(count);
-    for number in 0..count as u32 {
+    for number in luminus_rules::terms::ConstructorNumber::each(count) {
         if !spent(check, goal)? {
             return Ok(Answer::Fails(Failure::Stopped(Budget::Splits)));
         }
@@ -755,7 +757,8 @@ fn split_decision(
     let variable = check.proof_binder(decision_type);
     let environment = check.writer().environment_now();
     let mut branches = Vec::with_capacity(2);
-    for number in 0..2u32 {
+    for form in DecisionForm::ALL {
+        let number = form.number();
         if !spent(check, goal)? {
             return Ok(Some(Answer::Fails(Failure::Stopped(Budget::Splits))));
         }
@@ -804,7 +807,11 @@ fn split_decision(
             Answer::Fails(Failure::Refuted(refutation)) => {
                 // The case is whether the proposition holds.
                 let name = luminus_checker_report::printer::printed(check, proposition);
-                let case = ["holds", "does not hold"][number as usize].to_owned();
+                let case = match form {
+                    DecisionForm::Yes => "holds",
+                    DecisionForm::No => "does not hold",
+                }
+                .to_owned();
                 let asked = luminus_checker_report::printer::printed(check, goal.type_());
                 return Ok(Some(in_case(check, refutation, (name, Some(case)), asked)));
             }
@@ -857,7 +864,7 @@ pub(crate) fn inverse(
     };
     let environment = check.writer().environment_now();
     let mut heads: Vec<ConstructorHead> = Vec::with_capacity(count);
-    for number in 0..count as u32 {
+    for number in luminus_rules::terms::ConstructorNumber::each(count) {
         let asked = (type_, Value::Local(variable), number, environment);
         let Some(head) =
             luminus_rules::Typing::probing(check, asked, |check, _| constructor_head(check, call))?
@@ -947,9 +954,14 @@ fn generalized(
         &[type_, scrutinee, scrutinee],
     )?
     .0;
-    let reflexivity = luminus_checker_asking::unify::constructor_fields(check, reflexive, 0, &[])?
-        .and_then(|at| at.value)
-        .ok_or(luminus_rules::Wrong::malformed())?;
+    let reflexivity = luminus_checker_asking::unify::constructor_fields(
+        check,
+        reflexive,
+        ConstructorNumber::ONLY,
+        &[],
+    )?
+    .and_then(|at| at.value)
+    .ok_or(luminus_rules::Wrong::malformed())?;
     // A value of another type than the variable, an array taken over by
     // the list of its cells, is no scrutinee of the rule of a `match`:
     // the proof is the function of the variable, its equation and the

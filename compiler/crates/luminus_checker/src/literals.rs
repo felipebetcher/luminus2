@@ -263,9 +263,13 @@ pub(crate) fn number(
         Numeric::Integer => {
             let (constructor, field) = luminus_rules::integer_spelling(negative, &words)
                 .ok_or(Stop::from(luminus_rules::Wrong::malformed()))?;
-            construct_numbered(check, node, expected, constructor, |check, asked| {
-                Ok(check.number(Fresh::NEW, asked, false, &field)?)
-            })
+            construct_numbered(
+                check,
+                node,
+                expected,
+                constructor.number(),
+                |check, asked| Ok(check.number(Fresh::NEW, asked, false, &field)?),
+            )
         }
         Numeric::Fixed { .. } => converted(check, node, expected, negative, &words),
         Numeric::Part => {

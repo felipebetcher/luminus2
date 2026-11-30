@@ -64,7 +64,7 @@
 
 use luminus_structures::{Integer, natural};
 use luminus_terms::arithmetic::Form;
-use luminus_terms::{Class, Declaration, Kind, Known, Table};
+use luminus_terms::{Class, ConstructorNumber, Declaration, Kind, Known, Table};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::built::Built;
@@ -483,7 +483,7 @@ impl<'s> Converting<'s> {
     fn field_former(
         &mut self,
         former: Rigid,
-        place: Option<(usize, u32)>,
+        place: Option<(ConstructorNumber, u32)>,
     ) -> Result<Option<Rigid>, Wrong> {
         let Some((constructor, field)) = place else {
             return Ok(None);
@@ -492,7 +492,7 @@ impl<'s> Converting<'s> {
         let mentions = self
             .state()
             .constructor_mentions(self.work(), node.mention());
-        let mention = *mentions.get(constructor).ok_or(Wrong::malformed())?;
+        let mention = *constructor.item(&mentions).ok_or(Wrong::malformed())?;
         let (Some(mut telescope), _) = self.fields_of(node, mention)? else {
             return Ok(None);
         };
@@ -699,7 +699,7 @@ impl<'s> Converting<'s> {
             .state()
             .constructor_mentions(self.work(), mention)
             .len();
-        for number in 0..constructors {
+        for number in ConstructorNumber::each(constructors) {
             let value = self.evaluating(|machine, work| {
                 machine.constructed(work, lanes, number, Arguments::NONE)
             })?;
@@ -1578,11 +1578,13 @@ fn round_up(value: u64, align: u64) -> Option<u64> {
 
 /// The first constructor of a shape that has a field of `kind`, and the
 /// place of that field.
-fn shaped<K: PartialEq>(shapes: &[&[K]], kind: K) -> Option<(usize, u32)> {
-    shapes.iter().enumerate().find_map(|(constructor, fields)| {
-        let field = fields.iter().position(|each| *each == kind)?;
-        Some((constructor, field as u32))
-    })
+fn shaped<K: PartialEq>(shapes: &[&[K]], kind: K) -> Option<(ConstructorNumber, u32)> {
+    ConstructorNumber::each(shapes.len())
+        .zip(shapes)
+        .find_map(|(constructor, fields)| {
+            let field = fields.iter().position(|each| *each == kind)?;
+            Some((constructor, field as u32))
+        })
 }
 
 impl<'s> Converting<'s> {

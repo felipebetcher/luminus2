@@ -14,6 +14,7 @@
 
 use crate::layer::Converting;
 use crate::value::{Arguments, Rigid, Value};
+use luminus_terms::ConstructorNumber;
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::Wrong;
 
@@ -29,7 +30,7 @@ pub enum LayoutField {
 }
 
 /// The number of a constructor and its fields.
-type Numbered = (u32, Vec<Value>);
+type Numbered = (ConstructorNumber, Vec<Value>);
 
 /// What a field of a kind of a scalar is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -63,17 +64,27 @@ macro_rules! constructors {
             /// them alone.
             pub const NAMES: &'static [&'static str] = &[$(stringify!($name)),*];
 
+            /// The number of its constructor.
+            #[must_use]
+            pub fn number(self) -> ConstructorNumber {
+                ConstructorNumber::of_raw(match self {
+                    $(Self::$name { .. } => $number,)*
+                })
+            }
+
             /// Its number and its fields in order.
-            fn parts(self) -> (usize, Vec<V>) {
+            fn parts(self) -> (ConstructorNumber, Vec<V>) {
                 match self {
-                    $(Self::$name { $($field),* } => ($number, vec![$($field),*]),)*
+                    $(Self::$name { $($field),* } => {
+                        (ConstructorNumber::of_raw($number), vec![$($field),*])
+                    })*
                 }
             }
 
             /// The constructor of a number at its fields; none where they
             /// are no constructor.
-            fn from_parts(number: u32, fields: &[V]) -> Option<Self> {
-                match (number, fields) {
+            fn from_parts(number: ConstructorNumber, fields: &[V]) -> Option<Self> {
+                match (number.raw(), fields) {
                     $(($number, &[$($field),*]) => Some(Self::$name { $($field),* }),)*
                     _ => None,
                 }
@@ -117,10 +128,10 @@ constructors! {
     3 Code {}
 }
 
-/// The number of the constructor of the flag of a number: `.Yes` for
-/// signed, `.No` for unsigned.
-pub fn flag(signed: bool) -> usize {
-    crate::enumerations::Bool::of(signed).number() as usize
+/// The constructor of the flag of a number: `.Yes` for signed, `.No`
+/// for unsigned.
+pub fn flag(signed: bool) -> ConstructorNumber {
+    crate::enumerations::Bool::of(signed).number()
 }
 
 impl<'s> Converting<'s> {

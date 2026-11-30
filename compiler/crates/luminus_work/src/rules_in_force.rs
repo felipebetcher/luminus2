@@ -54,6 +54,7 @@ use std::sync::Arc;
 
 use luminus_structures::PersistentMap;
 use luminus_terms::{Among, Block, Declaration, Form, Known, Member, Read, Target, Term};
+use luminus_values::enumerations::{ListForm, NaturalForm};
 
 /// A member, as every check names it: the address of its block, which
 /// the rule that names it keeps alive, and its number there.
@@ -247,10 +248,13 @@ pub fn list_constructors(block: &Arc<Block>, type_: Term) -> Option<[Symbol; 2]>
     if of.known(former) != Some(Known::List) {
         return None;
     }
-    match of.constructors(former) {
-        [nil, prepend] => Some([Symbol::of(of, *nil), Symbol::of(of, *prepend)]),
-        _ => None,
+    let constructors = of.constructors(former);
+    if constructors.len() != ListForm::NAMES.len() {
+        return None;
     }
+    let nil = *ListForm::Nil.number().item(constructors)?;
+    let prepend = *ListForm::Prepend.number().item(constructors)?;
+    Some([Symbol::of(of, nil), Symbol::of(of, prepend)])
 }
 
 /// What a type states, where it is a function to the known `Computes`
@@ -534,10 +538,13 @@ impl Rule {
         if of.known(former) != Some(Known::Natural) {
             return None;
         }
-        match of.constructors(former) {
-            [zero, successor] => Some([Symbol::of(of, *zero), Symbol::of(of, *successor)]),
-            _ => None,
+        let constructors = of.constructors(former);
+        if constructors.len() != NaturalForm::NAMES.len() {
+            return None;
         }
+        let zero = *NaturalForm::Zero.number().item(constructors)?;
+        let successor = *NaturalForm::Successor.number().item(constructors)?;
+        Some([Symbol::of(of, zero), Symbol::of(of, successor)])
     }
 
     /// The head of the left side.

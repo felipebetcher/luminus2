@@ -1172,7 +1172,10 @@ pub enum Primitive {
     /// address of its one part; its type is `Pointer` of the cell of the
     /// field (`language/memory.md`, A record in a cell, A variant in a
     /// cell). A record is the case of its one constructor.
-    FieldAddress { constructor: u32, field: u32 },
+    FieldAddress {
+        constructor: ConstructorNumber,
+        field: u32,
+    },
     /// The cut of a token of a record by field, a tuple of its type: of an
     /// access, its one part, into the access to the cell of each field in
     /// the program, the `tracked` fields of its content and the shell
@@ -1368,6 +1371,84 @@ impl TagWidth {
     }
 }
 
+/// The place of a constructor among those of its `type`, counted from
+/// zero in the order the `type` declares them. It has no public field
+/// and no literal pattern, so no rule names a constructor by a bare
+/// number: one is read from what a declaration, a `match` or a value
+/// says, made by the table of the library's types read by their place
+/// (`luminus_values`, `enumerations.rs`), or is the one constructor of a
+/// type of one (`ONLY`). Its number is read and made only where a term,
+/// a value and that table are defined (`luminus_cli`, `structure.rs`,
+/// `RAW_CONSTRUCTOR_NUMBERS`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct ConstructorNumber(pub(crate) u32);
+
+impl ConstructorNumber {
+    /// The one constructor of a type that has one: a record, a tuple
+    /// type, an instance, a class of a quotient.
+    pub const ONLY: Self = Self(0);
+
+    /// The constructor of a number, counted from zero. Only the places
+    /// `RAW_CONSTRUCTOR_NUMBERS` lists call it.
+    #[must_use]
+    #[inline]
+    pub const fn of_raw(number: u32) -> Self {
+        Self(number)
+    }
+
+    /// The number of the constructor, counted from zero. Only the places
+    /// `RAW_CONSTRUCTOR_NUMBERS` lists call it.
+    #[must_use]
+    #[inline]
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+
+    /// The constructor a closed `Natural` names, its words least first:
+    /// the `kept` of a shell is `.Some(n)` where a write started the
+    /// constructor `n`, from 0 (`language/memory.md`, The shell). None
+    /// past what a word holds.
+    #[must_use]
+    pub fn of_natural(words: &[u32]) -> Option<Self> {
+        match words {
+            [] => Some(Self(0)),
+            &[word] => Some(Self(word)),
+            _ => None,
+        }
+    }
+
+    /// The closed `Natural` that names the constructor in the `kept` of
+    /// a shell, its words least first (`of_natural`).
+    #[must_use]
+    pub fn natural(self) -> Vec<u32> {
+        match self.0 {
+            0 => Vec::new(),
+            word => vec![word],
+        }
+    }
+
+    /// Each constructor of a type of `count` of them, in order.
+    pub fn each(count: usize) -> impl DoubleEndedIterator<Item = Self> + ExactSizeIterator {
+        let count = u32::try_from(count).expect("a type has fewer constructors than a word holds");
+        (0..count).map(Self)
+    }
+
+    /// The item of this constructor in a list of one for each
+    /// constructor of its type, in order; none past the last.
+    #[must_use]
+    #[inline]
+    pub fn item<T>(self, items: &[T]) -> Option<&T> {
+        items.get(self.0 as usize)
+    }
+}
+
+/// A constructor printed where it has no name: its number.
+impl std::fmt::Display for ConstructorNumber {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Declaration {
     /// A definition whose body is not written yet: it is mentioned by its
@@ -1423,7 +1504,7 @@ pub enum Declaration {
     Constructor {
         type_: Term,
         former: Member,
-        number: u32,
+        number: ConstructorNumber,
     },
 }
 
@@ -1927,7 +2008,7 @@ pub enum SequenceStatement<'t> {
         /// The type of the sequence, under the names before the
         /// statement.
         type_: Term,
-        constructor: u32,
+        constructor: ConstructorNumber,
         names: BranchNames<'t>,
         /// The type of each hypothesis, the last of the names, under the
         /// names before it.
@@ -2104,7 +2185,7 @@ impl<'t> Statements<'t> {
                     SequenceStatement::Take {
                         value: term(at + 1),
                         type_: term(at + 5),
-                        constructor: self.words[at + 2],
+                        constructor: ConstructorNumber(self.words[at + 2]),
                         names: BranchNames {
                             words: &self.words[names..names + count],
                         },
@@ -2172,11 +2253,11 @@ impl Branches<'_> {
 
     /// The branch of the constructor of a number. O(log branches).
     #[must_use]
-    pub fn get(self, number: u32) -> Option<Branch> {
+    pub fn get(self, number: ConstructorNumber) -> Option<Branch> {
         let (mut low, mut high) = (0, self.len());
         while low < high {
             let middle = (low + high) / 2;
-            match self.words[2 * middle].cmp(&number) {
+            match self.words[2 * middle].cmp(&number.0) {
                 std::cmp::Ordering::Less => low = middle + 1,
                 std::cmp::Ordering::Greater => high = middle,
                 std::cmp::Ordering::Equal => return self.at(middle),
@@ -2186,9 +2267,11 @@ impl Branches<'_> {
     }
 
     /// Each branch with the number of its constructor, in order.
-    pub fn iter(self) -> impl Iterator<Item = (u32, Branch)> {
-        (0..self.len())
-            .filter_map(move |index| self.at(index).map(|branch| (self.words[2 * index], branch)))
+    pub fn iter(self) -> impl Iterator<Item = (ConstructorNumber, Branch)> {
+        (0..self.len()).filter_map(move |index| {
+            self.at(index)
+                .map(|branch| (ConstructorNumber(self.words[2 * index]), branch))
+        })
     }
 }
 

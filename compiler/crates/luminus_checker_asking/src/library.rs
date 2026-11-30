@@ -17,6 +17,7 @@ use luminus_checker_state::roles::{played_call, role_mention};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
+use luminus_rules::enumerations::ContentForm;
 use luminus_rules::terms::{Known, Table};
 use luminus_rules::{Expected, Fresh, Refusal, Typed, Value, Wrong};
 use luminus_syntax::Node;
@@ -243,7 +244,8 @@ pub fn empty_cells(check: &mut Asking<'_>, element: Value, count: Value) -> Stop
     let content = crate::library::library_value(check, Role::Content, &[element])?
         .ok_or(luminus_rules::Wrong::malformed())?;
     let Some(empty) =
-        crate::unify::constructor_fields(check, content, 0, &[])?.and_then(|at| at.value)
+        crate::unify::constructor_fields(check, content, ContentForm::Uninitialized.number(), &[])?
+            .and_then(|at| at.value)
     else {
         return Err(luminus_rules::Wrong::malformed().into());
     };

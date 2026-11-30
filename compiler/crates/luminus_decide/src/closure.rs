@@ -68,6 +68,7 @@
 //! A budget of merges only refuses (`Closed::Stopped`). Space: O(n).
 
 use luminus_structures::Map;
+use luminus_terms::ConstructorNumber;
 
 /// A node: a leaf or a head applied to nodes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
@@ -102,7 +103,7 @@ pub struct Constructor {
     /// Its type, as the reader numbers types: two constructors of one
     /// type are disjoint.
     pub of: u32,
-    pub number: u32,
+    pub number: ConstructorNumber,
     /// The positions of its fields, its parameters being the others.
     pub fields: Vec<bool>,
     /// The fields an equation of two calls of it gives the equation of.
@@ -232,7 +233,7 @@ pub struct Closure {
     differences: Vec<(Node, Node)>,
     /// Each node with the type and the number of a constructor it is no
     /// value of.
-    exclusions: Vec<(Node, u32, u32)>,
+    exclusions: Vec<(Node, u32, ConstructorNumber)>,
     pending: Vec<(Node, Node, Edge)>,
     /// The congruences of two calls whose cast positions differ, given
     /// with the node of each argument cast.
@@ -386,7 +387,7 @@ impl Closure {
 
     /// Gives an exclusion, that `node` is no value of the constructor of
     /// that number of the type `of`, in the next place.
-    pub fn excluded(&mut self, node: Node, of: u32, number: u32) -> u32 {
+    pub fn excluded(&mut self, node: Node, of: u32, number: ConstructorNumber) -> u32 {
         self.exclusions.push((node, of, number));
         self.exclusions.len() as u32 - 1
     }

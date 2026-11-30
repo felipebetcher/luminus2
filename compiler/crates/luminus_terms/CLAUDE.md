@@ -35,6 +35,15 @@ only way to make one, and the block a finished one is frozen into.
   under that name too, with the positions of the binders its calls go
   down by or none for `unbounded`. The kind of a statement is
   `StatementKind`, and each walk matches all four.
+- A constructor is numbered from zero in the order its `type` declares
+  it, and its number is a `ConstructorNumber`, a type with no public
+  field: no literal matches it and none makes it. Whoever reads a term
+  takes it from a declaration, a `match` or a statement, enumerates a
+  type's (`each`), reads an item of a list of them by it (`item`), or
+  names the one constructor of a type of one (`ONLY`); the `kept` of a
+  shell names one by a closed `Natural` (`of_natural`, `natural`). Its
+  number is read and made only here and in the tables of the library's
+  types (`luminus_cli/tests/structure.rs`, `RAW_CONSTRUCTOR_NUMBERS`).
 - A `match` holds the branch of each constructor that has one, by the
   number of the constructor, and may hold one branch for all the others.
   The last names of a branch are its hypotheses, and the branch states

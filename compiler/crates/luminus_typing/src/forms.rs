@@ -76,6 +76,7 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
+use luminus_terms::ConstructorNumber;
 use luminus_terms::Unknown;
 use luminus_terms::{
     Binder, Bound, Class, Declaration, Default, Form, Kind, Known, Name, Primitive, Read,
@@ -777,9 +778,9 @@ pub struct Fields {
     pub telescope: Option<Telescope>,
     /// Whether the type is a tuple type, and not a `type`.
     pub of_tuple: bool,
-    /// The number of the constructor among those of its `type`; 0 for a
+    /// The constructor among those of its `type`; the only one for a
     /// tuple type.
-    pub constructor: u32,
+    pub constructor: ConstructorNumber,
 }
 
 /// What a driver answers for a binder of a function type or of a tuple
@@ -817,9 +818,9 @@ enum Statement {
     Take {
         value: Term,
         type_: Term,
-        constructor: u32,
+        constructor: ConstructorNumber,
         count: usize,
-        own: Vec<u32>,
+        own: Vec<ConstructorNumber>,
         default: bool,
     },
     Join {
@@ -853,7 +854,7 @@ impl<'s> Typing<'s> {
     pub(crate) fn record_at_constructor(
         &mut self,
         type_: Value,
-        constructor: u32,
+        constructor: ConstructorNumber,
     ) -> Rule<Option<Record>> {
         Ok(self
             .record_told(type_, Told::Constructor(constructor))?
@@ -1663,7 +1664,7 @@ impl<'s> Typing<'s> {
             count: record.fields() as usize,
             telescope: record.telescope,
             of_tuple: record.constructor.is_none(),
-            constructor: 0,
+            constructor: ConstructorNumber::ONLY,
         }))
     }
 
@@ -1702,7 +1703,7 @@ impl<'s> Typing<'s> {
     pub fn fields_at_constructor(
         &mut self,
         type_: Value,
-        constructor: u32,
+        constructor: ConstructorNumber,
     ) -> Result<Option<Fields>, Refusal> {
         Ok(self
             .record_at_constructor(type_, constructor)?
@@ -2392,7 +2393,7 @@ impl<'s> Typing<'s> {
         else {
             return Err(Wrong::malformed().into());
         };
-        let own: Vec<u32> = branches.iter().map(|(number, _)| number).collect();
+        let own: Vec<ConstructorNumber> = branches.iter().map(|(number, _)| number).collect();
         let default = default.is_some();
         let motive = self.work().branch_form(motive);
         if motive.names.len() != 1 {
@@ -2410,8 +2411,10 @@ impl<'s> Typing<'s> {
         let typed = loop {
             ends = match ends {
                 MatchEnds::AsksBranchAt(asking) => {
-                    let branch = self.branch_of(term, None, Arm::Constructor(0))?;
-                    let branch = branch.ok_or(Wrong::MissingBranch(0))?;
+                    // A class of a quotient is its one constructor.
+                    let branch =
+                        self.branch_of(term, None, Arm::Constructor(ConstructorNumber::ONLY))?;
+                    let branch = branch.ok_or(Wrong::MissingBranch(ConstructorNumber::ONLY))?;
                     let value = self.branch_at(branch, asking.environment(), &[asking.field()])?;
                     asking.answer(self, value)?
                 }

@@ -3,8 +3,13 @@
 // another order. This file rests on each, so each error is said
 // (errors.md, What a run reports).
 
-(Sign, Width, Bool, List) = std.prelude;
+(Sign, Width, Bool, List, Natural, Option, Decision, Kind, Kept) = std.prelude;
 signs: Sign = .Signed;
 widths: Width = .Bits8;
 truths: Bool = .True;
 lists: List(Bool) = .Empty;
+numbers: Natural = .Zero;
+options: Option(Bool) = .None;
+decisions: Decision(Bool) = .Yes(proof = .True);
+kinds: Kind = .Atomic;
+kept: Kept = .Alone;

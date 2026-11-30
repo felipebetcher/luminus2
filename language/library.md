@@ -55,14 +55,18 @@ definition plays it.
   type the checker reads it at. A wrong shape is LUS1015 at the attribute,
   and so is a name that is no role. That type names other roles, and one of
   them that no declaration plays before it is LUS1004 there.
-- A type whose constructors the checker reads by their place, where their
-  shapes do not tell them apart, lists them by the names and in the order
-  the role reads: `Sign` (`Unsigned`, `Signed`), `Width` (`Bits8` to
-  `Bits64`), `Precision` (`Single`, `Double`), `Bool` (`Yes`, `No`), the
-  `Integer` (`NonNegative`, `Negative`), `Result` (`Ok`, `Error`), and
-  `Layout` and `Scalar` of the prelude as they are declared there. Another
-  order, name or count is LUS1015 at the attribute, so no answer follows
-  the order in which a library lists them.
+- A type whose constructors the checker reads by their place lists them by
+  the names and in the order the role reads: `Sign` (`Unsigned`,
+  `Signed`), `Width` (`Bits8` to `Bits64`), `Precision` (`Single`,
+  `Double`), `Bool` (`Yes`, `No`), `Natural` (`Zero`, `Successor`), the
+  `Integer` (`NonNegative`, `Negative`), `List` (`Nil`, `Prepend`),
+  `Content` (`Uninitialized`, `Initialized`), `Option` (`None`, `Some`),
+  `Result` (`Ok`, `Error`), `Decision` (`Yes`, `No`), `Bound` (`Top`,
+  `At`), `Kind` of an invariant (`Atomic`, `Local`, `Sequential`), `Kept`
+  (`Alone`, `Exact`), and `Layout` and `Scalar` of the prelude as they
+  are declared there; and `Piece`, which it reads as its one constructor,
+  has one. Another order, name or count is LUS1015 at the attribute, so
+  no answer follows the order in which a library lists them.
 - Two declarations of one role are LUS1007 at the later one, as two
   definitions of one name in one file are. The first in the order of the
   names of the modules, then of the statements, plays the role. A role the
@@ -114,7 +118,8 @@ file binds that name to. The roles are:
   and `outer` ([The record of a field](memory.md#the-record-of-a-field));
 - the judgments `depth`, `Splits`, `Objective`, `Capturable`, `NoSize` and
   `NoMask`, and the goals `Full` and `Filled` ([Proofs](proofs.md#proofs));
-- `Invariant`, its kinds `.Atomic`, `.Sequential` and `.Local`, `Opened`,
+- `Invariant`, its `Kind`, whose constructors are `.Atomic`, `.Local` and
+  `.Sequential` in that order, `Opened`,
   `Mask`, `create`, `Trade` and `make`, the instructions of `atomic.lus`,
   atomic and sequential, and the instructions on values an atomic region
   admits ([Invariants](concurrency.md#invariants));

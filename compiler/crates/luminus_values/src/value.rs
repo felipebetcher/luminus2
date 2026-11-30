@@ -109,7 +109,7 @@ use luminus_terms::TermBuilder;
 use luminus_terms::Unknown;
 
 use crate::answers::{Answers, AnswersMark, Kept, Reads, Stable, Waiting};
-use luminus_terms::{Class, Member, Read as _, Site, Term};
+use luminus_terms::{Class, ConstructorNumber, Member, Read as _, Site, Term};
 
 use crate::collect::{Collecting, Written, Young};
 use crate::levels::{Found, Level, LevelNode};
@@ -471,13 +471,14 @@ impl<'s> crate::evaluate::State<'s> {
         &self,
         work: &TermBuilder<'s>,
         former: Mention,
-        number: usize,
+        number: ConstructorNumber,
     ) -> Option<Mention> {
         let member = match self.block_of(former.global) {
-            None => work.constructors(former.global.member).get(number).copied(),
-            Some(block) => block
-                .constructors(former.global.member)
-                .get(number)
+            None => number
+                .item(work.constructors(former.global.member))
+                .copied(),
+            Some(block) => number
+                .item(block.constructors(former.global.member))
                 .copied(),
         }?;
         Some(Mention {
@@ -962,12 +963,15 @@ pub enum Part {
     /// of two function types or two tuple types, or the fields of the
     /// constructor of that number of a `type`, read at each side's
     /// former.
-    Binder { constructor: Option<u32>, upto: u32 },
+    Binder {
+        constructor: Option<ConstructorNumber>,
+        upto: u32,
+    },
     /// Over every field of the constructor of that number of a `type`
     /// with an index, the `Equal` of the two equations of the index the
     /// constructor holds: the indices of each type against those the
     /// constructor gives at the fields (Fordism).
-    Index { constructor: u32 },
+    Index { constructor: ConstructorNumber },
     /// Over two values of the first quotient's type, the `Equal` of the
     /// two equalities of classes: the first relation's at the values,
     /// the second's at the values cast.
@@ -1013,7 +1017,7 @@ impl ApNode {
 /// variant in a cell): a record is the case of its one constructor.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FieldAt {
-    pub(crate) constructor: u32,
+    pub(crate) constructor: ConstructorNumber,
     pub(crate) field: u32,
 }
 
@@ -1021,13 +1025,13 @@ impl FieldAt {
     /// The field of that number of the constructor of that number.
     #[inline]
     #[must_use]
-    pub fn new(constructor: u32, field: u32) -> Self {
+    pub fn new(constructor: ConstructorNumber, field: u32) -> Self {
         Self { constructor, field }
     }
 
     #[inline]
     #[must_use]
-    pub fn constructor(&self) -> u32 {
+    pub fn constructor(&self) -> ConstructorNumber {
         self.constructor
     }
 

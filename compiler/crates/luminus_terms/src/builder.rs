@@ -22,9 +22,9 @@ use luminus_structures::{Id, InternTable, Name, hash_words};
 
 use crate::block::Block;
 use crate::form::{
-    Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Ending, Form, Import, Kind,
-    Kinded, Known, Member, Polarities, Primitive, Read, Site, Stated, Target, Term, Termination,
-    Unknown, Written,
+    Acts, Binder, Branch, BranchForm, Class, ConstructorNumber, Declaration, Default, Ending, Form,
+    Import, Kind, Kinded, Known, Member, Polarities, Primitive, Read, Site, Stated, Target, Term,
+    Termination, Unknown, Written,
 };
 use crate::scope::{BinderLevel, Depth};
 use crate::store::{
@@ -74,10 +74,10 @@ pub enum Bound {
     Take {
         value: Term,
         type_: Term,
-        constructor: u32,
+        constructor: ConstructorNumber,
         count: u32,
         hypotheses: Vec<Term>,
-        others: Vec<(u32, Branch)>,
+        others: Vec<(ConstructorNumber, Branch)>,
         default: Option<Branch>,
     },
     /// Binds one name to a join point: `value` is a function that stands
@@ -397,7 +397,8 @@ impl<'s> TermBuilder<'s> {
             }) => constructors,
             _ => panic!("a constructor is of a member declared a former"),
         };
-        let number = u32::try_from(constructors.len()).expect("too many constructors");
+        let number =
+            ConstructorNumber(u32::try_from(constructors.len()).expect("too many constructors"));
         constructors.push(member);
         self.declare(
             member,
@@ -1078,7 +1079,7 @@ impl<'s> TermBuilder<'s> {
                     self.store.extra.extend([
                         crate::store::head_word(fields, TAKE),
                         value.0.word(),
-                        constructor,
+                        constructor.0,
                         default.map_or(0, |branch| branch.0.word()),
                         count(hypotheses.len()),
                         type_.0.word(),
@@ -1261,7 +1262,7 @@ impl<'s> TermBuilder<'s> {
         &mut self,
         scrutinee: Term,
         motive: Branch,
-        branches: &[(u32, Branch)],
+        branches: &[(ConstructorNumber, Branch)],
         default: Option<Branch>,
     ) -> Term {
         self.match_respecting(scrutinee, motive, branches, default, None)
@@ -1277,7 +1278,7 @@ impl<'s> TermBuilder<'s> {
         &mut self,
         scrutinee: Term,
         motive: Branch,
-        branches: &[(u32, Branch)],
+        branches: &[(ConstructorNumber, Branch)],
         default: Option<Branch>,
         respects: Option<Branch>,
     ) -> Term {
@@ -1302,7 +1303,7 @@ impl<'s> TermBuilder<'s> {
     /// Writes the count of some branches, then each with the number of
     /// its constructor, in the order of the numbers. The answer is their
     /// free range seen from outside `binders` binders.
-    fn branches(&mut self, branches: &[(u32, Branch)], binders: usize) -> u32 {
+    fn branches(&mut self, branches: &[(ConstructorNumber, Branch)], binders: usize) -> u32 {
         let mut sorted = branches.to_vec();
         sorted.sort_unstable_by_key(|(number, _)| *number);
         assert!(
@@ -1313,7 +1314,7 @@ impl<'s> TermBuilder<'s> {
         let mut range = 0;
         for (number, branch) in sorted {
             range = range.max(self.branch_under(branch, binders));
-            self.store.extra.extend([number, branch.0.word()]);
+            self.store.extra.extend([number.0, branch.0.word()]);
         }
         range
     }

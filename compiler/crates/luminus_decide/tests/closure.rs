@@ -20,7 +20,7 @@ fn constructor(closure: &mut Closure, of: u32, number: u32, fields: usize) -> He
         positions: vec![Position::Compared { number: false }; fields],
         constructor: Some(Constructor {
             of,
-            number,
+            number: luminus_terms::ConstructorNumber::of_raw(number),
             fields: vec![true; fields],
             taken_apart: vec![true; fields],
         }),
@@ -223,7 +223,7 @@ fn an_exclusion_met() {
     let successor = constructor(&mut closure, 0, 1, 1);
     let [s, t, k] = [(); 3].map(|()| closure.leaf());
     let of_k = closure.apply(successor, &[k]);
-    let place = closure.excluded(s, 0, 1);
+    let place = closure.excluded(s, 0, luminus_terms::ConstructorNumber::of_raw(1));
     closure.equation(s, t);
     closure.equation(t, of_k);
     let Closed::Contradiction(Conflict::Excluded(found, call)) = closure.close(BUDGET) else {
@@ -241,7 +241,7 @@ fn an_exclusion_of_another_constructor() {
     let successor = constructor(&mut closure, 0, 1, 1);
     let [s, k] = [(); 2].map(|()| closure.leaf());
     let of_k = closure.apply(successor, &[k]);
-    closure.excluded(s, 0, 0);
+    closure.excluded(s, 0, luminus_terms::ConstructorNumber::of_raw(0));
     closure.equation(s, of_k);
     assert!(matches!(closure.close(BUDGET), Closed::Consistent));
 }

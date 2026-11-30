@@ -351,7 +351,7 @@ fn mask_at_top(check: &mut Walking<'_>, node: Node) -> Stopping<Option<Value>> {
     ) else {
         return Ok(None);
     };
-    let top = luminus_rules::enumerations::BoundForm::Top.number() as usize;
+    let top = luminus_rules::enumerations::BoundForm::Top.number();
     let Some(top) = luminus_checker_asking::unify::constructor_fields(check, bound, top, &[])?
         .and_then(|at| at.value)
     else {
@@ -378,7 +378,7 @@ fn obligations(check: &mut Walking<'_>, node: Node, nothing: bool) -> Stopping<O
     luminus_checker_asking::unify::give_fitted(check, &mut telescope, first)?;
     let list = check.parameter(&telescope)?;
     let owed = if nothing {
-        let empty = luminus_rules::enumerations::ListForm::Nil.number() as usize;
+        let empty = luminus_rules::enumerations::ListForm::Nil.number();
         match luminus_checker_asking::unify::constructor_fields(check, list, empty, &[])?
             .and_then(|at| at.value)
         {

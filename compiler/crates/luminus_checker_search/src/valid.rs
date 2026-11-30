@@ -67,6 +67,7 @@
 //! nesting once a cell: its stack bounds it, and refuses past that bound.
 
 use luminus_rules::Nesting;
+use luminus_rules::enumerations::{ContentForm, KeptForm, ListForm};
 use luminus_rules::terms::Target;
 use luminus_rules::{LayoutNode, LiteralShape, ProofStep, ScalarKind, Shape, Value};
 
@@ -236,18 +237,31 @@ fn asked_rigid(check: &mut Searching<'_>, weak: Value) -> Stopping<Option<Asked>
     Ok(only_constructor(check, Role::Valid)?.map(|constructor| (constructor, held, bytes)))
 }
 
-/// The first constructor of the `type` a role names, as a target.
+/// The one constructor of the `type` a role names, as a target; none
+/// where it has another.
 fn only_constructor(check: &mut Searching<'_>, name: Role) -> Stopping<Option<Target>> {
-    Ok(constructor_at(check, name, 0))
+    let (block, former) = check
+        .state
+        .role(name)
+        .ok_or(luminus_rules::Wrong::malformed())?;
+    let Some([only]) = check.state.constructors(Some(block), former) else {
+        return Ok(None);
+    };
+    let member = only.member;
+    Ok(Some(check.rules.import(block, member)))
 }
 
 /// The constructor at `place` of the `type` a role names, as a target.
-fn constructor_at(check: &mut Searching<'_>, name: Role, place: usize) -> Option<Target> {
+fn constructor_at(
+    check: &mut Searching<'_>,
+    name: Role,
+    number: luminus_rules::terms::ConstructorNumber,
+) -> Option<Target> {
     let (block, former) = check.state.role(name)?;
     let member = check
         .state
-        .constructors(Some(block), former)?
-        .get(place)?
+        .constructors(Some(block), former)
+        .and_then(|constructors| number.item(constructors))?
         .member;
     Some(check.rules.import(block, member))
 }
@@ -427,8 +441,8 @@ fn kept_of(
         }
     }
     let (Some(alone), Some(exact)) = (
-        constructor_at(check, Role::Kept, 0),
-        constructor_at(check, Role::Kept, 1),
+        constructor_at(check, Role::Kept, KeptForm::Alone.number()),
+        constructor_at(check, Role::Kept, KeptForm::Exact.number()),
     ) else {
         return Ok(Answer::NotMine);
     };
@@ -1696,8 +1710,8 @@ fn list_value(
     tail: Option<Value>,
 ) -> Stopping<Option<Value>> {
     let (Some(nil), Some(prepend)) = (
-        constructor_at(check, Role::List, 0),
-        constructor_at(check, Role::List, 1),
+        constructor_at(check, Role::List, ListForm::Nil.number()),
+        constructor_at(check, Role::List, ListForm::Prepend.number()),
     ) else {
         return Ok(None);
     };
@@ -1729,7 +1743,8 @@ fn initialized_cells(
     held: Value,
     items: &[Value],
 ) -> Stopping<Option<Value>> {
-    let Some(initialized) = constructor_at(check, Role::Content, 1) else {
+    let Some(initialized) = constructor_at(check, Role::Content, ContentForm::Initialized.number())
+    else {
         return Ok(None);
     };
     let Some(cell_type) =

@@ -34,9 +34,9 @@ use luminus_structures::{Id, Table};
 
 use crate::block::Block;
 use crate::form::{
-    Acts, Class, Declaration, FractionLaw, Holds, Import, Instruction, Judgment, Known, Log,
-    Measure, Member, Memory, NumberOf, Operation, Polarities, RepWord, Stated, Table as Laid,
-    TagWidth, Target, Term, Termination, Written,
+    Acts, Class, ConstructorNumber, Declaration, FractionLaw, Holds, Import, Instruction, Judgment,
+    Known, Log, Measure, Member, Memory, NumberOf, Operation, Polarities, RepWord, Stated,
+    Table as Laid, TagWidth, Target, Term, Termination, Written,
 };
 use crate::levels::Levels;
 use crate::store::{Entry, Node, Store, Tag, pack_target, unpack_target};
@@ -353,7 +353,7 @@ impl Out<'_> {
                 self.word(4);
                 self.term(type_);
                 self.word(former.0);
-                self.word(number);
+                self.word(number.0);
             }
             Declaration::StaticCell { type_, call } => {
                 self.word(5);
@@ -849,7 +849,7 @@ impl In<'_> {
             4 => Declaration::Constructor {
                 type_: self.term(nodes)?,
                 former: self.member()?,
-                number: self.word()?,
+                number: ConstructorNumber(self.word()?),
             },
             5 => Declaration::StaticCell {
                 type_: self.term(nodes)?,

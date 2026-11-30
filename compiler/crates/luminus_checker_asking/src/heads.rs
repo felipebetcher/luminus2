@@ -679,13 +679,16 @@ pub fn content_constructor(
     check: &mut Asking<'_>,
     of: Value,
     content: Value,
-) -> Stopping<Option<u32>> {
+) -> Stopping<Option<luminus_rules::terms::ConstructorNumber>> {
     where_it_stands(check, |check| Ok(check.content_constructor(of, content)?))
 }
 
 /// The constructor a shell keeps (`Check::kept_constructor`), read where
 /// the step stands (`where_it_stands`).
-pub fn kept_constructor(check: &mut Asking<'_>, kept: Value) -> Stopping<Option<u32>> {
+pub fn kept_constructor(
+    check: &mut Asking<'_>,
+    kept: Value,
+) -> Stopping<Option<luminus_rules::terms::ConstructorNumber>> {
     where_it_stands(check, |check| Ok(check.kept_constructor(kept)?))
 }
 
@@ -696,7 +699,7 @@ pub fn cut_pieces(
     check: &mut Asking<'_>,
     of: Value,
     content: Value,
-    constructor: Option<u32>,
+    constructor: Option<luminus_rules::terms::ConstructorNumber>,
     whole: bool,
 ) -> Stopping<Result<Vec<luminus_rules::Piece>, Refused>> {
     refusing_where_it_stands(check, |check| {

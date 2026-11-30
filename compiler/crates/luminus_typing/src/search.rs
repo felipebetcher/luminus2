@@ -14,6 +14,7 @@ use crate::value::{Environment, Refinement, Value};
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_conversion::unify::Equation;
 use luminus_count::for_rules::CountingForRules;
+use luminus_terms::ConstructorNumber;
 use luminus_work::for_rules::WorkForRules;
 use luminus_work::run::{Refusal, Wrong};
 
@@ -49,7 +50,7 @@ impl<'s> Typing<'s> {
         &mut self,
         type_: Value,
         value: Value,
-        number: u32,
+        number: ConstructorNumber,
         environment: Environment,
     ) -> Result<Option<Probe>, Refusal> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
@@ -58,7 +59,7 @@ impl<'s> Typing<'s> {
         let former = self.state().region()[rigid];
         let Some(constructor) =
             self.state()
-                .constructor_mention(self.work(), former.mention(), number as usize)
+                .constructor_mention(self.work(), former.mention(), number)
         else {
             return Err(Wrong::BranchCount.into());
         };
@@ -105,7 +106,7 @@ impl<'s> Typing<'s> {
     /// As `probe`, before anything is run.
     pub fn probing<D: Driver<'s>, T>(
         driver: &mut D,
-        (type_, value, number, environment): (Value, Value, u32, Environment),
+        (type_, value, number, environment): (Value, Value, ConstructorNumber, Environment),
         inside: impl FnOnce(&mut D, &Probe) -> T,
     ) -> Result<Option<T>, Refusal> {
         let check = driver.check();
@@ -157,7 +158,7 @@ pub trait ProbesInTurn<D> {
 
 /// A probe asked: the type, the value, the number of the constructor and
 /// the environment (`Typing::probe`).
-pub type ProbeAsked = (Value, Value, u32, Environment);
+pub type ProbeAsked = (Value, Value, ConstructorNumber, Environment);
 
 impl<'s> Typing<'s> {
     /// Probes asked one inside another, as many as the driver asks, run
@@ -218,7 +219,7 @@ impl<'s> Typing<'s> {
     pub(crate) fn bound_on_a_variable(
         &mut self,
         value: Value,
-        number: u32,
+        number: ConstructorNumber,
         closure: Closure,
     ) -> Result<Option<usize>, Wrong> {
         let Some(of) = self.matched_type(value)? else {

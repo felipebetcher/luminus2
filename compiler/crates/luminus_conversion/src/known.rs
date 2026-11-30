@@ -4,6 +4,7 @@
 //!
 //! Time: O(1) expected for each read. Space: none.
 
+use crate::enumerations::BoundForm;
 use crate::layer::Converting;
 use crate::layer::{Aside as _, Gives};
 use crate::value::Environment;
@@ -13,6 +14,7 @@ use crate::value::Instance;
 use crate::value::RigidNode;
 use crate::value::Value;
 use luminus_terms::Block;
+use luminus_terms::ConstructorNumber;
 use luminus_terms::Declaration;
 use luminus_terms::Judgment;
 use luminus_terms::Known;
@@ -358,7 +360,10 @@ impl<'s> Converting<'s> {
     /// the constructor; none for a value that is no constructor of a
     /// known former. A rule reads which constructor it is through the
     /// table of that former (`luminus_values`, `enumerations.rs`).
-    pub fn known_constructed(&mut self, value: Value) -> Result<Option<(Known, u32)>, Wrong> {
+    pub fn known_constructed(
+        &mut self,
+        value: Value,
+    ) -> Result<Option<(Known, ConstructorNumber)>, Wrong> {
         // A value is read at its weak head: an argument of a type is
         // suspended until then.
         let value = self.weak_head(value)?;
@@ -396,7 +401,15 @@ impl<'s> Converting<'s> {
         let constructors = self
             .state()
             .constructor_mentions(self.work(), node.mention());
-        let [above, at] = constructors[..] else {
+        // Read through the table of `Bound`, whose role checks the
+        // names (`enumerations.rs`).
+        if constructors.len() != BoundForm::NAMES.len() {
+            return Ok(false);
+        }
+        let (Some(&above), Some(&at)) = (
+            BoundForm::Top.number().item(&constructors),
+            BoundForm::At.number().item(&constructors),
+        ) else {
             return Ok(false);
         };
         let (above, _) = self.fields_of(node, above)?;

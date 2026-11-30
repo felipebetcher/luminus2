@@ -534,9 +534,7 @@ impl<'s> Check<'s> {
         let (written, default) = self.state().match_branches(self.work(), node)?;
         let mut arms: Vec<(Arm, Vec<Value>)> = Vec::new();
         for (number, _) in written {
-            let constructor = *constructors
-                .get(number as usize)
-                .ok_or(Wrong::malformed())?;
+            let constructor = *number.item(&constructors).ok_or(Wrong::malformed())?;
             let constructed = self.constructed(former, constructor, node.environment())?;
             let fields = constructed
                 .fields

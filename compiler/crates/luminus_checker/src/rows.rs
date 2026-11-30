@@ -102,6 +102,7 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::Nesting;
+use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{
     Arm, BinderPart, BranchPart, DefaultPart, Equation, Expected, Fresh, MatchEnds, Next, Offer,
     Refusal, RestStep, Shape, SplitKind, SplitStep, Subject, Typed, Value, Wrong,
@@ -822,7 +823,7 @@ impl Rows {
         check: &mut Walking<'s>,
         rows: &[Row],
         place: usize,
-        number: u32,
+        number: ConstructorNumber,
         fields: &[Value],
     ) -> Stopping<(Vec<Row>, Vec<Option<luminus_rules::terms::Name>>)> {
         let type_ = self.places[place].type_;
@@ -1011,7 +1012,9 @@ impl Rows {
                     // constructor took the place apart.
                     let named = arms.names_taken.then_some(offer.arm);
                     if let Some(Arm::Constructor(number)) = named {
-                        let name = arms.constructors[number as usize].name.clone();
+                        let name = number
+                            .item(arms.constructors)
+                            .and_then(|constructor| constructor.name.clone());
                         self.taken.insert(arms.place, Taken::Constructor(name));
                     }
                     let branch = self.branch(check, arms.rows, arms.numbers, arms.place, offer);
@@ -1044,8 +1047,8 @@ impl Rows {
         match answer {
             Ok(answer) => Ok(answer),
             Err(Refusal::Wrong(Wrong::MissingBranch(number))) => {
-                let name = constructors
-                    .get(number as usize)
+                let name = number
+                    .item(constructors)
                     .and_then(|constructor| constructor.name.as_deref());
                 Err(self.no_branch(check, place, name))
             }
@@ -1062,17 +1065,17 @@ impl Rows {
         check: &mut Walking<'_>,
         rows: &[Row],
         place: usize,
-        but: Option<u32>,
+        but: Option<ConstructorNumber>,
         of: Option<usize>,
         constructors: &[Constructor],
         type_: Value,
-    ) -> Stopping<(Vec<Option<u32>>, Vec<u32>, bool)> {
+    ) -> Stopping<(Vec<Option<ConstructorNumber>>, Vec<ConstructorNumber>, bool)> {
         let statement = check.state.statement();
-        let by_name: Map<Option<&str>, u32> = constructors
-            .iter()
-            .enumerate()
-            .map(|(number, constructor)| (constructor.name.as_deref(), number as u32))
-            .collect();
+        let by_name: Map<Option<&str>, ConstructorNumber> =
+            ConstructorNumber::each(constructors.len())
+                .zip(constructors)
+                .map(|(number, constructor)| (constructor.name.as_deref(), number))
+                .collect();
         let mut numbers = Vec::with_capacity(rows.len());
         let mut own = Vec::new();
         let mut default = false;
@@ -1103,9 +1106,11 @@ impl Rows {
                     type_,
                 ));
             };
-            check
-                .state
-                .may_write(of, &constructors[number as usize], at_node(pattern))?;
+            check.state.may_write(
+                of,
+                number.item(constructors).ok_or(Wrong::malformed())?,
+                at_node(pattern),
+            )?;
             numbers.push(Some(number));
             if Some(number) != but {
                 own.push(number);
@@ -1122,7 +1127,7 @@ impl Rows {
     /// The rows an arm of a split holds: those that name its constructor
     /// and those that test nothing at the place; for the default arm,
     /// the last alone.
-    fn held(rows: &[Row], numbers: &[Option<u32>], arm: Arm) -> Vec<Row> {
+    fn held(rows: &[Row], numbers: &[Option<ConstructorNumber>], arm: Arm) -> Vec<Row> {
         rows.iter()
             .zip(numbers)
             .filter(|(_, number)| match (arm, number) {
@@ -1141,7 +1146,7 @@ impl Rows {
         &mut self,
         check: &mut Walking<'s>,
         rows: &[Row],
-        numbers: &[Option<u32>],
+        numbers: &[Option<ConstructorNumber>],
         place: usize,
         offer: Offer<'_>,
     ) -> Stopping<BranchPart> {
@@ -1783,7 +1788,7 @@ impl Rows {
                 }
                 // The default branch is code where a constructor with no
                 // row of its own fits.
-                for number in 0..constructors.len() as u32 {
+                for number in ConstructorNumber::each(constructors.len()) {
                     if own.binary_search(&number).is_ok() {
                         continue;
                     }
@@ -2195,7 +2200,11 @@ impl Rows {
                     let hypotheses = bindings.split_off(signs.len());
                     self.taken.insert(
                         place,
-                        Taken::Constructor(constructors[taken as usize].name.clone()),
+                        Taken::Constructor(
+                            taken
+                                .item(&constructors)
+                                .and_then(|constructor| constructor.name.clone()),
+                        ),
                     );
                     for ((binding, written), sign) in bindings.into_iter().zip(written).zip(&signs)
                     {
@@ -2229,7 +2238,7 @@ impl Rows {
 /// to come back to after each branch.
 struct Arms<'r> {
     rows: &'r [Row],
-    numbers: &'r [Option<u32>],
+    numbers: &'r [Option<ConstructorNumber>],
     place: usize,
     constructors: &'r [Constructor],
     names_taken: bool,
@@ -2492,11 +2501,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
             let Some(number) = check
                 .state
                 .constructors(mentioned.block, mentioned.member)
-                .and_then(|known| {
-                    known
-                        .iter()
-                        .position(|constructor| constructor.name.as_deref() == Some(written))
-                })
+                .and_then(|known| Constructor::numbered(known, Some(written)))
             else {
                 return Ok(None);
             };

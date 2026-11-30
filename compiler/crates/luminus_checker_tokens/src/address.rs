@@ -860,7 +860,7 @@ pub fn stated_constructor(
     node: Node,
     of: Value,
     address: Value,
-) -> Stopping<Option<u32>> {
+) -> Stopping<Option<luminus_rules::terms::ConstructorNumber>> {
     let (live, _) = at_address(check, node, address, false)?;
     for held in live {
         if let Some([_, _, content, _]) = check.access_parts(held.type_)? {
@@ -908,7 +908,11 @@ pub fn access_holding(
     let Some(initialized) = check
         .state
         .constructors(Some(block), member)
-        .and_then(|constructors| constructors.get(1))
+        .and_then(|constructors| {
+            luminus_rules::enumerations::ContentForm::Initialized
+                .number()
+                .item(constructors)
+        })
         .map(|constructor| constructor.member)
     else {
         return Ok(None);

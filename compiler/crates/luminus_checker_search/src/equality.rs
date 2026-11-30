@@ -130,6 +130,7 @@ use luminus_decide::closure::{
 };
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::Nesting;
+use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::terms::{Member, Read as _, Target as Import};
 use luminus_rules::{
     Budget, EliminationShape, HeadShape, Local, Numeric, ProofCase, ProofPart as Part, ProofStep,
@@ -1663,11 +1664,14 @@ fn reflexivity(check: &mut Searching<'_>, lemmas: &Lemmas, opened: &Opened) -> S
         &[of, left, left],
     )?
     .0;
-    Ok(
-        luminus_checker_asking::unify::constructor_fields(check, type_, 0, &[])?
-            .and_then(|at| at.value)
-            .ok_or(luminus_rules::Wrong::malformed())?,
-    )
+    Ok(luminus_checker_asking::unify::constructor_fields(
+        check,
+        type_,
+        ConstructorNumber::ONLY,
+        &[],
+    )?
+    .and_then(|at| at.value)
+    .ok_or(luminus_rules::Wrong::malformed())?)
 }
 
 /// Whether the closure holds a node equal to a value already, read
@@ -2376,10 +2380,13 @@ fn eta<'s>(
         reader.cuts += 1;
         return Ok(None);
     }
-    let Ok(Some(built)) =
-        luminus_checker_asking::unify::constructor_fields(check, type_, 0, &values)
-            .map(|at| at.and_then(|at| at.value))
-    else {
+    let Ok(Some(built)) = luminus_checker_asking::unify::constructor_fields(
+        check,
+        type_,
+        ConstructorNumber::ONLY,
+        &values,
+    )
+    .map(|at| at.and_then(|at| at.value)) else {
         return Ok(None);
     };
     reader.expanding.push(key);
@@ -2554,7 +2561,7 @@ fn tuple_head(
         positions,
         constructor: Some(Constructor {
             of,
-            number: 0,
+            number: ConstructorNumber::ONLY,
             fields: vec![true; count],
             taken_apart,
         }),
@@ -3084,10 +3091,14 @@ fn written_step(
                 &[of, value_of(step.left), value_of(step.left)],
             )?
             .0;
-            let reflexivity =
-                luminus_checker_asking::unify::constructor_fields(check, reflexive, 0, &[])?
-                    .and_then(|at| at.value)
-                    .ok_or(luminus_rules::Wrong::malformed())?;
+            let reflexivity = luminus_checker_asking::unify::constructor_fields(
+                check,
+                reflexive,
+                ConstructorNumber::ONLY,
+                &[],
+            )?
+            .and_then(|at| at.value)
+            .ok_or(luminus_rules::Wrong::malformed())?;
             writing.push(type_, Part::Value(reflexivity))
         }
         By::Field {
@@ -3304,10 +3315,14 @@ fn congruence_of_tuple(
                     &[of, proof, proof],
                 )?
                 .0;
-                let reflexivity =
-                    luminus_checker_asking::unify::constructor_fields(check, type_, 0, &[])?
-                        .and_then(|at| at.value)
-                        .ok_or(luminus_rules::Wrong::malformed())?;
+                let reflexivity = luminus_checker_asking::unify::constructor_fields(
+                    check,
+                    type_,
+                    ConstructorNumber::ONLY,
+                    &[],
+                )?
+                .and_then(|at| at.value)
+                .ok_or(luminus_rules::Wrong::malformed())?;
                 equalities.push(Part::Value(reflexivity));
             }
         }
@@ -3376,10 +3391,14 @@ fn congruence_of_tuples(
                     &[of, value, value],
                 )?
                 .0;
-                let reflexivity =
-                    luminus_checker_asking::unify::constructor_fields(check, type_, 0, &[])?
-                        .and_then(|at| at.value)
-                        .ok_or(luminus_rules::Wrong::malformed())?;
+                let reflexivity = luminus_checker_asking::unify::constructor_fields(
+                    check,
+                    type_,
+                    ConstructorNumber::ONLY,
+                    &[],
+                )?
+                .and_then(|at| at.value)
+                .ok_or(luminus_rules::Wrong::malformed())?;
                 fields.push(Part::Value(reflexivity));
             }
         }
@@ -3674,7 +3693,7 @@ fn refutation_at(
         };
         let environment = check.writer().environment_now();
         let mut branches = Vec::with_capacity(count);
-        for number in 0..count as u32 {
+        for number in luminus_rules::terms::ConstructorNumber::each(count) {
             let asked = (weak, value, number, environment);
             let Some(probed) = luminus_rules::Typing::probing(check, asked, |check, probe| {
                 let mut found = None;
@@ -3833,10 +3852,14 @@ fn excluded_equality(
                 &[type_, one, one],
             )?
             .0;
-            let reflexivity =
-                luminus_checker_asking::unify::constructor_fields(check, reflexive, 0, &[])?
-                    .and_then(|at| at.value)
-                    .ok_or(luminus_rules::Wrong::malformed())?;
+            let reflexivity = luminus_checker_asking::unify::constructor_fields(
+                check,
+                reflexive,
+                ConstructorNumber::ONLY,
+                &[],
+            )?
+            .and_then(|at| at.value)
+            .ok_or(luminus_rules::Wrong::malformed())?;
             equalities.push(Part::Value(reflexivity));
         }
     }
@@ -3864,9 +3887,14 @@ fn proof_of(
             &[of, value, value],
         )?
         .0;
-        let proof = luminus_checker_asking::unify::constructor_fields(check, type_, 0, &[])?
-            .and_then(|at| at.value)
-            .ok_or(luminus_rules::Wrong::malformed())?;
+        let proof = luminus_checker_asking::unify::constructor_fields(
+            check,
+            type_,
+            ConstructorNumber::ONLY,
+            &[],
+        )?
+        .and_then(|at| at.value)
+        .ok_or(luminus_rules::Wrong::malformed())?;
         return Ok(writing.push(type_, Part::Value(proof)));
     }
     let (steps, last) = reader.closure.explain(left, right).expect("one class");

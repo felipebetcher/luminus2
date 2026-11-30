@@ -282,7 +282,7 @@ pub trait TypingForRules<'s> {
         &mut self,
         type_: Value,
         value: Value,
-        number: u32,
+        number: luminus_terms::ConstructorNumber,
         environment: Environment,
     ) -> Result<Option<Probe>, Refusal> {
         TypingForRules::typing_for_rules_mut(self).probe(type_, value, number, environment)

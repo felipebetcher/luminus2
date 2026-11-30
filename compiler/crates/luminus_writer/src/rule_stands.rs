@@ -83,6 +83,7 @@ use luminus_work::for_rules::WorkForRules;
 use std::sync::Arc;
 
 use luminus_terms::{Among, Block, Declaration, Form, Inside, Member, Read, Term};
+use luminus_values::enumerations::ListForm;
 
 use luminus_structures::{GrowingStack, deeper, natural};
 
@@ -826,7 +827,7 @@ impl<'s> Writing<'s> {
         instance: Instance,
         type_: Term,
         environment: Environment,
-        number: usize,
+        number: luminus_terms::ConstructorNumber,
     ) -> Asked<'s, Value> {
         let former =
             self.evaluating(|machine, work| machine.evaluate(work, instance, type_, environment))?;
@@ -908,8 +909,11 @@ impl<'s> Writing<'s> {
                 let Form::List { type_, items } = rule.lemma.form(list) else {
                     return Err(Wrong::malformed().into());
                 };
-                let number = usize::from(items.len() > from as usize);
-                self.list_constructor(instance, type_, environment, number)?
+                let form = match items.len() > from as usize {
+                    true => ListForm::Prepend,
+                    false => ListForm::Nil,
+                };
+                self.list_constructor(instance, type_, environment, form.number())?
             }
         };
         let Key::Applied { arity, call, .. } = rule.keys[position] else {

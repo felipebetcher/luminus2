@@ -34,7 +34,7 @@
 //! that waits until it is opened. Space: a value for each link.
 
 use crate::enumerations::{ListForm, ResultSide};
-use luminus_terms::{Known, RepWord, Stating, Table};
+use luminus_terms::{ConstructorNumber, Known, RepWord, Stating, Table};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Aside;
@@ -47,7 +47,7 @@ use luminus_work::run::Wrong;
 type Applied = Option<(RigidNode, Vec<Value>)>;
 
 /// The fields of a constructor a value is, with its number.
-type ConstructedFields = Option<(Fields, u32)>;
+type ConstructedFields = Option<(Fields, ConstructorNumber)>;
 
 /// Where the fields of a record are read from.
 #[derive(Clone, Copy)]
@@ -205,7 +205,7 @@ impl<'s> Converting<'s> {
                             machine.constructed(
                                 work,
                                 list_rigid,
-                                ListForm::Nil.number() as usize,
+                                ListForm::Nil.number(),
                                 parameters,
                             )
                         })?;
@@ -214,7 +214,7 @@ impl<'s> Converting<'s> {
                             machine.constructed(
                                 work,
                                 list_rigid,
-                                ListForm::Prepend.number() as usize,
+                                ListForm::Prepend.number(),
                                 fields,
                             )
                         })?))
@@ -265,7 +265,12 @@ impl<'s> Converting<'s> {
                 let Some((fields, constructor)) = self.constructed_fields(former, value)? else {
                     return Ok(None);
                 };
-                self.choice_rep(rep, type_, fields, constructor, constructors, result)
+                let count = self
+                    .state()
+                    .constructor_mentions(self.work(), former.mention())
+                    .len();
+                let chosen = ConstructorNumber::each(count).map(|at| at == constructor);
+                self.choice_rep(rep, type_, fields, chosen, constructors, result)
             }
             _ => Ok(None),
         }
@@ -296,14 +301,15 @@ impl<'s> Converting<'s> {
         )))
     }
 
-    /// `rep` of a value of a type of several constructors, the value the
-    /// constructor `constructor`: down the chain of choices to its record.
+    /// `rep` of a value of a type of several constructors: down the chain
+    /// of choices, one for each constructor in order, to the record of
+    /// the one `chosen` says the value is.
     fn choice_rep(
         &mut self,
         rep: Value,
         type_: Value,
         fields: Fields,
-        constructor: u32,
+        mut chosen: impl Iterator<Item = bool>,
         chain: Value,
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
@@ -311,11 +317,13 @@ impl<'s> Converting<'s> {
         let mut around = Vec::new();
         let mut chain = chain;
         let mut result = result;
-        let mut at = 0;
+        let Some(mut this_one) = chosen.next() else {
+            return Ok(None);
+        };
         let record = loop {
             self.state_mut().step()?;
             match self.layout_node(chain)? {
-                Some(LayoutNode::Last { record }) if at == constructor => break record,
+                Some(LayoutNode::Last { record }) if this_one => break record,
                 Some(LayoutNode::Choice { record, rest }) => {
                     let Some((sides, sided)) = self.former_of(result)? else {
                         return Ok(None);
@@ -323,7 +331,7 @@ impl<'s> Converting<'s> {
                     let [this, other] = sided[..] else {
                         return Ok(None);
                     };
-                    if at == constructor {
+                    if this_one {
                         let Some(inner) = self.chosen_record(rep, type_, fields, record, this)?
                         else {
                             return Ok(None);
@@ -334,7 +342,10 @@ impl<'s> Converting<'s> {
                     around.push((sides, [this, other]));
                     chain = rest;
                     result = other;
-                    at += 1;
+                    let Some(next) = chosen.next() else {
+                        return Ok(None);
+                    };
+                    this_one = next;
                 }
                 _ => return Ok(None),
             }
@@ -371,7 +382,7 @@ impl<'s> Converting<'s> {
         };
         let arguments = self.state_mut().run_of(&[types[0], types[1], value]);
         Ok(self.evaluating(|machine, work| {
-            machine.constructed(work, sides, side.number() as usize, arguments)
+            machine.constructed(work, sides, side.number(), arguments)
         })?)
     }
 
@@ -430,7 +441,7 @@ impl<'s> Converting<'s> {
                         return Err(Wrong::malformed());
                     };
                     break self.evaluating(|machine, work| {
-                        machine.constructed(work, unit, 0, Arguments::NONE)
+                        machine.constructed(work, unit, ConstructorNumber::ONLY, Arguments::NONE)
                     })?;
                 }
                 Some(LayoutNode::Erased { rest }) => {

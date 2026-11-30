@@ -28,9 +28,11 @@
 //!   (`luminus_rules`, `enumerations.rs`): each table of them is checked
 //!   at the role of its type (`luminus_checker_state`, `roles.rs`,
 //!   `constructor_names`). A table added that no role checks fails here.
-//! - No constructor of a type the library declares is named by a bare
-//!   number (`BARE_CONSTRUCTORS`): a rule reads it through the table of
-//!   its role, or by what a value says of itself.
+//! - No constructor is named by a bare number: its number is a type a
+//!   literal cannot match, read and made only where `RAW_CONSTRUCTOR_NUMBERS`
+//!   lists, and a list of the constructors of a type is not indexed by a
+//!   literal. A rule reads one through the table of its role, by what a
+//!   value says of itself, or as the one constructor of a type of one.
 //! - A diagnostic names the one section of its rule (`language/errors.md`).
 //!   A maker that writes a code of several sections, `Code::Name` as the
 //!   first argument of `Diagnostic::new` or of `error`, names its section
@@ -2911,61 +2913,91 @@ fn a_wait_is_carried_by_the_listed_enums_alone() {
     );
 }
 
-/// A constructor of a type the library declares is named through the
-/// table of its role (`luminus_values`, `enumerations.rs`), or by what a
-/// value says of itself, never by a bare number: the empty list taken as
-/// "the first constructor" and `.Initialized` as the second were each
-/// right only while the library listed them so. The one constructor of a
-/// type of one is its own number, and is listed.
-const BARE_CONSTRUCTORS: &[(&str, &str)] = &[
+/// A constructor's number is a type with no public field and no
+/// literal pattern (`luminus_terms`, `ConstructorNumber`), so no rule
+/// matches one against a literal or makes one from it: a rule reads it
+/// from what a declaration, a `match` or a value says, through the table
+/// of the role of its type (`luminus_values`, `enumerations.rs`), or as
+/// the one constructor of a type of one (`ConstructorNumber::ONLY`). The
+/// number itself is read (`raw`) and made (`of_raw`) only where a term
+/// is defined and in the tables that number the constructors of a type
+/// of the library.
+const RAW_CONSTRUCTOR_NUMBERS: &[(&str, &str)] = &[
     (
-        "luminus_conversion/src/proposition.rs",
-        "the one constructor of a type of one constructor",
+        "luminus_terms/src/form.rs",
+        "the definition of a term, which numbers the constructors of a `type`",
     ),
     (
-        "luminus_typing/src/forms.rs",
-        "the one branch of a `match` on a class of a quotient",
+        "luminus_values/src/enumerations.rs",
+        "the table of the types of the library read by the place of their constructors",
+    ),
+    (
+        "luminus_conversion/src/layout_node.rs",
+        "the table of the constructors of `Layout` and of the kind of a scalar",
+    ),
+    (
+        "luminus_names/src/role_table.rs",
+        "the role table, which states the type of a constructor at its number",
     ),
 ];
 
 #[test]
 fn no_constructor_is_named_by_a_bare_number() {
-    let mut found = Vec::new();
+    let mut found = BTreeSet::new();
     for file in sources() {
         let name = name_of(&file);
         let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
-        let bare = |rest: &str| {
-            // The last argument of the call, up to its closing parenthesis.
-            let mut depth = 0usize;
-            let mut last = 0usize;
-            for (at, letter) in rest.char_indices() {
-                match letter {
-                    '(' => depth += 1,
-                    ',' if depth == 0 => last = at + 1,
-                    ')' if depth == 0 => {
-                        let argument = rest[last..at].trim();
-                        return !argument.is_empty()
-                            && argument.chars().all(|letter| letter.is_ascii_digit());
-                    }
-                    ')' => depth -= 1,
-                    _ => {}
+        if !RAW_CONSTRUCTOR_NUMBERS
+            .iter()
+            .any(|(listed, _)| *listed == name)
+        {
+            for pattern in ["of_raw(", ".raw()"] {
+                if text.contains(pattern) {
+                    found.insert(format!("{name}: {pattern}"));
                 }
             }
-            false
-        };
-        for pattern in ["constructor_mention(", "Arm::Constructor("] {
-            for (at, _) in text.match_indices(pattern) {
-                if bare(&text[at + pattern.len()..])
-                    && !BARE_CONSTRUCTORS.iter().any(|(listed, _)| *listed == name)
-                {
-                    found.push(format!("{name}: {pattern}"));
-                }
+        }
+        // A list of the constructors of a type indexed by a literal, the
+        // number past the type: `.get(1)`, `[0]`, `.first()`.
+        let bytes = text.as_bytes();
+        for (at, _) in text.match_indices(['.', '[']) {
+            let rest = &text[at..];
+            let literal = |inside: &str, close: char| {
+                inside.find(close).is_some_and(|end| {
+                    let argument = inside[..end].trim();
+                    !argument.is_empty() && argument.bytes().all(|byte| byte.is_ascii_digit())
+                })
+            };
+            let indexed = rest.starts_with(".first()")
+                || rest.starts_with(".last()")
+                || rest
+                    .strip_prefix(".get(")
+                    .is_some_and(|inside| literal(inside, ')'))
+                || rest
+                    .strip_prefix(".nth(")
+                    .is_some_and(|inside| literal(inside, ')'))
+                || (rest.starts_with('[')
+                    && at > 0
+                    && (is_word(bytes[at - 1]) || matches!(bytes[at - 1], b')' | b'?'))
+                    && literal(&rest[1..], ']'));
+            if !indexed {
+                continue;
+            }
+            // The receiver: the expression back to where its statement
+            // begins, with no field read inside it.
+            let begins = text[..at]
+                .rfind([';', '{', '}', '|', ','])
+                .map_or(0, |found| found + 1);
+            let receiver = &text[begins..at];
+            if receiver.contains("constructor") && !receiver.contains("field") {
+                let line = text[..at].matches('\n').count() + 1;
+                found.insert(format!("{name}:{line}: {}", receiver.trim()));
             }
         }
     }
     assert!(
         found.is_empty(),
-        "a constructor named by a bare number: {found:#?}"
+        "a constructor named by a bare number, past the table of its type: {found:#?}"
     );
 }
 

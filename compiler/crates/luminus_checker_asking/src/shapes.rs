@@ -224,4 +224,8 @@ pub type Former = (usize, u32);
 
 /// A constructor head: the block of its former, its former and its
 /// number.
-pub type ConstructorHead = (usize, luminus_rules::terms::Member, u32);
+pub type ConstructorHead = (
+    usize,
+    luminus_rules::terms::Member,
+    luminus_rules::terms::ConstructorNumber,
+);

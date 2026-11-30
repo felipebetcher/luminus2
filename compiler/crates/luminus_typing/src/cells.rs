@@ -47,7 +47,9 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
+use luminus_terms::ConstructorNumber;
 use luminus_terms::{Class, Form, Known, Memory, Operation, Primitive, Read, Term};
+use luminus_values::enumerations::{ContentForm, ListForm, OptionForm};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::divided::{Divided, Shelled, Whole};
@@ -74,7 +76,7 @@ pub struct FrameBinder {
 pub struct Frame {
     pub(crate) parameters: usize,
     pub(crate) binders: Vec<FrameBinder>,
-    pub(crate) constructor: u32,
+    pub(crate) constructor: ConstructorNumber,
 }
 
 pub use luminus_values::value::FieldAt;
@@ -236,7 +238,7 @@ impl<'s> Typing<'s> {
     pub(crate) fn frame_of_constructor(
         &mut self,
         of: Value,
-        constructor: u32,
+        constructor: ConstructorNumber,
     ) -> Rule<Option<Frame>> {
         self.frame_from(of, None, Some(constructor), &[])
     }
@@ -256,7 +258,7 @@ impl<'s> Typing<'s> {
         &mut self,
         of: Value,
         value: Option<Value>,
-        constructor: Option<u32>,
+        constructor: Option<ConstructorNumber>,
         each: &[Value],
     ) -> Rule<Option<Frame>> {
         // A cell of `Unaligned(R)` is the frame of `R` read through
@@ -291,7 +293,7 @@ impl<'s> Typing<'s> {
         &mut self,
         of: Value,
         value: Option<Value>,
-        constructor: Option<u32>,
+        constructor: Option<ConstructorNumber>,
         each: &[Value],
     ) -> Rule<Option<Frame>> {
         let mut binders = Vec::new();
@@ -800,11 +802,14 @@ impl<'s> Typing<'s> {
     /// What a content is: `.Uninitialized` as none, `.Initialized(v)` as
     /// `v`; nothing where it is no constructor.
     pub fn content_value(&mut self, content: Value) -> Result<Option<Option<Value>>, Wrong> {
-        Ok(match self.constructor_arguments(content)? {
-            Some((0, _)) => Some(None),
-            Some((1, fields)) => fields.last().copied().map(Some),
-            _ => None,
-        })
+        let constructed = self.constructor_arguments(content)?;
+        Ok(
+            match constructed.map(|(number, fields)| (ContentForm::of_number(number), fields)) {
+                Some((Some(ContentForm::Uninitialized), _)) => Some(None),
+                Some((Some(ContentForm::Initialized), fields)) => fields.last().copied().map(Some),
+                _ => None,
+            },
+        )
     }
 
     /// The number of the constructor a value is of, and its arguments,
@@ -889,7 +894,7 @@ impl<'s> Typing<'s> {
         &mut self,
         of: Value,
         content: Value,
-        constructor: Option<u32>,
+        constructor: Option<ConstructorNumber>,
         whole: bool,
     ) -> Rule<Vec<Piece>> {
         let Some(value) = self.content_value(content)? else {
@@ -1132,11 +1137,15 @@ impl<'s> Typing<'s> {
         let mut items = Vec::new();
         let mut at = list;
         loop {
-            match self.constructor_arguments(at)? {
-                Some((0, _)) => return Ok(Some(items)),
-                Some((1, fields)) if fields.len() >= 2 => {
+            let constructed = self.constructor_arguments(at)?;
+            match constructed.map(|(number, fields)| (ListForm::of_number(number), fields)) {
+                Some((Some(ListForm::Nil), _)) => return Ok(Some(items)),
+                Some((Some(ListForm::Prepend), fields)) if fields.len() >= 2 => {
                     let (item, rest) = (fields[fields.len() - 2], fields[fields.len() - 1]);
-                    let Some((0, piece)) = self.constructor_arguments(item)? else {
+                    // A `Piece` is a type of one constructor (`roles.rs`).
+                    let Some((ConstructorNumber::ONLY, piece)) =
+                        self.constructor_arguments(item)?
+                    else {
                         return Ok(None);
                     };
                     let [.., type_, token] = piece[..] else {
@@ -1255,7 +1264,10 @@ impl<'s> Typing<'s> {
     /// The constructor the shell of a stated cut keeps, its last binder,
     /// none where it keeps none (`.None`), and the family it names.
     /// O(the binders).
-    fn stated_shell(&mut self, closure: crate::value::Closure) -> Rule<(Option<u32>, Shelled)> {
+    fn stated_shell(
+        &mut self,
+        closure: crate::value::Closure,
+    ) -> Rule<(Option<ConstructorNumber>, Shelled)> {
         let mut telescope = self.telescope_of(closure)?;
         while telescope.given() + 1 < telescope.count() {
             self.bind(&mut telescope)?;
@@ -1273,16 +1285,16 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// `Cut`, and the bound of the check.
-    pub fn kept_constructor(&mut self, kept: Value) -> Rule<Option<u32>> {
-        match self.constructor_arguments(kept)? {
-            Some((0, _)) => Ok(None),
-            Some((1, fields)) => {
+    pub fn kept_constructor(&mut self, kept: Value) -> Rule<Option<ConstructorNumber>> {
+        let constructed = self.constructor_arguments(kept)?;
+        match constructed.map(|(number, fields)| (OptionForm::of_number(number), fields)) {
+            Some((Some(OptionForm::None), _)) => Ok(None),
+            Some((Some(OptionForm::Some), fields)) => {
                 let number = *fields.last().ok_or(Wrong::Cut)?;
-                match self.closed_natural(number)?.as_deref() {
-                    Some([]) => Ok(Some(0)),
-                    Some(&[word]) => Ok(Some(word)),
-                    _ => Err(Wrong::Cut.into()),
-                }
+                let words = self.closed_natural(number)?.ok_or(Wrong::Cut)?;
+                Ok(Some(
+                    ConstructorNumber::of_natural(&words).ok_or(Wrong::Cut)?,
+                ))
             }
             _ => Err(Wrong::Cut.into()),
         }
@@ -1440,7 +1452,11 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// At the bound of the check, and the unknown the type waits on.
-    pub fn content_constructor(&mut self, of: Value, held: Value) -> Rule<Option<u32>> {
+    pub fn content_constructor(
+        &mut self,
+        of: Value,
+        held: Value,
+    ) -> Rule<Option<ConstructorNumber>> {
         Ok(match self.content_value(held)? {
             Some(Some(value)) => self
                 .frame_at(of, Some(value))?
@@ -1903,7 +1919,7 @@ impl<'s> Mend {
 }
 
 /// The number of the constructor a value is of, and its arguments.
-type Constructed = (u32, Vec<Value>);
+type Constructed = (ConstructorNumber, Vec<Value>);
 
 /// The former `Unaligned` of a packed cell type, and the type it packs.
 type Packed = (RigidNode, Value);
@@ -1941,7 +1957,7 @@ impl<'s> Typing<'s> {
             .constructor_mention(
                 self.work(),
                 rigid.mention(),
-                luminus_values::enumerations::ListForm::Prepend.number() as usize,
+                luminus_values::enumerations::ListForm::Prepend.number(),
             )
             .ok_or(Wrong::malformed())?;
         let declared = self.evaluating(|machine, work| machine.declared_type(work, prepend))?;

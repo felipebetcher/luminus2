@@ -51,7 +51,7 @@ pub(crate) fn fits_expected(
         let constructor = check
             .state
             .constructors(None, member)
-            .and_then(|constructors| constructors.get(number as usize))
+            .and_then(|constructors| number.item(constructors))
             .map(|constructor| constructor.member);
         let Some(constructor) = constructor else {
             return Err(differs(check, role, attribute, text));
@@ -75,7 +75,7 @@ pub(crate) fn fits_expected(
 pub(crate) fn part_fits(
     check: &mut Walking<'_>,
     (role, member, attribute): (Role, Member, Node),
-    part: Option<u32>,
+    part: Option<luminus_rules::terms::ConstructorNumber>,
     of: Member,
 ) -> Stopping<(bool, Option<Role>)> {
     let declared = check

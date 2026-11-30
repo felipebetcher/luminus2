@@ -46,7 +46,7 @@
 //! of every `type` the rules admit: the published proofs cover the
 //! natural numbers.
 
-use luminus_terms::Declaration;
+use luminus_terms::{ConstructorNumber, Declaration};
 use luminus_work::for_rules::WorkForRules;
 
 use crate::layer::Converting;
@@ -250,14 +250,16 @@ impl<'s> Converting<'s> {
                             .give(arguments.start() + count + field, projected);
                     }
                     let arguments = (count + fields > 0).then_some(arguments);
-                    (RigidNode::new(constructor.mention(), arguments), 0)
+                    (
+                        RigidNode::new(constructor.mention(), arguments),
+                        ConstructorNumber::ONLY,
+                    )
                 }
                 _ => return Ok(None),
             },
         };
         let given = written.arguments().unwrap_or(Arguments::NONE);
         let seen_at = to.arguments().unwrap_or(Arguments::NONE);
-        let number = number as usize;
         let (Some(at_from), Some(at_to)) = (
             self.state()
                 .constructor_mention(self.work(), from.mention(), number),
