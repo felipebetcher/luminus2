@@ -1,0 +1,14 @@
+// syntax.md, Tuple types (1539-1547).
+// 1539: one binder at least; `()` does not exist (1571-1572).
+// `Empty_tuple = ();` is LUS0001 (checked alone: a syntax error stops the file).
+// 1542-1543: a bare entry stands only in a result.
+bare_result = function (n: u64) -> (n, flag: Bool) { (n = n, flag = .Yes) };
+bare_type = function (n: u64) -> (u64, flag: Bool) { (n, flag = .Yes) }; // expected LUS2036: names no parameter
+bare_binder = function (pair: (u64, u64)) -> u64 { 1 }; // expected a refusal
+// 1545-1546: a later binder mentions an earlier one bare, and hides a
+// name outside from that point on.
+n: u64 = 5;
+Sized = (n: Natural, items: Array(u64, n));
+same_name = function (m: Natural) -> (n: Natural, proof: n == m) { (n = m, proof = .Reflexivity) };
+// 1546: there is no self name.
+Looping = (first: u64, rest: self); // expected LUS1004

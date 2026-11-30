@@ -336,3 +336,30 @@ and stated to the rules, which check the statement.
 **Verdict: whole**, with a contradiction in the text (a record that
 holds what may not end as a key), which the code answers by the later
 bullet.
+
+### `syntax.md#tuple-types`
+
+The rule is the text of the section before its first lead-in
+(1539-1543). The paragraphs after the list (a tuple with no type to
+take, a loop's type, one entry) fall under `one-field` and are not in
+this reading.
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 1539: a tuple type is a list of binders in parentheses, one at least | the parser (`()` is LUS0001); the rule of a tuple type `typing/src/binders.rs:649-652` (`tuple_type`, a type position, then `binders`) | `syntax-tuple-types.lus`: `()` alone is LUS0001 (noted in the file; a syntax error stops the file) |
+| 1542-1543: a bare entry stands only in a result | `checker/src/signatures.rs:50,87` (a bare name of a parameter is a field of its name and type; not read through) | `syntax-tuple-types.lus`: `-> (n, flag: Bool)` accepted; `-> (u64, flag: Bool)` LUS2036 (names no parameter); `(pair: (u64, u64))` as a binder LUS2036 |
+
+**Verdict: whole.**
+
+### `syntax.md#tuple-types/fields`
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 1545: a later binder mentions an earlier one bare | `typing/src/binders.rs:649-652` (`binders` over a telescope: each field typed under variables for those before) | `syntax-tuple-types.lus` (`Sized = (n: Natural, items: Array(u64, n))`) accepted |
+| 1545-1546: and hides a name outside from that point on | the checker's scope (a binder entered); not read | `syntax-tuple-types.lus`: `(n: Natural, proof: n == m)` with a top-level `n: u64` accepted, so `n` is the field |
+| 1546: there is no self name | no `self` is bound by a tuple type | `syntax-tuple-types.lus`: `self` in a tuple type is LUS1004 |
+| 1546-1547: inside a type everything counts 0 | `binders.rs:650` (`enter_type`) | — |
+
+**Verdict: whole.**
+
+## values.md
