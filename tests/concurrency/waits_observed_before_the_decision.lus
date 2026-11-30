@@ -12,7 +12,7 @@ atomic = std.atomic;
 (Name) = std.logical;
 (Pointer) = std.memory;
 (ThreadId, Bound, Below, Mask, Invariant, Stake) = std.invariant;
-(SequentialCell, Seen) = std.atomic;
+(SequentialCell, Seen, Write) = std.atomic;
 
 // What the flag guards: while it holds 0, that the signal is not set.
 Guard = function (signal: Signal, value: u64) -> tracked Type {
@@ -25,7 +25,7 @@ Guard = function (signal: Signal, value: u64) -> tracked Type {
 // The content of the invariant: the flag, which is sequential, its state, and
 // what the state guards.
 Flag = function (at: Pointer(u64), id: Name, signal: Signal) -> tracked Type {
-    (value: ghost u64 = _, cell: SequentialCell(at, id, value) = _, guard: Guard(signal, value))
+    (value: ghost u64 = _, w: Write = _, cell: SequentialCell(at, id, value, w) = _, guard: Guard(signal, value))
 };
 
 // Where the flag holds 0, what it guards is the `Unset`, and back.

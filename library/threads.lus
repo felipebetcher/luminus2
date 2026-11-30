@@ -174,10 +174,11 @@ public external level_of: function (R: Type = _, thread: ghost Thread(R)) -> Lev
 // What the thread that spawns owes is split: the signals `given` go to the
 // child, which owes them and its own end, a signal of the level `level`,
 // and gives back only that end, which its end sets. The thread that spawns
-// keeps the rest.
+// keeps the rest. `run` is told the level of its end, `leveled`, so that the
+// child can show its waits below it.
 public external spawn: function (
     S: Type = _,
-    R: function (state: S) -> Type = _,
+    R: function (state: ghost S) -> Type = _,
     state: S,
     plain: NoMask(S) = _,
     done: List(Event) = _,
@@ -187,7 +188,7 @@ public external spawn: function (
     given: List(Signal) = .Nil,
     kept: List(Signal) = _,
     obligations: Obligations(parent, append(given, kept)) = _,
-    run: function (state: S, thread: ThreadId, end: Signal, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), obligations: Obligations(thread, .Prepend(end, given)))
+    run: function (state: S, thread: ThreadId, end: Signal, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), obligations: Obligations(thread, .Prepend(end, given)), leveled: Equal(end.level, level) = _)
         -> (effects: Effects(append(_, done)), root, obligations: Obligations(thread, [end]), result: R(state)),
 ) -> (
     effects: Effects(.Prepend(.Spawned, done)),
@@ -229,11 +230,11 @@ public Running = type (R: Type) {
 // premise of `spawn`, and a call decides it at its `S`.
 public start = function (
     S: Type = _,
-    R: function (state: S) -> Type = _,
+    R: function (state: ghost S) -> Type = _,
     state: S,
     plain: NoMask(S) = _,
     level: Level,
-    run: function (state: S, thread: ThreadId = _, end: Signal, done: List(Event) = _, effects: Effects(done) = _, root: Mask(thread, .Top) = _, obligations: Obligations(thread, [end]) = _)
+    run: function (state: S, thread: ThreadId = _, end: Signal, done: List(Event) = _, effects: Effects(done) = _, root: Mask(thread, .Top) = _, obligations: Obligations(thread, [end]) = _, leveled: Equal(end.level, level) = _)
         -> (effects: Effects(append(_, done)), root, obligations: Obligations(thread, [end]), result: R(state)),
     thread: ThreadId = _,
     done: List(Event) = _,
@@ -247,7 +248,7 @@ public start = function (
             (signal = end) = make_signal(level);
             (result = here) = run(state = back, end);
             set_signal(signal = end);
-            (running = .Done(result = cast(Family = R, value = here)))
+            (running = .Done(result = cast(Family = function (x) { R(x) }, value = here)))
         }
     }
 };

@@ -21,7 +21,7 @@
 (Pointer, Part) = std.memory;
 (Name) = std.logical;
 (ThreadId, Bound, Mask) = std.invariant;
-(SequentialCell, Seen) = std.atomic;
+(SequentialCell, Seen, Write) = std.atomic;
 atomic = std.atomic;
 
 // A cell that holds 9 gets 3 added and 2 taken, and is loaded: the load gives
@@ -35,10 +35,11 @@ settle = function (
     part: Part = _,
     thread: ThreadId = _,
     bound: Bound = _,
-    cell: SequentialCell(at, id, value) = _,
+    w: Write = _,
+    cell: SequentialCell(at, id, value, w) = _,
     seen: Seen(at, id, part) = _,
     mask: Mask(thread, bound) = _,
-) -> (got: u64, ten: natural(got) == 10 = _, last: ghost u64, cell: SequentialCell(at, id, last) = _, seen = _, mask = _) {
+) -> (got: u64, ten: natural(got) == 10 = _, last: ghost u64, written: Write, cell: SequentialCell(at, id, last, written) = _, seen = _, mask = _) {
     (saw = seen_0) = atomic.in_none();
     (new = twelve, updated = grew, seen = lent_1, saw = here_1) = atomic.sequential_read_modify_write(
         at,
@@ -68,8 +69,10 @@ settle = function (
 
 main = function (effects: Effects(.Nil)) -> Exited {
     counter: u64 = 0;
-    // The whole access to `counter` goes into the cell.
-    atomic.sequential_share(at = counter.pointer);
+    // The whole access to `counter` goes into the cell. Nothing is published
+    // under the view of its first write.
+    (publishing = nothing) = atomic.sequential_share(at = counter.pointer, P = Unit, publish = .());
+    atomic.at_objective(kept = nothing);
 
     (saw = seen_0) = atomic.in_none();
     (seen = lent_1, saw = here_1) = atomic.sequential_store(at = counter.pointer, value = 5, saw = seen_0);

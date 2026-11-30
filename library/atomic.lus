@@ -938,15 +938,18 @@ public external compare_exchange: function (
 );
 
 // ---- The update in place ---------------------------------------------------
-// An update in place is one instruction with an operation: an add, a
-// subtract, an or or an and of the bits. The operation is a key, as the order
-// is: it is closed at every call, and it chooses the instruction.
-public ReadModifyWrite = ghost type { public Sum, public Difference, public Or, public And };
+// An update in place is one instruction with an operation: an add, an add
+// that wraps, a subtract, an or or an and of the bits. The operation is a key,
+// as the order is: it is closed at every call, and it chooses the instruction.
+// An add and an add that wraps are one instruction: they differ in what the
+// add owes.
+public ReadModifyWrite = ghost type { public Sum, public WrappingSum, public Difference, public Or, public And };
 
 // What the cell holds after the update, from what it held and `by`.
 public read_modify_write_value = function (operation: ReadModifyWrite, value: Natural, by: Natural) -> Natural {
     match operation {
         .Sum { value + by }
+        .WrappingSum { natural_total_remainder(value + by, power_of_two(64)) }
         .Difference { truncated_difference(value, by) }
         .Or { bitwise(.Or, 64, value, by) }
         .And { bitwise(.And, 64, value, by) }
@@ -954,12 +957,14 @@ public read_modify_write_value = function (operation: ReadModifyWrite, value: Na
 };
 
 // What the update owes: an add that the sum fits, as `+` owes, and a subtract
-// that the state is at least `by`, as `-` owes (lang.md 2.12). An or and an
-// and of 64 bits always fit, and owe nothing. The operation is closed at
+// that the state is at least `by`, as `-` owes (lang.md 2.12). An add that
+// wraps gives the sum modulo pow2 of 64, as `wrapping_sum` does, and an or and
+// an and of 64 bits always fit: they owe nothing. The operation is closed at
 // every call, so the premise is one of its branches there.
 public ReadModifyWriteFits = function (operation: ReadModifyWrite, value: Natural, by: Natural) -> ghost Type {
     match operation {
         .Sum { value + by < power_of_two(64) }
+        .WrappingSum { Unit }
         .Difference { by <= value }
         .Or { Unit }
         .And { Unit }
@@ -1060,31 +1065,47 @@ public external read_modify_write: function (
 // of such a cell reads its last write and puts its write after it, so the cell
 // has one state with no rule: the value that its last write wrote.
 //
-// SequentialCell(at, id, value) is a token: the cell at `at` is atomic, every access
-// to it is at .Sequential, and it holds `value`. `id` is the name of the cell.
-// It is objective, so it is what the content of an invariant holds of a
-// sequential cell that threads share. It has no part.
+// SequentialCell(at, id, value, w) is a token: the cell at `at` is atomic,
+// every access to it is at .Sequential, it holds `value`, and its last write
+// is `w`. `id` is the name of the cell. It is objective, so it is what the
+// content of an invariant holds of a sequential cell that threads share. It
+// has no part.
 //
 // The instructions below are the only ones that take a SequentialCell, and none
 // takes an order: each is the instruction of the target at seq_cst. No Cell,
-// Turn, Write or Wrote is of a sequential cell. What a sequential cell guards
-// is objective, or under a stamp that its thread takes out with an In it got
-// elsewhere.
-public external SequentialCell: function (at: Pointer(u64), id: Name, value: u64) -> tracked Type;
+// Turn or Wrote is of a sequential cell. A write of it has the view of a write
+// at .Release, and a read of it what a read at .Acquire gives: a cell that
+// threads share holds what its state guards under the view of its last write,
+// as the content of an atomic cell does (What an order moves, above).
+public external SequentialCell: function (at: Pointer(u64), id: Name, value: u64, w: Write) -> tracked Type;
 
 // What it holds is of no thread (lang.md 4.8).
 #[instance]
-public external no_mask_of_sequential_cell: function (at: Pointer(u64), id: Name, value: u64)
-    -> NoMask(SequentialCell(at, id, value));
+public external no_mask_of_sequential_cell: function (at: Pointer(u64), id: Name, value: u64, w: Write)
+    -> NoMask(SequentialCell(at, id, value, w));
 
 #[instance]
-public external objective_of_sequential_cell: function (at: Pointer(u64), id: Name, value: u64)
-    -> Objective(SequentialCell(at, id, value));
+public external objective_of_sequential_cell: function (at: Pointer(u64), id: Name, value: u64, w: Write)
+    -> Objective(SequentialCell(at, id, value, w));
 
 // Makes a cell sequential. It takes the whole access to the cell, and gives a
-// new name, the SequentialCell and the whole Seen of the cell.
-public external sequential_share: tracked function (at: Pointer(u64), value: ghost u64 = _, access: Access(at, value) = _)
-    -> (id: Name, cell: SequentialCell(at, id, value), seen: Seen(at, id, 1));
+// new name, the SequentialCell, the whole Seen of the cell, and `publish`
+// under the view of the first write, which the thread has seen, as `share`
+// does. A call writes `P`.
+public external sequential_share: tracked function (
+    at: Pointer(u64),
+    value: ghost u64 = _,
+    P: tracked Type,
+    access: Access(at, value) = _,
+    publish: P = _,
+) -> (
+    id: Name,
+    w: Write,
+    cell: SequentialCell(at, id, value, w),
+    seen: Seen(at, id, 1),
+    saw: In(view(w)),
+    publishing: At(P, view(w)),
+);
 
 // Ends a sequential cell: the SequentialCell and the whole Seen give the access back,
 // with the state in it.
@@ -1092,14 +1113,28 @@ public external sequential_unshare: tracked function (
     at: Pointer(u64),
     id: Name = _,
     value: ghost u64 = _,
-    cell: SequentialCell(at, id, value) = _,
+    w: Write = _,
+    cell: SequentialCell(at, id, value, w) = _,
     seen: Seen(at, id, 1) = _,
 ) -> (access: Access(at, value));
 
+// The whole Seen has seen the last write.
+public external sequential_whole_seen: tracked function (
+    at: Pointer(u64),
+    id: Name = _,
+    value: ghost u64 = _,
+    w: Write = _,
+    cell: SequentialCell(at, id, value, w) = _,
+    seen: Seen(at, id, 1) = _,
+) -> (cell, seen, saw: In(view(w)));
+
 // Each instruction takes the SequentialCell, a part of the Seen and a view that the
 // thread has seen. It gives `now`, the view of the thread after it, with
-// `saw: In(now)` and the part of the Seen at `now`. It gives no view of a
-// write: a sequential cell publishes nothing.
+// `saw: In(now)` and the part of the Seen at `now`. It reads the last write
+// and the thread has then seen that write: `read`. A write carries what its
+// thread has seen, `carries`, and the thread has seen it, `behind`; an update
+// in place, and a compare and exchange that writes, carries the view of the
+// write it read too, `above`.
 
 // A load. It gives the state of the cell.
 #[role(sequential_load)]
@@ -1107,11 +1142,12 @@ public external sequential_load: function (
     at: Pointer(u64),
     id: Name = _,
     value: ghost u64 = _,
+    w: Write = _,
     part: Part = _,
     thread: ThreadId = _,
     bound: Bound = _,
     before: View = _,
-    cell: SequentialCell(at, id, value) = _,
+    cell: SequentialCell(at, id, value, w) = _,
     seen: Seen(at, id, part) = _,
     saw: In(before) = _,
     mask: Mask(thread, bound) = _,
@@ -1123,31 +1159,37 @@ public external sequential_load: function (
     seen: At(Seen(at, id, part), now),
     saw: In(now),
     after: ViewLessOrEqual(before, now),
+    read: ViewLessOrEqual(view(w), now),
     mask,
 );
 
-// A store, by any thread: its write is put after the last write, so the cell
-// holds `value`.
+// A store, by any thread: its write, `next`, is put after the last write, so
+// the cell holds `value`. A store does not read: its write does not carry the
+// view of the write before it.
 #[role(sequential_store)]
 public external sequential_store: function (
     at: Pointer(u64),
     value: u64,
     id: Name = _,
     old: ghost u64 = _,
+    w: Write = _,
     part: Part = _,
     thread: ThreadId = _,
     bound: Bound = _,
     before: View = _,
-    cell: SequentialCell(at, id, old) = _,
+    cell: SequentialCell(at, id, old, w) = _,
     seen: Seen(at, id, part) = _,
     saw: In(before) = _,
     mask: Mask(thread, bound) = _,
 ) -> (
+    next: Write,
     now: View,
-    cell: SequentialCell(at, id, value),
+    cell: SequentialCell(at, id, value, next),
     seen: At(Seen(at, id, part), now),
     saw: In(now),
     after: ViewLessOrEqual(before, now),
+    carries: ViewLessOrEqual(now, view(next)),
+    behind: ViewLessOrEqual(view(next), now),
     mask,
 );
 
@@ -1166,8 +1208,25 @@ public swapped = function (
     }
 };
 
+// What the last write is after a compare and exchange: where it wrote, a
+// write that carries what its thread had seen; where it did not, the write
+// that was last before it.
+public SwappedWrite = function (
+    now: View,
+    w: Write,
+    last: Write,
+    expected: ghost u64 = _,
+    found: ghost u64 = _,
+    ok: Decision(found == expected),
+) -> ghost Type {
+    match ok {
+        .Yes { ViewLessOrEqual(now, view(last)) }
+        .No { last == w }
+    }
+};
+
 // A compare and exchange. It gives `found`, which is the state, and `ok`,
-// whether it is the one expected.
+// whether it is the one expected, and `last`, the last write after it.
 #[role(sequential_compare_exchange)]
 public external sequential_compare_exchange: function (
     at: Pointer(u64),
@@ -1175,11 +1234,12 @@ public external sequential_compare_exchange: function (
     desired: u64,
     id: Name = _,
     value: ghost u64 = _,
+    w: Write = _,
     part: Part = _,
     thread: ThreadId = _,
     bound: Bound = _,
     before: View = _,
-    cell: SequentialCell(at, id, value) = _,
+    cell: SequentialCell(at, id, value, w) = _,
     seen: Seen(at, id, part) = _,
     saw: In(before) = _,
     mask: Mask(thread, bound) = _,
@@ -1187,11 +1247,15 @@ public external sequential_compare_exchange: function (
     found: u64,
     ok: Decision(found == expected),
     same: found == value,
+    last: Write,
     now: View,
-    cell: SequentialCell(at, id, swapped(value, desired, ok)),
+    cell: SequentialCell(at, id, swapped(value, desired, ok), last),
     seen: At(Seen(at, id, part), now),
     saw: In(now),
     after: ViewLessOrEqual(before, now),
+    above: ViewLessOrEqual(view(w), view(last)),
+    behind: ViewLessOrEqual(view(last), now),
+    wrote: SwappedWrite(now, w, last, ok),
     mask,
 );
 
@@ -1205,12 +1269,13 @@ public external sequential_read_modify_write: function (
     operation: constant ReadModifyWrite,
     id: Name = _,
     value: ghost u64 = _,
+    w: Write = _,
     part: Part = _,
     thread: ThreadId = _,
     bound: Bound = _,
     before: View = _,
     fits: ReadModifyWriteFits(operation, value, by) = _,
-    cell: SequentialCell(at, id, value) = _,
+    cell: SequentialCell(at, id, value, w) = _,
     seen: Seen(at, id, part) = _,
     saw: In(before) = _,
     mask: Mask(thread, bound) = _,
@@ -1219,11 +1284,15 @@ public external sequential_read_modify_write: function (
     same: old == value,
     new: ghost u64,
     updated: new == read_modify_write_value(operation, value, by),
+    next: Write,
     now: View,
-    cell: SequentialCell(at, id, new),
+    cell: SequentialCell(at, id, new, next),
     seen: At(Seen(at, id, part), now),
     saw: In(now),
     after: ViewLessOrEqual(before, now),
+    above: ViewLessOrEqual(view(w), view(next)),
+    carries: ViewLessOrEqual(now, view(next)),
+    behind: ViewLessOrEqual(view(next), now),
     mask,
 );
 

@@ -538,7 +538,7 @@ on a lemma of `atomics/cell.v` or `atomics/views.v` for a free `tid`.
 | `Turn` | name | `turn` | `atomics/cell.v` | |
 | `Wrote` | name | `wrote` | `atomics/cell.v` | |
 | `objective_of_wrote` | fact | `wrote_objective` | `atomics/cell.v` | same |
-| `SequentialCell` | name | `seqcell`, objective: `seqcell_objective` | `atomics/cell.v` | |
+| `SequentialCell` | name | `seqcell`, objective: `seqcell_objective`; its `Write` is the last write that `seqcell` holds, its stamp and its view | `atomics/cell.v` | |
 | `objective_of_sequential_cell` | fact | `seqcell_objective` | `atomics/cell.v` | same |
 | `RiseCell` | name | `rcell`, objective: `rcell_objective` | `atomics/cell.v` | |
 | `in_none`, `in_mono`, `in_join` | move | the same names | `atomics/views.v` | same |
@@ -562,12 +562,13 @@ on a lemma of `atomics/cell.v` or `atomics/views.v` for a free `tid`.
 | `store` | instruction | `store_thread`, over `cell_store` | `std/atomic.v` | same |
 | `compare_exchange` | instruction | `compare_exchange_thread`, over `cell_cas` | `std/atomic.v` | same |
 | `read_modify_write` | instruction | `rmw_thread`, over `cell_rmw` | `std/atomic.v` | same |
-| `sequential_share` | move | `seqcell_make` | `atomics/sequential.v` | same |
-| `sequential_unshare` | move | `seqcell_unmake` | `atomics/sequential.v` | same |
-| `sequential_load` | instruction | `seq_load_thread`, over `seqcell_load` | `std/atomic.v` | same |
-| `sequential_store` | instruction | `seq_store_thread`, over `seqcell_store` | `std/atomic.v` | same |
-| `sequential_compare_exchange` | instruction | `seq_compare_exchange_thread`, over `seqcell_cas` | `std/atomic.v` | same |
-| `sequential_read_modify_write` | instruction | `seq_rmw_thread`, over `seqcell_rmw` | `std/atomic.v` | same |
+| `sequential_share` | move | `seqcell_make` | `atomics/sequential.v` | less: the lemma gives no `Write`, no `In` of its view and no `publish` under it; the model would have to give them as `cell_make` does, the first write's view being the thread's |
+| `sequential_unshare` | move | `seqcell_unmake` | `atomics/sequential.v` | same: the `Write` is a variable of the lemma that it does not read |
+| `sequential_load` | instruction | `seq_load_thread`, over `seqcell_load` | `std/atomic.v` | less: the lemma does not give `read`, the view of the last write below the thread's after it; `wide_load` gives `Vr ⊑ V''` at `SeqCst`, and the read is of the last write (`seq_read_last`) |
+| `sequential_store` | instruction | `seq_store_thread`, over `seqcell_store` | `std/atomic.v` | less: the lemma gives no `Write` of the store, nor `carries` and `behind`, its view and the thread's after it, each below the other; a store at `SeqCst` releases as one at `AcqRel` does |
+| `sequential_compare_exchange` | instruction | `seq_compare_exchange_thread`, over `seqcell_cas` | `std/atomic.v` | less: the lemma gives no `last`, nor `above`, `behind` and `wrote`: the write it puts after the last carries the view of the one it read and its thread's, and where it fails the last write stays |
+| `sequential_whole_seen` | move | | | none: `seqcell` holds that the view of all the threads holds its last write, and the whole `Seen` has seen every access: the model would prove it as `cell_whole_seen` |
+| `sequential_read_modify_write` | instruction | `seq_rmw_thread`, over `seqcell_rmw` | `std/atomic.v` | less: the lemma gives no `next`, nor `above`, `carries` and `behind`, as of `sequential_compare_exchange` where it writes |
 | `rise_share` | move | `rcell_make` | `atomics/cell.v` | same |
 | `rise_unshare` | move | `rcell_unmake` | `atomics/cell.v` | same |
 | `rise_whole_seen` | move | `rcell_whole_seen` | `atomics/cell.v` | same |
@@ -591,7 +592,7 @@ a write, and `writes_at o = AcqRel` of `rise_store`.
 | `store` | `.Relaxed`; `.Release`, `.Sequential` | `Write Relaxed`; `Write AcqRel` |
 | `compare_exchange` | `success` `.Relaxed`, `.Acquire`, `.Release`, `.AcquireRelease`, `.Sequential` | `CAS _ Relaxed Relaxed`, `CAS _ AcqRel Relaxed`, `CAS _ Relaxed AcqRel`, `CAS _ AcqRel AcqRel`, `CAS _ AcqRel AcqRel` |
 | `compare_exchange` | `failure` `.Relaxed`, `.Acquire`, `.Sequential` | the first order of `CAS`: `Relaxed`, `AcqRel`, `AcqRel` |
-| `read_modify_write` | as `compare_exchange` at `success` | `Rmw op _ _` at the same orders, `op` the `PlusOp`, `MinusOp`, `OrOp` or `AndOp` of `.Sum`, `.Difference`, `.Or`, `.And` |
+| `read_modify_write` | as `compare_exchange` at `success` | `Rmw op _ _` at the same orders, `op` the `PlusOp`, `PlusOp`, `MinusOp`, `OrOp` or `AndOp` of `.Sum`, `.WrappingSum`, `.Difference`, `.Or`, `.And` |
 | `fence` | `.Acquire`, `.Release`, `.Sequential`; `.Relaxed`; `.AcquireRelease` | one fence of the machine; no step; `FenceAcq` then `FenceRel` |
 | `rise_load` | as `load` | as `load` |
 | `rise_store` | `.Release`, `.Sequential` | `Write AcqRel` |
@@ -602,7 +603,10 @@ a write, and `writes_at o = AcqRel` of `rise_store`.
 - `read_modify_write` takes `count_rule_is_never_held` as
   `∀ x, rule x ≠ Held`, `open` as `rule z = Open`, and `fits` as a result
   below `2^64` and not below zero: the machine writes the result modulo
-  `2^64`. At `.Or` and `.And` that premise is `Unit`. The rule with no `Held`
+  `2^64`. At `.WrappingSum`, `.Or` and `.And` that premise is `Unit`:
+  `cell_rmw` asks it at `PlusOp` all the same, and the model would have to
+  prove the add that wraps as `seqcell_rmw` does, whose result is modulo
+  `2^64` with no premise. The rule with no `Held`
   value is needed: with the rule of the mutex a thread that has not seen the
   holder's store of 0 adds to the 1 right after it, its write is not the
   last, and it gives a value that was not the state. With no `.Held` value no
@@ -615,7 +619,13 @@ a write, and `writes_at o = AcqRel` of `rise_store`.
   `rise_unshare` takes the `Turn` and does not use it.
 - A `SequentialCell` has no rule, no `Turn` and no `Wrote`: a load gives the
   value of the cell, and any thread stores. `seqcell` holds, with the last
-  write, that the view of all the threads holds that write.
+  write, that the view of all the threads holds that write. The library
+  names that write, a `Write`, so that a write publishes and a read
+  acquires as one at `.AcquireRelease` does: an access at `SeqCst` of the
+  machine is one at `AcqRel` with the view of all the threads beside it.
+  The lemmas state the instructions with no view of a write (the rows say
+  so), and `mutex.lus`, whose `P` goes from the thread that unlocks to the
+  one that locks, stands on that.
 
 The model owes no lemma for the laws of `atomic.lus` that are proved in
 Luminus: `released_objective`, from `at_plain`, `released_none` and
@@ -627,7 +637,10 @@ Luminus: `released_objective`, from `at_plain`, `released_none` and
 `left_view_is_at_most_join` and `right_view_is_at_most_join`, from the order
 of `Natural`. The model has a lemma of each still, which no external asks.
 `library/mutex.lus` and `library/arc.lus` have no external;
-`atomics/mutex.v` and `atomics/arc.v` prove their algorithms on the machine.
+`atomics/arc.v` proves the algorithm of `arc.lus` on the machine.
+`atomics/mutex.v` proves a spin lock on the machine, a compare and exchange
+in a loop over a flag: `mutex.lus` is a ticket lock, proved in Luminus over
+the sequential cell of `atomic.lus`, and no file of the model writes it.
 
 ## `invariant.lus`
 
@@ -726,7 +739,9 @@ concurrency.
   `waits/logic.v`, whose `wp_spawn` gives the child the signals the parent
   names; `spawn_spec` and `join_spec` do not state it yet. `spawn_spec` states less than `spawn`: it asks
   one level above the depth of every result, `∀ rs, below (Q rs) l`, which
-  the external does not ask, and it says nothing of the trace.
+  the external does not ask, and it says nothing of the trace. `run` is told
+  the level of its end, `leveled`, which `wp_spawn` gives the child with the
+  signal: `spawn_spec` does not state it.
 
 ## `bytes.lus`, `device.lus`, `effects.lus`
 

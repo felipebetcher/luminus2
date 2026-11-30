@@ -6,7 +6,7 @@
 (Pointer, Part) = std.memory;
 (Name) = std.logical;
 (Invariant, Mask, ThreadId, Stake, open, close) = std.invariant;
-(View, In, At, Seen, SequentialCell, sequential_load) = std.atomic;
+(View, In, At, Seen, SequentialCell, Write, sequential_load) = std.atomic;
 load_inside = function (
     name: Name,
     P: tracked Type,
@@ -18,16 +18,17 @@ load_inside = function (
     mask: Mask(thread, .Top),
     id: Name,
     value: ghost u64,
+    w: Write,
     part: Part,
     before: View,
-    cell: SequentialCell(at, id, value),
+    cell: SequentialCell(at, id, value, w),
     seen: Seen(at, id, part),
     saw: In(before),
 ) -> (
     stake: Stake(name, 1),
     mask: Mask(thread, .Top),
     now: View,
-    cell: SequentialCell(at, id, value),
+    cell: SequentialCell(at, id, value, w),
     seen: At(Seen(at, id, part), now),
     saw: In(now),
     got: u64,
