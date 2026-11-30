@@ -1,0 +1,7 @@
+// values.md, Literals, `Natural`: "Where both sides of an order carry a
+// closed offset ... the steps that peel it are taken in one, at both
+// orders: `k + x <= j + y` is `x <= (j - k) + y` where `j >= k`, and
+// `(k - j) + x <= y` otherwise ... These are rules of reduction."
+peel_right = ghost function (x: Natural, y: Natural, p: 3 + x <= 5 + y) -> x <= 2 + y { p };
+peel_left = ghost function (x: Natural, y: Natural, p: 5 + x <= 3 + y) -> 2 + x <= y { p };
+strict = ghost function (x: Natural, y: Natural, p: 3 + x < 5 + y) -> 1 + x <= 2 + y { p };
