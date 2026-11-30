@@ -294,7 +294,9 @@ pub fn open_section(role: &Purpose) -> &'static str {
         | Purpose::Late
         | Purpose::Kind
         | Purpose::Made
-        | Purpose::Part => "syntax.md#application",
+        | Purpose::Part
+        | Purpose::Place { .. }
+        | Purpose::Left => "syntax.md#application",
     }
 }
 
@@ -317,7 +319,7 @@ pub fn open_message(role: &Purpose) -> Message {
         Purpose::Kind => Message::new(
             "nothing fixes whether this function runs: write the type its result is left to be",
         ),
-        Purpose::Made | Purpose::Part => {
+        Purpose::Made | Purpose::Part | Purpose::Place { .. } | Purpose::Left => {
             Message::new("nothing fixes the type this reads: write it")
         }
     }

@@ -39,13 +39,15 @@
 //! (`resumePostponed` in `Stopping/SyntheticMVars.lean`), which here would
 //! walk and count a part twice.
 //!
-//! A call or a `match` that waits where code runs may give a new value
-//! once it is walked, and terms are written around where it stood
-//! meanwhile. So a statement is reserved in front of the statement in
-//! work when it is kept (`in_front::reserved`, `Check::reserve`), and the
-//! part is the name of that statement: what the name is, a binding of
+//! A step that waits where code runs may write in front of its
+//! statement once it is walked, a move, a call that gives a new value, a
+//! constant, and terms are written around where it stood meanwhile. So a
+//! place is kept for it in front of the statement in work when it is kept
+//! (`luminus_checker_tokens`, `waiting.rs`, `reserve_place`), and the part
+//! is the first name of that place: what the statement is, a binding of
 //! the part or a new value, is decided when the walk is taken up, and
-//! nothing can have opened the value of an unknown that has none.
+//! nothing can have opened the value of an unknown that has none. A step
+//! that ends its path writes in front of itself (`in_its_place`).
 //!
 //! A walk is taken up only between comparisons, never inside one that may
 //! be given up, so nothing undoes a walk.
@@ -146,16 +148,20 @@ pub(crate) fn postpone<'s>(
     on: Unknown,
     at: At,
 ) -> Stopping<Typed> {
+    // A step that ends its path has nothing after it: it writes in
+    // front of itself where it is taken up (`in_its_place`). Any other
+    // has a place kept in front of its statement, named as written.
+    let statement = check.state.statement();
     let in_front = match &step {
-        Step::Call { node, .. } | Step::Match { node, .. } => Some((
-            luminus_checker_tokens::in_front::as_written(check.state.statement(), *node),
+        Step::Call { node, .. }
+        | Step::Match { node, .. }
+        | Step::Check { node, .. }
+        | Step::Compare { node, .. } => Some((
+            luminus_checker_tokens::in_front::as_written(statement, *node),
             Some(*node),
         )),
-        Step::Check { .. }
-        | Step::Project { .. }
-        | Step::Meet { .. }
-        | Step::Turn { .. }
-        | Step::Compare { .. } => None,
+        Step::Project { name, .. } => Some((format!(".{}", statement.token_text(*name)), None)),
+        Step::Meet { .. } | Step::Turn { .. } => None,
     };
     let (typed, postponed) =
         luminus_checker_tokens::waiting::postponed(check, (step, in_front), type_, at)?;
@@ -290,6 +296,10 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
         walk.placeholder,
         luminus_checker_state::checker::Parts::Kept,
     );
+    let place = walk.place.as_ref().map(|place| {
+        let (expected, node, text) = place.written_as();
+        (expected, node, text.to_owned())
+    });
     let resumed = luminus_checker_state::checker::where_entry_stands(check, there, |check| {
         let later = &walk.later;
         luminus_rules::Typing::resumed(check, later, walk.step, |check, step| {
@@ -301,11 +311,8 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
                 Taken::Tokens(TokensStep::Moves(_)) | Taken::Walk(Step::Turn { .. })
             )
             .then(|| luminus_checker_state::path_index::stand_at(check, Some(later)));
-            let outcome = crate::front::closed(check, |check| match chosen {
-                None => step.go_on(check),
-                Some(choice) => step.chosen(check, choice),
-            })
-            .map(|typed| check.taken_up(typed));
+            let outcome =
+                in_its_place(check, step, chosen, place).map(|typed| check.taken_up(typed));
             if let Some(stood) = stood {
                 luminus_checker_state::path_index::stand_back(check, stood);
             }
@@ -320,10 +327,10 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
     let typed = outcome.map_err(|stop| blame(check, stop, at))?;
     // What a statement reserved in front binds is decided now: its
     // sequence, and the functions around it, leaned on it until then.
-    let reserved = walk.reservation.is_some();
+    let reserved = walk.place.is_some();
     let raised = gave.verdict();
-    let gave = match walk.reservation {
-        Some(reservation) => crate::front::settle(check, reservation, &gave).map(|()| None)?,
+    let gave = match walk.place {
+        Some(place) => crate::front::settle(check, place.reservation, &gave).map(|()| None)?,
         None => Some(gave),
     };
     if !reserved && !jump && raised != luminus_rules::Verdict::Term {
@@ -365,6 +372,37 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
         }
     });
     filled.map_err(|wrong| blame(check, wrong.into(), at))?
+}
+
+/// Walks a step taken up in the place kept for it where it stood, so
+/// that what it writes in front stands where its statement stood, in
+/// the order of the source: the block of the statement reserved for it
+/// (`waiting.rs`, `place_written`). A step that ends its path, a call of a
+/// loop or the end of a branch whose ends meet, has nothing after it:
+/// what it writes in front stands in front of it, in a block whose value
+/// it is (`in_front::body`), as it would stand in front of its
+/// statement. Only a step that stood where nothing runs, or where no
+/// statement stands, has no place: nothing is written in front of it.
+fn in_its_place<'s>(
+    check: &mut Walking<'s>,
+    step: Taken<'s>,
+    chosen: Option<Choice>,
+    place: Option<(Expected, Option<Node>, String)>,
+) -> Stopping<Typed> {
+    let ends = step.ends_its_path();
+    let walk = |check: &mut Walking<'s>| match chosen {
+        None => step.go_on(check),
+        Some(choice) => step.chosen(check, choice),
+    };
+    match (ends, place) {
+        (Some(expected), _) => {
+            luminus_checker_tokens::in_front::body(check, (expected, None), walk)
+        }
+        (None, Some((expected, node, text))) => {
+            luminus_checker_tokens::waiting::place_written(check, (expected, node, &text), walk)
+        }
+        (None, None) => crate::front::closed(check, walk),
+    }
 }
 
 /// The part a walk gave, where a comparison solved the unknown that
@@ -509,6 +547,16 @@ impl<'s> Step<'s> {
 }
 
 impl<'s> Taken<'s> {
+    /// The type of a step that ends its path, where it is one.
+    fn ends_its_path(&self) -> Option<Expected> {
+        match self {
+            Self::Walk(Step::Turn { expected, .. } | Step::Meet { expected, .. }) => {
+                Some(*expected)
+            }
+            _ => None,
+        }
+    }
+
     fn chosen(self, check: &mut Walking<'s>, choice: Choice) -> Stopping<Typed> {
         match self {
             Self::Walk(step) => step.chosen(check, choice),

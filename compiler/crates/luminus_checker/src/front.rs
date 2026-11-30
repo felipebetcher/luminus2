@@ -16,8 +16,10 @@
 //! block with statements, and the body of a function or of a branch,
 //! which becomes a sequence when its first name is bound. A block with no
 //! statement only groups, and has none. Nothing is bound at the top level,
-//! where nothing runs, nor from a part whose walk is taken up after other
-//! terms were written around where it stood (`steps.rs`).
+//! where nothing runs. A part whose walk is taken up after other terms
+//! were written around where it stood is bound in the place kept for it
+//! (`steps.rs`, `in_its_place`), and one that has none, since nothing ran
+//! where it stood, binds nothing (`closed`).
 //!
 //! **The terms written before.** The name opens a binder under terms of
 //! the statement that are written already, as the arguments before the
@@ -29,10 +31,9 @@
 //! after the walk. A new body that is a block of its own is walked inside
 //! `body`.
 //!
-//! **A part that waits.** A call or a `match` whose walk waits on an
-//! unknown has its statement reserved in front when it is kept, and is
-//! the name of that statement; the walk taken up settles it (`reserved`,
-//! `settle`). Where the sequence it stands in ended before, what holds
+//! **A part that waits.** A part whose walk waits on an unknown has its
+//! place reserved in front when it is kept, and is the first name of it;
+//! the walk taken up settles the statement (`settle`). Where the sequence it stands in ended before, what holds
 //! the sequence was written as a term: a new value is then refused as
 //! where none was reserved, since the function the sequence is the body
 //! of may have been given to a call whose verdict read it.
@@ -58,7 +59,7 @@ use luminus_checker_tokens::checked::stand_at;
 use luminus_checker_tokens::in_front::{bind, decided_late, put, take};
 
 /// Walks a part with no front around it: one whose walk is taken up
-/// late.
+/// late where nothing ran, which has no place.
 pub(crate) fn closed<'s, T>(
     check: &mut Walking<'s>,
     walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,

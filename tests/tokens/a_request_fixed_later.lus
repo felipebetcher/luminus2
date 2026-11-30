@@ -1,0 +1,21 @@
+//~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
+// A request whose part the deciders cannot compare yet waits for the
+// unknown a hypothesis reads, and is answered once a later statement fixes
+// it, its moves in front of its own statement (`language/tokens.md`, A
+// request that waits). `big` reads `half_of(?n) <= p`; `keep` needs
+// `1/3 < p`, which holds once `seen` fixes `?n` at 1.
+(Pointer, Access, Part) = std.memory;
+
+Tag = type (n: Natural) { Make };
+half_of = function (n: Natural) -> Part { match n { .Zero { 1/2 } .Successor(m) { 1/2 } } };
+external at_most: function (n: Natural, p: Part) -> (fact: half_of(n) <= p, tag: Tag(n));
+external keep: function (at: Pointer(u64), v: ghost u64 = _, p: Part, h: Access(at, v, part = p) = _);
+external seen: function (n: Natural, tag: Tag(n));
+
+later = function (at: Pointer(u64), v: ghost u64, p: Part, h: Access(at, v, part = p))
+    -> (left: Access(at, v, part = _), x: u64) {
+    (fact = big, tag = t) = at_most(n = _, p = p);
+    keep(at = at, p = 1/3);
+    seen(n = 1, tag = t);
+    (left = _, x = 0)
+};

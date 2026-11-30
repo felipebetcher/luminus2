@@ -1412,24 +1412,39 @@ What waits is one list on each unknown (`luminus_checker_state`,
 | a comparison owed | the row of the rules | anywhere | the askers |
 | the kind of a function type | the question | anywhere | the askers |
 | an unknown a stage of its statement could not fill | the unknown | the end of its statement | the stages |
-| a part whose head is not known | the step and its parts walked, a placeholder for its term, a statement reserved in front for a call or a `match` | before its rule begins | the walk |
-| a request whose part the deciders cannot compare yet | the token chosen, a statement reserved in front for its moves, a claim on the token | where code runs and a statement stands in front | the walk |
-| a token read through a lambda's environment, an address viewed at a type not known | the step, a placeholder | anywhere | the walk |
+| a part whose head is not known | the step and its parts walked, its place | before its rule begins | the walk |
+| a request whose part the deciders cannot compare yet | the token chosen, its moves' place, a claim on the token | where code runs and a statement stands in front | the walk |
+| a token read through a lambda's environment, an address viewed at a type not known | the step, its place | anywhere | the walk |
+
+A step of the walk or of the search that waits where code runs and a
+statement stands is kept with a **place** (`luminus_checker_tokens`,
+`waiting.rs`, `reserve_place`): a statement reserved in front of its
+statement, of the tuple type of the step's type and what the place
+leaves, opened at once into two names, the first the step's term where
+it stood. Taken up, the step is walked in a block that is the value of
+that statement, so what it writes in front, a move, a call bound in
+front, a constant, stands where its statement stood, in the order of the
+source, and the tokens the block leaves are the second name. A step that
+ends its path, a call of a loop or an end of a branch whose ends meet,
+writes in front of itself, in a block whose value it is. Where nothing
+runs a step has no place, and writes nothing in front: a placeholder
+stands for its term.
 
 Solving an unknown wakes its list and nothing else. What is never woken
 is the unknown left open where the definition ends, LUS2002 for the oldest,
 where it was made: no step that waited says anything of its own.
 
-A step that reads an unknown and has no place among those, because it
-takes what it reads where it stands (a meeting, a move's proof, the
-measure, a request with nothing in front of its statement), gives
-`Ready::Waits` of what it met and is run through the one driver of a
-step that must answer now (`luminus_checker_tokens`, `stages.rs`,
+A meeting reads what each path leaves where it stands, and a request
+there that waits is pressed (`language/tokens.md`, A request that waits):
+it gives `Ready::Waits` of what it met and is run through the one driver
+of a step that must answer now (`luminus_checker_tokens`, `stages.rs`,
 `pressed`): the unknown is pressed as its statement's end would press it,
 the comparisons on it asked at last and its defaults given, the step asked
-again, and LUS2002 for that unknown where pressing fixes nothing. So a
-step either waits on the list or presses; there is no third answer to an
-unknown it cannot read, as Lean elaborates with `postpone := .no`.
+again, and LUS2002 for that unknown where pressing fixes nothing, as Lean
+elaborates with `postpone := .no`. The other steps that still press have
+no place to wait in yet, and press where the text would have them wait: a
+request where nothing runs, the write that starts a cell, a move's proof
+and the measure (`scratchpad/specification/failing.md`).
 
 The checker reads a member of another block as it was proposed, and
 every such read goes through one function of the rules, which keeps the

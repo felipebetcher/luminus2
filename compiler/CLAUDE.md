@@ -65,8 +65,10 @@ why nothing can.
   (`No`, private), and so has a decider's refusal (`Failure::refuted`);
   an attempt is a closure and the stages are one driver (`DECIDERS`). A
   step that meets an unknown answers `Ready::Waits`, which is kept on the
-  unknown or pressed by one driver (`stages::pressed`): no error says
-  that a step cannot wait.
+  unknown with a place in front of its statement (`waiting::reserve_place`)
+  or, where paths meet, pressed by one driver (`stages::pressed`): no
+  error says that a step cannot wait. Nothing refuses a new site that
+  presses where the text has it wait: a review does.
 - **An answer keeps what it depended on.** As above, `Reads` and the
   tables of the checker; a checkpoint names every field it restores,
   so a field added does not compile until it says how it comes back.

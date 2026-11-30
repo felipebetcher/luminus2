@@ -1,7 +1,7 @@
 //! Writing in front of the statement in work (`luminus_checker`, `front.rs`, where the
 //! account is): a statement bound in front (`write_in_front`, `bind`,
-//! `bound_local`, `bound`), one reserved for a part that waits
-//! (`reserved`, `reserved_local`), a local opened into names (`opened`,
+//! `bound_local`, `bound`, `bound_as`), one reserved for a part that
+//! waits (`reserved_local`), a local opened into names (`opened`,
 //! `opened_local`, `taken_apart`), the front a body is (`body`, `take`,
 //! `put`), and the names of the environment of a lambda reserved in
 //! front (`in_force`, `through`; `luminus_checker`, `environment.rs`).
@@ -139,6 +139,35 @@ pub fn bound_local(
     Ok(Some(local))
 }
 
+/// Binds a part in front of the statement in work whatever its verdict,
+/// named in messages by `text`, the walk standing at `stands` after where
+/// it is one: the name, none where no sequence stands to take the
+/// statement (`waiting.rs`, `place_written`).
+pub(crate) fn bound_as(
+    check: &mut Tokens<'_>,
+    (text, stands): (&str, Option<luminus_names::names::At>),
+    began: Began,
+    typed: Typed,
+) -> Stopping<Option<luminus_rules::Local>> {
+    let Some(mut writing) = take(check) else {
+        check.began_unused(began)?;
+        return Ok(None);
+    };
+    let bound = bind_as(
+        check,
+        &mut writing,
+        (text.to_owned(), began, None),
+        typed,
+        false,
+    );
+    put(check, writing);
+    let local = bound?;
+    if let Some(at) = stands {
+        stand_at(check, at);
+    }
+    Ok(Some(local))
+}
+
 /// Where the statement in work began, in the innermost front that takes
 /// a statement; none where none does.
 pub(crate) fn statement_began(check: &Tokens<'_>) -> Option<StatementDepth> {
@@ -168,23 +197,25 @@ pub fn opened(
     if !tuple {
         return Ok(Some(vec![local]));
     }
-    opened_names(check, node, local, count)
+    opened_names(check, Some(at_node(node)), local, count)
 }
 
 /// A local of a tuple type, bound in front of the statement in work,
 /// opened there into `count` names with none written (`opened_local`),
-/// the walk standing at `node` again after: the names, none where no
+/// the walk standing at `at` again after, where it is one: the names, none where no
 /// sequence stands to take the statement.
 pub(crate) fn opened_names(
     check: &mut Tokens<'_>,
-    node: Node,
+    at: Option<luminus_names::names::At>,
     local: luminus_rules::Local,
     count: usize,
 ) -> Stopping<Option<Vec<luminus_rules::Local>>> {
     let Some(bindings) = opened_local(check, local, count)? else {
         return Ok(None);
     };
-    stand_at(check, at_node(node));
+    if let Some(at) = at {
+        stand_at(check, at);
+    }
     let mut locals = Vec::with_capacity(bindings.len());
     for binding in bindings {
         let Value::Local(local) = binding else {
@@ -344,8 +375,19 @@ pub fn bind<'s>(
     typed: Typed,
     constant: bool,
 ) -> Stopping<luminus_rules::Local> {
-    writing.reserve(check, 1);
     let text = as_written(check.state.statement(), node);
+    bind_as(check, writing, (text, began, name), typed, constant)
+}
+
+/// As `bind`, the part named in messages by `text`.
+fn bind_as<'s>(
+    check: &mut Tokens<'s>,
+    writing: &mut Writing<'s>,
+    (text, began, name): (String, Began, Option<&'s str>),
+    typed: Typed,
+    constant: bool,
+) -> Stopping<luminus_rules::Local> {
+    writing.reserve(check, 1);
     let sequence = &mut writing.sequence;
     let binding = write_in_front(check, writing.statement, typed, |check, typed| {
         check.bind_in_front(sequence, (typed, began), Some(&text), constant)
@@ -377,28 +419,11 @@ pub fn decided_late(check: &mut Tokens<'_>, binding: Value) -> Stopping<()> {
 }
 
 /// A statement reserved in front of the statement in work, for a part
-/// whose walk waits on an unknown and that may give a new value once it
-/// is walked: a call or a `match` (`luminus_checker`, `steps.rs`). `placeholder` is the
-/// unknown that stands for the part, of the scope where it stands; the
-/// statement is bound to it now, and the part is the name of the
-/// statement. None where nothing runs or no sequence stands to take the
-/// statement: the part then stays where it is.
-pub(crate) fn reserved(
-    check: &mut Tokens<'_>,
-    (text, node): (String, Option<Node>),
-    began: Began,
-    placeholder: &Typed,
-) -> Stopping<Option<(Typed, Reservation)>> {
-    let Some((local, reservation)) = reserved_local(check, (text, node), began, placeholder)?
-    else {
-        return Ok(None);
-    };
-    let name = check.variable(Fresh::NEW, local)?;
-    Ok(Some((name, reservation)))
-}
-
-/// A statement reserved in front, as `reserved`, with its name: the
-/// local it binds, used nowhere yet.
+/// whose walk waits and that is written once it is taken up
+/// (`waiting.rs`, `reserve_place`): `placeholder` is the unknown that
+/// stands for the part, of the scope where it stands; the statement is
+/// bound to it now. Its name, the local it binds, used nowhere yet. None
+/// where nothing runs or no sequence stands to take the statement.
 pub(crate) fn reserved_local(
     check: &mut Tokens<'_>,
     (text, node): (String, Option<Node>),
@@ -556,14 +581,14 @@ pub fn through(
         kept,
         luminus_checker_state::checker::node(node),
     )?;
-    // The name reserved stands at the end of the scope, where the walk
-    // stands in a sequence.
-    let reserved = (check.state.scope().len() == depth + 1)
-        .then(|| match check.state.scope()[depth].local {
-            Value::Local(name) => Some((name, depth)),
-            _ => None,
-        })
-        .flatten();
+    // The first name of the place kept for it stands in the scope, where
+    // the walk stands in a sequence.
+    let reserved = match check.value(&typed)? {
+        Value::Local(name) => (depth..check.state.scope().len())
+            .find(|&place| check.state.scope()[place].local == Value::Local(name))
+            .map(|place| (name, place)),
+        _ => None,
+    };
     check.logs.environments.push(Reached {
         kept,
         local,

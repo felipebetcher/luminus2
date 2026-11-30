@@ -891,19 +891,17 @@ pub(crate) fn computed(
         check.began_unused(began)?;
         return Ok(typed);
     }
-    // A part read only once a later part of its statement gave its type
-    // stands past where its statement began: no statement is in front
-    // of it to bind the constant (`language/values.md`, Constants and
-    // keys).
+    // A part read once a later part of its statement gave its type is
+    // walked in the place kept for it in front of its statement
+    // (`luminus_checker_tokens`, `waiting.rs`, `place_written`), where the
+    // constant is bound as anywhere else.
     match front::constant(check, node, began, typed)? {
         Ok(name) => Ok(name),
-        Err(_) => Err(check.state.error_found_by(
-            Code::CannotInfer,
+        Err(_) => Err(front::no_statement_takes(
+            check,
+            node,
+            "a `constant`",
             "values.md#constants-and-keys",
-            at_node(node),
-            Message::new(
-                "the type of the part around this was found only after its statement was read, and a `constant` is bound in front of its statement: bind it first, `c = constant e;`",
-            ),
         )),
     }
 }

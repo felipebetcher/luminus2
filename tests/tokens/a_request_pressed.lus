@@ -1,9 +1,11 @@
 //~ RULE tokens.md#the-search-for-tokens/a-request-that-waits
-// A request whose token is read where it stands does not wait: what it
-// waits on is pressed there, and it is answered as it is then
-// (`language/tokens.md`, A request that waits; `language/syntax.md`,
-// Unification). `half_of(?n) <= p` holds `?n`, which the equation
-// `Sized(add(?n, 2))` against `Sized(add(1, 2))` fixes only as a last step.
+// Where paths meet, what each path leaves is read there, so a request on
+// it that waits is pressed: the equations it waits on are unified as a
+// last step, and where the unknown is still not fixed the error is
+// LUS2002 for that unknown, where it was left out (`language/tokens.md`,
+// A request that waits). `half_of(?n) <= p` holds `?n`, which the
+// equation `Sized(add(?n, 2))` against `Sized(add(1, 2))` fixes only as a
+// last step.
 
 (Pointer, Access, Part) = std.memory;
 
@@ -45,9 +47,10 @@ never = function (at: Pointer(u64), v: ghost u64, p: Part,
     (left = _, x = y)
 };
 
-// Where nothing runs nothing stands in front to hold moves: the look is
-// answered as it would be had `?n` been fixed first, by `h` cast to part
-// 1/2, a value made where the look stands, which a look does not take.
+// Where nothing runs a call is a look, and the token it is given is a
+// variable held in the program, not a value made where it stands
+// (`language/tokens.md`, A look): `h` holds part `p`, which is 1/2 only once
+// `?n` is fixed, and is cast to it, which the look does not take.
 erased = function (at: Pointer(u64), v: ghost u64, sized: Sized(add(1, 2)), p: Part,
                    upper: p <= 1/2, h: Access(at, v, part = p))
     -> (left: Access(at, v, part = _), fact: v == v) {

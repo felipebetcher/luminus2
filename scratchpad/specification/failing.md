@@ -7,8 +7,7 @@ what the compiler says, and where the defect is judged to be. Run one with
 ## The checker, `luminus_checker`
 
 **What fails for the order of the checker** (`scratchpad/health/faults.md`,
-What fails now: the class order). Read again once a step that cannot wait
-presses what it rests on (`luminus_checker_tokens`, `stages.rs`, `pressed`):
+What fails now: the class order).
 
 - `memory/path_read_not_full.lus` closed: a read presses what it left
   open, the hole that its content is full among it, before it takes its
@@ -20,26 +19,50 @@ presses what it rests on (`luminus_checker_tokens`, `stages.rs`, `pressed`):
 - `constants/checker_function_local.lus` and `traits/instances.lus` are
   where a thing is written, not when: a cycle closed after the replay
   reads it, a key premise written where the statement stands.
-- The call of a loop taken up after its front closed (the library,
-  below) still lacks a place for what a step taken up writes in front:
-  a statement reserved where it stood, which `waiting.rs` reserves only
-  for a request whose part waits and `steps.rs` for a call or a `match`.
-  So do the 27 places that say `no_room` and `constant` in a part read
-  late (`constants/read_after_its_statement.lus`, refused now by the
-  text).
-
-- `tokens/a_request_pressed.lus`, `meet`, under the rewrites
-  `under-match`, `under-waiting-match`, `under-default`,
-  `under-or-pattern`, `under-proof` and `binding-with-else`. syntax.md,
-  Where paths meet: the second end of the `match` holds `h` at part 1/2
-  and is asked part `p`, which decided equality proves the same, so `h`
-  is cast to it in front. Under a branch the end of the body around finds
-  no token, LUS4018. The same program with `?n` written fails the same
-  way, and panicked before (a log shrank inside the attempt of the
-  meeting's request, `in_front.rs`, `finish`). Defect: the checker
-  (`luminus_checker/meetings.rs`, a token cast in front where an end of
-  an inner meeting stands). Not read further. Held in
-  `tests/meetings/waits.txt`.
+- A step that waits where code runs is now kept with a place in front of
+  its statement, where it is written once taken up
+  (`luminus_checker_tokens`, `waiting.rs`, `reserve_place`), and a step
+  that ends its path writes in front of itself (`luminus_checker`,
+  `steps.rs`, `in_its_place`). Closed by it: `constant` in a part read
+  late (`constants/read_after_its_statement.lus`), the call of a loop
+  taken up after its front closed (`loops/call_taken_up_late.lus`), and
+  a token cast in front at the end of an inner meeting under the branch
+  rewrites (`tokens/a_request_pressed.lus`, `meet`, six lines out of
+  `tests/meetings/waits.txt`).
+- What still presses where the text has it wait, each with no place to
+  wait in yet (`luminus_checker_tokens`, `stages.rs`, `pressed`):
+  - a request where nothing runs whose token is chosen
+    (`waiting.rs`, `nowhere_to_reserve`). It has no statement in front;
+    waiting for the end of its statement as a request of a type not
+    known does would answer it with no move, which says LUS4018 where
+    the text says LUS4021 (`tokens/a_request_pressed.lus`, `erased`).
+    It needs the stage of the token to answer it with its moves, as
+    where it stands.
+  - the write that starts a cell (`luminus_checker/starts.rs`, `found`),
+    blocked by the claim of an earlier request on a cell not proved apart
+    yet. Valid by the text where the unknown, once a later statement
+    fixes it, proves the two cells apart; LUS2002 now. No program yet.
+    The write must be a step kept with a place.
+  - the proof of a fact of a record mended (`pieces.rs`,
+    `record_of_cell`) and of `Valid` of a cell read off its bytes
+    (`reinterpreted.rs`, `proof_of`): a move whose proof waits must make
+    the request wait. No program reaches either yet.
+  - the inferred measure (`luminus_checker/measure.rs`, `decide`). Not
+    read further: a program whose hypothesis at the call reads an
+    unknown was written and is refused LUS5005 with the unknown written
+    too, so it does not show the wait.
+- `no_room` (LUS2002, 26 places in `luminus_checker_tokens`) and the
+  LUS9004 of `front::no_statement_takes` are now reached only where a
+  step taken up has no place: one that stood where nothing runs, whose
+  moves are values where it stands. Whether a program reaches them now
+  is not read.
+- A request in an entry of a tuple whose type a later argument fixes,
+  whose move splits a token (`kept(at = at, p = 1/3)` given as a field
+  of `first_of(T = _, v = (a = ..., b = 0), w = ...)`): the tuple is
+  walked in its place, and what the split leaves is not found by the
+  next request, LUS4018 at `left = _`. Not read further; the place's
+  block is taken up more than once (attempts), and the last leaves
+  nothing.
 
 - `elaboration/errors_apart.lus`, `two` and `kept`. errors.md, What a run
   reports: every error that rests on no other is reported; a binding
@@ -158,7 +181,9 @@ presses what it rests on (`luminus_checker_tokens`, `stages.rs`, `pressed`):
   with every part left open (`Stands::AsItStands`) needs none kept; the
   door must try that first and keep only where it fails, which asks each
   of its readers (some hundred, by `where_it_stands` and
-  `converts_where_it_stands`) to say how it reads as it stands.
+  `converts_where_it_stands`) to say how it reads as it stands. The
+  place of a step that waits does not close it: the exit is read where
+  it stands, and nothing is written in front of it that is missing.
 - `memory/field_address_after_the_tag.lus`, `after`. memory.md, A variant
   in a cell: `p.guest.pointer` names the field of `.Taken` whatever the
   cell holds, and a read through it needs an access cut at `.Taken`
@@ -305,21 +330,15 @@ on its own. A class names the program that shows it alone.
   fixes at `Integer`. syntax.md, Application, Lambdas.
   `elaboration/lambda_waits_for_its_binder.lus`. `luminus_checker`, the
   check of an entry that is a lambda: it is read at once, and its operator
-  meets in `Natural`.
+  meets in `Natural`. The place does not close it: the lambda does not
+  wait, since its binder's type is known at its head; it is the reading
+  of `k * .NonNegative(..)` that must wait on `A`.
 - **2. The trace at an exit of a loop** (`loops/trace_at_an_exit.lus`,
   above): `system.lus` 1675, 1713, LUS2001 at `poll()`.
-- **2. The call of a loop taken up after its front closed cannot write
-  its moves, LUS2002.** `stream.lus` 254, 387, at `writes()` and the
-  like: "found only by a move the checker cannot write here". tokens.md,
-  A request that waits: its moves stand in front of its statement. A
-  call of a loop waits until the body is walked (`luminus_checker`,
-  `loops.rs`, `turned`) and is taken up after the front of its statement
-  closed (`steps.rs`, `take_up_alone`), so the search runs with no room
-  for a move: the cast of `content_proved` and the mend of `sliced.rs`
-  refuse, as each of the dozen places at `no_room` would. Owed: one
-  place where the moves of a request answered late are written, a front
-  reserved for the call where it stands, as `waiting.rs` reserves one
-  for a request whose part waits. No program alone yet.
+- **2. The call of a loop taken up after its front closed** wrote no
+  move, LUS2002: closed by the place (above,
+  `loops/call_taken_up_late.lus`); `stream.lus` 254 and 387 are behind
+  `stream.lus` 312, kept out for its budget, and not run again.
 - **1. A local with an address, of a type not `free`, read by name.**
   `arc_shared.lus` 37 at a read (LUS2001 at the end of the body: its cell
   still holds the handle). memory.md, A local with an address: the read

@@ -105,6 +105,15 @@ pub enum Purpose {
     Made,
     /// The term of a part of the source whose walk waits (`luminus_checker`, `steps.rs`).
     Part,
+    /// The value of the place kept for a part of the source whose walk
+    /// waits (`luminus_checker_tokens`, `waiting.rs`, `reserve_place`): the
+    /// tuple of the part, of type `of`, and of what the block of the
+    /// place leaves.
+    Place { of: Value },
+    /// The type of what the block of a place leaves, which the place
+    /// fixes where it is written: open only while the place is, which is
+    /// what is said of it.
+    Left,
     /// The kind of a function type that is not found yet: no term
     /// mentions it, and the rule that finds kinds answers for it
     /// (`luminus_rules`, `log.rs`, `kind_of`).

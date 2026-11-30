@@ -1,5 +1,25 @@
-//! A request the deciders cannot answer yet waits (`language/tokens.md`,
-//! A request that waits).
+//! A step that waits, and the place kept for it; a request the deciders
+//! cannot answer yet among them (`language/tokens.md`, A request that
+//! waits).
+//!
+//! **The place of a step that waits.** A step that waits on an unknown
+//! is taken up later, after terms were written around where it stood,
+//! and what it writes in front of its statement, a move, a call bound in
+//! front, a constant, must still stand there, in the order of the source.
+//! So where code runs and a statement stands, the step is kept with a
+//! place (`reserve_place`): a statement reserved in front of the
+//! statement in work (`in_front::reserved_local`, `Check::reserve`), of
+//! the tuple type of the step's type and an unknown type, opened at once
+//! into two names. The first is the step's term where it stood; the
+//! second holds what the block of the place will leave. Taken up, the
+//! step is walked in a block that is the value of that statement
+//! (`place_written`): what it writes in front is a statement of the
+//! block, its term is bound there and is the first field, and the tokens
+//! the block leaves are the second. A step that ends its path, a call of
+//! a loop or an end of a branch whose ends meet, needs no statement: what
+//! it writes stands in front of it, in a block whose value it is
+//! (`luminus_checker`, `steps.rs`, `in_its_place`). A step that stood
+//! where nothing runs has no place, and writes nothing in front.
 //!
 //! **Where it waits.** A request whose token is chosen, but whose part
 //! the deciders cannot compare with the part asked, the same or below,
@@ -7,19 +27,15 @@
 //! `part_compared`), is deferred: nothing is written, since which move
 //! answers it, the cast or the split, is what the comparison decides.
 //!
-//! **What it reserves.** The search of the call gives it a statement
-//! reserved in front of the call's statement (`in_front::reserved`,
-//! `Check::reserve`), of the tuple type of two unknown types, the token
-//! asked and the tokens the moves leave, and the binder of the call is
-//! the first field of that name: the call is written whole now, and
-//! nothing after it waits on its token. The part of the statement is
-//! kept as a step of the walk on the unknown the comparison waited on
-//! (`TokensStep::Moves`), taken up at its mark when that unknown is
-//! solved: a block of its own (`in_front::body`), whose statements are the
-//! moves, written from where the search stopped, and whose value is the
-//! token and the tokens the moves left. So the moves stand in the term
-//! where the request stood, and the replay counts them there, before
-//! every statement that came after it, whenever they were written.
+//! **What it reserves.** Its moves are a step kept with a place, as
+//! above, whose term is the token asked (`TokensStep::Moves`,
+//! `keep_moves`): the binder of the call is the first name, so the call
+//! is written whole now, and nothing after it waits on its token. The
+//! step is taken up at its mark when the unknown the comparison waited
+//! on is solved, and its moves are the statements of the block, written
+//! from where the search stopped. So the moves stand in the term where
+//! the request stood, and the replay counts them there, before every
+//! statement that came after it, whenever they were written.
 //!
 //! **What a later request sees.** The deferred request claims its token
 //! (`Claim`, which this layer keeps, in the order claimed, and an attempt
@@ -38,8 +54,8 @@
 //! counts where its mark stands on the path to where the search stands, as
 //! a use does (`index.rs`, `on_the_path`), so one in another branch of a
 //! `match` binds nothing; it ends when the request is answered. A request
-//! that still waits where its moves are taken up reserves them again
-//! inside the block, whose value hands out that reservation's fields.
+//! that still waits where its moves are taken up keeps them again in a
+//! place inside the block, whose second name the block hands out.
 //!
 //! **Where paths meet** what a path leaves is read where it stands (an end
 //! of a `match`, `luminus_checker`, `meetings.rs`, `met`; a call of a loop, `luminus_checker`, `loop_heads.rs`,
@@ -82,9 +98,8 @@
 //! the threading whole only by holding its output place, the statement
 //! reserved, and its input, the claim, from the start.
 //!
-//! **Where nothing holds its moves.** Where nothing runs, or where the
-//! front of its statement has closed, no statement stands in front to
-//! reserve (`reservable`). A request that chose its token then takes it
+//! **Where nothing holds its moves.** Where nothing runs no statement
+//! stands in front to reserve (`reservable`). A request that chose its token then takes it
 //! where it stands: what it waits on is pressed (`stages.rs`, `pressed`)
 //! and it is answered as it is then, LUS2002 where pressing fixes nothing.
 //! One a claim keeps waiting waits as a request whose type is not known
@@ -98,8 +113,10 @@
 //! the unknown is solved and the part asked is then short, LUS4019 stands
 //! at the call, where the step is taken up.
 //!
-//! Time: a deferral is the tuple type of two unknowns, one statement
-//! reserved and one claim; a request asks the claims open, O(the
+//! Time: a place is the tuple type of two types, one statement reserved
+//! and opened into two names, and where it is written one statement more
+//! and the tuple of the tokens it leaves, O(the scope its block binds); a
+//! deferral is a place and one claim; a request asks the claims open, O(the
 //! requests waiting), each a comparison of two addresses; a press asks
 //! the comparisons that wait on what the claims wait on, each once; the moves
 //! taken up cost what they would have cost at once, and the tuple of the
@@ -121,20 +138,9 @@ use luminus_rules::{Expected, Typed};
 pub struct Moves {
     node: Node,
     type_: Value,
-    expected: Expected,
+    /// The tuple type of the place kept for the moves, once it is.
+    expected: Option<Expected>,
     from: Option<Held>,
-}
-
-impl Moves {
-    /// The tuple type of the statement reserved for the moves.
-    pub(crate) fn expected(&self) -> Expected {
-        self.expected
-    }
-
-    /// The call whose request they answer.
-    pub(crate) fn node(&self) -> Node {
-        self.node
-    }
 }
 
 /// A request deferred, or blocked by a claim, at a call: the statement
@@ -166,15 +172,14 @@ pub(super) fn deferred(
     let Some(statement) = reservable(check) else {
         return nowhere_to_reserve(check, node, type_, from);
     };
-    let expected = moved_type(check, at)?;
     let moves = Moves {
         node,
         type_,
-        expected,
+        expected: None,
         from,
     };
     let MovesKept {
-        names: [token_name, rest],
+        names: [token_name, _],
         until,
         mark,
     } = keep_moves(check, statement, moves, on, at)?;
@@ -186,22 +191,7 @@ pub(super) fn deferred(
         on,
         reserved: true,
     });
-    Ok(Answer::Moved(token_name, rest))
-}
-
-/// The tuple type of a statement reserved for moves: two unknown types,
-/// the token asked and the tuple of the tokens the moves leave, each of
-/// the scope outside the tuple type, so the second does not read the
-/// first field, which the token may fill with a field of a name, no
-/// variable to solve over.
-fn moved_type(check: &mut Tokens<'_>, at: luminus_names::names::At) -> Stopping<Expected> {
-    let mut types = Vec::with_capacity(2);
-    for _ in 0..2 {
-        let typed = crate::checked::unknown_type(check, at)?;
-        types.push(check.value(&typed)?);
-        check.given_up(typed);
-    }
-    tuple_type_of(check, &types)
+    Ok(Answer::Moved(token_name))
 }
 
 /// The token for the binder of a request whose moves wait: the name of
@@ -217,11 +207,10 @@ pub(crate) fn moved_token(
     crate::checked::checked(check, node, token, expected)
 }
 
-/// The moves of a request taken up where they stand, once what it waited
-/// on is solved: a block whose statements are the moves and whose value
-/// is the token asked and the tuple of the tokens the moves left, against
-/// the tuple type of the statement reserved for them.
-pub(crate) fn moves_written(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
+/// The moves of a request taken up in their place, once what it waited
+/// on is solved: the token asked, its moves written in front of it
+/// (`place_written`, which hands out the tokens they leave).
+fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
     let Moves {
         node,
         type_,
@@ -232,57 +221,110 @@ pub(crate) fn moves_written(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Ty
     // after the search: what the binders given last left open is open in
     // it. Where the call has not asked it yet, its type at the search,
     // whose binders given last still stand for themselves.
+    let expected = expected.ok_or(luminus_rules::Wrong::Malformed)?;
     let type_ = match asked_at_binder(check, expected)? {
         Some(asked) => asked,
         None => type_,
     };
-    crate::in_front::body(check, (expected, None), |check| {
-        let depth = check.state.scope().len();
-        let answer = match from {
-            Some(held) => from_token(check, node, type_, held)?,
-            None => answered(check, node, type_, &[])?,
-        };
-        // The token, and where the moves wait again, the tokens they
-        // will leave: the names of the statement reserved inside.
-        let (token, further) = match answer {
-            Answer::Held(held) => (held, None),
-            Answer::Moved(token, rest) => {
-                (held_local(check, token)?, Some(held_local(check, rest)?))
-            }
-            Answer::Fact(_) | Answer::Waits | Answer::Built | Answer::Refuted(_) => {
-                return Err(luminus_rules::Wrong::Malformed.into());
-            }
-        };
-        let mut left: Vec<Held> = luminus_checker_asking::unify::live_held(check)?
-            .into_iter()
-            .filter(|(position, held)| *position >= depth && !same_token(held, &token))
-            .map(|(_, held)| held)
-            .collect();
-        left.extend(further);
-        let mut types = Vec::with_capacity(left.len());
-        for held in &left {
-            types.push(held.type_);
+    let answer = match from {
+        Some(held) => from_token(check, node, type_, held)?,
+        None => answered(check, node, type_, &[])?,
+    };
+    // The token; where the moves wait again, the first name of the place
+    // kept for them inside this one, whose second this one hands out.
+    let token = match answer {
+        Answer::Held(held) => held,
+        Answer::Moved(token) => held_local(check, token)?,
+        Answer::Fact(_) | Answer::Waits | Answer::Built | Answer::Refuted(_) => {
+            return Err(luminus_rules::Wrong::Malformed.into());
         }
-        let rest = tuple_type_of(check, &types)?;
-        let mut fields = [Some(token), None];
+    };
+    token_walked(check, &token)
+}
+
+/// A step taken up in the place kept for it (`reserve_place`): a block in
+/// front of the statement it stood in, whose statements are what the
+/// step writes in front, and whose value is the step's term and the
+/// tuple of the tokens the block leaves, those a place kept inside it
+/// will leave among them. So what the step writes in front stands where
+/// its statement stood, in the order of the source, whenever it is
+/// written. Time: the tuple of the tokens left, O(the scope the block
+/// binds).
+pub fn place_written<'s, L: crate::layer::ReachesTokens<'s>>(
+    check: &mut L,
+    (expected, node, text): (Expected, Option<Node>, &str),
+    walk: impl FnOnce(&mut L) -> Stopping<Typed>,
+) -> Stopping<Typed> {
+    crate::in_front::body(check, (expected, None), |check| {
+        let depth = check.tokens().state.scope().len();
+        // The step is walked where it stood, and bound in the block, as
+        // a part bound in front of its statement: its name is the first
+        // field, and the rest is what the block leaves beside it.
+        let began = check.tokens().began();
+        let term = walk(check)?;
+        let check = check.tokens();
+        // A term that is a name the block bound, as a token its moves
+        // gave, is handed out as the first field alone.
+        let is = match check.value(&term)? {
+            Value::Local(local) => Some(local),
+            _ => None,
+        };
+        let stands = node.map(at_node);
+        let term = crate::in_front::bound_as(check, (text, stands), began, term)?
+            .ok_or(luminus_rules::Wrong::Malformed)?;
+        let mut first = Some(term);
         crate::checked::tupled(check, expected, 2, |check, parameter| {
-            match fields[parameter.position].take() {
-                Some(token) => {
-                    let part = token_walked(check, &token)?;
-                    crate::checked::checked(check, node, part, parameter.expected)
-                }
+            let part = match first.take() {
+                Some(term) => check.variable(Fresh::NEW, term)?,
                 None => {
+                    let mut left = left_in_place(check, depth)?;
+                    left.retain(|held| held.local != term && Some(held.local) != is);
+                    let mut types = Vec::with_capacity(left.len());
+                    for held in &left {
+                        types.push(held.type_);
+                    }
+                    let rest = tuple_type_of(check, &types)?;
                     let mut tokens = left.iter();
-                    let tuple = crate::checked::tupled(check, rest, left.len(), |check, field| {
+                    crate::checked::tupled(check, rest, left.len(), |check, field| {
                         let held = tokens.next().ok_or(luminus_rules::Wrong::Malformed)?;
                         let part = token_walked(check, held)?;
-                        crate::checked::checked(check, node, part, field.expected)
-                    })?;
-                    crate::checked::checked(check, node, tuple, parameter.expected)
+                        fitted(check, part, field.expected)
+                    })?
                 }
-            }
+            };
+            fitted(check, part, parameter.expected)
         })
     })
+}
+
+/// A part at a type it is of, by the rule (`checked::by_rule`).
+fn fitted(check: &mut Tokens<'_>, part: Typed, expected: Expected) -> Stopping<Typed> {
+    match crate::checked::by_rule(check, part, expected)? {
+        Ok(checked) => Ok(checked),
+        Err(_) => Err(luminus_rules::Wrong::Malformed.into()),
+    }
+}
+
+/// What a block of a place leaves, bound since the scope stood at
+/// `depth`: the tokens no use spent, and the second name of each place
+/// kept inside it whose type is not known yet, which holds the tokens its
+/// own block will leave.
+fn left_in_place(check: &mut Tokens<'_>, depth: usize) -> Stopping<Vec<Held>> {
+    let mut left: Vec<Held> = luminus_checker_asking::unify::live_held(check)?
+        .into_iter()
+        .filter(|(position, _)| *position >= depth)
+        .map(|(_, held)| held)
+        .collect();
+    for position in depth..check.state.scope().len() {
+        let Value::Local(local) = check.state.scope()[position].local else {
+            continue;
+        };
+        let type_ = check.local_type(local);
+        if check.logs.rests.contains(&local) && check.waits_on(type_)?.is_some() {
+            left.push(held_local(check, local)?);
+        }
+    }
+    Ok(left)
 }
 
 /// The first field of the tuple type of the statement reserved for
@@ -322,15 +364,14 @@ fn taken_from(check: &mut Tokens<'_>, node: Node, type_: Value, held: Held) -> S
     }
 }
 
-/// A request that waits where no statement stands in front to hold its
-/// moves: where nothing runs, or where its statement's front has closed.
-/// One that chose its token must take it where it stands, so what its
-/// comparison waits on is pressed (`stages.rs`, `pressed`), LUS2002 where
-/// that fixes nothing. One a claim keeps waiting takes what the claimed
-/// one leaves only once that one's moves are written, which the walk
-/// does: it waits for the end of its statement as a request whose type
-/// is not known does, and is answered there as it stands (`stages.rs`,
-/// `token`).
+/// A request that waits where nothing runs, where no statement stands in
+/// front to hold its moves. One that chose its token takes it where it
+/// stands, so what its comparison waits on is pressed (`stages.rs`,
+/// `pressed`), LUS2002 where that fixes nothing. One a claim keeps
+/// waiting takes what the claimed one leaves only once that one's moves
+/// are written: it waits for the end of its statement as a request whose
+/// type is not known does, and is answered there as it stands
+/// (`stages.rs`, `token`).
 fn nowhere_to_reserve(
     check: &mut Tokens<'_>,
     node: Node,
@@ -608,7 +649,7 @@ impl TokensStep {
                 expected,
                 values,
             } => crate::checked::view_at(check, node, value, expected, values),
-            Self::Moves(moves) => moves_written(check, *moves),
+            Self::Moves(moves) => moves_answered(check, *moves),
         }
     }
 }
@@ -616,14 +657,14 @@ impl TokensStep {
 /// A step that waits, with what taking it up reads: the unknown that
 /// stands for its term, whose type is the entry's; where it was walked;
 /// the statement whose value it stood in, none at the top of a
-/// definition; and the statement reserved in front of that one, which
-/// the step fills where it may give a new value (`in_front::reserved`).
+/// definition; and the place kept for it in front of that one, where
+/// code runs (`reserve_place`).
 pub struct Postponed<S> {
     pub step: S,
     pub placeholder: Unknown,
     pub later: luminus_rules::Later,
     pub statement: Option<u32>,
-    pub reservation: Option<Reservation>,
+    pub place: Option<Place>,
 }
 
 impl<S> Postponed<S> {
@@ -634,17 +675,39 @@ impl<S> Postponed<S> {
             placeholder: self.placeholder,
             later: self.later,
             statement: self.statement,
-            reservation: self.reservation,
+            place: self.place,
         }
+    }
+}
+
+/// The place kept for a step that waits, in front of the statement it
+/// stood in (`reserve_place`): the statement reserved, its tuple type,
+/// the step's type and the tuple of the tokens its block leaves, and the
+/// node of the step, where it has one.
+pub struct Place {
+    pub reservation: Reservation,
+    expected: Expected,
+    node: Option<Node>,
+    text: String,
+}
+
+impl Place {
+    /// The tuple type of the statement, the node and how a message names
+    /// the step, as `place_written` takes them.
+    pub fn written_as(&self) -> (Expected, Option<Node>, &str) {
+        (self.expected, self.node, &self.text)
     }
 }
 
 /// A step made to wait: the term that stands for it and its type, of
 /// `type_` or an unknown where the step finds its type, and what taking
-/// it up reads. A step that may give a new value, a call, a `match` or a
-/// token read through an environment, is the name of a statement
-/// reserved in front of the one in work, written as `in_front` says.
-/// O(1).
+/// it up reads. Where code runs and a statement stands, and `in_front`
+/// names the step, a place is kept for it in front of the statement in
+/// work (`reserve_place`), and the term is the first name of the place;
+/// otherwise the term is the unknown that stands for it, where it
+/// stands. A step that ends its path, a call of a loop or an end of a
+/// branch, has nothing after it, and writes in front of itself where it
+/// is taken up (`luminus_checker`, `steps.rs`, `in_its_place`). O(1).
 pub fn postponed<S>(
     check: &mut Tokens<'_>,
     (step, in_front): (S, Option<(String, Option<Node>)>),
@@ -660,18 +723,21 @@ pub fn postponed<S>(
             check.as_expected(&typed)?
         }
     };
-    let (placeholder, typed) = crate::checked::placeholder_at(check, asked, at)?;
-    // The walk goes on where its placeholder was made, without the name
-    // reserved for it. A call of a loop is a jump at the end of its path:
-    // nothing stands in front of it.
-    let (typed, reservation) = match in_front {
-        Some(text) => match crate::in_front::reserved(check, text, began, &typed)? {
-            Some((name, reservation)) => (name, Some(reservation)),
-            None => (typed, None),
-        },
+    let stands = in_front.as_ref().and_then(|(_, node)| node.map(at_node));
+    let (typed, placeholder, place) = match in_front.filter(|_| reservable(check).is_some()) {
+        Some(text) => {
+            let ([value, _], placeholder, place) =
+                reserve_place(check, text, began, asked.type_(), (at, stands))?;
+            // The name stands as the step would have: a part of its own,
+            // which the rule that takes it places.
+            let name =
+                luminus_rules::Typing::part(check, |check| check.variable(Fresh::NEW, value))?;
+            (name, placeholder, Some(place))
+        }
         None => {
             check.began_unused(began)?;
-            (typed, None)
+            let (placeholder, typed) = crate::checked::placeholder_at(check, asked, at)?;
+            (typed, placeholder, None)
         }
     };
     let statement = check
@@ -685,7 +751,58 @@ pub fn postponed<S>(
             placeholder,
             later,
             statement,
+            place,
+        },
+    ))
+}
+
+/// The place kept for a step that waits where code runs: a statement
+/// reserved in front of the statement in work (`in_front::reserved_local`),
+/// named by `text`, of the tuple type of the step's type `first` and an
+/// unknown type, the tokens its block will leave, opened at once into a
+/// name for each. The step is taken up there (`place_written`): what it
+/// writes in front is the block's, its term the first name, and what the
+/// block leaves the second, in scope after the statement as a token the
+/// search finds. The answer: the two names, the unknown that stands for
+/// the statement's value, and the place. O(1) beside the types written.
+fn reserve_place(
+    check: &mut Tokens<'_>,
+    (text, node): (String, Option<Node>),
+    began: luminus_rules::Began,
+    first: Value,
+    (at, stands): (At, Option<At>),
+) -> Stopping<([Local; 2], Unknown, Place)> {
+    let left = crate::checked::unknown_type(check, at)?;
+    let left_type = check.value(&left)?;
+    check.given_up(left);
+    if let Some(left) = check.waits_on(left_type)? {
+        luminus_checker_state::checker::unknowns(check)
+            .entry_mut(left)
+            .role = luminus_checker_state::unknowns::Purpose::Left;
+    }
+    let expected = tuple_type_of(check, &[first, left_type])?;
+    let (placeholder, typed) = crate::checked::placeholder_at(check, expected, at)?;
+    luminus_checker_state::checker::unknowns(check)
+        .entry_mut(placeholder)
+        .role = luminus_checker_state::unknowns::Purpose::Place { of: first };
+    let Some((local, reservation)) =
+        crate::in_front::reserved_local(check, (text.clone(), node), began, &typed)?
+    else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    let Some(&[value, rest]) = crate::in_front::opened_names(check, stands, local, 2)?.as_deref()
+    else {
+        return Err(luminus_rules::Wrong::Malformed.into());
+    };
+    check.logs.rests.push(rest);
+    Ok((
+        [value, rest],
+        placeholder,
+        Place {
             reservation,
+            expected,
+            node,
+            text,
         },
     ))
 }
@@ -725,16 +842,15 @@ fn reservable(check: &Tokens<'_>) -> Option<luminus_rules::StatementDepth> {
     crate::in_front::statement_began(check)
 }
 
-/// Keeps the moves of a request until `on` is solved, in a statement
-/// reserved in front of the statement in work, which `reservable` gave,
-/// of the tuple type `moves` says (`waiting.rs`), opened at once into a
-/// name for each of its two fields: those two names, the unknown its part
-/// is, and the event of the log its part stands at. O(1) beside the type
-/// written.
+/// Keeps the moves of a request until `on` is solved, in the place kept
+/// for them in front of the statement in work, which `reservable` gave
+/// (`reserve_place`), the token asked first: its two names, the unknown
+/// the place's value is, and the event of the log the place stands at.
+/// O(1) beside the types written.
 fn keep_moves(
     check: &mut Tokens<'_>,
     statement: luminus_rules::StatementDepth,
-    moves: Moves,
+    mut moves: Moves,
     on: Unknown,
     at: At,
 ) -> Stopping<MovesKept> {
@@ -745,22 +861,17 @@ fn keep_moves(
         (began, luminus_checker_state::path_index::later(check))
     });
     let mark = later.stands_at();
-    let expected = moves.expected();
-    let (placeholder, typed) = crate::checked::placeholder_at(check, expected, at)?;
     let text = format!(
         "the moves of {}",
-        crate::in_front::as_written(check.state.statement(), moves.node())
+        crate::in_front::as_written(check.state.statement(), moves.node)
     );
-    let Some((local, reservation)) =
-        crate::in_front::reserved_local(check, (text, None), began, &typed)?
-    else {
-        return Err(luminus_rules::Wrong::Malformed.into());
-    };
-    let node = moves.node();
-    let Some(&[token, rest]) = crate::in_front::opened_names(check, node, local, 2)?.as_deref()
-    else {
-        return Err(luminus_rules::Wrong::Malformed.into());
-    };
+    let first = crate::checked::unknown_type(check, at)?;
+    let first_type = check.value(&first)?;
+    check.given_up(first);
+    let (names, placeholder, place) =
+        reserve_place(check, (text, None), began, first_type, (at, Some(at)))?;
+    moves.expected = Some(place.expected);
+    let node = moves.node;
     let statement = check
         .frames
         .last::<crate::in_front::OpenStatement>()
@@ -770,11 +881,14 @@ fn keep_moves(
         placeholder,
         later,
         statement,
-        reservation: Some(reservation),
+        place: Some(Place {
+            node: Some(node),
+            ..place
+        }),
     };
     keep(check, postponed, on, at);
     Ok(MovesKept {
-        names: [token, rest],
+        names,
         until: placeholder,
         mark,
     })

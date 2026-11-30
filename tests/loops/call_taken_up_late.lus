@@ -1,0 +1,42 @@
+//~ RULE values.md#loop
+// A call of a loop whose head waits is taken up once the body is walked,
+// after the statement it stands in has ended (`language/values.md`,
+// `loop`). The token it carries is found where the call stands, and the
+// move that finds it, the access cast along `step` to the content the
+// head asks, stands in front of the call (`language/tokens.md`, A request
+// that waits).
+(Pointer, Access) = std.memory;
+
+external stored: function (got: List(u8), byte: u8, cells: List(Content(u8)), inside: length(got) < length(cells))
+    -> update(append(contents(got), drop(length(got), cells)), length(got), .Initialized(byte))
+        == append(contents(with_last(got, byte)), drop(length(with_last(got, byte)), cells));
+
+copy = function (n: Natural = _, buffer: Pointer(Array(u8, n)), before: ghost Array(u8, n) = _,
+                 access: Access(buffer, before) = _, count: u64, fits: natural(count) <= n, data: Pointer(Array(u8, n)),
+                 source: ghost Array(u8, n) = _, read: Access(data, source, part = _) = _, full: Filled(source))
+    -> (got: List(u8), long: length(got) == count, access: Access(buffer, append(contents(got), drop(length(got), before))),
+        read: Access(data, source, part = _)) {
+    i: u64 = 0;
+    got: List(u8) = .Nil;
+    copied: (
+        got: List(u8),
+        long: length(got) == count,
+        access: Access(buffer, append(contents(got), drop(length(got), before))),
+    ) = loop bytes (
+        below: natural(i) <= natural(count),
+        long: length(got) == i,
+        access: Access(buffer, append(contents(got), drop(length(got), before))),
+    ) {
+        .Yes = i < count else {
+            .No { (got) }
+        };
+        byte = data[i];
+        mutable buffer[i] = byte;
+        step = stored(got, byte, before, _);
+        grown = appending_one_adds_one_to_length(got, byte);
+        mutable i = i + 1;
+        mutable got = with_last(got, byte);
+        bytes()
+    };
+    (got = copied.got, long = copied.long, access = copied.access, read = _)
+};

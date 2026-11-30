@@ -96,6 +96,9 @@ luminus_checker_state::logs! {
     /// gave once its part was walked, for the sequence to hold when it
     /// ends (`luminus_checker`, `front.rs`, `settle`).
     held_late: Appended<(u32, luminus_rules::WalkGave)>,
+    /// The second name of each place kept for a step that waits, which
+    /// holds what its block leaves (`waiting.rs`, `reserve_place`).
+    rests: Appended<Local>,
 }
 
 /// Where this layer stood as an attempt began, field by field

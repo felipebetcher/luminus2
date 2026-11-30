@@ -411,7 +411,7 @@ pub(crate) fn answered_last(
         Some((_, crate::Answer::Built)) => built(check, node, parameter.expected)?
             .map(Some)
             .ok_or_else(|| no_value(check, node)),
-        Some((_, crate::Answer::Moved(token, _))) => {
+        Some((_, crate::Answer::Moved(token))) => {
             moved_token(check, node, token, parameter.expected).map(Some)
         }
         Some((_, crate::Answer::Waits)) => {

@@ -78,9 +78,10 @@ What is written about a module is in the `//!` header of its file.
   and a cell forgotten at an index (`sliced.rs`), a cell seen as its
   bytes and back, and a narrower cell, through its instance of
   `Reinterpretable` (`reinterpreted.rs`), the moves of a view
-  (`viewed.rs`), a fact thawed (`frozen.rs`), a request whose part the
-  deciders cannot compare yet, its moves reserved in front and its token
-  claimed until they are written, a request whose type waits claiming
+  (`viewed.rs`), a fact thawed (`frozen.rs`), the place kept in front of
+  its statement for a step that waits, where it is written once taken
+  up, a request whose part the deciders cannot compare yet, its moves
+  kept in a place and its token claimed until they are written, a request whose type waits claiming
   what it may come to, and the press of a claim where a later request or
   a meeting reads what it takes (`waiting.rs`),
   the moves written, each a call through the instance of a trait of

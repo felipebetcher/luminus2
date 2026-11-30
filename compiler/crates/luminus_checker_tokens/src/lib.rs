@@ -287,10 +287,9 @@ pub(crate) enum Answer {
     Fact(Value),
     Waits,
     Built,
-    /// The request waits, its moves reserved in front: the names of the
-    /// two fields of the statement reserved, the token and the tokens the
-    /// moves leave (`waiting.rs`).
-    Moved(Local, Local),
+    /// The request waits, its moves in the place kept for them in front:
+    /// the first name of the place, the token (`waiting.rs`).
+    Moved(Local),
 }
 
 /// Which binders of a call a driver gives last, knowing which it leaves

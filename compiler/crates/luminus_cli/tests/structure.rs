@@ -1069,7 +1069,7 @@ const DECIDERS: &[Decider] = &[
                  content",
             ),
             (
-                "luminus_checker_tokens/src/in_front.rs free bind",
+                "luminus_checker_tokens/src/in_front.rs free bind_as",
                 "a part walked for the statement in work, bound in front of it from where it began",
             ),
             (

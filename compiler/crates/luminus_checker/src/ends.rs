@@ -158,7 +158,9 @@ pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         };
         // A value the end of the block decides is not found yet.
         let late = check.asking().is_late(entry.unknown);
-        !check.entry_given_up(entry.unknown) && !found && !late
+        // What a place leaves is open while its place is, said of that.
+        let left = matches!(entry.role, Purpose::Left);
+        !check.entry_given_up(entry.unknown) && !found && !late && !left
     });
     let Some(index) = unsolved else {
         return Ok(());
@@ -175,9 +177,15 @@ pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         luminus_checker_report::usage::said(check, Ok(vec![fault]), entry.place.at);
         return Err(luminus_checker_state::checker::Stop::Reported);
     }
-    let run = &mut check.below.state;
     let (at, unknown) = (entry.place.at, entry.unknown);
-    if let (Purpose::Part, At::Node(node)) = (&entry.role, at) {
+    // The value of a place is the part's, of the type the part has.
+    let part = match entry.role {
+        Purpose::Part => check.entry_type(unknown),
+        Purpose::Place { of } => Some(of),
+        _ => None,
+    };
+    let run = &mut check.below.state;
+    if let (Some(part_type), At::Node(node)) = (part, at) {
         // The walk of a part waited to the end on the type it reads.
         let statement = run.statement();
         let constructs = |node| {
@@ -196,7 +204,7 @@ pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         // constructor the type has not (LUS2024), as where the type is
         // written in place; with no type expected, nothing gives it one.
         if let Some(constructed) = constructed {
-            let expected = check.entry_type(unknown);
+            let expected = Some(part_type);
             // A type expected that is an unknown at its head gives none.
             let typed = match expected {
                 Some(expected) => {
