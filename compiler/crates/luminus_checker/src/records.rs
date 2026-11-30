@@ -343,8 +343,7 @@ pub(crate) fn whole<'s>(
                         let part = luminus_rules::Typing::part_apart(check, |check| {
                             let typed = check.written_typed(type_now)?;
                             let expected = check.as_expected(&typed)?;
-                            let role =
-                                luminus_checker_state::unknowns::Purpose::Hole { owed: None };
+                            let role = luminus_checker_state::unknowns::Purpose::Hole;
                             let (_, hole) = luminus_checker_asking::unify::unknown_at(
                                 check,
                                 expected,
@@ -366,11 +365,11 @@ pub(crate) fn whole<'s>(
     let began = check.began();
     let built = crate::constructors::record_of(check, node, type_, parts)?;
     let Some(bound) = crate::front::bound_named(check, node, began, built, name)? else {
-        return Err(check.state.error_found_by(
-            Code::OperatorCannotBeUsed,
-            "values.md#operators",
-            at_node(node),
-            Message::new("a record whose fields were written is used whole here, and no statement stands to bind it in front"),
+        return Err(crate::front::no_statement_takes(
+            check,
+            node,
+            "a record whose fields were written, used whole where no statement stands in front",
+            "memory.md#records",
         ));
     };
     check

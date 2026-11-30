@@ -1070,7 +1070,7 @@ impl<'s> Typing<'s> {
                 let mut members = Vec::new();
                 // A tracked call where nothing runs is a look, or no term:
                 // which, its arguments say (`Function::ends`).
-                let looks = kind == Kind::Tracked && self.in_erased();
+                let looks = kind == Kind::Tracked && self.position_here().erased();
                 let (verdict, runs_action) =
                     self.callee_verdict(called, function_type, kind, looks, &mut members)?;
                 // A key is called through as a binder its type calls
@@ -1410,11 +1410,14 @@ impl<'s> Typing<'s> {
     }
 
     /// The end of an argument. What a call that is no term gives has a
-    /// name: it is no part of a value given to a binder.
+    /// name: it is no part of a value given to a binder. Where no such
+    /// call may stand, it is refused as one where nothing runs, and this
+    /// rests on that (rule 6 of `language/theory.md`, Rules).
     pub(crate) fn argument_ends(&mut self, raised: Raised) -> Result<(), Wrong> {
         self.given_starts(false);
         self.leave();
-        if self.verdict_since(raised) == Verdict::NoTerm {
+        if self.verdict_since(raised) == Verdict::NoTerm && self.position_here().new_value_stands()
+        {
             return Err(Wrong::NewValueInsideExpression);
         }
         Ok(())

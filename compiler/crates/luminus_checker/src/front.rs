@@ -49,7 +49,7 @@
 use luminus_checker_tokens::in_front::Front;
 use luminus_checker_tokens::in_front::Reservation;
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::{Began, Fresh, Standing, Typed, Value, Verdict};
+use luminus_rules::{Began, Fresh, Typed, Value, Verdict};
 use luminus_syntax::Node;
 
 use crate::layer::Walking;
@@ -125,10 +125,14 @@ fn named_or_kept(
 ) -> Stopping<(Typed, Option<Began>)> {
     let mark = began.raised();
     let verdict = check.verdict_since(mark);
-    if verdict == Verdict::Term || matches!(check.standing(), Standing::Erased) {
+    // Where no call that is no term may stand, the rules refuse it where
+    // it stands (rule 6 of `language/theory.md`, Rules): it is left in
+    // place.
+    if verdict == Verdict::Term || !check.position_here().new_value_stands() {
         return Ok((typed, Some(began)));
     }
-    let top_level = !check.token_frames().any::<Front>();
+    // Code stands here: what is left is whether a statement stands to
+    // bind it into, which is the checker's own state.
     let Some(mut writing) = take(check) else {
         if verdict == Verdict::Undecided {
             // It stands where it is: refused where a member it leans on
@@ -137,25 +141,14 @@ fn named_or_kept(
             check.stands_leaning(mark, spot)?;
             return Ok((typed, Some(began)));
         }
-        return Err(if top_level {
-            check.state.error_found_by(
-                Code::CallIsNoTerm,
-                "theory.md#rules",
-                at_node(node),
-                Message::new(
-                    "this gives a new value each time it runs, and nothing runs at the top level: a module hands it out through a function",
-                ),
-            )
-        } else {
-            check.state.error_found_by(
-                Code::CannotInfer,
-                "syntax.md#application",
-                at_node(node),
-                Message::new(
-                    "the type of what is called here was not known when its statement was read, and the call gives a new value: write the type",
-                ),
-            )
-        });
+        return Err(check.state.error_found_by(
+            Code::CannotInfer,
+            "syntax.md#application",
+            at_node(node),
+            Message::new(
+                "the type of what is called here was not known when its statement was read, and the call gives a new value: write the type",
+            ),
+        ));
     };
     let depth = writing.depth;
     let bound = bind(check, &mut writing, (node, began, None), typed, false);
@@ -168,6 +161,33 @@ fn named_or_kept(
     // The name stands as the part did: apart, where a rule takes it.
     let name = luminus_rules::Typing::part_apart(check, |check| check.variable(Fresh::NEW, local))?;
     Ok((name, None))
+}
+
+/// What is said of a part bound in front of its statement where no
+/// statement takes it: a call that is no term, a loop, a part that
+/// writes a local, an operator of the machine, a read through an access.
+/// The rules answer first what the position is: where no call that is no
+/// term may stand, nothing runs, and the part is refused as such a call
+/// is (rule 6 of `language/theory.md`, Rules; `language/syntax.md`,
+/// Blocks). Where code stands, the statement the part needs is the
+/// checker's own to give, and a walk that has none is a form it does not
+/// build (`what`, `section`).
+pub(crate) fn no_statement_takes(
+    check: &mut Walking<'_>,
+    node: Node,
+    what: &'static str,
+    section: &'static str,
+) -> luminus_checker_state::checker::Stop {
+    if !check.position_here().new_value_stands() {
+        return check.state.error_found_by(
+            Code::CallIsNoTerm,
+            "theory.md#rules",
+            at_node(node),
+            Message::new("{what} runs, and nothing runs here")
+                .with("what", luminus_diagnostics::Value::Text(what.to_owned())),
+        );
+    }
+    crate::expression::not_built(check, node, what, section)
 }
 
 /// Binds a part in front of the statement in work under a name of the

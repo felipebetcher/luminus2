@@ -66,7 +66,7 @@
 use luminus_checker_state::operations::Domain;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::Nesting;
-use luminus_rules::{Expected, Numeric, Standing, Typed, Value};
+use luminus_rules::{Expected, Numeric, Typed, Value};
 use luminus_syntax::{Expression, Node, Operands, TokenKind};
 
 use crate::constructors::construct_numbered;
@@ -486,7 +486,7 @@ fn arithmetic<'s>(
                 // The function over any instance of its trait.
                 return function_called(check, node, block, member, left, right);
             }
-            if !matches!(check.standing(), Standing::Erased) {
+            if !check.position_here().erased() {
                 let (trait_, field) = operation.trait_and_field();
                 return Err(beyond_numbers(
                     check,
@@ -510,7 +510,7 @@ fn arithmetic<'s>(
         Some(domain) => domain,
         // Numbers that nothing gives a type are of the numbers the
         // checker reasons with, where nothing runs.
-        None if matches!(check.standing(), Standing::Erased) => {
+        None if check.position_here().erased() => {
             let negative = [&left, &right]
                 .iter()
                 .any(|operand| is_literal(check, operand) == Some(true));
@@ -578,10 +578,10 @@ fn machine_result(
     // own there: in a type or an erased argument it is the call in
     // place, and its equation is no hypothesis (`language/values.md`,
     // Hoisting).
-    let in_place = match check.standing() {
-        Standing::Constant { .. } => true,
-        Standing::Erased => !luminus_checker_tokens::in_front::erased_statement_here(check),
-        _ => false,
+    let here = check.position_here();
+    let in_place = match here.erased() {
+        true => !luminus_checker_tokens::in_front::erased_statement_here(check),
+        false => !here.in_code(),
     } || !check
         .token_frames()
         .any::<luminus_checker_tokens::in_front::Front>();
@@ -592,13 +592,11 @@ fn machine_result(
         match luminus_checker_tokens::in_front::bound(check, node, began, typed)? {
             Ok(name) => name,
             Err(_) => {
-                return Err(check.state.error_found_by(
-                    Code::OperatorCannotBeUsed,
+                return Err(crate::front::no_statement_takes(
+                    check,
+                    node,
+                    "an operator of the machine where no statement stands in front",
                     "values.md#operators",
-                    at_node(node),
-                    Message::new(
-                        "an operator of the machine runs, and no statement stands here to bind it in front: write it in the body of a function",
-                    ),
                 ));
             }
         }
@@ -886,7 +884,7 @@ pub(crate) fn compared<'s>(
         .iter()
         .all(|operand| matches!(operand, Operand::Node(_)))
         && sums.iter().all(Option::is_none)
-        && matches!(check.standing(), Standing::Erased);
+        && check.position_here().erased();
     // Two parts are compared as parts, and two floats as floats; neither
     // meets another number. A leaf of an operator of arithmetic says so
     // too.
@@ -930,7 +928,7 @@ pub(crate) fn compared<'s>(
         // no number: a call the operator would hide.
         if !proposition
             && domain.is_none()
-            && !matches!(check.standing(), Standing::Erased)
+            && !check.position_here().erased()
             && let Some(type_) = operands.iter().find_map(|operand| match operand {
                 Operand::Walked { part, .. } => Some(part.type_()),
                 _ => None,

@@ -101,12 +101,6 @@ pub trait CountingForRules<'s> {
     fn logged_at<T>(&mut self, place: Spot, log: impl FnOnce(&mut Counting<'s>) -> T) -> T {
         CountingForRules::counting_for_rules_mut(self).logged_at(place, log)
     }
-    fn in_erased(&self) -> bool {
-        CountingForRules::counting_for_rules(self).in_erased()
-    }
-    fn nothing_runs_here(&self) -> bool {
-        CountingForRules::counting_for_rules(self).nothing_runs_here()
-    }
     fn declares(&mut self, declaring: bool) {
         CountingForRules::counting_for_rules_mut(self).declares(declaring)
     }
@@ -437,6 +431,14 @@ pub trait CountingForRules<'s> {
     }
     fn oblige(&mut self, obligation: Obligation) -> Result<(), Wrong> {
         CountingForRules::counting_for_rules_mut(self).oblige(obligation)
+    }
+    fn found_here(
+        &mut self,
+        unknown: Unknown,
+        type_: Value,
+        found: crate::log::FoundFor,
+    ) -> Result<(), Wrong> {
+        CountingForRules::counting_for_rules_mut(self).found_here(unknown, type_, found)
     }
     fn kind_of(
         &mut self,

@@ -256,7 +256,7 @@ impl<'s> Typing<'s> {
     /// step here; `later` keeps a slot of the log for what may not end
     /// here, said once a walk taken up later gives the part.
     fn taken_here(&mut self, later: bool) -> TakenAt {
-        let ends = self.nothing_runs_here();
+        let ends = self.position_here().nothing_runs();
         let slot = if later { self.holding_slot() } else { None };
         TakenAt {
             member: self.member_in_work().map(|(member, _)| member),

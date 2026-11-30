@@ -772,7 +772,7 @@ fn asked_by(check: &mut Searching<'_>, unknown: Unknown) -> String {
         luminus_names::names::At::Token(_) => false,
     };
     match &entry.role {
-        luminus_checker_state::unknowns::Purpose::Hole { .. } => "the `_` written here".to_owned(),
+        luminus_checker_state::unknowns::Purpose::Hole => "the `_` written here".to_owned(),
         luminus_checker_state::unknowns::Purpose::Binder {
             name: Some(name), ..
         } if operator => {

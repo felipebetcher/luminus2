@@ -719,7 +719,7 @@ fn keep(check: &mut Tokens<'_>, postponed: Postponed<TokensStep>, on: Unknown, a
 /// it (`in_front::reserved`): code runs there, and a sequence stands to
 /// take it.
 fn reservable(check: &Tokens<'_>) -> Option<luminus_rules::StatementDepth> {
-    if matches!(check.standing(), luminus_rules::Standing::Erased) {
+    if check.position_here().erased() {
         return None;
     }
     crate::in_front::statement_began(check)

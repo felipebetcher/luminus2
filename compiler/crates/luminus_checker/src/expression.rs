@@ -76,7 +76,7 @@ use luminus_rules::Nesting;
 
 use luminus_rules::terms::{Kind, Member, Read, Target};
 use luminus_rules::{
-    AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Shape, Standing, Subject, Typed, Value,
+    AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Shape, Subject, Typed, Value,
 };
 use luminus_syntax::{Children, Expression, Node, Postfix, Token};
 
@@ -868,12 +868,10 @@ pub(crate) fn computed(
         Some(expected) => check_against(check, operand, expected),
         None => infer(check, operand),
     };
-    let runs = !matches!(
-        check.standing(),
-        Standing::Erased | Standing::Constant { .. }
-    ) && check
-        .token_frames()
-        .any::<luminus_checker_tokens::in_front::Front>();
+    let runs = check.position_here().in_code()
+        && check
+            .token_frames()
+            .any::<luminus_checker_tokens::in_front::Front>();
     let typed = if runs {
         luminus_rules::Typing::computed(check, walk)?
     } else {
@@ -1972,7 +1970,7 @@ fn met_in_one_binder(
     left_out: &[bool],
 ) -> Stopping<luminus_structures::Map<usize, Met>> {
     let mut met = luminus_structures::Map::default();
-    if !matches!(check.standing(), Standing::Erased) {
+    if !check.position_here().erased() {
         return Ok(met);
     }
     let mut telescope = check.telescope(function_type)?;

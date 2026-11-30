@@ -290,7 +290,7 @@ pub fn open_section(role: &Purpose) -> &'static str {
     match role {
         Purpose::Token { .. } => "tokens.md#the-search-for-tokens",
         Purpose::Binder { .. }
-        | Purpose::Hole { .. }
+        | Purpose::Hole
         | Purpose::Late
         | Purpose::Kind
         | Purpose::Made
@@ -310,7 +310,7 @@ pub fn open_message(role: &Purpose) -> Message {
         Purpose::Binder { name: None, .. } | Purpose::Token { name: None, .. } => {
             Message::new("cannot infer a binder this call leaves out: write the entry")
         }
-        Purpose::Hole { .. } => Message::new("nothing fixes the value of this `_`: write it"),
+        Purpose::Hole => Message::new("nothing fixes the value of this `_`: write it"),
         Purpose::Late => {
             Message::new("this reads a value the end of the block decides, which is not found yet")
         }

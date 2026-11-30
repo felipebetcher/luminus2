@@ -325,6 +325,7 @@ impl<'s> Counting<'s> {
                 other: None,
                 stuck: Some(stuck),
                 type_: None,
+                found: None,
             });
         }
         Ok(())

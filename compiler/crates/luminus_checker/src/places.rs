@@ -68,7 +68,7 @@
 //! O(the fields of each addressing path) for a binder.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::{Fresh, Local, Standing, Subject, Typed, Value};
+use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 use luminus_syntax::{Node, NodeKind, Pattern, Postfix, Token};
 
 use crate::layer::Walking;
@@ -228,7 +228,7 @@ fn fields_held(
 
 /// Walks the steps of a place.
 fn reach(check: &mut Walking<'_>, node: Node, place: Place, used: Use) -> Stopping<At> {
-    let erased = matches!(check.standing(), Standing::Erased);
+    let erased = check.position_here().erased();
     let mut steps = place.steps.into_iter().peekable();
     let mut at = match place.root {
         Root::Value(value) => At::Value(value),
@@ -449,7 +449,7 @@ fn element(
     data: Data,
     used: Use,
 ) -> Stopping<At> {
-    let erased = matches!(check.standing(), Standing::Erased);
+    let erased = check.position_here().erased();
     if used == Use::Read && !erased {
         let held = element_type(check, node, &array)?;
         if copied(check, held)? {
@@ -594,7 +594,7 @@ fn element_address(
     index: Node,
     data: Data,
 ) -> Stopping<Typed> {
-    let erased = matches!(check.standing(), Standing::Erased);
+    let erased = check.position_here().erased();
     if !erased && data == Data::Written {
         let began = check.began();
         let call = element_call(check, node, Role::IndexOf, array, Operand::Node(index))?;
@@ -620,7 +620,7 @@ fn element_address(
         let call = element_call(check, node, Role::IndexOf, array, index)?;
         return in_front(check, node, began, call, 2);
     }
-    let runs = !matches!(check.standing(), Standing::Constant { .. })
+    let runs = check.position_here().in_code()
         && check
             .token_frames()
             .any::<luminus_checker_tokens::in_front::Front>();
@@ -847,13 +847,11 @@ fn opened(
 ) -> Stopping<Vec<luminus_rules::Local>> {
     let Some(bindings) = luminus_checker_tokens::in_front::opened(check, node, began, call, count)?
     else {
-        return Err(check.state.error_found_by(
-            Code::OperatorCannotBeUsed,
-            "values.md#operators",
-            at_node(node),
-            Message::new(
-                "this takes an access, and no statement stands here to bind it in front: write it in the body of a function",
-            ),
+        return Err(crate::front::no_statement_takes(
+            check,
+            node,
+            "a part that takes an access where no statement stands in front",
+            "memory.md#access",
         ));
     };
     Ok(bindings)

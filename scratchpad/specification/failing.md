@@ -360,8 +360,11 @@ step of `at_step`), 948 (LUS2001, "a type is expected" at `some: ghost
 answers, 1253 (LUS3001,
 `count_rule_is_never_held`, which proofs.md, Cases, decides by the cases
 of `phase_of`; a small program with the rule known passes);
-`chain.lus` 162 (LUS2008, a binder that runs with no name in the
-function of a loop); `linked_list.lus` 236 (LUS4023), 340, 391 (LUS2002,
+`chain.lus` 162 (LUS4018 at the function of a loop: a binder with
+no name of type `A.State(instance)`, whose class is not known where
+the call is read, is left out and asked of the search, which finds no
+token; were it found, the rules would refuse it where it runs,
+LUS2008); `linked_list.lus` 236 (LUS4023), 340, 391 (LUS2002,
 `tail` and `front`, which the token found for `more` fixes: tokens.md,
 Where the search runs; a small program passes), 420 (LUS4001, `nodes`
 left out of a pattern), 608 (LUS4020); `logical.lus` 2158 (LUS2001: after

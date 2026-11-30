@@ -344,8 +344,15 @@ naming it `_`: `.Some` takes any `.Some`, and `.(second = s)` and `(second)`
 take `second` alone ([Patterns](#match)).
 
 A written binder that runs is never left out, and an entry given twice is
-an error (LUS2055). A written binder that does not run may be left out, and
-is then found as a `= _` one is. Entries run in the order written, which is
+an error (LUS2055). A binder **runs** at a call where its argument stands in
+a position that runs or is tracked and the value given there is in the
+program: held `free` or `linear` there, by its mark, its type as the call
+applies it and the value it is a part of
+([Counting](theory.md#classes)). So whether it runs may be known only once
+unification fixes its type, and a binder of a call that stands where
+nothing runs, in a type or in a binding written `ghost`, does not run. A
+written binder that does not run may be left out, and is then found as a
+`= _` one is. Entries run in the order written, which is
 the order of the declaration. A
 constructor or tuple of one entry may write `(name)`, which names the field
 `name` ([Tuple types](#tuple-types)), and a constructor whose entries are all
@@ -396,7 +403,8 @@ where its type is a fact
 ([The search for tokens](tokens.md#the-search-for-tokens)), or by a hypothesis
 in scope where it is a proposition of the call (below); then by its default.
 What is still open is LUS2002, "cannot infer `name`; write `name = ...`". A
-binder that runs is never found. A token the call names for a `= _` binder is
+binder that runs is never found: one left out is LUS2008, whatever fills it,
+and so is one passed over by a name, and this comes before LUS2002. A token the call names for a `= _` binder is
 checked in its place, and one at an address proved the same is cast along that
 proof ([Equal types](proofs.md#equal-types),
 [The search for tokens](tokens.md#the-search-for-tokens)). The checker writes
@@ -560,9 +568,10 @@ last step and its defaults given, as where its statement ends, and where
 that fixes nothing it is LUS2002 for that unknown, where it was left out.
 
 **Holes.** `_` in place of an expression is a hole, found as a binder left out
-is, and LUS2002 where nothing fills it. It stands in an erased position only;
-elsewhere it is LUS2021, whose message gives the value unification would:
-"write `head` here". `_` in the place of a token is no hole (above). What a
+is, and LUS2002 where nothing fills it. It stands only where the value given
+is not in the program, as a binder left out that does not run; elsewhere it
+is LUS2021, whatever fills it and before LUS2002, whose message gives the
+value unification would: "write `head` here". `_` in the place of a token is no hole (above). What a
 hole decides by its type alone, as a type of one value or a function type
 into a goal, is in [Decided holes](proofs.md#decided-holes).
 

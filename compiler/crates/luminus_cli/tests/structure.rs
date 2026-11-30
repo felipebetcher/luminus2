@@ -224,6 +224,107 @@ type Decider = (
 );
 
 const DECIDERS: &[Decider] = &[
+    // What a position is has one answer, which the rules make as they
+    // enter it and everyone reads (`luminus_count`, `here.rs`, `Here`).
+    // Fifteen places once read it each their own way: the class of a
+    // binding, whether a statement stood in front, a flag read for
+    // "erased", "nothing runs" and "counts nothing" alike; a left-out
+    // binder that runs was refused where its class was known at the call
+    // and accepted where unification found it. The state below `Here` is
+    // private to its module, and only the count asks it.
+    (
+        "positions.here(",
+        "luminus_",
+        &[(
+            "luminus_count/src/log.rs method position_here",
+            "the one answer to what the position the walk stands at is",
+        )],
+    ),
+    // A value found where the program asks one, for a `_` or a binder
+    // left out, is refused by the rules (`Obligation::Found`); the checker
+    // proposes and says nothing of where it stands.
+    (
+        "Code::HoleInRuntimePosition",
+        "luminus_checker",
+        &[(
+            "luminus_checker_report/src/usage.rs free code",
+            "the code of the rules' refusal of a `_` where a value runs",
+        )],
+    ),
+    (
+        "FaultKind::LeftOutWhereItRuns",
+        "luminus_",
+        &[
+            (
+                "luminus_count/src/log.rs method judge",
+                "the rules' refusal of a binder that runs, found",
+            ),
+            ("luminus_checker_report/src/usage.rs free code", "its code"),
+            (
+                "luminus_checker_report/src/usage.rs free section",
+                "its section",
+            ),
+            (
+                "luminus_checker_report/src/usage.rs free text",
+                "its message",
+            ),
+        ],
+    ),
+    // A call that is no term where nothing runs is the rules' (rule 6):
+    // the checker leaves it in place there, and says only that it has no
+    // statement to bind a part into, after the rules' answer.
+    (
+        "Code::CallIsNoTerm",
+        "luminus_checker",
+        &[
+            (
+                "luminus_checker_report/src/usage.rs free code",
+                "the code of the rules' refusals where nothing runs",
+            ),
+            (
+                "luminus_checker/src/front.rs free no_statement_takes",
+                "a part no statement takes, where the rules say nothing runs",
+            ),
+            (
+                "luminus_checker_asking/src/actions.rs free settle",
+                "a call that leaned on a member the end of the block found an action",
+            ),
+        ],
+    ),
+    // Whether a content is full where nothing runs is asked of the stages,
+    // as the binder `full` of a read asks it where code runs
+    // (`cells.rs`, `full_value`): a content written `.Uninitialized` holds
+    // no value, and any other is full where `Full` of it is shown.
+    (
+        "Code::ReadOfCellNotFull",
+        "luminus_checker",
+        &[
+            (
+                "luminus_checker_search/src/contents.rs free not_full",
+                "the decider of `Full`, the one answer",
+            ),
+            (
+                "luminus_checker/src/cells.rs free read",
+                "a cell written `.Uninitialized`, read",
+            ),
+            (
+                "luminus_checker/src/cells.rs free content_field",
+                "a cell written `.Uninitialized`, a field read",
+            ),
+            (
+                "luminus_checker/src/tags.rs free in_cell",
+                "a cell written `.Uninitialized`, its tag read",
+            ),
+            (
+                "luminus_checker_tokens/src/mend.rs free mended_at",
+                "a record mended whole from a shell whose content is no constructor: not moved onto `full_value` yet",
+            ),
+            (
+                "luminus_checker_report/src/usage.rs free code",
+                "the code of the rules' refusal of a value not in hand",
+            ),
+        ],
+    ),
     // Whether two values of a `type` are one by their constructors or by
     // a relation is read in one place (`values_of.rs`): unification took
     // two classes of a quotient apart because each rule that takes
@@ -1664,7 +1765,7 @@ const DECIDERS: &[Decider] = &[
         )],
     ),
     // The kind of a join point is the kind of the code where it stands,
-    // which the rules' count says (`Check::kind_here`): three join
+    // which the rules' count says (`Here::kind`): three join
     // points chose it by the standing alone and made one that runs in a
     // tracked function, which a call there refused (LUS4021).
     ("=> luminus_terms::Kind::Runs", "luminus_checker", &[]),

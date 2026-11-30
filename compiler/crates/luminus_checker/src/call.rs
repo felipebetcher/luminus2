@@ -400,47 +400,6 @@ pub(crate) fn hole(
             None => Ok(typed),
         };
     }
-    let held = match check.standing() {
-        Standing::Erased => Ok(Held::Ghost),
-        Standing::Held {
-            type_,
-            mark,
-            inside,
-        } => check.held(mark, type_, inside),
-        Standing::Result { type_ } => check.held(None, type_, Held::Linear),
-        // The type found for the value says how it is held: where it
-        // runs, nothing but a written value fixes it.
-        Standing::Untyped => Ok(Held::Ghost),
-        // The checker computes it: what it finds is closed.
-        Standing::Constant { .. } => Ok(Held::Ghost),
-    };
-    let owed = |check: &Walking<'_>| match check.standing() {
-        Standing::Held { type_, mark, .. } => Some((mark, type_)),
-        Standing::Result { type_ } => Some((None::<Class>, type_)),
-        Standing::Erased | Standing::Untyped | Standing::Constant { .. } => None,
-    };
-    let role = match held {
-        Ok(Held::Ghost) => Purpose::Hole { owed: None },
-        Ok(Held::Tracked) => Purpose::Token {
-            name: None,
-            later: luminus_checker_state::path_index::later(check),
-            default: None,
-            mark: match check.standing() {
-                Standing::Held {
-                    inside: Held::Tracked,
-                    ..
-                } => Some(Class::Tracked),
-                Standing::Held { mark, .. } => mark,
-                _ => None,
-            },
-        },
-        // A value of the program: the hole is LUS2021 at the end of its
-        // statement, with the value unification gave it (`luminus_checker_asking`, `unify.rs`).
-        Ok(Held::Free | Held::Linear) | Err(Refusal::Stuck(_)) => {
-            Purpose::Hole { owed: owed(check) }
-        }
-        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
-    };
     let expected = match expected {
         Some(expected) => expected,
         None => {
@@ -448,5 +407,35 @@ pub(crate) fn hole(
             check.as_expected(&type_)?
         }
     };
-    Ok(luminus_checker_asking::unify::unknown_at(check, expected, at_node(node), role)?.1)
+    // A `_` in the place of a token is a request to the search; any
+    // other is a hole, which the rules refuse where the program asks a
+    // value (`language/syntax.md`, Application, `_` at a call, Holes).
+    // Where the type is found from the value, nothing but a written value
+    // fixes it, and what the checker computes is closed: no request.
+    let standing = check.position_here().standing();
+    let held = match standing {
+        None | Some(Standing::Untyped | Standing::Constant { .. }) => Ok(Held::Ghost),
+        Some(Standing::Held { .. } | Standing::Result { .. }) => {
+            check.value_held_here(expected.type_())
+        }
+    };
+    let role = match held {
+        Ok(Held::Tracked) => Purpose::Token {
+            name: None,
+            later: luminus_checker_state::path_index::later(check),
+            default: None,
+            mark: match standing {
+                Some(Standing::Held {
+                    inside: Held::Tracked,
+                    ..
+                }) => Some(Class::Tracked),
+                Some(Standing::Held { mark, .. }) => mark,
+                _ => None,
+            },
+        },
+        Ok(Held::Free | Held::Linear | Held::Ghost) | Err(Refusal::Stuck(_)) => Purpose::Hole,
+        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
+    };
+    let found = (role, luminus_rules::FoundFor::Hole);
+    Ok(luminus_checker_asking::unify::found_at(check, expected, at_node(node), found)?.1)
 }

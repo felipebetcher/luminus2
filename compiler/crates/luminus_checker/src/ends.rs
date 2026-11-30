@@ -166,6 +166,15 @@ pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     let entry = luminus_checker_state::checker::unknowns(check)
         .at(index)
         .clone();
+    // A value of the program a `_` or a binder left out asks for is
+    // refused by the rules whatever fills it; that nothing does rests
+    // on it.
+    if matches!(entry.role, Purpose::Hole | Purpose::Binder { .. })
+        && let Some(fault) = check.found_refused(entry.unknown)?
+    {
+        luminus_checker_report::usage::said(check, Ok(vec![fault]), entry.place.at);
+        return Err(luminus_checker_state::checker::Stop::Reported);
+    }
     let run = &mut check.below.state;
     let (at, unknown) = (entry.place.at, entry.unknown);
     if let (Purpose::Part, At::Node(node)) = (&entry.role, at) {

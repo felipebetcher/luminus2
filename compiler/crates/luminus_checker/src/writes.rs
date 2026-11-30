@@ -52,7 +52,7 @@ use luminus_checker_asking::heads::Rebinding;
 use luminus_checker_asking::heads::WriterLevel;
 use luminus_checker_asking::heads::local_of;
 use luminus_diagnostics::{Code, Message};
-use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Standing, Subject, Typed, Value};
+use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Subject, Typed, Value};
 use luminus_syntax::{Children, Node, NodeKind, Postfix, Token};
 
 use crate::expression::call_with;
@@ -659,19 +659,19 @@ pub(crate) fn opened<'s>(
     // its fields are those of the name's slot, held as the tuple is.
     let Some(local) = luminus_checker_tokens::in_front::bound_local(check, node, began, result)?
     else {
-        return Err(check.state.error_found_by(
-            Code::CallIsNoTerm,
-            "theory.md#rules",
-            at_node(node),
-            Message::new("this writes a local, and nothing runs here"),
+        return Err(crate::front::no_statement_takes(
+            check,
+            node,
+            "a part that writes a local where no statement stands in front",
+            "syntax.md#blocks",
         ));
     };
     let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
-        return Err(check.state.error_found_by(
-            Code::CallIsNoTerm,
-            "theory.md#rules",
-            at_node(node),
-            Message::new("this writes a local, and nothing runs here"),
+        return Err(crate::front::no_statement_takes(
+            check,
+            node,
+            "a part that writes a local where no statement stands in front",
+            "syntax.md#blocks",
         ));
     };
     writing.reserve(check, written.len() + 1 + carried.len());
@@ -742,7 +742,7 @@ pub(crate) fn writing_part<'s>(
     let written = read_after(check, node, &written);
     // Where nothing runs nothing is counted, and no token is spent on a
     // path: the ends meet only where code runs or is tracked.
-    let meets = meets && !matches!(check.standing(), Standing::Erased);
+    let meets = meets && !check.position_here().erased();
     if written.is_empty() && !meets {
         return Ok(None);
     }

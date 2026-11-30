@@ -293,6 +293,27 @@ impl<'s> Typing<'s> {
         Ok((unknown, self.written_here(term, type_)))
     }
 
+    /// The rule of a value the source leaves to the checker, a `_` it
+    /// wrote or a binder a call leaves out: a new unknown, as `hole`,
+    /// which stands only where the program asks no value
+    /// (`language/syntax.md`, Application, What is left out, Holes).
+    /// Where a value given here is in the program it is refused, whatever
+    /// unification or a stage gives it: at once where the class is known,
+    /// and at the replay where it waits. O(1) beside `hole`.
+    ///
+    /// # Errors
+    ///
+    /// What reading the class of the position's type refuses.
+    pub fn found_value(
+        &mut self,
+        expected: Expected,
+        found: luminus_count::log::FoundFor,
+    ) -> Result<(Unknown, Typed), Refusal> {
+        let (unknown, typed) = self.hole(expected)?;
+        self.found_here(unknown, expected.type_(), found)?;
+        Ok((unknown, typed))
+    }
+
     /// The rule of a hole where a type is asked: a new unknown that is
     /// some type. O(1).
     ///
@@ -354,7 +375,7 @@ impl<'s> Typing<'s> {
         // there, and logs what it mentions of the block in work; so does
         // this, as no rule walked it. Where code runs, the value is one a
         // rule walked where it stood.
-        if self.own_written() != mentions && self.in_erased() {
+        if self.own_written() != mentions && self.position_here().erased() {
             let environment = self.work().environment_now();
             self.written_read(term, environment)?;
         }

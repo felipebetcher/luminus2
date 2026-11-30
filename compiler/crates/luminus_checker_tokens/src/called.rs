@@ -272,6 +272,11 @@ pub fn left_out(
     parameter: Parameter,
     sign: &Sign,
 ) -> Stopping<Answer> {
+    // What the binder is declared, which says what searches for it: a
+    // token is found by the search alone, wherever the call stands
+    // (`language/syntax.md`, Application, What is left out). Whether a
+    // value found for it may stand where its argument does is the rules'
+    // (`Typing::found_value`).
     let held = if parameter.erased {
         Ok(Held::Ghost)
     } else {
@@ -308,31 +313,15 @@ pub fn left_out(
             default,
             mark: parameter.mark,
         },
-        Ok(Held::Free | Held::Linear) if sign.asked == Asked::Written => {
-            return Err(check.state.error(
-                Code::WrongNumberOfArguments,
-                at_node(call),
-                Message::new("`{name}` runs, and no entry gives it")
-                    .with("name", Named::Text(name.unwrap_or_default())),
-            ));
-        }
-        // A default on a binder that runs is refused where it is
-        // declared.
-        Ok(_) => Purpose::Binder {
-            name,
-            default,
-            owed: None,
-        },
-        Err(Refusal::Stuck(_)) => Purpose::Binder {
-            name,
-            default,
-            owed: (sign.asked == Asked::Written)
-                .then_some((parameter.mark, parameter.expected.type_())),
-        },
+        // A binder that runs is never found: the rules refuse what is
+        // found for it (`Typing::found_value`). A default on a binder that
+        // runs is refused where it is declared.
+        Ok(_) | Err(Refusal::Stuck(_)) => Purpose::Binder { name, default },
         Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
     };
+    let found = (role, luminus_rules::FoundFor::LeftOut);
     let (unknown, typed) =
-        luminus_checker_asking::unify::unknown_at(check, parameter.expected, at_node(call), role)?;
+        luminus_checker_asking::unify::found_at(check, parameter.expected, at_node(call), found)?;
     // A proposition whose type holds no unknown is answered where it
     // stands, by a hypothesis in scope or a decider; only one whose type
     // holds an unknown waits for the end of its statement, after the
@@ -412,7 +401,7 @@ pub(crate) fn answered_last(
                 check,
                 asked,
                 at_node(node),
-                Purpose::Hole { owed: None },
+                Purpose::Hole,
             )?;
             if !check.holds_unknown(type_)? {
                 luminus_checker_search::deciders::contradicted(check, hole, type_, at_node(node))?;
@@ -634,7 +623,7 @@ pub fn refuted_body(
     };
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let asked = check.as_expected(&empty)?;
-        let (hole, proof) = unknown_at(check, asked, at_node(node), Purpose::Hole { owed: None })?;
+        let (hole, proof) = unknown_at(check, asked, at_node(node), Purpose::Hole)?;
         let empty_type = asked.type_();
         let decided =
             luminus_checker_search::deciders::contradicted(check, hole, empty_type, at_node(node))?;

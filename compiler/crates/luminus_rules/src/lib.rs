@@ -63,9 +63,11 @@ pub use luminus_conversion::undecided::Conversion;
 pub use luminus_conversion::undecided::{Blocked, Comparison, Undecided};
 pub use luminus_conversion::unify::Equation;
 pub use luminus_count::action::{Ran, Reason};
+pub use luminus_count::here::{Here, Standing};
 pub use luminus_count::layer::Counting;
 pub use luminus_count::log::{
-    Began, Fault, Faults, Logged, Raised, Standing, StatementDepth, StuckAt, Subject, WalkGave,
+    Began, Computes, Fault, Faults, FoundFor, Logged, Raised, StatementDepth, StuckAt, Subject,
+    WalkGave,
 };
 pub use luminus_count::logged::LoggedEvent;
 pub use luminus_count::replay::compiled::Copy;
