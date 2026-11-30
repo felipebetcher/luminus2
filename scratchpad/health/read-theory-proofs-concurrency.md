@@ -91,9 +91,9 @@ unreachable; it is listed under the cases with no code.
 |---|---|---|
 | A property: its class (352) | `conversion/src/class.rs:837-985` (`ClassOf`, a `Property` of the walk) | tests |
 | A property: whether it holds a code address (353-354) | `conversion/src/walk.rs:1134-1190` (`HoldsCode`) | not probed |
-| A property: whether it has one value, `OneValue`, or none (rule 5) (355-356) | one value: the judgment `OneValue` of `Judging` (`conversion/src/judgment.rs:770-958`); none: `conversion/src/built.rs:52` (`CanBeBuilt`) | `theory-what-a-type-is-made-of.lus` `loop_one` |
+| A property: whether it has one value, `OneValue`, or none (rule 5) (355-356) | one value: the judgment `OneValue` of `Judging` (`conversion/src/judgment.rs:770-964`); none: `conversion/src/built.rs:52` (`CanBeBuilt`) | `theory-what-a-type-is-made-of.lus` `loop_one` |
 | A property: whether a former is positive in an argument (357-358) | **not a property of the walk**: `rules/src/positive.rs` is its own reader, which says so at its head (lines 1-12: "this is no property of that walk: it reads a type as written, forced and not at its weak head") | not probed |
-| The judgments Depth, `Splits`, `Objective`, `Capturable`, No size, `Plain`, `NoMask` (359-364) | `judgment.rs:770-958` (`Judging`, one `Property` for all, `enters` per judgment at 852-869) | tests `judgments/` |
+| The judgments Depth, `Splits`, `Objective`, `Capturable`, No size, `Plain`, `NoMask` (359-364) | `judgment.rs:770-964` (`Judging`, one `Property` for all, `enters` per judgment at 857-878) | tests `judgments/` |
 | Each property is read by one walk, and gives only its leaves and how the answers of the parts combine (366-367) | `walk.rs:233-358` (`Property`: `leaf`, `enters`, `join`, `either`, `across`, `assumed`), driver `walk_from`/`walk_shape` 608-665 | — |
 
 **Verdict: partial.** Every property has code, and all but one are a
@@ -120,9 +120,9 @@ positivity has its code.
 
 | Case of the text | Code that decides it | Probe |
 |---|---|---|
-| A variable, an application of a variable, a projection and a call that does not reduce are answered by a fact in scope at that part, or by the sort that ends their declared type (374-376) | `walk.rs:392` (`Shape::Waiting`); class: `class.rs:916` (`selected_class`); judgments: `judgment.rs:791-797` (a fact first), `waiting` 960-1010 (the sort) | `theory-what-a-type-is-made-of.lus` `by_sort` accepted, `no_fact` LUS3007, `applied` (a fact over parameters) accepted |
+| A variable, an application of a variable, a projection and a call that does not reduce are answered by a fact in scope at that part, or by the sort that ends their declared type (374-376) | `walk.rs:392` (`Shape::Waiting`); class: `class.rs:916` (`selected_class`); judgments: `judgment.rs:791-797` (a fact first), `waiting` 966-1005 (the sort) | `theory-what-a-type-is-made-of.lus` `by_sort` accepted, `no_fact` LUS3007, `applied` (a fact over parameters) accepted |
 | A sort or a proposition is answered by the property itself (376-377) | class: `class.rs:866` (sort → `GHOST`); judgments: `judgment.rs:830-834` (a sort holds, fails for `OneValue`, `NoSize` holds and `Plain` fails); a proposition: `judgment.rs:835-843` (`waiting_proposition`) and the former leaf `former` (not read) | tests |
-| A declared former is answered by what its declaration states (377-378) | class: `class.rs:897-912` (`stated_class`); judgments: `judgment.rs:827` (`declared`, not read through: see `proofs.md#objective` and the judgments below) | tests |
+| A declared former is answered by what its declaration states (377-378) | class: `class.rs:897-912` (`stated_class`); judgments: `judgment.rs:1008-1047` (`declared`, read under the judgments below: see `proofs.md#objective` and the judgments below) | tests |
 
 **Verdict: whole.**
 
@@ -133,10 +133,10 @@ positivity has its code.
 | A `type` met again at the same parameters counts once (379) | `walk.rs:675-688` (`walk_former` finds it on the stack), `walked_again` 916-984 (`differ.is_empty()`) | tests |
 | At other parameters it counts once where each argument that differs is a type with the same answer of the property (379-383) | `walk.rs:968-982` (`final_answer` of each pair, `by_answer`), `final_answer` 1068-1092 | `theory-what-a-type-is-made-of.lus`: `Nest(u64)` holding `Nest((first: u64, second: u64))` is `free` (`nest_free` accepted, `nest_token` LUS2019) and objective |
 | A mention made of the arguments above it is read again (383-384) | `walk.rs:962-967` (`occurs_within` → read again) | not probed |
-| A reach of Depth is read again (384) | `judgment.rs:948-951` (`by_answer` is false for `Depth`) | tests `judgments/depth.lus` (`Tagged`) |
+| A reach of Depth is read again (384) | `judgment.rs:952-954` (`by_answer` is false for `Depth`) | tests `judgments/depth.lus` (`Tagged`) |
 | Within the budgets of Limits (385) | `walk.rs:633` (`nested`, the bound of the stack) | not probed |
 | A cycle reads as the least answer for the class (385-386) | `class.rs:844-846` (`assumed` is `GHOST`) | tests (`Natural` is `ghost`) |
-| ... and as the greatest for the judgments (386) | `judgment.rs:777-779` (`assumed` is `None`, holds), `cycle` 942-944 (but `OneValue` fails at a cycle, as `proofs.md#onevalue` says) | `loop_objective` accepted, `loop_one` LUS3004 |
+| ... and as the greatest for the judgments (386) | `judgment.rs:777-779` (`assumed` is `None`, holds), `cycle` 946-948 (but `OneValue` fails at a cycle, as `proofs.md#onevalue` says) | `loop_objective` accepted, `loop_one` LUS3004 |
 
 **Verdict: whole.** The walk also checks, at other parameters, that a
 variable renamed alike is the same mention (`renamed_alike`, 986-1062),
@@ -231,7 +231,7 @@ yet", while `arithmetic.rs` and `computation.rs` are read by conversion
 | `f` converts with `function (x) { f(x) }` (623) | `conversion/src/convert.rs:2246-2248`, `compare_with_function` 2352-2376 (the body at new variables against the value applied) | `theory-conversion-and-equality-eta.lus` (earlier pass) `eta` |
 | A value of a tuple type, or of a `type` of one constructor and no index other than a quotient, converts with that constructor applied to its projections, where there is a field (623-626) | `convert.rs:2208-2312` (`compare_with_waiting_by_eta`: a tuple or a constructor against a value that waits, field by field, `eta_next`); `telescope.rs:73-125` (`record`: no quotient by `values_of`, no index, one constructor) | earlier probe `record` |
 | A type of one constructor with no field, or a tuple type of none, has one value: `u: Unit` is `Unit.()` (626-627) | `convert.rs:2296-2299` (no field: equal); two values that wait: `unless_one_value` (4015, by the walk `OneValue`) | earlier probe `units`, `dones` |
-| A function type into a type of one value has one value, by eta (628-629) | the walk of `OneValue` enters the result of a function type (`judgment.rs:864-867`), asked by `unless_one_value` | earlier probe `into_one` |
+| A function type into a type of one value has one value, by eta (628-629) | the walk of `OneValue` enters the result of a function type (`judgment.rs:870-873`), asked by `unless_one_value` | earlier probe `into_one` |
 | Having one value is one property, read the same wherever it is asked (629-631) | `judgment.rs` `OneValue`, asked by conversion with no fact (`single_type` 3546-3560, `unless_one_value`), the cut and the mend (module comment of `judgment.rs`, 51-62) | not probed |
 
 **Verdict: whole.** A second reader exists beside the property:
@@ -742,17 +742,17 @@ takes it first; the text does not say which of the two answers.
 ### `proofs.md#no-size/nosize`
 
 The judgments are one walk (`conversion/src/judgment.rs`, `Judging`,
-770-1008); at a declared former the class answers first
+770-1180); at a declared former the class answers first
 (`terms/src/form.rs:1024-1040`, `Judgment::at_declared`), and otherwise
 the former's instance, with its premises (`conversion/src/known.rs:86-146`,
 `instance_premises`).
 
 | Case of the text | Code that decides it | Probe |
 |---|---|---|
-| `NoSize(T)`: the layout of `T` has no byte; read off the type by the walk (422-425) | `judgment.rs:800-808` (a type not in the program holds), 819-828 (a sort holds, a function type that runs fails), `former` 1073-1106 (no constructor built holds, two that need a tag fail), `part` 871-880 (a field held `ghost` or `tracked` holds) | `proofs-no-size-nosize.lus` `tagged` LUS3003, `never` accepted, `held` accepted, `code` LUS3003 |
+| `NoSize(T)`: the layout of `T` has no byte; read off the type by the walk (422-425) | `judgment.rs:798-808` (a type not in the program holds), 820-830 (a sort holds, a function type fails), `former` 1082-1115 (no constructor built holds, two that need a tag fail), `part` 880-888 (a field held `ghost` or `tracked` holds) | `proofs-no-size-nosize.lus` `tagged` LUS3003, `never` accepted, `held` accepted, `code` LUS3003 |
 | A variable by a fact `NoSize` in scope at that part (426) | `judgment.rs:791-797` (a fact first) | tests `judgments/nosize.lus` |
 | A declared former by what its declaration states (426-427) | `form.rs:1030-1032` (`proposition`, `ghost`, `tracked` hold), 1038 (else its instance) | tests |
-| A type whose layout is not known: a variable of sort `Type`, `linear Type` or `free Type` needs a fact; of `tracked Type` or `ghost Type` has none (427-430) | `judgment.rs:977-983` (`waiting`: `ghost`, `tracked`, `proposition` hold by the sort) | `tracked_sort`, `ghost_sort` accepted; `free_sort` LUS3003 |
+| A type whose layout is not known: a variable of sort `Type`, `linear Type` or `free Type` needs a fact; of `tracked Type` or `ghost Type` has none (427-430) | `judgment.rs:985-990` (`waiting`: `ghost`, `tracked`, `proposition` hold by the sort) | `tracked_sort`, `ghost_sort` accepted; `free_sort` LUS3003 |
 | The judgment proves what the definition states, and is trusted; failure LUS3003 with the part (440-442) | the error names the part | the probes |
 
 **Verdict: whole.**
@@ -762,12 +762,12 @@ the former's instance, with its premises (`conversion/src/known.rs:86-146`,
 | Case of the text | Code that decides it | Probe |
 |---|---|---|
 | `depth(P)` is the largest bound of a `Mask` that `P` reaches, `0` where none (666-667) | `judgment.rs:378-...` (`reach_of`), `bounds` of the walk | tests `judgments/depth.lus` |
-| A declared former reaches the level its `#[depth(binder)]` names, a `Natural` or a `Bound`, and what the arguments the walk enters reach, but one of class `ghost` (672-679) | `judgment.rs:1114-1162` (`reach_of_declared`: `depth_binder` 1189-1216; a former of class `ghost` or `proposition` enters nothing); `enters` 852-856 (all but `unused`) | tests (`masked`, `traded`, `invariant`, `fact`, `leased`, `ticket`) |
+| A declared former reaches the level its `#[depth(binder)]` names, a `Natural` or a `Bound`, and what the arguments the walk enters reach, but one of class `ghost` (672-679) | `judgment.rs:1123-1170` (`reach_of_declared`: `depth_binder` 1198-1225; a former of class `ghost` or `proposition` enters nothing); `enters` 857-864 (all but `unused`) | tests (`masked`, `traded`, `invariant`, `fact`, `leased`, `ticket`) |
 | `trade.make` owes that the kept part reaches no more (678-679) | the library's type of `make` (`trade.lus`) | not probed |
-| A `Mask` whose bound does not reduce to `.At(b)` reaches `depth` of itself, an atom; a bound that names a binder inside the type is never below a level (680-681) | `judgment.rs:1153-1157` (`Bound::Part` of the whole), `reach_of` (none where a bound names a binder inside) | `proofs-depth.lus` `atom` (a fact on the atom) accepted; tests (`inner`) |
-| A function type that runs reaches nothing; an erased or tracked one reaches its binders and result (682-683) | `judgment.rs:813-820` | tests |
-| A proposition reaches nothing (684) | `judgment.rs:1100-1101` (`former`: a `proposition` `type` holds); `form.rs:1026` | `of_a_proposition` accepted |
-| A call of a definition that does not reduce is an atom (685) | `judgment.rs:984-989` (`waiting`: `Bound::Part`) | tests (`open`); a definition whose body is a `match` that waits is read by its branches (`stuck`, accepted) |
+| A `Mask` whose bound does not reduce to `.At(b)` reaches `depth` of itself, an atom; a bound that names a binder inside the type is never below a level (680-681) | `judgment.rs:1162-1166` (`Bound::Part` of the whole), `reach_of` 386 (none where a bound names a binder inside) | `proofs-depth.lus` `atom` (a fact on the atom) accepted; tests (`inner`) |
+| A function type that runs reaches nothing; an erased or tracked one reaches its binders and result (682-683) | `judgment.rs:811-819` | tests |
+| A proposition reaches nothing (684) | `judgment.rs:1110` (`former`: a `proposition` `type` holds); `form.rs:1026` | `of_a_proposition` accepted |
+| A call of a definition that does not reduce is an atom (685) | `judgment.rs:997-1002` (`waiting`: `Bound::Part`) | tests (`open`); a definition whose body is a `match` that waits is read by its branches (`stuck`, accepted) |
 | In a goal, `depth(P)` is the largest of the bounds, nested maxima, `0` for none; the checker of the certificate computes the bounds again (687-690) | `checker_search/src/judgment.rs` (`depth_bounds`), the rules' reading of a `depth` (`reading.rs`) | tests |
 | A part nothing computes is one more bound unless a fact bounds it: `depth(P) <= depth(Q)`, `depth(P) < depth(Q) + 1`, or a function type that ends in one (695-699) | `checker_search/src/judgment.rs` (the facts of `depth` in scope) | `plus_one` (the form `< depth(Q) + 1`) accepted; tests (`<=`, a function type) |
 | Failure is LUS3006, with the `Mask` reached and where (703-704) | `decided.rs` module comment 19-20 | tests `judgments/depth_errors.lus` |
@@ -779,10 +779,10 @@ the former's instance, with its premises (`conversion/src/known.rs:86-146`,
 | Case of the text | Code that decides it | Probe |
 |---|---|---|
 | `Splits(T)`: every token a content of `T` holds has a part; a judgment read off `T` (712-717) | `Judging` with `Judgment::Splits` (`enters`: `contained` parts) | tests `judgments/splits.lus` |
-| A declared former of class `tracked` splits where it has an instance of `Fractional`, **and the arguments the walk enters split** (719-722) | `form.rs:1038` (`Instance(Splits)`); `known.rs:113-121` (the instance of `Splits` is that of `Fractional`, the part binder skipped); the arguments are **not** walked: only the instance's premises are read (`judgment.rs:1018-1040`), as `theory.md` says ("the instance stands in the place of the walk into the arguments") | `proofs-splits.lus` `wrapped`: a `tracked` former `contained` in its argument, with an instance of `Fractional` of no premise, at a `Prophecy`: accepted. `proofs.md` reads it LUS4019 |
+| A declared former of class `tracked` splits where it has an instance of `Fractional`, **and the arguments the walk enters split** (719-722) | `form.rs:1038` (`Instance(Splits)`); `known.rs:111-121` (the instance of `Splits` is that of `Fractional`, the part binder skipped); the arguments are **not** walked: only the instance's premises are read (`judgment.rs:1018-1047`, `declared`), as `theory.md` says ("the instance stands in the place of the walk into the arguments") | `proofs-splits.lus` `wrapped`: a `tracked` former `contained` in its argument, with an instance of `Fractional` of no premise, at a `Prophecy`: accepted. `proofs.md` reads it LUS4019 |
 | A declared former of class `free` or `linear` splits where its arguments split; one of class `ghost` holds no token and splits (723-726) | `form.rs:1031` (`ghost` holds), 1033-1036 (`free`, `linear`: `Arguments`) | tests (`array`) |
-| A function type splits (727) | `judgment.rs:835` (a function type holds) | tests |
-| A variable of sort `free Type` or `ghost Type`, or an application of a variable whose type ends in one, splits; else a fact (728-730) | `judgment.rs:969-971` (`free`, `ghost`, `proposition` by the sort) | `applied` accepted; tests |
+| A function type splits (727) | `judgment.rs:835` (a sort, a function type, a row hold) | tests |
+| A variable of sort `free Type` or `ghost Type`, or an application of a variable whose type ends in one, splits; else a fact (728-730) | `judgment.rs:982-984` (`free`, `ghost`, `proposition` by the sort) | `applied` accepted; tests |
 | Failure is LUS4019, naming the token (732-733) | `checker_search/src/judgment.rs` (the error table) | tests `judgments/splits_errors.lus` |
 
 **Verdict: whole**, and the text contradicts itself. `proofs.md:719-722`
@@ -796,8 +796,8 @@ its cell's type does only because its instance takes a premise
 
 | Case of the text | Code that decides it | Probe |
 |---|---|---|
-| `Objective(P)`: holds where every part is objective, erased fields included (741-748) | `Judging` with `Judgment::Objective`; `part` (871-880) does not skip an erased field | tests `judgments/objective.lus` (`tuple`) |
-| A type of sort `proposition` is objective, with no look inside (750-751) | `judgment.rs:1100` (`former`), 835-843 (a `match` that waits on a proposition), 960-968 (`waiting` by the sort) | tests (`a_proposition`) |
+| `Objective(P)`: holds where every part is objective, erased fields included (741-748) | `Judging` with `Judgment::Objective`; `part` (880-888) does not skip an erased field | tests `judgments/objective.lus` (`tuple`) |
+| A type of sort `proposition` is objective, with no look inside (750-751) | `judgment.rs:1110` (`former`), 839-847 (a `match` that waits on a proposition), 978-981 (`waiting` by the sort) | tests (`a_proposition`) |
 | A declared former of class `free` or `linear` is objective where its arguments are; one of class `ghost` or `tracked` where it has an instance and the premises hold (752-756) | `form.rs:1033-1038` | tests (`stamped`, `array`) |
 | A sort is, and a function type is; what an index names does not count (757-758) | `judgment.rs:835` (a sort, a function type, a row hold); indices are no parts of the walk | tests (`a_sort`, `function_type`) |
 | On a type variable of any sort, an application of a variable or a projection, and a stuck call, a fact answers; an erased field of a record in scope is one (759-764) | `judgment.rs:791-797` (`fact_answering`), the facts the hypotheses of the hole (`decided.rs`) | tests `judgments/objective_in_a_field.lus` |
@@ -819,11 +819,11 @@ its cell's type does only because its instance takes a premise
 
 | Case of the text | Code that decides it | Probe |
 |---|---|---|
-| A type of sort `proposition` has one value (795) | `judgment.rs:1100` (`former`), `waiting` by the sort | `proofs-onevalue.lus` `by_sort` accepted |
-| A tuple type and a `type` of one constructor and no index other than a quotient have one where each field has, erased ones included; a `type` met again has none; any other `type` has not (796-799) | `judgment.rs:1102-1103` (`record` none → fails), `cycle` 942-944, `part` (erased fields read) | `indexed` (`IsZero(0)`, an index) LUS3004; `erased` accepted; `theory-what-a-type-is-made-of.lus` `loop_one` LUS3004 |
-| A function type has one where its result has; a sort has not (800) | `judgment.rs:830-832`, `enters` 864-867 (`Positive`) | earlier `theory-conversion-and-equality-eta.lus` `into_one` |
+| A type of sort `proposition` has one value (795) | `judgment.rs:1110` (`former`), `waiting` by the sort (978-981) | `proofs-onevalue.lus` `by_sort` accepted |
+| A tuple type and a `type` of one constructor and no index other than a quotient have one where each field has, erased ones included; a `type` met again has none; any other `type` has not (796-799) | `judgment.rs:1112` (`record` none → fails), `cycle` 946-948, `part` (erased fields read) | `indexed` (`IsZero(0)`, an index) LUS3004; `erased` accepted; `theory-what-a-type-is-made-of.lus` `loop_one` LUS3004 |
+| A function type has one where its result has; a sort has not (800) | `judgment.rs:830-832`, `enters` 870-873 (`Positive`) | earlier `theory-conversion-and-equality-eta.lus` `into_one` |
 | A declared former of class `proposition` has one; any other where it has an instance of `OneValue` with its premises (801-804) | `form.rs:1030`, 1038 | `at` (`At(Unit, v)`) LUS3004; `theory-conversion-and-equality-tokens.lus` `accesses` |
-| A variable, an application, a projection, a stuck call: one where its sort is `proposition`, else a fact (805-807) | `judgment.rs:960-968` (`waiting`) | `by_sort` |
+| A variable, an application, a projection, a stuck call: one where its sort is `proposition`, else a fact (805-807) | `judgment.rs:966-1005` (`waiting`) | `by_sort` |
 | A hole reads the facts; conversion and the mend read none (809-811) | `judgment.rs:361-376` (`one_value_walk`, no fact) | `theory-conversion-and-equality-tokens.lus` `by_fact`, `goal` |
 | Failure LUS3004 with the part (812) | the error | the probes |
 
