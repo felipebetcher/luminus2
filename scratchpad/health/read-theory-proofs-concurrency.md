@@ -753,8 +753,8 @@ refuses. Line numbers of `proofs.md` are those of this branch.
 |---|---|---|---|
 | Before a goal is decided and a read checked, each cell read off a list of contents and each length of one is brought to a constructor where it can (237-239) | conversion with the rules of no condition (`conversion/src/computation.rs`); the decided procedures with the rules with a condition (`checker_search/src/conditional.rs`); `contents.rs` `length_steps` (the length of a list of type `Array(T, n)` is `n`) | `computation/computed_as_defined.lus`; `memory/full.lus` `read` | — |
 | By the rules of computation the library states over lists, those with a condition among them, each condition a hole decided where the rule is read (239-242) | `conditional.rs`: a condition with a decision asked of the procedures alone, one with none of the whole driver; no instance made while a condition is asked | `memory/content_cases.lus` `split`; `computation/cells_out_of_range.lus` `read_past` | `computation/cells_out_of_range.lus` `read_in_range` (the condition refuted, LUS3002) |
-| A condition neither decided nor refuted: the goal is checked under each case and holds where both hold (242-243) | `cases.rs` `split_decision`, named by `conditional.rs` (`deciders::Split::Condition`) | `memory/content_cases.lus` `split`; `computation/cells_out_of_range.lus` `either_case` | — |
-| Otherwise the error shows the failing side (243-244) | `cases.rs` `split_decision`: a branch refuted at closed numbers says its own failure with the case first among its values; one refuted at atoms says the head's failure with the case among its values where the head's names none of its own (`deciders.rs`, `Refutation::names_no_values`) | — | `memory/content_cases.lus` `failing_side`; `computation/cells_out_of_range.lus` `one_case` (LUS3002, `values="length(c) <= i = holds"`) |
+| A condition neither decided nor refuted: the goal is checked under each case and holds where both hold (242-244) | `cases.rs` `split_decision`, named by `conditional.rs` (`deciders::Split::Condition`) | `memory/content_cases.lus` `split`; `computation/cells_out_of_range.lus` `either_case` | — |
+| Otherwise the error shows the failing side (244) | `cases.rs` `split_decision`: a branch refuted at closed numbers says its own failure with the case first among its values; one refuted at atoms says the head's failure with the case among its values where the head's names none of its own (`deciders.rs`, `Refutation::names_no_values`) | — | `memory/content_cases.lus` `failing_side`; `computation/cells_out_of_range.lus` `one_case` (LUS3002, `values="length(c) <= i = holds"`) |
 | A cell out of range reads `.Uninitialized` (244-245) | the rule `content_past_length_is_uninitialized` of the prelude, condition `length(c) <= i` | `computation/cells_out_of_range.lus` `read_past`, `read_at_the_length`, `read_after_a_write_past` | `read_not_known`, `read_in_range` (LUS3002) |
 | A write out of range changes nothing (245) | the rule `update_past_length_keeps_it` of the prelude, condition `length(c) <= i` | `computation/cells_out_of_range.lus` `write_past`, `on_an_array` | `write_in_range` (LUS3002) |
 
@@ -773,17 +773,25 @@ condition with a decision is asked of the procedures alone and split on
 at the goal where they leave it open. The probe `one_side`, LUS9002 at
 64 splits between the two changes, is LUS3002 again.
 
+The failing side is named among the values of the error, which a mark
+reads and `--format json` writes; the text of a message whose template
+has no place for values, as that of two terms not proved equal, does not
+show it. A goal of arithmetic whose branch is refuted at atoms keeps the
+counterexample of its head, which another reading found, and names no
+case: `level(n) == 0` over the two rules of `computation/conditional.lus`
+says "where level(n) = 1", the value of the failing side, not the side.
+
 ### `proofs.md#contents/full`
 
 | Sentence | Code that decides it | Accepted | Refused |
 |---|---|---|---|
-| `Full(content)` of the prelude says a content is full (248-256) | `prelude.lus` `Full` | `memory/full.lus` `by_fact` | — |
-| It is a goal form, and a read asks it (258) | `deciders.rs` (`Role::Full`), the read (`memory.md#access`) | `memory/full.lus` `read`; `memory/full_where_nothing_runs.lus` `runs` | `memory/full_where_nothing_runs.lus` `not_shown_runs` (LUS4005) |
-| A hole of it is the one constructor of `Full`: the content decided `.Initialized(v)`, `Filled(v)` a hole (258-260) | `contents.rs` `full` | `memory/full.lus` `by_fact`, `by_solid`, `in_hand` | `memory/full.lus` `in_hand_erased` (LUS4005) |
-| A rule of the library gives `Full` of another content, as a cell below the length of filled cells (260-264) | `conditional.rs` `by_rules` | `memory/full.lus` `cell`, `cell_below_length`, `cell_of_list` | `memory/full.lus` `past_the_end` (LUS4005) |
-| Where a condition splits, each side holds such a value, by the `match` of the split (264-265) | `cases.rs` `split_decision` | `memory/full.lus` `split` | — |
-| A content that is the `match` of a scrutinee is full under a `match` on it again (265-266) | `cases.rs` (the split of what the goal waits on) | `memory/full.lus` `by_cases`, `read_by_cases` | `memory/full.lus` `one_case_empty` (LUS4005) |
-| Any other content is not, and the read is LUS4005 (266-267) | `contents.rs` `not_full` | — | `memory/full_where_nothing_runs.lus` `not_shown_erased` |
+| `Full(content)` of the prelude says a content is full (247-255) | `prelude.lus` `Full` | `memory/full.lus` `by_fact` | — |
+| It is a goal form, and a read asks it (257) | `deciders.rs` (`Role::Full`), the read (`memory.md#access`) | `memory/full.lus` `read`; `memory/full_where_nothing_runs.lus` `runs` | `memory/full_where_nothing_runs.lus` `not_shown_runs` (LUS4005) |
+| A hole of it is the one constructor of `Full`: the content decided `.Initialized(v)`, `Filled(v)` a hole (257-259) | `contents.rs` `full` | `memory/full.lus` `by_fact`, `by_solid`, `in_hand` | `memory/full.lus` `in_hand_erased` (LUS4005) |
+| A rule of the library gives `Full` of another content, as a cell below the length of filled cells (259-263) | `conditional.rs` `by_rules` | `memory/full.lus` `cell`, `cell_below_length`, `cell_of_list` | `memory/full.lus` `past_the_end` (LUS4005) |
+| Where a condition splits, each side holds such a value, by the `match` of the split (263-264) | `cases.rs` `split_decision` | `memory/full.lus` `split` | — |
+| A content that is the `match` of a scrutinee is full under a `match` on it again (264-265) | `cases.rs` (the split of what the goal waits on) | `memory/full.lus` `by_cases`, `read_by_cases` | `memory/full.lus` `one_case_empty` (LUS4005) |
+| Any other content is not, and the read is LUS4005 (265-266) | `contents.rs` `not_full` | — | `memory/full_where_nothing_runs.lus` `not_shown_erased` |
 
 **Verdict: whole.**
 
@@ -791,7 +799,7 @@ at the goal where they leave it open. The probe `one_side`, LUS9002 at
 
 | Sentence | Code that decides it | Accepted | Refused |
 |---|---|---|---|
-| `Filled(value)`: every cell of every array in `value`, at any depth, is full; defined over the layout (269-271) | `prelude.lus` `Filled`, `FilledRep`; `contents.rs` `filled_goal` | `memory/filled_by_field.lus` `nested` | `memory/filled_by_field.lus` `nested_not_shown` (LUS4005) |
+| `Filled(value)`: every cell of every array in `value`, at any depth, is full; defined over the layout (268-271) | `prelude.lus` `Filled`, `FilledRep`; `contents.rs` `filled_goal` | `memory/filled_by_field.lus` `nested` | `memory/filled_by_field.lus` `nested_not_shown` (LUS4005) |
 | At a type that holds no array every value is filled; an `Array`, a field that holds one or `Unaligned` of one holds one, an address and a function type none (273-275) | `contents.rs` (`ValueWithoutArrayIsFilled`, `has_array(layout(T)) == .No` a part) | `memory/filled.lus` `an_address`, `a_function`, `unaligned_word`; `memory/full.lus` `read_option`, `read_next` | `memory/filled.lus` `unaligned_array` (LUS4005) |
 | At an array, the cells read as the list is written, each `.Initialized(x)` with `x` filled; `.Uninitialized` fails (276-278) | `contents.rs` (an array: `FilledCells` of its cells), `filled_cells` | `memory/filled.lus` `replicated`; `memory/filled_by_field.lus` `written_out` | `memory/filled.lus` `empty_cell`; `memory/filled_by_field.lus` `one_cell_empty` (LUS4005) |
 | A tuple or a `type` whose layout computes is read field by field, and `pack(x)` at `Unaligned(U)` at `U` (279-280) | `contents.rs` `by_fields`: the goal computed to the tuple of a link of the layout for each field with bytes, `rep` of the value to the tuple of `rep(T_i, x_i)`, each `Filled(T = T_i, x_i)` a part; the sides of a choice of a `type` of several constructors read through (`side_of_choice`); at `Unaligned(U)`, `Filled(T = U, unpack(x))` | `memory/filled_by_field.lus` `by_fact`, `by_projection`, `nested`, `tuple`, `array_of_records`, `chosen`, `packed_array`, `packed_in_a_field`, `unpacked`, `read` | `memory/filled_by_field.lus` `no_fact`, `chosen_not_shown`, `read_not_shown` (LUS4005) |
