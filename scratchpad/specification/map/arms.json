@@ -1,0 +1,1466 @@
+[
+ {
+  "line": 1206,
+  "function": "laid_out_former",
+  "matched": "name",
+  "arms_written": 5,
+  "patterns": [
+   "Role::Byte",
+   "Role::Pointer | Role::Thread",
+   "Role::Array",
+   "Role::Unaligned",
+   "Role::Float"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_checker/definition.rs"
+ },
+ {
+  "line": 1212,
+  "function": "laid_out_former",
+  "matched": "name",
+  "arms_written": 3,
+  "patterns": [
+   "Role::Pointer",
+   "Role::Access",
+   "Role::Shell"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_checker/definition.rs"
+ },
+ {
+  "line": 1043,
+  "function": "initialized",
+  "matched": "statement.expression(node)",
+  "arms_written": 3,
+  "patterns": [
+   "Expression::Constructor { name }",
+   "Expression::UnnamedConstructor { .. }",
+   "Expression::Operand { primary, .. }"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_checker/expression.rs"
+ },
+ {
+  "line": 1535,
+  "function": "operand",
+  "matched": "statement.expression(primary)",
+  "arms_written": 3,
+  "patterns": [
+   "Expression::SelfType",
+   "Expression::SelfValue",
+   "Expression::Name(name)"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_checker/expression.rs"
+ },
+ {
+  "line": 353,
+  "function": "tests_of",
+  "matched": "statement.kind(at)",
+  "arms_written": 3,
+  "patterns": [
+   "NodeKind::Function | NodeKind::Lambda | NodeKind::Loop",
+   "NodeKind::Match",
+   "NodeKind::Block"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_checker/measure.rs"
+ },
+ {
+  "line": 94,
+  "function": "of",
+  "matched": "postfix",
+  "arms_written": 3,
+  "patterns": [
+   "Postfix::Field(name)",
+   "Postfix::Index(index)",
+   "Postfix::Dereference"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_checker/places.rs"
+ },
+ {
+  "line": 1209,
+  "function": "branch",
+  "matched": "(self.places[place], offer.given_back)",
+  "arms_written": 3,
+  "patterns": [
+   ") if check.state.locals().contains_key(&local)",
+   ") if self.address.is_some()",
+   ")"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_checker/rows.rs"
+ },
+ {
+  "line": 2287,
+  "function": "has_sides",
+  "matched": "statement.pattern(pattern)",
+  "arms_written": 3,
+  "patterns": [
+   "Pattern::Alternatives(_)",
+   "| Pattern::Tuple { fields }",
+   "Pattern::As { pattern, .. }"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_checker/rows.rs"
+ },
+ {
+  "line": 2415,
+  "function": "opens",
+  "matched": "statement.pattern(pattern)",
+  "arms_written": 3,
+  "patterns": [
+   "Pattern::Tuple { .. } if of_tuple",
+   "Pattern::Tuple { .. }",
+   "Pattern::Constructor { name, .. }"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_checker/rows.rs"
+ },
+ {
+  "line": 2463,
+  "function": "same_names",
+  "matched": "statement.pattern(pattern)",
+  "arms_written": 4,
+  "patterns": [
+   "Pattern::Name(name)",
+   "Pattern::As { pattern, name }",
+   "| Pattern::Tuple { fields }",
+   "Pattern::Alternatives(sides)"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_checker/rows.rs"
+ },
+ {
+  "line": 84,
+  "function": "argument_holes",
+  "matched": "statement.expression(node)",
+  "arms_written": 3,
+  "patterns": [
+   "Expression::Hole if entry",
+   "Expression::Marked { operand, .. }",
+   "Expression::Operand { primary, postfixes }"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_checker_asking/function_drivers.rs"
+ },
+ {
+  "line": 61,
+  "function": "headed",
+  "matched": "shape",
+  "arms_written": 3,
+  "patterns": [
+   "Shape::Rigid(of, arguments)",
+   "Shape::Local(local)",
+   "Shape::Neutral(neutral)"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_checker_asking/token_requests.rs"
+ },
+ {
+  "line": 82,
+  "function": "headed",
+  "matched": "shape.head",
+  "arms_written": 3,
+  "patterns": [
+   "HeadShape::Local(local)",
+   "HeadShape::Definition(of)",
+   "HeadShape::Member(member)"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_checker_asking/token_requests.rs"
+ },
+ {
+  "line": 91,
+  "function": "headed",
+  "matched": "(shape.of, shape.head)",
+  "arms_written": 3,
+  "patterns": [
+   "(Some(of), _)",
+   "(None, HeadShape::Local(local))",
+   "(None, HeadShape::Member(member))"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_checker_asking/token_requests.rs"
+ },
+ {
+  "line": 238,
+  "function": "read",
+  "matched": "check.known_head(binder)?",
+  "arms_written": 3,
+  "patterns": [
+   "}) if roles.address.is_none()",
+   "Some(Known::Part) if roles.part.is_none()",
+   "Some(Known::Content) if roles.content.is_none()"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_checker_asking/token_requests.rs"
+ },
+ {
+  "line": 583,
+  "function": "type_at_hand",
+  "matched": "self.terms.form(value)",
+  "arms_written": 3,
+  "patterns": [
+   "Form::Variable(index)",
+   "Form::Application { function, .. }",
+   "Form::Mention(target, _)"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_checker_report/printer.rs"
+ },
+ {
+  "line": 1274,
+  "function": "local_names",
+  "matched": "form",
+  "arms_written": 3,
+  "patterns": [
+   "Form::Projection { value, .. }",
+   "Form::Match { scrutinee, .. }",
+   "}"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_checker_report/printer.rs"
+ },
+ {
+  "line": 1745,
+  "function": "operator_of",
+  "matched": "name",
+  "arms_written": 3,
+  "patterns": [
+   "Role::PartFraction | Role::RationalFraction",
+   "Role::Before",
+   "Role::BeforeOrSame"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_checker_report/printer.rs"
+ },
+ {
+  "line": 510,
+  "function": "waited",
+  "matched": "(shape.of, shape.head)",
+  "arms_written": 3,
+  "patterns": [
+   "(None, HeadShape::Local(local))",
+   "(Some(of), _)",
+   "(None, HeadShape::Member(given))"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_checker_search/cases.rs"
+ },
+ {
+  "line": 311,
+  "function": "typed_atoms",
+  "matched": "stands",
+  "arms_written": 3,
+  "patterns": [
+   "StandsFor::Natural(atom)",
+   "StandsFor::Above(atom) | StandsFor::Below(atom)",
+   "StandsFor::Fraction(atom)"
+  ],
+  "catch_all_answers": "continue",
+  "module": "luminus_checker_search/decided.rs"
+ },
+ {
+  "line": 267,
+  "function": "head_member",
+  "matched": "shape",
+  "arms_written": 3,
+  "patterns": [
+   "Shape::Rigid(mentioned, _)",
+   "Shape::Neutral(neutral)",
+   "Shape::Function"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_checker_search/decisions.rs"
+ },
+ {
+  "line": 2405,
+  "function": "computed",
+  "matched": "at",
+  "arms_written": 4,
+  "patterns": [
+   "Value::Neutral(neutral) if called(check, neutral).is_some()",
+   "Value::Neutral(neutral)",
+   "Value::Local(local)",
+   "Value::Rigid(_)"
+  ],
+  "catch_all_answers": "break",
+  "module": "luminus_checker_search/equality.rs"
+ },
+ {
+  "line": 2457,
+  "function": "same_stuck",
+  "matched": "(one.elimination, other.elimination)",
+  "arms_written": 3,
+  "patterns": [
+   "(Some(EliminationShape::Match(_)), Some(EliminationShape::Match(_))) | (None, None)",
+   "(Some(EliminationShape::Project(one)), Some(EliminationShape::Project(other)))",
+   ")"
+  ],
+  "catch_all_answers": "false",
+  "module": "luminus_checker_search/equality.rs"
+ },
+ {
+  "line": 2754,
+  "function": "field_node",
+  "matched": "(shape.of, shape.head)",
+  "arms_written": 3,
+  "patterns": [
+   "(Some(of), _)",
+   "(None, HeadShape::Local(local))",
+   "(None, HeadShape::Member(member))"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_checker_search/equality.rs"
+ },
+ {
+  "line": 908,
+  "function": "closed_number",
+  "matched": "words[..]",
+  "arms_written": 3,
+  "patterns": [
+   "[]",
+   "[low]",
+   "[low, high]"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_checker_search/valid.rs"
+ },
+ {
+  "line": 921,
+  "function": "closed_number",
+  "matched": "check.shape(weak)?.0",
+  "arms_written": 3,
+  "patterns": [
+   "Shape::Literal(literal)",
+   "Shape::Rigid(_, None)",
+   "Shape::Rigid(_, Some(arguments)) if arguments.count() == 1"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_checker_search/valid.rs"
+ },
+ {
+  "line": 983,
+  "function": "value_here",
+  "matched": "kind",
+  "arms_written": 3,
+  "patterns": [
+   "ScalarKind::Number { .. }",
+   "ScalarKind::Byte {}",
+   "ScalarKind::Address {}"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_checker_search/valid.rs"
+ },
+ {
+  "line": 1359,
+  "function": "chosen_record",
+  "matched": "check.layout_node(chain)?",
+  "arms_written": 3,
+  "patterns": [
+   "Some(LayoutNode::Choice { record, .. }) if at == chosen",
+   "Some(LayoutNode::Choice { rest, .. })",
+   "Some(LayoutNode::Last { record }) if at == chosen"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_checker_search/valid.rs"
+ },
+ {
+  "line": 398,
+  "function": "read",
+  "matched": "(entry.place, target)",
+  "arms_written": 7,
+  "patterns": [
+   "(Place::RunningFunction | Place::Function, Target::Definition { function, .. })",
+   "(Place::RunningFunctionOrExternal, Target::Definition { function, .. })",
+   ")",
+   "(Place::Type | Place::Former, Target::Definition { type_, .. })",
+   "(Place::Definition | Place::DefinitionOrExternal, Target::Definition { .. })",
+   "(Place::Library, _)",
+   "(Place::LibraryExternal, Target::External)"
+  ],
+  "catch_all_answers": "false",
+  "module": "luminus_checker_state/attributes.rs"
+ },
+ {
+  "line": 220,
+  "function": "take",
+  "matched": "check.logged(at)",
+  "arms_written": 6,
+  "patterns": [
+   "LoggedEvent::Use { local, .. }",
+   "}",
+   "}",
+   "LoggedEvent::Branches",
+   "LoggedEvent::Branch",
+   "LoggedEvent::BranchesEnd"
+  ],
+  "catch_all_answers": "return",
+  "module": "luminus_checker_state/path_index.rs"
+ },
+ {
+  "line": 311,
+  "function": "path",
+  "matched": "resolve(run, written, !fields.is_empty())",
+  "arms_written": 3,
+  "patterns": [
+   "Resolved::Stands(stands @ Stands::Module(_))",
+   "Resolved::Root",
+   "Resolved::Outside if !fields.is_empty()"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_checker_state/resolve.rs"
+ },
+ {
+  "line": 151,
+  "function": "constructor_names",
+  "matched": "role",
+  "arms_written": 16,
+  "patterns": [
+   "Role::Sign",
+   "Role::Width",
+   "Role::Precision",
+   "Role::Bool",
+   "Role::Integer",
+   "Role::Result",
+   "Role::List",
+   "Role::Content",
+   "Role::Bound",
+   "Role::Natural",
+   "Role::Option",
+   "Role::Decision",
+   "Role::InvariantKind",
+   "Role::Kept",
+   "Role::Layout",
+   "Role::Scalar"
+  ],
+  "catch_all_answers": "return None",
+  "module": "luminus_checker_state/roles.rs"
+ },
+ {
+  "line": 832,
+  "function": "at_address",
+  "matched": "crate::relation::relation(check, node, &asked, &theirs)?",
+  "arms_written": 3,
+  "patterns": [
+   "Relation::Same",
+   "Relation::Inside(_) if above",
+   "Relation::Stopped(spent)"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_checker_tokens/address.rs"
+ },
+ {
+  "line": 182,
+  "function": "field_instance",
+  "matched": "(shape.of, shape.head)",
+  "arms_written": 3,
+  "patterns": [
+   "(Some(of), _)",
+   "(None, HeadShape::Local(local))",
+   "(None, HeadShape::Member(member))"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_checker_tokens/moves.rs"
+ },
+ {
+  "line": 173,
+  "function": "cast_alone",
+  "matched": "(from, to)",
+  "arms_written": 3,
+  "patterns": [
+   "(Value::Sort(..), Value::Sort(..))",
+   "(Value::TupleType(left), Value::TupleType(right))",
+   "(Value::Rigid(left), Value::Rigid(right))"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_conversion/cast.rs"
+ },
+ {
+  "line": 243,
+  "function": "refuses",
+  "matched": "mark",
+  "arms_written": 4,
+  "patterns": [
+   "Class::Free if !known_free",
+   "Class::Linear if self.in_program == Answer::No",
+   "Class::Proposition if !self.proposition",
+   "Class::Tracked if known_free"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_conversion/class.rs"
+ },
+ {
+  "line": 280,
+  "function": "head_call",
+  "matched": "(node.of(), node.elimination(), node.head())",
+  "arms_written": 3,
+  "patterns": [
+   "(None, Some(elimination), Head::Member(rigid))",
+   "(Some(of), Some(elimination), Head::Definition(_))",
+   "(Some(of), Some(elimination), _)"
+  ],
+  "catch_all_answers": "return None",
+  "module": "luminus_conversion/computation.rs"
+ },
+ {
+  "line": 2026,
+  "function": "compare_waiting",
+  "matched": "(left_head, right_head)",
+  "arms_written": 6,
+  "patterns": [
+   "(Head::Local(left), Head::Local(right))",
+   "(Head::Definition(left), Head::Definition(right))",
+   "| (Head::Decided(_), Head::Decided(_))",
+   "(Head::Unopened(left), Head::Unopened(right))",
+   "(Head::Member(_), Head::Member(_))",
+   "(Head::Join(left, at), Head::Join(right, there))"
+  ],
+  "catch_all_answers": "false",
+  "module": "luminus_conversion/convert.rs"
+ },
+ {
+  "line": 2522,
+  "function": "spine_level",
+  "matched": "(left.elimination(), right.elimination())",
+  "arms_written": 4,
+  "patterns": [
+   "| (Some(Elimination::Take(..)), Some(Elimination::Take(..)))",
+   "| (Some(Elimination::View(_, one)), Some(Elimination::View(_, other)))",
+   "(Some(Elimination::Project(one)), Some(Elimination::Project(other)))",
+   "(Some(Elimination::Address(_, one)), Some(Elimination::Address(_, other)))"
+  ],
+  "catch_all_answers": "false",
+  "module": "luminus_conversion/convert.rs"
+ },
+ {
+  "line": 3215,
+  "function": "compare_literals",
+  "matched": "(left_node, right_node)",
+  "arms_written": 5,
+  "patterns": [
+   ")",
+   ")",
+   "(Some(LiteralNode::List { .. }), Some(LiteralNode::List { .. }))",
+   "(Some(LiteralNode::List { .. }), None) if matches!(right, Value::Rigid(_))",
+   "(None, Some(LiteralNode::List { .. })) if matches!(left, Value::Rigid(_))"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_conversion/convert.rs"
+ },
+ {
+  "line": 3521,
+  "function": "single",
+  "matched": "value",
+  "arms_written": 3,
+  "patterns": [
+   "Value::Local(local)",
+   "Value::Neutral(neutral)",
+   "Value::Rigid(rigid)"
+  ],
+  "catch_all_answers": "return Ok(false)",
+  "module": "luminus_conversion/convert.rs"
+ },
+ {
+  "line": 416,
+  "function": "row_by_head",
+  "matched": "self.known_name(node.global())",
+  "arms_written": 3,
+  "patterns": [
+   "Some(Known::Natural)",
+   "Some(Known::FixedInteger { .. })",
+   "})"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_conversion/equality.rs"
+ },
+ {
+  "line": 427,
+  "function": "row_by_head",
+  "matched": "of",
+  "arms_written": 4,
+  "patterns": [
+   "Value::FunctionType(over)",
+   "Value::Sort(..)",
+   "Value::TupleType(fields)",
+   "Value::Rigid(rigid)"
+  ],
+  "catch_all_answers": "Ok(None)",
+  "module": "luminus_conversion/equality.rs"
+ },
+ {
+  "line": 501,
+  "function": "row_of_one_shape",
+  "matched": "(left, right)",
+  "arms_written": 3,
+  "patterns": [
+   "(Value::FunctionType(closure), Value::FunctionType(_))",
+   "(Value::TupleType(closure), Value::TupleType(_))",
+   "(Value::Rigid(rigid), Value::Rigid(_))"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_conversion/equality.rs"
+ },
+ {
+  "line": 1091,
+  "function": "type_head",
+  "matched": "type_",
+  "arms_written": 3,
+  "patterns": [
+   "Value::FunctionType(closure)",
+   "Value::TupleType(closure)",
+   "Value::Rigid(rigid)"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_conversion/equality.rs"
+ },
+ {
+  "line": 271,
+  "function": "called_value",
+  "matched": "self.known_name(member.global())",
+  "arms_written": 6,
+  "patterns": [
+   "Some(Known::Layout)",
+   "Some(Known::Rep { .. })",
+   "Some(Known::FromBits { .. })",
+   "Some(Known::Lane)",
+   "Some(Known::Packing { packs, .. })",
+   "Some(Known::Outer)"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_conversion/equation.rs"
+ },
+ {
+  "line": 962,
+  "function": "proved_closed_here",
+  "matched": "self.weak_head(proposition)?",
+  "arms_written": 3,
+  "patterns": [
+   "Value::Rigid(rigid)",
+   "Value::TupleType(closure)",
+   "Value::FunctionType(closure)"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_conversion/equation.rs"
+ },
+ {
+  "line": 1023,
+  "function": "refuted_closed_here",
+  "matched": "self.weak_head(proposition)?",
+  "arms_written": 3,
+  "patterns": [
+   "Value::Rigid(rigid)",
+   "Value::TupleType(closure)",
+   "Value::FunctionType(closure)"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_conversion/equation.rs"
+ },
+ {
+  "line": 1115,
+  "function": "former",
+  "matched": "self.judgment",
+  "arms_written": 5,
+  "patterns": [
+   "Judgment::NoSize",
+   "Judgment::Plain",
+   "Judgment::Splits",
+   "_ if check.stated_class(node)? == Some(Class::Proposition)",
+   "Judgment::OneValue if check.record(type_)?.is_none()"
+  ],
+  "catch_all_answers": "Ok(None)",
+  "module": "luminus_conversion/judgment.rs"
+ },
+ {
+  "line": 972,
+  "function": "laid_former",
+  "matched": "(table, given.count())",
+  "arms_written": 6,
+  "patterns": [
+   "(Table::Byte, 0)",
+   "(Table::Address, 1)",
+   "(Table::Array, 2)",
+   "(Table::Unaligned, 1)",
+   "(Table::Float, 1)",
+   "(Table::Vector { count }, 3)"
+  ],
+  "catch_all_answers": "Ok(None)",
+  "module": "luminus_conversion/layout.rs"
+ },
+ {
+  "line": 1077,
+  "function": "is_arithmetic",
+  "matched": "value",
+  "arms_written": 3,
+  "patterns": [
+   "Value::Literal(_)",
+   "Value::Rigid(_)",
+   "Value::Neutral(neutral)"
+  ],
+  "catch_all_answers": "false",
+  "module": "luminus_conversion/reading.rs"
+ },
+ {
+  "line": 1105,
+  "function": "linear_sort",
+  "matched": "self.known_name(of)",
+  "arms_written": 3,
+  "patterns": [
+   "Some(Known::Natural)",
+   "Some(Known::Integer { .. })",
+   "Some(Known::Fraction { of: former, .. })"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_conversion/reading.rs"
+ },
+ {
+  "line": 1109,
+  "function": "linear_sort",
+  "matched": "value",
+  "arms_written": 3,
+  "patterns": [
+   "Value::Literal(_) if self.is_natural_literal(value)",
+   "Value::Rigid(_) if self.integer_constructor(value).is_some()",
+   "Value::Neutral(neutral)"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_conversion/reading.rs"
+ },
+ {
+  "line": 1240,
+  "function": "linear_operation",
+  "matched": "(operation, self.known_name(of))",
+  "arms_written": 6,
+  "patterns": [
+   "(Operation::Difference, Some(Known::Natural))",
+   "(Operation::Sum | Operation::Product { .. }, Some(Known::Integer { .. }))",
+   "(Operation::Negation, Some(Known::Integer { .. }))",
+   "(Operation::Sum | Operation::Product { .. }, Some(Known::Fraction { .. }))",
+   "(Operation::Difference, Some(Known::Fraction { signed, .. }))",
+   "(Operation::Negation | Operation::Half, Some(Known::Fraction { .. }))"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_conversion/reading.rs"
+ },
+ {
+  "line": 1556,
+  "function": "relation",
+  "matched": "negations",
+  "arms_written": 3,
+  "patterns": [
+   "0",
+   "1",
+   "2"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_conversion/reading.rs"
+ },
+ {
+  "line": 1722,
+  "function": "said_at",
+  "matched": "self.known_name(node.global())",
+  "arms_written": 3,
+  "patterns": [
+   "Some(Known::Empty)",
+   "Some(Known::Unit)",
+   "Some(Known::Equal { .. })"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_conversion/reading.rs"
+ },
+ {
+  "line": 1726,
+  "function": "said_at",
+  "matched": "value",
+  "arms_written": 3,
+  "patterns": [
+   "Value::Neutral(neutral)",
+   "Value::Rigid(rigid)",
+   "Value::FunctionType(closure)"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_conversion/reading.rs"
+ },
+ {
+  "line": 2460,
+  "function": "stated_by_reading",
+  "matched": "self.proposition(&mut reader, call)?",
+  "arms_written": 3,
+  "patterns": [
+   "Ok(Said::Facts(found))",
+   "Ok(Said::Holds)",
+   "Ok(Said::Empty)"
+  ],
+  "catch_all_answers": "false",
+  "module": "luminus_conversion/reading.rs"
+ },
+ {
+  "line": 2799,
+  "function": "stated_fraction_function",
+  "matched": "function",
+  "arms_written": 4,
+  "patterns": [
+   "Operation::Negation",
+   "Operation::Difference if signed",
+   "Operation::Inverse if signed",
+   "Operation::Quotient if signed"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_conversion/reading.rs"
+ },
+ {
+  "line": 2870,
+  "function": "stated_fraction_function",
+  "matched": "function",
+  "arms_written": 6,
+  "patterns": [
+   "Operation::Difference",
+   "Operation::Sum",
+   "Operation::Half",
+   "Operation::Product { .. }",
+   "Operation::Quotient",
+   "Operation::Inverse"
+  ],
+  "catch_all_answers": "return Ok(false)",
+  "module": "luminus_conversion/reading.rs"
+ },
+ {
+  "line": 3626,
+  "function": "read_number_once",
+  "matched": "call.computed()",
+  "arms_written": 7,
+  "patterns": [
+   "Computed::Operation(Operation::Sum)",
+   "Computed::Operation(Operation::SignedDifference { .. })",
+   "Computed::Operation(Operation::Product { .. })",
+   "Computed::Operation(Operation::Difference)",
+   "Computed::Operation(Operation::Half)",
+   "Computed::Operation(Operation::QuotientCount)",
+   "Computed::Operation(Operation::RemainderCount)"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_conversion/reading.rs"
+ },
+ {
+  "line": 3866,
+  "function": "arity",
+  "matched": "function",
+  "arms_written": 4,
+  "patterns": [
+   "Operation::Half | Operation::Negation | Operation::Inverse",
+   "Operation::Quotient if signed",
+   "Operation::Difference if !signed",
+   "| Operation::Difference"
+  ],
+  "catch_all_answers": "return None",
+  "module": "luminus_conversion/reading.rs"
+ },
+ {
+  "line": 3992,
+  "function": "sorts",
+  "matched": "(operation, system)",
+  "arms_written": 4,
+  "patterns": [
+   "(Operation::Quotient | Operation::Remainder | Operation::Difference, Sort::Natural)",
+   "(Operation::Negation, Sort::Integer)",
+   ")",
+   "(Operation::FlooredQuotient | Operation::Modulo, Sort::Integer)"
+  ],
+  "catch_all_answers": "return None",
+  "module": "luminus_conversion/reading.rs"
+ },
+ {
+  "line": 275,
+  "function": "rep_of",
+  "matched": "node",
+  "arms_written": 5,
+  "patterns": [
+   "LayoutNode::Scalar { kind, .. }",
+   "LayoutNode::Array { .. }",
+   "LayoutNode::Record { fields: chain, .. }",
+   "LayoutNode::Unaligned { .. }",
+   "| LayoutNode::Niche { constructors, .. }"
+  ],
+  "catch_all_answers": "Ok(None)",
+  "module": "luminus_conversion/rep.rs"
+ },
+ {
+  "line": 481,
+  "function": "record_rep",
+  "matched": "self.layout_node(chain)?",
+  "arms_written": 3,
+  "patterns": [
+   "Some(LayoutNode::End {})",
+   "Some(LayoutNode::Erased { rest })",
+   "Some(LayoutNode::Field { rest, .. })"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_conversion/rep.rs"
+ },
+ {
+  "line": 491,
+  "function": "is_constant",
+  "matched": "(node.origin(), node.value())",
+  "arms_written": 3,
+  "patterns": [
+   "(Origin::Constant, _)",
+   ")",
+   "(_, Some(Value::Local(bound)))"
+  ],
+  "catch_all_answers": "return false",
+  "module": "luminus_count/constant.rs"
+ },
+ {
+  "line": 2318,
+  "function": "in_hand_value",
+  "matched": "value",
+  "arms_written": 6,
+  "patterns": [
+   "Value::Local(local)",
+   "| Value::TupleType(_)",
+   "Value::Literal(literal)",
+   "Value::Tuple(tuple)",
+   "Value::Rigid(rigid)",
+   "Value::Neutral(neutral)"
+  ],
+  "catch_all_answers": "return Ok(false)",
+  "module": "luminus_count/log.rs"
+ },
+ {
+  "line": 388,
+  "function": "waits_on_constant",
+  "matched": "self.weak_head(value)?",
+  "arms_written": 3,
+  "patterns": [
+   "Value::Local(local)",
+   "Value::Neutral(neutral)",
+   "Value::Rigid(_) | Value::TupleType(_)"
+  ],
+  "catch_all_answers": "false",
+  "module": "luminus_count/replay/compiled.rs"
+ },
+ {
+  "line": 214,
+  "function": "used",
+  "matched": "events[entered.event as usize]",
+  "arms_written": 3,
+  "patterns": [
+   "Event::EnterHeld { to, .. } if to.is_argument()",
+   "Event::EnterHeld { to, .. } if to.builds()",
+   "_ if matches!(entered.at, Some(At::Project { .. }))"
+  ],
+  "catch_all_answers": "break",
+  "module": "luminus_count/replay/region.rs"
+ },
+ {
+  "line": 161,
+  "function": "called",
+  "matched": "paths.flow()",
+  "arms_written": 3,
+  "patterns": [
+   "_ if no_term && !paths.here().new_value_stands()",
+   "_ if paths.tracked() && runs_action",
+   "Some(At::Once { .. } | At::Copied | At::Result) if erased"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_count/replay/runs.rs"
+ },
+ {
+  "line": 222,
+  "function": "event",
+  "matched": "events[index]",
+  "arms_written": 6,
+  "patterns": [
+   "Event::ErasedMention { place }",
+   "Event::Reason(reason)",
+   "Event::Member(member)",
+   "Event::EndMember",
+   "Event::MayNotEnd { place }",
+   "Event::Leans { start, end, place } if paths.erased()"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_count/replay/runs.rs"
+ },
+ {
+  "line": 443,
+  "function": "used",
+  "matched": "(base, held)",
+  "arms_written": 6,
+  "patterns": [
+   "(At::Opened { event }, _)",
+   "(At::Taken { event }, _)",
+   "(At::Callee, _) | (_, Held::Free)",
+   "(_, Held::Ghost)",
+   "(At::Copied, Held::Linear)",
+   "(At::Copied | At::Once { tracked: false }, Held::Tracked)"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_count/replay/uses.rs"
+ },
+ {
+  "line": 915,
+  "function": "cut_once",
+  "matched": "step",
+  "arms_written": 4,
+  "patterns": [
+   "Step::Split { form, at: bound }",
+   "Step::Differ { .. }",
+   "Step::End { fact }",
+   "Step::Product { .. }"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_decide/search.rs"
+ },
+ {
+  "line": 137,
+  "function": "of_arithmetic",
+  "matched": "operator",
+  "arms_written": 5,
+  "patterns": [
+   "luminus_syntax::TokenKind::Plus",
+   "luminus_syntax::TokenKind::Minus",
+   "luminus_syntax::TokenKind::Star",
+   "luminus_syntax::TokenKind::Slash",
+   "luminus_syntax::TokenKind::Percent"
+  ],
+  "catch_all_answers": "return None",
+  "module": "luminus_names/operations.rs"
+ },
+ {
+  "line": 89,
+  "function": "known_alone",
+  "matched": "self",
+  "arms_written": 8,
+  "patterns": [
+   "Self::LayoutOf",
+   "Self::Replicate",
+   "Self::Content",
+   "Self::List",
+   "Self::Effects",
+   "Self::Event",
+   "Self::Exited",
+   "Self::Result"
+  ],
+  "catch_all_answers": "return None",
+  "module": "luminus_names/role_table.rs"
+ },
+ {
+  "line": 650,
+  "function": "stated_operation",
+  "matched": "self.known_name(of)",
+  "arms_written": 3,
+  "patterns": [
+   "Some(Known::Natural) if computed",
+   "Some(Known::Natural | Known::Integer { .. })",
+   "Some(Known::Fraction { .. })"
+  ],
+  "catch_all_answers": "false",
+  "module": "luminus_rules/known.rs"
+ },
+ {
+  "line": 2188,
+  "function": "is_in_table",
+  "matched": "(table, binders)",
+  "arms_written": 5,
+  "patterns": [
+   "(Table::Byte, [])",
+   "(Table::Address | Table::Unaligned, [of])",
+   "(Table::Array, [of, count])",
+   "(Table::Float, [precision])",
+   "(Table::Vector { count }, [sign, width, lanes])"
+  ],
+  "catch_all_answers": "false",
+  "module": "luminus_rules/known.rs"
+ },
+ {
+  "line": 54,
+  "function": "to_word",
+  "matched": "*number",
+  "arms_written": 3,
+  "patterns": [
+   "[]",
+   "[low]",
+   "[low, high]"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_structures/natural.rs"
+ },
+ {
+  "line": 410,
+  "function": "expression",
+  "matched": "self.flags(node) & flag::MARK",
+  "arms_written": 5,
+  "patterns": [
+   "1",
+   "2",
+   "3",
+   "4",
+   "5"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_syntax/form.rs"
+ },
+ {
+  "line": 479,
+  "function": "expression",
+  "matched": "self.kind(node)",
+  "arms_written": 25,
+  "patterns": [
+   "NodeKind::Name",
+   "NodeKind::Number",
+   "NodeKind::Float",
+   "NodeKind::String",
+   "NodeKind::Hole",
+   "NodeKind::Sort",
+   "NodeKind::SelfValue",
+   "NodeKind::SelfType",
+   "NodeKind::Constructor",
+   "NodeKind::Marked",
+   "NodeKind::Operand",
+   "NodeKind::UnnamedConstructor",
+   "NodeKind::Binders",
+   "NodeKind::Tuple",
+   "NodeKind::List",
+   "NodeKind::Array",
+   "NodeKind::Block",
+   "NodeKind::Type",
+   "NodeKind::Function",
+   "NodeKind::Lambda",
+   "NodeKind::Match",
+   "NodeKind::Loop",
+   "NodeKind::Product",
+   "NodeKind::Sum",
+   "NodeKind::Comparison"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_syntax/form.rs"
+ },
+ {
+  "line": 541,
+  "function": "pattern",
+  "matched": "self.kind(node)",
+  "arms_written": 8,
+  "patterns": [
+   "NodeKind::Name",
+   "NodeKind::Hole",
+   "NodeKind::Constructor",
+   "NodeKind::Operand",
+   "NodeKind::UnnamedConstructor",
+   "NodeKind::Tuple",
+   "NodeKind::Alternatives",
+   "NodeKind::As"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_syntax/form.rs"
+ },
+ {
+  "line": 156,
+  "function": "string_bytes",
+  "matched": "inner.get(at + 1)",
+  "arms_written": 6,
+  "patterns": [
+   "Some(b'n')",
+   "Some(b't')",
+   "Some(b'\\\\')",
+   "Some(b'\"')",
+   "Some(b'0')",
+   "Some(b'x')"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_syntax/lexer.rs"
+ },
+ {
+  "line": 303,
+  "function": "awaits",
+  "matched": "self",
+  "arms_written": 7,
+  "patterns": [
+   "Self::File",
+   "| Self::BindingAfterValue { .. }",
+   "}",
+   "Self::FirstItem { .. }",
+   "Self::Block { .. } | Self::Branches",
+   "Self::Constructors { after: true, .. }",
+   "Self::Close { .. }"
+  ],
+  "catch_all_answers": "false",
+  "module": "luminus_syntax/parser.rs"
+ },
+ {
+  "line": 321,
+  "function": "anchor",
+  "matched": "self",
+  "arms_written": 4,
+  "patterns": [
+   "Self::List { kind, .. }",
+   "Self::FirstItem { .. } | Self::Close { .. }",
+   "Self::Block { .. } | Self::Branches | Self::Constructors { .. }",
+   "| Self::BindingAfterValue { .. }"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_syntax/parser.rs"
+ },
+ {
+  "line": 511,
+  "function": "skip_group",
+  "matched": "self.at()",
+  "arms_written": 3,
+  "patterns": [
+   "TokenKind::LeftParenthesis | TokenKind::LeftBracket | TokenKind::LeftBrace",
+   "TokenKind::RightParenthesis | TokenKind::RightBracket | TokenKind::RightBrace",
+   "TokenKind::End"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_syntax/parser.rs"
+ },
+ {
+  "line": 687,
+  "function": "awaiting",
+  "matched": "kind",
+  "arms_written": 6,
+  "patterns": [
+   "TokenKind::End",
+   "TokenKind::RightBrace",
+   "TokenKind::RightParenthesis",
+   "TokenKind::RightBracket",
+   "TokenKind::Comma",
+   "TokenKind::Semicolon"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_syntax/parser.rs"
+ },
+ {
+  "line": 834,
+  "function": "check_expression",
+  "matched": "record.kind",
+  "arms_written": 4,
+  "patterns": [
+   "| NodeKind::Type",
+   "NodeKind::Alternatives",
+   "NodeKind::As",
+   "NodeKind::Entry if record.flags & flag::PUBLIC != 0"
+  ],
+  "catch_all_answers": "continue",
+  "module": "luminus_syntax/parser.rs"
+ },
+ {
+  "line": 1477,
+  "function": "primary",
+  "matched": "self.at()",
+  "arms_written": 8,
+  "patterns": [
+   "TokenKind::Name",
+   "TokenKind::Number",
+   "TokenKind::Float",
+   "TokenKind::String | TokenKind::UnclosedString",
+   "TokenKind::Underscore",
+   "TokenKind::Sort",
+   "TokenKind::SelfValue",
+   "TokenKind::SelfType"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_syntax/parser.rs"
+ },
+ {
+  "line": 1660,
+  "function": "postfix",
+  "matched": "self.two()",
+  "arms_written": 8,
+  "patterns": [
+   "(TokenKind::LeftParenthesis, _)",
+   "(TokenKind::Dot, TokenKind::Name)",
+   "(TokenKind::Dot, TokenKind::Dereference)",
+   "(TokenKind::Dot, TokenKind::Pointer)",
+   "(TokenKind::Dot, TokenKind::Break)",
+   "(TokenKind::Dot, TokenKind::LeftParenthesis)",
+   "(TokenKind::Dot, _)",
+   "(TokenKind::LeftBracket, _)"
+  ],
+  "catch_all_answers": "break",
+  "module": "luminus_syntax/parser.rs"
+ },
+ {
+  "line": 518,
+  "function": "fact",
+  "matched": "head_kind(word)",
+  "arms_written": 3,
+  "patterns": [
+   "0",
+   "1",
+   "2"
+  ],
+  "catch_all_answers": "return None",
+  "module": "luminus_terms/arithmetic.rs"
+ },
+ {
+  "line": 648,
+  "function": "from_words",
+  "matched": "tag",
+  "arms_written": 8,
+  "patterns": [
+   "ADD",
+   "DIVIDE",
+   "SPLIT",
+   "USE",
+   "DIFFER",
+   "END",
+   "MULTIPLY",
+   "PRODUCT"
+  ],
+  "catch_all_answers": "return None",
+  "module": "luminus_terms/arithmetic.rs"
+ },
+ {
+  "line": 1171,
+  "function": "stating",
+  "matched": "self",
+  "arms_written": 11,
+  "patterns": [
+   "}",
+   "}",
+   "Self::FromBits { bits_of }",
+   "Self::RepWord { word, rep }",
+   "Self::Fraction { of, .. }",
+   "Self::FractionLaw { law, of }",
+   "Self::Packing { packs, unaligned }",
+   "Self::Layout",
+   "Self::Replicate",
+   "Self::Instance { judgment, former }",
+   "Self::ViewOf { former, .. }"
+  ],
+  "catch_all_answers": "return None",
+  "module": "luminus_terms/form.rs"
+ },
+ {
+  "line": 309,
+  "function": "unpack_class",
+  "matched": "word",
+  "arms_written": 5,
+  "patterns": [
+   "1",
+   "2",
+   "3",
+   "4",
+   "5"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_terms/store.rs"
+ },
+ {
+  "line": 2993,
+  "function": "walk_checked",
+  "matched": "self.work().form(term)",
+  "arms_written": 3,
+  "patterns": [
+   "Form::Function { .. }",
+   "Form::Tuple { .. }",
+   "Form::Sequence { .. }"
+  ],
+  "catch_all_answers": "{}",
+  "module": "luminus_typing/forms.rs"
+ },
+ {
+  "line": 222,
+  "function": "entered_binder",
+  "matched": "(known, &given[..])",
+  "arms_written": 4,
+  "patterns": [
+   "(Known::Mask { first: thread, .. }, [at, bound])",
+   "(Known::Obligations { .. }, [thread, owed])",
+   "(Known::Device, [_, at, part])",
+   ")"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_typing/main_type.rs"
+ },
+ {
+  "line": 322,
+  "function": "may_be_left_in_main",
+  "matched": "(known, &given[..], first)",
+  "arms_written": 3,
+  "patterns": [
+   "(Known::Mask { .. }, _, Some(first))",
+   "(Known::Obligations { .. }, [thread, _], Some(first))",
+   "(Known::Device, _, _)"
+  ],
+  "catch_all_answers": "false",
+  "module": "luminus_typing/main_type.rs"
+ },
+ {
+  "line": 231,
+  "function": "type_of_value",
+  "matched": "forced",
+  "arms_written": 5,
+  "patterns": [
+   "Value::Sort(_, level)",
+   "Value::Rigid(rigid)",
+   "Value::Unknown(flexible)",
+   "Value::Neutral(neutral)",
+   "Value::Literal(literal)"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_typing/writes.rs"
+ },
+ {
+  "line": 943,
+  "function": "operate",
+  "matched": "operation",
+  "arms_written": 5,
+  "patterns": [
+   "Operation::Difference if right.is_zero()",
+   "Operation::Difference if left.is_zero() && right.is_positive()",
+   "Operation::LessOrEqual { unit, .. } if left.is_zero()",
+   "Operation::SignedDifference { integer } if right.is_zero()",
+   "_ if dropped"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_values/numbers.rs"
+ },
+ {
+  "line": 276,
+  "function": "shape_of",
+  "matched": "(node.head, node.of)",
+  "arms_written": 4,
+  "patterns": [
+   "(_, Some(below))",
+   "(Head::Definition(mention), None)",
+   "(Head::Member(rigid), None)",
+   "(Head::Local(local), None)"
+  ],
+  "catch_all_answers": "None",
+  "module": "luminus_values/shape.rs"
+ },
+ {
+  "line": 406,
+  "function": "read",
+  "matched": "block.form(term)",
+  "arms_written": 5,
+  "patterns": [
+   "Form::Variable(index) if let Among::Binder(parameter) = index.among(binders)",
+   "Form::Number { .. }",
+   "Form::List { .. }",
+   "Form::Mention(target, _)",
+   "}"
+  ],
+  "catch_all_answers": "return None",
+  "module": "luminus_work/rules_in_force.rs"
+ },
+ {
+  "line": 379,
+  "function": "read",
+  "matched": "block.form(term)",
+  "arms_written": 6,
+  "patterns": [
+   "Form::Variable(index) if let Among::Binder(parameter) = index.among(binders)",
+   "Form::Sort(..)",
+   "}",
+   "Form::List { type_, items }",
+   "Form::Mention(target, _)",
+   "}"
+  ],
+  "catch_all_answers": "return Ok(None)",
+  "module": "luminus_writer/rule_stands.rs"
+ }
+]
