@@ -988,7 +988,11 @@ says it does to memory.
 What each owes:
 
 - `system.lus`: `read` and `recv` store the bytes that came into the first
-  cells of the buffer and none past them; `write` and `send` load the cells
+  cells of the buffer and none past them, and put a `.Read` of those bytes
+  on the trace only where some came: where none came, at the end of a file
+  or where the read failed, `.WouldBlock` among the rest, the trace is as it
+  was. The model keeps no trace, so this is assumed with no counterpart in
+  it; `write` and `send` load the cells
   they send; `fstat`, `clock_gettime`, `accept`, `getsockname` and
   `getpeername` take an empty cell and, where they succeed, store a whole
   value of its type there and load nothing else, and where they fail may

@@ -389,8 +389,9 @@ on its own. A class names the program that shows it alone.
 - **6. A budget passed, LUS9002.** `rounding.lus` 2478; `system.lus`
   360; `stream.lus` 312, `splits` at the call of a loop, behind LUS9004;
   `floating.lus` 180; `lanes.lus` 124, 278. Each runs out the default
-  budget, about a minute of checking, so these files, and `error.lus`
-  and `stream.lus`, which reach them, are kept out of every run
+  budget, about a minute of checking, so these files, and `error.lus`,
+  `stream.lus` and `loops/server_read.lus`, which reach them, are kept
+  out of every run
   (`tests/CLAUDE.md`, Kept out). What each was read to cost is below.
 - **5. A name standing unapplied at a state used once.** `arc_shared.lus`
   79, `flag.lus` 156, `mutex_counter.lus` 93 (LUS2001, `ThreadId`, found
@@ -410,7 +411,7 @@ on its own. A class names the program that shows it alone.
   `A.objective_instance` to a local for this.
 - **4. A comparison in a `tracked` function is read as one that runs.**
   `arc.lus` 796, 1094, and 1103, 1126 at a read, LUS4001, "erased, and
-  used where a value must exist". values.md, `loop`, Where nothing runs.
+  used where a value must exist". values.md, `loop`, In erased or tracked code.
   `usage/comparison_in_a_tracked_function.lus`. `luminus_checker`,
   `operators.rs`: the operator is written as the call that runs, and the
   count asks a value of its operands.
@@ -607,20 +608,12 @@ checker does not ask yet, and so stays unverified:
   of the text, each a class of The library and the examples, above:
   `fill = function () { }` of `start`, and `run = set` of
   `threads.start`.
-- A server loop (values.md, How it ends, 4) is read
-  (`tests/loops/server*.lus`), but the library's reads do not say what
-  the text says of them. `Observable` says yes of every `.Read`, and
-  `read` and `recv` of `system.lus` write `.Read(descriptor, fresh)` in
-  front of the trace whether they fail or not, so a read that fails with
-  `.WouldBlock` is an event there, which the text says it is not. No
-  program meets it today: both are private, and every public function
-  over them gives `Effects(append(_, done))`, whose `did` no turn reads,
-  so a turn that reads by them does no event the checker sees. A read
-  whose trace follows its outcome, as `read_now` of
-  `tests/loops/server_poll.lus`, says it; `read_bytes` and the others then
-  find their `did` by taking `done` off a trace that waits on the outcome,
-  which the taking off does not read. Defect: `system.lus`, the type of
-  `read` and `recv`.
+- A server loop (values.md, How it ends, 4) over a read of the library
+  does no event the checker sees: `read` and `recv` of `system.lus`, which
+  put a `.Read` on the trace only where bytes came, are private, and every
+  public function over them gives `Effects(append(_, done))`, whose `did`
+  no turn reads (`tests/loops/server_read.lus`). A server whose turns count
+  their reads needs a public read that writes its events.
 - `library/mutex.lus`'s `lock` still spins `unbounded`. A turn that waits
   is read now (`tests/concurrency/turn_that_waits.lus`), but `lock` is no
   such loop. Its turns wait on the thread that holds the mutex, and each

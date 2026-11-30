@@ -1,0 +1,82 @@
+// values.md, How it ends, 4, and library.md, The trace: a read that fails
+// with `.WouldBlock` is no event. A server loop whose every turn is a read
+// of the library that does not wait, and nothing else, may make no progress
+// at any turn: LUS5005. The same turn ends with a limit that it makes go
+// down, or with a put, an event at every turn.
+//~ RULE values.md#loop/how-it-ends
+(ThreadId) = std.invariant;
+(Event, Effects, puts) = std.effects;
+(Obligations) = std.threads;
+(Descriptor, Open) = std.system;
+(Pointer, Access) = std.memory;
+system = std.system;
+
+polls = function (
+    done: List(Event) = _,
+    effects: Effects(done) = _,
+    file: Descriptor,
+    open: Open(file, .NonBlocking) = _,
+    thread: ThreadId = _,
+    obligations: Obligations(thread, .Nil) = _,
+    buffer: Pointer(Array(u8, 16)),
+    before: ghost Array(u8, 16) = _,
+    access: Access(buffer, before) = _,
+) -> (effects: Effects(append(_, done)) = _) {
+    loop poll (now: ghost Array(u8, 16) = _, access: Access(buffer, now)) { //~ ERROR LUS5005
+        system.read_into(file, waits = .NonBlocking, buffer, size = 16);
+        poll()
+    }
+};
+
+limited = function (
+    done: List(Event) = _,
+    effects: Effects(done) = _,
+    file: Descriptor,
+    open: Open(file, .NonBlocking) = _,
+    thread: ThreadId = _,
+    obligations: Obligations(thread, .Nil) = _,
+    buffer: Pointer(Array(u8, 16)),
+    before: ghost Array(u8, 16) = _,
+    access: Access(buffer, before) = _,
+    limit: u64,
+) -> (
+    effects: Effects(append(_, done)) = _,
+    open = _,
+    obligations = _,
+    after: ghost Array(u8, 16) = _,
+    access: Access(buffer, after) = _,
+) {
+    tries: u64 = 0;
+    loop poll (now: ghost Array(u8, 16) = _, access: Access(buffer, now)) {
+        .Yes = tries < limit else { .No { poll.break() } };
+        system.read_into(file, waits = .NonBlocking, buffer, size = 16);
+        mutable tries = tries + 1;
+        poll()
+    };
+    (effects = _, open = _, obligations = _, after = _, access = _)
+};
+
+// A put of its own, with no access in scope but that of the literal: its
+// type writes its event, which the turn that calls it then holds.
+polled = function (done: List(Event) = _, effects: Effects(done) = _)
+    -> (effects: Effects(.Prepend(.Put("polled"), done))) {
+    puts(text = "polled");
+};
+
+echoes = function (
+    done: List(Event) = _,
+    effects: Effects(done) = _,
+    file: Descriptor,
+    open: Open(file, .NonBlocking) = _,
+    thread: ThreadId = _,
+    obligations: Obligations(thread, .Nil) = _,
+    buffer: Pointer(Array(u8, 16)),
+    before: ghost Array(u8, 16) = _,
+    access: Access(buffer, before) = _,
+) -> (effects: Effects(append(_, done)) = _) {
+    loop poll (now: ghost Array(u8, 16) = _, access: Access(buffer, now)) {
+        system.read_into(file, waits = .NonBlocking, buffer, size = 16);
+        polled();
+        poll()
+    }
+};

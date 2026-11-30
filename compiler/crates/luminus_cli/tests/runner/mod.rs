@@ -61,7 +61,7 @@ pub fn beside(program: &str) -> bool {
 /// place, so they made a run of the suite eight minutes in place of
 /// three. A name goes in the commit that closes its cause, and the list
 /// when it is empty; each is on `scratchpad/specification/failing.md`.
-pub const KEPT_OUT: [(&str, &str); 6] = [
+pub const KEPT_OUT: [(&str, &str); 7] = [
     (
         "library/rounding.lus",
         "line 2478 passes `space`: the cone of the facts of products, 1,069 bounds over 470 unknowns, shows a few bounds no equality a round and spends the question's operations; the cases after it fill the bytes of the check",
@@ -72,6 +72,7 @@ pub const KEPT_OUT: [(&str, &str); 6] = [
         "library/stream.lus",
         "reaches `library/system.lus`; line 312 passes `splits`, not read",
     ),
+    ("loops/server_read.lus", "reaches `library/system.lus`"),
     (
         "examples/floating.lus",
         "line 180 passes `steps`: a constant's bits wait, and the functions computed on them fall to unary",

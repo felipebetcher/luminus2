@@ -197,9 +197,10 @@ conversion checks them.
 
 An event is **observable** where the role `Observable`, a definition of
 `effects.lus` from an event to a proposition, decides it: the library's says
-yes of a read, a write and a put, and no of `Spawned`, `Joined` and a read
-that does not wait and fails with `.WouldBlock`. Only a function that runs
-makes an event it holds of. Of the events a turn's `did` holds, one that
+yes of a read, a write and a put, and no of `Spawned` and `Joined`. A read
+of `system.lus` puts a `.Read` on the trace only where bytes came: one that
+fails, with `.WouldBlock` among the rest, or that meets the end of a file,
+is no event. Only a function that runs makes an event it holds of. Of the events a turn's `did` holds, one that
 `Observable` holds of is the turn's progress, `Progress(did)` of
 `effects.lus`, a hole of [Decided holes](proofs.md#decided-holes). A loop
 with no measure whose every turn does an observable event is accepted as

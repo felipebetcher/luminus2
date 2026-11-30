@@ -97,8 +97,9 @@ public close_heap = tracked function (done: List(Event) = _, effects: Effects(do
 
 // ---- A server loop ----------------------------------------------------------
 // An event is observable where this says so: a read, a write and a put are,
-// and the start and the end of a thread are not. A read that fails with
-// `.WouldBlock` leaves no event. Only a function that runs makes an event
+// and the start and the end of a thread are not. A read where no bytes came,
+// one that fails with `.WouldBlock` among them, leaves no event
+// (`system.lus`). Only a function that runs makes an event
 // this holds of: `fork_effects` and `join_effects`, which are tracked, make
 // none. A loop with no measure whose every turn does an observable event
 // ends as a server loop does (values.md, How it ends, and library.md, The
