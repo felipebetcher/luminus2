@@ -773,6 +773,14 @@ condition with a decision is asked of the procedures alone and split on
 at the goal where they leave it open. The probe `one_side`, LUS9002 at
 64 splits between the two changes, is LUS3002 again.
 
+The failing side is named among the values of the error, which a mark
+reads and `--format json` writes; the text of a message whose template
+has no place for values, as that of two terms not proved equal, does not
+show it. A goal of arithmetic whose branch is refuted at atoms keeps the
+counterexample of its head, which another reading found, and names no
+case: `level(n) == 0` over the two rules of `computation/conditional.lus`
+says "where level(n) = 1", the value of the failing side, not the side.
+
 ### `proofs.md#contents/full`
 
 | Sentence | Code that decides it | Accepted | Refused |
