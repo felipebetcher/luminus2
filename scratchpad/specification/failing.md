@@ -80,6 +80,12 @@ What fails now: the class order).
   `value`, whose type reads `T`. And `kept_ahead`, a value used once
   declared ahead of its definition, is marked LUS2031 at the definition;
   the compiler says it at the declaration, line 63.
+- `memory/mend_of_a_cell_half_written.lus`. memory.md, The mend: an
+  empty access is cut into empty accesses, and a record asked whole with
+  a field in the program not written holds no record, LUS4005 (`half`).
+  The compiler faults, LUS9003, "the checker wrote a term its own rules
+  refuse: Cut", as at `opened_not_full`: the search cuts a content the
+  rules do not cut (`luminus_typing`, `cells.rs`, `cut_pieces`).
 - `tokens/opened_not_full.lus`. tokens.md, Cutting and mending: a step
   inside a cell whose content is a variable is opened where `Full` of it
   holds (`known`, accepted) and is LUS4005 where nothing says so

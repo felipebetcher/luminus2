@@ -632,6 +632,29 @@ pub(crate) fn record_of(
     }
 }
 
+/// Whether `fields` gives every field of the constructor `constructor` of
+/// the record a cell of type `of` holds: the record is then the
+/// constructor applied to them, and reads nothing of the content the cell
+/// held before (`language/memory.md`, The mend). Not for a cell of a
+/// some-type, whose parameters that content packs. O(the fields).
+pub(crate) fn every_field_given(
+    check: &mut Tokens<'_>,
+    of: Value,
+    constructor: Option<u32>,
+    fields: &[(u32, Value)],
+) -> Stopping<bool> {
+    let record = check.unaligned_of(of)?.unwrap_or(of);
+    let (Some(constructor), None) = (constructor, crate::pieces::fields(check, record)?) else {
+        return Ok(false);
+    };
+    let Some((signs, _)) =
+        luminus_checker_report::printer::constructor_field_signs_at(check, record, constructor)?
+    else {
+        return Ok(false);
+    };
+    Ok((0..signs.count as u32).all(|field| fields.iter().any(|&(at, _)| at == field)))
+}
+
 /// The record of the fields given, in a cell of type `of` that is not
 /// packed.
 fn record_of_cell(

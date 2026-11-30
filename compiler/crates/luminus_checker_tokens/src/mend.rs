@@ -154,12 +154,6 @@ pub(super) fn mended_at(
         None if same_content => held_content,
         None if all_empty && whole => crate::pieces::content(check, of, None)?,
         _ => {
-            let before = luminus_checker_asking::heads::content_value(
-                check,
-                luminus_checker_asking::shapes::Stands::WhereTheStepStands,
-                held_content,
-            )?
-            .flatten();
             // The erased and `tracked` fields the start of the shell
             // gave, where their values are still in scope (`luminus_checker`, `starts.rs`).
             for &(field, local) in &given {
@@ -167,9 +161,27 @@ pub(super) fn mended_at(
                     changed.push((field, Value::Local(local)));
                 }
             }
+            // The record is the constructor the shell was cut at applied
+            // to the fields as they are; the shell's content is read, as
+            // the value of a full content is, only for a field not given
+            // (`language/memory.md`, The mend). The cut opened it, so it
+            // is `.Initialized` of a value or `.Uninitialized`
+            // (`language/tokens.md`, Cutting and mending).
+            let constructor = match kept {
+                Some(kept) => Some(kept),
+                None => {
+                    luminus_checker_asking::heads::content_constructor(check, of, held_content)?
+                }
+            };
+            let before = match crate::pieces::every_field_given(check, of, constructor, &changed)? {
+                true => None,
+                false => luminus_checker_asking::heads::full_value(check, node, of, held_content)?,
+            };
             let record = match emptied_since {
                 true => None,
-                false => crate::pieces::record_of(check, node, of, (before, kept), &changed)?,
+                false => {
+                    crate::pieces::record_of(check, node, of, (before, constructor), &changed)?
+                }
             };
             let Some(record) = record else {
                 return Err(check.state.error_found_by(

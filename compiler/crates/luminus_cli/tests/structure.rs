@@ -323,7 +323,8 @@ const DECIDERS: &[Decider] = &[
             ),
             (
                 "luminus_checker_tokens/src/mend.rs free mended_at",
-                "a record mended whole from a shell whose content is no constructor: not moved onto `full_value` yet",
+                "a record mended whole where a field in the program holds no value: emptied since \
+                 the cut, or not given where the shell's content is `.Uninitialized`",
             ),
             (
                 "luminus_checker_report/src/usage.rs free code",
