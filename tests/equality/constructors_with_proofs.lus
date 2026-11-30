@@ -1,0 +1,43 @@
+//~ RULE proofs.md#decided-equality
+//~ RULE proofs.md#decided-equality/constructors
+// proofs.md, Decided equality: two values built by one constructor at one
+// type are equal where their fields are, a proposition among them
+// skipped: of a `type` of several constructors, with a parameter, and of
+// a constructor under another.
+
+// Several constructors: each value written with its constructor, or
+// known to be one by an equation.
+C = type { Small(x: Natural, small: x < 10), Big(y: Natural) };
+
+several = function (n: Natural, m: Natural, p: n < 10, r: m < 10, same: n == m) -> C.Small(x = n, small = p) == C.Small(x = m, small = r) { _ };
+several_unknown = function (n: Natural, m: Natural, p: n < 10, r: m < 10) -> C.Small(x = n, small = p) == C.Small(x = m, small = r) { _ }; //~ ERROR LUS3002
+several_by_equations = function (c: C, d: C, n: Natural, m: Natural, p: n < 10, r: m < 10, hc: c == C.Small(x = n, small = p), hd: d == C.Small(x = m, small = r), same: n == m) -> c == d { _ };
+several_by_equations_unknown = function (c: C, d: C, n: Natural, m: Natural, p: n < 10, r: m < 10, hc: c == C.Small(x = n, small = p), hd: d == C.Small(x = m, small = r)) -> c == d { _ }; //~ ERROR LUS3002
+
+// A parameter: the type fixes it, and the fields are compared.
+Tagged = type (T: Type) { (tag: T, count: Natural, small: count < 10) };
+
+external Map: free Type;
+
+parameter = function (a: Tagged(Map), b: Tagged(Map), st: a.tag == b.tag, sc: a.count == b.count) -> a == b { _ };
+parameter_unknown = function (a: Tagged(Map), b: Tagged(Map), sc: a.count == b.count) -> a == b { _ }; //~ ERROR LUS3002
+
+// A proof that reads a parameter and a field.
+Below = type (limit: Natural) { (x: Natural, below: x < limit) };
+
+parameter_read = function (l: Natural, a: Below(l), b: Below(l), sx: a.x == b.x) -> a == b { _ };
+parameter_read_unknown = function (l: Natural, a: Below(l), b: Below(l)) -> a == b { _ }; //~ ERROR LUS3002
+
+// A constructor under a constructor.
+Q = type { (x: Natural, small: x < 10) };
+Outer = type { (inner: Q, k: Natural) };
+
+nested = function (a: Outer, b: Outer, sx: a.inner.x == b.inner.x, sk: a.k == b.k) -> a == b { _ };
+nested_unknown = function (a: Outer, b: Outer, sk: a.k == b.k) -> a == b { _ }; //~ ERROR LUS3002
+
+nested_in_some = function (a: Q, b: Q, sx: a.x == b.x) -> Option.Some(value = a) == Option.Some(value = b) { _ };
+nested_in_some_unknown = function (a: Q, b: Q) -> Option.Some(value = a) == Option.Some(value = b) { _ }; //~ ERROR LUS3002
+
+// Written with the constructors on one side, a variable on the other.
+nested_one_side = function (n: Natural, p: n < 10, b: Q, same: n == b.x) -> Option.Some(value = Q.(x = n, small = p)) == Option.Some(value = b) { _ };
+nested_one_side_unknown = function (n: Natural, p: n < 10, b: Q) -> Option.Some(value = Q.(x = n, small = p)) == Option.Some(value = b) { _ }; //~ ERROR LUS3002

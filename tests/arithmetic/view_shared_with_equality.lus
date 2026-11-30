@@ -37,6 +37,11 @@ external named: function (m: Map, c: Counter) -> Name;
 counter = function (m: Map, a: Counter, b: Counter, c: Natural, one: a.count == c + 1, other: b.count == 1 + c) -> Equal(named(m = m, c = a), named(m = m, c = b)) { _ };
 counter_apart = function (m: Map, a: Counter, b: Counter, below: a.count < b.count) -> Equal(named(m = m, c = a), named(m = m, c = b)) { _ }; //~ ERROR LUS3002
 
+// Neither proved nor refuted: the numbers are split on, and the branch
+// where they are equal makes the two values one by their fields, the
+// proof among them skipped; the other branch is not proved.
+counter_unrelated = function (m: Map, a: Counter, b: Counter, below: a.count < b.count + 1) -> Equal(named(m = m, c = a), named(m = m, c = b)) { _ }; //~ ERROR LUS3002
+
 // Two calls one where the range of the view makes the numbers one: a
 // number at the top of the range and one no less are one.
 external within: function (m: Map, a: Counter, b: Counter) -> Name;

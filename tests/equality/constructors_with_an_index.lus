@@ -1,0 +1,29 @@
+//~ RULE proofs.md#decided-equality
+//~ RULE proofs.md#decided-equality/constructors
+// proofs.md, Decided equality: the type of a value fixes the indices of
+// its constructor, so a field its result reads is compared as any other,
+// and a value of a `type` of one constructor with an index is read as
+// that constructor at its fields, as `Equal` reads it (theory.md,
+// Equality: whatever indices the constructor refines). The equation of
+// its indices a value holds is not read.
+
+At = type (k: Natural) { Make(v: Natural, small: v < 10): Self(v) };
+
+indexed = function (k: Natural, a: At(k), b: At(k), same: a.v == b.v) -> a == b { _ };
+indexed_unknown = function (k: Natural, a: At(k), b: At(k)) -> a == b { _ }; //~ ERROR LUS3002
+
+// One side written: the field of `b` the index fixes is not known to be
+// `k`.
+index_equation = function (k: Natural, p: k < 10, b: At(k)) -> At(k).Make(v = k, small = p) == b { _ }; //~ ERROR LUS3002
+
+// A proof that reads the field the index fixes and another.
+Pair = type (k: Natural) { Make(v: Natural, w: Natural, below: v < w): Self(v) };
+
+two_fields = function (k: Natural, a: Pair(k), b: Pair(k), sv: a.v == b.v, sw: a.w == b.w) -> a == b { _ };
+two_fields_unknown = function (k: Natural, a: Pair(k), b: Pair(k), sv: a.v == b.v) -> a == b { _ }; //~ ERROR LUS3002
+written = function (k: Natural, w: Natural, u: Natural, p: k < w, r: k < u, same: w == u) -> Pair(k).Make(v = k, w = w, below = p) == Pair(k).Make(v = k, w = u, below = r) { _ };
+
+// A cast along the equation of two values of a type with an index.
+Boxed = type (k: Natural, i: At(k)) { (value: Natural) };
+
+cast_along = function (k: Natural, a: At(k), b: At(k), same: a.v == b.v, v: Boxed(k, a)) -> Boxed(k, b) { v };

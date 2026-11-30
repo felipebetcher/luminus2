@@ -321,36 +321,6 @@ What fails now: the class order).
   of constructors), which must read first whether the type is a
   proposition, as `values_of.rs` is read for a quotient.
 
-- No program of the suite: the probe
-  `scratchpad/health/probes/proofs-decided-arithmetic-terms.lus`,
-  `with_proof`:
-
-  ```
-  Q = type { (x: Natural, small: x < 10) };
-  with_proof = function (a: Q, b: Q, sx: a.x == b.x) -> a == b { _ };
-  ```
-
-  proofs.md, Decided equality, and theory.md, Equality: the row of a
-  `type` of one constructor is the tuple of its fields, the proof field
-  `Unit`, so `sx` proves the goal; accepted. The compiler faults,
-  LUS9003, "what the compiler reads at `equality.rs` is malformed": the
-  congruence of the record's constructor, whose proposition reads the
-  field that differs, is written by `congruence_of_tuple`, which takes
-  only a call of a member (`head_alone` gives none for a constructor).
-  The same fault is met by a split on the numbers of two values of such
-  a `type` with a view, in the branch where they are equal: with
-  `Counter = type { (count: Natural, small: count < 1000) }` and its view
-  `x.count` (`tests/arithmetic/view_shared_with_equality.lus`),
-
-  ```
-  external named: function (m: Map, c: Counter) -> Name;
-  counter_unrelated = function (m: Map, a: Counter, b: Counter, below: a.count < b.count + 1) -> Equal(named(m = m, c = a), named(m = m, c = b)) { _ };
-  ```
-
-  is LUS9003 where proofs.md, Two procedures, gives LUS3002. Defect: the
-  checker (`luminus_checker_search/src/equality.rs`,
-  `congruence_of_tuple`, `head_alone`).
-
 - `termination/measure_with_a_part_left_out.lus`. syntax.md, Termination,
   A measure: a function whose calls go down by an inferred measure is
   accepted. Where a binder's type leaves a part out, `Access(at, _)`, the

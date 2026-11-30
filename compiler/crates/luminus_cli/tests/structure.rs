@@ -1865,6 +1865,10 @@ const DECIDERS: &[Decider] = &[
                 "decided equality: a term as written, by every head the closure interns",
             ),
             (
+                "luminus_checker_search/src/equality.rs free written_with_constructor",
+                "decided equality: whether a value is written as a tuple or a constructor, as it stands",
+            ),
+            (
                 "luminus_checker_search/src/equality.rs free without_body",
                 "decided equality: the member at the head of a call that waits",
             ),

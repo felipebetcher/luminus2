@@ -18,7 +18,14 @@
 //! numbers among them.
 //! A constructor states its type and its number, and takes apart each
 //! field whose type reads no other field; `.Class` of a quotient takes
-//! none apart. Only the searcher reads this way: the rules type the
+//! none apart. Its fixed positions are the parameters of its type: the
+//! indices its result reads are those of the type its node is read at,
+//! and a constructor of a `type` with an index has a head for each run of
+//! the nodes of those indices (`head_of`), as CIC^obs reads such a type by
+//! Fordism, so two values of one type meet where their fields do. A value
+//! of a tuple type or of a `type` of one constructor, with an index or
+//! none, is read as that constructor at its fields (`eta`), as `Equal`
+//! reads it. Only the searcher reads this way: the rules type the
 //! proof, and reads no closure.
 //!
 //! **Numbers** (`language/proofs.md`, Two procedures). The closure and
@@ -99,9 +106,14 @@
 //! **The proof** is a sequence of statements, one for each step of the
 //! explanation, written by the rules (`luminus_rules`, `proof.rs`): a
 //! hypothesis is its proof, `symmetry` and `transitivity` are calls of the
-//! lemmas, a congruence is `congruence` over the function of one
-//! argument that differs, in turn where several do, and a field of an
-//! equation of two constructors is that field of its proof. A
+//! lemmas, a congruence of two calls of a member is `congruence` over the
+//! function of one argument that differs, in turn where several do, a
+//! congruence of two values of one constructor or two tuples is the row
+//! of their equality, the tuple of the equalities of their fields, and a
+//! field of an equation of two constructors is that field of its proof:
+//! the row is what `Equal` at a constructor is, read both ways. At a
+//! `type` with an index it is the one congruence that types: the
+//! constructor over a variable would be of the type at another index. A
 //! contradiction is the `match` with no branch on a proof of `Empty`: an
 //! equation of two constructors of one type, a difference applied to the
 //! proof of its sides, or the equation of a node with a term built over it
@@ -128,9 +140,11 @@
 //!
 //! Time: the reading of the goal and of the hypotheses that are
 //! equations or differences, each value once a level, and each position
-//! of a head once, with a lookup of the view of its type; the closure; and
-//! the proof, O(its steps), each a quote of the values it names. Space:
-//! the nodes.
+//! of a head once, with a lookup of the view of its type; a head of a
+//! constructor of a `type` with an index found among those of its member
+//! by the nodes of its indices; the closure; and the proof, O(its steps),
+//! each a quote of the values it names, a row O(its fields). Space: the
+//! nodes.
 
 use luminus_decide::closure::{
     By, Closed, Closure, Conflict, Constructor, Head, HeadForm, Node, Position, Step,
@@ -189,8 +203,13 @@ struct Callee {
 /// What a head calls.
 #[derive(Clone, Copy)]
 enum Calls {
-    /// A member, at its arguments.
+    /// A member, at its arguments: a definition, a member that never
+    /// unfolds, a constructor of a proposition or of a quotient.
     Member(Import),
+    /// A constructor of a `type` that is no proposition and whose values
+    /// are one by their constructors, at its parameters and its fields,
+    /// read at the indices of the type of its node where `indexed`.
+    Constructor { import: Import, indexed: bool },
     /// The tuple of its arguments.
     Tuple,
     /// The field of that number of its one argument.
@@ -223,11 +242,17 @@ struct Lemmas {
     equal_arrays: Option<Value>,
 }
 
+/// The head of a member read at the nodes of the indices of a type, none
+/// for a member that is no constructor of a `type` with an index.
+type ReadAt = (Vec<Node>, Option<Head>);
+
 /// The values read into nodes.
 pub(crate) struct Reader {
     pub(crate) closure: Closure,
     nodes: Vec<Read>,
-    heads: Map<(usize, Member), Option<Head>>,
+    /// The head of each member, and of a constructor of a `type` with an
+    /// index one for each run of the nodes of the indices it is read at.
+    heads: Map<(usize, Member), Vec<ReadAt>>,
     callees: Vec<Callee>,
     /// The leaves of each variable, one for each type it is read at that
     /// converts with no other: an equation at `List(Content(T))` says
@@ -1813,7 +1838,7 @@ pub(crate) fn holds_equal(
         block.map_or(0, |block| std::sync::Arc::as_ptr(block) as usize),
         member,
     );
-    let Some(&Some(head)) = reader.heads.get(&key) else {
+    let Some(heads) = reader.heads.get(&key) else {
         return Ok(false);
     };
     let mut argument_nodes = Vec::with_capacity(arguments.count() as usize);
@@ -1825,10 +1850,12 @@ pub(crate) fn holds_equal(
         };
         argument_nodes.push(argument);
     }
-    Ok(reader
-        .closure
-        .congruent_call(head, &argument_nodes)
-        .is_some_and(|other| reader.closure.equal(node, other)))
+    // A constructor of a `type` with an index has a head for each run of
+    // indices: a call of any of them at those arguments is the value.
+    Ok(heads.iter().any(|&(_, head)| {
+        head.and_then(|head| reader.closure.congruent_call(head, &argument_nodes))
+            .is_some_and(|other| reader.closure.equal(node, other))
+    }))
 }
 
 /// Gives the closure a hypothesis that is an equation or a difference.
@@ -2163,22 +2190,8 @@ fn intern_once<'s>(
     let (shape, forced) = check.shape(read)?;
     // A value of a record that is no constructor is read as the
     // constructor at its fields (`language/theory.md`, Eta).
-    let written_with_constructor = match shape {
-        Shape::Tuple(_) => true,
-        Shape::Rigid(mentioned, _) => {
-            let declaration = match mentioned.block {
-                Some(block) => block.declaration(mentioned.member),
-                None => check.writer().declaration(mentioned.member),
-            };
-            matches!(
-                declaration,
-                Some(luminus_rules::terms::Declaration::Constructor { .. })
-            )
-        }
-        _ => false,
-    };
     if !plain
-        && !written_with_constructor
+        && !written_with_constructor(check, read)?
         && let Some(node) = eta(check, reader, forced, type_)?
     {
         return Ok(node);
@@ -2210,6 +2223,25 @@ fn intern_once<'s>(
     other_leaf(check, reader, forced, type_)
 }
 
+/// Whether a value is a tuple or a constructor at its arguments, as it
+/// stands.
+fn written_with_constructor(check: &mut Searching<'_>, value: Value) -> Stopping<bool> {
+    Ok(match check.shape(value)?.0 {
+        Shape::Tuple(_) => true,
+        Shape::Rigid(mentioned, _) => {
+            let declaration = match mentioned.block {
+                Some(block) => block.declaration(mentioned.member),
+                None => check.writer().declaration(mentioned.member),
+            };
+            matches!(
+                declaration,
+                Some(luminus_rules::terms::Declaration::Constructor { .. })
+            )
+        }
+        _ => false,
+    })
+}
+
 /// The node of a call as it stands, its arguments interned: none where
 /// the value is no call the closure reads by its head.
 fn call_node(
@@ -2234,7 +2266,7 @@ fn call_node(
             None => Vec::new(),
         };
         if let Some(callee_type) = check.head_type(forced)?
-            && let Some(head) = head_of(check, reader, block, member, callee_type)?
+            && let Some(head) = head_of(check, reader, (block, member), callee_type, type_)?
             && reader.closure.head_form(head).positions.len() == values.len()
         {
             let mut nodes = Vec::with_capacity(values.len());
@@ -2426,19 +2458,30 @@ fn same_stuck(check: &Searching<'_>, before: Value, after: Value) -> bool {
         }
 }
 
-/// A value of a `type` of one constructor and no index that is not
-/// written with it, read as that constructor at its fields (`language/
-/// theory.md`, Eta): the node of the constructor's value. None for a
-/// value of any other type, of a proposition, or of a record the reading
-/// is already inside, which reaches itself through its fields.
+/// A value of a tuple type or of a `type` of one constructor that is not
+/// written with it, read as that constructor at its fields, as `Equal`
+/// reads it (`language/theory.md`, Equality, and Eta): the node of the
+/// constructor's value. None for a value of any other type, of a
+/// proposition, or of a record the reading is already inside, which
+/// reaches itself through its fields.
 fn eta<'s>(
     check: &mut Searching<'s>,
     reader: &mut Reader,
     value: Value,
     type_: Value,
 ) -> Stopping<Option<Node>> {
-    let Some(fields) = check.fields(type_)? else {
-        return Ok(None);
+    // A `type` of one constructor with an index is read so too, as
+    // `Equal` reads it, whatever indices the constructor refines: its node
+    // is read at the indices of its type (`head_of`).
+    let fields = match check.fields(type_)? {
+        Some(fields) => fields,
+        None if check.constructors_split(type_)? == Some(1) => {
+            match check.fields_at_constructor(type_, ConstructorNumber::ONLY)? {
+                Some(fields) => fields,
+                None => return Ok(None),
+            }
+        }
+        None => return Ok(None),
     };
     if check.is_proposition(type_)? {
         return Ok(None);
@@ -2793,45 +2836,121 @@ fn leaf(reader: &mut Reader, value: Value, type_: Value) -> Node {
 }
 
 /// The head of a member, read off its type once: none where it is no
-/// head the closure reads, whose calls are then leaves.
+/// head the closure reads, whose calls are then leaves. A constructor of
+/// a `type` with an index has a head for each run of indices of the
+/// type `of` its node is read at, as CIC^obs reads such a type by
+/// Fordism (`language/theory.md`, Two applications of one `type`): its
+/// indices are fixed by the head, so its fields are compared as those of
+/// a record are, and two values of one type meet where their fields do.
 fn head_of<'s>(
     check: &mut Searching<'s>,
     reader: &mut Reader,
-    block: Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
-    member: Member,
+    (block, member): (
+        Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
+        Member,
+    ),
     type_: Value,
+    of: Value,
 ) -> Stopping<Option<Head>> {
-    let key = (
-        block.map_or(0, |block| std::sync::Arc::as_ptr(block) as usize),
-        member,
-    );
-    if let Some(&head) = reader.heads.get(&key) {
+    let address = block.map_or(0, |block| std::sync::Arc::as_ptr(block) as usize);
+    let declaration = match block {
+        Some(block) => block.declaration(member),
+        None => check.writer().declaration(member),
+    };
+    let indices = match declaration {
+        Some(luminus_rules::terms::Declaration::Constructor { former, .. }) => {
+            let former_declaration = match block {
+                Some(block) => block.declaration(former),
+                None => check.writer().declaration(former),
+            };
+            match former_declaration {
+                Some(luminus_rules::terms::Declaration::Former { parameters, .. }) => {
+                    indices_read(check, reader, parameters as usize, of)?
+                }
+                _ => Vec::new(),
+            }
+        }
+        _ => Vec::new(),
+    };
+    let indexed = !indices.is_empty();
+    if let Some(&(_, head)) = reader
+        .heads
+        .get(&(address, member))
+        .and_then(|heads| heads.iter().find(|(read_at, _)| *read_at == indices))
+    {
         return Ok(head);
     }
     let import = match block {
         Some(block) => check.rules.import(block, member),
         None => Import::Own(member),
     };
-    let declaration = match block {
-        Some(block) => block.declaration(member),
-        None => check.writer().declaration(member),
-    };
     let head = match declaration {
-        Some(declaration) => read_head(check, reader, import, block, key, declaration, type_)?,
+        Some(declaration) => read_head(
+            check,
+            reader,
+            (import, block, (address, member)),
+            declaration,
+            type_,
+            indexed,
+        )?,
         None => None,
     };
-    reader.heads.insert(key, head);
+    reader
+        .heads
+        .entry((address, member))
+        .or_default()
+        .push((indices, head));
     Ok(head)
+}
+
+/// The nodes of the indices of a type, each read at its type: the
+/// arguments of its former past its parameters. None for a type with
+/// no index. O(the indices).
+fn indices_read(
+    check: &mut Searching<'_>,
+    reader: &mut Reader,
+    parameters: usize,
+    of: Value,
+) -> Stopping<Vec<Node>> {
+    let of = check.weak_head(of)?;
+    let Some((_, Some(arguments))) = luminus_checker_asking::shapes::called(
+        check,
+        luminus_checker_asking::shapes::Stands::AsItStands,
+        of,
+    )?
+    else {
+        return Ok(Vec::new());
+    };
+    if arguments.count() as usize <= parameters {
+        return Ok(Vec::new());
+    }
+    let Some(former_type) = check.head_type(of)? else {
+        return Ok(Vec::new());
+    };
+    let mut telescope = check.telescope(former_type)?;
+    let mut nodes = Vec::with_capacity(arguments.count() as usize - parameters);
+    for position in 0..arguments.count() {
+        let argument = check.argument_at(arguments, position)?;
+        let type_ = check.parameter(&telescope)?;
+        if position as usize >= parameters {
+            nodes.push(intern(check, reader, argument, type_)?);
+        }
+        luminus_checker_asking::unify::give_fitted(check, &mut telescope, argument)?;
+    }
+    Ok(nodes)
 }
 
 fn read_head<'s>(
     check: &mut Searching<'s>,
     reader: &mut Reader,
-    import: Import,
-    block: Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
-    key: (usize, Member),
+    (import, block, key): (
+        Import,
+        Option<&'s std::sync::Arc<luminus_rules::terms::Block>>,
+        (usize, Member),
+    ),
     declaration: luminus_rules::terms::Declaration,
     type_: Value,
+    indexed: bool,
 ) -> Stopping<Option<Head>> {
     let mut types = Vec::new();
     let mut locals = Vec::new();
@@ -2847,17 +2966,41 @@ fn read_head<'s>(
         }
         result = check.result(&telescope)?;
     }
-    // A binder the result reads is fixed. One that later binders read is
-    // compared, and those are its dependents, which a congruence takes
-    // with it: a proposition is skipped, and a binder whose type reads
-    // earlier ones that are not fixed is a cast position, where the
-    // argument of one call is cast to the type of the other's
-    // (`language/theory.md`, the field whose type mentions earlier fields).
+    // A constructor: its type, its number and how many of its binders are
+    // the parameters of its type.
+    let constructor = match declaration {
+        luminus_rules::terms::Declaration::Constructor { former, number, .. } => {
+            let former_declaration = match block {
+                Some(block) => block.declaration(former),
+                None => check.writer().declaration(former),
+            };
+            let Some(luminus_rules::terms::Declaration::Former {
+                parameters: count, ..
+            }) = former_declaration
+            else {
+                return Ok(None);
+            };
+            Some((former, number, (count as usize).min(types.len())))
+        }
+        _ => None,
+    };
+    // A binder the result reads is fixed: of a constructor, the
+    // parameters of its type, since the indices its result reads are those
+    // of the type its node is read at, which its head holds (`head_of`).
+    // One that later binders read is compared, and those are its
+    // dependents, which a congruence takes with it: a proposition is
+    // skipped, and a binder whose type reads earlier ones that are not
+    // fixed is a cast position, where the argument of one call is cast to
+    // the type of the other's (`language/theory.md`, the field whose type
+    // mentions earlier fields).
     let mut propositions = Vec::with_capacity(types.len());
     let mut fixed = Vec::with_capacity(types.len());
     for (position, type_) in types.iter().enumerate() {
         propositions.push(check.is_proposition(*type_)?);
-        fixed.push(check.names_any_through(result, &[locals[position]], &[])?);
+        fixed.push(match constructor {
+            Some((_, _, parameters)) => position < parameters,
+            None => check.names_any_through(result, &[locals[position]], &[])?,
+        });
     }
     let mut positions = Vec::with_capacity(types.len());
     let mut dependents = vec![Vec::new(); types.len()];
@@ -2887,23 +3030,21 @@ fn read_head<'s>(
         });
     }
     let mut parameters = 0;
-    let constructor = match declaration {
-        luminus_rules::terms::Declaration::Constructor { former, number, .. } => {
-            let former_declaration = match block {
-                Some(block) => block.declaration(former),
-                None => check.writer().declaration(former),
-            };
-            let Some(luminus_rules::terms::Declaration::Former {
-                parameters: count, ..
-            }) = former_declaration
-            else {
-                return Ok(None);
-            };
-            parameters = (count as usize).min(types.len());
+    let mut kind = Calls::Member(import);
+    let constructor = match constructor {
+        Some((former, number, count)) => {
+            parameters = count;
             let former_key = (key.0, former);
             let next = reader.formers.len() as u32;
             let of = *reader.formers.entry(former_key).or_insert(next);
             let quotient = reader.quotient == Some(former_key);
+            // The congruence of two values of a constructor is the row of
+            // their equality where the row is the tuple of their fields: not
+            // of a quotient, whose classes are one by its relation, nor of a
+            // proposition, whose values are one.
+            if !quotient && !check.is_proposition(result)? {
+                kind = Calls::Constructor { import, indexed };
+            }
             let fields: Vec<bool> = (0..types.len()).map(|at| at >= parameters).collect();
             let mut taken_apart = Vec::with_capacity(types.len());
             for at in 0..types.len() {
@@ -2919,7 +3060,7 @@ fn read_head<'s>(
                 taken_apart,
             })
         }
-        _ => None,
+        None => None,
     };
     let head = reader.closure.head(HeadForm {
         positions,
@@ -2927,7 +3068,7 @@ fn read_head<'s>(
     });
     debug_assert_eq!(head.0 as usize, reader.callees.len());
     reader.callees.push(Callee {
-        kind: Calls::Member(import),
+        kind,
         parameters,
         dependents,
     });
@@ -3246,8 +3387,10 @@ fn written_step(
 
 /// The congruence of two calls of one head whose arguments differ at the
 /// positions of `proofs`, each with the place of the step that proves
-/// its two arguments equal: `congruence` over the function of one
-/// argument, in turn for each, joined by `transitivity`.
+/// its two arguments equal: of two values of one constructor or two
+/// tuples, the row of their equality (`congruence_of_fields`); of a call
+/// of a member, `congruence` over the function of one argument, in turn
+/// for each, joined by `transitivity`.
 fn congruence(
     check: &mut Searching<'_>,
     reader: &Reader,
@@ -3261,8 +3404,8 @@ fn congruence(
     let (_, right_arguments) = reader.closure.applied(right).expect("a call");
     let import = match reader.callees[head.0 as usize].kind {
         Calls::Member(import) => import,
-        Calls::Tuple => {
-            return congruence_of_tuples(check, reader, lemmas, writing, left, right, proofs);
+        Calls::Constructor { .. } | Calls::Tuple => {
+            return congruence_of_fields(check, reader, lemmas, writing, (left, right), proofs);
         }
         Calls::Seen { element, count } => {
             return congruence_of_seen(
@@ -3344,7 +3487,7 @@ fn congruence_of_seen(
     Ok(writing.push(type_, value))
 }
 
-/// The congruence of two calls of one head where a proposition among
+/// The congruence of two calls of one member where a proposition among
 /// its arguments reads an argument that differs (`language/proofs.md`,
 /// Decided equality: `nth(items, i, p)` and `nth(items, j, q)` are equal
 /// where `i` and `j` are): `congruence` over the function of the tuple
@@ -3401,9 +3544,7 @@ fn congruence_of_tuple(
     // The function of the tuple: the call at its fields. Its binder is
     // named by a variable, and the body is written over it as parts.
     let whole = check.proof_name();
-    let Some(head_value) = head_alone(check, value_of(left), import)? else {
-        return Err(luminus_rules::Wrong::malformed().into());
-    };
+    let head_value = head_alone(check, value_of(left), import)?;
     let arguments: Vec<Part> = left_values
         .iter()
         .enumerate()
@@ -3487,48 +3628,112 @@ fn congruence_of_tuple(
     Ok(writing.push(type_, value))
 }
 
-/// The congruence of two tuples of one tuple type: the tuple of the
-/// equalities of their fields, which is what `Equal` at a tuple type is,
-/// each the proof of fields that differ or `.Reflexivity`.
-fn congruence_of_tuples(
+/// The congruence of two values of one constructor, or of two tuples of
+/// one tuple type: the row of their equality, the tuple of the
+/// equalities of their fields, each under the fields before it
+/// (`language/theory.md`, Equality). Each is the proof of two fields that
+/// differ, or `.Reflexivity` at the right side's field: the same field,
+/// or two proofs of one proposition, whose equality is `Unit`. The
+/// parameters of a constructor are its type's, and no field. This is the
+/// one congruence that types at a `type` with an index: the constructor
+/// over a variable would be a value of the type at another index. A side
+/// that is not written with the constructor is read by its fields; where
+/// neither is and the type reaches itself the row stays closed, so the
+/// left side of a `type` with no index is stated as its constructor at
+/// its fields, which it converts with (Eta). O(the fields).
+fn congruence_of_fields(
     check: &mut Searching<'_>,
     reader: &Reader,
     lemmas: &Lemmas,
     writing: &mut Writing,
-    left: Node,
-    right: Node,
+    (left, right): (Node, Node),
     proofs: &[(u32, usize)],
 ) -> Stopping<usize> {
-    let (_, left_arguments) = reader.closure.applied(left).expect("a tuple");
-    let (_, right_arguments) = reader.closure.applied(right).expect("a tuple");
-    let mut fields = Vec::with_capacity(left_arguments.len());
-    for (position, (&one, &other)) in left_arguments.iter().zip(right_arguments).enumerate() {
+    let (head, left_arguments) = reader.closure.applied(left).expect("a call");
+    let (_, right_arguments) = reader.closure.applied(right).expect("a call");
+    let callee = &reader.callees[head.0 as usize];
+    let parameters = callee.parameters;
+    let value_of = |at: Node| reader.nodes[at.0 as usize].value;
+    let mut fields = Vec::with_capacity(left_arguments.len() - parameters);
+    for position in parameters..left_arguments.len() {
         match proofs.iter().find(|&&(at, _)| at as usize == position) {
             Some(&(_, proof)) => fields.push(Part::Step(proof)),
             None => {
-                // The same field, or two proofs of one proposition.
-                let read = &reader.nodes[if one == other { one } else { other }.0 as usize];
+                let read = &reader.nodes[right_arguments[position].0 as usize];
                 let (of, value) = (read.type_, read.value);
-                let type_ = luminus_checker_asking::unify::applied(
-                    check,
-                    luminus_rules::Callee::Member(lemmas.equal),
-                    &[of, value, value],
-                )?
-                .0;
-                let reflexivity = luminus_checker_asking::unify::constructor_fields(
-                    check,
-                    type_,
-                    ConstructorNumber::ONLY,
-                    &[],
-                )?
-                .and_then(|at| at.value)
-                .ok_or(luminus_rules::Wrong::malformed())?;
-                fields.push(Part::Value(reflexivity));
+                fields.push(Part::Value(reflexivity_at(check, lemmas, of, value)?));
             }
         }
     }
-    let type_ = equation_of(check, reader, lemmas, left, right)?;
+    // The type the row is of: where the left side is written, the type its
+    // constructor gives at its arguments, since the type a node is read at
+    // may wait on an unknown that the proof is to fix, as where a cast is
+    // proposed; a value read by its fields was read at a type known.
+    let mut left_value = value_of(left);
+    let written = written_with_constructor(check, left_value)?;
+    let of = match (callee.kind, reader.nodes[left.0 as usize].callee) {
+        (Calls::Constructor { .. }, Some(constructor)) if written => {
+            let mut telescope = check.telescope(constructor)?;
+            for &argument in left_arguments {
+                luminus_checker_asking::unify::give_fitted(
+                    check,
+                    &mut telescope,
+                    value_of(argument),
+                )?;
+            }
+            check.result(&telescope)?
+        }
+        _ => reader.nodes[left.0 as usize].type_,
+    };
+    if let Calls::Constructor { indexed: false, .. } = callee.kind
+        && !written
+    {
+        let number = reader
+            .closure
+            .head_form(head)
+            .constructor
+            .as_ref()
+            .ok_or(luminus_rules::Wrong::malformed())?
+            .number;
+        let field_values: Vec<Value> = left_arguments[parameters..]
+            .iter()
+            .map(|&at| value_of(at))
+            .collect();
+        left_value =
+            luminus_checker_asking::unify::constructor_fields(check, of, number, &field_values)?
+                .and_then(|at| at.value)
+                .ok_or(luminus_rules::Wrong::malformed())?;
+    }
+    let type_ = luminus_checker_asking::unify::applied(
+        check,
+        luminus_rules::Callee::Member(lemmas.equal),
+        &[of, left_value, value_of(right)],
+    )?
+    .0;
     Ok(writing.push(type_, Part::Tuple(fields)))
+}
+
+/// `.Reflexivity` of a value at its type.
+fn reflexivity_at(
+    check: &mut Searching<'_>,
+    lemmas: &Lemmas,
+    of: Value,
+    value: Value,
+) -> Stopping<Value> {
+    let type_ = luminus_checker_asking::unify::applied(
+        check,
+        luminus_rules::Callee::Member(lemmas.equal),
+        &[of, value, value],
+    )?
+    .0;
+    Ok(luminus_checker_asking::unify::constructor_fields(
+        check,
+        type_,
+        ConstructorNumber::ONLY,
+        &[],
+    )?
+    .and_then(|at| at.value)
+    .ok_or(luminus_rules::Wrong::malformed())?)
 }
 
 /// The congruence of a field of two values: `congruence` over the
@@ -3576,24 +3781,20 @@ fn congruence_of_field(
 }
 
 /// The head of a call alone, unapplied: for a call of a definition the
-/// mention the call holds, which is no new mention; for a member that
-/// never unfolds, its mention. None for any other value.
-fn head_alone(check: &mut Searching<'_>, call: Value, import: Import) -> Stopping<Option<Value>> {
-    match check.force(call)? {
-        Value::Neutral(neutral) => {
-            let shape = check.neutral(neutral);
-            Ok(shape.of.map(Value::Neutral))
-        }
-        Value::Rigid(_) => Ok(Some(
-            luminus_checker_asking::unify::applied(
-                check,
-                luminus_rules::Callee::Member(import),
-                &[],
-            )?
-            .0,
-        )),
-        _ => Ok(None),
+/// mention the call holds, which is no new mention; for any other head
+/// the closure reads as a member, its mention: a member that never
+/// unfolds at its arguments, and a constructor of a proposition or of a
+/// quotient.
+fn head_alone(check: &mut Searching<'_>, call: Value, import: Import) -> Stopping<Value> {
+    if let Value::Neutral(neutral) = check.force(call)?
+        && let Some(of) = check.neutral(neutral).of
+    {
+        return Ok(Value::Neutral(of));
     }
+    Ok(
+        luminus_checker_asking::unify::applied(check, luminus_rules::Callee::Member(import), &[])?
+            .0,
+    )
 }
 
 /// A call as a congruence reads it: its member, the type of its head at
@@ -4051,7 +4252,9 @@ fn cycle_refuted(
     let mut terms = Vec::with_capacity(cycle.len());
     for &(constructor, position) in cycle.iter().rev() {
         let (head, arguments) = reader.closure.applied(constructor).expect("a constructor");
-        let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
+        let (Calls::Member(import) | Calls::Constructor { import, .. }) =
+            reader.callees[head.0 as usize].kind
+        else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
         let mut values: Vec<Value> = arguments.iter().map(|&at| value_of(reader, at)).collect();
@@ -4140,7 +4343,9 @@ fn cycle_refuted(
             }
         };
         // `c_k == t_k`, by congruence at the field.
-        let Calls::Member(import) = reader.callees[head.0 as usize].kind else {
+        let (Calls::Member(import) | Calls::Constructor { import, .. }) =
+            reader.callees[head.0 as usize].kind
+        else {
             return Err(luminus_rules::Wrong::malformed().into());
         };
         let callee_type = reader.nodes[constructor.0 as usize]

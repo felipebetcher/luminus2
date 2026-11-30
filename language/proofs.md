@@ -323,6 +323,16 @@ hypothesis: the closure uses what a program calls, and instantiates none.
 - A field `e.f` whose type does not depend on the value is the function that
   takes the field, applied to `e`. A hypothesis `Equal(e, (a, b))` says
   `Equal(e.f, a)` of each such field.
+- Two values built by one constructor at one type are equal where their
+  fields are, as `Equal` reads them
+  ([Conversion and equality](theory.md#conversion-and-equality), Equality):
+  the type fixes the parameters and the indices of the constructor, so a
+  field its result reads is compared as any other. A value of a tuple type,
+  or of a `type` of one constructor with an index or none, is read as that
+  constructor at its fields: with `Q = type { (x: Natural, small: x < 10) }`,
+  `a.x == b.x` gives `a == b`, and the proofs are one. The equation of its
+  indices a value holds is not read: with `b: I(k)`, a field of `b` that the
+  index fixes is not known equal to `k`, which a `match` on `b` gives.
 - No congruence is taken under a call that is no term (rule 6 of
   [Rules](theory.md#rules)).
 

@@ -1,0 +1,67 @@
+//~ RULE proofs.md#decided-equality
+//~ RULE proofs.md#decided-equality/constructors
+// proofs.md, Decided equality: two values built by one constructor are
+// equal where their fields are, and a proposition among the fields is
+// skipped, its two proofs being one. A value of a `type` of one
+// constructor is read as that constructor at its fields, as `Equal`
+// reads it (theory.md, Equality). Where a field whose type reads another
+// field differs, it is cast along the equation and compared.
+
+// One field of data and a proof that reads it.
+Q = type { (x: Natural, small: x < 10) };
+
+with_proof = function (a: Q, b: Q, sx: a.x == b.x) -> a == b { _ };
+with_proof_unknown = function (a: Q, b: Q) -> a == b { _ }; //~ ERROR LUS3002
+
+written = function (n: Natural, m: Natural, p: n < 10, r: m < 10, same: n == m) -> Q.(x = n, small = p) == Q.(x = m, small = r) { _ };
+written_unknown = function (n: Natural, m: Natural, p: n < 10, r: m < 10) -> Q.(x = n, small = p) == Q.(x = m, small = r) { _ }; //~ ERROR LUS3002
+
+// The same value written with the constructor on one side and a variable
+// on the other.
+one_side = function (n: Natural, p: n < 10, b: Q, same: n == b.x) -> Q.(x = n, small = p) == b { _ };
+one_side_unknown = function (n: Natural, p: n < 10, b: Q) -> Q.(x = n, small = p) == b { _ }; //~ ERROR LUS3002
+
+// The field equal by the arithmetic.
+by_numbers = function (a: Q, b: Q, c: Natural, one: a.x == c + 1, other: b.x == 1 + c) -> a == b { _ };
+
+// Two fields of data, each with a proof: equal where both are.
+R = type { (x: Natural, px: x < 10, y: Natural, py: y < 10) };
+
+both = function (a: R, b: R, sx: a.x == b.x, sy: a.y == b.y) -> a == b { _ };
+first_only = function (a: R, b: R, sx: a.x == b.x) -> a == b { _ }; //~ ERROR LUS3002
+second_only = function (a: R, b: R, sy: a.y == b.y) -> a == b { _ }; //~ ERROR LUS3002
+
+// A proof that reads two fields.
+S = type { (low: Natural, high: Natural, ordered: low <= high) };
+
+ordered = function (a: S, b: S, sl: a.low == b.low, sh: a.high == b.high) -> a == b { _ };
+ordered_high_only = function (a: S, b: S, sh: a.high == b.high) -> a == b { _ }; //~ ERROR LUS3002
+
+// Two proofs, the second reading two fields with `<`.
+T = type { (x: Natural, y: Natural, small: x < 10, below: x < y) };
+
+two_proofs = function (a: T, b: T, sx: a.x == b.x, sy: a.y == b.y) -> a == b { _ };
+two_proofs_unknown = function (a: T, b: T, sx: a.x == b.x) -> a == b { _ }; //~ ERROR LUS3002
+
+// A field of data whose type reads the field before it.
+Sized = type (n: Natural) { public (value: Natural) };
+D = type { (n: Natural, s: Sized(n)) };
+
+dependent = function (a: D, b: D, sn: a.n == b.n, sv: a.s.value == b.s.value) -> a == b { _ };
+dependent_unknown = function (a: D, b: D, sn: a.n == b.n) -> a == b { _ }; //~ ERROR LUS3002
+dependent_written = function (k: Natural, j: Natural, v: Natural, same: k == j) -> D.(n = k, s = Sized(k).(v)) == D.(n = j, s = Sized(j).(v)) { _ };
+
+// Equal records give equal fields.
+fields_of = function (a: Q, b: Q, same: a == b) -> a.x == b.x { _ };
+
+// Through a call: equal records give equal calls.
+external Name: free Type;
+external named: function (q: Q) -> Name;
+
+called = function (a: Q, b: Q, sx: a.x == b.x) -> Equal(named(q = a), named(q = b)) { _ };
+called_unknown = function (a: Q, b: Q) -> Equal(named(q = a), named(q = b)) { _ }; //~ ERROR LUS3002
+
+// A cast along the equation of two records.
+Boxed = type (q: Q) { (value: Natural) };
+
+cast_along = function (a: Q, b: Q, sx: a.x == b.x, v: Boxed(a)) -> Boxed(b) { v };

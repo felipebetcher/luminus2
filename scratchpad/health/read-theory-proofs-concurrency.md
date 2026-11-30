@@ -137,11 +137,10 @@ already in `rules.md`. No probe.
 
 ### Found on the way
 
-Decided equality at a record with a proof field is a fault:
+Decided equality at a record with a proof field,
 `Q = type { (x: Natural, small: x < 10) }`, `a.x == b.x` proving
-`a == b`, is **LUS9003** ("the checker wrote a term its own rules
-refuse: Malformed"). The same record with no proof field is accepted.
-Probe `proofs-decided-arithmetic-terms.lus` `with_proof`.
+`a == b`, is accepted (probe `proofs-decided-arithmetic-terms.lus`
+`with_proof`; `tests/equality/records_with_proofs.lus`).
 
 ### What was not read
 
@@ -705,12 +704,7 @@ of a hole decided while the instance still waits was not built as a probe.
 | Two atoms of one type are one unknown when they convert, and so are two calls of one operation on arguments that convert (187-188) | `atom_keys.rs` | `products` |
 
 **Verdict: whole.** A view is read of every type whose former has an
-instance of `View` in the table, applied or taking no argument. Found on
-the way, outside this rule: decided equality at a record with a proof field
-(`Q = type { (x: Natural, small: x < 10) }`, `a.x == b.x` proves
-`a == b`) is **LUS9003**, a fault ("the checker wrote a term its own rules
-refuse: Malformed"), probe `with_proof`; the same record with no proof
-field is accepted.
+instance of `View` in the table, applied or taking no argument.
 
 ### `proofs.md#decided-arithmetic/hypotheses`
 
@@ -840,15 +834,16 @@ reader and the proof are `checker_search/src/equality.rs` (module comment
 
 **Verdict: whole.** An argument of a type with a view is shared through
 the view as an argument of a number is. A split on the numbers of two
-values of a `type` with a proof field reaches the fault of `with_proof`
-in the branch where they are equal (`proofs.md#decided-arithmetic/terms`,
-above): `counter_unrelated` in `scratchpad/specification/failing.md`.
+values of a `type` with a proof field makes them one by their fields in
+the branch where the numbers are equal, and the goal fails, LUS3002, in
+the other (`counter_unrelated`, `tests/arithmetic/view_shared_with_equality.lus`).
 
 ### `proofs.md#decided-equality/constructors`
 
 | Case of the text | Code that decides it | Probe |
 |---|---|---|
-| These hold of every `type`, one with an index too (344-345) | the reader takes a constructor of any former (`equality.rs:2770-2805`, `Constructor { of, number, fields, taken_apart }`) | `proofs-decided-equality-constructors.lus` `indexed`, `disjoint` (at `Vector(n)`, `Pick(n)`) accepted |
+| These hold of every `type`, one with an index too (344-345) | the reader takes a constructor of any former (`equality.rs`, `read_head`, `Constructor { of, number, fields, taken_apart }`); a constructor of a `type` with an index has a head for each run of the indices of the type its node is read at, so the fields its result reads are compared (`head_of`), and a value of a `type` of one constructor with an index is read by its fields (`eta`) | `proofs-decided-equality-constructors.lus` `indexed`, `disjoint` (at `Vector(n)`, `Pick(n)`) accepted; tests `equality/constructors_with_an_index.lus` |
+| Two values built by one constructor at one type are equal where their fields are, a proposition among them skipped; a record read by its fields; the equation of an index not read | `equality.rs`, `congruence_of_fields` (the proof is the row of their equality, as two tuples'), `eta` | tests `equality/records_with_proofs.lus`, `constructors_with_proofs.lus`, `constructors_with_an_index.lus` |
 | A function call is not injective, but for the inversion (346-347) | calls are heads with no injectivity in `closure.rs` | tests `equality/decided_errors.lus` (`not_injective`) |
 | Constructors are injective, except `.Class`; one side written or computing to it; of each field whose type depends on no other field, and again of a field written with a constructor (349-354) | `equality.rs:2787-2793` (`taken_apart`: not for the quotient, not for a field whose type names an earlier one); `closure.rs:571-607` (`constructors_meet`); `reduced` 846 (a side computing to it) | `computing` (`wrap(a)` against `.Some(b)`) accepted; tests |
 | Constructors are disjoint (355-356) | `closure.rs` `constructors_meet` (a `Conflict`) | `disjoint` accepted |

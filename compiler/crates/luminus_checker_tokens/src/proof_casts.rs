@@ -107,7 +107,7 @@ pub fn cast_over<'s, L: crate::layer::ReachesTokens<'s>>(
                     to_side,
                     asked(expected)?,
                 )?),
-                ApPart::Proof => proved(check.tokens(), proof),
+                ApPart::Proof => proved(check.tokens(), proof, [of, from_side, to_side]),
             })
         }
         CastPart::Value => {
@@ -169,14 +169,43 @@ pub(crate) fn family_of(
     with_its_type(check, family?, began)
 }
 
-/// A proof in scope, by the rule of a variable where it is one, and
-/// written back and typed by the rules otherwise.
-pub(crate) fn proved(check: &mut Tokens<'_>, proof: Value) -> Stopping<Typed> {
+/// A proof that the two sides of `equation`, `[of, one, other]`, are
+/// equal: one in scope by the rule of a variable where it is one; a value
+/// that waits, a call or a field, written back and typed by the rules,
+/// which states its sides in either order; and a value written out, as
+/// the tuple of the equalities of the fields of two values of one
+/// constructor or a function of a pointwise equality, which has no type
+/// of its own, written back at the `Equal` of the sides in that order, as
+/// the decider that found it was asked.
+pub(crate) fn proved(
+    check: &mut Tokens<'_>,
+    proof: Value,
+    equation: [Value; 3],
+) -> Stopping<Typed> {
     match check.force(proof)? {
         Value::Local(local) if check.state.locals().contains_key(&local) => {
             Ok(check.variable(Fresh::NEW, local)?)
         }
-        _ => Ok(check.written_typed(proof)?),
+        Value::Local(_) | Value::Neutral(_) => Ok(check.written_typed(proof)?),
+        _ => {
+            let Some(goal) = luminus_checker_asking::library::role_value(
+                check,
+                luminus_names::role_table::Role::Equal,
+            )?
+            else {
+                return Ok(check.written_typed(proof)?);
+            };
+            let goal = luminus_checker_asking::unify::applied(
+                check,
+                luminus_rules::Callee::Value(goal),
+                &equation,
+            )?
+            .0;
+            let expected = check.as_type(goal)?;
+            Ok(luminus_checker_asking::unify::written_back(
+                check, proof, expected,
+            )?)
+        }
     }
 }
 
