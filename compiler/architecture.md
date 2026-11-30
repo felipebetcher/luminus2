@@ -60,12 +60,15 @@ what each judgment answered. `Judged::admit` refuses a block where one
 refused or where a statement that failed left a member, and otherwise
 freezes it and admits it by what the check kept against what the block
 states, by lookups and with no walk of the terms (`admitted.rs`). A
-block the checker said an error about is given up
-(`Judged::give_up`). Every block the block imports
+block the checker said an error about is refused there too: every error
+the checker says passes one door (`CheckerState::say`), which notes it
+on what the check lent it (`ErrorsSaid`), and `admit` takes the note
+back. Every block the block imports
 stood; what it states it read in a role is the member the rows of its
 scope answer, for every row its rules asked; and the levels its check
 kept, which the block states from then on, stand with the ranks found
-(`luminus_levels`, `LevelsKept::state`). It is admitted before it is
+(`luminus_levels`, `LevelsKept::state`); and each lemma it holds that
+states a rule of computation is one (Rules of computation). It is admitted before it is
 shared, and given back shared. What must read only blocks that stood, as
 the backend, takes an `Admitted`. What a block gives the file
 (`luminus_names`, `CheckedBlock`) holds the `Admitted` of a block that
@@ -852,9 +855,11 @@ before it, so no rule is read inside the block of its lemma.
 
 The rules check nothing of what keeps conversion a decision: that a
 rule ends, that its critical pairs with the other rules join and that it
-joins the definitions are asked by the checker where the lemma is
-declared (`luminus_rules`, `rule_stands.rs`), with the rules in scope
-and the order of the definitions, which no block holds. The rules of a
+joins the definitions are asked where the block of the lemma is
+admitted (`luminus_rules`, `rule_stands.rs`, `Lemmas`), with the rules
+in scope and the order of the definitions, which no block holds and the
+checker gives as data: a block whose lemma states no rule does not
+stand, so no block stands over it. The rules of a
 file keep, beside the trees, the statuses under which each of its rules
 ends, so a member has one status in every rule. A set of rules that does
 not end reaches the bound of a check, which refuses.

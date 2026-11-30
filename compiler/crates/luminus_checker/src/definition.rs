@@ -26,11 +26,14 @@
 //!
 //! Where the block ends the rules run every judgment it owes there
 //! (`Check::block_ends`), which takes the check: what they refuse is said
-//! here, over the check that ended (`Judged`), and the block is given up
-//! where an error was said (`Judged::give_up`), or admitted by the rules,
-//! which freeze it and state the levels the check kept
-//! (`Judged::admit`); a refusal of the admission is LUS7001 at
-//! the member refused. The check writes a site on each sort and on each
+//! here, over the check that ended (`Judged`), and the rules freeze the
+//! block and admit it, stating the levels the check kept, or refuse it
+//! (`Judged::admit`): a block where an error was said is refused by the
+//! rules' note of the errors said (`ErrorsSaid`), which every error said
+//! passes, and one whose lemma states no rule by the admission, which
+//! asks each lemma (`Lemmas`). A refusal of the admission where nothing
+//! was said is LUS7001 at the member refused, and a lemma that states no
+//! rule LUS2051. The check writes a site on each sort and on each
 //! mention of a block that has a level, and none on a mention of a block
 //! with none. A cycle of levels is LUS2006 at the place the site that
 //! closes it was written (`admission_refused`).
@@ -66,8 +69,7 @@ use luminus_rules::terms::{
     Read, Site, TagWidth,
 };
 use luminus_rules::{
-    Admissions, Check, Fresh, Limits, NotFrozen, Refused, Region, Rule, RuleRefused, Typed, Value,
-    Wrong, rule_stands,
+    Admissions, Check, Fresh, Limits, NotFrozen, Refused, Region, RuleRefused, Typed, Value, Wrong,
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
 
@@ -177,27 +179,30 @@ pub fn check_block<'s>(
     let first = statements[source.statements[0] as usize];
     // The levels of the block are what its rules ask of them.
     let ranks = luminus_levels::LeastRanks::new(limits.steps);
+    // The rules of the lemmas of the blocks of the file before this one
+    // and of the modules below that state one; the members of the file,
+    // of the modules of the blocks it reads and of the modules of roles
+    // below by the row a rule asks them by.
+    let mut rules_check = Check::new(
+        region,
+        limits,
+        ranks,
+        luminus_rules::InForceForBlock {
+            rules: names.rules_in_force(program),
+            rows: names.rows_in_force(program),
+        },
+    );
+    let errors_said = rules_check
+        .errors_said()
+        .expect("a check made now has lent nothing");
     let mut check = Walking::new(
         luminus_checker_tokens::layer::Tokens::new(luminus_checker_search::layer::Searching::new(
             luminus_checker_asking::layer::Asking::new(Checker {
-                // The rules of the lemmas of the blocks of the file before
-                // this one and of the modules below that state one; the
-                // members of the file, of the modules of the blocks it
-                // reads and of the modules of roles below by the row a
-                // rule asks them by.
-                rules: Check::new(
-                    region,
-                    limits,
-                    ranks,
-                    luminus_rules::InForceForBlock {
-                        rules: names.rules_in_force(program),
-                        rows: names.rows_in_force(program),
-                    },
-                ),
+                rules: rules_check,
                 state: CheckerState::new(
                     first,
                     (names, program),
-                    admissions,
+                    (admissions, errors_said),
                     &luminus_checker_search::deciders::DECIDED,
                 ),
             }),
@@ -243,29 +248,47 @@ pub fn check_block<'s>(
         state,
     };
     block_end_said(&mut ended, &mut walked, statements);
-    // A block that said an error does not stand, whichever stage said it,
-    // and one that mentions a name with no type: what mentions it rests
-    // on that.
-    let said = ended
-        .state
-        .said()
-        .iter()
-        .any(|diagnostic| diagnostic.code.severity() == luminus_diagnostics::Severity::Error);
-    let given_up = said || !walked.logs.not_checked.is_empty();
+    // Where the block said an error, or a definition mentions a name with
+    // no type, what the admission refuses was said already: the rules
+    // refuse it, and nothing more is said of it.
+    let reported =
+        !walked.logs.not_checked.is_empty()
+            || ended.state.said().iter().any(|diagnostic| {
+                diagnostic.code.severity() == luminus_diagnostics::Severity::Error
+            });
     let shapes = std::mem::take(&mut walked.shapes);
     let sites_made = luminus_rules::Reads::sites_made(&ended.rules).to_vec();
     // Each `type` that nothing binds, with its constructors, is set apart
     // in a block of its own where it mentions no other member, and is
     // that shape's block of the run (`Check::shape_apart`).
+    // What the lemmas of the block are asked against, where it is
+    // admitted (`Lemmas`): the place of each block of another module it
+    // reads, one lookup for each.
+    let header = names.header();
+    let elsewhere = luminus_rules::Reads::writer(&ended.rules)
+        .imports()
+        .map(|block| Arc::as_ptr(block) as usize)
+        .filter(|address| !names.holds(*address))
+        .filter_map(|address| {
+            let module = program.home(address)?;
+            let (height, name) = module.order();
+            let place = module.names().order().get(&address).copied().unwrap_or(0);
+            Some((address, ((height, Arc::<str>::from(name)), place)))
+        })
+        .collect();
+    let lemmas = luminus_rules::Lemmas {
+        file: names.rules(),
+        beyond: program.rules(),
+        module: (header.height, Arc::from(header.name.as_str())),
+        file_blocks: names.order(),
+        elsewhere,
+    };
     let Checker {
         rules: judged,
         state,
     } = ended;
-    let mut run = state;
-    let (frozen, region) = match given_up {
-        true => judged.give_up(&shapes),
-        false => judged.admit(run.admissions(), &shapes),
-    };
+    let mut run = state.into_ended();
+    let (frozen, region) = judged.admit(run.admissions, &shapes, run.errors_said, &lemmas);
     let set_apart: Vec<(Arc<Block>, Vec<Member>)> = frozen
         .as_ref()
         .answer()
@@ -274,8 +297,11 @@ pub fn check_block<'s>(
         .into_iter()
         .map(|at| (Arc::clone(&shapes[at].1), shapes[at].0.clone()))
         .collect();
-    let mut run = run.into_ended();
-    // A block of no member is none.
+    // A block of no member is none, and stands where the rules admit it.
+    let stood = frozen
+        .as_ref()
+        .answer()
+        .is_some_and(|frozen| frozen.shown.admitted.as_ref().answer().is_some());
     let frozen = (!run.places.is_empty()).then_some(frozen);
     let roles_read = std::mem::take(&mut run.roles_read);
     let roles = std::mem::take(&mut run.roles);
@@ -291,7 +317,7 @@ pub fn check_block<'s>(
     let mut said = Set::default();
     diagnostics.retain(|diagnostic| said.insert((diagnostic.code, diagnostic.place)));
     let mut rules = Vec::new();
-    let mut whole = !given_up;
+    let mut whole = stood;
     // The members that stay are numbered anew, and what names them follows.
     let mut members: Vec<Option<Member>> = Vec::new();
     let block = match frozen {
@@ -309,15 +335,20 @@ pub fn check_block<'s>(
                     *member = member.and_then(|member| members[member.index()]);
                 }
             }
-            // A block that stands so far is admitted before it is
-            // shared: it states the levels its check kept, with the
-            // ranks found here, or the admission says why not.
+            // A block that stands is admitted before it is shared: it
+            // states the levels its check kept, with the ranks found
+            // here, and each lemma of it states a rule, or the admission
+            // says why not.
             let shown = frozen.shown;
             let admitted = match shown.admitted {
-                Ok(admitted) => Some(admitted),
+                Ok(admitted) => {
+                    rules = shown.rules;
+                    Some(admitted)
+                }
                 Err(refused) => {
-                    if !given_up {
-                        whole = false;
+                    if let Some((member, refused)) = &shown.no_rule {
+                        diagnostics.push(no_rule(names, refused, run.places[member.index()]));
+                    } else if !reported {
                         diagnostics.extend(admission_refused(
                             refused,
                             shown.blamed,
@@ -329,93 +360,7 @@ pub fn check_block<'s>(
                     None
                 }
             };
-            let block = shown.block;
-            // A lemma that states a rule of computation is asked what
-            // keeps conversion a decision, with the rules in force
-            // where it is declared.
-            if whole {
-                // The rules of the lemmas of the block before each, beside
-                // those of the file.
-                let mut in_block = names.rules().clone();
-                for member in block.members() {
-                    if !Rule::is_stated(&block, member) {
-                        continue;
-                    }
-                    let own = names.order().len() as u32;
-                    // A definition stands above those of the modules
-                    // before its own in the order of the modules, then
-                    // above those of the blocks before its own.
-                    let header = &names.header();
-                    let own_module = (header.height, Arc::<str>::from(header.name.as_str()));
-                    let precedence = |of: &Arc<Block>, member: Member| {
-                        let address = Arc::as_ptr(of) as usize;
-                        let (module, place) = if Arc::ptr_eq(of, &block) {
-                            (own_module.clone(), own)
-                        } else if let Some(place) = names.order().get(&address) {
-                            (own_module.clone(), *place)
-                        } else {
-                            let home = program.home(address);
-                            let module = home.map_or((0, Arc::from("")), |module| {
-                                let (height, name) = module.order();
-                                (height, Arc::from(name))
-                            });
-                            (
-                                module,
-                                home.and_then(|module| module.names().order().get(&address))
-                                    .copied()
-                                    .unwrap_or(0),
-                            )
-                        };
-                        (
-                            module,
-                            place,
-                            of.written(member).map_or(0, |written| written.defined),
-                        )
-                    };
-                    let own = |symbol: luminus_rules::Symbol| {
-                        let at = symbol.block();
-                        at == 0 || at == Arc::as_ptr(&block) as usize || names.holds(at)
-                    };
-                    let stood = rule_stands(
-                        &block,
-                        member,
-                        &in_block,
-                        program.rules(),
-                        &own,
-                        &precedence,
-                        limits,
-                    );
-                    // A rule is stated in the file of the head of its
-                    // left side.
-                    match stood {
-                        Ok(stood) if own(stood.rule.head()) => {
-                            in_block = in_block.with(Arc::clone(&stood.rule));
-                            if let Some(order) = &stood.order {
-                                in_block = in_block.ordered(Arc::clone(order));
-                            }
-                            rules.push(stood);
-                        }
-                        Ok(_) => {
-                            whole = false;
-                            diagnostics.push(Diagnostic::new(
-                                Code::LemmaIsNoRuleOfComputation,
-                                run.places[member.index()],
-                                Message::new(
-                                    "its left side is a call of a definition of another \
-                                         module: a rule is stated in the file of that \
-                                         definition, and a lemma about it states `Equal`",
-                                ),
-                            ));
-                        }
-                        Err(refused) => {
-                            whole = false;
-                            let place = run.places[member.index()];
-                            diagnostics.push(no_rule(names, &refused, place));
-                        }
-                    }
-                }
-            }
-            Some((block, admitted))
+            Some((shown.block, admitted))
         }
         Some(Err(NotFrozen::Open)) => {
             whole = false;
@@ -456,8 +401,7 @@ pub fn check_block<'s>(
         None => Vec::new(),
     };
     // A block that stood is the one admitted; one that did not holds no
-    // admission, though it was admitted before a lemma of it was found
-    // to state no rule.
+    // admission.
     let standing = match block {
         Some((_, Some(admitted))) if whole => Standing::Stands(Some(admitted)),
         Some((block, _)) => Standing::Failed(Some(block)),
@@ -591,6 +535,10 @@ fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Pla
             .to_owned(),
         RuleRefused::DoesNotJoin => "its left side computes, by the definitions, to a value \
                                      that does not convert with its right side"
+            .to_owned(),
+        RuleRefused::OfAnotherFile => "its left side is a call of a definition of another \
+                                       module: a rule is stated in the file of that \
+                                       definition, and a lemma about it states `Equal`"
             .to_owned(),
         RuleRefused::Bound(budget) => {
             return Diagnostic::new(

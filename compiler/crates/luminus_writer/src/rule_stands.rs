@@ -1,14 +1,16 @@
 //! What keeps conversion a decision once a lemma is read as a rule of
 //! computation (`language/theory.md`, Rules of computation): LUS2051.
 //!
-//! Whoever proposes a block asks `rule_stands` of each lemma that states
-//! a rule, with the rules in force where the lemma is declared. The
-//! rules never run it: no answer of the rules rests on a rule ending
-//! or on two rules agreeing, since every reading is an equation its
-//! lemma proves (`computation.rs`), and a set of rules that does not end
-//! reaches the bound of a check, which refuses. What is asked needs the
-//! order of the definitions of the program and every rule in scope,
-//! which a block does not hold.
+//! The admission of a block asks `rule_stands` of each lemma of it that
+//! states a rule, with the rules in force where the lemma is declared
+//! (`luminus_rules`, `admitted.rs`, `Lemmas`), so a block whose lemma
+//! states none does not stand. No rule of typing or conversion reads its
+//! answer: no answer of theirs rests on a rule ending or on two rules
+//! agreeing, since every reading is an equation its lemma proves
+//! (`computation.rs`), and a set of rules that does not end reaches the
+//! bound of a check, which refuses. What is asked needs the order of the
+//! definitions of the program and every rule in scope, which a block
+//! does not hold: whoever proposes the block gives them as data.
 //!
 //! **It ends.** The right side is below the left side in the recursive
 //! path order with status (Dershowitz, "Orderings for term-rewriting
@@ -123,6 +125,9 @@ pub enum RuleRefused {
     OfJudgment,
     /// The check passed this budget.
     Bound(luminus_work::run::Budget),
+    /// It stands, but the head of its left side is a definition of
+    /// another file: a rule is stated in the file of that definition.
+    OfAnotherFile,
 }
 
 /// A lemma that is a rule: the rule, and the statuses under which it

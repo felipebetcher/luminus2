@@ -6,8 +6,9 @@ bodies it wrote (`Check::statement_ends`), and the block too: the rules
 run every judgment it owes there (`Check::block_ends`), which takes the
 check, the checker says what they refused, reading the check that
 ended (`Judged`, `Reads`), and the rules freeze and admit it
-(`Judged::admit`), or the checker gives it up where it said an error
-(`Judged::give_up`): nothing walks it again. It reads the
+(`Judged::admit`), which refuses it where the checker said an error
+(`ErrorsSaid`), a statement failed or a lemma states no rule: nothing
+walks it again. It reads the
 writer of the block and writes through the rules alone. It holds no rule of the
 language and writes no term: each part it hands a rule is a `Typed` a
 rule answered, at an `Expected` a rule made, and the rule writes the

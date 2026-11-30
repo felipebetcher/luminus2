@@ -28,4 +28,5 @@ those are `luminus_rules`'.
   proposer applies a member, a function value or a function a record
   holds to values.
 - `rule_stands.rs` is whether a lemma states a rule (LUS2051), which
-  whoever proposes runs once the block is frozen.
+  the admission of its block asks once the block is frozen
+  (`luminus_rules`, `admitted.rs`).

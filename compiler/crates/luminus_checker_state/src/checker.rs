@@ -569,6 +569,9 @@ impl NeverWaits for std::num::ParseFloatError {}
 impl NeverWaits for luminus_rules::Unrefuted {}
 impl NeverWaits for luminus_rules::Mismatched {}
 impl NeverWaits for luminus_rules::NotFrozen {}
+/// Why the rules did not admit a block: a verdict where the block
+/// ends, which waits on nothing.
+impl NeverWaits for luminus_rules::Refused {}
 /// A part a rule handed back, as a cast that was not written does.
 impl<C> NeverWaits for luminus_rules::Typed<C> {}
 /// What a reader says of why it did not read, as words.
@@ -721,6 +724,7 @@ pub struct Mark<'s> {
     locals: TrailMark,
     unknowns: crate::unknowns::Mark,
     logs: crate::logs::Mark,
+    errors_said: luminus_rules::ErrorsSaidMark,
     mentions_untyped: Option<(&'s str, Option<Failure>)>,
     finishing: bool,
     changes: TrailMark,
@@ -795,6 +799,10 @@ pub struct CheckerState<'s> {
     /// The rules of the run, which admits the block of each shape as the
     /// `type` that is it is written (`luminus_checker`, `local.rs`, `unbound_type`).
     pub(crate) admissions: &'s mut luminus_rules::Admissions,
+    /// The rules' note of the errors said of the block, which the one
+    /// door of what is said notes (`say`) and the admission of the block
+    /// takes back (`Judged::admit`), lent by the check as it is made.
+    errors_said: luminus_rules::ErrorsSaid,
 
     pub(crate) scope: Vec<ScopeEntry<'s>>,
     innermost: Map<&'s str, usize>,
@@ -862,12 +870,13 @@ impl<'s> CheckerState<'s> {
     pub fn new(
         statement: Statement<'s>,
         (names, program): (&'s Names, &'s Program),
-        admissions: &'s mut luminus_rules::Admissions,
+        (admissions, errors_said): (&'s mut luminus_rules::Admissions, luminus_rules::ErrorsSaid),
         decided: &'static [luminus_names::role_table::Role],
     ) -> Self {
         Self {
             decided,
             admissions,
+            errors_said,
             program,
             surroundings: vec![Surrounding::default()],
             surrounding: 0,
@@ -1346,6 +1355,7 @@ impl<'s> CheckerState<'s> {
             changes,
             unknowns,
             logs,
+            errors_said,
             of_statement,
             finishing,
         } = self;
@@ -1365,6 +1375,7 @@ impl<'s> CheckerState<'s> {
             locals: locals.mark(),
             unknowns: unknowns.mark(),
             logs: logs.mark(),
+            errors_said: errors_said.mark(),
             mentions_untyped: mentions_untyped.clone(),
             finishing: *finishing,
             changes: changes.mark(),
@@ -1385,6 +1396,7 @@ impl<'s> CheckerState<'s> {
     fn back(&mut self, mark: Mark<'s>) {
         self.unknowns.give_up(mark.unknowns);
         self.logs.truncate(mark.logs);
+        self.errors_said.back(mark.errors_said);
         self.own.back(mark.own);
         // The scope as it stood, before the binders' records come back:
         // what is left is left by the origins it was entered under.
@@ -1587,8 +1599,13 @@ impl<'s> CheckerState<'s> {
     }
 
     /// Says a diagnostic: the one door every diagnostic of the block is
-    /// written through (`error`, `error_found_by`, `say_all`).
+    /// written through (`error`, `error_found_by`, `say_all`). An error
+    /// is noted on the rules' note too (`ErrorsSaid`), so the block it is
+    /// said of is not admitted.
     pub fn say(&mut self, diagnostic: Diagnostic<Place>) {
+        if diagnostic.code.severity() == luminus_diagnostics::Severity::Error {
+            self.errors_said.note();
+        }
         self.logs.diagnostics.push(diagnostic);
     }
 
@@ -1599,7 +1616,10 @@ impl<'s> CheckerState<'s> {
         }
     }
 
-    /// Takes back what was said since the first `from` diagnostics.
+    /// Takes back what was said since the first `from` diagnostics, for
+    /// whoever says again those it keeps (`say`). An error taken back
+    /// stays noted (`ErrorsSaid`), which only an attempt given up takes
+    /// back.
     pub fn take_said_since(&mut self, from: usize) -> Vec<Diagnostic<Place>> {
         self.logs.diagnostics.split_off(from)
     }
@@ -1814,6 +1834,8 @@ impl<'s> CheckerState<'s> {
     /// What the block leaves where it ends, the state taken apart.
     pub fn into_ended(self) -> Ended<'s> {
         Ended {
+            admissions: self.admissions,
+            errors_said: self.errors_said,
             places: self.places,
             roles_read: self.roles_read,
             roles: self.roles_in_work,
@@ -1829,6 +1851,10 @@ impl<'s> CheckerState<'s> {
 
 /// What the state leaves where the block ends (`CheckerState::into_ended`).
 pub struct Ended<'s> {
+    pub admissions: &'s mut luminus_rules::Admissions,
+    /// The rules' note of the errors said, for the admission of the
+    /// block.
+    pub errors_said: luminus_rules::ErrorsSaid,
     pub places: Vec<Place>,
     pub roles_read: Vec<luminus_names::role_table::Role>,
     pub roles: Vec<(luminus_names::role_table::Role, Member)>,

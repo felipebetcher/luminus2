@@ -13,6 +13,9 @@ pub mod for_rules;
 pub mod layer;
 pub mod proof;
 pub mod rule_stands;
+/// What the admission of a block hands its driver of a lemma's rule; the
+/// question itself only the rules ask (`rule_stands`).
+pub use rule_stands::{Rank, RuleRefused, Stood};
 pub mod writes;
 
 pub(crate) use luminus_values::value;

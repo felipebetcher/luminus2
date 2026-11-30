@@ -141,8 +141,8 @@ The block in work is the check's writer (`Check::work`).
   pairs itself asks, and the whole of a question that solves nothing,
   as the unification of indices, a walk that asks whether it met a type
   again, the lookup of a copy walked before, whether a lemma states a
-  rule (`rule_stands.rs`, asked once its statement ends, over types with
-  no unknown left), and what a rule checks of a type it read off a part
+  rule (`rule_stands.rs`, asked where its block is admitted, over types
+  with no unknown left), and what a rule checks of a type it read off a part
   against what it derives of its own values (`fits_alone`, `call.rs`). A question that answers yes,
   no or waits inside a comparison, as the marks of two binders, comes
   back as the pair of the turn blocked on what it waits on
@@ -1380,9 +1380,11 @@ The block in work is the check's writer (`Check::work`).
   the recursive path order with a status for each member, the open ones
   of the file tried each way, the critical pairs with the rules in force,
   and the join with the definitions; of a rule with a condition, only
-  that each condition is a proposition. Whoever proposes a block runs it,
-  with the order of the definitions and the rules in scope, once the
-  block is frozen, and no rule reads its search.
+  that each condition is a proposition. The admission of a block runs it
+  for each lemma, with the order of the definitions and the rules in
+  scope that whoever proposes the block gives as data (`Lemmas`), once
+  the block is frozen and before it is admitted, and no rule reads its
+  search.
 - Evaluation is `luminus_values`': one machine with its stack in the
   heap, whose state a check holds as one value (`Check::state`) and
   reaches only through its interface. A rule evaluates, forces and opens
@@ -1453,9 +1455,12 @@ The block in work is the check's writer (`Check::work`).
   count, and the end of the block judges each lean against the actions
   the block states (`leaned_actions`): the driver says both, and the
   block does not stand on its word. `Judged::admit` refuses a block where a judgment
-  refused or where a statement that failed left a member
-  (`Check::failed`), and freezes and admits the rest. One the checker
-  said an error about is given up (`Judged::give_up`). What the
+  refused, where a statement failed (`statement_fails`, which fails
+  every member it reserved), where a lemma states no rule, or where the
+  checker said an error: the check lends its driver a note of the
+  errors said (`Check::errors_said`, `ErrorsSaid`), which the driver's
+  one door of what it says notes and `admit` takes back. It freezes and
+  admits the rest. What the
   checker searches and proposes it states through a function of
   `Check` whose doc names the judgment that holds it: how a cycle ends
   (`close_cycle`), whether a definition is an action (`state_acts`), a

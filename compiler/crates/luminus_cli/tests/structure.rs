@@ -3955,11 +3955,6 @@ const HANDED_CODE: &[(&str, &str)] = &[
          call this",
     ),
     ("luminus_levels/src/facts.rs new", RANKS),
-    (
-        "luminus_writer/src/rule_stands.rs rule_stands",
-        "the proposer's own search for an order its rule ends under, which no rule runs: it is \
-         handed the proposer's two orders, read by a shared reference",
-    ),
 ];
 
 /// Why the rules ask whoever finds the ranks (`luminus_levels`, `Ranks`).

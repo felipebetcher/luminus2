@@ -1,0 +1,5 @@
+// A lemma that states `Computes` and is no rule of computation: its
+// left side is no call of a definition.
+public no_call = function (n: Natural) -> Computes(n, n) { //~ ERROR LUS2051
+    .Reflexivity
+};

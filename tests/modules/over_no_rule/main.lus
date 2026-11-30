@@ -1,0 +1,7 @@
+// A definition stands only over definitions that stood
+// (`language/errors.md`, What a run reports): `mine` rests on `uses`,
+// which stands over `no_call`, a lemma that states no rule, so the error
+// of `no_call` is said, reached through a second module.
+
+(uses) = lib.b;
+mine = function (n: Natural) -> Natural { uses(n) };

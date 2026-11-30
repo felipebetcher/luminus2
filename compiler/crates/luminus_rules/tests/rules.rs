@@ -510,13 +510,46 @@ fn a_block_with_an_entry_open_does_not_freeze() {
     };
     // Admitted, it is not: it freezes only once what it left open is
     // given up, and stands nowhere.
-    let (frozen, _) = with_an_entry()
+    let (frozen, _) = admitted(with_an_entry());
+    assert!(frozen.is_ok_and(|frozen| frozen.shown.admitted.is_err()));
+    // Where an error was said of it, it freezes, and is not admitted.
+    let mut check = with_an_entry();
+    let mut said = check.errors_said().unwrap();
+    said.note();
+    let (frozen, _) = check
         .block_ends()
-        .admit(&mut Admissions::default(), &[]);
+        .admit(&mut Admissions::default(), &[], said, &no_lemmas());
     assert!(frozen.is_ok_and(|frozen| frozen.shown.admitted.is_err()));
-    // Given up, it freezes, and is not admitted.
-    let (frozen, _) = with_an_entry().block_ends().give_up(&[]);
-    assert!(frozen.is_ok_and(|frozen| frozen.shown.admitted.is_err()));
+}
+
+/// The rules a block's lemmas are asked against where none is in force.
+fn no_lemmas() -> luminus_rules::Lemmas<'static> {
+    static FILE: std::sync::LazyLock<luminus_rules::Rules> =
+        std::sync::LazyLock::new(luminus_rules::Rules::default);
+    static BEYOND: std::sync::LazyLock<luminus_rules::RulesByBlock> =
+        std::sync::LazyLock::new(luminus_rules::RulesByBlock::default);
+    static BLOCKS: std::sync::LazyLock<luminus_structures::Map<usize, u32>> =
+        std::sync::LazyLock::new(luminus_structures::Map::default);
+    luminus_rules::Lemmas {
+        file: &FILE,
+        beyond: &BEYOND,
+        module: (0, std::sync::Arc::from("")),
+        file_blocks: &BLOCKS,
+        elsewhere: luminus_structures::Map::default(),
+    }
+}
+
+/// A check ended and admitted, where no error was said of it.
+fn admitted(
+    mut check: Check<'_>,
+) -> (
+    Result<luminus_rules::Frozen, luminus_rules::NotFrozen>,
+    Region,
+) {
+    let said = check.errors_said().unwrap();
+    check
+        .block_ends()
+        .admit(&mut Admissions::default(), &[], said, &no_lemmas())
 }
 
 /// A check of a block written by hand, which keeps the facts about
@@ -721,9 +754,10 @@ fn a_comparison_gone_on_past_is_owed_until_conversion_finds_it_equal() {
         assert!(check.still_owed(&owed));
         // Given a value and never asked again: the end of the block asks.
         check.give_entry(entry, given, Showing::nothing()).unwrap();
-        check.block_ends()
+        let said = check.errors_said().unwrap();
+        (check.block_ends(), said)
     };
-    let judged = with_an_entry(1);
+    let (judged, said) = with_an_entry(1);
     assert!(
         judged
             .end()
@@ -736,10 +770,10 @@ fn a_comparison_gone_on_past_is_owed_until_conversion_finds_it_equal() {
             .refused()
             .is_some_and(|refused| refused.reason == Wrong::Mismatch)
     );
-    let (frozen, _) = judged.admit(&mut Admissions::default(), &[]);
+    let (frozen, _) = judged.admit(&mut Admissions::default(), &[], said, &no_lemmas());
     assert!(frozen.is_ok_and(|frozen| frozen.shown.admitted.is_err()));
     // Given the value it is equal to, the end of the block finds it so.
-    assert!(with_an_entry(0).end().comparisons.is_ok());
+    assert!(with_an_entry(0).0.end().comparisons.is_ok());
 }
 
 /// The type a rule asks a part at holds the attempt it was made in: one

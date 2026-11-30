@@ -70,6 +70,15 @@ impl<'s> Check<'s> {
             .into_beneath()
     }
 
+    /// The note of the errors whoever drives the check says of its
+    /// block (`ErrorsSaid`), lent once: none after the first. O(1).
+    pub fn errors_said(&mut self) -> Option<crate::ends::ErrorsSaid> {
+        if std::mem::replace(&mut self.ended.errors_lent, true) {
+            return None;
+        }
+        Some(crate::ends::ErrorsSaid::of(self.identity()))
+    }
+
     /// The rows the rules asked since this was last asked, each once, in
     /// the order first asked: whoever drives says what they rest on. The
     /// check keeps them all for the admission of the block (`ends.rs`).

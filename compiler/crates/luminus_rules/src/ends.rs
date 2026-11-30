@@ -25,15 +25,15 @@
 //! and each statement the block makes of its definitions against the
 //! logs. It gives back a `Judged`: the check, which no rule writes to
 //! any more, and what each judgment refused, for whoever writes the
-//! block to read (`Reads`) and say. A `Judged` is then admitted or given
-//! up, and only so is it frozen, so what was judged is what is admitted:
-//! a block where something stands refused, or with a member a statement
-//! that failed left, is not admitted; one that stands is frozen and
-//! admitted with the levels its check kept (`admitted.rs`). A block
-//! whoever writes it said an error about is given up (`Judged::give_up`),
-//! and is frozen bare. These are the one way an `Admitted` is made of a
-//! block in work; a `type` set apart in a block of its own is admitted
-//! the same way, at once (`shape_apart`).
+//! block to read (`Reads`) and say. A `Judged` is then admitted, and only
+//! so is it frozen, so what was judged is what is admitted: a block where
+//! something stands refused, where a statement failed, or that its
+//! writer said an error about (`ErrorsSaid`), is frozen and not
+//! admitted; one that stands is frozen and admitted with the levels its
+//! check kept, once each lemma it holds is found to state a rule
+//! (`admitted.rs`). This is the one way an `Admitted` is made of a block
+//! in work; a `type` set apart in a block of its own is admitted the same
+//! way, at once (`shape_apart`).
 //!
 //! Time: O(the logs kept) for a statement beside the replay of its
 //! count; for a definition that holds places, the product of those logged
@@ -83,6 +83,52 @@ pub(crate) struct Ended {
     /// The first refusal of the count of a statement that stood: a
     /// fault that is no warning, or why its count could not be said.
     counted: Option<Wrong>,
+    /// Whether a statement of the block failed (`statement_fails`).
+    statement_failed: bool,
+    /// Whether the check lent its note of the errors said
+    /// (`Check::errors_said`).
+    pub(crate) errors_lent: bool,
+}
+
+/// The errors whoever writes a block said of it, noted as each is said:
+/// the check lends it once (`Check::errors_said`), the driver notes each
+/// error through the one door it says them by, and takes back with an
+/// attempt it gives up those the attempt said, and `Judged::admit` takes
+/// it back and refuses a block where one was said. Only the check makes
+/// one, and the admission takes only its own, so no driver hands in
+/// another; it has no method that lowers it but going back to a mark.
+#[must_use]
+pub struct ErrorsSaid {
+    check: luminus_work::layer::Identity,
+    errors: u32,
+}
+
+/// How many errors were said where an attempt began
+/// (`ErrorsSaid::mark`).
+#[derive(Clone, Copy, Debug)]
+pub struct ErrorsSaidMark(u32);
+
+impl ErrorsSaid {
+    /// The note of a check, of no error yet.
+    pub(crate) fn of(check: luminus_work::layer::Identity) -> Self {
+        Self { check, errors: 0 }
+    }
+
+    /// An error was said of the block. O(1).
+    pub fn note(&mut self) {
+        self.errors = self.errors.saturating_add(1);
+    }
+
+    /// How many were said, to come back to (`back`). O(1).
+    pub fn mark(&self) -> ErrorsSaidMark {
+        ErrorsSaidMark(self.errors)
+    }
+
+    /// Takes back the errors said since `mark`, which an attempt given
+    /// up took back. It never raises the count. O(1).
+    pub fn back(&mut self, mark: ErrorsSaidMark) {
+        self.errors = self.errors.min(mark.0);
+    }
 }
 
 /// What a statement that stood logged, for whoever searches with it.
@@ -407,6 +453,7 @@ impl<'s> Check<'s> {
         for member in left {
             self.work_mut().fail(member, true);
         }
+        self.ended.statement_failed = true;
         self.statement_closes();
         Ok(())
     }
@@ -533,8 +580,11 @@ impl<'s> Judged<'s> {
 
     /// Admits the block, frozen with the groups of `apart` set apart
     /// (`Check::freeze`), with the levels the check kept, where every
-    /// judgment stood and the check kept levels; it is frozen and refused
-    /// otherwise. Gives back the region, for the next check.
+    /// judgment stood, no error was said of it (`said`, the check's own
+    /// note), the check kept levels and each lemma states a rule
+    /// (`Admissions::admit_block`, with `lemmas`); it is frozen and
+    /// refused otherwise, with what it left open given up. Gives back the
+    /// region, for the next check.
     ///
     /// # Errors
     ///
@@ -543,6 +593,8 @@ impl<'s> Judged<'s> {
         self,
         admissions: &mut Admissions,
         apart: &[(Vec<Member>, Arc<Block>)],
+        said: ErrorsSaid,
+        lemmas: &crate::admitted::Lemmas<'_>,
     ) -> (Result<Frozen, NotFrozen>, Region) {
         let Self {
             mut check,
@@ -550,13 +602,19 @@ impl<'s> Judged<'s> {
             stood,
         } = self;
         check.rollback(stood);
-        // A check left inside a bracket, or put in the place of another
-        // inside one, did not end its statements.
-        let refused = match check.bracket_open() {
-            true => Some(Refused {
+        let refused = |reason| {
+            Some(Refused {
                 member: None,
-                reason: Wrong::LeftOpen,
-            }),
+                reason,
+            })
+        };
+        // A check left inside a bracket, or put in the place of another
+        // inside one, did not end its statements. A note of another
+        // check is no word of this one.
+        let refused = match check.bracket_open() {
+            true => refused(Wrong::LeftOpen),
+            false if said.check != check.identity() => refused(Wrong::Misplaced),
+            false if said.errors > 0 => refused(Wrong::Failed),
             false => end.refused(),
         };
         let levels = check.take_levels();
@@ -571,7 +629,7 @@ impl<'s> Judged<'s> {
             let shown = match (refused, levels) {
                 (None, Some(levels)) => {
                     let sites = (frozen.sites.as_slice(), &frozen.reached);
-                    admissions.admit_block(frozen.block, (rows, &asked), levels, sites)
+                    admissions.admit_block(frozen.block, (rows, &asked), levels, sites, lemmas)
                 }
                 (refused, _) => Shown {
                     block: Arc::new(frozen.block),
@@ -580,6 +638,8 @@ impl<'s> Judged<'s> {
                         reason: Wrong::Failed,
                     })),
                     blamed: None,
+                    rules: Vec::new(),
+                    no_rule: None,
                 },
             };
             Frozen {
@@ -588,39 +648,6 @@ impl<'s> Judged<'s> {
                 set_apart,
                 shown,
             }
-        });
-        (frozen, region)
-    }
-
-    /// Gives the block up: whoever writes it said an error about it, and
-    /// it is frozen bare, with what it left open given up, the groups of
-    /// `apart` set apart. Gives back the region, for the next check.
-    ///
-    /// # Errors
-    ///
-    /// What `freeze` refuses.
-    pub fn give_up(
-        self,
-        apart: &[(Vec<Member>, Arc<Block>)],
-    ) -> (Result<Frozen, NotFrozen>, Region) {
-        let Self {
-            mut check, stood, ..
-        } = self;
-        check.rollback(stood);
-        check.give_up_open();
-        let (frozen, region) = check.freeze(apart);
-        let frozen = frozen.map(|(frozen, set_apart)| Frozen {
-            members: frozen.members,
-            sites: frozen.sites,
-            set_apart,
-            shown: Shown {
-                block: Arc::new(frozen.block),
-                admitted: Err(Refused {
-                    member: None,
-                    reason: Wrong::Failed,
-                }),
-                blamed: None,
-            },
         });
         (frozen, region)
     }
@@ -665,6 +692,8 @@ impl<'s> Check<'s> {
                             reason: judged.err().unwrap_or(Wrong::Failed),
                         }),
                         blamed: None,
+                        rules: Vec::new(),
+                        no_rule: None,
                     },
                 }
             }
@@ -702,6 +731,13 @@ impl<'s> Check<'s> {
     /// grows around a cycle (`grows`); and that no statement that failed
     /// left a member.
     fn block_stated(&mut self, ended: &Ended, grows: bool) -> Result<(), Refused> {
+        // A statement that failed left nothing that stands.
+        if ended.statement_failed {
+            return Err(Refused {
+                member: None,
+                reason: Wrong::Failed,
+            });
+        }
         // A cycle that grows an instance binder is refused before what
         // its members state: how it would end is not asked of it.
         if grows {

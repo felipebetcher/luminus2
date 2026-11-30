@@ -1,0 +1,3 @@
+// A definition that stands over the lemma rests on it.
+(no_call) = lib.a;
+public uses = function (n: Natural) -> Natural { proof = no_call(n); n };

@@ -7,14 +7,21 @@
 //! it imports stood; what it states it read in a role is the member the
 //! rows of its scope answer, for every row its rules asked; and the
 //! levels it states, which the check kept as its rules asked them,
-//! stand with the ranks found (`luminus_levels`, `LevelsKept::state`).
-//! A block admitted comes back as an `Admitted`, which nothing else
-//! makes: what reads only blocks that stood takes an `Admitted`.
+//! stand with the ranks found (`luminus_levels`, `LevelsKept::state`);
+//! and each lemma it holds that states a rule of computation is one
+//! (`rule_stands`), with the rules in force where it is declared and
+//! the order of the definitions of the program (`Lemmas`), so no block
+//! stands over a lemma that states none. A block admitted comes back as
+//! an `Admitted`, which nothing else makes: what reads only blocks that
+//! stood takes an `Admitted`.
 //!
 //! Time: O(1) expected for each import, to see that its block stood,
-//! O(the rows asked) for what the block states it read, and the check of
-//! its table; nothing costs in how many blocks stood before. Space: one
-//! entry for each block admitted and each shape.
+//! O(the rows asked) for what the block states it read, the check of
+//! its table, and for each lemma that states a rule what `rule_stands`
+//! costs, which reads the rules on the heads its sides name and the
+//! rank of each member they name, never the blocks it imports whole;
+//! nothing costs in how many blocks stood before. Space: one entry for
+//! each block admitted and each shape.
 
 use std::sync::{Arc, Mutex};
 
@@ -24,9 +31,10 @@ use luminus_terms::{
 };
 
 use luminus_levels::{LevelsKept, Of};
-use luminus_work::rules_in_force::{Rule, Symbol};
+use luminus_work::rules_in_force::{Rule, Rules, RulesByBlock, Symbol};
 use luminus_work::run::{Limits, Wrong};
 use luminus_work::stated::{RowsInForce, StatedRow};
+use luminus_writer::rule_stands::{Rank, RuleRefused, Stood, rule_stands};
 
 /// What a block states it reads beside what its terms mention: the
 /// mention of each member stated, by the role it is stated in and the
@@ -155,6 +163,96 @@ pub struct Shown {
     /// Where the reason is `Level`: the site of the block that the fact
     /// which cannot stand names.
     pub blamed: Option<Site>,
+    /// The rule each lemma of the block states, in the order of its
+    /// members, where it is admitted.
+    pub rules: Vec<Stood>,
+    /// Where the reason is `NoRule`: the lemma that states no rule, and
+    /// why.
+    pub no_rule: Option<(Member, RuleRefused)>,
+}
+
+/// What the lemmas of a block are asked against (`rule_stands`), which
+/// no block holds: the rules of the lemmas of its file before it, those
+/// of the module of each block of another file, and where each block it
+/// reads stands in the order of the program, which whoever proposes the
+/// block reads of the modules of the run.
+pub struct Lemmas<'a> {
+    /// The rules of the lemmas of the file, before the block.
+    pub file: &'a Rules,
+    /// The rules of the module of each block of another file.
+    pub beyond: &'a RulesByBlock,
+    /// The module of the file, as its height and its name.
+    pub module: (u32, Arc<str>),
+    /// The place of each block of the file before this one, by its
+    /// address; this one is next.
+    pub file_blocks: &'a Map<usize, u32>,
+    /// The module and the place among its blocks of each block of
+    /// another module the block reads, by its address. A block of no
+    /// module, the block of a shape, is first in none.
+    pub elsewhere: Map<usize, ((u32, Arc<str>), u32)>,
+}
+
+impl Lemmas<'_> {
+    /// Asks each lemma of a block that states a rule whether it is one,
+    /// each with the rules of those before it in the block beside the
+    /// file's (`rule_stands`); a rule is stated in the file of the head
+    /// of its left side. Gives the rules, or the first lemma that states
+    /// none.
+    fn stand(
+        &self,
+        block: &Arc<Block>,
+        limits: Limits,
+    ) -> Result<Vec<Stood>, (Member, RuleRefused)> {
+        let address = Arc::as_ptr(block) as usize;
+        let own = |symbol: Symbol| {
+            let at = symbol.block();
+            at == 0 || at == address || self.file_blocks.contains_key(&at)
+        };
+        // A definition stands above those of the modules before its own
+        // in the order of the modules, then above those of the blocks
+        // before its own.
+        let next = self.file_blocks.len() as u32;
+        let precedence = |of: &Arc<Block>, member: Member| -> Rank {
+            let at = Arc::as_ptr(of) as usize;
+            let (module, place) = match self.file_blocks.get(&at) {
+                _ if at == address => (self.module.clone(), next),
+                Some(place) => (self.module.clone(), *place),
+                None => self
+                    .elsewhere
+                    .get(&at)
+                    .cloned()
+                    .unwrap_or_else(|| ((0, Arc::from("")), 0)),
+            };
+            let defined = of.written(member).map_or(0, |written| written.defined);
+            (module, place, defined)
+        };
+        let mut in_block = self.file.clone();
+        let mut rules = Vec::new();
+        for member in block.members() {
+            if !Rule::is_stated(block, member) {
+                continue;
+            }
+            let stood = rule_stands(
+                block,
+                member,
+                &in_block,
+                self.beyond,
+                &own,
+                &precedence,
+                limits,
+            )
+            .map_err(|refused| (member, refused))?;
+            if !own(stood.rule.head()) {
+                return Err((member, RuleRefused::OfAnotherFile));
+            }
+            in_block = in_block.with(Arc::clone(&stood.rule));
+            if let Some(order) = &stood.order {
+                in_block = in_block.ordered(Arc::clone(order));
+            }
+            rules.push(stood);
+        }
+        Ok(rules)
+    }
 }
 
 /// The blocks the admissions of a run admitted, frozen: shared by `Arc`
@@ -266,7 +364,8 @@ impl Admissions {
     /// asked (`asked`); it states what the check kept of its levels,
     /// `sites` giving for each site it was written with the site it has,
     /// and what it reaches of the groups set apart, and the ranks stand
-    /// with every fact. It is admitted from here on. Nothing is walked
+    /// with every fact; and each lemma it holds states a rule
+    /// (`Lemmas::stand`). It is admitted from here on. Nothing is walked
     /// again.
     pub(crate) fn admit_block(
         &mut self,
@@ -274,6 +373,7 @@ impl Admissions {
         (rows, asked): (RowsInForce<'_>, &[StatedRow]),
         levels: LevelsKept,
         sites: (&[Option<Site>], &Reached),
+        lemmas: &Lemmas<'_>,
     ) -> Shown {
         // What the block states it read in a role is as the rows
         // answered.
@@ -284,7 +384,9 @@ impl Admissions {
                 reason,
             }),
         };
-        self.admit_checked(block, read, levels, sites, Of::Block)
+        let limits = self.limits;
+        let stand = |block: &Arc<Block>| lemmas.stand(block, limits);
+        self.admit_checked(block, read, levels, sites, (Of::Block, stand))
     }
 
     /// The block of a shape (a `type` that nothing binds,
@@ -304,6 +406,8 @@ impl Admissions {
             block: Arc::clone(&held),
             admitted: Ok(Admitted { block: held }),
             blamed: None,
+            rules: Vec::new(),
+            no_rule: None,
         })
     }
 
@@ -327,7 +431,9 @@ impl Admissions {
         sites: (&[Option<Site>], &Reached),
     ) -> Shown {
         let key = (block.shape(), extra);
-        let shown = self.admit_checked(block, |_| Ok(()), levels, sites, Of::Shape);
+        // A shape states no rule: its group holds no lemma's statement.
+        let stand = |_: &Arc<Block>| Ok(Vec::new());
+        let shown = self.admit_checked(block, |_| Ok(()), levels, sites, (Of::Shape, stand));
         if shown.admitted.is_err() {
             return shown;
         }
@@ -341,21 +447,27 @@ impl Admissions {
             block: Arc::clone(&kept),
             admitted: Ok(Admitted { block: kept }),
             blamed: None,
+            rules: Vec::new(),
+            no_rule: None,
         }
     }
 
     /// Admits a block whose terms a check typed: every block it imports
-    /// is admitted, what it states it read holds (`read`), and it states
-    /// the levels the check kept, by the sites the block keeps, which
-    /// stand with the ranks given. O(the imports), what `read` costs, and
-    /// the check of the table.
+    /// is admitted, what it states it read holds (`read`), it states the
+    /// levels the check kept, by the sites the block keeps, which stand
+    /// with the ranks given, and its lemmas state rules (`stand`).
+    /// O(the imports), what `read` and `stand` cost, and the check of
+    /// the table.
     fn admit_checked(
         &mut self,
         mut block: Block,
         read: impl FnOnce(&Block) -> Result<(), Refused>,
         levels: LevelsKept,
         (sites, reached): (&[Option<Site>], &Reached),
-        of: Of,
+        (of, stand): (
+            Of,
+            impl FnOnce(&Arc<Block>) -> Result<Vec<Stood>, (Member, RuleRefused)>,
+        ),
     ) -> Shown {
         let known = |block: &Arc<Block>| Arc::as_ptr(block) as usize;
         let refused = |reason| Refused {
@@ -378,6 +490,8 @@ impl Admissions {
                 block: Arc::new(block),
                 admitted: Err(refused),
                 blamed: None,
+                rules: Vec::new(),
+                no_rule: None,
             };
         }
         let mut blamed = None;
@@ -388,6 +502,20 @@ impl Admissions {
                 refused(Wrong::of_levels(reason))
             });
         let block = Arc::new(block);
+        let mut no_rule = None;
+        let rules = stated.and_then(|()| {
+            stand(&block).map_err(|(member, refused)| {
+                no_rule = Some((member, refused));
+                Refused {
+                    member: Some(member),
+                    reason: Wrong::NoRule,
+                }
+            })
+        });
+        let (stated, rules) = match rules {
+            Ok(rules) => (Ok(()), rules),
+            Err(refused) => (Err(refused), Vec::new()),
+        };
         let admitted = stated.map(|()| {
             let mut admitted = self.admitted.lock().expect("no admission panics");
             admitted.insert(known(&block), Arc::clone(&block));
@@ -403,6 +531,8 @@ impl Admissions {
             block,
             admitted,
             blamed,
+            rules,
+            no_rule,
         }
     }
 }
