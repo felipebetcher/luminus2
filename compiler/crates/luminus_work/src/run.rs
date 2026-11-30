@@ -281,6 +281,21 @@ pub enum Given {
     Type,
 }
 
+/// `Wrong::Misplaced`, with where it was made written out where
+/// `LUMINUS_RECHECK_TRACE` is set: an aid of the experiment of a second
+/// check. O(1) without it.
+#[must_use]
+#[track_caller]
+pub fn misplaced_here() -> Wrong {
+    if std::env::var_os("LUMINUS_RECHECK_TRACE").is_some() {
+        eprintln!(
+            "recheck trace: Misplaced at {}",
+            std::panic::Location::caller()
+        );
+    }
+    Wrong::Misplaced
+}
+
 /// Why a rule gives no answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Refusal {

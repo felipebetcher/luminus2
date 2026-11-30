@@ -8,6 +8,7 @@ mod declaring;
 mod ends;
 mod known;
 mod positive;
+mod recheck;
 mod termination;
 
 /// What whoever drives the rules reads of terms: the frozen block, the
@@ -133,6 +134,7 @@ pub use luminus_typing::waiting::Fitted;
 pub use luminus_typing::waiting::GoesOn;
 pub use luminus_typing::waiting::Next;
 pub use luminus_typing::waiting::Waiting;
+pub use luminus_values::evaluate::steps_counted;
 pub use luminus_values::levels::{Found, Level};
 pub use luminus_values::numbers::integer_spelling;
 pub use luminus_work::builder::Fresh;
@@ -162,6 +164,7 @@ pub use luminus_writer::proof::{
 };
 pub use luminus_writer::writes::{ConstructorAt, Late, Reserved};
 pub use luminus_writer::{Rank, RuleRefused, Stood};
+pub use recheck::{MemberRechecked, Rechecked, recheck_block};
 pub use value::{
     Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadUnder, ReadingStart,
     Refinement, Region, Rigid, Suspended, Tuple, Value,

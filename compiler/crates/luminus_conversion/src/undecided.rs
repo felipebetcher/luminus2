@@ -293,7 +293,7 @@ impl<'s> Converting<'s> {
         self.alive(comparison.attempt)?;
         match self.in_force(comparison.refined) {
             true => Ok(()),
-            false => Err(Wrong::Misplaced),
+            false => Err(luminus_work::run::misplaced_here()),
         }
     }
 

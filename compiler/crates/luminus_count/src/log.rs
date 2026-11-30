@@ -2964,11 +2964,11 @@ impl<'s> Counting<'s> {
                 self.count.begun.pop();
                 Ok(())
             }
-            BeganBy::Began(_) => Err(Wrong::Misplaced),
+            BeganBy::Began(_) => Err(luminus_work::run::misplaced_here()),
             BeganBy::Subject(None) => Ok(()),
             BeganBy::Subject(Some(event)) => match self.count.events.get(event as usize) {
                 Some(Event::Nothing) => Ok(()),
-                _ => Err(Wrong::Misplaced),
+                _ => Err(luminus_work::run::misplaced_here()),
             },
         }
     }

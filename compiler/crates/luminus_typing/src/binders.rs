@@ -1155,7 +1155,7 @@ impl<'s> Typing<'s> {
         body: Option<AwaitedBody>,
     ) -> Rule<FunctionStep> {
         if type_.depth() != self.work().depth() {
-            return Err(Wrong::Misplaced.into());
+            return Err(luminus_work::run::misplaced_here().into());
         }
         self.take_place(type_)?;
         let Form::FunctionType { binders, .. } = self.work().form(type_.term()) else {

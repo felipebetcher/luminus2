@@ -434,7 +434,7 @@ impl<'s> Writing<'s> {
         mut part: Typed,
     ) -> Result<Fitted<()>, Refusal> {
         if part.depth() != self.work().builder.unknown_depth(unknown) {
-            return Err(Wrong::Misplaced.into());
+            return Err(luminus_work::run::misplaced_here().into());
         }
         // The part was walked in the unknown's scope, under its
         // refinement or one around it, and is fitted under that
@@ -446,12 +446,12 @@ impl<'s> Writing<'s> {
             || self.refinement() != refined
             || !self.state().region().encloses(part.refined(), refined)
         {
-            return Err(Wrong::Misplaced.into());
+            return Err(luminus_work::run::misplaced_here().into());
         }
         // The walk that gives it placed its events where it stood
         // (`Check::taken_up`): none are left to stand here.
         if part.carries_events() {
-            return Err(Wrong::Misplaced.into());
+            return Err(luminus_work::run::misplaced_here().into());
         }
         let type_ = self
             .entry_type(unknown)
@@ -505,10 +505,10 @@ impl<'s> Writing<'s> {
         let solution = luminus_terms::Read::solution(&self.work(), unknown);
         let environment = self.entry_environment(unknown);
         let (Some(solution), Some(environment)) = (solution, environment) else {
-            return Err(Wrong::Misplaced.into());
+            return Err(luminus_work::run::misplaced_here().into());
         };
         if environment != part.environment() {
-            return Err(Wrong::Misplaced.into());
+            return Err(luminus_work::run::misplaced_here().into());
         }
         let found = self.value(&part)?;
         let holding = part.holding_taken();
@@ -865,7 +865,9 @@ impl<'s> Writing<'s> {
         let local = reserved.local;
         let depth = self.work().builder.unknown_depth(reserved.value);
         // The binder of the name, the innermost of the scope of the value.
-        let name = depth.innermost().ok_or(Wrong::Misplaced)?;
+        let name = depth
+            .innermost()
+            .ok_or(luminus_work::run::misplaced_here())?;
         // The name and the part are each of the type of the name, at
         // which `reserve` made the entry: the statement shows it.
         let shown = self.state().region()[local].type_();

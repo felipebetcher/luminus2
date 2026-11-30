@@ -227,7 +227,7 @@ impl<'s> Typing<'s> {
         self.alive(owed.comparison.attempt())?;
         match self.owing.rows.get(owed.index as usize) {
             Some(row) if row.comparison == owed.comparison => Ok(owed.index),
-            _ => Err(Wrong::Misplaced),
+            _ => Err(luminus_work::run::misplaced_here()),
         }
     }
 
@@ -259,7 +259,7 @@ impl<'s> Typing<'s> {
         let row = self.owed_row(&owed)?;
         let comparison = owed.comparison;
         if !self.in_force(comparison.refined()) {
-            return Err(Wrong::Misplaced.into());
+            return Err(luminus_work::run::misplaced_here().into());
         }
         let (found, expected) = (comparison.found(), comparison.expected());
         let compared = match comparison.fit() {

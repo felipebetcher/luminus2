@@ -632,7 +632,7 @@ impl<'s> Counting<'s> {
             return Err(Wrong::PartDropped);
         }
         if self.count.misplaced || self.count.walks_unsaid > 0 {
-            return Err(Wrong::Misplaced);
+            return Err(luminus_work::run::misplaced_here());
         }
         let front_out_of_place = self.count.front_out_of_place;
         let captures = std::mem::take(&mut self.count.captures);
@@ -659,7 +659,7 @@ impl<'s> Counting<'s> {
         // does not.
         match outcome {
             Ok(()) if front_out_of_place && faults.iter().all(|fault| fault.kind.is_warning()) => {
-                Err(Wrong::Misplaced)
+                Err(luminus_work::run::misplaced_here())
             }
             outcome => outcome.map(|()| faults),
         }

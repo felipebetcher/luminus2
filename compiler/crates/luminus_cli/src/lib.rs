@@ -7,6 +7,7 @@ mod command;
 mod fix;
 mod order;
 mod parallel;
+mod recheck;
 mod sources;
 mod target;
 

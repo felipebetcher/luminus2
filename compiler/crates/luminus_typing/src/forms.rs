@@ -1364,7 +1364,7 @@ impl<'s> Typing<'s> {
         let (depth, environment) = made;
         let Some((term, unknown)) = self.work_mut().raise_to(written, depth, at.0.deeper(under))
         else {
-            return Err(Wrong::Misplaced);
+            return Err(luminus_work::run::misplaced_here());
         };
         if let Some(unknown) = unknown {
             self.give_part(unknown, type_, environment);
@@ -1752,7 +1752,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// As `infer`.
-    pub(crate) fn infer_signature(
+    pub fn infer_signature(
         &mut self,
         term: Term,
         environment: Environment,
@@ -1862,6 +1862,12 @@ impl<'s> Typing<'s> {
         let node = Self::read_node(term, environment);
         let form = self.work().form(term);
         if let Some(wrong) = Self::checked_only(&form) {
+            if std::env::var_os("LUMINUS_RECHECK_TRACE").is_some() {
+                eprintln!(
+                    "recheck trace: {wrong:?} at\n{}",
+                    std::backtrace::Backtrace::force_capture()
+                );
+            }
             return Err(wrong.into());
         }
         match form {
@@ -2685,7 +2691,7 @@ impl<'s> Typing<'s> {
     /// before its parameters were given, which the rule would no longer
     /// find. `builds` says the term is the type of a constructor, with
     /// how many binders of its former it starts with.
-    pub(crate) fn infer_function_type(
+    pub fn infer_function_type(
         &mut self,
         term: Term,
         environment: Environment,
@@ -2940,7 +2946,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// What the rules refuse, and the unknown a rule waits on.
-    pub(crate) fn check_term(
+    pub fn check_term(
         &mut self,
         term: Term,
         environment: Environment,
@@ -2957,7 +2963,7 @@ impl<'s> Typing<'s> {
     /// # Errors
     ///
     /// As `check`, and `Malformed` where the term is no function.
-    pub(crate) fn check_body(
+    pub fn check_body(
         &mut self,
         term: Term,
         environment: Environment,
@@ -3161,7 +3167,7 @@ impl<'s> Typing<'s> {
         let (new, undecided) = sequence.opened_at;
         let (marked_new, marked_undecided) = mark.counts();
         if marked_new < new || marked_undecided < undecided {
-            return Err(Wrong::Misplaced);
+            return Err(luminus_work::run::misplaced_here());
         }
         let verdict = self.verdict_since(mark);
         let members = self.undecided_since(mark).to_vec();

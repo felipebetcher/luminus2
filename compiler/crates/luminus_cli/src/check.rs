@@ -851,7 +851,8 @@ fn check_file(
     let mut names = Names::new(header);
     let mut region = Region::new();
     let mut admissions = admissions.beside();
-    for block in blocks(&statements) {
+    for (index, block) in blocks(&statements).into_iter().enumerate() {
+        let steps = luminus_rules::steps_counted();
         let (checked_block, used) = check_block(
             &statements,
             &block,
@@ -862,6 +863,23 @@ fn check_file(
             &mut admissions,
         );
         region = used;
+        if crate::recheck::on() {
+            let first = crate::recheck::First {
+                sources,
+                file,
+                statements: &statements,
+                source: &block,
+                index,
+                steps: luminus_rules::steps_counted() - steps,
+            };
+            crate::recheck::after_block(
+                &first,
+                &checked_block,
+                (&names, program),
+                limits,
+                &admissions,
+            );
+        }
         let place =
             |place: luminus_names::Place| at(place.bytes(statements[place.statement as usize]));
         let said = found.diagnostics.len();

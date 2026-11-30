@@ -131,6 +131,19 @@ use crate::value::{
 use luminus_structures::Set;
 use luminus_terms::TermBuilder;
 
+std::thread_local! {
+    /// The steps every check on this thread took, whatever its budget:
+    /// what the experiment of a second check reads before and after a
+    /// check to count its cost (`scratchpad/specification/map/recheck.json`).
+    static STEPS_COUNTED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The steps every check on this thread took so far. O(1).
+#[must_use]
+pub fn steps_counted() -> u64 {
+    STEPS_COUNTED.with(std::cell::Cell::get)
+}
+
 struct SourceNode<'s> {
     /// None for the block in work.
     block: Option<&'s Arc<Block>>,
@@ -645,6 +658,7 @@ impl<'s> State<'s> {
 
     #[inline]
     pub fn step(&mut self) -> Result<(), Wrong> {
+        STEPS_COUNTED.with(|counted| counted.set(counted.get() + 1));
         self.steps = self
             .steps
             .checked_sub(1)

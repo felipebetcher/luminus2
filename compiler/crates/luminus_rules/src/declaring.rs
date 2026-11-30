@@ -223,7 +223,7 @@ impl<'s> crate::check::Check<'s> {
         self.alive(type_.attempt())?;
         // A type made under a refinement is a type there alone.
         if !self.in_force(type_.refined()) {
-            return Err(Wrong::Misplaced);
+            return Err(luminus_work::run::misplaced_here());
         }
         match self.weak_head(type_.type_())? {
             crate::value::Value::Sort(..) => Ok(()),

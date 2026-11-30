@@ -10,6 +10,7 @@ mod levels;
 mod scope;
 mod share;
 mod store;
+mod unshare;
 
 pub use block::{Apart, Block, FreezeError, Reached, Shape};
 pub use builder::{Bound, Detached, JoinEnds, TermBuilder, Variable};
@@ -27,3 +28,4 @@ pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};
 pub use luminus_structures::Name;
 pub use scope::{Among, BinderLevel, Depth, Index, Inside, Named, Opened};
 pub use store::Tag;
+pub use unshare::CopiedMember;

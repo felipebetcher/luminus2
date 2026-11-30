@@ -1519,6 +1519,25 @@ impl<'s> TermBuilder<'s> {
         })
     }
 
+    /// A leaf node, interned (`unshare.rs`).
+    pub(crate) fn small_node(&mut self, node: Node) -> Id<Node> {
+        self.small(node).0
+    }
+
+    /// A node of a tag, its free range and the words of its record,
+    /// interned (`unshare.rs`).
+    pub(crate) fn large_node(&mut self, tag: Tag, range: u32, words: &[u32]) -> Id<Node> {
+        let start = self.store.extra.len();
+        self.store.extra.extend_from_slice(words);
+        self.large(tag, range, start)
+    }
+
+    /// Notes the site of a path the copy of a block holds (`unshare.rs`).
+    pub(crate) fn paths_insert(&mut self, key: (u32, u32), site: u32) {
+        let site = Site(Id::from_word(site).expect("a site is counted from one"));
+        self.paths.insert(key, site);
+    }
+
     fn small(&mut self, node: Node) -> Term {
         let hash = hash_words(&[node.head, node.payload]);
         let nodes = &self.store.nodes;

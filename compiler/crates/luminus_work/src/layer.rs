@@ -220,7 +220,7 @@ impl<'s> Work<'s> {
     /// `Misplaced` where it was.
     pub(crate) fn alive(&self, serial: u32) -> Result<(), Wrong> {
         match self.outlived(serial) {
-            true => Err(Wrong::Misplaced),
+            true => Err(crate::run::misplaced_here()),
             false => Ok(()),
         }
     }

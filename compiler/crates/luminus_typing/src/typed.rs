@@ -532,29 +532,29 @@ impl<'s> Typing<'s> {
         takes_frame: bool,
     ) -> Result<(), Wrong> {
         if part.made.check != self.identity() {
-            return Err(Wrong::Misplaced);
+            return Err(luminus_work::run::misplaced_here());
         }
         self.alive(part.made.attempt)?;
         // What a branch learned holds of a part made under it, and only
         // where the branch's refinement is in force.
         if !self.in_force(part.made.refined) {
-            return Err(Wrong::Misplaced);
+            return Err(luminus_work::run::misplaced_here());
         }
         // A part is written in the scope it was made in, and only there
         // do its variables name the binders they named.
         if !self.in_its_scope(part) {
-            return Err(Wrong::Misplaced);
+            return Err(luminus_work::run::misplaced_here());
         }
         // The mark of a cell in the frame is taken where its cell ends, or
         // where what `cell` gave is opened: nothing else holds one, and no
         // program names one.
         if part.made.frame && !takes_frame {
-            return Err(Wrong::Misplaced);
+            return Err(luminus_work::run::misplaced_here());
         }
         match part.made.logged {
             Some(logged) => self.stands(logged),
             None if part.made.position != self.position() => {
-                return Err(Wrong::Misplaced);
+                return Err(luminus_work::run::misplaced_here());
             }
             None => {}
         }
@@ -733,7 +733,7 @@ impl<'s> Typing<'s> {
     /// `Misplaced` where the part was walked where its uses count.
     pub fn again<C: Checkable>(&self, typed: &Typed<C>) -> Result<Typed<C>, Wrong> {
         if !stood_where_nothing_counts(&typed.made) {
-            return Err(Wrong::Misplaced);
+            return Err(luminus_work::run::misplaced_here());
         }
         Ok(Typed {
             term: typed.term,

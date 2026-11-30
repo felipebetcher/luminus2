@@ -30,3 +30,8 @@ name = "programs"
 path = "tests/programs.rs"
 harness = false
 
+
+[[test]]
+name = "recheck"
+path = "tests/recheck.rs"
+harness = false
