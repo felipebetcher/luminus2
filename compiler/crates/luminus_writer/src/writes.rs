@@ -11,7 +11,7 @@
 
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
-use luminus_typing::for_rules::TypingForRules;
+use luminus_typing::for_rules::{TypedForRules, TypingForRules};
 use luminus_work::entries::Leaned;
 use luminus_work::for_rules::WorkForRules;
 

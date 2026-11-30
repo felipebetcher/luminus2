@@ -51,6 +51,27 @@ use luminus_work::run::Refusal;
 use luminus_work::run::Rule;
 use luminus_work::run::Wrong;
 
+/// What a part offers the layers above typing and no one else: what it
+/// holds that may not end leaves it only to the part or the name a rule
+/// makes of it (`Typed::holding`).
+pub trait TypedForRules {
+    /// The unknown that stands for a part whose walk waits
+    /// (`Typed::standing_for_walk`).
+    #[must_use]
+    fn standing_for_walk(self, unknown: Unknown) -> Self;
+    /// What it holds, taken (`Typed::holding_taken`).
+    fn holding_taken(&mut self) -> Option<Box<Holding>>;
+}
+
+impl TypedForRules for Typed {
+    fn standing_for_walk(self, unknown: Unknown) -> Self {
+        Typed::standing_for_walk(self, unknown)
+    }
+    fn holding_taken(&mut self) -> Option<Box<Holding>> {
+        Typed::holding_taken(self)
+    }
+}
+
 /// What the layer of typing offers the layers above it.
 pub trait TypingForRules<'s> {
     /// The layer itself, read.

@@ -264,14 +264,14 @@ impl<C: Checkable> Typed<C> {
 
     /// The unknown that stands for a part whose walk waits, holding what
     /// that part will hold (`holds.rs`, `Pending`).
-    pub fn standing_for_walk(mut self, unknown: Unknown) -> Self {
+    pub(crate) fn standing_for_walk(mut self, unknown: Unknown) -> Self {
         self.holding = Some(Holding::of_walk(unknown));
         self
     }
 
     /// What it holds, taken to be given to the part a rule makes of it,
     /// or to the name it is bound to.
-    pub fn holding_taken(&mut self) -> Option<Box<Holding>> {
+    pub(crate) fn holding_taken(&mut self) -> Option<Box<Holding>> {
         self.holding.take()
     }
 }
