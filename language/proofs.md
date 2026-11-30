@@ -782,7 +782,11 @@ every part is objective, erased fields included:
 So `ArrayList` is not objective. A type that is not objective is made so under
 a stamp, `At(Q, v)` ([Atomics](concurrency.md#atomics)). A hole that fails is
 LUS3007, which names the token and where it stands: "the content holds an
-`Access`: put it under `At`".
+`Access`: put it under `At`". A premise of an instance that reads an unknown
+nothing fixes yet waits for it: where the unknown is fixed and the premise
+fails it is LUS3007, and where it is never fixed the one error is that of an
+unknown nothing fixes, at the place it was left out
+([Application](syntax.md#application), Unification).
 
 ## `Capturable`
 

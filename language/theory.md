@@ -429,7 +429,11 @@ and the premises of the instance hold at its arguments: `Objective(F(...))`,
 `NoMask(F(...))`, `Plain(F(...))`, `OneValue(F(...))`, and for `Splits` an
 instance of `Fractional` ([`Splits`](proofs.md#splits)). The instance stands
 in the place of the walk into the arguments, so `At(P, v)` is objective
-whatever `P` is. `#[depth(binder)]` gives its [Depth](proofs.md#depth).
+whatever `P` is. A premise that reads an unknown nothing fixes yet waits for
+it, as all that reads one does ([Application](syntax.md#application),
+Unification): once the unknown is fixed the premise is decided, and where
+it fails the judgment fails with its own error; where it is never fixed
+the one error is that of the unknown, and the judgment says nothing. `#[depth(binder)]` gives its [Depth](proofs.md#depth).
 
 An instance of a judgment is a value of it. An `external` assumes it, trusted
 as every `external` is, with its row and its lemma in `model/README.md`; a
