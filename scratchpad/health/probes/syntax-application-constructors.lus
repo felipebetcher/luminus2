@@ -1,0 +1,8 @@
+// syntax.md, Application, Constructors: "`.Some` with no type around it is
+// LUS2025". A step after a constructor written with no type: nothing gives
+// its type, since the step reads a field of it.
+value = function () -> u64 { .Some(value = 1).value }; // expected LUS2025
+// The same with its type before the dot: a constructor applied, then a
+// path on the value (Paths). Expected: accepted.
+Pair = type { (first: u64, second: u64) };
+second = function () -> u64 { Pair.(first = 1, second = 2).second };

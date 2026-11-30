@@ -1,0 +1,11 @@
+// syntax.md, Definitions, Attributes: "An attribute before a forward
+// declaration is one of the definition it declares, and stands where that
+// definition may have it." `log` stands before a `type`.
+#[log(items = list_monoid())]
+Kept: function (T: Type, items: List(T)) -> Type; // expected: accepted
+Kept = type (T: Type, items: List(T)) { Kept };
+// The compiler says LUS9004 at the attribute, and then LUS1007 at the
+// definition ("`Kept` is defined before"): the declaration that failed is
+// not read as one, so its definition is read as a second definition. The
+// same two statements with no attribute are accepted. errors.md, What a
+// run reports: "an error that rests on another is not" reported.

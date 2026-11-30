@@ -1,0 +1,6 @@
+// syntax.md, Inductive types, and Grammar: a definition with a type whose
+// value is a `type` (`name : expr = expr`), and a step after a constructor
+// (`postfix` after a primary `. Ctor`). The text refuses neither.
+Point = type { (x: u64, y: u64) };
+Flag: Type = type { Up, Down }; // expected: accepted
+first = function () -> u64 { Point.(x = 1, y = 2).x }; // expected: accepted, 1
