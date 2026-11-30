@@ -43,9 +43,9 @@ use luminus_rules::terms::{
     Binder, BinderLevel, Block, Class, Declaration, Default, Depth, Ends, Form, Index, Inside,
     Kind, Kinded, Member, Named, Opened, Primitive, Read, SequenceStatement, Target, Term, Unknown,
 };
-use luminus_rules::{Arguments, Check, Judged, Reads, Refusal, Shape, Sign, Value, Wrong};
+use luminus_rules::{Arguments, Check, Judged, Reads, Shape, Sign, Value, Wrong};
 
-use luminus_checker_state::checker::{Checker, Stop, Stopping};
+use luminus_checker_state::checker::{Checker, Stopping};
 use luminus_names::operations::FUNCTIONS;
 use luminus_names::role_table::Role;
 use luminus_structures::Set;
@@ -1739,7 +1739,7 @@ pub(crate) fn signs_of(
     let Some(fields) = fields else {
         let weak = check.weak_head(type_)?;
         if let (Shape::Unknown { unknown, .. }, _) = check.shape(weak)? {
-            return Err(Stop::Refusal(Refusal::Stuck(unknown)));
+            return Err(luminus_checker_state::checker::waits(unknown));
         }
         return Ok(None);
     };

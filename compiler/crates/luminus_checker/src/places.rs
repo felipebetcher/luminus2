@@ -552,7 +552,8 @@ fn element_read(check: &mut Walking<'_>, node: Node, array: Typed, index: Node) 
 /// Access). Taking it apart reads where it stands what the read rests
 /// on, so what the read left open, from the unknown of number `made` on,
 /// as the hole that its content is full, is pressed first (`stages.rs`,
-/// `defaults_for`): a read of a content that is not full is the hole's
+/// `press`, where the read ends as a statement): a read of a content that
+/// is not full is the hole's
 /// error, not the equation's. What a `Frozen` gave the read since the
 /// scope stood at `depth` is frozen again after it (`paths.rs`,
 /// `frozen_in_front`). The one end of every read, of a cell and of an
@@ -575,7 +576,8 @@ pub(crate) fn known_read(
                 .unknown
         })
         .collect();
-    luminus_checker_tokens::stages::defaults_for(check, &left_open)?;
+    let at = luminus_checker_tokens::stages::Boundary::statement_ends();
+    luminus_checker_tokens::stages::press(check, at, &left_open)?;
     luminus_checker_tokens::in_front::taken_apart(check, node, same, 0)?;
     crate::paths::frozen_in_front(check, node, depth)?;
     Ok(check.variable(Fresh::NEW, value)?)

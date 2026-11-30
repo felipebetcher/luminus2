@@ -51,7 +51,6 @@
 use super::*;
 use crate::layer::Tokens;
 use luminus_checker_asking::addresses::Step;
-use luminus_checker_state::unknowns::Ready;
 
 /// An access to an array read off its type: the element, the count, the
 /// address, the content (none where it is `.Uninitialized`) and the part.
@@ -585,18 +584,19 @@ pub(super) fn gathered_whole(
     };
     let has = argument_of(check, held.type_, position)?;
     let wanted = empty.arguments[position];
-    let held = match same_argument(check, node, empty.types[position], has, wanted, false)? {
-        Same::Converts => held.clone(),
-        Same::Proved(_) => cast_to(check, node, held.clone(), &empty, &[position])?,
+    let held = match same_argument(check, node, empty.types[position], has, wanted, false) {
+        Ok(Same::Converts) => held.clone(),
+        Ok(Same::Proved(_)) => cast_to(check, node, held.clone(), &empty, &[position])?,
         // The comparison waits on an unknown of the statement: the
         // request waits with it, as one whose part does.
-        Same::Waits(on) => {
+        Err(Stop::Waits(on)) => {
             return Ok(Some(super::moves::Taken::Waits {
                 held: held.clone(),
                 on,
             }));
         }
-        _ => return Ok(None),
+        Err(stop) => return Err(stop),
+        Ok(_) => return Ok(None),
     };
     Ok(Some(super::moves::Taken::Held(gather(
         check, node, &instance, &held,
@@ -889,9 +889,14 @@ pub(super) fn forgotten_at(
     let there = lists.content_at(check, cells, index)?;
     let content = library(check, Role::Content, &[array.element])?;
     let at_node = luminus_checker_state::checker::node(node);
+    // Forgetting a cell that turns out empty loses nothing, so a decision
+    // that waits answers here as one that did not prove it.
     if let Some(goal) =
         luminus_checker_asking::library::equation_goal(check, at_node, [content, there, empty])?
-        && let Ready::Now(Proved::Yes(_)) = prove(check, node, goal)?
+        && let Ok(Proved::Yes(_)) = prove(check, node, goal).or_else(|stop| match stop {
+            Stop::Waits(_) => Ok(Proved::No(String::new())),
+            stop => Err(stop),
+        })
     {
         return Ok(Some(held));
     }

@@ -491,7 +491,7 @@ pub(crate) fn lambda<'s>(
             Refusal::Wrong(luminus_rules::Wrong::NotAFunction) => {
                 luminus_rules::Wrong::FunctionUnexpected.into()
             }
-            other => Stop::Refusal(other),
+            other => Stop::from(other),
         })?;
     let mut signs = check.signature(&telescope)?;
     signs.drain(..telescope.given() as usize);

@@ -64,11 +64,16 @@ why nothing can.
 - **Wait in place of doing again.** That two values differ has one maker
   (`No`, private), and so has a decider's refusal (`Failure::refuted`);
   an attempt is a closure and the stages are one driver (`DECIDERS`). A
-  step that meets an unknown answers `Ready::Waits`, which is kept on the
+  step that meets an unknown gives `Stop::Waits`, on the side of a
+  `Result` no answer is on, so `?` passes it up; it is kept on the
   unknown with a place in front of its statement (`waiting::reserve_place`)
-  or, where paths meet, pressed by one driver (`stages::pressed`): no
-  error says that a step cannot wait. Nothing refuses a new site that
-  presses where the text has it wait: a review does.
+  or forced by one driver (`stages::pressed`), which takes a `Boundary`
+  that only the places the text names make: no error says that a step
+  cannot wait. Who may name a wait instead of passing it up, the enums
+  that carry one of their own and who makes a boundary are listed with
+  their reasons (`WAITS`, `WAITING_ENUMS`, `BOUNDARIES`). A new reader
+  that names a wait fails there; one that takes a refusal for "no" reads
+  it by `Decides::decided`, which passes a wait up.
 - **An answer keeps what it depended on.** As above, `Reads` and the
   tables of the checker; a checkpoint names every field it restores,
   so a field added does not compile until it says how it comes back.

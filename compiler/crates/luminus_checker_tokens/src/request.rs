@@ -22,7 +22,6 @@
 use super::*;
 use crate::layer::Tokens;
 use luminus_checker_asking::token_requests::{computed, headed, is_open, matching};
-use luminus_checker_state::unknowns::Ready;
 
 /// The tokens of a head in scope, innermost first: those no use on the
 /// path to here spent, and those spent with where. `function`, the value
@@ -331,11 +330,13 @@ pub(super) fn answering(
                 }
                 continue;
             }
+            // A comparison that waits makes the request wait: whether the
+            // candidate answers is not known yet.
             match same_argument(check, node, asked.types[position], theirs, argument, false)? {
                 Same::Converts => {}
                 Same::Proved(_) => proved.push(position),
                 Same::Stopped(spent) => return Err(budget(check, node, spent)),
-                Same::Apart | Same::Doubt(_) | Same::Waits(_) => continue 'candidates,
+                Same::Apart | Same::Doubt(_) => continue 'candidates,
             }
         }
         if let Some(held_not) = held_not {
@@ -380,11 +381,10 @@ pub(super) enum Same {
     /// Decided equality proves them the same: the proof.
     Proved(Value),
     Apart,
-    /// Neither is proved: what the arithmetic found.
+    /// Neither is proved: what the arithmetic found. Where what the
+    /// decision read waits on an unknown not solved yet, the answer may
+    /// still change, and the comparison waits (`Stop::Waits`).
     Doubt(String),
-    /// Neither is proved, and what the decision read waits on that
-    /// unknown, not solved yet: the answer may still change.
-    Waits(Unknown),
     /// This budget stopped the decision.
     Stopped(Budget),
 }
@@ -455,11 +455,14 @@ pub fn same_part(
     one: Value,
     other: Value,
 ) -> Stopping<bool> {
-    match compared_same(check, node, of, one, other, (false, false))? {
-        Same::Converts | Same::Proved(_) => Ok(true),
-        // A comparison that waits fails: the part opens (`luminus_checker_asking`, `heads.rs`).
-        Same::Apart | Same::Doubt(_) | Same::Waits(_) => Ok(false),
-        Same::Stopped(spent) => Err(budget(check, node, spent)),
+    // A part is kept only where it is proved the same on every path
+    // (`language/syntax.md`, Where paths meet, Parts that differ): one
+    // whose decision waits on an unknown is not, and opens.
+    match compared_same(check, node, of, one, other, (false, false)) {
+        Ok(Same::Converts | Same::Proved(_)) => Ok(true),
+        Ok(Same::Apart | Same::Doubt(_)) | Err(Stop::Waits(_)) => Ok(false),
+        Ok(Same::Stopped(spent)) => Err(budget(check, node, spent)),
+        Err(stop) => Err(stop),
     }
 }
 
@@ -482,14 +485,14 @@ fn decided(
             "the two are not of one type, and no equation of them can be stated".to_string(),
         ));
     };
-    let (why, waited) = match prove(check, node, goal)? {
-        Ready::Now(Proved::Yes(proof)) => return Ok(Same::Proved(proof)),
-        Ready::Now(Proved::Stopped(budget)) => return Ok(Same::Stopped(budget)),
-        Ready::Now(Proved::No(why)) => (why, None),
-        Ready::Waits(on) if !apart => return Ok(Same::Waits(on)),
+    let (why, waited) = match prove(check, node, goal) {
+        Ok(Proved::Yes(proof)) => return Ok(Same::Proved(proof)),
+        Ok(Proved::Stopped(budget)) => return Ok(Same::Stopped(budget)),
+        Ok(Proved::No(why)) => (why, None),
         // Asked whether they are apart, one not proved the same is asked
         // that next: proved apart, the wait does not matter.
-        Ready::Waits(on) => (String::new(), Some(on)),
+        Err(Stop::Waits(on)) if apart => (String::new(), Some(on)),
+        Err(stop) => return Err(stop),
     };
     if !apart {
         return Ok(Same::Doubt(why));
@@ -498,12 +501,12 @@ fn decided(
     else {
         return Ok(Same::Doubt(why));
     };
-    Ok(match (prove(check, node, not)?, waited) {
-        (Ready::Now(Proved::Yes(_)), _) => Same::Apart,
-        (Ready::Now(Proved::Stopped(budget)), _) => Same::Stopped(budget),
-        (Ready::Waits(on), _) | (Ready::Now(Proved::No(_)), Some(on)) => Same::Waits(on),
-        (Ready::Now(Proved::No(_)), None) => Same::Doubt(why),
-    })
+    match (prove(check, node, not)?, waited) {
+        (Proved::Yes(_), _) => Ok(Same::Apart),
+        (Proved::Stopped(budget), _) => Ok(Same::Stopped(budget)),
+        (Proved::No(_), Some(on)) => Err(luminus_checker_state::checker::waits(on)),
+        (Proved::No(_), None) => Ok(Same::Doubt(why)),
+    }
 }
 
 /// A goal decided where the search stands.
@@ -514,10 +517,27 @@ pub(crate) enum Proved {
 }
 
 /// Decides a goal quietly, from the hypotheses where the search stands:
-/// its proof, or what was found against it; or, where what it read waits
-/// on an unknown not solved yet, that unknown, which its asker keeps,
-/// presses or reads as nothing proved.
-pub(crate) fn prove(check: &mut Tokens<'_>, node: Node, goal: Value) -> Stopping<Ready<Proved>> {
+/// its proof, or what was found against it. Where what it read waits on
+/// an unknown not solved yet, it waits on it (`Stop::Waits`).
+///
+/// But inside a loop whose head waits: there the search reads where it
+/// stands, a part of the head it rested on kept already
+/// (`heads::where_it_stands`), and what it still waits on is read as not
+/// proved, since a step woken there is taken up only where the statement
+/// of the loop ends, after its head is decided
+/// (`scratchpad/specification/failing.md`, a place inside a loop). The one
+/// reading of a wait as an answer in the search for tokens.
+pub(crate) fn prove(check: &mut Tokens<'_>, node: Node, goal: Value) -> Stopping<Proved> {
+    match decide_goal(check, node, goal) {
+        Err(Stop::Waits(_)) if luminus_checker_asking::heads::any_waits(check) => {
+            Ok(Proved::No(String::new()))
+        }
+        proved => proved,
+    }
+}
+
+/// `prove`, a wait passed up.
+fn decide_goal(check: &mut Tokens<'_>, node: Node, goal: Value) -> Stopping<Proved> {
     use luminus_checker_search::deciders::Quietly;
     let values = |check: &mut luminus_checker_search::layer::Searching<'_>,
                   refutation: luminus_checker_search::deciders::Refutation| {
@@ -531,11 +551,10 @@ pub(crate) fn prove(check: &mut Tokens<'_>, node: Node, goal: Value) -> Stopping
             None,
             values,
         )? {
-            Quietly::Proved(proof) => Ready::Now(Proved::Yes(proof)),
-            Quietly::Stopped(budget) => Ready::Now(Proved::Stopped(budget)),
-            Quietly::Refuted(values) => Ready::Now(Proved::No(values)),
-            Quietly::Blocked(on) => Ready::Waits(on),
-            Quietly::NoAnswer => Ready::Now(Proved::No(String::new())),
+            Quietly::Proved(proof) => Proved::Yes(proof),
+            Quietly::Stopped(budget) => Proved::Stopped(budget),
+            Quietly::Refuted(values) => Proved::No(values),
+            Quietly::NoAnswer => Proved::No(String::new()),
         },
     )
 }

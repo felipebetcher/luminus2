@@ -89,7 +89,7 @@ use luminus_structures::Set;
 
 /// The key the tokens of the scope are kept under: the local an address
 /// starts from; for one whose address starts from a part of a loop's head
-/// not decided, none, which a search at any address reads (`Waiting`);
+/// not decided, none, which a search at any address reads (`PartOfAHead`);
 /// or, for a token whose address starts from no local or that has none,
 /// its head.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -98,7 +98,7 @@ pub enum Root {
     /// The root is a part of a loop's head: what it is, a search at an
     /// address reads where it stands, which keeps it (`heads.rs`), and no
     /// other step does.
-    Waiting,
+    PartOfAHead,
     Head(crate::token_requests::Head),
 }
 
@@ -319,7 +319,7 @@ pub fn key(
     Ok(match root {
         Value::Local(local) => Root::Local(local),
         _ => match check.waits_on(root)? {
-            Some(unknown) if crate::heads::waiting_part(check, unknown) => Root::Waiting,
+            Some(unknown) if crate::heads::waiting_part(check, unknown) => Root::PartOfAHead,
             _ => Root::Head(head.clone()),
         },
     })

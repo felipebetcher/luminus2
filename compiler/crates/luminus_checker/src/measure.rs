@@ -84,14 +84,13 @@
 //! is walked twice. Space: one entry for each call, and the table.
 
 use luminus_checker_state::layer::CheckerLayer;
-use luminus_checker_state::unknowns::Ready;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::{Member, Read as _, Unknown};
 use luminus_rules::{BinderPart, Budget, DefaultPart, DefaultShape, Local, Passed, Typed, Value};
 
 use crate::layer::Walking;
 use luminus_checker_search::deciders::Quietly;
-use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::termination::Source;
 use luminus_checker_tokens::fuel::{
     Call, Callee, Candidate, Fuel, Made, Measured, library_applied, library_value, measure_of,
@@ -621,7 +620,8 @@ pub(crate) fn ends(
         check.fuel_maker(join, every);
         return Ok(order);
     }
-    let maker = decide(check, &fuel, place, what)?;
+    let at = luminus_checker_tokens::stages::Boundary::paths_meet();
+    let maker = decide(check, (&fuel, at), place, what)?;
     check.fuel_maker(join, maker);
     Ok(vec![measured.position as u32])
 }
@@ -651,20 +651,27 @@ const MOST_COLUMNS: usize = 64;
 /// counterexample of the column decided at the most calls, or the limit
 /// a search stopped at. Time: for C columns and K calls, C · K decisions
 /// for the first, and the table's for the order. Space: the table.
-fn decide(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) -> Stopping<Value> {
-    luminus_checker_tokens::stages::pressed(check, |check| decided(check, part, place, what))
+///
+/// It is decided where the text has its answer taken (`at`): the measure
+/// of a loop where its paths meet, once its entry, its calls and its
+/// exits are walked (`language/values.md`, The carried type: they are one
+/// meeting); that of a definition where it ends, once its cycle is
+/// walked. So what a column waits on is pressed there, and LUS2002 where
+/// that fixes nothing.
+fn decide(
+    check: &mut Walking<'_>,
+    (part, at): (&Fuel, luminus_checker_tokens::stages::Boundary),
+    place: Place,
+    what: Recursion,
+) -> Stopping<Value> {
+    luminus_checker_tokens::stages::pressed(check, at, |check| decided(check, part, place, what))
 }
 
 /// One search of `decide`: the maker of the entry's fuel, or, where no
 /// column nor order goes down and a column read an unknown not solved
 /// yet, that unknown, which `decide` presses: the measure is searched
 /// where its part ends, and nothing holds the search until later.
-fn decided(
-    check: &mut Walking<'_>,
-    part: &Fuel,
-    place: Place,
-    what: Recursion,
-) -> Stopping<Ready<Value>> {
+fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) -> Stopping<Value> {
     let (every, every_type) = library_applied(check, Role::EveryNaturalIsAccessible, &[])?;
     let Some(columns) = columns(part) else {
         return Err(check.state.error_found_by(
@@ -693,7 +700,7 @@ fn decided(
             })
         })?;
         match tried {
-            Tried::Kept(()) | Tried::GivenUp(Down::Every) => return Ok(Ready::Now(every)),
+            Tried::Kept(()) | Tried::GivenUp(Down::Every) => return Ok(every),
             Tried::GivenUp(Down::Until { decided, fails }) => {
                 if best.as_ref().is_none_or(|(most, ..)| decided > *most) {
                     best = Some((decided, column_text(part, column), fails));
@@ -709,7 +716,7 @@ fn decided(
     }
     // Else an order of the columns, the first counting most.
     if let Some(maker) = order(check, part, &columns, (every, every_type), place)? {
-        return Ok(Ready::Now(maker));
+        return Ok(maker);
     }
     // A candidate a limit kept undecided is not ruled out.
     if let Some((measure, budget)) = stopped {
@@ -726,7 +733,7 @@ fn decided(
     // A column that read an unknown not solved yet is not ruled out
     // either: what it waited on is pressed, and the search made again.
     if let Some(on) = waited {
-        return Ok(Ready::Waits(on));
+        return Err(luminus_checker_state::checker::waits(on));
     }
     let tried: Vec<String> = part
         .members
@@ -895,16 +902,18 @@ fn below(check: &mut Walking<'_>, binder: Local, call: &Call) -> Stopping<Result
     let mut binders = check.telescope(below_type)?;
     luminus_checker_asking::unify::give_fitted(check, &mut binders, smaller_measure)?;
     let goal = check.parameter(&binders)?;
-    let (answer, hole, typed) =
-        luminus_checker_search::deciders::hole_quietly(check, goal, call.at)?;
+    // The measure is searched where its part ends, and nothing holds the
+    // search until later: a column whose decision waits is kept as one
+    // not ruled out, and `decide` presses what it waits on.
+    let (answer, _, typed) =
+        match luminus_checker_search::deciders::hole_quietly(check, goal, call.at, None) {
+            Err(Stop::Waits(on)) => return Ok(Err(NotBelow::Waits(on))),
+            answer => answer?,
+        };
     match answer {
         Quietly::Proved(()) => {}
         Quietly::Refuted(refutation) => {
             return Ok(Err(NotBelow::Fails(refutation.values(check))));
-        }
-        Quietly::Blocked(on) => {
-            check.give_up_entry(hole)?;
-            return Ok(Err(NotBelow::Waits(on)));
         }
         Quietly::NoAnswer => return Ok(Err(NotBelow::Fails(String::new()))),
         Quietly::Stopped(budget) => return Ok(Err(NotBelow::Stopped(budget))),
@@ -1111,14 +1120,14 @@ fn step_at(check: &mut Walking<'_>, binder: Local, call: &Call, measure: Value) 
     }
     let goal = below_goal(check, binder, smaller_measure)?;
     Ok(
-        match luminus_checker_search::deciders::hole_quietly(check, goal, call.at)? {
-            (Quietly::Proved(()), _, _) => Step::Down,
+        match luminus_checker_search::deciders::hole_quietly(check, goal, call.at, None) {
+            Ok((Quietly::Proved(()), _, _)) => Step::Down,
             // Not decided where what it read is open: another order may.
-            (Quietly::Blocked(_), hole, _) => {
-                check.give_up_entry(hole)?;
+            Err(Stop::Waits(_)) => Step::Other,
+            Ok((Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer, _, _)) => {
                 Step::Other
             }
-            (Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer, _, _) => Step::Other,
+            Err(stop) => return Err(stop),
         },
     )
 }
@@ -1218,10 +1227,10 @@ fn nested_fuel(
         };
         let goal = library_value(check, Role::Objective, &[rest_type])?;
         let (answer, hole, typed) =
-            luminus_checker_search::deciders::hole_quietly(check, goal, place.at)?;
+            luminus_checker_search::deciders::hole_quietly(check, goal, place.at, None)?;
         match answer {
             Quietly::Proved(()) => {}
-            Quietly::Blocked(_) | Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer => {
+            Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer => {
                 check.give_up_entry(hole)?;
                 return Ok(None);
             }
@@ -1450,7 +1459,8 @@ fn walk_part<'s>(
     } else {
         Recursion::Cycle
     };
-    let maker = decide(check, &fuel, place, what)?;
+    let at = luminus_checker_tokens::stages::Boundary::definition_ends();
+    let maker = decide(check, (&fuel, at), place, what)?;
     crate::ends::finish(check, first_unknown)?;
     Ok((part, maker))
 }

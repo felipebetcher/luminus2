@@ -192,9 +192,15 @@ pub fn equation_goal(
     }
     match equal_of_role(check, at, [of, one, other]) {
         Ok(goal) => Ok(Some(goal)),
-        Err(Stop::Refusal(
-            Refusal::Wrong(Wrong::Unfitted | Wrong::Level) | Refusal::Differs(Wrong::Unfitted, _),
-        )) => Ok(None),
+        Err(Stop::Refusal(refused))
+            if matches!(
+                refused.refusal(),
+                Refusal::Wrong(Wrong::Unfitted | Wrong::Level)
+                    | Refusal::Differs(Wrong::Unfitted, _)
+            ) =>
+        {
+            Ok(None)
+        }
         Err(stop) => Err(stop),
     }
 }

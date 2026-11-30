@@ -41,7 +41,7 @@ pub(super) fn by_address(
         && let Some(on) = doubt.waits
         && !contradicts(check, node)?
     {
-        return Ok(Found::Blocked(on));
+        return Err(luminus_checker_state::checker::waits(on));
     }
     // A token that holds some of the cells asked and others is cut at the
     // edges of what is asked, and its piece inside is mended with the
@@ -124,7 +124,6 @@ pub(super) fn by_address(
         match under_each_case(check, node, type_, asked, at, &asking)? {
             Cased::Token(held) => same.push((held, None, true)),
             Cased::Missing => return Ok(Found::Missing(None)),
-            Cased::Waits(on) => return Ok(Found::Blocked(on)),
             Cased::Not => {}
         }
     }
@@ -215,7 +214,7 @@ fn at_open_address(
     asking: HowAsked<'_>,
 ) -> Stopping<Found> {
     if asking.moves && !asking.meeting && holds_unknown(check, asked.arguments[at])? {
-        return Ok(Found::Waits);
+        return Ok(Found::AtItsStatementEnd);
     }
     let (mut live, spent) = candidates(check, asked.key())?;
     live.retain(|held| asking.candidate(held));
@@ -350,19 +349,10 @@ pub(super) struct Undecided {
 }
 
 impl Undecided {
-    /// A decision that waited on `on`. Inside a loop whose head waits,
-    /// the search reads where it stands, and a part of the head it rested
-    /// on was kept already (`heads::where_it_stands`): what it still waits
-    /// on is read as not known, as `heads::is_whole` reads it, since a
-    /// step woken there is taken up only where the statement of the loop
-    /// ends, after its head is decided. Elsewhere the request waits for it
-    /// (`language/syntax.md`, Unification).
-    fn waited(&mut self, check: &mut Tokens<'_>, on: luminus_rules::terms::Unknown) {
-        if luminus_checker_asking::heads::any_waits(check) {
-            self.why.get_or_insert_with(String::new);
-        } else {
-            self.waits.get_or_insert(on);
-        }
+    /// A decision that waited on `on`: where no token answers, the
+    /// request waits for it (`language/syntax.md`, Unification).
+    fn waited(&mut self, on: luminus_rules::terms::Unknown) {
+        self.waits.get_or_insert(on);
     }
 }
 
@@ -416,7 +406,7 @@ pub(super) fn taken(
             )? {
                 Same::Converts | Same::Proved(_) => holding.push(index),
                 Same::Stopped(spent) => return Err(budget(check, node, spent)),
-                Same::Apart | Same::Doubt(_) | Same::Waits(_) => {}
+                Same::Apart | Same::Doubt(_) => {}
             }
         }
         if let [one] = holding[..] {
@@ -484,7 +474,17 @@ pub(super) fn compare(
     let theirs = argument_of(check, held.type_, at)?;
     let asked_address = luminus_checker_asking::addresses::read(check, address)?;
     let held_address = luminus_checker_asking::addresses::read(check, theirs)?;
-    match crate::relation::relation(check, node, &asked_address, &held_address)? {
+    // A token whose relation waits answers nothing where another is the
+    // same: what it waits on is kept, as a doubt is (`Undecided`), and the
+    // request waits on it where no token answers (`by_address`).
+    let relation = match crate::relation::relation(check, node, &asked_address, &held_address) {
+        Err(Stop::Waits(on)) => {
+            doubt.waited(on);
+            return Ok(());
+        }
+        relation => relation?,
+    };
+    match relation {
         Relation::Same => {
             same.push((held, None, true));
             return Ok(());
@@ -506,10 +506,6 @@ pub(super) fn compare(
             doubt.why.get_or_insert(why);
             return Ok(());
         }
-        Relation::Waits(on) => {
-            doubt.waited(check, on);
-            return Ok(());
-        }
         Relation::Stopped(spent) => return Err(budget(check, node, spent)),
         // Two roots no link reads as one, under steps: neither proved the
         // same nor apart.
@@ -523,16 +519,22 @@ pub(super) fn compare(
         // the proof the cast reads.
         Relation::Equal | Relation::Other => {}
     }
-    match same_argument(check, node, asked.types[at], theirs, address, true)? {
+    let compared = match same_argument(check, node, asked.types[at], theirs, address, true) {
+        // A decision that waits is read again once what it waits on is
+        // solved, where no token answers now.
+        Err(Stop::Waits(on)) => {
+            doubt.waited(on);
+            return Ok(());
+        }
+        compared => compared?,
+    };
+    match compared {
         Same::Converts => same.push((held, None, true)),
         Same::Proved(proof) => same.push((held, Some(proof), linked)),
         Same::Apart => {}
         Same::Doubt(why) => {
             doubt.why.get_or_insert(why);
         }
-        // A decision that waits is read again once what it waits on is
-        // solved.
-        Same::Waits(on) => doubt.waited(check, on),
         Same::Stopped(spent) => return Err(budget(check, node, spent)),
     }
     Ok(())
@@ -758,7 +760,6 @@ pub fn token_of_field(
             | Relation::Apart
             | Relation::Overlap
             | Relation::Doubt(_)
-            | Relation::Waits(_)
             | Relation::Other => continue,
         };
         for (piece, piece_held) in crate::pieces::cut(check, node, &held)? {

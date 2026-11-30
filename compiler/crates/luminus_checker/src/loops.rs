@@ -64,6 +64,7 @@
 //! Space: one entry for each loop in work.
 
 use luminus_checker_asking::heads::Handed;
+use luminus_checker_state::checker::Decides as _;
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Held, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
@@ -1646,7 +1647,12 @@ fn owed_at_entry(
             return Ok(Tried::GivenUp(()));
         };
         Ok(
-            match luminus_checker_tokens::answer(check, node, type_, None)? {
+            match luminus_checker_tokens::answer(
+                check,
+                (node, luminus_checker_tokens::stages::Boundary::paths_meet()),
+                type_,
+                None,
+            )? {
                 Some(held) => Tried::Kept((type_, held)),
                 None => Tried::GivenUp(()),
             },
@@ -1692,9 +1698,11 @@ fn invariant_type(
 /// (LUS2022).
 fn invariant_erased(check: &mut Walking<'_>, part: &BinderPart, item: Item) -> Stopping<()> {
     let type_ = check.value(&part.type_)?;
-    match check.held(part.mark, type_, Held::Linear) {
-        Ok(Held::Ghost | Held::Tracked) => Ok(()),
-        Ok(Held::Free | Held::Linear) => Err(check.state.error_found_by(
+    // One whose class waits is judged by the rules once it is known, as
+    // every binder of the loop's function is.
+    match check.held(part.mark, type_, Held::Linear).decided() {
+        Ok(Ok(Held::Ghost | Held::Tracked)) | Err(Stop::Waits(_)) => Ok(()),
+        Ok(Ok(Held::Free | Held::Linear)) => Err(check.state.error_found_by(
             Code::DefaultDoesNotFit,
             "values.md#loop",
             at_node(item.node()),
@@ -1702,8 +1710,8 @@ fn invariant_erased(check: &mut Walking<'_>, part: &BinderPart, item: Item) -> S
                 "an invariant does not run: a value that runs is a local bound before the loop and written in its body",
             ),
         )),
-        Err(luminus_rules::Refusal::Stuck(_)) => Ok(()),
-        Err(luminus_rules::Refusal::Wrong(wrong) | luminus_rules::Refusal::Differs(wrong, _)) => Err(wrong.into()),
+        Ok(Err(refused)) => Err(refused.wrong().into()),
+        Err(stop) => Err(stop),
     }
 }
 

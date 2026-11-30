@@ -43,14 +43,15 @@
 //! and by a map where the binders are many. Space: one slot for each
 //! binder.
 
+use luminus_checker_state::checker::Decides as _;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_rules::terms::Class;
-use luminus_rules::{Asked, Expected, Held, Parameter, Refusal, Sign, Standing, Typed};
+use luminus_rules::{Asked, Expected, Held, Parameter, Sign, Standing, Typed};
 use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
 
 use crate::expression::check_against;
 use crate::layer::Walking;
-use luminus_checker_state::checker::{Stopping, node as at_node, token as at_token};
+use luminus_checker_state::checker::{Stop, Stopping, node as at_node, token as at_token};
 use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::called::{left_out, one_token};
 use luminus_checker_tokens::checked::Answer;
@@ -419,8 +420,10 @@ pub(crate) fn hole(
             check.value_held_here(expected.type_())
         }
     };
-    let role = match held {
-        Ok(Held::Tracked) => Purpose::Token {
+    // A class that waits on an unknown asks a value: a hole, which waits
+    // as any other where its statement ends.
+    let role = match held.decided() {
+        Ok(Ok(Held::Tracked)) => Purpose::Token {
             name: None,
             later: luminus_checker_state::path_index::later(check),
             default: None,
@@ -433,8 +436,9 @@ pub(crate) fn hole(
                 _ => None,
             },
         },
-        Ok(Held::Free | Held::Linear | Held::Ghost) | Err(Refusal::Stuck(_)) => Purpose::Hole,
-        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
+        Ok(Ok(Held::Free | Held::Linear | Held::Ghost)) | Err(Stop::Waits(_)) => Purpose::Hole,
+        Ok(Err(refused)) => return Err(refused.wrong().into()),
+        Err(stop) => return Err(stop),
     };
     let found = (role, luminus_rules::FoundFor::Hole);
     Ok(luminus_checker_asking::unify::found_at(check, expected, at_node(node), found)?.1)

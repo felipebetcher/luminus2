@@ -69,16 +69,9 @@ pub fn is_former(check: &Asking<'_>, mentioned: &luminus_rules::Mentioned<'_>) -
 /// of instances): its head, a declared former, which is the trait, and
 /// the former at the head of its first argument, of the body of that
 /// argument where it is a family (`Check::family_head`). None where the type is
-/// no such application; the unknown it waits on where the head of its
-/// first argument is still open.
-///
-/// # Errors
-///
-/// What reading the type refuses.
-pub fn slot_of(
-    check: &mut Asking<'_>,
-    type_: Value,
-) -> Result<Option<Slot>, luminus_rules::Refusal> {
+/// no such application. Where the head of its first argument is still
+/// open, it waits on it.
+pub fn slot_of(check: &mut Asking<'_>, type_: Value) -> Stopping<Option<Slot>> {
     // A judgment by its former, before a definition of one, as `NoSize`,
     // unfolds to what it states.
     let (trait_, argument) = if let Some((judgment, argument)) = check.judgment_goal(type_)?
@@ -101,7 +94,7 @@ pub fn slot_of(
     // the family's body is headed by.
     let weak = check.family_head(argument)?;
     if let Some(unknown) = check.waits_on(weak)? {
-        return Err(luminus_rules::Refusal::Stuck(unknown));
+        return Err(luminus_checker_state::checker::waits(unknown));
     }
     match luminus_checker_report::printer::called_as_it_stands(check, weak)? {
         Some((former, _)) if is_former(check, &former) => Ok(Some((trait_, key_of(&former)))),
@@ -140,12 +133,14 @@ pub fn from_table(
     unknown: Unknown,
     type_: Value,
 ) -> Stopping<bool> {
+    // A slot not known yet gives way to the stages after this one, a
+    // hypothesis that unifies among them, which may answer what the
+    // table cannot read yet (`language/syntax.md`, A proposition left
+    // out).
     let slot = match slot_of(check, type_) {
         Ok(Some(slot)) => slot,
-        Ok(None) | Err(luminus_rules::Refusal::Stuck(_)) => return Ok(false),
-        Err(luminus_rules::Refusal::Wrong(wrong) | luminus_rules::Refusal::Differs(wrong, _)) => {
-            return Err(wrong.into());
-        }
+        Ok(None) | Err(Stop::Waits(_)) => return Ok(false),
+        Err(stop) => return Err(stop),
     };
     let (block, member) = match check.state.instance(slot) {
         InTable::Absent => return Ok(false),

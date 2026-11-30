@@ -607,7 +607,7 @@ fn reached(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stopping<Reac
         .is_some_and(|crossing| !crossing.is_empty())
         || !luminus_checker_asking::unify::live_held(check)?.is_empty();
     Ok(
-        match at_stake && luminus_checker_tokens::contradicts(check, node)? {
+        match at_stake && luminus_checker_tokens::contradicts_where_paths_meet(check, node)? {
             true => Reach::Refuted,
             false => Reach::Reached,
         },
@@ -637,19 +637,19 @@ fn ended_since(check: &mut Walking<'_>, reach: Reach) -> Stopping<Reach> {
 /// path leaves is read where it meets another (`met`; `loop_heads.rs`,
 /// `path`): such a reading takes apart where it stands, and the rest of
 /// its block is read under it, so it presses them by the last step of
-/// unification, as a binding by a pattern presses what its value's type
-/// waits on (`luminus_checker_tokens`, `stages.rs`, `asked_for`). Each round presses the
-/// claims (`luminus_checker_tokens`, `waiting.rs`, `pressed_once`) and takes up what that
-/// woke, held or not, the moves of a request among it. A request that
-/// still waits is LUS2002 for what it waits on (`still_reserved`).
+/// unification, where paths meet (`luminus_checker_tokens`, `stages.rs`,
+/// `pressed`). Each round takes up what woke, held or not, the moves of a
+/// request among it, and presses what the claims that reserved moves on
+/// the path wait on (`waiting.rs`, `claims_wait`). A request that still
+/// waits is LUS2002 for what it waits on.
 /// Time: a round for each request that waits again once taken up, each
 /// the comparisons that wait on what it waits on.
 pub(crate) fn pressed(check: &mut Walking<'_>) -> Stopping<()> {
-    let mut asked = Vec::new();
-    while luminus_checker_tokens::waiting::pressed_once(check, true, &mut asked)? {
+    let at = luminus_checker_tokens::stages::Boundary::paths_meet();
+    luminus_checker_tokens::stages::pressed(check, at, |check| {
         luminus_checker_asking::unify::at_an_end(check, crate::steps::drain)?;
-    }
-    luminus_checker_tokens::waiting::still_reserved(check)
+        luminus_checker_tokens::waiting::claims_wait(check, true)
+    })
 }
 
 /// An end once its value is made and its cells ended: what crosses
@@ -1020,7 +1020,13 @@ fn request(
     use luminus_checker_state::checker::Tried;
     let tried = luminus_checker_state::checker::attempt(check, |check| {
         let (asked, holes) = open_arguments(check, node, type_, opened)?;
-        let Some(held) = luminus_checker_tokens::answer(check, node, asked, given)? else {
+        let Some(held) = luminus_checker_tokens::answer(
+            check,
+            (node, luminus_checker_tokens::stages::Boundary::paths_meet()),
+            asked,
+            given,
+        )?
+        else {
             return Ok(Tried::GivenUp(()));
         };
         // An argument held open stands for what the answer has there,

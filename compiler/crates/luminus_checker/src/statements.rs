@@ -145,7 +145,7 @@ fn block_in<'s>(
         let since = Since::begin(check);
         walked = crate::places::binder_cells(check, node, &owed)
             .and_then(|()| settle_statement(check, since))
-            .map_err(|stop| blame(check, stop, at_node(node)));
+            .map_err(|stop| luminus_checker_report::blame::blame_ended(check, stop, at_node(node)));
     }
     for item in items {
         if walked.is_err() {
@@ -161,7 +161,7 @@ fn block_in<'s>(
             // the cell of a value in no place, ends with it, as on a path
             // that leaves it before (`paths.rs`).
             .and_then(|()| crate::paths::close(check, item, first, Closing::Statement))
-            .map_err(|stop| blame(check, stop, at_node(item)));
+            .map_err(|stop| luminus_checker_report::blame::blame_ended(check, stop, at_node(item)));
         if walked.is_err() {
             break;
         }

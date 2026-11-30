@@ -1312,9 +1312,16 @@ fn number_of(check: &mut Searching<'_>, of: Value, number: u64) -> Stopping<Opti
     });
     match made {
         Ok(typed) => Ok(Some(check.value(&typed)?)),
-        Err(luminus_checker_state::checker::Stop::Refusal(luminus_rules::Refusal::Wrong(
-            luminus_rules::Wrong::DoesNotFit | luminus_rules::Wrong::NoNumber,
-        ))) => Ok(None),
+        Err(luminus_checker_state::checker::Stop::Refusal(refused))
+            if matches!(
+                refused.refusal(),
+                luminus_rules::Refusal::Wrong(
+                    luminus_rules::Wrong::DoesNotFit | luminus_rules::Wrong::NoNumber
+                )
+            ) =>
+        {
+            Ok(None)
+        }
         Err(other) => Err(other),
     }
 }

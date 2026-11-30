@@ -1438,20 +1438,39 @@ Solving an unknown wakes its list and nothing else. What is never woken
 is the unknown left open where the definition ends, LUS2002 for the oldest,
 where it was made: no step that waited says anything of its own.
 
-A meeting reads what each path leaves where it stands, and a request
-there that waits is pressed (`language/tokens.md`, A request that waits):
-it gives `Ready::Waits` of what it met and is run through the one driver
-of a step that must answer now (`luminus_checker_tokens`, `stages.rs`,
-`pressed`): the unknown is pressed as its statement's end would press it,
-the comparisons on it asked at last and its defaults given, the step asked
-again, and LUS2002 for that unknown where pressing fixes nothing, as Lean
-elaborates with `postpone := .no`. The other steps that still press have
-no place to wait in yet, and press where the text would have them wait:
-the measure (`scratchpad/specification/failing.md`). A move whose proof
-waits makes its request wait: what the request wrote is taken back and
-its moves are kept in a place (`luminus_checker_tokens`, `find_among`),
-or the proof is a hole the stages decide where its statement ends
-(`owed_proof`).
+A wait of the checker is one value, `Stop::Waits` of the unknown
+(`luminus_checker_state`, `checker.rs`, `Stop`), on the error side of the
+`Result` every step gives, so `?` passes it up and reading it as "no"
+takes naming it. The rules' wait, `Refusal::Stuck`, becomes it where the
+checker reads a refusal, in one place (`From<Refusal>`, and
+`Decides::decided` for a reader that takes a refusal for "no"). This is
+Lean 4's `Exception.postpone`, caught only where `elabTermEnsuringType`
+may make a synthetic metavariable, and Agda's `patternViolation`, caught
+only by `catchConstraint`. What catches it keeps the work where it
+stopped: a step kept on the unknown, an attempt that takes back what a
+request wrote and keeps the request in a place
+(`luminus_checker_tokens`, `find_among`, `found`, `answered`), the driver
+of stages, which keeps a stage that waits. Each place that names a wait,
+and each enum that carries one of its own with why, is listed in
+`luminus_cli/tests/structure.rs` (`WAITS`, `WAITING_ENUMS`).
+
+A step that must have its answer where it stands forces what it waits on
+through one driver (`luminus_checker_tokens`, `stages.rs`, `pressed`),
+which takes a `Boundary`: a value only the places the text names make,
+each by its maker, listed in `BOUNDARIES`. The end of a statement (a read
+bound in front, a binding by a pattern), the end of a definition (the
+measure of a definition that calls itself), where paths meet (an end of a
+`match`, the entry, a call and an exit of a loop, an exit of `main`, the
+measure of a loop, read over its calls), and a claim a later request
+reads (`language/tokens.md`, A request that waits). The unknown is
+pressed as its statement's end would press it, the comparisons on it
+asked at last and its defaults given, the step asked again; where
+pressing fixes nothing it is LUS2002 for that unknown at an end of a
+definition and where paths meet, as Lean elaborates with `postpone :=
+.no`, and a wait passed up elsewhere. A move whose proof waits makes its
+request wait: what the request wrote is taken back and its moves are
+kept in a place (`luminus_checker_tokens`, `find_among`), or the proof is
+a hole the stages decide where its statement ends (`owed_proof`).
 
 The checker reads a member of another block as it was proposed, and
 every such read goes through one function of the rules, which keeps the

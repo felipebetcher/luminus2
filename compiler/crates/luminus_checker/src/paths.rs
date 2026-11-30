@@ -412,7 +412,7 @@ fn valued(
         && !check.is_unreached()
         && luminus_checker_asking::unify::never_built_here(check)?.is_none()
         && !luminus_checker_asking::unify::live_held(check)?.is_empty()
-        && luminus_checker_tokens::contradicts(check, node)?
+        && luminus_checker_tokens::contradicts_where_paths_meet(check, node)?
     {
         crate::statements::contradiction_bound(check, node)?;
     }

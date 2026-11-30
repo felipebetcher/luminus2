@@ -24,6 +24,7 @@ use luminus_checker_asking::unify::{
 };
 use luminus_checker_report::blame::blame;
 use luminus_checker_search::deciders::{Decision, When};
+use luminus_checker_state::checker::Decides as _;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::unknowns::{Purpose, TakenUpBy, Waiting, Waits};
@@ -31,7 +32,7 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::At;
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
-use luminus_rules::{Held, Refusal, Value, Wrong};
+use luminus_rules::{Held, Value, Wrong};
 use value_open::ValueOpen;
 
 /// Takes up a step of this layer or below that woke: the stages again
@@ -120,12 +121,15 @@ pub fn stages(check: &mut Tokens<'_>, over: Over, ending: Ending) -> Stopping<()
                 if !takes(ending, stage, &open.role) {
                     continue;
                 }
-                match staged(check, stage, &open, ending)? {
-                    Staged::Solved => {
+                // The one keeper of a stage that waits: it is kept on the
+                // unknown it waits on, and the list runs again for it once
+                // that is solved.
+                match staged(check, stage, &open, ending) {
+                    Ok(Staged::Solved) => {
                         answered[n - begin] = true;
                         drain(check)?;
                     }
-                    Staged::Waits(on) => {
+                    Err(Stop::Waits(on)) => {
                         answered[n - begin] = true;
                         // One that waits on itself is asked again when
                         // the definition ends.
@@ -143,7 +147,8 @@ pub fn stages(check: &mut Tokens<'_>, over: Over, ending: Ending) -> Stopping<()
                             );
                         }
                     }
-                    Staged::NotMine => {}
+                    Ok(Staged::NotMine) => {}
+                    Err(stop) => return Err(stop),
                 }
             }
         }
@@ -183,18 +188,21 @@ pub(crate) fn staged(
                 return Err(luminus_rules::Wrong::Malformed.into());
             };
             let unknown_class = matches!(
-                check.held(mark, open.type_, luminus_rules::Held::Linear),
-                Err(luminus_rules::Refusal::Stuck(_))
+                check
+                    .held(mark, open.type_, luminus_rules::Held::Linear)
+                    .decided(),
+                Err(Stop::Waits(_))
             ) && !luminus_checker_asking::unify::is_fact(check, open.type_)?;
+            let waits = luminus_checker_state::checker::waits;
             match check.waits_on(open.type_)? {
-                Some(on) => Staged::Waits(on),
+                Some(on) => return Err(waits(on)),
                 None if unknown_class => match check.unknown_held(open.type_)? {
-                    Some(on) if on != open.unknown => Staged::Waits(on),
+                    Some(on) if on != open.unknown => return Err(waits(on)),
                     _ => Staged::NotMine,
                 },
                 None => match token(check, open, ending)? {
                     Staged::NotMine => match check.unknown_held(open.type_)? {
-                        Some(on) if on != open.unknown => Staged::Waits(on),
+                        Some(on) if on != open.unknown => return Err(waits(on)),
                         _ => Staged::NotMine,
                     },
                     staged => staged,
@@ -215,7 +223,10 @@ pub(crate) fn staged(
         })
         .map_err(Stop::from)
         .and_then(|found| found)
-        .map_err(|stop| blame(check, stop, open.at))?
+        .map_err(|stop| match stop {
+            Stop::Waits(on) => luminus_checker_state::checker::waits(on),
+            stop => blame(check, stop, open.at),
+        })?
         .into(),
         Stage::Deciders => {
             let when = ending.when();
@@ -223,7 +234,6 @@ pub(crate) fn staged(
                 luminus_checker_search::deciders::decide(check, &by, own, open.type_, open.at, when)
             })?? {
                 Decision::Solved => Staged::Solved,
-                Decision::Waits(on) => Staged::Waits(on),
                 Decision::Open => Staged::NotMine,
             }
         }
@@ -268,6 +278,8 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
             _ => luminus_checker_state::checker::attempt(check, |check| {
                 Ok(match crate::settled(check, node, type_) {
                     Ok(Some(settled)) => luminus_checker_state::checker::Tried::Kept(settled),
+                    // It still waits: kept again (`stages`).
+                    Err(wait @ Stop::Waits(_)) => return Err(wait),
                     Ok(None) | Err(_) => luminus_checker_state::checker::Tried::GivenUp(()),
                 })
             })
@@ -303,7 +315,6 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
                 (value, Some((local, path)))
             }
             crate::Settled::Fact(value) => (value, None),
-            crate::Settled::Waits(on) => return Ok(Staged::Waits(on)),
             crate::Settled::Refuted => {
                 return luminus_checker_search::deciders::contradicted(check, unknown, type_, at)
                     .map(Staged::from);
@@ -345,10 +356,14 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
         let _used = used?;
         Ok(Staged::Solved)
     });
+    // A wait passes the blame of the stage, to the driver that keeps it.
     found
         .map_err(Stop::from)
         .and_then(|found| found)
-        .map_err(|stop| blame(check, stop, at))
+        .map_err(|stop| match stop {
+            Stop::Waits(on) => luminus_checker_state::checker::waits(on),
+            stop => blame(check, stop, at),
+        })
 }
 
 /// Fills an unknown with a hypothesis in scope, where its type is one
@@ -604,28 +619,87 @@ pub fn ask_at_last(check: &mut Tokens<'_>, kept: Vec<usize>, blames: bool) -> St
     Ok(())
 }
 
+/// A place the text names where what a step reads must be known where it
+/// stands, so what it waits on is forced: the comparisons that wait on it
+/// asked at last and its defaults given, as where its statement ends.
+/// Only these places make one, each by its maker, and forcing takes one
+/// (`press`, `pressed`), so a step that has none of them cannot force: it
+/// waits (`luminus_checker_state`, `Stop`). Who makes each is listed in
+/// `luminus_cli/tests/structure.rs`, `BOUNDARIES`.
+#[derive(Clone, Copy)]
+pub struct Boundary(Where);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Where {
+    StatementEnds,
+    DefinitionEnds,
+    PathsMeet,
+    ClaimRead,
+}
+
+impl Boundary {
+    /// The end of a statement: a read bound in front, a statement of its
+    /// own (`language/syntax.md`, Blocks), and a binding by a pattern,
+    /// whose block reads what it takes apart where it stands.
+    pub fn statement_ends() -> Self {
+        Self(Where::StatementEnds)
+    }
+
+    /// The end of a definition, where nothing more will be solved
+    /// (`language/syntax.md`, Unification): the measure of a definition
+    /// that calls itself, decided once its cycle is walked.
+    pub fn definition_ends() -> Self {
+        Self(Where::DefinitionEnds)
+    }
+
+    /// Where paths meet, what each path leaves is read there
+    /// (`language/syntax.md`, Where paths meet; `language/tokens.md`, A
+    /// request that waits): an end of a `match`, the entry, a call and an
+    /// exit of a loop, an exit of the body of `main`, and the measure of a
+    /// loop, read over its calls.
+    pub fn paths_meet() -> Self {
+        Self(Where::PathsMeet)
+    }
+
+    /// A later request reads what an earlier one that waits takes
+    /// (`language/tokens.md`, A request that waits): it presses that one,
+    /// and waits for it only where that fixes nothing.
+    pub fn claim_read() -> Self {
+        Self(Where::ClaimRead)
+    }
+
+    /// Whether what is still open once pressed is said where it was left
+    /// out, LUS2002, as where the definition ends; elsewhere the step
+    /// waits on it.
+    fn says_what_is_open(self) -> bool {
+        matches!(self.0, Where::DefinitionEnds | Where::PathsMeet)
+    }
+}
+
 /// A binding by a pattern takes its value apart where it stands, so its
 /// rows read the type of the value there: what the walk of the value woke
 /// is asked again, and the comparisons that still wait on an unknown the
 /// type holds are asked at last, as the end of the definition asks them.
-pub fn pattern_asks(check: &mut Tokens<'_>, type_: Value) -> Stopping<()> {
-    at_an_end(check, |check| patterns_asked(check, type_))
+/// It ends there, as a statement does (`Boundary::statement_ends`).
+pub fn pattern_asks(check: &mut Tokens<'_>, _: Boundary, type_: Value) -> Stopping<()> {
+    at_an_end(check, |check| {
+        drain(check)?;
+        let unknowns = check.unknowns_held(type_)?;
+        comparisons_asked(check, &unknowns)
+    })
 }
 
-/// `pattern_asks`, where held wakes are taken up: the value of a binding
-/// by a pattern ends there, as a statement does, since the rest of its
-/// block reads what it takes apart.
-pub(crate) fn patterns_asked(check: &mut Tokens<'_>, type_: Value) -> Stopping<()> {
-    drain(check)?;
-    let unknowns = check.unknowns_held(type_)?;
-    comparisons_asked(check, &unknowns)
+/// These unknowns forced where `at` stands: the comparisons that wait on
+/// them asked at last, then their stages given, defaults and all, as at
+/// the end of their statement. One no stage answers stays open.
+pub fn press(check: &mut Tokens<'_>, _: Boundary, unknowns: &[Unknown]) -> Stopping<()> {
+    asked_for(check, unknowns)?;
+    defaults_for(check, unknowns)
 }
 
-/// A step that reads where it stands and needs these unknowns solved, as
-/// where paths meet a request that waits on them (`waiting.rs`,
-/// `pressed`): the comparisons that still wait on them are asked at last,
-/// as a binding by a pattern asks those its value's type waits on.
-pub(crate) fn asked_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()> {
+/// The comparisons that wait on these unknowns asked at last, as a
+/// binding by a pattern asks those its value's type waits on.
+fn asked_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()> {
     at_an_end(check, |check| {
         drain(check)?;
         comparisons_asked(check, unknowns)
@@ -634,7 +708,7 @@ pub(crate) fn asked_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stoppin
 
 /// The comparisons that wait on these unknowns, asked at last in the
 /// order they were kept, a difference left to the end of the definition.
-pub(crate) fn comparisons_asked(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()> {
+fn comparisons_asked(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()> {
     let mut kept = Vec::new();
     for &unknown in unknowns {
         let unknowns = &luminus_checker_state::checker::unknowns(check);
@@ -653,10 +727,8 @@ pub(crate) fn comparisons_asked(check: &mut Tokens<'_>, unknowns: &[Unknown]) ->
 }
 
 /// The stages of these unknowns, where still open, as where their
-/// statement ends, defaults and all: a step that reads where it stands
-/// presses them, as at the end of their statement (`waiting.rs`,
-/// `pressed`). One no stage answers stays open.
-pub fn defaults_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()> {
+/// statement ends, defaults and all. One no stage answers stays open.
+fn defaults_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()> {
     at_an_end(check, |check| {
         for &unknown in unknowns {
             if check.writer().solution(unknown).is_none() && !check.entry_given_up(unknown) {
@@ -667,16 +739,16 @@ pub fn defaults_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()
     })
 }
 
-/// A step that must have its answer where it stands, where nothing holds
-/// its work until later: it is asked, and where it waits on an unknown
-/// that unknown is pressed as where its statement ends, the comparisons
-/// that wait on it asked at last (`asked_for`) and its stages given,
-/// defaults and all (`defaults_for`), and the step is asked again. Where
-/// pressing leaves the unknown open, the answer is LUS2002 for it, where
-/// it was left out, the error the end of the definition gives
-/// (`language/syntax.md`, Unification). This is the one way a step that
-/// cannot be kept forces what it reads; a step that can be kept waits on
-/// the unknown (`luminus_checker_state`, `unknowns.rs`, `Waits`).
+/// The one driver of a step that must have its answer where it stands, at
+/// a place the text names (`Boundary`): it is asked, and where it waits
+/// on an unknown that unknown is pressed (`press`), and the step is asked
+/// again. Where pressing leaves the unknown open, the answer is LUS2002
+/// for it, where it was left out, the error the end of the definition
+/// gives (`language/syntax.md`, Unification), at an end of a definition
+/// and where paths meet; at the end of a statement and where a later
+/// request reads a claim, the step waits on it, passed up. A step that
+/// has no boundary cannot be asked so: it waits on the unknown
+/// (`luminus_checker_state`, `unknowns.rs`, `Waits`).
 ///
 /// Lean elaborates so where it may not postpone
 /// (`synthesizeSyntheticMVars` with `postpone := .no`: the pending
@@ -688,14 +760,14 @@ pub fn defaults_for(check: &mut Tokens<'_>, unknowns: &[Unknown]) -> Stopping<()
 /// more for each.
 pub fn pressed<'s, L: crate::layer::ReachesTokens<'s>, T>(
     check: &mut L,
-    mut step: impl FnMut(&mut L) -> Stopping<luminus_checker_state::unknowns::Ready<T>>,
+    at: Boundary,
+    mut step: impl FnMut(&mut L) -> Stopping<T>,
 ) -> Stopping<T> {
-    use luminus_checker_state::unknowns::Ready;
     let mut asked: Vec<Unknown> = Vec::new();
     loop {
-        let on = match step(check)? {
-            Ready::Now(answer) => return Ok(answer),
-            Ready::Waits(on) => on,
+        let on = match step(check) {
+            Err(Stop::Waits(on)) => on,
+            answer => return answer,
         };
         let open = |check: &mut L| {
             let tokens = check.tokens();
@@ -707,13 +779,15 @@ pub fn pressed<'s, L: crate::layer::ReachesTokens<'s>, T>(
             return Err(Wrong::Malformed.into());
         }
         asked.push(on);
-        asked_for(check.tokens(), &[on])?;
-        defaults_for(check.tokens(), &[on])?;
+        press(check.tokens(), at, &[on])?;
         if open(check) {
-            return Err(luminus_checker_asking::unify::cannot_infer(
-                check.tokens(),
-                on,
-            ));
+            return match at.says_what_is_open() {
+                true => Err(luminus_checker_asking::unify::cannot_infer(
+                    check.tokens(),
+                    on,
+                )),
+                false => Err(luminus_checker_state::checker::waits(on)),
+            };
         }
     }
 }
@@ -824,12 +898,11 @@ pub(crate) fn takes(ending: Ending, stage: Stage, role: &Purpose) -> bool {
     }
 }
 
-/// What a stage did with an unknown.
+/// What a stage did with an unknown. Where it waits on an unknown, that
+/// is `Stop::Waits`, which the driver keeps (`stages`): the stages are
+/// run again once it is solved.
 pub(crate) enum Staged {
     Solved,
-    /// It waits on that unknown: the stages are run again once it is
-    /// solved.
-    Waits(Unknown),
     /// It does not answer for it.
     NotMine,
 }
@@ -992,12 +1065,14 @@ pub(crate) fn one_value(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping
         (only, solved)
     })
     .map_err(|wrong| blame(check, wrong.into(), open.at))?;
-    match only {
-        Ok(Some(_)) => Ok(solved?),
-        Ok(None) | Err(Refusal::Stuck(_)) => Ok(false),
-        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => {
-            Err(blame(check, wrong.into(), open.at))
-        }
+    // A type that waits has no one value as it stands: the stage gives
+    // way to those after it, as one of a type of several values does, and
+    // the unknown is offered it again where its statement ends.
+    match only.decided() {
+        Ok(Ok(Some(_))) => Ok(solved?),
+        Ok(Ok(None)) | Err(Stop::Waits(_)) => Ok(false),
+        Ok(Err(refused)) => Err(blame(check, refused.wrong().into(), open.at)),
+        Err(stop) => Err(stop),
     }
 }
 

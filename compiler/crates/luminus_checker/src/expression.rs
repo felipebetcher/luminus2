@@ -71,6 +71,7 @@
 //! statements of a block follow one another.
 
 use luminus_checker_asking::operands::Operand;
+use luminus_checker_state::checker::Decides as _;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::Nesting;
 
@@ -1753,11 +1754,14 @@ fn stands_for_a_type(check: &mut Walking<'_>, typed: &Typed) -> Stopping<bool> {
 /// What a constructor or a tuple of a type is, for the reading of its
 /// entries: erased where the type is of class `ghost` at its declaration.
 pub(crate) fn builds(check: &mut Walking<'_>, type_: Value) -> Stopping<Callee> {
-    Ok(match check.declared_erased(type_) {
-        Ok(true) => Callee::Erased,
-        // A class that waits on an unknown counts as one used once.
-        Ok(false) | Err(Refusal::Stuck(_)) => Callee::Counted,
-        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
+    Ok(match check.declared_erased(type_).decided() {
+        Ok(Ok(true)) => Callee::Erased,
+        // A class that waits on an unknown counts as one used once: its
+        // entries are counted, which an erased one is too, and the rules
+        // judge the class once it is known.
+        Ok(Ok(false)) | Err(Stop::Waits(_)) => Callee::Counted,
+        Ok(Err(refused)) => return Err(refused.wrong().into()),
+        Err(stop) => return Err(stop),
     })
 }
 

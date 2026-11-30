@@ -385,7 +385,7 @@ fn of_term(
 
 /// The accesses in scope at an address: those kept under its root, or
 /// under no root since their address starts from a part of a loop's head
-/// (`addresses::Root::Waiting`), whose address converts with it as it
+/// (`addresses::Root::PartOfAHead`), whose address converts with it as it
 /// stands (`luminus_checker_asking`, `unify.rs`, `by_root`). It
 /// asks no relation of two addresses (`tokens::at_address`), which reads
 /// the arithmetic: through it, three programs of `tests/` broke

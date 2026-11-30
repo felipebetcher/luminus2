@@ -1331,7 +1331,7 @@ const DECIDERS: &[Decider] = &[
                 "the proof of a pair of a cast, where the walk stands",
             ),
             (
-                "luminus_checker_tokens/src/request.rs free prove",
+                "luminus_checker_tokens/src/request.rs free decide_goal",
                 "what the search for tokens asks where it stands",
             ),
             (
@@ -1622,10 +1622,6 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_checker_state/src/checker.rs free stopped",
                 "an attempt a refusal ended is given up, and the stop handed on",
-            ),
-            (
-                "luminus_checker_asking/src/heads.rs free value_of",
-                "a part of a head kept is none where its type is refused there: the bound is handed on first",
             ),
         ],
     ),
@@ -2457,6 +2453,457 @@ fn each_question_is_decided_where_it_is_listed() {
     assert!(
         unlisted.is_empty() && gone.is_empty(),
         "a question decided where it is not listed: {unlisted:#?}\nlisted and not found: {gone:#?}"
+    );
+}
+
+/// Who may name a wait of the checker instead of passing it up, and who
+/// may force one (`compiler/architecture.md`, Unknowns). A step that meets
+/// an unknown not solved yet gives `Stop::Waits` of it, which `?` passes
+/// up (`luminus_checker_state`, `checker.rs`, `Stop`); 26 of the
+/// compiler's fixes were a wait read as "no" or "in doubt", one reader at
+/// a time. So each function that matches a wait is listed here with why it
+/// may: it keeps the work where it stopped, it is a boundary the text
+/// names, or the text has the answer taken there. The rules' own wait,
+/// `Refusal::Stuck`, is read in the checker only where its refusal is the
+/// checker's answer to a question the rules answer, each listed too; every
+/// other reader goes through `?` or `Decides::decided`, which make it
+/// `Stop::Waits`. A new reader fails here until it is listed with its
+/// reason.
+const WAITS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "Stop::Waits",
+        &[
+            (
+                "luminus_checker/src/call.rs free hole",
+                "a `_` whose class waits asks a value: it is a hole, which waits as any other where its statement ends",
+            ),
+            (
+                "luminus_checker/src/definition.rs free block_end_said",
+                "where the block ends, what a field of a `type` waits on was said where the field was written",
+            ),
+            (
+                "luminus_checker/src/definition.rs free state_instance",
+                "the slot of an instance is read where its declaration stands, at the top level, as written: a type whose head waits names no trait and no former",
+            ),
+            (
+                "luminus_checker/src/expression.rs free builds",
+                "a constructor whose class waits counts its entries, as an erased one does too, and the rules judge the class once it is known",
+            ),
+            (
+                "luminus_checker/src/loops.rs free invariant_erased",
+                "an invariant whose class waits is judged by the rules once it is known, as every binder of the loop's function",
+            ),
+            (
+                "luminus_checker/src/measure.rs free below",
+                "a column of the measure whose decision waits is not ruled out: kept as one, and `decide` presses it where the text has the measure decided (`Boundary`)",
+            ),
+            (
+                "luminus_checker/src/measure.rs free step_at",
+                "an order of the measure whose step waits is not chosen: another order may go down, and `decide` presses what waits where the text has the measure decided",
+            ),
+            (
+                "luminus_checker_asking/src/heads.rs free where_it_stands",
+                "the door of a loop's head: a reading that waits on a part of a head that waits keeps that part and reads again, and passes the wait up otherwise",
+            ),
+            (
+                "luminus_checker_asking/src/instances.rs free from_table",
+                "the table answers a slot as it stands: one whose slot waits gives way to the stages after it, a hypothesis that unifies among them (`language/syntax.md`, A proposition left out)",
+            ),
+            (
+                "luminus_checker_asking/src/unify.rs free answered_by_search",
+                "a binder whose class waits is the search's, which waits for it (`language/tokens.md`, Where the search runs)",
+            ),
+            (
+                "luminus_checker_asking/src/unify.rs free inverted_any",
+                "a pair whose inversion waits is not inverted: it stays owed, and is asked again once what it waits on is solved",
+            ),
+            (
+                "luminus_checker_asking/src/unify.rs free owed_at_last",
+                "a comparison asked at last that still waits stays owed, the rules' row its keeper",
+            ),
+            (
+                "luminus_checker_asking/src/unify.rs free solved_with",
+                "a pair whose solution waits stays owed, the rules' row its keeper",
+            ),
+            (
+                "luminus_checker_report/src/blame.rs free blame",
+                "a wait is no refusal, and passes up; where the definition ends nothing more is solved, and it is LUS2002 at the place blamed",
+            ),
+            (
+                "luminus_checker_report/src/blame.rs free blame_ended",
+                "the one place a wait no place kept is said: a fault of the compiler where a statement ends",
+            ),
+            (
+                "luminus_checker_search/src/deciders.rs free quietly",
+                "an attempt of a goal asked quietly: a wait on an unknown it made waits on nothing that outlives it, and any other passes up once it is given up",
+            ),
+            (
+                "luminus_checker_search/src/deciders.rs free written",
+                "a proof the rules refuse for what it waits on is not written where the hole stands: the driver asks the decider of the head",
+            ),
+            (
+                "luminus_checker_search/src/judgment.rs free bound_at",
+                "a bound read as it stands bounds nothing where it waits: the decider asks the next fact",
+            ),
+            (
+                "luminus_checker_search/src/judgment.rs free refused",
+                "the walk of a judgment that waits answers the driver of deciders, which weighs it among the deciders (`deciders.rs`, `Answer`)",
+            ),
+            (
+                "luminus_checker_search/src/judgment.rs free stopped",
+                "a stop of a walk that reads no source, as the rules' refusal: a wait is `Refusal::Stuck` again",
+            ),
+            (
+                "luminus_checker_state/src/checker.rs free escaped",
+                "an escape of a solution that waits is a wait",
+            ),
+            (
+                "luminus_checker_state/src/checker.rs free stopped",
+                "an attempt a wait ended is given up, and the wait handed on",
+            ),
+            (
+                "luminus_checker_state/src/checker.rs free waits",
+                "the one maker of a wait of the checker",
+            ),
+            (
+                "luminus_checker_state/src/checker.rs method decided",
+                "the one reading of a refusal as no answer, which passes a wait up",
+            ),
+            (
+                "luminus_checker_tokens/src/address.rs free compare",
+                "a token whose address waits answers nothing where another is the same, as one in doubt; where none answers the request waits on it (`by_address`)",
+            ),
+            (
+                "luminus_checker_tokens/src/called.rs free left_out",
+                "a binder whose class waits is asked of the search, or left out as a binder the search answers once its type is a token's (`language/tokens.md`, Where the search runs)",
+            ),
+            (
+                "luminus_checker_tokens/src/called.rs free one_token",
+                "a binder whose class waits is no token given last: it is asked of the search where its statement ends",
+            ),
+            (
+                "luminus_checker_tokens/src/cases.rs free under_each_case",
+                "the wait of the scrutinee passed around the door of a loop's head, and up",
+            ),
+            (
+                "luminus_checker_tokens/src/in_front.rs free taken_apart",
+                "the probe that keeps the parts of a head a statement reads: what it still waits on, the rule reads again where the statement is written, and waits there",
+            ),
+            (
+                "luminus_checker_tokens/src/lib.rs free answered",
+                "the keeper of a request of a call: its moves kept in a place, or the request where its binder is asked again",
+            ),
+            (
+                "luminus_checker_tokens/src/lib.rs free contradicts_where_paths_meet",
+                "where paths meet a path is reached by no value only where its hypotheses are proved to contradict (`language/tokens.md`, Where the hypotheses contradict)",
+            ),
+            (
+                "luminus_checker_tokens/src/lib.rs free find_among",
+                "a later request presses the claim it reads, and waits for it only where that fixes nothing (`language/tokens.md`, A request that waits)",
+            ),
+            (
+                "luminus_checker_tokens/src/lib.rs free found",
+                "the keeper of a request of a statement: its moves kept in a place in front of the statement",
+            ),
+            (
+                "luminus_checker_tokens/src/lib.rs free now_or_waits",
+                "a request blocked by a claim waits on what the claim's request waits on, the unknown pressing can fix",
+            ),
+            (
+                "luminus_checker_tokens/src/lib.rs free requests",
+                "a binder whose class waits is a request that waits for it",
+            ),
+            (
+                "luminus_checker_tokens/src/lib.rs free search_call",
+                "a request whose count of candidates waits is not known to be answered by one: it is answered in turn with the rest, where its own search waits (`answered`)",
+            ),
+            (
+                "luminus_checker_tokens/src/lib.rs free shared",
+                "a request whose source waits is kept, its moves in a place, and answered once that is solved",
+            ),
+            (
+                "luminus_checker_tokens/src/moves.rs free part_compared",
+                "not proved the same where that waits, the part may still be proved below: the comparison waits only where it is not",
+            ),
+            (
+                "luminus_checker_tokens/src/moves.rs free part_taken",
+                "a comparison that waits keeps the token chosen with the wait, which the request is deferred with (`Found::Deferred`)",
+            ),
+            (
+                "luminus_checker_tokens/src/proof_casts.rs free decided_equation",
+                "the keeper of a cast's proof that waits: a hole the stages decide once what it read is solved",
+            ),
+            (
+                "luminus_checker_tokens/src/relation.rs method proved",
+                "a decision of two addresses that waits is kept while the others are asked, one of which may decide the two; where none does, the relation waits (`not_proved`)",
+            ),
+            (
+                "luminus_checker_tokens/src/request.rs free decided",
+                "asked whether two are apart, one not proved the same is asked that next: proved apart, the wait does not matter",
+            ),
+            (
+                "luminus_checker_tokens/src/request.rs free prove",
+                "inside a loop whose head waits the search reads where it stands, and a step woken there is taken up only where the loop's statement ends (`scratchpad/specification/failing.md`)",
+            ),
+            (
+                "luminus_checker_tokens/src/request.rs free same_part",
+                "where paths meet a part is kept only where it is proved the same on every path, and opens otherwise (`language/syntax.md`, Where paths meet, Parts that differ)",
+            ),
+            (
+                "luminus_checker_tokens/src/sliced.rs free forgotten_at",
+                "forgetting a cell that turns out empty loses nothing: a decision that waits answers as one that did not prove it",
+            ),
+            (
+                "luminus_checker_tokens/src/sliced.rs free gathered_whole",
+                "a comparison that waits keeps the token chosen with the wait, as a part's does (`moves.rs`, `part_taken`)",
+            ),
+            (
+                "luminus_checker_tokens/src/stages.rs free one_value",
+                "a type that waits has no one value as it stands: the stage gives way to those after it, as one of a type of several values does",
+            ),
+            (
+                "luminus_checker_tokens/src/stages.rs free pressed",
+                "the one driver that forces what a step waits on, at a boundary the text names (`Boundary`)",
+            ),
+            (
+                "luminus_checker_tokens/src/stages.rs free staged",
+                "the wait of a stage passed past its blame, to the driver of stages that keeps it",
+            ),
+            (
+                "luminus_checker_tokens/src/stages.rs free stages",
+                "the one keeper of a stage that waits: kept on the unknown it waits on, and run again once it is solved",
+            ),
+            (
+                "luminus_checker_tokens/src/stages.rs free token",
+                "the wait of the stage of the search passed past its blame, to the driver of stages that keeps it, and a request taken up that still waits kept again",
+            ),
+            (
+                "luminus_checker_tokens/src/waiting.rs free blocking",
+                "a claim blocks at an address not proved apart (`language/tokens.md`, A request that waits): one whose decision waits is not",
+            ),
+        ],
+    ),
+    (
+        "Refusal::Stuck",
+        &[
+            (
+                "luminus_checker_report/src/blame.rs free blame",
+                "the refusal of a `Refused`, which is never a wait",
+            ),
+            (
+                "luminus_checker_search/src/judgment.rs free stopped",
+                "a stop of a walk that reads no source, as the rules' refusal: a wait is the rules' wait again",
+            ),
+            (
+                "luminus_checker_state/src/checker.rs method decided",
+                "the one place the checker reads the rules' wait, as `Stop::Waits`",
+            ),
+            (
+                "luminus_checker_state/src/checker.rs method from",
+                "the one place the checker reads the rules' wait, as `Stop::Waits`",
+            ),
+            (
+                "luminus_checker_state/src/checker.rs method wrong",
+                "a `Refused` is never a wait",
+            ),
+        ],
+    ),
+];
+
+/// Who may make a boundary, the value forcing takes
+/// (`luminus_checker_tokens`, `stages.rs`, `Boundary`): each maker by the
+/// places the text names it for, so a step at none of them cannot force
+/// what it reads, and waits. A new maker fails here until it is listed
+/// with the place of the text it stands at.
+const BOUNDARIES: &[(&str, &[(&str, &str)])] = &[
+    (
+        "Boundary::statement_ends(",
+        &[
+            (
+                "luminus_checker/src/places.rs free known_read",
+                "a read is bound in front, a statement of its own (`language/syntax.md`, Blocks)",
+            ),
+            (
+                "luminus_checker/src/rows.rs free bind_rows",
+                "a binding by a pattern takes its value apart where it stands, and its block reads what it takes apart",
+            ),
+        ],
+    ),
+    (
+        "Boundary::definition_ends(",
+        &[(
+            "luminus_checker/src/measure.rs free walk_part",
+            "the measure of a definition that calls itself, decided where its cycle is walked",
+        )],
+    ),
+    (
+        "Boundary::paths_meet(",
+        &[
+            (
+                "luminus_checker/src/loops.rs free owed_at_entry",
+                "the entry of a loop is a path of its meeting (`language/values.md`, The carried type)",
+            ),
+            (
+                "luminus_checker/src/measure.rs free ends",
+                "the measure of a loop, decided over its calls, the paths of its meeting (`language/values.md`, The carried type)",
+            ),
+            (
+                "luminus_checker/src/meetings.rs free pressed",
+                "what a path leaves is read where paths meet (`language/tokens.md`, A request that waits)",
+            ),
+            (
+                "luminus_checker/src/meetings.rs free request",
+                "what crosses an end of a meeting is asked where paths meet",
+            ),
+            (
+                "luminus_checker/src/root_module.rs free left",
+                "an exit of the body of `main` is a path of the end of its body",
+            ),
+        ],
+    ),
+    (
+        "Boundary::claim_read(",
+        &[(
+            "luminus_checker_tokens/src/lib.rs free find_among",
+            "a later request reads what an earlier one that waits takes (`language/tokens.md`, A request that waits)",
+        )],
+    ),
+];
+
+/// Each wait of the checker is `Stop::Waits`, and passes up by `?`. An
+/// enum of the checker with a variant of its own that waits, named
+/// `Waits`, `Waiting`, `Blocked`, `Deferred` or `Stuck`, is listed here,
+/// by its file and its name, with why the wait is no `Stop::Waits` there.
+/// A new one fails here until it is listed.
+const WAITING_ENUMS: &[(&str, &str)] = &[
+    (
+        "luminus_checker/src/measure.rs Down",
+        "a column of the measure that waits is not ruled out: every column is weighed before the measure waits, as every candidate is tried (`language/values.md`, How it ends); `decide` presses it at its boundary",
+    ),
+    (
+        "luminus_checker/src/measure.rs NotBelow",
+        "as `Down`: what one call does under a column",
+    ),
+    (
+        "luminus_checker_asking/src/unify.rs AtLast",
+        "a comparison asked at last that still waits stays owed: the rules' row is its keeper",
+    ),
+    (
+        "luminus_checker_asking/src/unify.rs Solving",
+        "a pair whose solution waits stays owed: the rules' row is its keeper",
+    ),
+    (
+        "luminus_checker_search/src/deciders.rs Answer",
+        "a decider's answer, one of several the one driver weighs: a decider that waits does not stop another from proving the goal",
+    ),
+    (
+        "luminus_checker_search/src/deciders.rs Opened",
+        "a step of the one driver, whose wait becomes the hole's outcome",
+    ),
+    (
+        "luminus_checker_search/src/deciders.rs Outcome",
+        "the one driver's outcome for a hole, which each of its three readers turns into `Stop::Waits`, keeps as a hole left to the stages, or reads as open where the definition ends",
+    ),
+    (
+        "luminus_checker_search/src/deciders.rs Unproved",
+        "an `Answer` out of an attempt given up, weighed as that one is",
+    ),
+    (
+        "luminus_checker_search/src/deciders.rs Written",
+        "a step of the one driver, whose wait becomes the hole's outcome",
+    ),
+    (
+        "luminus_checker_state/src/checker.rs Stop",
+        "the one representation of a wait of the checker",
+    ),
+    (
+        "luminus_checker_tokens/src/lib.rs Answer",
+        "a request deferred with the token it chose, which the call keeps where its binder is asked again (`waiting.rs`, `deferred_here`)",
+    ),
+    (
+        "luminus_checker_tokens/src/lib.rs Found",
+        "a wait that carries the token chosen, as Agda's `Blocked` carries its value: its keepers claim the token, every other reader passes it up",
+    ),
+    (
+        "luminus_checker_tokens/src/moves.rs Taken",
+        "a wait that carries the token chosen, which the request is deferred with (`Found::Deferred`)",
+    ),
+];
+
+#[test]
+fn a_wait_is_named_where_it_is_listed() {
+    let mut unlisted = Vec::new();
+    let mut gone = Vec::new();
+    for (pattern, places) in WAITS.iter().chain(BOUNDARIES) {
+        let (new, old) = decided(pattern, "luminus_checker", places);
+        unlisted.extend(new.into_iter().map(|place| format!("{pattern}: {place}")));
+        gone.extend(old.into_iter().map(|place| format!("{pattern}: {place}")));
+    }
+    assert!(
+        unlisted.is_empty() && gone.is_empty(),
+        "a wait named or a boundary made where it is not listed: {unlisted:#?}\nlisted and not found: {gone:#?}"
+    );
+}
+
+#[test]
+fn a_wait_is_carried_by_the_listed_enums_alone() {
+    const NAMES: [&str; 5] = ["Waits", "Waiting", "Blocked", "Deferred", "Stuck"];
+    let mut found = BTreeSet::new();
+    for file in sources() {
+        let name = name_of(&file);
+        if !name.starts_with("luminus_checker") {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let bytes = text.as_bytes();
+        let mut from = 0;
+        while let Some(at) = text[from..].find("enum ") {
+            let start = from + at;
+            from = start + 5;
+            if start > 0 && is_word(bytes[start - 1]) {
+                continue;
+            }
+            let enum_name: String = text[start + 5..]
+                .chars()
+                .take_while(|character| character.is_alphanumeric() || *character == '_')
+                .collect();
+            let Some(open) = text[start..].find('{').map(|at| start + at) else {
+                continue;
+            };
+            let close = closing(bytes, open);
+            // The variants: each name at the depth of the enum's braces.
+            let mut depth = 0_usize;
+            let mut at = open;
+            while at < close {
+                match bytes[at] {
+                    b'{' | b'(' | b'<' | b'[' => depth += 1,
+                    b'}' | b')' | b'>' | b']' => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+                if depth == 1 && (at == open || !is_word(bytes[at - 1])) && is_word(bytes[at]) {
+                    let word: String = text[at..]
+                        .chars()
+                        .take_while(|character| character.is_alphanumeric() || *character == '_')
+                        .collect();
+                    if NAMES.contains(&word.as_str()) {
+                        found.insert(format!("{name} {enum_name}"));
+                    }
+                    at += word.len();
+                    continue;
+                }
+                at += 1;
+            }
+        }
+    }
+    let listed: BTreeSet<String> = WAITING_ENUMS
+        .iter()
+        .map(|(place, _)| (*place).to_owned())
+        .collect();
+    let unlisted: Vec<_> = found.difference(&listed).collect();
+    let gone: Vec<_> = listed.difference(&found).collect();
+    assert!(
+        unlisted.is_empty() && gone.is_empty(),
+        "an enum of the checker that carries a wait of its own, not listed: {unlisted:#?}\nlisted and carrying none: {gone:#?}"
     );
 }
 

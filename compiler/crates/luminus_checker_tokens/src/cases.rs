@@ -71,10 +71,10 @@ pub(super) enum Cased {
     Not,
     /// The token at the address asked, bound in front.
     Token(Held),
-    /// Some case answers and one has no token.
+    /// Some case answers and one has no token. Where a case cannot place
+    /// a token until an unknown is solved, the cases wait on it
+    /// (`Stop::Waits`).
     Missing,
-    /// A case cannot place a token until this unknown is solved.
-    Waits(luminus_rules::terms::Unknown),
 }
 
 /// What the cases split: the value a `match` waits on, which the `match`
@@ -131,14 +131,14 @@ pub(super) fn under_each_case(
     // that is an answer, so the door keeps the part and reads again.
     let found = luminus_checker_asking::heads::where_it_stands(check, |check| {
         match scrutinee(check, address, &live, at) {
-            Err(Stop::Refusal(luminus_rules::Refusal::Stuck(on))) => Ok(Err(on)),
+            Err(Stop::Waits(on)) => Ok(Err(on)),
             found => found.map(Ok),
         }
     })?;
     let scrutinee = match found {
         Ok(Some(scrutinee)) => scrutinee,
         Ok(None) => return Ok(Cased::Not),
-        Err(on) => return Err(Stop::Refusal(luminus_rules::Refusal::Stuck(on))),
+        Err(on) => return Err(luminus_checker_state::checker::waits(on)),
     };
     let addresses: Vec<Value> = live
         .iter()
@@ -204,7 +204,7 @@ pub(super) fn under_each_case(
         return match doubt {
             Undecided {
                 waits: Some(on), ..
-            } => Ok(Cased::Waits(on)),
+            } => Err(luminus_checker_state::checker::waits(on)),
             Undecided { why: Some(why), .. } => Err(in_doubt(check, node, why)),
             Undecided { why: None, .. } => Ok(Cased::Missing),
         };

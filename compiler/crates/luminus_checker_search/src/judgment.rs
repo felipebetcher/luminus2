@@ -106,8 +106,8 @@ pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping
                     Ok(Err(_)) => {
                         return Ok(Answer::Fails(fails(judgment, (part, failing))));
                     }
-                    Err(Stop::Refusal(refusal)) => return refused(check, goal, refusal),
-                    Err(stop) => return Err(stop),
+                    Err(Stop::Reported) => return Err(Stop::Reported),
+                    Err(stop) => return refused(check, goal, stop),
                 }
             }
         }
@@ -125,18 +125,18 @@ pub(crate) fn judged<'s>(check: &mut Searching<'s>, goal: &Goal<'_>) -> Stopping
             Ok(Answer::Proved(Proof { steps, result }))
         }
         Ok(Some(failing)) => Ok(Answer::Fails(fails(judgment, (part, failing)))),
-        Err(refusal) => refused(check, goal, refusal),
+        Err(refusal) => refused(check, goal, refusal.into()),
     }
 }
 
 /// What a refusal of the walk or of a premise answers: a wait on an
 /// unknown other than the goal's own, which is no goal of this decider
 /// yet, and otherwise what is blamed where the goal stands.
-fn refused(check: &mut Searching<'_>, goal: &Goal<'_>, refusal: Refusal) -> Stopping<Answer> {
-    match refusal {
-        Refusal::Stuck(on) if on != goal.hole() => Ok(Answer::Waits(on)),
-        Refusal::Stuck(_) => Ok(Answer::NotMine),
-        refusal => Err(blame(check, Stop::Refusal(refusal), goal.at())),
+fn refused(check: &mut Searching<'_>, goal: &Goal<'_>, stop: Stop) -> Stopping<Answer> {
+    match stop {
+        Stop::Waits(on) if on != goal.hole() => Ok(Answer::Waits(on)),
+        Stop::Waits(_) => Ok(Answer::NotMine),
+        stop => Err(blame(check, stop, goal.at())),
     }
 }
 
@@ -385,15 +385,20 @@ fn bound_at(
     .map_err(stopped)?;
     match tried {
         Tried::Kept(found) => Ok(Some(found)),
-        Tried::GivenUp(Ok(()) | Err(Refusal::Stuck(_))) => Ok(None),
-        Tried::GivenUp(Err(wrong)) => Err(wrong),
+        Tried::GivenUp(Ok(())) => Ok(None),
+        // A bound that waits bounds nothing as it stands.
+        Tried::GivenUp(Err(refusal)) => match Stop::from(refusal) {
+            Stop::Waits(_) => Ok(None),
+            _ => Err(refusal),
+        },
     }
 }
 
 /// A stop of the walk as a refusal, for a step that reads no source.
 fn stopped(stop: Stop) -> Refusal {
     match stop {
-        Stop::Refusal(refusal) => refusal,
-        _ => Refusal::Wrong(luminus_rules::Wrong::Malformed),
+        Stop::Refusal(refused) => refused.refusal(),
+        Stop::Waits(on) => Refusal::Stuck(on),
+        Stop::Reported => Refusal::Wrong(luminus_rules::Wrong::Malformed),
     }
 }

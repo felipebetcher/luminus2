@@ -333,7 +333,8 @@ pub(crate) fn bind_rows<'s>(
     (root, value): (Typed, Value),
 ) -> Stopping<()> {
     // The rows read the type of the value here (`luminus_checker_tokens`, `stages.rs`, `pattern_asks`).
-    luminus_checker_tokens::stages::pattern_asks(check, root.type_())?;
+    let at = luminus_checker_tokens::stages::Boundary::statement_ends();
+    luminus_checker_tokens::stages::pattern_asks(check, at, root.type_())?;
     let mut rows = Rows {
         places: vec![Place {
             at: Stands::Root,
@@ -569,7 +570,7 @@ impl Rows {
                     .map(<[Constructor]>::to_vec)
             }
             (Shape::Unknown { unknown, .. }, _) => {
-                return Err(Stop::Refusal(luminus_rules::Refusal::Stuck(unknown)));
+                return Err(luminus_checker_state::checker::waits(unknown));
             }
             _ => None,
         };
@@ -2334,22 +2335,18 @@ fn respected(
             "a `match` on a class of a quotient that gives data owes a proof that related values give one value: bind one before it, a function of two values and the proof that they are related to the `Equal` of the branch at each, or one the checker decides",
         )
     };
-    let (answer, hole, typed) =
-        luminus_checker_search::deciders::hole_quietly(check, goal, at_node(node))?;
+    // What it read waits on an unknown: the hole is left to the stages,
+    // which decide it once the unknown is solved, and say what this says
+    // where it fails.
+    let left = luminus_checker_search::deciders::Failing::Said(
+        Code::CannotInfer,
+        "syntax.md#application",
+        owed(),
+    );
+    let (answer, _, typed) =
+        luminus_checker_search::deciders::hole_quietly(check, goal, at_node(node), Some(left))?;
     match answer {
         luminus_checker_search::deciders::Quietly::Proved(()) => return Ok(typed),
-        // What it read waits on an unknown: the hole is left to the
-        // stages, which decide it once the unknown is solved, and say
-        // what this says where it fails.
-        luminus_checker_search::deciders::Quietly::Blocked(_) => {
-            let failing = luminus_checker_search::deciders::Failing::Said(
-                Code::CannotInfer,
-                "syntax.md#application",
-                owed(),
-            );
-            check.fails_saying(hole, failing);
-            return Ok(typed);
-        }
         // A budget passed is no answer: the limit refuses.
         luminus_checker_search::deciders::Quietly::Stopped(budget) => {
             return Err(check.state.error_found_by(

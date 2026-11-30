@@ -77,8 +77,7 @@ use std::rc::Rc;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::terms::Unknown;
 use luminus_rules::{
-    Budget, DecidedPart, Escape, Expected, GoalHead, Local, Numeric, ProofPart, ProofStep, Refusal,
-    Value,
+    Budget, DecidedPart, Escape, Expected, GoalHead, Local, Numeric, ProofPart, ProofStep, Value,
 };
 
 use crate::layer::Searching;
@@ -92,6 +91,15 @@ use luminus_structures::natural;
 use luminus_syntax::{Node, Token};
 
 /// What a decider answers of a goal.
+///
+/// It keeps a wait of its own, `Waits`, since a decider's answer is one
+/// of several the one driver weighs (`asked_and_written`, `proved_from`):
+/// a decider that waits does not stop another from proving the goal, a
+/// contradiction in scope or cases may still prove it where the
+/// definition ends, and a disjunction waits only where no case is
+/// proved. The driver alone reads it, and gives it out of `run` as the
+/// hole's outcome, which its readers turn into `Stop::Waits` or keep
+/// (`decide`, `quietly`, `hole_quietly`).
 pub(crate) enum Answer {
     /// The proof of the goal, which the driver writes.
     Proved(Proof),
@@ -368,7 +376,8 @@ impl From<GivenUp> for Failure {
 }
 
 /// An answer out of an attempt given up: a proof made in it is gone with
-/// it, and a failure keeps what it says (`GivenUp`).
+/// it, and a failure keeps what it says (`GivenUp`). Its wait is an
+/// `Answer`'s, weighed by the driver as that one is.
 pub(crate) enum Unproved {
     NotMine,
     Waits(Unknown),
@@ -906,23 +915,28 @@ pub enum When {
     Quietly,
 }
 
-/// What the driver did with a hole.
+/// What the driver did with a hole. Its wait is the driver's answer for
+/// the hole, which each of its three readers turns into `Stop::Waits`,
+/// keeps as a hole left to the stages, or, where the definition ends and
+/// nothing more is solved, reads as open (`decide`, `quietly`,
+/// `hole_quietly`).
 enum Outcome {
     Solved,
     Failed(Failure),
-    /// Open: waiting on that unknown, or with no answer.
-    Open(Option<Unknown>),
+    /// Open, waiting on that unknown.
+    Waits(Unknown),
+    /// Open, with no answer.
+    Open,
 }
 
 /// What the driver did with a hole asked at the end of a statement or of
-/// the definition.
+/// the definition. Where it waits on an unknown to be asked again, with
+/// nothing else to answer it meanwhile, that is `Stop::Waits`, which the
+/// driver of stages keeps (`luminus_checker_tokens`, `stages.rs`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
     /// Its proof is written.
     Solved,
-    /// It waits on that unknown to be asked again: nothing else is to
-    /// answer it meanwhile.
-    Waits(Unknown),
     /// No decider answered it.
     Open,
 }
@@ -947,11 +961,13 @@ pub fn decide(
     let outcome = run(check, own, goal, at, when, given);
     // What the rules refused on the way is said where the hole stands.
     let outcome = outcome.map_err(|stop| blame(check, stop, at))?;
-    Ok(match outcome {
-        Outcome::Solved => Decision::Solved,
-        Outcome::Open(Some(on)) if when == When::Statement => Decision::Waits(on),
-        Outcome::Failed(_) | Outcome::Open(_) => Decision::Open,
-    })
+    match outcome {
+        Outcome::Solved => Ok(Decision::Solved),
+        Outcome::Waits(on) if when == When::Statement => {
+            Err(luminus_checker_state::checker::waits(on))
+        }
+        Outcome::Failed(_) | Outcome::Waits(_) | Outcome::Open => Ok(Decision::Open),
+    }
 }
 
 /// What a goal asked quietly gave: its proof, `P`, or why there is none,
@@ -964,20 +980,16 @@ pub enum Quietly<P = Value, R = ()> {
     Refuted(R),
     /// The search spent this budget: nothing is known of the goal.
     Stopped(Budget),
-    /// What it read waits on that unknown, not solved yet: no answer yet,
-    /// which may be one once it is solved. Whoever asked says what it
-    /// does meanwhile, and never takes it for a failure.
-    Blocked(Unknown),
     /// No decider answers it.
     NoAnswer,
 }
 
 /// What a goal asked quietly and not proved gives back out of its
-/// attempt (`quietly`): of a refutation, what its asker keeps.
+/// attempt (`quietly`): of a refutation, what its asker keeps. A wait on
+/// an unknown older than the attempt leaves it as `Stop::Waits`.
 pub(crate) enum Unanswered<R> {
     Refuted(R),
     Stopped(Budget),
-    Blocked(Unknown),
     NoAnswer,
 }
 
@@ -995,9 +1007,12 @@ impl<R: luminus_checker_state::checker::Leaves> luminus_checker_state::checker::
 
 /// A hole of the type `goal`, made where the walk stands and decided
 /// quietly there: its proof is written to it, or why it is not. A hole
-/// neither proved nor blocked is given up. One that is blocked is the
-/// caller's: it leaves it to the stages, which decide it once what it
-/// read is solved, as any hole (`luminus_checker_tokens`, `stages.rs`, `stages`), or gives it up.
+/// not proved is given up, but one whose decision waits on an unknown
+/// where `left` names what it says where it fails: that one is left to
+/// the stages, which decide it once what it read is solved, as any hole
+/// (`luminus_checker_tokens`, `stages.rs`, `stages`), and its term stands
+/// as a proof does, `Proved`. Where `left` is none, a hole that waits is
+/// given up and the wait passed up (`Stop::Waits`).
 /// What deciding did is kept either way: the caller makes the attempt,
 /// and makes what it reads of a refutation while the walk stands here.
 /// It reads the hypotheses where the walk stands, so a decider never asks
@@ -1006,6 +1021,7 @@ pub fn hole_quietly(
     check: &mut Searching<'_>,
     goal: Value,
     at: At,
+    left: Option<Failing>,
 ) -> Stopping<(Quietly<(), Refutation>, Unknown, luminus_rules::Typed)> {
     if check.question_budget.is_some() {
         return Err(luminus_rules::Wrong::Malformed.into());
@@ -1024,8 +1040,17 @@ pub fn hole_quietly(
         Outcome::Solved => Quietly::Proved(()),
         Outcome::Failed(Failure::Refuted(refutation)) => Quietly::Refuted(refutation),
         Outcome::Failed(Failure::Stopped(budget)) => Quietly::Stopped(budget),
-        Outcome::Open(Some(on)) => Quietly::Blocked(on),
-        Outcome::Open(None) => Quietly::NoAnswer,
+        Outcome::Waits(on) => match left {
+            Some(failing) => {
+                check.fails_saying(hole, failing);
+                Quietly::Proved(())
+            }
+            None => {
+                check.give_up_entry(hole)?;
+                return Err(luminus_checker_state::checker::waits(on));
+            }
+        },
+        Outcome::Open => Quietly::NoAnswer,
     };
     if matches!(answer, Quietly::Refuted(_) | Quietly::NoAnswer) {
         check.give_up_entry(hole)?;
@@ -1085,19 +1110,22 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
             Ok((Outcome::Failed(Failure::Stopped(budget)), _)) => {
                 Tried::GivenUp(Unanswered::Stopped(budget))
             }
-            Ok((Outcome::Open(Some(on)), _)) if on.index() < older => {
-                Tried::GivenUp(Unanswered::Blocked(on))
+            Ok((Outcome::Waits(on), _)) | Err(Stop::Waits(on)) if on.index() < older => {
+                return Err(luminus_checker_state::checker::waits(on));
             }
             // A bound passed is no answer: the limit refuses, where the
             // goal was asked (`language/errors.md`, Limits).
-            Err(
-                stop @ luminus_checker_state::checker::Stop::Refusal(luminus_rules::Refusal::Wrong(
-                    luminus_rules::Wrong::Bound(_),
-                )),
-            ) => {
-                return Err(stop);
+            Err(Stop::Refusal(refused))
+                if matches!(
+                    refused.refusal(),
+                    luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Bound(_))
+                ) =>
+            {
+                return Err(Stop::Refusal(refused));
             }
-            Ok((Outcome::Open(_), _)) | Err(luminus_checker_state::checker::Stop::Refusal(_)) => {
+            // A wait on an unknown the attempt made waits on nothing that
+            // outlives it.
+            Ok((Outcome::Waits(_) | Outcome::Open, _)) | Err(Stop::Refusal(_) | Stop::Waits(_)) => {
                 Tried::GivenUp(Unanswered::NoAnswer)
             }
             Err(stop) => return Err(stop),
@@ -1107,7 +1135,6 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
         Tried::Kept(value) => Quietly::Proved(value),
         Tried::GivenUp(Unanswered::Refuted(kept)) => Quietly::Refuted(kept),
         Tried::GivenUp(Unanswered::Stopped(budget)) => Quietly::Stopped(budget),
-        Tried::GivenUp(Unanswered::Blocked(on)) => Quietly::Blocked(on),
         Tried::GivenUp(Unanswered::NoAnswer) => Quietly::NoAnswer,
     })
 }
@@ -1210,7 +1237,7 @@ fn asked_and_written(
                     {
                         return Ok(Outcome::Solved);
                     }
-                    return Ok(Outcome::Open(None));
+                    return Ok(Outcome::Open);
                 }
                 return Ok(waits(check, own, when, given.as_deref(), on));
             }
@@ -1232,7 +1259,7 @@ fn asked_and_written(
             other => other,
         };
         return match answer {
-            Answer::Proved(_) | Answer::NotMine => Ok(Outcome::Open(None)),
+            Answer::Proved(_) | Answer::NotMine => Ok(Outcome::Open),
             Answer::Waits(on) => {
                 let scope = goal.scope(check)?;
                 Ok(waits(check, own, when, Some(&scope), on))
@@ -1802,10 +1829,13 @@ fn written(
         Ok(Ok(())) => Ok(Written::Done),
         Ok(Err(Escape::Occurs)) => Ok(Written::Occurs),
         Ok(Err(Escape::Waits(on))) if on != hole => Ok(Written::Waits(on)),
-        Ok(Err(_)) | Err(Refusal::Stuck(_)) => Ok(Written::Refused),
-        Err(refusal @ (Refusal::Wrong(_) | Refusal::Differs(..))) => {
-            Err(blame(check, refusal.into(), goal.at))
-        }
+        Ok(Err(_)) => Ok(Written::Refused),
+        // A proof the rules refuse for what it waits on is not written
+        // where the hole stands: the driver asks the decider of the head.
+        Err(refusal) => match Stop::from(refusal) {
+            Stop::Waits(_) => Ok(Written::Refused),
+            stop => Err(blame(check, stop, goal.at)),
+        },
     }
 }
 
@@ -1907,7 +1937,7 @@ fn waits(
                 hypotheses: scope.into(),
             });
     }
-    Outcome::Open(Some(on))
+    Outcome::Waits(on)
 }
 
 /// The error of a failure, where the hole stands. Where the checker

@@ -210,7 +210,7 @@ pub(crate) fn equation_in_scope(
 /// Decided arithmetic and Decided equality), at the type `of`, or where
 /// none is given at the type of the second: the proof and that type, the
 /// proof none where the deciders read an unknown not solved yet, and the
-/// cast then waits for them (`Proof::Waits`). None where the hypotheses
+/// cast then waits for them (`Proof::Hole`). None where the hypotheses
 /// in scope do not decide it, which is no error here. The goal is
 /// written and decided apart: what that logs stands nowhere, and the
 /// proof is written again where the cast reads it, where nothing is
@@ -233,10 +233,15 @@ pub(crate) fn decided_equation(
             return Ok(luminus_checker_search::deciders::Quietly::NoAnswer);
         };
         luminus_checker_search::deciders::quietly(check, goal, Some(at_node(node)), None, |_, _| ())
-    })?;
+    });
+    // A decision that waits keeps its wait in a hole of the proof, which
+    // the stages decide once what it read is solved.
+    let decided = match decided {
+        Err(luminus_checker_state::checker::Stop::Waits(_)) => return Ok(Some((Proof::Hole, of))),
+        decided => decided?,
+    };
     Ok(match decided {
         luminus_checker_search::deciders::Quietly::Proved(proof) => Some((Proof::Found(proof), of)),
-        luminus_checker_search::deciders::Quietly::Blocked(_) => Some((Proof::Waits, of)),
         // A budget passed is no answer: the limit refuses.
         luminus_checker_search::deciders::Quietly::Stopped(budget) => {
             return Err(check.state.error_found_by(
@@ -503,7 +508,7 @@ pub(crate) fn cast_where_equal(
     for (of, sides, family, proof, has) in planned {
         let proof = match proof {
             Proof::Found(proof) => proof,
-            Proof::Waits => waiting_proof(check, node, of, sides, (found, expected))?,
+            Proof::Hole => waiting_proof(check, node, of, sides, (found, expected))?,
         };
         casts.push((of, sides, family, proof, has));
     }
@@ -623,11 +628,11 @@ pub(crate) type Equation = [Value; 2];
 
 /// The proof of a pair: found, or to be decided by the stages, as a hole
 /// where the cast stands, since the deciders read an unknown not solved
-/// yet when they were asked (`Quietly::Blocked`).
+/// yet when they were asked: the keeper of that wait (`decided_equation`).
 #[derive(Clone, Copy)]
 pub(crate) enum Proof {
     Found(Value),
-    Waits,
+    Hole,
 }
 
 /// A pair of two values that differ, at its path, with the proof that

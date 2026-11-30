@@ -125,12 +125,19 @@ pub(super) fn mended_through(
     // in the program, is not mended so.
     let pieces = match luminus_checker_asking::heads::divided_pieces(check, trait_at, type_)? {
         Ok(pieces) => pieces,
-        Err(luminus_rules::Refusal::Wrong(wrong) | luminus_rules::Refusal::Differs(wrong, _))
+        Err(refused)
             if matches!(
-                wrong,
-                luminus_rules::Wrong::Cut
-                    | luminus_rules::Wrong::CellType
-                    | luminus_rules::Wrong::NotARecord
+                refused.refusal(),
+                luminus_rules::Refusal::Wrong(
+                    luminus_rules::Wrong::Cut
+                        | luminus_rules::Wrong::CellType
+                        | luminus_rules::Wrong::NotARecord
+                ) | luminus_rules::Refusal::Differs(
+                    luminus_rules::Wrong::Cut
+                        | luminus_rules::Wrong::CellType
+                        | luminus_rules::Wrong::NotARecord,
+                    _
+                )
             ) =>
         {
             return Ok(None);

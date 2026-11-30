@@ -28,6 +28,7 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_asking::unify::is_fact;
 use luminus_checker_asking::unify::unknown_at;
 use luminus_checker_report::blame::text;
+use luminus_checker_state::checker::Decides as _;
 use luminus_checker_state::checker::Stop;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::checker::address;
@@ -46,7 +47,6 @@ use luminus_rules::Expected;
 use luminus_rules::Fresh;
 use luminus_rules::Held;
 use luminus_rules::Nesting;
-use luminus_rules::Refusal;
 use luminus_rules::Shape;
 use luminus_rules::Subject;
 use luminus_rules::Typed;
@@ -294,9 +294,14 @@ pub fn left_out(
     if crate::goes_last(check, parameter.position) {
         if !parameter.last {
             let type_ = parameter.expected.type_();
-            if matches!(held, Ok(Held::Tracked) | Err(Refusal::Stuck(_)))
-                || luminus_checker_asking::unify::is_fact(check, type_)?
-            {
+            // A class not known yet is asked of the search, which waits
+            // for it (`language/tokens.md`, Where the search runs).
+            let searched = match held.decided() {
+                Ok(Ok(Held::Tracked)) | Err(Stop::Waits(_)) => true,
+                Ok(_) => false,
+                Err(stop) => return Err(stop),
+            };
+            if searched || luminus_checker_asking::unify::is_fact(check, type_)? {
                 crate::asked_last(check, parameter.position, type_, parameter.mark);
             }
             crate::asked_empty(check, type_)?;
@@ -306,8 +311,8 @@ pub fn left_out(
             return Ok(Answer::Given(found));
         }
     }
-    let role = match held {
-        Ok(Held::Tracked) => Purpose::Token {
+    let role = match held.decided() {
+        Ok(Ok(Held::Tracked)) => Purpose::Token {
             name,
             later: luminus_checker_state::path_index::later(check),
             default,
@@ -316,8 +321,12 @@ pub fn left_out(
         // A binder that runs is never found: the rules refuse what is
         // found for it (`Typing::found_value`). A default on a binder that
         // runs is refused where it is declared.
-        Ok(_) | Err(Refusal::Stuck(_)) => Purpose::Binder { name, default },
-        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong.into()),
+        // One whose class is not known yet is a binder left out, which the
+        // search answers once its type is a token's (`stages.rs`,
+        // `ValueOpen`).
+        Ok(Ok(_)) | Err(Stop::Waits(_)) => Purpose::Binder { name, default },
+        Ok(Err(refused)) => return Err(refused.wrong().into()),
+        Err(stop) => return Err(stop),
     };
     let found = (role, luminus_rules::FoundFor::LeftOut);
     let (unknown, typed) =
@@ -343,12 +352,15 @@ pub fn one_token(check: &mut Tokens<'_>, parameter: &Parameter) -> Stopping<bool
         return Ok(false);
     }
     let type_ = parameter.expected.type_();
-    match check.class_of(type_) {
-        Ok(class) => Ok(class.in_program == luminus_rules::Answer::No
+    // One whose class is not known yet is no token given last: it is
+    // asked of the search where its statement ends, once it is known.
+    match check.class_of(type_).decided() {
+        Ok(Ok(class)) => Ok(class.in_program == luminus_rules::Answer::No
             && class.used_once == luminus_rules::Answer::Yes
             && check.one_value_type(type_)?),
-        Err(Refusal::Stuck(_)) => Ok(false),
-        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong.into()),
+        Err(Stop::Waits(_)) => Ok(false),
+        Ok(Err(refused)) => Err(refused.wrong().into()),
+        Err(stop) => Err(stop),
     }
 }
 
@@ -417,7 +429,7 @@ pub(crate) fn answered_last(
         Some((_, crate::Answer::Deferred { held, on })) => {
             crate::waiting::deferred_here(check, node, parameter.expected, held, on).map(Some)
         }
-        Some((_, crate::Answer::Waits)) => {
+        Some((_, crate::Answer::AtItsStatementEnd)) => {
             let later = path_index::later(check);
             let stands = later;
             let type_ = parameter.expected.type_();

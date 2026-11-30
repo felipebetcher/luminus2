@@ -396,31 +396,129 @@ pub fn where_entry_stands<'s, L: CheckerLayer<'s>, T>(
     })
 }
 
-/// Why a part of a definition is not checked_block.
+/// Why a step of the checker gives no answer: it reported, a rule refused,
+/// or it waits.
+///
+/// **A wait is no answer.** A step that meets an unknown not solved yet
+/// reads nothing past it and gives `Waits` of it, on the side of a
+/// `Result` an answer is not on: `?` passes it up, and nothing reads it as
+/// "no", "apart" or "in doubt" without naming it. Only a place that can
+/// keep the work where it stopped names it and goes on: a step kept on the
+/// unknown with its place (`unknowns.rs`, `Waits`), an attempt that takes
+/// back what it wrote and keeps the request instead
+/// (`luminus_checker_tokens`, `find_among`), and the one driver that
+/// presses what a step waits on at a boundary the text names
+/// (`luminus_checker_tokens`, `stages.rs`, `pressed`); each is listed in
+/// `luminus_cli/tests/structure.rs`, `WAITS`. A refusal that answers "no"
+/// is read by `Decides::decided`, which passes a wait up. This is Lean 4's
+/// `Exception.postpone`, which `elabTermEnsuringType` catches only where
+/// `catchExPostpone` lets it make a synthetic metavariable and which
+/// `observing` rethrows after restoring the state
+/// (`src/Lean/Elab/Term/TermElabM.lean`, `elabUsingElabFnsAux`), and
+/// Agda's `patternViolation`, a `PatternErr` carrying its `Blocker` that
+/// only `catchConstraint` turns into a constraint
+/// (`Agda/TypeChecking/Monad/Constraints.hs`). Agda's `Blocked` holds its
+/// value beside the blocker and is read past it only by `ignoreBlocking`,
+/// named; a wait here holds no value, since what a step did before it met
+/// the unknown is kept by the place that catches it or taken back.
+///
+/// What a wait waits on is one type at every layer: the unknown, as the
+/// rules' `Refusal::Stuck` holds it, which `?` turns into `Waits`. A step
+/// waits on one unknown at a time (`unknowns.rs`), so no set of them, as
+/// Agda's `UnblockOnAll`, is needed.
 #[derive(Clone, Copy, Debug)]
 pub enum Stop {
     /// The diagnostic is written, or the definition is listed as not
     /// checked.
     Reported,
-    /// A rule refused, and no place is blamed yet.
-    Refusal(Refusal),
+    /// A rule refused, and no place is blamed yet. Never a wait: only
+    /// `From<Refusal>` makes one, and it makes a wait `Waits`.
+    Refusal(Refused),
+    /// The step read this unknown, not solved yet, and nothing past it.
+    Waits(Unknown),
+}
+
+/// A refusal of a rule that is no wait: `Refusal::Stuck` is `Stop::Waits`
+/// (`Stop`). Made only here, by `From<Refusal>` and `Decides::decided`.
+#[derive(Clone, Copy, Debug)]
+pub struct Refused(Refusal);
+
+impl Refused {
+    /// The rules' refusal, which says what is wrong.
+    pub fn refusal(self) -> Refusal {
+        self.0
+    }
+
+    /// Whether it is a mismatch, with its two types or none.
+    pub fn is_mismatch(&self) -> bool {
+        self.0.is_mismatch()
+    }
+
+    /// What is wrong, the two types of a mismatch dropped.
+    pub fn wrong(self) -> Wrong {
+        match self.0 {
+            Refusal::Wrong(wrong) | Refusal::Differs(wrong, _) => wrong,
+            Refusal::Stuck(_) => Wrong::Malformed,
+        }
+    }
+}
+
+/// What a step that may wait answered, its refusal kept as an answer of
+/// "no" and a wait or a report passed up: the one way a reader of the
+/// checker takes a refusal for "no" (`Stop`). Time: O(1).
+pub trait Decides<T> {
+    fn decided(self) -> Stopping<Result<T, Refused>>;
+}
+
+impl<T> Decides<T> for Result<T, Refusal> {
+    fn decided(self) -> Stopping<Result<T, Refused>> {
+        match self {
+            Ok(answer) => Ok(Ok(answer)),
+            Err(Refusal::Stuck(on)) => Err(Stop::Waits(on)),
+            Err(refusal) => Ok(Err(Refused(refusal))),
+        }
+    }
+}
+
+impl<T> Decides<T> for Stopping<T> {
+    fn decided(self) -> Stopping<Result<T, Refused>> {
+        match self {
+            Ok(answer) => Ok(Ok(answer)),
+            Err(Stop::Refusal(refused)) => Ok(Err(refused)),
+            Err(stop) => Err(stop),
+        }
+    }
+}
+
+/// A step waits on this unknown, not solved yet (`Stop::Waits`).
+pub fn waits(on: Unknown) -> Stop {
+    Stop::Waits(on)
 }
 
 impl From<Refusal> for Stop {
     fn from(refusal: Refusal) -> Self {
-        Self::Refusal(refusal)
+        match refusal {
+            Refusal::Stuck(on) => Self::Waits(on),
+            refusal => Self::Refusal(Refused(refusal)),
+        }
+    }
+}
+
+impl From<Refused> for Stop {
+    fn from(refused: Refused) -> Self {
+        Self::Refusal(refused)
     }
 }
 
 impl From<luminus_rules::Mismatched> for Stop {
     fn from(mismatched: luminus_rules::Mismatched) -> Self {
-        Self::Refusal(mismatched.into())
+        Refusal::from(mismatched).into()
     }
 }
 
 impl From<Wrong> for Stop {
     fn from(wrong: Wrong) -> Self {
-        Self::Refusal(Refusal::Wrong(wrong))
+        Self::Refusal(Refused(Refusal::Wrong(wrong)))
     }
 }
 
@@ -1684,9 +1782,15 @@ impl<A: Leaves, B: Leaves, C: Leaves> Leaves for (A, B, C) {
 impl Leaves for Stop {
     fn left(self) -> Self {
         match self {
-            Self::Refusal(refusal) => Self::Refusal(refusal.bare()),
+            Self::Refusal(refused) => Self::Refusal(Refused(refused.0.bare())),
             Self::Reported => Self::Reported,
+            Self::Waits(on) => Self::Waits(on),
         }
+    }
+}
+impl Leaves for Refused {
+    fn left(self) -> Self {
+        Self(self.0.bare())
     }
 }
 impl Leaves for Refusal {
@@ -1781,7 +1885,7 @@ pub(crate) fn stopped<'s, L: CheckerLayer<'s>>(
             keep(check, attempt);
             stop
         }
-        Stop::Refusal(_) => {
+        Stop::Refusal(_) | Stop::Waits(_) => {
             give_up(check, attempt);
             stop.left()
         }
@@ -1815,7 +1919,7 @@ pub fn address(block: Option<&std::sync::Arc<luminus_rules::terms::Block>>) -> O
 
 pub fn escaped(escape: Escape) -> Stop {
     match escape {
-        Escape::Waits(unknown) => Stop::Refusal(Refusal::Stuck(unknown)),
+        Escape::Waits(unknown) => Stop::Waits(unknown),
         Escape::Wrong(wrong) => wrong.into(),
         Escape::OutOfScope | Escape::Occurs => luminus_rules::Wrong::Malformed.into(),
     }

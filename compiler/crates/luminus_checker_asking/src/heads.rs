@@ -85,7 +85,7 @@
 //! rests where that reading meets an unknown, and its one driver keeps
 //! what it met here (`kept_where_read`, `parts.rs`). The search keeps a
 //! token whose address starts from a part under no root
-//! (`addresses::Root::Waiting`), so the address is read only where a
+//! (`addresses::Root::PartOfAHead`), so the address is read only where a
 //! search at an address compares with it. The rewrite `through-loop` of the
 //! test of meetings carries every token of every program with parts. A part is solved by no solution that makes an
 //! unknown beside it, which nothing would decide (`Restricts::Nothing`):
@@ -104,7 +104,9 @@ use luminus_syntax::Node;
 
 use crate::layer::Asking;
 use crate::token_requests::Held;
-use luminus_checker_state::checker::{Parts, Stop, Stopping, node as at_node};
+use luminus_checker_state::checker::{
+    Decides as _, Parts, Refused, Stop, Stopping, node as at_node,
+};
 
 /// The head of a loop in work or decided, by its place among
 /// `CheckerState::heads`.
@@ -387,8 +389,8 @@ pub fn where_it_stands<'s, L: crate::layer::ReachesAsking<'s>, T>(
             return answer;
         }
         let mut rested = check.asking().rested_on(start);
-        // A reading that refuses for an unknown rested on it.
-        if let Err(Stop::Refusal(luminus_rules::Refusal::Stuck(on))) = &answer
+        // A reading that waits on an unknown rested on it.
+        if let Err(Stop::Waits(on)) = &answer
             && !rested.contains(on)
         {
             rested.push(*on);
@@ -401,22 +403,13 @@ pub fn where_it_stands<'s, L: crate::layer::ReachesAsking<'s>, T>(
 
 /// `where_it_stands` of a reading of the rules that answers its refusal:
 /// a refusal for an unknown is what the reading rested on, as through the
-/// door, and where it reaches no part to keep it is the answer, as any
-/// other refusal. Time: as `where_it_stands`.
+/// door, and where it reaches no part to keep it the reading waits on it,
+/// passed up; any other refusal is the answer. Time: as `where_it_stands`.
 pub fn refusing_where_it_stands<'s, L: crate::layer::ReachesAsking<'s>, T>(
     check: &mut L,
     mut read: impl FnMut(&mut L) -> Result<T, luminus_rules::Refusal>,
-) -> Stopping<Result<T, luminus_rules::Refusal>> {
-    let answer = where_it_stands(check, |check| match read(check) {
-        Err(luminus_rules::Refusal::Stuck(on)) => {
-            Err(Stop::Refusal(luminus_rules::Refusal::Stuck(on)))
-        }
-        answer => Ok(answer),
-    });
-    match answer {
-        Err(Stop::Refusal(refusal @ luminus_rules::Refusal::Stuck(_))) => Ok(Err(refusal)),
-        answer => answer,
-    }
+) -> Stopping<Result<T, Refused>> {
+    where_it_stands(check, |check| read(check).decided())
 }
 
 /// A rule that cannot wait read a part where its step
@@ -434,13 +427,10 @@ pub(crate) fn kept_where_read(check: &mut Asking<'_>, met: &[Unknown]) -> Stoppi
 /// Whether a part of a token is the whole (`Check::is_whole`), read where
 /// the step stands: a part of a loop's head the comparison waits on is
 /// kept, and compared again. Where it waits on an unknown no part
-/// reaches, the part is not known to be the whole, and is read so. The
-/// one reader of it in the checker (`luminus_cli/tests/structure.rs`).
+/// reaches, it waits on it. The one reader of it in the checker
+/// (`luminus_cli/tests/structure.rs`).
 pub fn is_whole(check: &mut Asking<'_>, token: Value, part: Value) -> Stopping<bool> {
-    match where_it_stands(check, |check| Ok(check.is_whole(token, part)?)) {
-        Err(Stop::Refusal(luminus_rules::Refusal::Stuck(_))) => Ok(false),
-        answer => answer,
-    }
+    where_it_stands(check, |check| Ok(check.is_whole(token, part)?))
 }
 
 /// Whether two values convert as they stand, read where the step stands
@@ -708,7 +698,7 @@ pub fn cut_pieces(
     content: Value,
     constructor: Option<u32>,
     whole: bool,
-) -> Stopping<Result<Vec<luminus_rules::Piece>, luminus_rules::Refusal>> {
+) -> Stopping<Result<Vec<luminus_rules::Piece>, Refused>> {
     refusing_where_it_stands(check, |check| {
         check.cut_pieces(of, content, constructor, whole)
     })
@@ -721,7 +711,7 @@ pub fn divided_pieces(
     check: &mut Asking<'_>,
     instance: Value,
     token: Value,
-) -> Stopping<Result<luminus_rules::DividedPieces, luminus_rules::Refusal>> {
+) -> Stopping<Result<luminus_rules::DividedPieces, Refused>> {
     refusing_where_it_stands(check, |check| check.divided_pieces(instance, token))
 }
 
@@ -810,12 +800,14 @@ fn value_of(
         Choice::Kept => match rebinding.written(check, entry, level, given) {
             Ok(typed) => typed,
             // A bound passed refuses where it was met.
-            Err(
-                stop @ Stop::Refusal(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Bound(_))),
-            ) => {
-                return Err(stop);
+            Err(Stop::Refusal(refused))
+                if !matches!(
+                    refused.refusal(),
+                    luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Bound(_))
+                ) =>
+            {
+                return Ok(None);
             }
-            Err(Stop::Refusal(_)) => return Ok(None),
             Err(stop) => return Err(stop),
         },
         Choice::Follows(at) => {

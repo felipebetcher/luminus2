@@ -23,7 +23,9 @@ What is written about a module is in the `//!` header of its file.
   call themselves, labelled `type`s and bodies (`luminus_checker`); each kind
   found in O(1), and every layer's set aside together (`CheckerLayer::set_aside`).
 - `checker`: the bottom layer, the rules' check and the checker's own
-  state side by side (`Checker`: `rules` and `state`), the attempt, the
+  state side by side (`Checker`: `rules` and `state`), why a step gives
+  no answer (`Stop`: reported, refused, or a wait, which `?` passes up,
+  and `Decides::decided`, the one reading of a refusal as "no"), the attempt, the
   scope as a tree, and the walk from one scope to another. The fields
   of the state are private to this crate: the layers above read them
   by a method each and change them by one method each, the logs and

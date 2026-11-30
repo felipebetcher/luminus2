@@ -64,7 +64,7 @@ pub(super) fn facts_answering(
                     )?;
                 }
                 Same::Stopped(spent) => return Err(budget(check, node, spent)),
-                Same::Apart | Same::Doubt(_) | Same::Waits(_) => continue 'facts,
+                Same::Apart | Same::Doubt(_) => continue 'facts,
             }
         }
         // One that says what another says is the same fact again.

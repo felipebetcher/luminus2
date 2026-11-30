@@ -284,7 +284,7 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
         _ => None,
     };
     let Some(walk) = walk else {
-        return Err(Stop::Refusal(luminus_rules::Wrong::Malformed.into()));
+        return Err(luminus_rules::Wrong::Malformed.into());
     };
     // A call of a loop ends its path: no statement binds what it gives.
     let jump = matches!(walk.step, Taken::Walk(Step::Turn { .. }));
@@ -367,7 +367,7 @@ fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> 
         } else {
             check
                 .fill_unknown(walk.placeholder, typed)
-                .map_err(Stop::Refusal)
+                .map_err(Stop::from)
                 .and_then(|fitted| luminus_checker_asking::unify::fitted_at(check, fitted, at))
         }
     });
@@ -423,7 +423,7 @@ fn solved_meanwhile(
     at: At,
 ) -> Stopping<()> {
     let Some(type_) = check.entry_type(placeholder) else {
-        return Err(Stop::Refusal(luminus_rules::Wrong::Malformed.into()));
+        return Err(luminus_rules::Wrong::Malformed.into());
     };
     luminus_checker_asking::woken::fits(check, typed.type_(), type_, at)?;
     match check.given_for_solved(placeholder, typed) {
@@ -437,7 +437,7 @@ fn solved_meanwhile(
                 at,
             ))
         }
-        Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
+        Err(refusal) => Err(blame(check, refusal.into(), at)),
     }
 }
 

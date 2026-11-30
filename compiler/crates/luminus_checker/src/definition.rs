@@ -118,7 +118,7 @@ pub(crate) fn statement_ends(
                 Err(wrong) => Stop::from(wrong),
             };
             let root = check.state.statement().root();
-            blame(check, stop, at_node(root));
+            luminus_checker_report::blame::blame_ended(check, stop, at_node(root));
             debug_assert!(
                 check.state.said().len() > diagnostics
                     || check.state.of_statement().mentions_untyped().is_some(),
@@ -1318,17 +1318,18 @@ fn state_instance(
         luminus_rules::GoalHead::Result(result) => result,
         luminus_rules::GoalHead::Waits(_) => declared,
     };
+    // The slot of an instance is read where its declaration stands, at the
+    // top level, which names its trait and its former as written: a type
+    // whose head waits there names neither.
     let slot = match luminus_checker_asking::instances::slot_of(check, type_) {
         Ok(Some(slot)) => slot,
-        Ok(None) | Err(luminus_rules::Refusal::Stuck(_)) => {
+        Ok(None) | Err(Stop::Waits(_)) => {
             return Err(does_not_fit(
                 check,
                 "`instance` stands before a definition or an `external` whose type is a trait at a type whose head is a declared former",
             ));
         }
-        Err(luminus_rules::Refusal::Wrong(wrong) | luminus_rules::Refusal::Differs(wrong, _)) => {
-            return Err(wrong.into());
-        }
+        Err(stop) => return Err(stop),
     };
     let names = check.state.names();
     let own = |address: usize| address == 0 || names.holds(address);
@@ -2598,12 +2599,12 @@ fn block_end_said<'s>(
         }
     }
     let stuck = |check: &mut Checker<'s, luminus_rules::Judged<'s>>,
-                 refusal: &luminus_rules::Refusal| match refusal {
+                 refusal: &luminus_rules::Refusal| match Stop::from(*refusal) {
         // What a field waits on was said where it was written.
-        luminus_rules::Refusal::Stuck(_) => {}
-        luminus_rules::Refusal::Wrong(wrong) | luminus_rules::Refusal::Differs(wrong, _) => {
+        Stop::Waits(_) | Stop::Reported => {}
+        Stop::Refusal(refused) => {
             let at = check.state.statement().root();
-            blame(check, (*wrong).into(), at_node(at));
+            blame(check, refused.wrong().into(), at_node(at));
         }
     };
     match &end.positive {

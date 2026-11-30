@@ -47,7 +47,6 @@
 use super::*;
 use crate::layer::Tokens;
 use luminus_checker_state::checker::Stopping;
-use luminus_checker_state::unknowns::Ready;
 use luminus_names::role_table::Role;
 use luminus_rules::Value;
 
@@ -401,17 +400,16 @@ fn from_bytes<'s>(
 /// The proof that `bytes` are a value of `of`, by the decider of `Valid`
 /// (`luminus_checker_search`, `valid.rs`), where the move is written:
 /// LUS3005 where they are none, with what it found. Where what it reads
-/// waits on an unknown, the request waits for it (`Refusal::Stuck`, which
+/// waits on an unknown, the request waits for it (`Stop::Waits`, which
 /// the search takes back to where the request began: `lib.rs`,
 /// `find_among`), since the value is what the rest of the request reads.
 fn valid_proof(check: &mut Tokens<'_>, node: Node, of: Value, bytes: Value) -> Stopping<Value> {
     let goal = luminus_checker_search::valid::goal(check, of, bytes)?;
     let proved = luminus_rules::Typing::aside(check, |check| prove(check, node, goal))?;
     let why = match proved {
-        Ready::Now(Proved::Yes(proof)) => return Ok(proof),
-        Ready::Now(Proved::Stopped(spent)) => return Err(budget(check, node, spent)),
-        Ready::Waits(on) => return Err(Stop::Refusal(luminus_rules::Refusal::Stuck(on))),
-        Ready::Now(Proved::No(why)) => why,
+        Proved::Yes(proof) => return Ok(proof),
+        Proved::Stopped(spent) => return Err(budget(check, node, spent)),
+        Proved::No(why) => why,
     };
     let goal = luminus_checker_report::printer::printed(check, goal);
     let message = match why.is_empty() {

@@ -10,8 +10,7 @@
 
 use crate::layer::Tokens;
 use luminus_checker_asking::addresses::*;
-use luminus_checker_state::checker::Stopping;
-use luminus_checker_state::unknowns::Ready;
+use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_names::role_table::Role;
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
@@ -54,7 +53,10 @@ pub(crate) fn proved_order(
         true => numbers.below(low, high)?,
         false => numbers.at_most(low, high)?,
     };
-    Ok(if proved { Ok(()) } else { Err(numbers.why) })
+    match proved {
+        true => Ok(Ok(())),
+        false => numbers.not_proved().map(Err),
+    }
 }
 
 /// Whether two numbers are the same, by conversion or by decided
@@ -72,7 +74,10 @@ pub(crate) fn same_number(
         stopped: None,
         waited: None,
     };
-    Ok(numbers.same(one, other)?.is_some())
+    match numbers.same(one, other)? {
+        Some(_) => Ok(true),
+        None => numbers.not_proved().map(|_| false),
+    }
 }
 
 /// How the address of a token stands to the address a request asks.
@@ -92,10 +97,6 @@ pub(crate) enum Relation {
     Overlap,
     /// None of these is decided: what the arithmetic found.
     Doubt(String),
-    /// None of these is decided yet: a decision read a hypothesis that
-    /// holds this unknown, and is read again once it is solved
-    /// (`language/syntax.md`, Unification).
-    Waits(Unknown),
     /// The roots do not convert: decided equality says.
     Other,
     /// This budget stopped a decision.
@@ -141,6 +142,21 @@ fn linked_roots(check: &mut Tokens<'_>, root: Value) -> Stopping<Vec<Value>> {
 /// (`luminus_conversion`, `addresses.rs`, The allocation), whatever their
 /// types. O(the steps).
 pub(crate) fn relation(
+    check: &mut Tokens<'_>,
+    node: Node,
+    asked: &Address,
+    held: &Address,
+) -> Stopping<Relation> {
+    // The search chooses where it stands, so the decisions are read there
+    // (`heads::where_it_stands`): a part of a loop's head one rests on is
+    // kept, and the two read again.
+    luminus_checker_asking::heads::where_it_stands(check, |check| {
+        relation_here(check, node, asked, held)
+    })
+}
+
+/// `relation`, read as it stands.
+fn relation_here(
     check: &mut Tokens<'_>,
     node: Node,
     asked: &Address,
@@ -299,11 +315,13 @@ fn step_relation(
     if numbers.below(asked_from, held_end)? && numbers.below(held_from, asked_end)? {
         return Ok(Relation::Overlap);
     }
-    Ok(match (numbers.stopped(), numbers.waited) {
-        (Some(budget), _) => Relation::Stopped(budget),
-        (None, Some(on)) => Relation::Waits(on),
-        (None, None) => Relation::Doubt(numbers.why),
-    })
+    // None of these decided: where a decision read a hypothesis that
+    // holds an unknown not solved yet, it waits on it, and is read again
+    // once it is solved (`language/syntax.md`, Unification).
+    if let Some(budget) = numbers.stopped() {
+        return Ok(Relation::Stopped(budget));
+    }
+    numbers.not_proved().map(Relation::Doubt)
 }
 
 /// How a view held stands to a view asked of one cell: the same where
@@ -452,25 +470,36 @@ impl Numbers<'_, '_> {
     /// Whether a goal is proved where the search stands; what was found
     /// against it, and a budget that stopped it, kept.
     fn proved(&mut self, goal: Value) -> Stopping<bool> {
-        Ok(match crate::prove(self.check, self.node, goal)? {
-            Ready::Now(crate::Proved::Yes(_)) => true,
-            Ready::Now(crate::Proved::No(why)) => {
+        Ok(match crate::prove(self.check, self.node, goal) {
+            Ok(crate::Proved::Yes(_)) => true,
+            Ok(crate::Proved::No(why)) => {
                 if self.why.is_empty() {
                     self.why = why;
                 }
                 false
             }
-            Ready::Now(crate::Proved::Stopped(budget)) => {
+            Ok(crate::Proved::Stopped(budget)) => {
                 self.stopped.get_or_insert(budget);
                 false
             }
-            // Not proved yet: what it waits on is kept, and the two
-            // stand undecided until it is solved.
-            Ready::Waits(on) => {
+            // Not proved yet: what it waits on is kept while the other
+            // decisions are asked, one of which may decide the two; where
+            // none does, the reader waits on it (`not_proved`).
+            Err(Stop::Waits(on)) => {
                 self.waited.get_or_insert(on);
                 false
             }
+            Err(stop) => return Err(stop),
         })
+    }
+
+    /// What was found where nothing asked was proved: what the arithmetic
+    /// found; or, where a decision waited, a wait on what it waited on.
+    fn not_proved(self) -> Stopping<String> {
+        match self.waited {
+            Some(on) => Err(luminus_checker_state::checker::waits(on)),
+            None => Ok(self.why),
+        }
     }
 
     fn stopped(&self) -> Option<luminus_rules::Budget> {

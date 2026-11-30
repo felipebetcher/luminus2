@@ -10,7 +10,7 @@
 use crate::layer::Asking;
 use crate::unify::{at_an_end, compare, owed_compared};
 use luminus_checker_report::blame::blame;
-use luminus_checker_state::checker::{Stop, Stopping};
+use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::unknowns::{TakenUpBy, Waits};
 use luminus_names::names::At;
 use luminus_rules::Value;
@@ -40,7 +40,7 @@ pub fn taken_up(check: &mut Asking<'_>, kept: u32) -> Stopping<()> {
             let (question, place) = (question.clone(), waiting.place);
             luminus_checker_state::checker::unknowns(check).settle(kept);
             let asked = check.kind_asked(question);
-            asked.map_err(|refusal| blame(check, Stop::Refusal(refusal), place.at))
+            asked.map_err(|refusal| blame(check, refusal.into(), place.at))
         }
         Waits::Walk(_) | Waits::Tokens(_) | Waits::Stages { .. } => {
             Err(luminus_rules::Wrong::Malformed.into())

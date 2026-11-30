@@ -27,7 +27,6 @@
 use super::*;
 use crate::errors::named;
 use crate::layer::Tokens;
-use luminus_checker_state::unknowns::Ready;
 
 /// The instance of a trait of the moves at the former of a token
 /// (`language/tokens.md`, The moves): the member the table holds at the
@@ -343,9 +342,14 @@ pub(super) fn part_taken(
 ) -> Stopping<Taken> {
     let wanted = asked.arguments[position];
     let has = argument_of(check, held.type_, position)?;
-    let below = match part_compared(check, node, asked, &held, position)? {
+    // A comparison that waits keeps the token chosen with the wait: the
+    // request is deferred with it (`Found::Deferred`).
+    let compared = match part_compared(check, node, asked, &held, position) {
+        Err(Stop::Waits(on)) => return Ok(Taken::Waits { held, on }),
+        compared => compared?,
+    };
+    let below = match compared {
         Parts::Holds => return Ok(Taken::Held(held)),
-        Parts::Waits(on) => return Ok(Taken::Waits { held, on }),
         Parts::Short => return Err(part_short(check, node, asked, address, &held, position)),
         _ if !moves => return Err(no_room(check, node)),
         Parts::Same => return Ok(Taken::Held(cast_to(check, node, held, asked, &[position])?)),
@@ -365,7 +369,9 @@ pub(super) fn part_taken(
 }
 
 /// What a request takes of a token by part: the token, or the token and
-/// the unknown the comparison of its part waits on.
+/// the unknown the comparison of its part waits on: a wait that carries
+/// the token chosen, which the request is deferred with
+/// (`Found::Deferred`).
 pub(super) enum Taken {
     Held(Held),
     Waits { held: Held, on: Unknown },
@@ -381,9 +387,8 @@ pub(super) enum Parts {
     Same,
     /// Decided arithmetic proves the part asked below: the proof.
     Below(Value),
-    /// Neither is proved, and one decision waits on that unknown.
-    Waits(Unknown),
-    /// Neither is proved, and nothing waits.
+    /// Neither is proved, and nothing waits; where one decision waits on
+    /// an unknown, the comparison waits on it (`Stop::Waits`).
     Short,
 }
 
@@ -403,28 +408,30 @@ pub(super) fn part_compared(
     if is_open(check, wanted)? || check.converts_where_it_stands(wanted, has)? {
         return Ok(Parts::Holds);
     }
-    let same_waits = match same_argument(check, node, asked.types[position], has, wanted, false)? {
-        Same::Converts => return Ok(Parts::Holds),
-        Same::Proved(_) => return Ok(Parts::Same),
-        Same::Stopped(spent) => return Err(budget(check, node, spent)),
-        Same::Waits(on) => Some(on),
-        Same::Apart | Same::Doubt(_) => None,
+    // Not proved the same where that waits: below may still be proved,
+    // and the comparison waits only where it is not.
+    let same_waits = match same_argument(check, node, asked.types[position], has, wanted, false) {
+        Ok(Same::Converts) => return Ok(Parts::Holds),
+        Ok(Same::Proved(_)) => return Ok(Parts::Same),
+        Ok(Same::Stopped(spent)) => return Err(budget(check, node, spent)),
+        Err(Stop::Waits(on)) => Some(on),
+        Ok(Same::Apart | Same::Doubt(_)) => None,
+        Err(stop) => return Err(stop),
     };
     let below = luminus_rules::Typing::aside(check, |check| {
         let Some(goal) = memory_value(check, Role::PartLess, &[wanted, has])? else {
             return Ok::<_, Stop>(Parts::Short);
         };
         Ok(match prove(check, node, goal)? {
-            Ready::Now(Proved::Yes(proof)) => Parts::Below(proof),
-            Ready::Now(Proved::Stopped(spent)) => return Err(budget(check, node, spent)),
-            Ready::Waits(on) => Parts::Waits(on),
-            Ready::Now(Proved::No(_)) => Parts::Short,
+            Proved::Yes(proof) => Parts::Below(proof),
+            Proved::Stopped(spent) => return Err(budget(check, node, spent)),
+            Proved::No(_) => Parts::Short,
         })
     })?;
-    Ok(match (below, same_waits) {
-        (Parts::Short, Some(on)) => Parts::Waits(on),
-        (below, _) => below,
-    })
+    match (below, same_waits) {
+        (Parts::Short, Some(on)) => Err(luminus_checker_state::checker::waits(on)),
+        (below, _) => Ok(below),
+    }
 }
 
 /// `a / b` less `c / d`, where both are closed: `(a d - c b) / (b d)`.
@@ -680,9 +687,6 @@ fn content_proved(
         Same::Proved(_) if moves => cast_to(check, node, held, asked, &[position]),
         Same::Proved(_) => Err(no_room(check, node)),
         Same::Stopped(spent) => Err(budget(check, node, spent)),
-        // Not decided yet: the request waits for what the decision read
-        // (`lib.rs`, `find_among`).
-        Same::Waits(on) => Err(Stop::Refusal(luminus_rules::Refusal::Stuck(on))),
         Same::Apart | Same::Doubt(_) => Err(content_differs(check, node, wanted, has, &held)),
     }
 }

@@ -511,7 +511,13 @@ pub(crate) fn left(check: &mut Walking<'_>, node: Node) -> Stopping<()> {
             let Some(type_) = type_ else {
                 return Ok(Tried::GivenUp(()));
             };
-            let Some(held) = luminus_checker_tokens::answer(check, node, type_, None)? else {
+            let Some(held) = luminus_checker_tokens::answer(
+                check,
+                (node, luminus_checker_tokens::stages::Boundary::paths_meet()),
+                type_,
+                None,
+            )?
+            else {
                 return Ok(Tried::GivenUp(()));
             };
             // What the type asked left open, what the thread owes, is what

@@ -44,7 +44,7 @@ What is written about a module is in the `//!` header of its file.
   contradiction, cases and the failure. A failure is built only there
   (`Failure::refuted`), and the driver takes it as one only where nothing
   its reading met waits on an unknown not solved yet; otherwise it
-  waits, asked quietly too (`Quietly::Blocked`). A failure keeps what
+  waits, asked quietly too (`Stop::Waits`). A failure keeps what
   its message is made from (`Said`), made where it is reported or
   before the walk leaves where its values print as they did; a quiet
   asker keeps of it only what it reads, by its type. The budget of a

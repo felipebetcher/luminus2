@@ -58,29 +58,29 @@ What fails now: the class order).
   which then reads the place's second name with no type: LUS2002 "nothing
   fixes the type this reads" (`tokens/a_request_fixed_later.lus`,
   `later`, written in `loop l { l.break({ ... }) }`). So inside a loop
-  whose head waits, a decision of an address that waits is still read as
-  not known, LUS4008 (`address.rs`, `Undecided::waited`;
-  `tokens/an_address_fixed_later.lus` under `through-loop`,
-  `tests/meetings/waits.txt`): the request would wait and be refused at
-  the head. The step must be taken up where it woke, inside the loop.
-- Waits still read as no where the search compares a fixed argument of a
-  candidate with no address (`request.rs`, `answering`, a wait is "does
-  not answer"), a fact (`facts.rs`), the pieces that hold a part
-  (`address.rs`, `taken`), `relation.rs`'s `same_number` and
-  `proved_order`, and the readers of a token at an address
-  (`address.rs`, `at_address`, `token_of_field`; `frozen.rs`). No program
-  of the text was written for them.
-- What still presses where the text has it wait, each with no place to
-  wait in yet (`luminus_checker_tokens`, `stages.rs`, `pressed`):
-  - the inferred measure (`luminus_checker/measure.rs`, `decide`). Read
-    no further. A loop `i + d` with `fact: natural(d) == step(?k)`, `?k`
-    fixed by a later `seen(n = 0, tag = t)`, does not reach it: written
-    with `.Yes = d <= limit - i else { .No { i } }` the binding with
-    `else` faults first, LUS9003 "reads what is not known yet", a step
-    that cannot wait reading the decision of `limit - i`; written with
-    `match i < limit { .Yes { mutable i = i + d; again() } .No { i } }`
-    it faults the same at the branch even with `k = 0` written. Both are
-    defects of their own, before the measure.
+  whose head waits, a decision of the search that waits is read as not
+  proved (`luminus_checker_tokens`, `request.rs`, `prove`, listed in
+  `WAITS` of `luminus_cli/tests/structure.rs`): LUS4008 at an address in
+  doubt (`loops/address_and_part.lus`, `started`), a fact not taken
+  (`loops/opened_parts.lus`). Passed up, the request waits there and is
+  refused at the loop's head, LUS2002. The step must be taken up where it
+  woke, inside the loop; then that exception goes.
+- A wait of the checker is one value, `Stop::Waits`, which `?` passes up
+  (`luminus_checker_state`, `checker.rs`, `Stop`); each place that names
+  one instead, and each enum that carries one of its own, is listed with
+  why (`WAITS`, `WAITING_ENUMS`). Places that answer a wait where the text
+  has them answer and no program shows it: a path reached where its
+  contradiction waits (`contradicts_where_paths_meet`), a part opened where
+  its comparison waits (`same_part`), a claim that blocks where its address
+  waits (`blocking`), a request whose count of candidates waits answered in
+  turn with the rest (`search_call`), the stage of the one value and of
+  the table giving way where the type waits (`one_value`, `from_table`).
+  No program of the text was written for them.
+- Forcing takes a `Boundary` (`luminus_checker_tokens`, `stages.rs`), made
+  only where the text names one (`BOUNDARIES`). The inferred measure is
+  decided where its loop's paths meet, over its calls, and where a
+  definition that calls itself ends; what a column waits on is pressed
+  there. No program shows a measure whose column waits.
 - A read presses what it left open before it takes its equation apart
   (`luminus_checker/places.rs`, `known_read`): the read is bound in front,
   a statement of its own (`language/syntax.md`, Blocks), and what it

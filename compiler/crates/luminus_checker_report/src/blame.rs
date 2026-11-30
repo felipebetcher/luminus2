@@ -11,31 +11,43 @@ use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_names::names::At;
 use luminus_rules::{Refusal, Wrong};
 
+/// `blame` where a statement ends: a wait that reaches it was kept by no
+/// place, which is a fault of the compiler, whatever step it was: a step
+/// that meets an unknown where the run can wait keeps its work
+/// (`luminus_checker_state`, `Stop`), and only what is still open where
+/// the definition ends cannot be inferred. The one place that says so.
+pub fn blame_ended<'s, C: crate::printer::Says<'s>>(
+    check: &mut Checker<'s, C>,
+    stop: Stop,
+    at: At,
+) -> Stop {
+    match blame(check, stop, at) {
+        Stop::Waits(_) => { check.state.error(
+            Code::CompilerFault,
+            at,
+            Message::new(
+                "this reads what is not known yet, and the compiler did not wait for it: a fault of the compiler",
+            ),
+        )},
+        stop => stop,
+    }
+}
+
 /// The error of a rule that refused, at the place blamed: its code by the
-/// rule, and what it waits on as a thing that cannot be inferred.
+/// rule. A wait is no refusal, and passes up to whoever keeps it
+/// (`luminus_checker_state`, `Stop`), but where the definition ends,
+/// where nothing more will be solved: there it is what cannot be
+/// inferred, at the place blamed.
 pub fn blame<'s, C: crate::printer::Says<'s>>(
     check: &mut Checker<'s, C>,
     stop: Stop,
     at: At,
 ) -> Stop {
-    let Stop::Refusal(refusal) = stop else {
-        return stop;
-    };
-    let (code, section, message) = match refusal {
-        // A rule that meets an unknown where the run can wait keeps its
-        // step (`luminus_checker`, `steps.rs`): before the definition ends, one that refused
-        // instead is a fault of the compiler, whatever rule it was, and
-        // only what is still open at the end cannot be inferred.
-        Refusal::Stuck(_) if !check.state.is_finishing() => {
-            return check.state.error(
-                Code::CompilerFault,
-                at,
-                Message::new(
-                    "this reads what is not known yet, and the compiler did not wait for it: a fault of the compiler",
-                ),
-            );
-        }
-        Refusal::Stuck(unknown) => {
+    let refusal = match stop {
+        Stop::Reported => return stop,
+        Stop::Refusal(refused) => refused.refusal(),
+        Stop::Waits(_) if !check.state.is_finishing() => return stop,
+        Stop::Waits(unknown) => {
             let message = unknowns(check).get(unknown).map_or_else(
                 || Message::new("nothing fixes what stands here"),
                 |entry| crate::blame::open_message(&entry.role),
@@ -49,6 +61,10 @@ pub fn blame<'s, C: crate::printer::Says<'s>>(
                 .state
                 .error_found_by(Code::CannotInfer, section, at, message);
         }
+    };
+    let (code, section, message) = match refusal {
+        // `Refused` is never a wait (`Stop`).
+        Refusal::Stuck(_) => return luminus_rules::Wrong::Malformed.into(),
         Refusal::Differs(Wrong::Mismatch, differ) => {
             return crate::printer::mismatch(
                 check,

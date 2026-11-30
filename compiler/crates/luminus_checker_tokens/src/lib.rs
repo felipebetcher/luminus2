@@ -159,6 +159,7 @@
 //! decided goals; O(the uses of each local) to tell it is spent; a move
 //! is one call.
 
+use luminus_checker_state::checker::Decides as _;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::Nesting;
 use luminus_rules::terms::Unknown;
@@ -172,7 +173,7 @@ use luminus_checker_asking::token_requests::{Head, given_last_in};
 use luminus_checker_asking::token_requests::{address_of, is_open, matching, token_head};
 use luminus_checker_asking::unify::is_fact;
 use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
-use luminus_checker_state::unknowns::{Purpose, Ready};
+use luminus_checker_state::unknowns::Purpose;
 use luminus_names::role_table::Role;
 
 pub mod address;
@@ -287,7 +288,8 @@ pub(crate) enum Answer {
     Refuted(Option<Value>),
     /// A fact, copied: no use is counted of it.
     Fact(Value),
-    Waits,
+    /// Left to the end of its statement (`Found::AtItsStatementEnd`).
+    AtItsStatementEnd,
     Built,
     /// The request waits, its moves in the place kept for them in front:
     /// the first name of the place, the token (`waiting.rs`).
@@ -462,9 +464,14 @@ fn requests(check: &mut Tokens<'_>) -> Stopping<Vec<(usize, Value, bool)>> {
     let noted = call.asked.clone();
     let mut asked = Vec::with_capacity(noted.len());
     for (position, type_, mark) in noted {
-        match check.held(mark, type_, luminus_rules::Held::Linear) {
-            Ok(luminus_rules::Held::Tracked) => asked.push((position, type_, false)),
-            Err(luminus_rules::Refusal::Stuck(_)) => asked.push((position, type_, true)),
+        // One whose class waits is a request that waits for it.
+        match check
+            .held(mark, type_, luminus_rules::Held::Linear)
+            .decided()
+        {
+            Ok(Ok(luminus_rules::Held::Tracked)) => asked.push((position, type_, false)),
+            Err(Stop::Waits(_)) => asked.push((position, type_, true)),
+            Err(stop @ Stop::Reported) => return Err(stop),
             _ if is_fact(check, type_)? => asked.push((position, type_, false)),
             _ => {}
         }
@@ -493,7 +500,7 @@ pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
     let requested = requests(check)?;
     let mut answers: Vec<Option<Answer>> = requested
         .iter()
-        .map(|&(_, _, unknown)| unknown.then_some(Answer::Waits))
+        .map(|&(_, _, unknown)| unknown.then_some(Answer::AtItsStatementEnd))
         .collect();
     let asked: Vec<(usize, Value)> = requested
         .into_iter()
@@ -504,7 +511,14 @@ pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
     while let Some(next) = {
         let mut next = None;
         for (index, &(_, type_)) in asked.iter().enumerate() {
-            if answers[index].is_none() && answered_by_one(check, node, type_, &taken)? {
+            // One whose count of candidates waits is not known to be
+            // answered by one: it is answered in turn with the rest,
+            // where its own search waits on what it read (`answered`).
+            let by_one = match answered_by_one(check, node, type_, &taken) {
+                Err(Stop::Waits(_)) => false,
+                by_one => by_one?,
+            };
+            if answers[index].is_none() && by_one {
                 next = Some(index);
                 break;
             }
@@ -547,7 +561,7 @@ pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
             .map(|(_, &(_, type_))| type_)
             .collect();
         if is_fact(check, type_)? && fixed_by_another(check, type_, &others)? {
-            answers[index] = Some(Answer::Waits);
+            answers[index] = Some(Answer::AtItsStatementEnd);
             continue;
         }
         let answer = answered(check, node, type_, &taken)?;
@@ -561,7 +575,7 @@ pub(crate) fn search_call(check: &mut Tokens<'_>, node: Node) -> Stopping<()> {
     let mut found: Vec<(usize, Answer)> = asked
         .iter()
         .zip(answers)
-        .map(|(&(position, _), answer)| (position, answer.unwrap_or(Answer::Waits)))
+        .map(|(&(position, _), answer)| (position, answer.unwrap_or(Answer::AtItsStatementEnd)))
         .collect();
     // Several requests of the call one access answers take a half of
     // what is left each, in order, and the last the rest.
@@ -673,10 +687,17 @@ fn shared(
 ) -> Stopping<()> {
     let mut sources: Vec<(usize, Held, Vec<luminus_checker_asking::addresses::Step>)> = Vec::new();
     for (index, &(_, type_)) in asked.iter().enumerate() {
-        if answers[index].is_none()
-            && let Some((held, steps)) = source_of(check, node, type_)?
-        {
-            sources.push((index, held, steps));
+        if answers[index].is_some() {
+            continue;
+        }
+        match source_of(check, node, type_) {
+            Ok(Some((held, steps))) => sources.push((index, held, steps)),
+            Ok(None) => {}
+            // Whether a token at its address is its source waits: the
+            // request waits, its moves kept in a place, and is answered
+            // once that is solved (`deferred`).
+            Err(Stop::Waits(on)) => answers[index] = Some(deferred(check, node, type_, None, on)?),
+            Err(stop) => return Err(stop),
         }
     }
     let mut done = vec![false; sources.len()];
@@ -762,15 +783,18 @@ fn source_of(
 /// written in front, no token taken whole by an earlier request of the
 /// call among its candidates.
 fn answered(check: &mut Tokens<'_>, node: Node, type_: Value, taken: &[Held]) -> Stopping<Answer> {
-    Ok(match find_among(check, node, type_, true, taken)? {
-        Found::Token(held) => Answer::Held(held),
-        Found::Fact(value) => Answer::Fact(value),
-        Found::Waits => Answer::Waits,
-        Found::Built => Answer::Built,
-        Found::Refuted(at) => Answer::Refuted(at),
-        Found::Deferred { held, on } => deferred(check, node, type_, Some(held), on)?,
-        Found::Blocked(on) => deferred(check, node, type_, None, on)?,
-        Found::Missing(_) => return Err(luminus_rules::Wrong::Malformed.into()),
+    // The keeper of a request of a call that waits: its moves kept in a
+    // place, or the request where its binder is asked again.
+    Ok(match find_among(check, node, type_, true, taken) {
+        Ok(Found::Token(held)) => Answer::Held(held),
+        Ok(Found::Fact(value)) => Answer::Fact(value),
+        Ok(Found::AtItsStatementEnd) => Answer::AtItsStatementEnd,
+        Ok(Found::Built) => Answer::Built,
+        Ok(Found::Refuted(at)) => Answer::Refuted(at),
+        Ok(Found::Deferred { held, on }) => deferred(check, node, type_, Some(held), on)?,
+        Err(Stop::Waits(on)) => deferred(check, node, type_, None, on)?,
+        Ok(Found::Missing(_)) => return Err(luminus_rules::Wrong::Malformed.into()),
+        Err(stop) => return Err(stop),
     })
 }
 
@@ -847,14 +871,21 @@ pub(crate) fn halved(check: &mut Tokens<'_>, node: Node, held: Held) -> Stopping
     split(check, node, &held, (half, half))
 }
 
-/// What the search gives a request.
+/// What the search gives a request. Where what it reads waits on an
+/// unknown not solved yet, as a claim that blocks it or a decision of its
+/// address, the search waits on it (`Stop::Waits`), its moves taken back
+/// (`find_among`).
 pub(crate) enum Found {
     /// The token, after the moves written in front.
     Token(Held),
     /// The fact (`facts.rs`).
     Fact(Value),
-    /// What the request reads is not known yet: it waits.
-    Waits,
+    /// What the request reads is not known yet, its head or an address
+    /// that holds an unknown no binder of its call stands for: it is
+    /// answered where its statement ends, by a token as it stands
+    /// (`language/tokens.md`, Where the search runs). No unknown names
+    /// what fixes it, so it is no wait on one.
+    AtItsStatementEnd,
     /// No token answers, and its type is a tuple type or has one
     /// constructor the module may write: it is built, each `tracked`
     /// field a request (`language/tokens.md`, Building).
@@ -870,24 +901,22 @@ pub(crate) enum Found {
     Refuted(Option<Value>),
     /// The token that answers, whose part the deciders cannot compare
     /// with the part asked until that unknown is solved: nothing is
-    /// written, and the request waits (`waiting.rs`).
+    /// written, and the request waits (`waiting.rs`). A wait that carries
+    /// the token chosen, as Agda's `Blocked` carries its value beside its
+    /// blocker: whoever keeps the request claims that token
+    /// (`found`, `answered`), and every other reader passes it up as the
+    /// wait it is (`Stop::Waits`).
     Deferred { held: Held, on: Unknown },
-    /// No token can be chosen until that unknown is solved: a request
-    /// that waits claimed a token that would answer, and this one waits
-    /// for that one's moves, filled where that unknown is solved; or a
-    /// decision that places a token's address read a hypothesis that holds
-    /// it (`waiting.rs`).
-    Blocked(Unknown),
 }
 
-/// What answers a request that waited, at the end of its statement.
+/// What answers a request that waited, at the end of its statement. What
+/// answers it may not be known until an unknown is solved: it waits on
+/// it (`Stop::Waits`).
 pub(crate) enum Settled {
     /// A token: the local and the fields read of it.
     Token(Local, Vec<u32>),
     /// A fact, which no use counts.
     Fact(Value),
-    /// What answers it is not known until that unknown is solved.
-    Waits(Unknown),
     /// The contradiction in scope, a value of every type, with the
     /// arguments the request left open decided by it too.
     Refuted,
@@ -903,12 +932,12 @@ pub(crate) fn settled(
     match find(check, node, type_, false)? {
         Found::Token(held) => Ok(Some(Settled::Token(held.local, held.path))),
         Found::Fact(value) => Ok(Some(Settled::Fact(value))),
-        Found::Deferred { on, .. } | Found::Blocked(on) => Ok(Some(Settled::Waits(on))),
+        Found::Deferred { on, .. } => Err(luminus_checker_state::checker::waits(on)),
         Found::Refuted(_) => {
             refuted_arguments(check, node, type_)?;
             Ok(Some(Settled::Refuted))
         }
-        Found::Waits | Found::Built | Found::Missing(_) => Ok(None),
+        Found::AtItsStatementEnd | Found::Built | Found::Missing(_) => Ok(None),
     }
 }
 
@@ -919,14 +948,14 @@ pub(crate) fn settled(
 /// (`stages.rs`, `pressed`; `language/tokens.md`, A request that waits).
 pub fn answer(
     check: &mut Tokens<'_>,
-    node: Node,
+    (node, at): (Node, crate::stages::Boundary),
     type_: Value,
     given: Option<luminus_rules::Local>,
 ) -> Stopping<Option<Held>> {
     let Some(asked) = read(check, type_)? else {
         return Ok(None);
     };
-    crate::stages::pressed(check, |check| {
+    crate::stages::pressed(check, at, |check| {
         let found = match asked.roles.address {
             Some(at) => by_address(
                 check,
@@ -939,11 +968,11 @@ pub fn answer(
                     taken: &[],
                     meeting: true,
                 },
-            )?,
+            ),
             None => {
                 let (mut live, spent) = candidates(check, asked.key())?;
                 live.retain(|held| Some(held.local) != given);
-                by_arguments(check, node, &asked, live, &spent, true)?
+                by_arguments(check, node, &asked, live, &spent, true)
             }
         };
         now_or_waits(check, found)
@@ -959,13 +988,22 @@ pub fn answer(
 /// it would the token (`language/tokens.md`, A request that waits).
 pub fn found(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<Option<Held>> {
     let typed = (type_, Some(type_));
-    let answer = match find(check, node, type_, true)? {
-        Found::Token(held) => return Ok(Some(held)),
-        Found::Deferred { held, on } => deferred_typed(check, node, typed, Some(held), on)?,
-        Found::Blocked(on) => deferred_typed(check, node, typed, None, on)?,
-        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => {
+    // The one keeper of a request of a statement that waits: its moves
+    // kept in a place in front of the statement.
+    let answer = match find(check, node, type_, true) {
+        Ok(Found::Token(held)) => return Ok(Some(held)),
+        Ok(Found::Deferred { held, on }) => deferred_typed(check, node, typed, Some(held), on)?,
+        Err(Stop::Waits(on)) => deferred_typed(check, node, typed, None, on)?,
+        Ok(
+            Found::Fact(_)
+            | Found::AtItsStatementEnd
+            | Found::Built
+            | Found::Missing(_)
+            | Found::Refuted(_),
+        ) => {
             return Ok(None);
         }
+        Err(stop) => return Err(stop),
     };
     match answer {
         Answer::Moved(token) => Ok(Some(held_local(check, token)?)),
@@ -997,19 +1035,25 @@ pub(crate) fn owed_proof(
 }
 
 /// What the search found, as a step that must have it where it stands
-/// reads it: the token, none, or what it waits on, which for a request
-/// a claim keeps waiting is what the request that claimed waits on.
-fn now_or_waits(check: &mut Tokens<'_>, found: Found) -> Stopping<Ready<Option<Held>>> {
-    Ok(match found {
-        Found::Token(held) => Ready::Now(Some(held)),
-        Found::Deferred { on, .. } => Ready::Waits(on),
-        Found::Blocked(until) => {
-            Ready::Waits(crate::waiting::claim_waits_on(check, until).unwrap_or(until))
-        }
-        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => {
-            Ready::Now(None)
-        }
-    })
+/// reads it: the token, or none; or what it waits on, which for a request
+/// a claim keeps waiting is what the request that claimed waits on, the
+/// unknown pressing it can fix.
+fn now_or_waits(check: &mut Tokens<'_>, found: Stopping<Found>) -> Stopping<Option<Held>> {
+    match found {
+        Ok(Found::Token(held)) => Ok(Some(held)),
+        Ok(Found::Deferred { on, .. }) => Err(luminus_checker_state::checker::waits(on)),
+        Err(Stop::Waits(until)) => Err(luminus_checker_state::checker::waits(
+            crate::waiting::claim_waits_on(check, until).unwrap_or(until),
+        )),
+        Ok(
+            Found::Fact(_)
+            | Found::AtItsStatementEnd
+            | Found::Built
+            | Found::Missing(_)
+            | Found::Refuted(_),
+        ) => Ok(None),
+        Err(stop) => Err(stop),
+    }
 }
 
 /// The search: the token that answers a request, with the moves it takes
@@ -1035,7 +1079,7 @@ pub(crate) fn find_among(
         if moves && buildable(check, type_)? {
             return Ok(Found::Built);
         }
-        return Ok(Found::Waits);
+        return Ok(Found::AtItsStatementEnd);
     };
     if is_fact(check, type_)? {
         return match fact_found(check, node, &asked, moves)? {
@@ -1054,31 +1098,40 @@ pub(crate) fn find_among(
     // one: this one waits.
     if blocking(check, node, &asked)?.is_some() {
         // It reads what the request before it takes, where it stands: the
-        // claim is pressed here, as where paths meet, and only one that
-        // still holds keeps this request waiting.
-        press(check, false)?;
+        // claims are pressed here, and only one that still holds keeps
+        // this request waiting, as the claim tells next.
+        let pressed =
+            crate::stages::pressed(check, crate::stages::Boundary::claim_read(), |check| {
+                claims_wait(check, false)
+            });
+        match pressed {
+            Ok(()) | Err(Stop::Waits(_)) => {}
+            Err(stop) => return Err(stop),
+        }
     }
-    if let Some((on, _)) = blocking(check, node, &asked)? {
-        return Ok(Found::Blocked(on));
+    // Blocked by the claim, it waits on the unknown the claim ends at,
+    // which the moves of the request before it fill.
+    if let Some((until, _)) = blocking(check, node, &asked)? {
+        return Err(luminus_checker_state::checker::waits(until));
     }
     // A decision the choice or a move rests on that reads an unknown not
-    // solved yet refuses for it (`reinterpreted.rs`, `valid_proof`;
-    // `moves.rs`, `content_proved`): the moves written before it are taken
-    // back, and the request waits for that unknown, its moves then written
-    // whole in their place (`waiting.rs`).
+    // solved yet waits on it (`reinterpreted.rs`, `valid_proof`;
+    // `moves.rs`, `content_proved`): the attempt takes back the moves
+    // written before it, and the wait passes up to the caller that keeps
+    // the request, its moves then written whole in their place
+    // (`waiting.rs`).
     let tried = luminus_checker_state::checker::attempt(check, |check| {
-        match chosen(check, node, (type_, &asked), moves, taken) {
-            Ok(found) => Ok(luminus_checker_state::checker::Tried::Kept(found)),
-            Err(Stop::Refusal(luminus_rules::Refusal::Stuck(on))) => {
-                Ok(luminus_checker_state::checker::Tried::GivenUp(on))
-            }
-            Err(stop) => Err(stop),
-        }
+        let found = chosen(check, node, (type_, &asked), moves, taken)?;
+        Ok(luminus_checker_state::checker::Tried::<Found, ()>::Kept(
+            found,
+        ))
     })?;
-    Ok(match tried {
-        luminus_checker_state::checker::Tried::Kept(found) => found,
-        luminus_checker_state::checker::Tried::GivenUp(on) => Found::Blocked(on),
-    })
+    match tried {
+        luminus_checker_state::checker::Tried::Kept(found) => Ok(found),
+        luminus_checker_state::checker::Tried::GivenUp(()) => {
+            Err(luminus_rules::Wrong::Malformed.into())
+        }
+    }
 }
 
 /// The token the search chooses for a request no claim blocks, with the
@@ -1225,13 +1278,23 @@ pub fn contradicts(check: &mut Tokens<'_>, node: Node) -> Stopping<bool> {
         else {
             return Ok::<_, Stop>(false);
         };
-        // A contradiction not known yet is none: the search then does
-        // what it does where values reach, which a contradiction allows.
-        Ok(matches!(
-            prove(check, node, empty)?,
-            Ready::Now(Proved::Yes(_))
-        ))
+        // A contradiction not known yet waits: where it is asked, whether
+        // one holds changes what is done.
+        Ok(matches!(prove(check, node, empty)?, Proved::Yes(_)))
     })
+}
+
+/// `contradicts` where paths meet, read there (`language/syntax.md`,
+/// Where paths meet): a path is reached by no value only where its
+/// hypotheses are proved to contradict (`language/tokens.md`, Where the
+/// hypotheses contradict), so one whose decision waits on an unknown is
+/// reached, and asked what every path is asked. The one reader of a
+/// contradiction that does not wait.
+pub fn contradicts_where_paths_meet(check: &mut Tokens<'_>, node: Node) -> Stopping<bool> {
+    match contradicts(check, node) {
+        Err(Stop::Waits(_)) => Ok(false),
+        answer => answer,
+    }
 }
 
 /// Each argument a request answered by the contradiction leaves open,

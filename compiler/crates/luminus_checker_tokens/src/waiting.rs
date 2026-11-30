@@ -45,7 +45,7 @@
 //! default of `A`, claims what its type may come to (`claimed_by_type`).
 //! A later request that a claim could answer, at an address not proved
 //! apart, reads what that one takes where it stands, so it presses the
-//! claim (`press`): the comparisons it waits on are asked at last, as the
+//! claim (`claims_wait`, `stages.rs`, `pressed`): the comparisons it waits on are asked at last, as the
 //! end of the definition asks them, and the defaults it waits on given, as
 //! where its statement ends. Only where the claim still holds does the
 //! later request wait on it, reserving its moves the same way and claiming
@@ -129,7 +129,7 @@
 use super::*;
 use crate::in_front::Reservation;
 use crate::layer::Tokens;
-use luminus_checker_state::checker::Stopping;
+use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::unknowns::{Waiting, Waits};
 use luminus_names::names::At;
 use luminus_rules::terms::{Read as _, Unknown};
@@ -151,7 +151,7 @@ pub struct Moves {
 /// claimed. Where no statement stands to reserve moves in, as where
 /// nothing runs, one that chose its token is kept where its binder is
 /// asked again (`deferred_here`), and one a claim keeps waiting waits for
-/// the end of its statement (`Answer::Waits`).
+/// the end of its statement (`Answer::AtItsStatementEnd`).
 pub(super) fn deferred(
     check: &mut Tokens<'_>,
     node: Node,
@@ -176,7 +176,7 @@ pub(super) fn deferred_typed(
     let Some(statement) = reservable_for_moves(check) else {
         return Ok(match from {
             Some(held) => Answer::Deferred { held, on },
-            None => Answer::Waits,
+            None => Answer::AtItsStatementEnd,
         });
     };
     // What it claims: the token it chose; or, blocked, the token the
@@ -299,7 +299,7 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
             let expected = check.as_type(type_)?;
             return deferred_here(check, node, expected, held, on);
         }
-        Answer::Fact(_) | Answer::Waits | Answer::Built | Answer::Refuted(_) => {
+        Answer::Fact(_) | Answer::AtItsStatementEnd | Answer::Built | Answer::Refuted(_) => {
             return Err(luminus_rules::Wrong::Malformed.into());
         }
     };
@@ -547,38 +547,44 @@ pub(super) fn blocking(
         if theirs.head != asked.head {
             continue;
         }
-        if let Some(function) = asked.function
-            && !theirs.function.is_some_and(|other| {
-                check
-                    .converts_where_it_stands(other, function)
-                    .unwrap_or(false)
-            })
-        {
-            continue;
+        if let Some(function) = asked.function {
+            let same = match theirs.function {
+                Some(other) => check.converts_where_it_stands(other, function)?,
+                None => false,
+            };
+            if !same {
+                continue;
+            }
         }
         if let (Some(at), Some(their_at)) = (asked.roles.address, theirs.roles.address) {
             let (address, their_address) = (asked.arguments[at], theirs.arguments[their_at]);
             if !is_open(check, address)? {
                 let asked_address = luminus_checker_asking::addresses::read(check, address)?;
                 let held_address = luminus_checker_asking::addresses::read(check, their_address)?;
-                match crate::relation::relation(check, node, &asked_address, &held_address)? {
-                    crate::relation::Relation::Apart => continue,
-                    crate::relation::Relation::Other => {
-                        if let Same::Apart = same_argument(
+                // A claim blocks at an address not proved apart
+                // (`language/tokens.md`, A request that waits): one whose
+                // decision waits is not, and blocks.
+                match crate::relation::relation(check, node, &asked_address, &held_address) {
+                    Ok(crate::relation::Relation::Apart) => continue,
+                    Ok(crate::relation::Relation::Other) => {
+                        match same_argument(
                             check,
                             node,
                             asked.types[at],
                             their_address,
                             address,
                             true,
-                        )? {
-                            continue;
+                        ) {
+                            Ok(Same::Apart) => continue,
+                            Ok(_) | Err(Stop::Waits(_)) => {}
+                            Err(stop) => return Err(stop),
                         }
                     }
-                    crate::relation::Relation::Stopped(spent) => {
+                    Ok(crate::relation::Relation::Stopped(spent)) => {
                         return Err(budget(check, node, spent));
                     }
-                    _ => {}
+                    Ok(_) | Err(Stop::Waits(_)) => {}
+                    Err(stop) => return Err(stop),
                 }
             }
         }
@@ -634,49 +640,26 @@ pub(crate) fn claimed_by_type(
     Ok(())
 }
 
-/// A request that still holds moves reserved on the path to here, once
-/// the claims are pressed and what that woke is taken up
-/// (`luminus_checker`, `meetings.rs`, `pressed`): LUS2002 for what it waits on, where
-/// that was left out, since no later statement fixes it for this path.
-pub fn still_reserved(check: &mut Tokens<'_>) -> Stopping<()> {
-    match holding(check).into_iter().find(|claim| claim.reserved) {
-        Some(claim) => Err(luminus_checker_asking::unify::cannot_infer(check, claim.on)),
-        None => Ok(()),
+/// What a reading of what the path to here leaves, or of what a claim
+/// takes, waits on: the first claim that holds on the path whose request
+/// waits on an unknown not solved yet, of those that reserved moves where
+/// `reserved` says so. The step a place the text names presses
+/// (`stages.rs`, `pressed`): where paths meet, LUS2002 for what it waits
+/// on where pressing leaves it open, since no later statement fixes it
+/// for this path (`luminus_checker`, `meetings.rs`, `pressed`); where a
+/// later request reads a claim, that request waits on it (`find_among`).
+/// A claim whose request is woken and not taken up yet waits on nothing:
+/// its moves are a walk, which the walk takes up.
+pub fn claims_wait(check: &mut Tokens<'_>, reserved: bool) -> Stopping<()> {
+    for claim in holding(check) {
+        if (claim.reserved || !reserved)
+            && check.writer().solution(claim.on).is_none()
+            && !check.entry_given_up(claim.on)
+        {
+            return Err(luminus_checker_state::checker::waits(claim.on));
+        }
     }
-}
-
-/// The claims that hold on the path to here, pressed: the comparisons
-/// their requests wait on asked at last, then the defaults of what they
-/// wait on given, as at the end of its statement, each unknown once; only
-/// those that reserved moves, where `reserved` says so. A claim that
-/// still holds is left as it is: the moves of a request a default woke
-/// are a walk, which the walk takes up (`luminus_checker`, `meetings.rs`, `pressed`).
-pub(super) fn press(check: &mut Tokens<'_>, reserved: bool) -> Stopping<()> {
-    let mut asked: Vec<Unknown> = Vec::new();
-    while pressed_once(check, reserved, &mut asked)? {}
     Ok(())
-}
-
-/// A round of `press`, over the claims whose unknowns no round before
-/// asked (`asked`): whether there was any.
-pub fn pressed_once(
-    check: &mut Tokens<'_>,
-    reserved: bool,
-    asked: &mut Vec<Unknown>,
-) -> Stopping<bool> {
-    let on: Vec<Unknown> = holding(check)
-        .into_iter()
-        .filter(|claim| claim.reserved || !reserved)
-        .map(|claim| claim.on)
-        .filter(|on| !asked.contains(on))
-        .collect();
-    if on.is_empty() {
-        return Ok(false);
-    }
-    crate::stages::asked_for(check, &on)?;
-    crate::stages::defaults_for(check, &on)?;
-    asked.extend(on);
-    Ok(true)
 }
 
 /// A step of the search for tokens that waits on an unknown, kept by

@@ -12,13 +12,14 @@ use crate::checked::stand_at;
 use crate::layer::Tokens;
 use luminus_checker_asking::layer::ReachesAsking;
 use luminus_checker_report::blame::text;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node, token as at_token};
+use luminus_checker_state::checker::{
+    Decides as _, Stop, Stopping, node as at_node, token as at_token,
+};
 use luminus_diagnostics::{Code, Message};
 use luminus_rules::terms::Class;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{
-    Began, Expected, Fresh, Local, Refusal, RestStep, Sequence, SplitStep, StatementDepth, Typed,
-    Value,
+    Began, Expected, Fresh, Local, RestStep, Sequence, SplitStep, StatementDepth, Typed, Value,
 };
 use luminus_syntax::{Node, Statement, Token};
 
@@ -287,14 +288,15 @@ pub fn taken_apart(
     let environment = check.writer().environment_now();
     let probed = luminus_checker_asking::heads::where_it_stands(check, |check| {
         let asked = (type_, Value::Local(proof), constructor, environment);
-        match luminus_rules::Typing::probing(check, asked, |_, _| ()) {
-            Ok(_) | Err(Refusal::Wrong(_) | Refusal::Differs(..)) => {}
-            Err(stuck @ Refusal::Stuck(_)) => return Err(stuck.into()),
-        }
+        // A refusal is the rule's to say where the statement is written.
+        let _refused = luminus_rules::Typing::probing(check, asked, |_, _| ()).decided()?;
         Ok(())
     });
+    // What the probe still waits on, the rule reads again where the
+    // statement is written, and waits on there: the probe only keeps
+    // the parts of a head the door reaches.
     match probed {
-        Ok(()) | Err(Stop::Refusal(Refusal::Stuck(_))) => {}
+        Ok(()) | Err(Stop::Waits(_)) => {}
         Err(stop) => return Err(stop),
     }
     let Some(mut writing) = take(check) else {
@@ -612,15 +614,14 @@ pub(crate) fn written_name(check: &Tokens<'_>, local: Local, path: &[u32]) -> St
 
 /// The constructor a value of a type is of, told by the type alone: the
 /// one it has, or the one its indices leave that can be built
-/// (`Check::alone`). None where it waits. It reads the indices where it
-/// stands (`heads::where_it_stands`).
+/// (`Check::alone`). It reads the indices where it stands
+/// (`heads::where_it_stands`), and waits on what it cannot read.
 pub(crate) fn alone(check: &mut Tokens<'_>, type_: Value) -> Stopping<Option<u32>> {
     match luminus_checker_asking::heads::refusing_where_it_stands(check, |check| {
         check.alone(type_)
     })? {
         Ok(alone) => Ok(alone),
-        Err(Refusal::Stuck(_)) => Ok(None),
-        Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong.into()),
+        Err(refused) => Err(refused.into()),
     }
 }
 

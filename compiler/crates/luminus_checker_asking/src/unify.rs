@@ -73,6 +73,7 @@
 //! variables in the context of extensible unification", 1992): what a
 //! solution wakes is what waited on it, with no scan of what sleeps.
 
+use luminus_checker_state::checker::Decides as _;
 use luminus_diagnostics::Code;
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Class, Known, Read as _, Unknown};
@@ -276,7 +277,7 @@ pub fn fitted_at<T>(check: &mut Asking<'_>, fitted: Fitted<T>, at: At) -> Stoppi
                 at,
             ))
         }
-        Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
+        Err(refusal) => Err(blame(check, refusal.into(), at)),
     }
 }
 
@@ -435,10 +436,10 @@ fn inverted_any(
     for (unknown, flexible, other) in std::mem::take(invertible) {
         match inverted(check, unknown, flexible, other) {
             Ok(true) => return Ok(true),
-            Ok(false) | Err(Stop::Reported | Stop::Refusal(Refusal::Stuck(_))) => {}
-            Err(Stop::Refusal(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _))) => {
-                return Err(wrong);
-            }
+            // One that waits is not inverted: its pair stays owed, and is
+            // asked again once what it waits on is solved.
+            Ok(false) | Err(Stop::Reported | Stop::Waits(_)) => {}
+            Err(Stop::Refusal(refused)) => return Err(refused.wrong()),
         }
     }
     Ok(false)
@@ -550,10 +551,16 @@ fn solved_with(
         Purpose::Late => true,
         Purpose::Token { mark, .. } => {
             let (mark, type_) = (*mark, check.entry_type(unknown).ok_or(Wrong::Malformed)?);
-            answered_by_search(check, mark, type_).map_err(|stop| match stop {
-                Stop::Refusal(Refusal::Wrong(wrong)) => wrong,
-                _ => Wrong::Malformed,
-            })?
+            match answered_by_search(check, mark, type_) {
+                Ok(searched) => searched,
+                // Whether the search answers it waits: so does the pair.
+                Err(Stop::Waits(on)) => return Ok(Solving::Waits(on)),
+                Err(Stop::Refusal(refused)) => match refused.refusal() {
+                    Refusal::Wrong(wrong) => return Err(wrong),
+                    _ => return Err(Wrong::Malformed),
+                },
+                Err(Stop::Reported) => return Err(Wrong::Malformed),
+            }
         }
         _ => false,
     };
@@ -568,8 +575,11 @@ fn solved_with(
         match check.holds_refined(other, made_under) {
             Ok(false) => {}
             Ok(true) => return Ok(Solving::Waits(unknown)),
-            Err(Refusal::Stuck(on)) => return Ok(Solving::Waits(on)),
-            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => return Err(wrong),
+            Err(refusal) => match Stop::from(refusal) {
+                Stop::Waits(on) => return Ok(Solving::Waits(on)),
+                Stop::Refusal(refused) => return Err(refused.wrong()),
+                Stop::Reported => return Err(Wrong::Malformed),
+            },
         }
     }
     let (Shape::Unknown { environment, .. }, flexible) = check.shape(flexible)? else {
@@ -853,7 +863,7 @@ fn compare_refused(
             "theory.md#conversion-and-equality",
             place.at,
         ),
-        false => blame(check, Stop::Refusal(refusal), place.at),
+        false => blame(check, refusal.into(), place.at),
     }
 }
 
@@ -1391,7 +1401,7 @@ fn entered_scope(
                     .unwrap_or(content);
                     for (term, spoken) in [(part, Spoken::Part), (content, Spoken::Content)] {
                         let side = match side_of(check, term)? {
-                            Side::Other if waits_on_a_part(check, term)? => Side::Waiting,
+                            Side::Other if waits_on_a_part(check, term)? => Side::PartOfAHead,
                             side => side,
                         };
                         if side != Side::Other {
@@ -1622,13 +1632,13 @@ fn live_links(hypotheses: &Hypotheses, links: Option<&Vec<Linked>>) -> Vec<crate
 
 /// The tokens in scope where the walk stands kept under any of `roots`,
 /// and those kept under no root, whose address starts from a part of a
-/// loop's head and so may be at any address (`addresses::Root::Waiting`):
+/// loop's head and so may be at any address (`addresses::Root::PartOfAHead`):
 /// whoever reads them compares each address. Innermost first. O(the
 /// tokens of those roots).
 pub fn tokens_at(check: &mut Asking<'_>, roots: &[crate::addresses::Root]) -> Stopping<Vec<Token>> {
     enter_scope(check)?;
     let indexed = &check.logs.hypotheses.indexed;
-    let waiting = crate::addresses::Root::Waiting;
+    let waiting = crate::addresses::Root::PartOfAHead;
     let mut found: Vec<Token> = roots
         .iter()
         .filter(|&root| *root != waiting)
@@ -1661,7 +1671,7 @@ pub fn accesses_holding(check: &mut Asking<'_>, term: Value) -> Stopping<Vec<(To
     }
     enter_scope(check)?;
     let indexed = &check.logs.hypotheses.indexed;
-    let mut found: Vec<(Token, Spoken)> = [side, Side::Waiting]
+    let mut found: Vec<(Token, Spoken)> = [side, Side::PartOfAHead]
         .iter()
         .filter_map(|key| check.logs.hypotheses.by_term.get(key))
         .flatten()
@@ -1673,7 +1683,7 @@ pub fn accesses_holding(check: &mut Asking<'_>, term: Value) -> Stopping<Vec<(To
 }
 
 /// Whether a term is a part of a loop's head not decided, as it stands:
-/// an access whose part or content it is is kept under `Side::Waiting`.
+/// an access whose part or content it is is kept under `Side::PartOfAHead`.
 fn waits_on_a_part(check: &mut Asking<'_>, term: Value) -> Stopping<bool> {
     Ok(check
         .waits_on(term)?
@@ -1951,7 +1961,7 @@ enum Side {
     Member(usize, u32),
     /// A part of a loop's head not decided: it may become any term, so
     /// every lookup reads it and compares (`accesses_holding`).
-    Waiting,
+    PartOfAHead,
     Other,
 }
 
@@ -2198,19 +2208,27 @@ impl luminus_checker_state::checker::Leaves for AtLast {}
 pub fn owed_at_last(check: &mut Asking<'_>, owed: Owed) -> Result<AtLast, Wrong> {
     luminus_rules::Typing::at_last(check, |check| {
         let asked = check.owed_asked(owed);
-        match asked.and_then(|fitted| answered_question(check, fitted)) {
+        let answered = asked.and_then(|fitted| answered_question(check, fitted));
+        if let Err(refusal) = answered
+            && let Stop::Waits(on) = Stop::from(refusal)
+        {
+            return Ok(AtLast::Waits(Some(on)));
+        }
+        match answered {
             Ok(((), still)) => Ok(match still.first() {
                 Some(&(_, on)) => AtLast::Waits(on),
                 None => AtLast::Discharged,
             }),
-            Err(Refusal::Stuck(on)) => Ok(AtLast::Waits(Some(on))),
             Err(refusal @ (Refusal::Differs(..) | Refusal::Wrong(_))) if refusal.is_mismatch() => {
                 Ok(AtLast::Apart)
             }
             Err(Refusal::Wrong(Wrong::Level) | Refusal::Differs(Wrong::Level, _)) => {
                 Ok(AtLast::Apart)
             }
-            Err(Refusal::Wrong(wrong) | Refusal::Differs(wrong, _)) => Err(wrong),
+            Err(refusal) => Err(match Stop::from(refusal) {
+                Stop::Refusal(refused) => refused.wrong(),
+                Stop::Waits(_) | Stop::Reported => Wrong::Malformed,
+            }),
         }
     })
 }
@@ -2295,9 +2313,11 @@ pub fn answered_by_search(
     mark: Option<Class>,
     type_: Value,
 ) -> Stopping<bool> {
-    Ok(match check.held(mark, type_, Held::Linear) {
-        Ok(Held::Tracked) | Err(Refusal::Stuck(_)) => true,
-        _ => crate::unify::is_fact(check, type_)?,
+    // A class not known yet is the search's, which waits for it.
+    Ok(match check.held(mark, type_, Held::Linear).decided() {
+        Ok(Ok(Held::Tracked)) | Err(Stop::Waits(_)) => true,
+        Ok(_) => crate::unify::is_fact(check, type_)?,
+        Err(stop) => return Err(stop),
     })
 }
 

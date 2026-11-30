@@ -425,7 +425,13 @@ fn cut_of<'s>(
         Ok(pieces) => pieces,
         // Below the whole a content that holds a token with no part is
         // not cut (`language/memory.md`, The cut).
-        Err(luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Cut)) if !whole => {
+        Err(refused)
+            if !whole
+                && matches!(
+                    refused.refusal(),
+                    luminus_rules::Refusal::Wrong(luminus_rules::Wrong::Cut)
+                ) =>
+        {
             return Err(check.state.error_found_by(
                 luminus_diagnostics::Code::AccessNotWhole,
                 "memory.md",
