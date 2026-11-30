@@ -186,7 +186,7 @@ impl<'s> Typing<'s> {
         driver: &mut D,
         subject: &Subject,
         walk: impl FnOnce(&mut D) -> Result<T, E>,
-        typed: impl FnOnce(&T) -> &Typed,
+        typed: fn(&T) -> &Typed,
     ) -> Result<T, E> {
         let counted = driver.check().found_definition_begins();
         let answer = Self::definition_walk(driver, walk).and_then(|walked| {
