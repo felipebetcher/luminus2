@@ -1,0 +1,33 @@
+// syntax.md, match, A known value (977-982).
+// The text's example: `p` is `x`.
+known = function (x: Natural) -> Natural {
+    s = Natural.Successor(x);
+    match s {
+        .Zero { 0 }
+        .Successor(p) { same: p == x = .Reflexivity; p }
+    }
+};
+// A tuple.
+tuple = function (a: u64, b: u64) -> u64 {
+    t = (first = a, second = b);
+    (first, second) = t;
+    same: first == a = .Reflexivity;
+    second
+};
+// A closed `Natural` above zero is `.Successor` of its predecessor.
+closed = function () -> Natural {
+    s: Natural = 5;
+    match s {
+        .Zero { 0 }
+        .Successor(p) { same: p == 4 = .Reflexivity; p }
+    }
+};
+// A binding whose value computes to the constructor through a call.
+make = function (x: Natural) -> Natural { .Successor(x) };
+computed = function (x: Natural) -> Natural {
+    s = make(x);
+    match s {
+        .Zero { 0 }
+        .Successor(p) { same: p == x = .Reflexivity; p }
+    }
+};

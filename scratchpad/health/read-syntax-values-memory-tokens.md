@@ -127,3 +127,95 @@ stands in (`JudgedFacts::Among`, :52), not with no fact: a fact
 said.
 
 **Verdict: whole.**
+
+### `syntax.md#match/unification`
+
+The rule runs from 881 to the next lead-in at 946, so it holds the
+paragraphs on the type of the scrutinee and on coverage too.
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 881-882: the indices give a list of equations, left to right | `conversion/src/constructors.rs:136-180` (`index_equations`, each at the type of its index under those before, on its own side) | — |
+| 882-884: each step takes the first equation a rule fits, each side at its weak head and up to conversion | `conversion/src/unify.rs:132-157` (`unify_from`: a step that defines a variable starts the list again, :145-148; one that waits moves on), :164-165 | — |
+| 884-885: a proof that decided arithmetic decided is read by its goal | not found in `unify.rs`; `Head::Decided` is read by `mentions.rs:427-431` as its term. Not read further | not probed |
+| 888: two sides that convert: dropped (K) | `unify.rs:178-179` | — |
+| 889-894: a variable against a term not mentioning it, of one type, a field or a local with no definition: solved, applied to the rest | `unify.rs:183-206` (`value().is_none()`, `refine_local` in place) | — |
+| 892: of two variables, the one bound later is solved | `unify.rs:189-191` (compares `Local`s, made in binding order) | — |
+| 892-894: a term mentions the variable where the type of a variable of it bound after it does | `unify.rs:200` (`through_types_after(local)`) | — |
+| 895-898: an equation at a type of one value is dropped | by conversion, which has eta for one value (`unify.rs:11-13`, :178): the rule is folded into the first | — |
+| 899: a variable under constructors only: no unifier | `unify.rs:207`; under a constructor only where values are one by constructors (`mentions.rs:316-337`) | — |
+| 900-901: one constructor twice, or two tuples: an equation per field, appended in order | `unify.rs:248-286`, `pairs` :325-361; appended after the others :149-152 | — |
+| 901-902: a closed `Natural` counts as `.Zero` or `.Successor` | `unify.rs:217-222` (`unify_numbers`, `constructor_form`) | `syntax-match-a-known-value.lus` (`closed`) |
+| 903: two different constructors of one type: no unifier | `unify.rs:248-250` | — |
+| 903-904: two constructors of two types fit no rule | `unify.rs:173-177` (the types apart: waits) | — |
+| 906-910: the last three read a type whose values are one by constructors; no rule takes `.Class` apart | `unify.rs:245-247` (`by_constructors`), `mentions.rs:325-329` | — |
+| 912-915: every rule asks first that the sides have one type | `unify.rs:171-177` | — |
+| 915-918: the scrutinee against the constructor is the last equation, read once the indices are decided | `constructors.rs:102-124` (only where `left` is empty) | — |
+| 920: no unifier omits the constructor whatever was left before | `unify.rs:153` | — |
+| 920-923: equations left are hypotheses, in order; one of two types is dropped | `typing/src/matching.rs:938-950` (`bound_equations`), :1670 | — |
+| 923-924: with an equation left, the fields are bound and the scrutinee not refined | `matching.rs:673-682`, `at: if typed { constructed.value } else { scrutinee }` | — |
+| 924-925: the same procedure answers rule 5 and No size | one `fit` (`constructors.rs:81`) called by `typing/src/matching.rs:610,2210`, `typing/src/search.rs:66`, `count/src/matching.rs:41`, `constructors.rs:66` | — |
+| 927-929: the type is a `type`, a tuple type or an address of one; any other is LUS2013 | `matching.rs:979-1003` (`taken_apart`: no former is `NotAnInductive`). A record or a tuple is refused there (`RecordMatched`, :999-1001); the checker takes a `match` on one apart before (not read) | `syntax-match-unification.lus`: a `match` on a record and on a tuple accepted; on a function LUS2013 |
+| 931-932: an omitted constructor needs no branch; every other does (LUS2014) | `matching.rs:1594-1609` (`Entry::Omitted`, `Entry::Missing`) | `syntax-match-unification.lus` (`missing`), LUS2014 |
+| 932-939: a branch for an omitted constructor is accepted, no code, its fields bound as declared, its hypotheses the equations it began with, checked at the motive at its constructor, never returns | `matching.rs:617-647` (`unreached_branch_begins`, `dead: true`) | `tests/` has it (`matching/`) |
+| 943-944: a row that earlier rows cover is accepted, and is no code | `matching.rs:1631-1656`: a default with no constructor left is `unreached_branch_begins` | `syntax-match-unification.lus` (`covered`) accepted |
+
+**Verdict: whole**, but for the reading of a decided proof by its goal
+(884-885), which was not found in `unify.rs` and was not followed
+further.
+
+### `syntax.md#match/refinement`
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 959: in each branch the scrutinee is its constructor in the whole context | a variable: the unification defines it in place (`conversion/src/unify.rs:202-205`, `values/src/value.rs` Refinements), so every type that names it reads the constructor | — |
+| 960: a name or a path is refined as it stands | a path: `checker/src/expression.rs:2331-2386` (`refined_path`): **only** a scrutinee written as a name and field steps alone, from a local with no value and no cell, where a statement stands in front: each record is opened in front and the `match` is on the last field's local. Any other path is the next case | `syntax-match-refinement.lus`: `p.flag` and `o.inner.flag` refine `h: Holds(p.flag)`; `q.flag` after `q = p` and `p.flag` as an argument are accepted too |
+| 960-963: a name of the top level keeps its value; its occurrences in the expected type, as written, read as the constructor; an unreached branch checked at that type too | `checker_tokens/src/motives.rs:25-29` (`abstracts`: any scrutinee that is no local), :37-57 (`motive_read_off`, `quote_abstracting`) | not probed |
+| 964-967: an occurrence is a name, a path or a value that waits; a constructor written out is a value form, not an occurrence: `match Flag.A` at `F(.A)` checks `.B` at `F(.A)` | `quote_abstracting` (`rules`, not read) | `syntax-match-refinement.lus` (`written_out`) accepted |
+| 967-970: any other expression is first a binding with no name; its occurrences in the expected type read as it where the abstracted type checks; else a mismatch names what stayed unrefined | `motives.rs:47-56` and `family_motive` :62-78 (where the family does not type, the constant motive) | `syntax-match-refinement.lus` (`by_call`: `match pick(n)` at `Answer(pick(n))`) accepted |
+| 970-971: in the branch the binding is the constructor, not its value | the abstracted motive at the constructor (`matching.rs:1936-1945`, `branch_type`) | not probed |
+| 971-973: a name bound to a value is that value: after `B = pair(n).bottom;`, `match B` refines `pair(n).bottom` too | `abstracts` reads the scrutinee's weak head (`motives.rs:26`), so a local with a value is its value | `syntax-match-refinement.lus` (`through_binding`) accepted |
+| 973-975: a call that is no term stands in no type; a hole reads it as the call, with the hypothesis of the branch | not found in the places read | not probed |
+| (one value) a scrutinee of a type of one value is not abstracted | `motives.rs:27-28`: not in the text of this rule | — |
+
+Three places decide the refinement: the unification for a variable,
+`refined_path` in the checker for a path recognised by its syntax, and
+the abstraction of the motive for anything else. The path a program
+writes with another step (an index, a dereference) or from a local with
+a value goes to the abstraction, which reads only the expected type; the
+probes did not find a program where that answers otherwise.
+
+**Verdict: partial.** No code found for 973-975 (a call that is no term
+read by a hole as the call). The path case is decided by syntax in the
+checker.
+
+### `syntax.md#match/a-known-value`
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 977-979: where the scrutinee is a binding whose value computes to the constructor of the branch, each field is that field of the value | the last equation (`conversion/src/constructors.rs:106-113`): the scrutinee at its weak head is the constructor, so injectivity (`unify.rs:248-268`) gives an equation per field, and each field, a variable, is solved as the value's field (:202-205) | `syntax-match-a-known-value.lus`: `p == x` by `.Reflexivity` after `s = Natural.Successor(x)`; also through a call, `s = make(x)` |
+| 977-979: or to a tuple | `unify.rs:270-286` | `syntax-match-a-known-value.lus` (`tuple`, by a binding by a pattern) |
+| 980-981: a closed `Natural` above zero is `.Successor` of its predecessor | `unify.rs:217-222` | `syntax-match-a-known-value.lus` (`closed`: `p == 4`) |
+| 981-982: any other scrutinee binds its fields as new values | the equation waits and is a hypothesis (`matching.rs:1670`) | — |
+
+**Verdict: whole.**
+
+### `syntax.md#match/the-hypotheses-of-a-branch`
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 984-986: after its fields, an erased hypothesis with no name for each equation left, in order, `Equal(left, right)` at the type of the sides | `typing/src/matching.rs:1663-1695` (`hypotheses`), :1697-1708 (asked in a type position), :1789-1808 and `states_equation` :954-975 (what the driver states is the known `Equal` of the equation) | `tests/` (`matching/`) |
+| 986-988: the scrutinee against its constructor is the last equation: where `e` is no name the branch could refine, `Equal(e, .C(fields))` | `conversion/src/constructors.rs:106-113` | — |
+| 988-990: where the unification solved it, no hypothesis | the equation is dropped by the unification | — |
+| 991-992: a branch for an omitted constructor has the equations it began with, indices then scrutinee | `matching.rs:623-630` | — |
+| 992-995: the default branch has one for each constructor with a branch of its own: `function (fields, Equal(e, .C(fields))) -> Empty` | `matching.rs:1631-1656`, `exclusions` :1343-1370, `states_exclusion` :696-790; the driver's type: `checker_tokens/src/motives.rs:117-175` (`excluded`) | — |
+| 996-1000: of a `type` with an index, the equation is of the tuples of indices and value | `motives.rs:182-232` (`indexed_sides`), `matching.rs:850-930` | — |
+| 1000-1002: `Equal` and `Empty` are those of their roles; **a run where no declaration plays them states no hypothesis** | for the default branch: `motives.rs:103-110` (no role in scope, none stated) and `matching.rs:1816-1820`. **For an equation left, no**: `motives.rs:100` calls `equal_of_role` (`checker_asking/src/library.rs:90-107`), which is an error LUS1004 where no `Equal` is played | `no-roles/main.lus`, checked with no root `std`: a `match` on `Vector(add(a, b))` whose branch `.Empty` leaves an equation is **LUS1004** "the checker states an `Equal` here ... this run does not play them all"; the text says the branch states none |
+| 1003-1006: read by a binder left out, decided arithmetic and equality, and casts | the readers, not read here | — |
+| 1006-1007: a field matched by `_` or left out gets a name the program cannot write | `matching.rs:545-553` (binders opened with no name), :581-586 | — |
+| 1007-1009: a hypothesis is about the value before the branch: a write in the branch does not change it | no code of its own: a hypothesis is a value in the region, which a write does not change. Not followed | not probed |
+| 1009-1010: a binding by a pattern with `else` leaves the hypotheses of its pattern to the rest of the block | `matching.rs:2196-2374` (`Taking`, the hypotheses of the statement's pattern, :2338-2374) | not probed |
+
+**Verdict: partial.** A run that plays no `Equal`: a branch with an
+equation left is LUS1004 where the text says it states no hypothesis.
+The default branch follows the text.
