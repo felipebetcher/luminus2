@@ -17,6 +17,17 @@ writes the programs the map lacks.
 ## Open
 
 - `failing.md`: what fails, and where the defect is.
+- A server loop (values.md, How it ends, 4) is read
+  (`luminus_checker`, `servers.rs`, whose top says what was taken from
+  Trillium's `Fuel(M)` and from Alpern and Schneider). Read in summaries
+  and not used: Simuliris (Gäher et al., POPL 2022) and Abate et al.
+  ("Preserving Separation Logic Specifications through Compilation"), on
+  stuttering in a simulation; Lawyer (Iris, OOPSLA 2026), liveness from
+  obligations in a logic, not read. Open for the owner: a server loop
+  where nothing runs is accepted as anywhere, which holds as long as only
+  a function that runs makes an event `Observable` holds of, and nothing
+  checks that; and `read` and `recv` of `system.lus` write an event where
+  they fail (`failing.md`).
 - Names of the library that are abbreviations, to rename once the branches
   are one, not before: `alloca` (to `frame_array`), `BoundedRep`,
   `FilledRep`, and whatever a sweep of `library/` finds. The comment at the

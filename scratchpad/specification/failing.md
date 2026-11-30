@@ -242,6 +242,25 @@ What fails now: the class order).
   `converts_where_it_stands`) to say how it reads as it stands. The
   place of a step that waits does not close it: the exit is read where
   it stands, and nothing is written in front of it that is missing.
+- `loops/trace_after_a_call.lus`. syntax.md, Where paths meet, Logs: a
+  turn that puts, then calls a function whose trace is not known, is
+  accepted. The compiler says LUS2001 at the call of the loop, with no
+  types named; it is so for an `unbounded` loop, and was before the
+  server loop. The trace at the call is `append(d, .Prepend(.Put, t))`,
+  whose taking off regroups by the law of associativity, and the cast it
+  writes is refused. Where the put comes after the call, as
+  `.Prepend(.Put, append(d, t))`, no law is read and the loop passes
+  (`loops/server_break.lus`, `again`). Not read further.
+- `loops/server_after_calls.lus`. values.md, How it ends, 4: a turn that
+  calls two functions whose traces are not known, then puts, holds the put
+  in its `did`, and the loop is a server loop. The compiler says LUS5005:
+  taking the trace at the head off the trace at the call regroups the two
+  calls by the law of associativity, and the checker reads a turn as a
+  server turn only where no law is read (`luminus_checker`, `servers.rs`).
+  Casting the token along the taking off before `progressed`, and back
+  after, was tried: the rules refuse the first cast as a mismatch, though
+  the head's casts of the same law pass, and why was not found. The same
+  turn in an `unbounded` loop passes.
 - `memory/field_address_after_the_tag.lus`, `after`. memory.md, A variant
   in a cell: `p.guest.pointer` names the field of `.Taken` whatever the
   cell holds, and a read through it needs an access cut at `.Taken`

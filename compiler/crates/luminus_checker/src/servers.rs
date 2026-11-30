@@ -9,6 +9,8 @@
 //! the trace at the head of the turn; `now` is the trace of the token the
 //! head found on the path; and `did`, what the turn did, is `done` taken
 //! off `now` (`luminus_checker_asking`, `log_entries.rs`, `taken_off`).
+//! Where the taking off read a law of the monoid, as where two calls whose
+//! traces are not known come before the event, the turn is not read.
 //! Whether `now` is `did` in front of `done`, and whether the turn made
 //! progress, `Progress(did)` of `effects.lus`, are decided quietly first,
 //! so a call that did no event `Observable` holds of is no turn of a
@@ -135,6 +137,11 @@ pub(crate) fn progressed_at(
         else {
             continue;
         };
+        // Where the taking off read a law of the monoid, `now` is not `did`
+        // in front of `done` by conversion, and the turn is not read.
+        if !taken.steps.is_empty() {
+            continue;
+        }
         let turn = Progressed {
             carried: *carried,
             done,
