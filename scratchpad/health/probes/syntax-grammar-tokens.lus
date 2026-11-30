@@ -1,0 +1,5 @@
+// syntax.md, Grammar, Tokens: `x -1` is `x - 1`; `lowest` is a name where no
+// mark follows it.
+minus = function (x: u64, y: u64) -> u64 { y -1 }; // expected LUS3001 (y - 1 may go below zero), so `-1` was read as the difference
+lowest = 3;
+also = function (n: u64) -> u64 { lowest };

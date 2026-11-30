@@ -1,0 +1,7 @@
+// syntax.md, Grammar: sentences checked one per definition.
+Natural = type { Zero, Successor(predecessor: Self) };
+chained = function (a: u64, b: u64, c: u64) -> u64 { match a < b < c { .Yes(p) { 0 } .No(p) { 1 } } }; // expected LUS0001: comparisons do not chain
+minus = function (x: u64) -> u64 { x -1 }; // expected: accepted, `x - 1` (may fail for overflow, LUS3001)
+spaced = function (x: u64) -> i64 { - 1 }; // expected LUS0001: `-`, white space, then digits
+arrow = function (x: u64) -> u64 { x => x }; // expected LUS0001: `=>` is always a syntax error
+lowest = 3; // expected: accepted, `lowest` is a name here
