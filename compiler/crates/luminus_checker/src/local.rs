@@ -446,11 +446,10 @@ fn shaped<'s>(check: &mut Walking<'s>, former: Member) -> Stopping<Typed> {
         .iter()
         .map(|(members, block)| (members.as_slice(), block))
         .collect();
-    let key = crate::definition::shape_key(run.own_types(), former);
     // A shape new to the run states the levels the check kept of its
     // members, and from here on the check reads the sort of the `type`
     // as the block of the shape states it.
-    let Some((shown, sites)) = writer.shape_apart(&group, &before, key, run.admissions()) else {
+    let Some((shown, sites)) = writer.shape_apart(&group, &before, run.admissions()) else {
         return own(check, former);
     };
     if let Err(refused) = shown.admitted {

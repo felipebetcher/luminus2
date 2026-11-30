@@ -148,10 +148,12 @@ pub(crate) fn share(mut from: Store) -> Store {
                 type_,
                 former,
                 number,
+                name,
             } => Declaration::Constructor {
                 type_: sharer.term(type_),
                 former,
                 number,
+                name,
             },
         };
         sharer.to.members.push(Some(entry));

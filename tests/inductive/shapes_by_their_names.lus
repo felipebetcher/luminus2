@@ -1,0 +1,8 @@
+//~ RULE syntax.md#inductive-types/a-type-inside-another-value
+// Two `type`s that nothing binds, written alike, are one type; the names
+// of their constructors are written too, so two that differ only by them
+// are two types, and `.Up` of one is no value of the other.
+
+same = function (x: type { Up, Down }) -> type { Up, Down } { x };
+
+swapped = function (x: type { Up, Down }) -> type { Down, Up } { x }; //~ ERROR LUS2001

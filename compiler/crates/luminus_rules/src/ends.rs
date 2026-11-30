@@ -664,26 +664,26 @@ impl<'s> Check<'s> {
     /// admitted with the levels the check kept so far. From here on the
     /// check reads the sort of the `type` as that block states it
     /// (`close_sorts`). `before` holds the groups set apart before, each
-    /// with its block; `extra` is what the proposer adds to the key of
-    /// the shape. Gives the block shown, with the site each site of the
-    /// block in work has there; none where the group mentions another
-    /// member of the block.
+    /// with its block. The shape holds the names of the constructors,
+    /// which each declaration states (`Forming::declare_constructor`), so
+    /// two `type`s that differ by them are two blocks. Gives the block
+    /// shown, with the site each site of the block in work has there;
+    /// none where the group mentions another member of the block.
     pub fn shape_apart(
         &mut self,
         group: &[Member],
         before: &[(&[Member], &Arc<Block>)],
-        extra: Vec<u8>,
         admissions: &mut Admissions,
     ) -> Option<(Shown, Vec<Option<Site>>)> {
         let (block, sites, reached) = self.work().freeze_group(group, before).ok()?;
         let former = *group.first()?;
-        let shown = match admissions.held_shape(&block, &extra) {
+        let shown = match admissions.held_shape(&block) {
             Some(held) => held,
             None => {
                 let judged = self.shape_judged(former);
                 match (judged, self.levels_set_apart()) {
                     (Ok(()), Some(levels)) => {
-                        admissions.admit_shape(block, extra, levels, (&sites, &reached))
+                        admissions.admit_shape(block, levels, (&sites, &reached))
                     }
                     (judged, _) => Shown {
                         block: Arc::new(block),

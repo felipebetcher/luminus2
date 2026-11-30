@@ -1535,11 +1535,16 @@ pub enum Declaration {
         parameters: u32,
         tag: Option<TagWidth>,
     },
-    /// The constructor `number` of `former`, counted from zero.
+    /// The constructor `number` of `former`, counted from zero, and its
+    /// name, where the source names it: a `type` that nothing binds is
+    /// its shape (`language/syntax.md`, A `type` inside another value),
+    /// which the names of its constructors are part of, so two that
+    /// differ only by them are two blocks.
     Constructor {
         type_: Term,
         former: Member,
         number: ConstructorNumber,
+        name: Option<luminus_structures::Name>,
     },
 }
 

@@ -83,7 +83,8 @@ one in the run for each shape, as Unison names a structural type by the
 hash of what it is written of. The checker writes it in the block in
 work and freezes it alone once it has its last constructor
 (`luminus_terms`, `freeze_group`). The run keeps the first block of each
-shape admitted, by its words and the names of its constructors, beside
+shape admitted, by its words and the names of its constructors, which
+the declaration of each constructor states (`Declaration::Constructor`), beside
 the blocks admitted (`Check::shape_apart`). A shape new to the run is
 admitted as a block is, by what the check that wrote it kept: its rules
 were run as each member was declared (`Check::declare_former`,
@@ -386,7 +387,7 @@ made by that version (`luminus_checker_state`, `checker.rs`,
 
 What a crate offers only the crates above it is public in it, and
 `luminus_checker` shows the command what it calls and no more
-(`check_block`, `shape_key_of`, `dump_core`, `MAIN`, `is_start`): the
+(`check_block`, `dump_core`, `MAIN`, `is_start`): the
 command depends on it alone, so it names nothing of a layer below.
 
 ## A call

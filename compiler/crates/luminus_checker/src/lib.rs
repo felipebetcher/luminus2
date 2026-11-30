@@ -45,7 +45,7 @@ pub(crate) mod tuples;
 pub(crate) mod waits;
 pub(crate) mod writes;
 
-pub use definition::{check_block, shape_key_of};
+pub use definition::check_block;
 pub use luminus_checker_report::printer::dump_core;
 pub use root_module::MAIN;
 pub use starts::is_start;

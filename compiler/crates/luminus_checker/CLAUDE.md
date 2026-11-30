@@ -37,7 +37,7 @@ first, each depending on those below it alone
 `luminus_checker_search`, `luminus_checker_tokens`, and this one, the
 walk over the source, the top. The `CLAUDE.md` of each says what it is
 for. This crate shows the command what it calls and no more:
-`check_block`, `shape_key_of`, `dump_core`, `MAIN` and `is_start`.
+`check_block`, `dump_core`, `MAIN` and `is_start`.
 
 ## Modules
 

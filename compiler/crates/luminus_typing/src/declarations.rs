@@ -550,7 +550,9 @@ impl Forming {
 
 impl InAttempt<Forming> {
     /// Declares a constructor of the former, of a type a rule typed, by
-    /// the rule of a constructor.
+    /// the rule of a constructor, with its name where the source names
+    /// it, which the block holds: the names of the constructors of a
+    /// `type` that nothing binds are part of its shape.
     ///
     /// # Errors
     ///
@@ -560,9 +562,10 @@ impl InAttempt<Forming> {
         check: &mut Typing<'s>,
         member: Member,
         type_: &Typed,
+        name: Option<&str>,
     ) -> Result<(), Refusal> {
         let former = self.read(check)?.former;
-        check.write_constructor(member, former, type_);
+        check.write_constructor(member, former, type_, name);
         let levels = check.field_levels_of(type_.term);
         check.constructor(type_.term, former, &levels)
     }

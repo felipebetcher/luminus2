@@ -884,11 +884,18 @@ impl<'s> Typing<'s> {
             .former(member, type_.term, parameters, tag);
     }
 
-    /// A constructor of a former, of a type a rule typed.
-    pub(crate) fn write_constructor(&mut self, member: Member, former: Member, type_: &Typed) {
+    /// A constructor of a former, of a type a rule typed, with its name
+    /// where the source names it.
+    pub(crate) fn write_constructor(
+        &mut self,
+        member: Member,
+        former: Member,
+        type_: &Typed,
+        name: Option<&str>,
+    ) {
         self.work_mut()
             .builder
-            .constructor(member, former, type_.term);
+            .constructor(member, former, type_.term, name);
     }
 }
 

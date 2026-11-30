@@ -405,8 +405,15 @@ impl<'s> TermBuilder<'s> {
     /// # Panics
     ///
     /// When `former` is not declared a former.
-    pub fn constructor(&mut self, member: Member, former: Member, type_: impl Into<Term>) {
+    pub fn constructor(
+        &mut self,
+        member: Member,
+        former: Member,
+        type_: impl Into<Term>,
+        name: Option<&str>,
+    ) {
         let type_ = type_.into();
+        let name = name.map(|name| self.store.names.name(name));
         let constructors = match &mut self.store.members[former.index()] {
             Some(Entry {
                 declaration: Declaration::Former { .. },
@@ -424,6 +431,7 @@ impl<'s> TermBuilder<'s> {
                 type_,
                 former,
                 number,
+                name,
             },
         );
     }

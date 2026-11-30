@@ -474,35 +474,6 @@ fn types_of(
         .collect()
 }
 
-/// What is added to the shape of a block that a `type` nothing
-/// binds was set apart in, to know it by: the name and the `public` of
-/// each constructor, which the program reads it by. The label is in no
-/// table, so two `type`s that differ only by it are one.
-pub(crate) fn shape_key(own_types: &Map<Member, Vec<Constructor>>, former: Member) -> Vec<u8> {
-    shape_key_of(own_types.get(&former).map(Vec::as_slice).unwrap_or(&[]))
-}
-
-/// What a proposer adds to the key of a shape (`Admissions::admit_shape`):
-/// whether each constructor is `public`, and its name. Two `type`s of
-/// one shape whose constructors are named or seen otherwise are two
-/// blocks.
-#[must_use]
-pub fn shape_key_of(constructors: &[Constructor]) -> Vec<u8> {
-    let mut key = Vec::new();
-    for constructor in constructors {
-        key.push(u8::from(constructor.public));
-        match &constructor.name {
-            Some(name) => {
-                key.push(1);
-                key.extend((name.len() as u32).to_le_bytes());
-                key.extend(name.as_bytes());
-            }
-            None => key.push(0),
-        }
-    }
-    key
-}
-
 /// What is said of a lemma that states a rule of computation and is
 /// none (LUS2051).
 fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Place> {
@@ -2484,10 +2455,11 @@ fn type_labelled(
             ));
         }
         let member = reserve(check, at);
-        forming.declare_constructor(check, member, &type_)?;
+        let name = form.name.map(|name| statement.token_text(name));
+        forming.declare_constructor(check, member, &type_, name)?;
         let run = &mut check.below.state;
         let written = Constructor {
-            name: form.name.map(|name| statement.token_text(name).to_owned()),
+            name: name.map(str::to_owned),
             member,
             public: form.public || unbound,
         };

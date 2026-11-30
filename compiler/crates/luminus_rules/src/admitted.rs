@@ -265,8 +265,8 @@ pub struct AdmittedBlocks {
 }
 
 /// The block of each shape admitted (`Admissions::admit_shape`), by its
-/// shape and what its proposer adds to the key.
-type Shapes = Map<(Shape, Vec<u8>), Arc<Block>>;
+/// shape, which holds the names of its constructors.
+type Shapes = Map<Shape, Arc<Block>>;
 
 impl AdmittedBlocks {
     /// Whether these are the blocks of another value: one freeze. O(1).
@@ -391,13 +391,12 @@ impl Admissions {
 
     /// The block of a shape (a `type` that nothing binds,
     /// `language/syntax.md`, A `type` inside another value) admitted in
-    /// the run or beneath it, where one of the same shape, with the same
-    /// `extra`, stands: the block that is the shape's. `extra` is what the
-    /// proposer adds to the key, compared and never read. O(the words of
-    /// the block), to read and compare its shape.
+    /// the run or beneath it, where one of the same shape stands, the
+    /// names of its constructors among it: the block that is the shape's.
+    /// O(the words of the block), to read and compare its shape.
     #[must_use]
-    pub(crate) fn held_shape(&self, block: &Block, extra: &[u8]) -> Option<Shown> {
-        let key = (block.shape(), extra.to_vec());
+    pub(crate) fn held_shape(&self, block: &Block) -> Option<Shown> {
+        let key = block.shape();
         let held = match self.beneath.shapes.get(&key) {
             Some(held) => Arc::clone(held),
             None => Arc::clone(self.shapes.lock().expect("no admission panics").get(&key)?),
@@ -426,11 +425,10 @@ impl Admissions {
     pub(crate) fn admit_shape(
         &mut self,
         block: Block,
-        extra: Vec<u8>,
         levels: LevelsKept,
         sites: (&[Option<Site>], &Reached),
     ) -> Shown {
-        let key = (block.shape(), extra);
+        let key = block.shape();
         // A shape states no rule: its group holds no lemma's statement.
         let stand = |_: &Arc<Block>| Ok(Vec::new());
         let shown = self.admit_checked(block, |_| Ok(()), levels, sites, (Of::Shape, stand));

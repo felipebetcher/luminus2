@@ -1469,8 +1469,9 @@ The block in work is the check's writer (`Check::work`).
   a member reserved, where the writer stands, a budget) are the only
   ways the checker writes; it reads the writer through `Check::writer`.
 - `Admissions::admit_shape` admits a block that is its shape, a `type`
-  that nothing binds: one block for each shape and what the proposer
-  adds to the key (`held_shape` finds it), in a table shared as the
+  that nothing binds: one block for each shape, the names of its
+  constructors among it, which each constructor's declaration states
+  (`held_shape` finds it), in a table shared as the
   admitted blocks are and frozen with them, so the first block of a
   shape admitted is the one every module gets. A refused block is not
   kept.

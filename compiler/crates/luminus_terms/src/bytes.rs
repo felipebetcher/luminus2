@@ -43,7 +43,7 @@ use crate::store::{Entry, Node, Store, Tag, pack_target, unpack_target};
 
 /// The format of the bytes. It changes whenever what a block holds, or
 /// how it is written, changes.
-pub const FORMAT: u32 = 10;
+pub const FORMAT: u32 = 11;
 
 /// The word of `Instruction::Observation`, past the words of a
 /// sequential instruction, `2` and the address's binder.
@@ -130,6 +130,7 @@ impl Block {
             at: 0,
             members: 0,
             imports: 0,
+            names: 0,
         };
         if from.word()? != FORMAT {
             return Err(Unreadable);
@@ -186,6 +187,7 @@ impl Block {
         if start != text.len() {
             return Err(Unreadable);
         }
+        from.names = u32::try_from(ends.len()).map_err(|_| Unreadable)?;
         let imports = from.length()?;
         for _ in 0..imports {
             let number = from.word()?;
@@ -355,11 +357,13 @@ impl Out<'_> {
                 type_,
                 former,
                 number,
+                name,
             } => {
                 self.word(4);
                 self.term(type_);
                 self.word(former.0);
                 self.word(number.0);
+                self.word(name.map_or(0, luminus_structures::Name::word));
             }
             Declaration::StaticCell { type_, call } => {
                 self.word(5);
@@ -712,6 +716,9 @@ struct In<'w> {
     at: usize,
     members: u32,
     imports: u32,
+    /// How many names the table holds, which a constructor's name is
+    /// one of.
+    names: u32,
 }
 
 impl In<'_> {
@@ -868,6 +875,11 @@ impl In<'_> {
                 type_: self.term(nodes)?,
                 former: self.member()?,
                 number: ConstructorNumber(self.word()?),
+                name: match self.word()? {
+                    0 => None,
+                    word if word <= self.names => luminus_structures::Name::from_word(word),
+                    _ => return Err(Unreadable),
+                },
             },
             5 => Declaration::StaticCell {
                 type_: self.term(nodes)?,

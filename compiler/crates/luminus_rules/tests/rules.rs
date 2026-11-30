@@ -61,9 +61,9 @@ fn naturals() -> Naturals {
     let type_ = plain_type(&mut builder);
     builder.former(natural, type_, 0, None);
     let itself = builder.mention(Target::Own(natural), None);
-    builder.constructor(zero, natural, itself);
+    builder.constructor(zero, natural, itself, Some("Zero"));
     let successor_type = arrow(&mut builder, &[itself.term()], itself.term());
-    builder.constructor(successor, natural, successor_type);
+    builder.constructor(successor, natural, successor_type, Some("Successor"));
     let block = shared(builder);
     Naturals {
         block,

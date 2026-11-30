@@ -541,11 +541,13 @@ impl TermBuilder<'_> {
                     type_,
                     former,
                     number,
+                    name,
                 } => (
                     Declaration::Constructor {
                         type_: root(type_)?,
                         former: freezer.own(former)?,
                         number,
+                        name: name.and_then(|name| Id::from_word(freezer.name(name.word()))),
                     },
                     0,
                 ),
