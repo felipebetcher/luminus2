@@ -1,0 +1,23 @@
+// syntax.md, Definitions, Declared values (268-281).
+(Pointer) = std.memory;
+
+// accepted: an address
+external port: Pointer(u64);
+// "a declared value of class free of any other type is LUS2031"
+external count: u64;
+external flag: Bool;
+Pair = type { Make(a: u64, b: u64) };
+external pair: Pair;
+// "a declared value of class ghost is an erased constant"
+external page: ghost u64;
+external size: Natural;
+// a declared function that runs, to Empty, never returns
+external die: function (code: i32) -> Empty;
+after = function (n: u64) -> u64 {
+    die(code = 1);
+};
+// an address behind a name: still an address
+At = Pointer(u64);
+external aliased: At;
+// an address inside another free value: not an address
+external maybe: Option(Pointer(u64));
