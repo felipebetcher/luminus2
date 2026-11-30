@@ -91,7 +91,7 @@ mod uses;
 
 use luminus_terms::{Class, Kind, Kinded};
 
-use crate::here::{Here, Positions, Standing};
+use crate::here::{Here, Positions, SetAside, Standing};
 use crate::layer::Counting;
 use crate::log::{Computes, Event, Faults, Framed, Given, SubjectKind};
 use crate::value::{Local, Origin, Refinement, Value};
@@ -226,9 +226,8 @@ struct Paths {
     /// holds what flows there.
     entered: Vec<Entered>,
     /// For each statement bound in front being replayed, the positions
-    /// it stands outside of, and those around before it, given back at
-    /// its end.
-    fronts: Vec<(Vec<Entered>, Positions)>,
+    /// it stands outside of, given back at its end, innermost first.
+    fronts: Vec<(Vec<Entered>, Vec<SetAside>)>,
     /// How many positions stood where each statement began, by the event
     /// that marks it.
     begun: Map<u32, u32>,
@@ -969,20 +968,22 @@ impl<'s> Counting<'s> {
                 let paths = &mut replay.paths;
                 let depth = paths.begun.get(&began).copied().ok_or(Wrong::Malformed)?;
                 let depth = (depth as usize).min(paths.entered.len());
-                let around = paths.positions.clone();
                 let inside = paths.entered.split_off(depth);
+                let mut aside = Vec::new();
                 for entered in inside.iter().rev() {
                     if entered.position {
-                        paths.positions.leave();
+                        aside.push(paths.positions.set_aside());
                     }
                 }
-                paths.fronts.push((inside, around));
+                paths.fronts.push((inside, aside));
             }
             Event::EndFront => {
                 let paths = &mut replay.paths;
-                let (inside, around) = paths.fronts.pop().ok_or(Wrong::Malformed)?;
+                let (inside, aside) = paths.fronts.pop().ok_or(Wrong::Malformed)?;
                 paths.entered.extend(inside);
-                paths.positions = around;
+                for set_aside in aside.into_iter().rev() {
+                    paths.positions.enter_again(set_aside);
+                }
             }
             Event::Function {
                 kind,

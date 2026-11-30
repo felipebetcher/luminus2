@@ -16,7 +16,10 @@
 //! unknown so far is solved, reads it again from what it depended on
 //! (`log.rs`, `held_standing`, `computes_of`). A subject a rule looks at, a
 //! callee, a scrutinee, a value a field is read of, is no position: what
-//! stands in it stands in the position around.
+//! stands in it stands in the position around. The walk does not know
+//! where a subject ends, since a driver may ask one no rule takes: a part
+//! built inside one is held at the walk as the value around holds it, and
+//! at the replay alone (`replay.rs`, `enter_held_at`).
 //!
 //! **The questions.** A position answers several questions, each its own
 //! field or method, and no answer stands for another:
@@ -290,6 +293,16 @@ pub(crate) struct Stood {
     flow: Option<(Standing, u32)>,
 }
 
+/// A position set aside (`Positions::set_aside`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SetAside {
+    /// Where nothing was counted, and whether it opened a type.
+    Erased {
+        type_: bool,
+    },
+    Counted(Option<(Standing, u32)>),
+}
+
 /// Where a lambda opened: the type position around it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LambdaTypes(Option<u32>);
@@ -415,6 +428,28 @@ impl Positions {
         } else {
             self.flows.pop();
             true
+        }
+    }
+
+    /// Leaves the position entered last, and says what it was, to be
+    /// entered again (`enter_again`): a statement bound in front stands
+    /// outside the positions its statement entered (`replay.rs`).
+    pub(crate) fn set_aside(&mut self) -> SetAside {
+        if self.erased > 0 {
+            let type_ = self.types == Some(self.erased);
+            self.leave();
+            SetAside::Erased { type_ }
+        } else {
+            SetAside::Counted(self.flows.pop())
+        }
+    }
+
+    /// Enters again a position set aside.
+    pub(crate) fn enter_again(&mut self, aside: SetAside) {
+        match aside {
+            SetAside::Erased { type_: true } => self.enter_type(),
+            SetAside::Erased { type_: false } => self.enter_erased(),
+            SetAside::Counted(flow) => self.flows.extend(flow),
         }
     }
 
