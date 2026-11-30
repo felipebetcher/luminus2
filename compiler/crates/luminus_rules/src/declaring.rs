@@ -1,10 +1,13 @@
 //! What whoever proposes a block states through the check: a name, an
 //! import, a member reserved, a declaration, whether a definition is an
 //! action, how a cycle ends, a budget, a name the rules know; and the
-//! freeze of the block in work once every entry is given.
+//! freeze of the block in work once every entry is given. What the
+//! attributes of an `external` write the driver hands as written, and
+//! the rules read it against the declared type (`external_stated`).
 //!
-//! Time: O(1) for each statement but the freeze, which costs the block.
-//! Space: what is stated, once.
+//! Time: O(1) for each statement but the freeze, which costs the block,
+//! and what an `external`'s attributes write, O(the binders of its type
+//! and the names written). Space: what is stated, once.
 
 use crate::value::Environment;
 use luminus_conversion::for_rules::ConvertingForRules;
@@ -23,6 +26,7 @@ use luminus_work::builder::Fresh;
 use luminus_work::builder::NotFrozen;
 use luminus_work::builder::Writer;
 use luminus_work::for_rules::WorkForRules;
+use luminus_work::run::Refusal;
 use luminus_work::run::Wrong;
 use std::sync::Arc;
 
@@ -86,45 +90,117 @@ impl<'s> crate::check::Check<'s> {
     }
 
     /// Declares a member with no body, of a type a rule typed, held as a
-    /// mark says (`Declaration::External`): what it states is trusted,
-    /// as `extern` is the trust boundary, but that a machine operation on
-    /// values takes and gives no value used once, which its type shows
-    /// (`operation_on_values_fits`).
+    /// mark says (`Declaration::External`), with what its attributes
+    /// state of it as the rules read them against its type
+    /// (`external_stated`): that is trusted, as `extern` is the trust
+    /// boundary, but where each is read, which the rules check there.
     ///
     /// # Errors
     ///
     /// `Malformed` where the member is declared already, or the part is
-    /// no type; `Misplaced` where it is stated an operation on values
-    /// and its type does not fit.
+    /// no type.
     pub fn declare_external(
         &mut self,
         member: Member,
         type_: &Typed,
         mark: Option<luminus_terms::Class>,
         variadic: Option<u32>,
-        stated: (luminus_terms::Polarities, Option<u8>, bool),
+        stated: ExternalStated,
     ) -> luminus_work::run::Rule<()> {
         self.is_type_of_member(member, type_)?;
-        let (_, _, on_values) = stated;
-        if on_values {
-            let value = self.value(type_)?;
-            if !self.operation_on_values_fits(value)? {
-                return Err(Wrong::Misplaced.into());
+        let ExternalStated {
+            polarities,
+            depth,
+            on_values,
+        } = stated;
+        self.write_external(
+            member,
+            type_,
+            mark,
+            variadic,
+            (polarities, depth, on_values),
+        );
+        Ok(())
+    }
+
+    /// What the attributes of an `external` wrote of it, as they wrote it,
+    /// read against its declared type (`language/syntax.md`,
+    /// Attributes): each binder `polarity` names is a binder of the
+    /// former of a sort, named once and among the first
+    /// `Polarities::BINDERS`; the binder `depth` names is one of the
+    /// former, of a `Natural` or of the bound of a mask (`depth_binder`);
+    /// and an operation on values is a function that runs and takes and
+    /// gives no value used once (`operation_on_values_fits`). The answer
+    /// is what the declaration states, which only this makes, or which
+    /// attribute does not fit. O(the binders of the type and the names
+    /// written).
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check, and a wait on an unknown.
+    pub fn external_stated(
+        &mut self,
+        type_: crate::value::Value,
+        written: &ExternalWritten<'_>,
+    ) -> luminus_work::run::Rule<Result<ExternalStated, WrittenRefused>> {
+        if written.on_values && !self.operation_on_values_fits(type_)? {
+            return Ok(Err(WrittenRefused::OnValues));
+        }
+        let binders = self.former_binders(type_)?;
+        let position = |name: &str, of_sort: bool| {
+            binders
+                .iter()
+                .position(|(binder, sort)| (*sort || !of_sort) && binder.as_deref() == Some(name))
+        };
+        let depth = match written.depth {
+            None => None,
+            Some(name) => {
+                let Some(position) = position(name, false).and_then(|at| u8::try_from(at).ok())
+                else {
+                    return Ok(Err(WrittenRefused::Depth));
+                };
+                match self.depth_binder(type_, &[], position) {
+                    Ok(_) => Some(position),
+                    Err(Refusal::Wrong(Wrong::Bound(budget))) => {
+                        return Err(Wrong::Bound(budget).into());
+                    }
+                    Err(Refusal::Stuck(unknown)) => return Err(Refusal::Stuck(unknown)),
+                    Err(_) => return Ok(Err(WrittenRefused::Depth)),
+                }
+            }
+        };
+        let mut polarities = luminus_terms::Polarities::MIXED;
+        let mut named: Vec<usize> = Vec::new();
+        for &(name, polarity) in written.polarities {
+            let found = position(name, true)
+                .filter(|at| !named.contains(at))
+                .and_then(|at| {
+                    named.push(at);
+                    polarities.with(u32::try_from(at).ok()?, polarity)
+                });
+            match found {
+                Some(with) => polarities = with,
+                None => return Ok(Err(WrittenRefused::Polarity)),
             }
         }
-        self.write_external(member, type_, mark, variadic, stated);
-        Ok(())
+        Ok(Ok(ExternalStated {
+            polarities,
+            depth,
+            on_values: written.on_values,
+        }))
     }
 
     /// Whether a declared type is that of a machine operation on values
     /// (`#[operation_on_values]`, `language/syntax.md`, Attributes): a
     /// function that runs and takes and gives no value used once (rule 6
-    /// of Rules), so no token and no access. O(the binders).
+    /// of Rules), so no token and no access. The rules' own: asked of what
+    /// the attribute writes (`external_stated`), so no driver states an
+    /// operation on values by its type. O(the binders).
     ///
     /// # Errors
     ///
     /// The bound of the check, and a wait on an unknown.
-    pub fn operation_on_values_fits(
+    fn operation_on_values_fits(
         &mut self,
         type_: crate::value::Value,
     ) -> luminus_work::run::Rule<bool> {
@@ -306,4 +382,32 @@ impl<'s> crate::check::Check<'s> {
         }
         self.entry_made(unknown, type_, (Environment::EMPTY, None))
     }
+}
+
+/// What the attributes of an `external` wrote, as they wrote it: each
+/// binder `#[polarity(...)]` names with the polarity it writes, the
+/// binder `#[depth(...)]` names, and whether `#[operation_on_values]`
+/// stands before it (`Check::external_stated`).
+pub struct ExternalWritten<'a> {
+    pub polarities: &'a [(&'a str, luminus_terms::Polarity)],
+    pub depth: Option<&'a str>,
+    pub on_values: bool,
+}
+
+/// What the declaration of an `external` states of it, as the rules read
+/// what its attributes wrote against its type (`Check::external_stated`),
+/// which alone makes one.
+#[must_use]
+pub struct ExternalStated {
+    polarities: luminus_terms::Polarities,
+    depth: Option<u8>,
+    on_values: bool,
+}
+
+/// The attribute of an `external` its declared type does not fit.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WrittenRefused {
+    Polarity,
+    Depth,
+    OnValues,
 }

@@ -13,10 +13,14 @@
 //! known. `read` checks what the form of the statement shows: a
 //! definition or an `external`, a definition of a `function` with a body
 //! or of a `type`, a file under the root `std`. `placed` checks what the
-//! admissions answers of the type (`Check::declared_class`): a function that
-//! runs, a declaration that gives a sort, and the binders of type a sort
-//! that `polarity` names. That a `type` needs a tag is checked where its
-//! constructors are known (`luminus_checker`, `definition.rs`, `type_definition`).
+//! rules answer of the type (`Check::declared_class`): a function that
+//! runs, and a declaration that gives a sort. What `polarity`, `depth` and
+//! `operation_on_values` write of an `external` is handed to the rules as
+//! written, which read it against its type and alone make what the
+//! declaration states of it (`stated_of_external`,
+//! `Check::external_stated`). That a `type` needs a tag is checked where
+//! its constructors are known (`luminus_checker`, `definition.rs`,
+//! `type_definition`).
 //!
 //! What is read of each. `tag(W)` gives a `type` the tag shape with a
 //! tag of the bytes of `W`: the former states it (`Declaration::Former`)
@@ -24,8 +28,8 @@
 //! and `rarely_called` say how code is made, and there is no backend;
 //! `polarity` gives the polarity of each binder it names to the
 //! declaration of the former (`Declaration::External`), which the walk
-//! of a type reads; a binder named twice, or past `Polarities::BINDERS`,
-//! is LUS1015. `budget(n)` multiplies each budget of the run for the
+//! of a type reads; a binder named twice, of no sort, or past
+//! `Polarities::BINDERS`, is LUS1015, as the rules find it. `budget(n)` multiplies each budget of the run for the
 //! definition: the checker spends `n` times each from the attribute on,
 //! and the block states `n` on what the statement defines, which the
 //! admissions reads. `role(name)` names the role the declaration plays
@@ -65,12 +69,10 @@ use std::num::NonZeroU64;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::Declared;
-use luminus_rules::terms::{Kind, Polarities, Polarity, TagWidth};
+use luminus_rules::terms::{Kind, Polarity, TagWidth};
 use luminus_syntax::{Children, Expression, Node, Statement, Token};
 
-use crate::checker::{
-    Answered as _, Checker, Reading as _, Stop, Stopping, node as at_node, token as at_token,
-};
+use crate::checker::{Checker, Stop, Stopping, node as at_node, token as at_token};
 use luminus_names::marks::{Marking, marking};
 use luminus_names::role_table::Role;
 
@@ -505,88 +507,60 @@ pub fn read(
 }
 
 /// What the attributes ask of the type of what they stand before, now
-/// that the admissions has said what it is: its kind, whether it gives a
-/// sort, and the names of its binders, which `polarity` and `depth` name.
-/// The answer is the polarity of each binder, which only a former
-/// declared with `polarity` states, the binder `depth` names, whose
-/// type admission checks (`luminus_rules`, `admit.rs`), and whether the
-/// declaration is a machine operation on values, whose type the rules
-/// judge (`operation_on_values_fits`).
+/// that the rules have said what it is (`Check::declared_class`): a
+/// function that runs, and a declaration that gives a sort, which a log
+/// stands before. What `polarity`, `depth` and `operation_on_values`
+/// write is read by the rules against the type (`stated_of_external`).
 pub fn placed(
     check: &mut Checker<'_>,
     attributes: &Attributes,
-    (declared, type_): (&Declared, Option<luminus_rules::Value>),
-) -> Stopping<(Polarities, Option<u8>, bool)> {
+    declared: &Declared,
+) -> Stopping<()> {
     if let Some(node) = attributes.runs
         && *declared != Declared::Function(Kind::Runs)
     {
         return Err(misplaced(check, entry_of(check, node), node));
     }
-    if let Some(node) = attributes.on_values {
-        let fits = match type_ {
-            Some(type_) => check.operation_on_values_fits(type_)?,
-            None => false,
-        };
-        if !fits {
-            return Err(misplaced(check, entry_of(check, node), node));
-        }
-    }
-    let on_values = attributes.on_values.is_some();
-    let statement = check.state.statement;
     // A log stands before a former: a declaration that gives a sort.
     if let Some((node, _)) = attributes.log
         && !matches!(declared, Declared::Sort { .. })
     {
         return Err(misplaced(check, entry_of(check, node), node));
     }
-    let binders: &[(Option<String>, bool)] = match declared {
-        Declared::Sort { binders, .. } => binders,
-        _ => &[],
+    Ok(())
+}
+
+/// What the declaration of an `external` states of it: what its
+/// attributes write, as they write it, which the rules read against its
+/// type (`Check::external_stated`), each that does not fit LUS1015 at
+/// its attribute.
+pub fn stated_of_external(
+    check: &mut Checker<'_>,
+    attributes: &Attributes,
+    type_: luminus_rules::Value,
+) -> Stopping<luminus_rules::ExternalStated> {
+    let statement = check.state.statement;
+    let polarities: Vec<(&str, Polarity)> = attributes
+        .polarity
+        .iter()
+        .flat_map(|(_, named)| named)
+        .map(|&(name, polarity)| (statement.token_text(name), polarity))
+        .collect();
+    let written = luminus_rules::ExternalWritten {
+        polarities: &polarities,
+        depth: attributes.depth.map(|(_, name)| statement.token_text(name)),
+        on_values: attributes.on_values.is_some(),
     };
-    let depth = match attributes.depth {
-        Some((node, name)) => {
-            let text = statement.token_text(name);
-            let position = binders
-                .iter()
-                .position(|(binder, _)| binder.as_deref() == Some(text))
-                .and_then(|position| u8::try_from(position).answer());
-            // The binder is of the `Natural` or of the bound of a mask.
-            let of_depth = match (position, type_) {
-                (Some(position), Some(type_)) => check
-                    .depth_binder(type_, &[], position)
-                    .refused_as_none()?
-                    .is_some(),
-                _ => false,
-            };
-            match position {
-                Some(position) if of_depth => Some(position),
-                _ => return Err(misplaced(check, entry_of(check, node), node)),
-            }
+    let node = match check.external_stated(type_, &written)? {
+        Ok(stated) => return Ok(stated),
+        Err(luminus_rules::WrittenRefused::Polarity) => {
+            attributes.polarity.as_ref().map(|(node, _)| *node)
         }
-        None => None,
+        Err(luminus_rules::WrittenRefused::Depth) => attributes.depth.map(|(node, _)| node),
+        Err(luminus_rules::WrittenRefused::OnValues) => attributes.on_values,
     };
-    let Some((node, named)) = &attributes.polarity else {
-        return Ok((Polarities::MIXED, depth, on_values));
-    };
-    let mut polarities = Some(Polarities::MIXED);
-    let mut stated: Vec<usize> = Vec::new();
-    for &(name, polarity) in named {
-        let text = statement.token_text(name);
-        let position = binders
-            .iter()
-            .position(|(binder, sort)| *sort && binder.as_deref() == Some(text));
-        // A binder named twice, or past those a polarity can be stated of,
-        // does not fit either.
-        polarities = match position {
-            Some(position) if !stated.contains(&position) => {
-                stated.push(position);
-                polarities.and_then(|polarities| polarities.with(position as u32, polarity))
-            }
-            _ => None,
-        };
-    }
-    let polarities = polarities.ok_or_else(|| misplaced(check, entry_of(check, *node), *node))?;
-    Ok((polarities, depth, on_values))
+    let node = node.ok_or(luminus_rules::Wrong::malformed())?;
+    Err(misplaced(check, entry_of(check, node), node))
 }
 
 /// An argument as its shape reads it.

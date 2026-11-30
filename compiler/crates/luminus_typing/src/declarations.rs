@@ -153,6 +153,38 @@ impl<'s> Typing<'s> {
         Ok(Declared::Value)
     }
 
+    /// The binders of the former a declared type gives, each with its
+    /// name and whether it is of a sort: none where the type gives no
+    /// sort under its binders. A read that makes nothing. O(its binders).
+    ///
+    /// # Errors
+    ///
+    /// What reading the type refuses.
+    pub fn former_binders(&mut self, type_: Value) -> Result<Vec<(Option<String>, bool)>, Refusal> {
+        let result = self.weak_head(type_)?;
+        if !matches!(result, Value::FunctionType(_)) {
+            return Ok(Vec::new());
+        }
+        let mut telescope = self.telescope(result)?;
+        let names: Vec<Option<String>> = self
+            .signature(&telescope)?
+            .into_iter()
+            .map(|sign| sign.name)
+            .collect();
+        let mut binders = Vec::new();
+        for name in names {
+            let parameter = self.parameter(&telescope)?;
+            let sort = matches!(self.weak_head(parameter)?, Value::Sort(..));
+            binders.push((name, sort));
+            self.bind(&mut telescope)?;
+        }
+        let under = self.result(&telescope)?;
+        Ok(match self.weak_head(under)? {
+            Value::Sort(..) => binders,
+            _ => Vec::new(),
+        })
+    }
+
     /// Checks that a `type` that states a class may have it: one written
     /// `free` has no field used once
     /// (`language/syntax.md`, Inductive types). It is asked once every

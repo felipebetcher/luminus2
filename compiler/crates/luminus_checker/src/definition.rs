@@ -746,8 +746,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             };
             let placed = match (&read, type_) {
                 (Some(attributes), Some(type_)) => declared_kind(check, type_).and_then(|kind| {
-                    luminus_checker_state::attributes::placed(check, attributes, (&kind, None))
-                        .map(|_| ())
+                    luminus_checker_state::attributes::placed(check, attributes, &kind)
                 }),
                 (None, _) => unread.map_or(Ok(()), Err),
                 (Some(_), None) => Ok(()),
@@ -834,20 +833,21 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             }
             let declared = declared(check, unmarked, first, None).and_then(|(typed, type_)| {
                 let what = top_level_class(check, type_, true, mark, declared_type)?;
-                let stated = luminus_checker_state::attributes::placed(
+                luminus_checker_state::attributes::placed(check, &attributes, &what)?;
+                let stated = luminus_checker_state::attributes::stated_of_external(
                     check,
                     &attributes,
-                    (&what, Some(type_)),
+                    type_,
                 )?;
                 Ok((typed, type_, stated))
             });
             let (member, declared) = match declared {
-                Ok((typed, type_, polarities)) => {
+                Ok((typed, type_, stated)) => {
                     let member = reserve(check, at_token(name));
                     let variadic = crate::signatures::variadic_place(check, unmarked);
                     check
                         .rules
-                        .declare_external(member, &typed, mark, variadic, polarities)?;
+                        .declare_external(member, &typed, mark, variadic, stated)?;
                     luminus_checker_asking::crossing::declared(
                         check,
                         (member, name, symbol),
@@ -855,11 +855,11 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                         type_,
                         variadic,
                     )?;
-                    (Some(member), Ok((typed, type_, polarities)))
+                    (Some(member), Ok((typed, type_)))
                 }
                 Err(stop) => (None, Err(stop)),
             };
-            let declared = declared.and_then(|(_, type_, _)| match (&attributes.log, member) {
+            let declared = declared.and_then(|(_, type_)| match (&attributes.log, member) {
                 (Some((node, logs)), Some(member)) => {
                     crate::logs_declared::declared(check, (*node, logs), (member, type_), first)
                 }
@@ -962,12 +962,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                         return Err(stop);
                     }
                     let outcome = define_ahead(check, member, value, first).and_then(|declared| {
-                        luminus_checker_state::attributes::placed(
-                            check,
-                            &attributes,
-                            (&declared, None),
-                        )
-                        .map(|_| ())
+                        luminus_checker_state::attributes::placed(check, &attributes, &declared)
                     });
                     if let Err(stop) = outcome {
                         // It keeps its declared type, and is assumed.
@@ -1060,8 +1055,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             let mut member = None;
             let outcome = definition(check, name, declared_type, value, first, &mut member)
                 .and_then(|declared| {
-                    luminus_checker_state::attributes::placed(check, &attributes, (&declared, None))
-                        .map(|_| ())
+                    luminus_checker_state::attributes::placed(check, &attributes, &declared)
                 });
             if let (Ok(()), Some(member), Some(role)) = (&outcome, member, attributes.role) {
                 check.logs.known_owed.push((role, member));
