@@ -1,0 +1,42 @@
+// proofs.md, Decided arithmetic, Hypotheses (190-212): shapes the tests
+// lack.
+
+// "every ... field a pattern matched with `_` or left out". Expected:
+// accepted.
+Bounded = type { (value: Natural, small: value < 10) };
+left_out = function (b: Bounded) -> Natural {
+    .(value) = b;
+    proved: value < 11 = _;
+    value
+};
+
+// "the erased fields of a record ... at any depth". Expected: accepted.
+Outer = type { (inner: Bounded) };
+deep = function (o: Outer) -> o.inner.value < 12 { _ };
+
+// "A hypothesis `function (g1: G1, .., gk: Gk) -> R`, with one parameter
+// or more, each `G` and `R` ... that says nothing of a parameter": with
+// two parameters. Expected: accepted.
+two = function (a: Natural, b: Natural, rule: function (x: a < 5, y: b < 5) -> a + b < 10, ha: a < 5, hb: b < 5) -> a + b < 11 { _ };
+
+// "... over `Natural` or `Integer`": over `Integer`. Expected: accepted.
+integers = function (a: Integer, rule: function (x: 0 <= a) -> a < 5, h: 0 <= a) -> a < 6 { _ };
+
+// "A function type to `Empty` is a negation". Expected: accepted.
+negation = function (a: Natural, n: function (x: a < 3) -> Empty) -> 3 <= a { _ };
+
+// "`Not(Not(P))` is read as `P`". Expected: accepted.
+double = function (a: Natural, nn: Not(Not(a < 3))) -> a < 4 { _ };
+
+// "Any other function type states nothing": a rule whose result reads its
+// parameter. Expected: LUS3001.
+reads_parameter = function (a: Natural, rule: function (n: Natural) -> n < a) -> 0 < a { _ };
+
+// "the fact a statement `e;` leaves" (syntax.md, Blocks: "a statement
+// `e;` whose value is erased"). Expected: accepted.
+external fact: function (a: Natural, b: Natural) -> a <= b;
+statement = function (a: Natural, b: Natural) -> Natural {
+    fact(a = a, b = b);
+    proved: a <= b + 1 = _;
+    a
+};

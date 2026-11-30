@@ -576,3 +576,61 @@ way, outside this rule: decided equality at a record with a proof field
 refuse: Malformed"), probe `with_proof`; the same record with no proof
 field is accepted.
 
+### `proofs.md#decided-arithmetic/hypotheses`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| Every erased variable in scope whose type has a goal form, and every such field a pattern matched with `_` or left out (192-193) | `checker_asking/src/unify.rs:1278-1345` (each local of the scope, then its fields at any depth, entered once; a join point and the opened binder of a loop's head are not), `hypotheses_in_scope` 2159-2176; whether a type is a goal form is the reading's (`conversion/src/reading.rs`, `proposition`) | `proofs-decided-arithmetic-hypotheses.lus` `left_out` accepted |
+| The erased fields of a record, a tuple or a type of one constructor in scope, at any depth (194-195) | `unify.rs:1336-1345` (the work list over fields) | `deep` (two records deep) accepted |
+| The equation an operator gives and the fact a statement `e;` leaves (196-197) | the statement binds the erased fields of its value in scope with no name (`syntax.md#blocks`), entered as any local | `statement` accepted |
+| The facts the checker states of the tokens in scope (198-199) | `checker_search/src/token_facts.rs` (`of_atoms`), stated by `decided.rs` | tests |
+| The hypotheses of each branch, `Equal(e, .C(fields))` and the index equations left open (200-201) | entered as locals of the branch's scope | tests `arithmetic/hypothesis_of_branch.lus` |
+| The equations the rules of Contents give (202) | `checker_search/src/contents.rs`, `conditional.rs` (via `decided.rs`) | see `proofs.md#contents` |
+| The equations decided equality shares, and the ranges of views (203-204) | `decided.rs` (`exchanged`, `ranges`, module comment 23-50) | `proofs-decided-arithmetic-terms.lus` |
+| Every hypothesis in scope is read; a hole sets no bound on them (206) | `hypotheses_in_scope` takes every standing one | — |
+| A hypothesis `function (g1: G1, .., gk: Gk) -> R`, each `G` and `R` an order or an `Equal` over `Natural` or `Integer` that says nothing of a parameter, holds `R` where every `G` holds (206-209) | the reading of a guarded fact (`reading.rs`, `Said::Guarded`) | `two` (two parameters) and `integers` accepted; tests (`guarded`, one parameter) |
+| A function type to `Empty` is a negation (209-210) | the reading (`Said`) | `negation` accepted |
+| Any other function type states nothing (210) | the reading gives `Said::Nothing` | `reads_parameter` (a result that reads its parameter): LUS3001, nothing read |
+| `Not(Not(P))` is read as `P` (210-211) | the reading | `double` accepted |
+| An `Equal` or a `Not(Equal)` between terms that are no numbers states nothing here (211-212) | `decided.rs` module comment 50-52 | tests |
+
+**Verdict: whole.**
+
+### `proofs.md#decided-arithmetic/the-facts-of-products`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| Where values found break the goal and give a product of the integer sort another value than the product of its factors, more facts are stated and the goal decided again (214-216) | `decide/src/products.rs:32-41` (`broken`: any product, of either sort) | earlier `proofs-decided-arithmetic-products.lus` |
+| Each fact that names a product or a factor, a fact under a condition with its condition, times each proper divisor of the product (216-217) | `products.rs:107-131` (facts and guards that name the product or a factor, times each divisor); `divisors` 58-82, **none past 8 factors** (`DIVIDED`, 54) | not probed |
+| For each `x * y`, each bound of `x` times each bound of `y`, a bound a fact of one unknown or `x >= 0` (217-219) | `products.rs:132-158` (`bounds`: `NonNegative`, and facts over one atom with no product) | earlier probe (`2 <= x`, `3 <= y` give `6 <= x * y`) |
+| For two integers of either sign that a product joins, the products of their bounds (219-220) | the same: an integer is the two unknowns of its sign, "a fact over one atom, of one unknown or of the two of an integer" (module comment 15-17) | not probed |
+| Each is the product of two facts at least zero; the set is read off the problem, not off the search (220-221) | `stated` (91-208) reads `problem` alone; rational factors take no divisor and no `NonNegative` (103-110) | — |
+
+**Verdict: whole.** A bound the text does not have: a product of more than
+eight factors brings no divisor fact (`DIVIDED`); past it a goal is
+LUS3008 where the text would state more facts. It only refuses.
+
+### `proofs.md#decided-arithmetic/outcomes`
+
+| Case of the text | Code that decides it | Probe |
+|---|---|---|
+| Both sorts are decidable, and the procedure is complete on both (223) | `decide/src/search.rs`, `simplex.rs`, `bounded.rs` (not read through) | see below |
+| Without a product the goal holds, or the error is a counterexample (LUS3001) (224-225) | `checker_search/src/decided.rs` (module comment 15-18) | integer sort: tests; `proofs-decided-arithmetic-outcomes.lus` `integer` LUS3001 |
+| A natural number for each atom of the integer sort, `m/n` in lowest terms for the rational sort (225-227) | the error's values | `integer`: the value is `-1`, not a natural number. `rational`, `part`: **LUS3008**, not LUS3001 |
+| With a product, a third outcome, not decided (LUS3008), which shows the values and the product they break (227-228) | `decided.rs`; `decide/src/products.rs` | `product` LUS3008 |
+| The error names each hypothesis it read, or where it comes from (229) | the error's data | the probes show "the hypotheses read are ..." |
+| Atoms are opaque (229-232) | the reading | — |
+
+**Verdict: partial.** The rational sort is not read as linear: a value of
+`Part` or `Rational` is read through its top and its bottom
+(`std.memory.part_top`, `part_bottom`, `std.rationals.rational_top`), so
+a linear goal over it that fails is LUS3008 ("a product of numbers that
+are not closed is in play"), not the counterexample LUS3001 the text
+promises, and the values it shows include tops and bottoms of `0`, which
+no rational has (probes `rational`, `part`: `p < q` does not give
+`q < p`). A goal over them that holds is proved (`holds`). So "the
+procedure is complete on both" does not hold of the outcome at the
+rational sort: no failing goal there is ever LUS3001. The text's "a
+natural number for each of the integer sort" is contradicted by an
+`Integer` counterexample `-1`; the text is likely what is wrong there.
+
