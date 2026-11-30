@@ -551,11 +551,11 @@ The library now says what the text says: `threads.lus` has `Level`,
 to owe, `join` asks `Below` of the level of that end, and `Blocking` is
 gone from `effects.lus`, `threads.lus`, `system.lus`, `mutex.lus` and the
 examples, which hold the `Obligations` their `unbounded` loops and their
-waits on the outside world ask. `effects.lus` has `Observable`. What the
+waits on the outside world ask. `effects.lus` has `Observable`, a role. What the
 checker does not ask yet, and so stays unverified:
 
-- No declaration carries `#[role(...)]` for `Below`, `make_signal`,
-  `set_signal` or `Observable`: library.md lists them as roles, and a role
+- No declaration carries `#[role(...)]` for `Below`, `make_signal` or
+  `set_signal`: library.md lists them as roles, and a role
   the checker does not know is LUS1015 (library.md, Roles). Defect: the
   checker's table of roles (`luminus_names`, `role_table.rs`).
 - `examples/flag.lus`, built: `main` holds its `Mask` and `Obligations`
@@ -563,21 +563,20 @@ checker does not ask yet, and so stays unverified:
   of the text, each a class of The library and the examples, above:
   `fill = function () { }` of `start`, and `run = set` of
   `threads.start`.
-- A server loop (values.md, How it ends, 4) is not read: `loops/server.lus`,
-  `serve`, is LUS5005 where the text accepts it. It has no verdict in the
-  rules: a join point ends by an order of its binders, by a turn that
-  waits, or is `unbounded` (`luminus_typing`, `join.rs`). What a server
-  loop asks of each call, that the turn's `did` holds an event
-  `Observable` holds of, is a fact of two traces, the one at the head of
-  the turn and the one the call passes, and the call's arguments name only
-  the second: a binder of the join point cannot name the caller's. The
-  rule must read it at each call, as `goes_down` reads a structural
-  descent, from evidence the checker states with the block (a proof of
-  progress for each call, over the head's binder and the call's argument
-  of the trace, whose type names the role `Observable`, which no
-  declaration plays yet), and its ending kind is a third `JoinEnds`, which
-  carries the `Obligations` as `unbounded` does and makes nothing around
-  it one that may not end.
+- A server loop (values.md, How it ends, 4) is read
+  (`tests/loops/server*.lus`), but the library's reads do not say what
+  the text says of them. `Observable` says yes of every `.Read`, and
+  `read` and `recv` of `system.lus` write `.Read(descriptor, fresh)` in
+  front of the trace whether they fail or not, so a read that fails with
+  `.WouldBlock` is an event there, which the text says it is not. No
+  program meets it today: both are private, and every public function
+  over them gives `Effects(append(_, done))`, whose `did` no turn reads,
+  so a turn that reads by them does no event the checker sees. A read
+  whose trace follows its outcome, as `read_now` of
+  `tests/loops/server_poll.lus`, says it; `read_bytes` and the others then
+  find their `did` by taking `done` off a trace that waits on the outcome,
+  which the taking off does not read. Defect: `system.lus`, the type of
+  `read` and `recv`.
 - `library/mutex.lus`'s `lock` still spins `unbounded`. A turn that waits
   is read now (`tests/concurrency/turn_that_waits.lus`), but `lock` is no
   such loop. Its turns wait on the thread that holds the mutex, and each
