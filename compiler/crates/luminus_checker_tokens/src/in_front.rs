@@ -240,7 +240,7 @@ pub fn opened_local(
     local: luminus_rules::Local,
     count: usize,
 ) -> Stopping<Option<Vec<Value>>> {
-    if check.position_here().erased() && !erased_statement_here(check) {
+    if check.position_here().in_type() && !erased_statement_here(check) {
         return Ok(None);
     }
     let Some(mut writing) = take(check) else {
@@ -430,7 +430,7 @@ pub(crate) fn reserved_local(
     began: Began,
     placeholder: &Typed,
 ) -> Stopping<Option<(luminus_rules::Local, Reservation)>> {
-    if check.position_here().erased() {
+    if check.position_here().in_type() && !erased_statement_here(check) {
         check.began_unused(began)?;
         return Ok(None);
     }
@@ -804,18 +804,16 @@ impl<'s> Writing<'s> {
         let mut sequence = self.sequence;
         check.sequences_ended[self.serial as usize] = true;
         let serial = self.serial;
-        let mut gave = Vec::new();
-        // The log shrinks only where it holds one of this sequence: a
-        // sequence that held none, as a cast bound in front inside an
-        // attempt, takes nothing from it.
-        if check.logs.held_late.iter().any(|(of, _)| *of == serial) {
-            check.logs.held_late.retain(|(of, walk)| {
-                if *of == serial {
-                    gave.push(walk.clone());
-                }
-                *of != serial
-            });
-        }
+        // What was held late of this sequence: the log keeps it, since a
+        // sequence may end inside an attempt, which only takes the log
+        // back to its mark.
+        let gave: Vec<luminus_rules::WalkGave> = check
+            .logs
+            .held_late
+            .iter()
+            .filter(|(of, _)| *of == serial)
+            .map(|(_, walk)| walk.clone())
+            .collect();
         // A statement reserved in it whose part is not walked yet is a
         // call whose verdict is not known: the sequence leans on it.
         let reserved: Vec<luminus_rules::terms::Unknown> = check

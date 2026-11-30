@@ -290,6 +290,13 @@ pub(crate) enum Answer {
     /// The request waits, its moves in the place kept for them in front:
     /// the first name of the place, the token (`waiting.rs`).
     Moved(Local),
+    /// The request waits where nothing runs, on the token it chose: kept
+    /// with no place where its binder is asked again, and answered as it
+    /// stands once that unknown is solved (`waiting.rs`, `deferred_here`).
+    Deferred {
+        held: Held,
+        on: Unknown,
+    },
 }
 
 /// Which binders of a call a driver gives last, knowing which it leaves

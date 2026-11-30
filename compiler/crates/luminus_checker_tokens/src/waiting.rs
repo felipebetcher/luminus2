@@ -98,14 +98,17 @@
 //! the threading whole only by holding its output place, the statement
 //! reserved, and its input, the claim, from the start.
 //!
-//! **Where nothing holds its moves.** Where nothing runs no statement
-//! stands in front to reserve (`reservable`). A request that chose its token then takes it
-//! where it stands: what it waits on is pressed (`stages.rs`, `pressed`)
-//! and it is answered as it is then, LUS2002 where pressing fixes nothing.
-//! One a claim keeps waiting waits as a request whose type is not known
-//! does, for the end of its statement, where the stage of the token
-//! answers it as it stands once the claim's moves are written
-//! (`nowhere_to_reserve`).
+//! **Where its moves stand.** A move is bound in front of the statement
+//! in work wherever a sequence stands to take it and no type is around,
+//! where nothing runs too, as in an argument held `ghost`
+//! (`address.rs`, `cast_in_front`): the moves of a request that waits
+//! have a place there (`reservable_for_moves`). In a type, or with no
+//! sequence in front, a request that chose its token is kept where its
+//! binder is asked again, with no place (`deferred_here`), and answered
+//! there as it stands once what it waits on is solved; one a claim keeps
+//! waiting waits as a request whose type is not known does, for the end
+//! of its statement, where the stage of the token answers it as it stands
+//! once the claim's moves are written.
 //!
 //! **A request never answered.** The unknown it waited on is never
 //! solved, and the end of the definition says "cannot infer" (LUS2002)
@@ -146,7 +149,9 @@ pub struct Moves {
 /// A request deferred, or blocked by a claim, at a call: the statement
 /// reserved in front for its moves, its step kept on `on`, and its token
 /// claimed. Where no statement stands to reserve moves in, as where
-/// nothing runs, the request is answered as `nowhere_to_reserve` says.
+/// nothing runs, one that chose its token is kept where its binder is
+/// asked again (`deferred_here`), and one a claim keeps waiting waits for
+/// the end of its statement (`Answer::Waits`).
 pub(super) fn deferred(
     check: &mut Tokens<'_>,
     node: Node,
@@ -155,6 +160,12 @@ pub(super) fn deferred(
     on: Unknown,
 ) -> Stopping<Answer> {
     let at = at_node(node);
+    let Some(statement) = reservable_for_moves(check) else {
+        return Ok(match from {
+            Some(held) => Answer::Deferred { held, on },
+            None => Answer::Waits,
+        });
+    };
     // What it claims: the token it chose; or, blocked, the token the
     // claim before it holds, after it; or, where that claim holds none,
     // what its own type may come to.
@@ -169,9 +180,6 @@ pub(super) fn deferred(
         },
     };
     let claimed_type = token.as_ref().map_or(type_, |held| held.type_);
-    let Some(statement) = reservable(check) else {
-        return nowhere_to_reserve(check, node, type_, from);
-    };
     let moves = Moves {
         node,
         type_,
@@ -194,6 +202,46 @@ pub(super) fn deferred(
     Ok(Answer::Moved(token_name))
 }
 
+/// A request that chose its token and waits where nothing runs, where no
+/// statement stands in front to hold its moves: its step is kept with no
+/// place, an unknown standing for the token at its binder, and its token
+/// claimed, as a request whose moves have a place is. Taken up once `on`
+/// is solved, it is answered as it stands (`language/tokens.md`, A
+/// request that waits): its moves are then values where it stands, which
+/// a look does not take (LUS4021). O(1) beside the types written.
+pub(crate) fn deferred_here(
+    check: &mut Tokens<'_>,
+    node: Node,
+    expected: Expected,
+    held: Held,
+    on: Unknown,
+) -> Stopping<Typed> {
+    let at = at_node(node);
+    let moves = Moves {
+        node,
+        type_: expected.type_(),
+        expected: None,
+        from: Some(held.clone()),
+    };
+    let (typed, postponed) = postponed(
+        check,
+        (TokensStep::Moves(Box::new(moves)), None),
+        Some(expected),
+        at,
+    )?;
+    let (until, mark) = (postponed.placeholder, postponed.later.stands_at());
+    keep(check, postponed, on, at);
+    check.claim(Claim {
+        token: Some(held.clone()),
+        type_: held.type_,
+        at: mark,
+        until,
+        on,
+        reserved: false,
+    });
+    Ok(typed)
+}
+
 /// The token for the binder of a request whose moves wait: the name of
 /// the first field of the statement reserved for them, at the type of
 /// the binder.
@@ -207,9 +255,10 @@ pub(crate) fn moved_token(
     crate::checked::checked(check, node, token, expected)
 }
 
-/// The moves of a request taken up in their place, once what it waited
-/// on is solved: the token asked, its moves written in front of it
-/// (`place_written`, which hands out the tokens they leave).
+/// The moves of a request taken up once what it waited on is solved:
+/// the token asked, its moves written in front of it in their place
+/// (`place_written`, which hands out the tokens they leave), or, with no
+/// place, where it stands.
 fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
     let Moves {
         node,
@@ -220,10 +269,10 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
     // The request at the type of its binder, as the call asked it again
     // after the search: what the binders given last left open is open in
     // it. Where the call has not asked it yet, its type at the search,
-    // whose binders given last still stand for themselves.
-    let expected = expected.ok_or(luminus_rules::Wrong::Malformed)?;
-    let type_ = match asked_at_binder(check, expected)? {
-        Some(asked) => asked,
+    // whose binders given last still stand for themselves. A request with
+    // no place was kept at its binder, at that type.
+    let type_ = match expected {
+        Some(expected) => asked_at_binder(check, expected)?.unwrap_or(type_),
         None => type_,
     };
     let answer = match from {
@@ -231,10 +280,15 @@ fn moves_answered(check: &mut Tokens<'_>, moves: Moves) -> Stopping<Typed> {
         None => answered(check, node, type_, &[])?,
     };
     // The token; where the moves wait again, the first name of the place
-    // kept for them inside this one, whose second this one hands out.
+    // kept for them inside this one, whose second this one hands out, or,
+    // with no place, the step kept again.
     let token = match answer {
         Answer::Held(held) => held,
         Answer::Moved(token) => held_local(check, token)?,
+        Answer::Deferred { held, on } => {
+            let expected = check.as_type(type_)?;
+            return deferred_here(check, node, expected, held, on);
+        }
         Answer::Fact(_) | Answer::Waits | Answer::Built | Answer::Refuted(_) => {
             return Err(luminus_rules::Wrong::Malformed.into());
         }
@@ -396,33 +450,6 @@ fn taken_from(check: &mut Tokens<'_>, node: Node, type_: Value, held: Held) -> S
         }
         _ => Ok(Taken::Held(held)),
     }
-}
-
-/// A request that waits where nothing runs, where no statement stands in
-/// front to hold its moves. One that chose its token takes it where it
-/// stands, so what its comparison waits on is pressed (`stages.rs`,
-/// `pressed`), LUS2002 where that fixes nothing. One a claim keeps
-/// waiting takes what the claimed one leaves only once that one's moves
-/// are written: it waits for the end of its statement as a request whose
-/// type is not known does, and is answered there as it stands
-/// (`stages.rs`, `token`).
-fn nowhere_to_reserve(
-    check: &mut Tokens<'_>,
-    node: Node,
-    type_: Value,
-    from: Option<Held>,
-) -> Stopping<Answer> {
-    use luminus_checker_state::unknowns::Ready;
-    let Some(held) = from else {
-        return Ok(Answer::Waits);
-    };
-    let held = crate::stages::pressed(check, |check| {
-        Ok(match taken_from(check, node, type_, held.clone())? {
-            Taken::Held(held) => Ready::Now(held),
-            Taken::Waits { on, .. } => Ready::Waits(on),
-        })
-    })?;
-    Ok(Answer::Held(held))
 }
 
 /// The tuple type of these types, its binders unnamed.
@@ -873,11 +900,23 @@ fn keep(check: &mut Tokens<'_>, postponed: Postponed<TokensStep>, on: Unknown, a
         .wait_walk(on, Waiting::new(Waits::Tokens(index), place));
 }
 
-/// The statement in work, where a statement may be reserved in front of
-/// it (`in_front::reserved`): code runs there, and a sequence stands to
-/// take it.
+/// The statement in work, where a place may be reserved in front of it
+/// for a step of the walk (`in_front::reserved_local`): code runs there,
+/// since a part where nothing runs binds nothing in front (`luminus_checker`,
+/// `front.rs`, `named`), and a sequence stands to take it.
 fn reservable(check: &Tokens<'_>) -> Option<luminus_rules::StatementDepth> {
     if check.position_here().erased() {
+        return None;
+    }
+    crate::in_front::statement_began(check)
+}
+
+/// The statement in work, where a place may be reserved in front of it
+/// for the moves of a request: wherever a move would be bound in front of
+/// it as it stands (`address.rs`, `cast_in_front`), a sequence standing to
+/// take it and no type around, whose binders stand nowhere in front.
+fn reservable_for_moves(check: &Tokens<'_>) -> Option<luminus_rules::StatementDepth> {
+    if check.position_here().in_type() && !crate::in_front::erased_statement_here(check) {
         return None;
     }
     crate::in_front::statement_began(check)

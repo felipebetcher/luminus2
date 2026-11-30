@@ -29,15 +29,13 @@ What fails now: the class order).
   a token cast in front at the end of an inner meeting under the branch
   rewrites (`tokens/a_request_pressed.lus`, `meet`, six lines out of
   `tests/meetings/waits.txt`).
+- A request where nothing runs whose token is chosen now waits
+  (`tokens/a_request_fixed_later.lus`, `where_nothing_runs`): its moves
+  have a place wherever a move is bound in front, outside a type, and
+  elsewhere it is kept at its binder with no place (`waiting.rs`,
+  `deferred_here`). It was LUS2002 where the text says LUS4021.
 - What still presses where the text has it wait, each with no place to
   wait in yet (`luminus_checker_tokens`, `stages.rs`, `pressed`):
-  - a request where nothing runs whose token is chosen
-    (`waiting.rs`, `nowhere_to_reserve`). It has no statement in front;
-    waiting for the end of its statement as a request of a type not
-    known does would answer it with no move, which says LUS4018 where
-    the text says LUS4021 (`tokens/a_request_pressed.lus`, `erased`).
-    It needs the stage of the token to answer it with its moves, as
-    where it stands.
   - the write that starts a cell (`luminus_checker/starts.rs`, `found`),
     blocked by the claim of an earlier request on a cell not proved apart
     yet. Valid by the text where the unknown, once a later statement
