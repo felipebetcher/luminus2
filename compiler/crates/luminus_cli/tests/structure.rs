@@ -2758,6 +2758,10 @@ const WAITS: &[(&str, &[(&str, &str)])] = &[
                 "a proposition whose type waits where the statement ends stays open, and is said where the definition ends (`language/syntax.md`, A proposition left out)",
             ),
             (
+                "luminus_checker_tokens/src/stages.rs method of",
+                "a type whose class waits is no token's to the stages of a value, which read it as it stands and each give way where it waits (`one_value`, `from_table`), as it was read before",
+            ),
+            (
                 "luminus_checker_tokens/src/stages.rs free one_value",
                 "a type that waits has no one value as it stands: the stage gives way to those after it, as one of a type of several values does",
             ),
