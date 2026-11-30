@@ -219,3 +219,72 @@ checker.
 **Verdict: partial.** A run that plays no `Equal`: a branch with an
 equation left is LUS1004 where the text says it states no hypothesis.
 The default branch follows the text.
+
+### `syntax.md#match/a-match-on-a-quotient`
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 1116-1117: a value of `Quotient(T, Related)` has one branch, `.Class(value = x)` | the one constructor of the `type` (`typing/src/matching.rs:2005`); a quotient is told by `values_of(..).by_constructors()` being none (`typing/src/proposition.rs:231`), and its parameters read by position, `T` then `Related` (`matching.rs:2015-2016`), as the role fixes them | `tests/equality/quotients.lus` |
+| 1117-1118: it owes `function (a, b, related) -> Equal(R, branch(a), branch(b))` | `matching.rs:1948-1953` (`owes`), `Respecting::begin` :2004-2051 (three names, `Related(a, b)` applied), `next_side` :2055-2096 (the branch at each, written or asked), `AskingRespects::answer` :2155-2169 (`states_equation`) | `tests/equality/quotients.lus` |
+| 1118-1120: where `R` depends on the class, the left side is the branch at `a` cast to `R(.Class(b))` | `matching.rs:2080-2086` (`cast_value(from, to, left)`; between types that convert the cast is its value, :2001-2003) | not probed |
+| 1121: where `R` is a proposition it owes nothing | `proposition.rs:201-217` (`match_reads`: a motive that is a proposition owes nothing) | `tests/equality/quotients.lus` |
+| 1121-1123: the proof is a local of that type in scope, or one that gives it at `a`, `b` and `related`, or else a hole | `checker/src/rows.rs:2268-2329` (`respected`): each local of the scope, innermost first, whose type is the goal, or a function of exactly three binders (:2294) that fit the three names and gives the goal; else `hole_quietly` :2330-2350 | `tests/equality/quotients.lus` (a function, a hole), `quotients_errors.lus` (none, LUS2002) |
+| 1123: it is erased, and no computation reads it | `matching.rs:2037` (`enter_type`), :1996-1999 | — |
+| 1123-1125: a binding by a pattern on a class, where the block gives data, is LUS2060 | `matching.rs:1500-1506` (`stated_holds`, `match_reads` on the type the statement states, `QuotientRead`); and `forms.rs:2592-2599` for a finished term with no proof | `tests/equality/quotients_errors.lus:44` |
+
+The proof is looked for in the checker (`rows.rs`), not in the rules;
+the rules check what is given (`states_equation`). A function that gives
+the proof with a binder left out besides the three is not found
+(`telescope.count() != 3`); the text says "one that gives it at `a`,
+`b` and `related`", so this follows it.
+
+**Verdict: whole.**
+
+### `syntax.md#blocks/bindings`
+
+The paragraph *A call that is no term* (1205-1221) ends its lead-in
+without a period, so it is no rule of its own; its cases are here.
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 1183-1184: `name: T = e;` declares a type; a mark at the head of `T` is the binder's | `typing/src/forms.rs:487-543` (`DeclaringBinding::answer`: the type a sort, the mark kept), :587-589 (`Obligation::Fits` of the mark) | `tests/` (`usage/`) |
+| 1184-1188: the value runs once; what flows into the binder is counted at the class of the binder | `forms.rs:523-525` (`enter_held(type_, mark, Given::name())`: the value stands as given to a binder of that type and mark) | not probed |
+| 1188-1191: without `ghost` the value is code: a call runs, a `match` on a value in the program takes it apart | the same position; no erased position is entered | `tests/actions/calls.lus` |
+| 1191-1194: written `ghost`, an erased position: a call that is no term is not there, nor what may not end | `enter_held` with the mark `ghost`; LUS4021 from the verdict | `syntax-blocks-bindings.lus` (`ghost_call`: `held: ghost Resource = make(word)` is LUS4021) |
+| 1196-1197: `e;` discards: a `linear` value is a usage error, a `free` or `ghost` one dropped | `checker/src/statements.rs:570` (a statement with no name, `bind(check, None, None, value)`); the count gives LUS4001 | `syntax-blocks-bindings.lus` (`discards`: `make(word);` LUS4001) |
+| 1197-1200: a call as a statement, or bound by a pattern that leaves them out, puts each `tracked` and erased field of its result in scope with no name; so does `e;` whose value is erased | `statements.rs:570` binds the value with no name; the fields with no name are opened by the search for tokens (`checker_tokens/src/in_front.rs`, not read through) | `syntax-blocks-bindings.lus` (`statement_fields`: `give(word); spend(token = _)` accepted) |
+| 1200-1203: a goal form of decided arithmetic is then a hypothesis, a fact found by its type, a token with no name found as a named one | the readers (`proofs.md`, `tokens.md`); not read here | not probed |
+| 1205-1207: a call that is no term inside an expression is bound in front of its statement, left to right, under a name the program cannot write | `checker/src/front.rs` (256 lines) and `checker_tokens/src/in_front.rs` (865 lines), named in `rules.md`; **not read through** | `tests/actions/calls.lus` (arguments, left to right) |
+| 1207-1209: its requests are answered where it stands and asked last right after it | the search for tokens; not read | not probed |
+| 1209-1210: an action may be an argument, the head of a path or a scrutinee | as above | `tests/actions/calls.lus` (each) |
+| 1210-1212: `give().made` takes that field; its other `tracked` and erased fields come into scope with no name | as above | `syntax-blocks-bindings.lus` (`path_fields`: `made = give(word).made; spend(token = _)` accepted) |
+| 1214-1219: a block, `match` or `loop` inside an expression that changes an outside local, uses an outside token, gives a new value or holds a call of a loop is bound in front, in the order the statement runs; parts before it read what was there before | as above | `syntax-blocks-bindings.lus`: `y: Natural = x + { mutable x = a; x }` gives `old + a` (accepted) and not `x + a` with the new `x` (LUS2001) |
+
+**Verdict: partial, by reading.** Every case a probe reached answers as
+the text says, but the binding in front (`front.rs`, `in_front.rs`) was
+not read through, so the cases 1205-1219 rest on probes and tests and not
+on read lines. Beside the rule: a statement `Declaration` or `External`
+inside a block is LUS9004 (`statements.rs:669-674`).
+
+### `syntax.md#blocks/patterns-in-a-binding`
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 1223-1225: `pattern = e; rest` is `match e { pattern { rest } }`, accepted when exactly one constructor can unify (LUS2014 otherwise) | `checker/src/statements.rs:571-663` → `rows::bind_rows`; the rule: `typing/src/matching.rs:1280` (`take_statement`), :2196-2262 (`bind`: the constructor of the pattern fits, else `NeverFits`), the others by `next_branch` :1588-1621 (one that fits and has no branch is `MissingBranch`) | `syntax-blocks-patterns-in-a-binding.lus`: `.More(m, rest) = v` with `v: Vector(.Successor(n))` accepted; `.On = f` LUS2014; `.More(..) = v` with `v: Vector(.Zero)` LUS2014 |
+| 1225-1228: `pattern = e else { branch* }; rest`: the branches after `else` cover the other constructors, each a value of the enclosing block | `statements.rs:576-581` (the branches), :639-642 (`block_type`: the other branches give the value of the block) | same probe: `.On = f else { .Off { 2 } }` accepted; an `else` missing `.C` LUS2014 |
+| 1228-1229: everything of `match` holds of both | the one rule of `matching.rs` (`Split<OfTake>`) | — |
+
+**Verdict: whole.**
+
+### `syntax.md#where-paths-meet/the-end-of-a-path`
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 1288-1290: a path ends at the `}` of its block, at the end of a branch, where a branch after `else` gives the value of the block around it, and at a call or `break` of a loop | `checker/src/paths.rs:50-70` (`Leaves`, `Way`: a jump, an end of a part in work, the value of a block or of the block around an `else`) | `tests/tokens/what_a_path_closes.lus` (each) |
+| 1290-1291: every end, first, makes its value | `paths.rs:232-245` (`closed`: `made` first, named as a statement where anything is closed between) | same test |
+| 1291-1295: then the scope closes, last bound first: each access a `Frozen` thawed there frozen again, the cell of each local with an address bound there ended | `paths.rs:309-360` (`close`: the scope since `depth`, reversed; `refreezing::frozen_again`, `cells::end`) | same test |
+| 1295: then the value is given | `paths.rs:244` (`Closed`, made only here, taken by every giver) | — |
+| 1295-1298: a path that leaves a statement before it ends closes what the statement holds; what a statement thawed is frozen again on every path out | `paths.rs:249-260` (`Closing::Statement`, `Exit`), :343-346 | same test (`twice_over`) |
+| 1298-1300: a value used once with nowhere to go is LUS4001: an `Allocation` left there is a leak | the count (`count/src/replay/uses.rs`, not read here) | `tests/` (`usage/`) |
+
+**Verdict: whole.**

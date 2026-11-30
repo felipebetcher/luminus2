@@ -1,0 +1,52 @@
+// syntax.md, Blocks, Bindings (1183-1203) and A call that is no term
+// (1205-1221): the cases the tests lack.
+Word = free type { Of(bits: u64) };
+external Token: tracked Type;
+Resource = linear type { Of(bits: u64) };
+external make: function (word: Word) -> Resource;
+external eat: function (resource: Resource) -> Word;
+external spend: function (token: Token) -> Word;
+external give: function (word: Word) -> (made: Word, token: Token);
+
+// 1196-1197: a statement `e;` that discards a `linear` value is a usage
+// error.
+discards = function (word: Word) -> Word {
+    make(word); // expected LUS4001
+    word
+};
+
+// 1197-1199: a call used as a statement puts each `tracked` field of its
+// result in scope with no name, and the search finds it.
+statement_fields = function (word: Word) -> Word {
+    give(word);
+    spend(token = _)
+};
+
+// 1217-1219: a path on a call, `give().made`, takes that field, and its
+// other `tracked` fields come into scope with no name.
+path_fields = function (word: Word) -> Word {
+    made = give(word).made;
+    spend(token = _)
+};
+
+// 1191-1194: a binding written `ghost` is an erased position: a call that
+// is no term is not there.
+ghost_call = function (word: Word) -> Word {
+    held: ghost Resource = make(word); // expected an error of rule 6 (LUS4021 or the like)
+    word
+};
+
+// 1219-1221: a block in an expression that changes an outside local is
+// bound in front, after the parts written before it, which read the old
+// value.
+old_value = function (x: Natural, a: Natural) -> Natural {
+    old = x;
+    y: Natural = x + { mutable x = a; x };
+    same: y == old + a = .Reflexivity;
+    y
+};
+new_value = function (x: Natural, a: Natural) -> Natural {
+    y: Natural = x + { mutable x = a; x };
+    same: y == x + a = .Reflexivity; // `x` here is the new `x`, `a`: expected LUS2001 unless a = x
+    y
+};
