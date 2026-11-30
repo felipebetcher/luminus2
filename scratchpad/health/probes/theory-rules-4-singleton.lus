@@ -1,0 +1,15 @@
+// theory.md, Rules, rule 4: "A proposition of at most one constructor, whose
+// fields are propositions or values its result indices fix, none naming the
+// proposition, is taken apart wherever any value is expected." The same
+// proof taken apart by a `match` and by a binding with a pattern.
+Natural = type { Zero, Successor(predecessor: Self) };
+Is = proposition type (n: Natural) {
+    At(k: Natural): Self(k),
+};
+by_match = function (n: Natural, proof: Is(n)) -> Natural {
+    match proof { .At(k) { k } }
+};
+by_binding = function (n: Natural, proof: Is(n)) -> Natural {
+    .At(k) = proof;
+    k
+};
