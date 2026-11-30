@@ -254,6 +254,83 @@ numbers, and the places where something must wait on an unknown and the
 checker cannot wait there (`constant` found late, the measure, five of
 the search for tokens).
 
+## The rows in state `checker`, split
+
+97 rows. The question for each: where the checker gives the verdict the
+text states and a wrong answer would be accepted, is there a rule of the
+rules crates below it that refuses? A refusal the checker gives wrongly
+is a defect too, but it never makes an invalid program stand; the
+finding is the acceptance nothing checks.
+
+**The checker proposes, the rules decide (the design; 70 rows).** What
+the checker writes is typed, counted and admitted by the rules, so a
+wrong proposal is refused below it.
+
+- The search for tokens, every lead of `tokens.md#the-search-for-tokens`
+  but those named below: each move is a call of the library or a rule
+  (`typing/src/divided.rs`, `cell_views.rs`), typed and counted.
+- Meetings and loops: `syntax.md#where-paths-meet` and its seven leads,
+  `syntax.md#match/tokens`, `values.md#loop/written-variables`, `calls`,
+  `exits`, `tokens`, `the-carried-type`, `what-is-written`: each end gives
+  its value through the rules, each call is checked against the join
+  point's telescope, and a token one path drops is LUS4001 of the count.
+- `syntax.md#match/rows`, `patterns`, `as`, `the-motive`: the tree is the
+  rules' `match`, one level at a time; a value no row takes is the rule's
+  `MissingBranch`.
+- The operators and literals: `values.md#literals`, `literals/strings`,
+  `operators`, `at-which-type`, `floats`, `addresses`, `propositions`,
+  `deciding-a-proposition`, `numbers`, `a-name-standing-unapplied`,
+  `hoisting`, `tokens.md#traits-and-instances/operators`,
+  `a-trait-with-a-type-in-it`, `memory.md#vectors`: the checker writes a
+  call; the rules type it.
+- The table of instances: `tokens.md#traits-and-instances/the-table-of-instances`,
+  `from-where-an-instance-counts`: an instance given is checked as a key.
+- Calls and lambdas: `syntax.md#application/the-callee`, `_-at-a-call`,
+  `a-proposition-left-out`, `_-in-a-signature`, `a-written-log-where-one-is-found`,
+  `some-value-of-a-type`, `lambdas`, `a-constructor-with-its-type`,
+  `syntax.md#functions`, `functions/a-lambdas-environment`.
+- Types: `syntax.md#inductive-types/a-type-inside-another-value` (admitted
+  by shape), `parameters-and-indices` (read: `typing/src/declarations.rs`
+  `constructor` checks that each result is the former at its parameters,
+  as variables, `is_former_at`).
+- Proofs: `proofs.md#decided-holes/when`, `failure`,
+  `decided-equality/fixed-arguments`, `equal-types` (every cast typed).
+- Memory: `memory.md#paths`, `at-an-index`, `the-record-of-a-field`
+  (reads and writes are calls of `memory.lus`, or rules of a cell).
+- `values.md#constants-and-keys/the-address-of-a-constant`, `library.md#the-stack`.
+
+**Names, modules and reports (16 rows): the checker's by the text.** The
+text and the architecture put names, paths and visibility outside the
+rules, and errors.md is about the run: `syntax.md#definitions`,
+`functions/self-in-a-lambda`, the six rows of
+`syntax.md#modules-and-visibility`, `library.md#system-library`,
+`system-library/the-target`, and the five rows of `errors.md`. No rule
+can be below them as the architecture stands. They are listed apart, not
+as findings, but the first one below is of this family.
+
+**The checker alone gives the verdict, and nothing below refuses a wrong
+acceptance (11 rows: the findings).**
+
+| Rule | Verdict given by the checker alone | What the rules would have to be shown to decide it |
+|---|---|---|
+| `tokens.md#private-constructors`, `tokens.md#the-search-for-tokens/opening`, `building` | that no value of a type with a hidden constructor is built or opened outside its module (LUS1005 by `may_write`, LUS4022 in four places, two predicates, one copied inline) | the module the block in work is of, and the `public` bit of each constructor, so that the rule of a constructor and of a `match` refuse one of another module. The architecture says this rests on the checker by choice. |
+| `syntax.md#application/one-order`, `names-at-a-callee-that-runs` | the order and the names of the entries (LUS2058, LUS2059, LUS2055, LUS2009) | the entries as written, in order, with their names, beside the binders each fills: a rule over the source, which the rules never see. |
+| `syntax.md#inductive-types/parameters-left-out` | LUS2037, a parameter and a field of one name | the names of the binders and fields: names are not in the terms. |
+| `values.md#operators/where-an-operator-stands` | LUS2016, an operator at a type that is no number where code runs (`checker_asking/src/instances.rs:357`) | that a call was written by an operator (one bit on the call the checker writes) and the backend's table of instructions; then "an operator call where code runs at a type with no instruction" is a rule. |
+| `values.md#constants-and-keys/grammar` | where `constant` may stand (LUS2018, five places of the checker) beside the rules' `KeyOutOfPlace` | the position of the `constant` as data of the term (a binder of a definition, a result, or neither), which the term already carries as the bit of a binder. |
+| `tokens.md#traits-and-instances/coherence` | two instances of one trait at one former in a module (LUS1007) | the slot each `#[instance]` declares, by the head of its type, kept by the block: then two in one slot is a lookup of the admission. |
+| `tokens.md#the-search-for-tokens` (LUS4020 several answer, the search never guesses) | that a request answered by several tokens is refused rather than answered by one | the candidates; the rules type the one chosen and cannot see the others. Not a soundness question: any token that answers is a valid choice. |
+| `memory.md#a-local-with-an-address` | that a local whose `.pointer` is taken has a cell, made and ended by the checker | the cell is built in and trusted by the text (`README.md#what-is-trusted`); the rules type the access it gives. |
+
+Two more verdicts of the checker alone are rows in other states, because
+they are also partial or several: `syntax.md#application/what-is-left-out`
+(a binder that runs found by unification: probe shows a wrong
+acceptance) and `syntax.md#application/holes` (refused correctly where
+the left-out binder is not). Both need the same thing shown to the
+rules: which arguments of a call the source wrote. With that, "a binder
+held in the program that the source did not write" is one rule where the
+statement ends.
+
 ## How the table was made
 
 - The rules are those `compiler/crates/luminus_cli/tests/coverage.rs`
