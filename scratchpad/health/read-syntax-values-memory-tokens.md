@@ -476,3 +476,167 @@ against the text.
 `loops.rs`, `labels.rs` and `measure.rs` write; only their module
 comments were read. One gap is stated by the code itself (`labels.rs`:
 a token given back in the entry of a label does not reach its body).
+
+### `values.md#constants-and-keys`
+
+The section before its first lead-in, 679-684.
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 679: `constant e` says the checker computes `e` | `count/src/replay/closed.rs:138-163` (at the end of the outermost constant standing with no fault inside, `constant_whole`), :271-332; `count/src/constant.rs:140-306` (`stuck_in_checker`: the walk to a value form) | `values-constants-and-keys-computing.lus` |
+| 679-680: `constant T` is the type of a `T` the checker computed | the modality (One modality, below) | — |
+| 680-682: a key is given such a value at every call; the definition is compiled once per value | `rules/src/copies.rs` (a copy is a member and the value forms of its instance binders; module comment and the list of what a copy owes read, the body not) | `values-constants-and-keys-keys.lus` |
+| 682-683: a function whose result is `constant U` runs in the checker at every call | see *Functions the checker runs* | — |
+| 683-684: `ghost` is another thing | — (no verdict) | — |
+
+**Verdict: whole**, `copies.rs` read at its comment only.
+
+### `values.md#constants-and-keys/one-modality`
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 696-697: `constant e` has the type `constant T` when `e` has `T`; a value form of `T` fits `constant T` | the rule of a binding with `constant` (`typing/src/forms.rs:508-521`, `enter_constant`) | `values-constants-and-keys-one-modality.lus` (`k: constant u64 = 5` in a body) accepted |
+| 698: a value of `constant T` stands wherever a `T` is expected | the same type, read as its value | same probe (`k` returned as `u64`) |
+| 698-701: a constant is copied wherever read, so a key, a constant or a binder of a function the checker runs whose type is used once is LUS2018 | `count/src/constant.rs:162-174` (`StuckAt::UsedOnce`), `closed.rs:317` (`ConstantUsedOnce`); the count's `Obligation::Copied` (not read) | same probe: `r: constant Resource` LUS2018 |
+| 701-702: and so is a value the checker computes at an instance where its type is used once | `constant.rs:166-174` (asked at each value computed, at its type there) | same probe: `generic(T = Resource, x = ...)` LUS2018 |
+| 702-704: a `T` where a `constant T` is expected only where the checker computes it: a mention of a variable of the program is LUS2030 | `closed.rs:206-235` (`NotClosed` at a use of a binder not closed, bound before the constant standing) | same probe (`at_variable`) LUS2030 |
+| 704-706: `constant` on a value form or a term of class `ghost` changes nothing | no code of its own: such a term is closed and computes to itself | same probe (`same: u64 = constant 5`) accepted |
+
+A top-level `k: constant u64 = 5;` is LUS2018 (Grammar: `constant T`
+stands at the head of the type of a binder or a result). The text says
+so; it is noted because *The address of a constant* (791-792) calls a
+top-level definition a constant.
+
+**Verdict: whole.**
+
+### `values.md#constants-and-keys/value-forms`
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 710-711: a literal, a float literal, or the float of the bits of an integer literal | `count/src/constant.rs:184-191` (a literal), :269 (`float_literal`) | `values-constants-and-keys-value-forms.lus` |
+| 712-713: a vector literal whose items are all closed | `constant.rs:272-282` (`Known::VectorLiteral`) | not probed |
+| 714: a string | `constant.rs:222-229` (`Known::StaticAddress`) | same probe (`name = "luminus"`) |
+| 715-716: a constructor or tuple applied to value forms, its erased fields dropped | `constant.rs:192-199`, :209-221, `held_parts` :312-342 (a field held `ghost` not pushed) | same probe (`Pair.(.., proof = .Reflexivity)`) |
+| 717-718: an array literal of value forms | `constant.rs:184-191` (the items of a list literal) | same probe (`table`) |
+| 719-720: a lambda, which captures erased variables only | `constant.rs:183` (`Value::Function` stands); the capture rule is LUS4004 elsewhere | same probe (`twice`) |
+| 721-722: the name of a function, a type, a declared value in the program, a static cell | `constant.rs:200-204` (a member with no arguments), :179-183 (types) | same probe (`given = port`) |
+| 723: `.pointer` of a constant | `constant.rs:222-229` | same probe (`at_table = table.pointer` given to a key) |
+| 724-725: the address of a field, or of an element at a closed index, inside one of those | `constant.rs:230-241` (`AtOffset`, `Retype`), :347-362 (`fields_of_address`) | not probed |
+| 727-730: a vector literal with an item not closed is built when the program runs | the same arm: its arguments in the program are walked, a variable stops it | not probed |
+
+Beyond the list, a sort, a function type, a tuple type and a row type
+are value forms (`constant.rs:179-183`): a type given to a key.
+
+**Verdict: whole.**
+
+### `values.md#constants-and-keys/what-is-closed`
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 732-734: a term is closed when it mentions no variable of the program: a parameter or a name bound by a binding or pattern, held `linear` or `free` | `count/src/replay/closed.rs:165-204` (a binder's `closed`: held `ghost`, or by origin, or by its value), :206-235 (a use of one not closed counts open) | — |
+| 734-737: no variables of the program: a variable held `ghost`, a top-level name, a key or binder of type `constant T`, a binder the type of its function calls through | `closed.rs:338-355` (`closed_by_origin`: `Made`, `Constant`, `Allocated`, an erased binding or field), :187 (`Held::Ghost`); a top-level name is no local | `values-constants-and-keys-what-is-closed.lus` (`erased`: a `ghost` binder given to a key is closed, then LUS2029 "stuck at `g`", as Computing says) |
+| 737-738: a mention in an erased position mentions nothing that runs | uses in an erased position are not logged as uses (`count/src/log.rs`) | — |
+| 738-739: a term that mentions a token is not closed | a token is held `tracked`, not `ghost`, so its binder is not closed | same probe (`with_token`) LUS2030 |
+| 739-740: a binding is transparent: a name bound to a closed term is closed | `closed.rs:193` (closed where its value is) | same probe (`bound`) accepted |
+| 740-741: a name bound to a call that is no term is a new value, not closed | `closed.rs:237-252` (a call that is no term counts open) | same probe: `f = make()` with `make` an external that is a term gives LUS2029 "stuck at `make()`", not LUS2030; the case of an action was not written |
+| 741-742: a name a pattern binds out of a closed value is closed: a `match` on a key is decided in each copy | `closed.rs:192` (a field closed where what it is taken out of is) | same probe (`picked`) accepted |
+| 742-743: a block is read once, in order | the replay reads the log once | — |
+
+**Verdict: whole.**
+
+### `values.md#constants-and-keys/computing`
+
+The paragraph *In code that runs* (756-759) has a lead-in with no
+period; its cases are here.
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 745-746: `constant e` normalizes `e`; its value is the normal form, which has to be a value form | `count/src/constant.rs:156-306` (each part read at its weak head, which reads a stuck call by the rules of computation and the equation of an external) | — |
+| 746-748: an array literal is a value form of the array type when its length is that of the type, by computation or a cast | the type of the literal (not read) | `values-constants-and-keys-computing.lus` (`table: Array(u64, Four())`) accepted |
+| 748-751: otherwise LUS2029, naming the head that stopped it: a parameter, an external with no equation, one that may not end, an operation whose result does not fit | `closed.rs:300-329` (`StuckAt` to `Stuck`), the message `checker_report/src/usage.rs:275` | same probe: `big + 1` "stuck at `big + 1`, an operation whose result does not fit"; `spin(1)` "a call that does not unfold: a declared function with no equation, a definition that may not end, or an action" |
+| 751-752: that is the one error: the hole of the operation is not beside it | `closed.rs:80-88, 152-158` (a part that met a fault is not computed) | same probe: `big + 1` has LUS2029 alone. **But** see *Functions the checker runs*: there a variable given gives LUS2029 and LUS2030 on the same term |
+| 753: evaluation within the limits of the run | the steps (`constant.rs`, The budget) | — |
+| 753-754: a call that is no term runs where it is written, whatever its binder | the binding in front | not probed |
+| 756-757: in code that runs a value of `constant T` stands as its value form | the backend | — |
+| 757-759: a value code that runs uses holds no token and no address of the checker's memory (LUS2035) | `constant.rs:162-174` (tokens, LUS2018), :252-262 (`Allocated`, LUS2035) | `tests/constants/checker_memory.lus` |
+
+**Verdict: whole.**
+
+### `values.md#constants-and-keys/what-runs`
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 761-763: a binder runs, and has a layout, exactly where its value is in the program | `count/src/replay/compiled.rs` (what is compiled; not read through); `rules/src/copies.rs` (a binder that runs has a layout at each copy) | — |
+| 763-766: the result of a function that is code is such a binder: `-> F(g)` with `F` of two layouts has none; with `g` a key each copy has one | as above | `values-constants-and-keys-what-runs.lus`: `no_layout` LUS6002; `keyed` with `g: constant Flag` accepted |
+| 766-769: a function is code where its value reaches the program | as above | — |
+| 769-773: a function written inside what the checker computes, not the whole of it, is run by the checker; its binders need no layout | as above | same probe: the text's `Tree` example accepted |
+| 784-786: a binder the checker adds is a binder as any other | as above | — |
+
+**Verdict: not read.** `compiled.rs` (417 lines) was not read; the cases
+rest on the probe and the tests.
+
+### `values.md#constants-and-keys/keys`
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 811-812: a binder `name: constant T` of a function that runs is a key, written at a call as any binder | `typing/src/keys.rs` (not read) | `tests/constants/keys.lus` |
+| 814-818: at a call that is compiled the argument is computed; stuck, LUS2029 | `closed.rs`, `constant.rs` (the argument of a key is a constant standing) | `tests/constants/keys_errors.lus` (`stuck`) |
+| 819-821: mentioning a variable of the caller, LUS2030; at the call a key is erased | `closed.rs:222-233` | `tests/constants/keys_errors.lus` (`runtime`) |
+| 822-823: at a call that is not compiled the argument is erased, neither computed nor asked to be closed | the count: no constant standing in a tracked function (`log.rs`, `leaves_the_checker`; not read) | `values-constants-and-keys-keys.lus` (`in_tracked`: a `ghost` variable given to a key inside a tracked function, accepted) |
+| 824-826: inside the body a key is a closed value, an immediate; a call through it is a term, direct | `closed.rs:341` (`Origin::Constant` closed) | `tests/constants/` |
+| 828: a `match` on a key is decided in each copy | `rules/src/copies.rs` (a `match` on a value the copy knows) | `values-constants-and-keys-what-is-closed.lus` (`picked`) |
+| 828-830: a proof a keyed term owes is a hole decided at the definition with the key a variable, by cases where its type is finite | not found in the places read | not probed |
+| 831-832: a constant stuck only at keys is computed in each copy, LUS2029 at a copy where it stays stuck | `constant.rs:464-473` (`stuck_only_at_constants`), :376-424 | `values-constants-and-keys-keys.lus` (`of_key`) accepted; `tests/constants/key_stuck_at_own_key.lus` |
+| 832-833: a type stuck on a key has a layout | `copies.rs` (layout at each copy) | `values-constants-and-keys-what-runs.lus` (`keyed`) |
+| 833-834: `T: Type` and a binder of a family of types are keys without the word | `copies.rs:4-6` (instance binders) | `tests/constants/keys_errors.lus` (`typed_lambda`) |
+| 834-836: an instance of a trait is a key whose fields are code addresses | `tokens.md` | — |
+| 836-837: a default on a key is allowed; `ghost` on a key changes nothing | — | `values-constants-and-keys-keys.lus` (`defaulted`, `ghost_key`) accepted |
+
+**Verdict: partial.** No code found for 828-830 (a proof a keyed term
+owes decided by cases where the key's type is finite); `keys.rs` not
+read.
+
+### `values.md#constants-and-keys/constants-that-change`
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 880-881: a local of type `constant T` has no cell in code that runs | the backend | — |
+| 881-882: `mutable n = e;` writes it in the checker, `e` closed, on a path the checker decides | a write is a constant bound anew (`count/src/constant.rs:36-45`, module comment) | `values-constants-and-keys-constants-that-change.lus` (`decided`) accepted |
+| 882-890: after a `match` whose subject the checker does not compute, a constant written in a branch stops: LUS2034 once at the `match`, read after or not | `constant.rs:283-296` (the lowest `match` on the spine, its subject stopped: `StuckAt::Path`), `closed.rs:229,315` (`UndecidedPath`). `rules.md` says its maker was not located: it is these two, and `typing/src/binders.rs:813-817` | same probe: `not_read` and `read_after` LUS2034 at the `match` |
+| 891-892: a constant written in the body of a loop that runs stops at the loop | `typing/src/binders.rs:813-817` (a constant binder of a loop's join point) | not probed |
+| 894-896: two branches that write one value stop as any two | `constant.rs:283-296` (no eta for sums) | same probe (`same_value`) LUS2034 |
+| 896-898: an or-pattern is a branch for each constructor it names | the rows (not read) | not probed |
+| 898-899: a constant bound inside a branch meets no other path; a key is written the same way | — | same probe (`inside`) accepted |
+
+**Verdict: whole.**
+
+### `values.md#constants-and-keys/the-checkers-memory`
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 901-904: under `constant` and in a function the checker runs, code runs with memory of its own at the target's layouts | `values/src/evaluate.rs`, `conversion/src/equation.rs` (allocators, reads and writes by the equations of their declared types); not read through | `tests/constants/checker_memory.lus` |
+| 906-909: the allocators, the read and the write, `move_array`, `index`, `slice` have equations; `checker_heap` | `equation.rs` (module comment) | same test |
+| 910-911: an allocation never fails; past the limit of memory the evaluation stops | `Limits::space` | — |
+| 912-917: an external with no equation is stuck; `address` or `expose` of an address of the checker's memory too; such an address stands only in what the checker runs and in erased positions (LUS2035) | `constant.rs:252-262` (`Allocated`), `closed.rs:316` | `tests/constants/checker_memory.lus` (`leaked`, LUS2035) |
+| 915-921: every token the checker's computation gives stands only there (LUS2018); a value counted outside the computation is judged as a `constant` | `constant.rs:162-174`; `log.rs` `leaves_the_checker` (not read) | `tests/constants/checker_memory.lus` (`checker_heap`, LUS2018) |
+| 922-938: views, `retype`, `bytes_of`, pieces of an address, reads and writes through a view, stuck bytes, `freeze_bytes` | `equation.rs:26-39` (`freeze_bytes`, a field named by an equation); `values/src/value.rs:773` | `tests/constants/checker_memory_bytes.lus` |
+
+**Verdict: not read.** The evaluation of the checker's memory
+(`evaluate.rs`, `equation.rs`) was read at its comments only; the
+tests show each item but the limit of memory.
+
+### `values.md#constants-and-keys/functions-the-checker-runs`
+
+| Case (values.md) | Code | Probe |
+|---|---|---|
+| 940-941: a function whose result type is `constant U` runs in the checker at every call, with its memory | `count/src/constant.rs:20-28` (the value of its call judged where it leaves the checker's memory); `conversion/src/checked.rs` (not read) | `tests/constants/checker_memory.lus` |
+| 941-943: each binder of class `linear` or `free` is a `constant`, written or not, and no key | the binders of such a function are constants (`is_constant`, `constant.rs:475`) | `values-constants-and-keys-functions-the-checker-runs.lus`: `square(n = x)` with `x` a parameter is **LUS2030 and LUS2029 on the same term**; a key given a variable gives LUS2030 alone (`tests/constants/keys_errors.lus`). `closed.rs:80-88` says a part that met a fault is not computed, so one error says it; here two do |
+| 943: its body is no code that runs | — | — |
+| 943-945: a call writes no constant of its caller and gives a value form, so it stands on any path | `closed.rs:26-29` (module comment) | same probe (`on_a_path`) accepted |
+| 945-946: its result stands as its value form where code uses it | as `constant` | `tests/constants/` |
+| 955-957: a definition at the top level, a declared function, or a local function a block binds by name; a local one names no local (LUS2018), decided at its end | `checker/src/functions.rs:274` (LUS2018 for a kind beside `constant U`), `checker/src/local.rs:303` (a local one names no local); not read | same probe: a lambda with result `constant u64` is LUS2018; `tests/constants/checker_function_local.lus` |
+| 957-958: a function whose result is a type is the checker's already | — | — |
+
+**Verdict: partial.** A variable of the program given to a binder of a
+function the checker runs is reported twice, LUS2029 and LUS2030, where
+the rule (and `closed.rs`'s own comment) has one error.
