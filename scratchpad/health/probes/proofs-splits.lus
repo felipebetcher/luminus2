@@ -1,0 +1,19 @@
+// proofs.md, `Splits` (712-733).
+(Part, Fractional) = std.memory;
+(Name) = std.logical;
+(Prophecy) = std.prophecy;
+// "a declared former of class `tracked` splits where it has an instance
+// of `Fractional`, and the arguments its declaration lets the walk enter
+// split" (719-721): a tracked former that holds its argument `contained`,
+// with an instance of `Fractional` that has no premise. Its argument is a
+// `Prophecy`, which does not split. By proofs.md: LUS4019. By theory.md
+// (A declared former: "The instance stands in the place of the walk into
+// the arguments"): accepted.
+#[polarity(T = contained)]
+external Wrap: function (T: Type, part: Part) -> tracked Type;
+#[instance]
+external fractional_of_wrap: tracked function (T: Type) -> Fractional(function (part) { Wrap(T, part) });
+wrapped = function (name: Name) -> Splits(Wrap(Prophecy(V = u64, name, .Nil), 1)) { _ };
+// "an application of a variable whose type ends in [`free Type`] holds no
+// token and splits". Expected: accepted.
+applied = function (F: function (n: Natural) -> free Type, k: Natural) -> Splits(F(k)) { _ };

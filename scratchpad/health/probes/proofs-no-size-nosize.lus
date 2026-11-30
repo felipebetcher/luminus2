@@ -1,0 +1,20 @@
+// proofs.md, No size, `NoSize` (422-442): shapes the tests lack.
+// "a type variable of sort ... `tracked Type` or `ghost Type` has none
+// [no byte]". Expected: accepted.
+tracked_sort = function (T: tracked Type) -> NoSize(T) { _ };
+ghost_sort = function (T: ghost Type) -> NoSize(T) { _ };
+// "of sort `Type`, `linear Type` or `free Type` needs a fact". Expected:
+// LUS3003.
+free_sort = function (T: free Type) -> NoSize(T) { _ };
+// A `type` whose constructors need a tag has a byte. Expected: LUS3003.
+Two = linear type { A, B };
+tagged = function () -> NoSize(Two) { _ };
+// A `type` with no constructor that can be built has no byte. Expected:
+// accepted.
+Never = type { Make(never: Empty) };
+never = function () -> NoSize(Never) { _ };
+// A field held at `ghost` has no byte. Expected: accepted.
+Held = type { (n: ghost u64) };
+held = function () -> NoSize(Held) { _ };
+// A function type that runs is a code address. Expected: LUS3003.
+code = function () -> NoSize((f: function (n: u64) -> u64)) { _ };

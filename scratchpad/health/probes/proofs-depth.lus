@@ -1,0 +1,16 @@
+// proofs.md, Depth (660-704): shapes the tests lack.
+(ThreadId, Bound, Mask) = std.invariant;
+Pair = type (A: Type, B: Type) { (first: A, second: B) };
+// "unless a fact in scope bounds it: ... `depth(P) < depth(Q) + 1`".
+// Expected: accepted.
+plus_one = function (P: Type, Q: Type, thread: ThreadId, f: depth(P) < depth(Q) + 1, q: depth(Q) < 4) -> depth(Pair(P, Natural)) < 5 { _ };
+// "a `Mask` whose bound does not reduce to `.At(b)` reaches `depth` of
+// itself, an atom": with a fact on it. Expected: accepted.
+atom = function (thread: ThreadId, b: Bound, f: depth(Mask(thread, b)) < 3) -> depth(Pair(Mask(thread, b), Natural)) < 3 { _ };
+// "a proposition reaches nothing". Expected: accepted.
+of_a_proposition = function (thread: ThreadId) -> depth((p: 1 < 2, m: Natural)) == 0 { _ };
+// A definition whose body is a `match` that waits on its argument: the
+// walk reads the `match` by its branches (theory.md, Parts), both
+// `Natural`, so it reaches nothing. Expected: accepted.
+Stuck = function (n: Natural) -> Type { match n { .Zero { Natural } .Successor(m) { Natural } } };
+stuck = function (n: Natural) -> depth(Stuck(n)) < 1 { _ };

@@ -1,0 +1,13 @@
+// proofs.md, `Capturable` (777-782).
+(View, In) = std.atomic;
+// "a fact of one thread, `In`, still does not [count as objective]".
+// Expected: LUS3007.
+fact_of_thread = function (v: View) -> Capturable(In(v)) { _ };
+// "A fact `Capturable` ... in scope answers for a part not decided".
+// Expected: accepted.
+Pair = type (A: Type, B: Type) { (first: A, second: B) };
+by_fact = function (T: Type, c: Capturable(T)) -> Capturable(Pair(T, Natural)) { _ };
+// A tracked former whose class is not tracked but `ghost`, with no
+// instance of `Objective`: not capturable. Expected: LUS3007.
+external Seen: function (n: Natural) -> ghost Type;
+ghost_former = function () -> Capturable(Seen(1)) { _ };
