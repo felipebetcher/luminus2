@@ -865,3 +865,40 @@ compiler's part (`placed`, the comparison) was not read.
 | 932: a union is a cell of bytes | — | — |
 
 **Verdict: not read.**
+
+## tokens.md
+
+### `tokens.md#a-look`
+
+| Case (tokens.md) | Code | Probe |
+|---|---|---|
+| 495-497: a tracked function whose type gives back each token it takes at the type it took it, and gives nothing else counted, looks at its tokens | `count/src/looks.rs:66-124` (`looks`: tracked kind, each counted binder given back once by conversion, nothing else counted) | `tests/tokens/looks.lus` |
+| 497-498: where code runs it is a call as any other | `looks.rs:6-10`; the count reads a look only where nothing runs | — |
+| 498-499: where nothing runs it is a term, which takes none of its tokens | `count/src/replay/uses.rs:461-533` (`looked`: no use taken) | `tests/tokens/looks.lus` |
+| 501-503: each token is a variable held in the program, at `tracked` or `linear`, or a field of one: not a binder held at `ghost` (LUS4021) | `uses.rs:481-500` (`LookedNotHeld`, LUS4021 by `checker_report/src/usage.rs:43`) | `tests/tokens/looks.lus` (`ghostly`) |
+| 502-503: nor a value made where the look stands, which is bound first by a statement of its own | `uses.rs:482-484` (a token with no use: `LookedNotHeld`); `looks.rs:145-170` (`looked_in_hand`, which a proposer asks) | `tokens-a-look.lus`: written in a binding that runs, the call is no look and the probe could not reach the case |
+| 504-505: each is another token: one token at two binders is one, LUS4001 | `uses.rs:501-514` (`LookedTwice`, a place within another) | `tests/tokens/looks.lus` (`twice`) |
+| 505-507: they were in hand together at some point before the look: no use of one before the last came into scope (LUS4001, naming that use) | `uses.rs:517-532` (the point is the latest birth among them, or the look itself where it runs; an earlier use is `UsedTwice` with the first use named) | `tests/tokens/looks.lus` (`after_split`, `inside`) |
+| 509-513: what else a look gives is held `ghost` or `free`; it stays true whatever happens to the tokens after | `looks.rs:120-124` (nothing else counted) | `tests/tokens/looks.lus` (`given_first`) |
+| 527-529: the load of the tag of a `match` on an address is a look where code runs | `typing/src/tags.rs` (the tag read through a token, looked at and not taken) | `tests/` (`a-variant-in-a-cell`) |
+
+**Verdict: whole.**
+
+### `tokens.md#traits-and-instances`
+
+The section before its first lead-in, 533-543.
+
+| Case (tokens.md) | Code | Probe |
+|---|---|---|
+| 533-535: a trait is a `type` of one constructor, over the type it constrains, with no name | no code of its own: a `type` | `tokens-traits-and-instances.lus` (`Combine`) |
+| 535-537: its relations and laws are `ghost` fields, left out and found; operations are fields of function type; a type it fixes is a field whose type is a sort | the rules of a constructor and of a binder left out | same probe (`same`, found) |
+| 537-538: a relation field writes `-> proposition Type` | — | same probe (`Order`) accepted |
+| 538-539: a trait with an operation that runs is a `free type`: in the program, its code addresses | the class of a `type` | — |
+| 539-540: an instance is a value, `.(...)` where the trait is expected and `Order(u64).(...)` where nothing gives it | the rule of a constructor | same probe: `second: Combine(u64) = .(...)` accepted. **`first = Combine(u64).(join = function (a, b) { a }, ...)` at the top level with no written type is LUS9003** ("the checker wrote a term its own rules refuse: Malformed"); the smallest is `tokens-traits-and-instances-fault.lus`: `first = Wrap.Make(f = function (a) { a });`. With the type written, inside a function body, or with a named function in place of the lambda, it is accepted |
+| 540-541: two instances at one type are two values; a call that names one runs that one | — | same probe: `first.join(a = 1, b = 2) == 1` and `second.join(a = 1, b = 2) == 2` by `.Reflexivity` |
+
+**Verdict: whole**, with a fault of the compiler on a form the text
+names (a constructor applied to a lambda as the whole value of a
+top-level definition with no written type). The fault is not of this
+rule's code, which is none: it is where the checker writes a top-level
+value whose type it finds.
