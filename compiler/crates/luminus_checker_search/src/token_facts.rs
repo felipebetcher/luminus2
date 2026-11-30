@@ -555,14 +555,15 @@ fn held(check: &mut Searching<'_>, token: &Held) -> Stopping<Option<Value>> {
 }
 
 /// Whether two tokens are in hand together, as the rules' look asks
-/// (`replay/uses.rs`, `looked`): no use of either before the later of
-/// their bindings. O(the uses of each).
+/// (`replay/uses.rs`, `looked`): no use of either stands before the
+/// later of their bindings, in the order the count reads (`path_index.rs`,
+/// `Order`). O(the uses of each).
 fn together(check: &mut Searching<'_>, left: &Held, right: &Held) -> bool {
     let point = [left.local, right.local]
         .into_iter()
-        .map(|local| luminus_checker_state::path_index::bound_at(check, local).unwrap_or(0))
+        .map(|local| luminus_checker_state::path_index::bound_at(check, local).unwrap_or((0, 0)))
         .max()
-        .unwrap_or(0);
+        .unwrap_or((0, 0));
     [left, right].into_iter().all(|token| {
         luminus_checker_state::path_index::spent_before(check, token.local, &token.path, point)
             .is_none()

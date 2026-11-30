@@ -504,8 +504,9 @@ impl Asking<'_> {
     }
 }
 
-/// Whether a head waits: its parts are unknowns not decided yet.
-fn any_waits(check: &Asking<'_>) -> bool {
+/// Whether a head of a loop around waits: its parts are unknowns not
+/// decided yet, which a reading meets where it stands.
+pub fn any_waits(check: &Asking<'_>) -> bool {
     check
         .heads
         .iter()

@@ -106,6 +106,7 @@ pub(crate) fn thawed(
             | Relation::Apart
             | Relation::Overlap
             | Relation::Doubt(_)
+            | Relation::Waits(_)
             | Relation::Other => continue,
         };
         // The cell type is the fact's own, which is the record's where it

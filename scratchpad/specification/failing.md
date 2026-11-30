@@ -34,13 +34,17 @@ What fails now: the class order).
   have a place wherever a move is bound in front, outside a type, and
   elsewhere it is kept at its binder with no place (`waiting.rs`,
   `deferred_here`). It was LUS2002 where the text says LUS4021.
+- The write that starts a cell, blocked by the claim of an earlier
+  request on a cell not proved apart yet, now waits: its token is the
+  first name of a place in front of it (`luminus_checker_tokens`,
+  `found`), and the rest of the statement reads that name
+  (`tokens/an_address_fixed_later.lus`, `started`). A request whose
+  address a decision cannot place yet, because a hypothesis holds an
+  unknown, waits the same, where it was LUS4008 (`later`), but inside a
+  loop whose head waits, where the search reads as it stands and a wait
+  is read as not known (`address.rs`, `Undecided::waited`).
 - What still presses where the text has it wait, each with no place to
   wait in yet (`luminus_checker_tokens`, `stages.rs`, `pressed`):
-  - the write that starts a cell (`luminus_checker/starts.rs`, `found`),
-    blocked by the claim of an earlier request on a cell not proved apart
-    yet. Valid by the text where the unknown, once a later statement
-    fixes it, proves the two cells apart; LUS2002 now. No program yet.
-    The write must be a step kept with a place.
   - the proof of a fact of a record mended (`pieces.rs`,
     `record_of_cell`) and of `Valid` of a cell read off its bytes
     (`reinterpreted.rs`, `proof_of`): a move whose proof waits must make

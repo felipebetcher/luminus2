@@ -32,6 +32,17 @@ pub(super) fn by_address(
         mut doubt,
         spent,
     } = compared(check, node, asked, at, &asking)?;
+    // A token whose address a decision could not place yet, because a
+    // hypothesis it read holds an unknown, may be the one proved the same
+    // once that is solved: where none is proved the same now, the request
+    // waits for it (`language/syntax.md`, Unification), and nothing is
+    // cut or mended meanwhile.
+    if same.is_empty()
+        && let Some(on) = doubt.waits
+        && !contradicts(check, node)?
+    {
+        return Ok(Found::Blocked(on));
+    }
     // A token that holds some of the cells asked and others is cut at the
     // edges of what is asked, and its piece inside is mended with the
     // others; one whose edges are not decided is in doubt.
@@ -40,10 +51,10 @@ pub(super) fn by_address(
             match super::sliced::inside(check, node, asked, at, held)? {
                 Some(Ok(piece)) => covered.push(piece),
                 Some(Err(why)) => {
-                    doubt.get_or_insert(why);
+                    doubt.why.get_or_insert(why);
                 }
                 None => {
-                    doubt.get_or_insert_with(|| {
+                    doubt.why.get_or_insert_with(|| {
                         "a token in scope holds some of the cells asked and not all of them"
                             .to_string()
                     });
@@ -51,7 +62,7 @@ pub(super) fn by_address(
             }
         }
     } else if !overlapping.is_empty() {
-        doubt.get_or_insert_with(|| {
+        doubt.why.get_or_insert_with(|| {
             "a token in scope holds some of the cells asked and not all of them".to_string()
         });
     }
@@ -113,6 +124,7 @@ pub(super) fn by_address(
         match under_each_case(check, node, type_, asked, at, &asking)? {
             Cased::Token(held) => same.push((held, None, true)),
             Cased::Missing => return Ok(Found::Missing(None)),
+            Cased::Waits(on) => return Ok(Found::Blocked(on)),
             Cased::Not => {}
         }
     }
@@ -120,10 +132,10 @@ pub(super) fn by_address(
         // A token in doubt answers nothing: where the scope contradicts,
         // the contradiction answers (`find_among`), and every relation of
         // two addresses was proved there.
-        if doubt.is_some() && contradicts(check, node)? {
+        if doubt.why.is_some() && contradicts(check, node)? {
             return Ok(Found::Missing(None));
         }
-        if let Some(why) = doubt {
+        if let Some(why) = doubt.why {
             return Err(in_doubt(check, node, why));
         }
         // A request that takes a part it leaves open reads only: a
@@ -220,8 +232,9 @@ struct Compared {
     covered: Vec<Held>,
     /// Those that hold some of the cells asked and others.
     overlapping: Vec<Held>,
-    /// What was found where one is neither the same nor apart.
-    doubt: Option<String>,
+    /// What was found where one is neither the same nor apart, or what
+    /// its decision waits on.
+    doubt: Undecided,
     /// Those a use on the path spent, with where.
     spent: Vec<Spent>,
 }
@@ -245,7 +258,7 @@ fn compared(
     let mut below = Vec::new();
     let mut covered = Vec::new();
     let mut overlapping = Vec::new();
-    let mut doubt = None;
+    let mut doubt = Undecided::default();
     let mut seen = Vec::with_capacity(live.len());
     for held in live {
         seen.push((held.local, held.path.clone()));
@@ -325,6 +338,31 @@ pub(super) fn mended_below(
     }
     let target = luminus_checker_asking::addresses::read(check, asked.arguments[at])?;
     super::sliced::mended(check, node, (asked, None), at, &target, covered)
+}
+
+/// What the comparisons of a request with the tokens in scope left
+/// undecided: what the arithmetic found where one is neither the same nor
+/// apart, and the unknown a decision waited on, where one did.
+#[derive(Default)]
+pub(super) struct Undecided {
+    pub(super) why: Option<String>,
+    pub(super) waits: Option<luminus_rules::terms::Unknown>,
+}
+
+impl Undecided {
+    /// A decision that waited on `on`. Inside a loop whose head waits,
+    /// the search reads where it stands, and a part of the head it rested
+    /// on was kept already (`heads::where_it_stands`): what it still waits
+    /// on is read as not known, as `heads::is_whole` reads it, since the
+    /// head is decided only where the loop's paths meet. Elsewhere the
+    /// request waits for it (`language/syntax.md`, Unification).
+    fn waited(&mut self, check: &mut Tokens<'_>, on: luminus_rules::terms::Unknown) {
+        if luminus_checker_asking::heads::any_waits(check) {
+            self.why.get_or_insert_with(String::new);
+        } else {
+            self.waits.get_or_insert(on);
+        }
+    }
 }
 
 /// LUS4008: a token in scope at an address neither proved the same as
@@ -439,7 +477,7 @@ pub(super) fn compare(
         &mut Vec<Held>,
         &mut Vec<Held>,
     ),
-    doubt: &mut Option<String>,
+    doubt: &mut Undecided,
 ) -> Stopping<()> {
     use crate::relation::Relation;
     let theirs = argument_of(check, held.type_, at)?;
@@ -464,7 +502,11 @@ pub(super) fn compare(
             return Ok(());
         }
         Relation::Doubt(why) => {
-            doubt.get_or_insert(why);
+            doubt.why.get_or_insert(why);
+            return Ok(());
+        }
+        Relation::Waits(on) => {
+            doubt.waited(check, on);
             return Ok(());
         }
         Relation::Stopped(spent) => return Err(budget(check, node, spent)),
@@ -473,7 +515,7 @@ pub(super) fn compare(
         Relation::Other
             if !linked && (!asked_address.steps.is_empty() || !held_address.steps.is_empty()) =>
         {
-            doubt.get_or_insert_with(String::new);
+            doubt.why.get_or_insert_with(String::new);
             return Ok(());
         }
         // Decided equality compares the two addresses whole, and writes
@@ -485,12 +527,11 @@ pub(super) fn compare(
         Same::Proved(proof) => same.push((held, Some(proof), linked)),
         Same::Apart => {}
         Same::Doubt(why) => {
-            doubt.get_or_insert(why);
+            doubt.why.get_or_insert(why);
         }
-        // Asked with `apart`, a decision that waits is in doubt.
-        Same::Waits(_) => {
-            doubt.get_or_insert_with(String::new);
-        }
+        // A decision that waits is read again once what it waits on is
+        // solved.
+        Same::Waits(on) => doubt.waited(check, on),
         Same::Stopped(spent) => return Err(budget(check, node, spent)),
     }
     Ok(())
@@ -716,6 +757,7 @@ pub fn token_of_field(
             | Relation::Apart
             | Relation::Overlap
             | Relation::Doubt(_)
+            | Relation::Waits(_)
             | Relation::Other => continue,
         };
         for (piece, piece_held) in crate::pieces::cut(check, node, &held)? {

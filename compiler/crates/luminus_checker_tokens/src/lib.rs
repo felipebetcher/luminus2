@@ -51,7 +51,9 @@
 //! decided equality, apart, or neither. A budget passed on any candidate
 //! keeps the request from being answered (LUS9002); otherwise the pieces
 //! proved the same answer, each cast to the address asked, and where none
-//! is, one neither the same nor apart is LUS4008, and none at all LUS4018.
+//! is, one whose decision waits on an unknown makes the request wait for
+//! it (`waiting.rs`), one neither the same nor apart is LUS4008, and none
+//! at all LUS4018.
 //! Where the request fixes its part and exactly one piece at the address
 //! holds it, that piece answers alone; otherwise the pieces are joined
 //! first, so one token at most answers for an address, and the part
@@ -870,9 +872,11 @@ pub(crate) enum Found {
     /// with the part asked until that unknown is solved: nothing is
     /// written, and the request waits (`waiting.rs`).
     Deferred { held: Held, on: Unknown },
-    /// A token a request that waits claimed would answer: this request
-    /// waits for that one's moves, filled where that unknown is solved
-    /// (`waiting.rs`).
+    /// No token can be chosen until that unknown is solved: a request
+    /// that waits claimed a token that would answer, and this one waits
+    /// for that one's moves, filled where that unknown is solved; or a
+    /// decision that places a token's address read a hypothesis that holds
+    /// it (`waiting.rs`).
     Blocked(Unknown),
 }
 
@@ -946,15 +950,29 @@ pub fn answer(
     })
 }
 
-/// The token that answers a request of the type `type_` now, with the
-/// moves it takes written in front of the statement in work; none where
-/// none answers. Its answer is read where it stands, so a request that
-/// waits is pressed (`stages.rs`, `pressed`).
+/// The token that answers a request of the type `type_` where the
+/// statement in work stands, with the moves it takes written in front of
+/// it; none where none answers. A request that waits keeps its moves in a
+/// place in front of the statement, written once what it waits on is
+/// solved (`waiting.rs`, `deferred`), and the token is the first name of
+/// that place, of the type asked: the rest of the statement reads it as
+/// it would the token (`language/tokens.md`, A request that waits).
 pub fn found(check: &mut Tokens<'_>, node: Node, type_: Value) -> Stopping<Option<Held>> {
-    crate::stages::pressed(check, |check| {
-        let found = find(check, node, type_, true)?;
-        now_or_waits(check, found)
-    })
+    let typed = (type_, Some(type_));
+    let answer = match find(check, node, type_, true)? {
+        Found::Token(held) => return Ok(Some(held)),
+        Found::Deferred { held, on } => deferred_typed(check, node, typed, Some(held), on)?,
+        Found::Blocked(on) => deferred_typed(check, node, typed, None, on)?,
+        Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => {
+            return Ok(None);
+        }
+    };
+    match answer {
+        Answer::Moved(token) => Ok(Some(held_local(check, token)?)),
+        // No place stands in front of a statement where nothing runs, and
+        // a statement that runs has one.
+        _ => Err(no_room(check, node)),
+    }
 }
 
 /// What the search found, as a step that must have it where it stands
@@ -964,9 +982,9 @@ fn now_or_waits(check: &mut Tokens<'_>, found: Found) -> Stopping<Ready<Option<H
     Ok(match found {
         Found::Token(held) => Ready::Now(Some(held)),
         Found::Deferred { on, .. } => Ready::Waits(on),
-        Found::Blocked(until) => Ready::Waits(
-            crate::waiting::claim_waits_on(check, until).ok_or(luminus_rules::Wrong::Malformed)?,
-        ),
+        Found::Blocked(until) => {
+            Ready::Waits(crate::waiting::claim_waits_on(check, until).unwrap_or(until))
+        }
         Found::Fact(_) | Found::Waits | Found::Built | Found::Missing(_) | Found::Refuted(_) => {
             Ready::Now(None)
         }

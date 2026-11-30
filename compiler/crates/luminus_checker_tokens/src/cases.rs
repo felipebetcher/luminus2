@@ -73,6 +73,8 @@ pub(super) enum Cased {
     Token(Held),
     /// Some case answers and one has no token.
     Missing,
+    /// A case cannot place a token until this unknown is solved.
+    Waits(luminus_rules::terms::Unknown),
 }
 
 /// What the cases split: the value a `match` waits on, which the `match`
@@ -150,7 +152,7 @@ pub(super) fn under_each_case(
     for &number in &scrutinee.numbers {
         let found = under(check, &scrutinee, number, |check| {
             let asked_values = in_case(check, &scrutinee, address)?;
-            let mut doubt = None;
+            let mut doubt = Undecided::default();
             let mut answering = Vec::new();
             for (index, held) in live.iter().enumerate() {
                 let mut one = false;
@@ -200,8 +202,11 @@ pub(super) fn under_each_case(
     }
     if let Some(doubt) = lacking {
         return match doubt {
-            Some(why) => Err(in_doubt(check, node, why)),
-            None => Ok(Cased::Missing),
+            Undecided {
+                waits: Some(on), ..
+            } => Ok(Cased::Waits(on)),
+            Undecided { why: Some(why), .. } => Err(in_doubt(check, node, why)),
+            Undecided { why: None, .. } => Ok(Cased::Missing),
         };
     }
     // Every token some case chose, in the order of the scope; in each

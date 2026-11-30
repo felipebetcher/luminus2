@@ -159,6 +159,19 @@ pub(super) fn deferred(
     from: Option<Held>,
     on: Unknown,
 ) -> Stopping<Answer> {
+    deferred_typed(check, node, (type_, None), from, on)
+}
+
+/// As `deferred`, the first field of the place of its moves, the token,
+/// of the type `first` where it is given: the request as asked, where no
+/// binder of a call is asked again to give its type.
+pub(super) fn deferred_typed(
+    check: &mut Tokens<'_>,
+    node: Node,
+    (type_, first): (Value, Option<Value>),
+    from: Option<Held>,
+    on: Unknown,
+) -> Stopping<Answer> {
     let at = at_node(node);
     let Some(statement) = reservable_for_moves(check) else {
         return Ok(match from {
@@ -167,15 +180,12 @@ pub(super) fn deferred(
         });
     };
     // What it claims: the token it chose; or, blocked, the token the
-    // claim before it holds, after it; or, where that claim holds none,
-    // what its own type may come to.
+    // claim before it holds, after it; or, where that claim holds none or
+    // no claim blocks it, what its own type may come to.
     let token = match &from {
         Some(held) => Some(held.clone()),
         None => match read(check, type_)? {
-            Some(asked) => match blocking(check, node, &asked)? {
-                Some((_, held)) => held,
-                None => return Err(luminus_rules::Wrong::Malformed.into()),
-            },
+            Some(asked) => blocking(check, node, &asked)?.and_then(|(_, held)| held),
             None => return Err(luminus_rules::Wrong::Malformed.into()),
         },
     };
@@ -190,7 +200,7 @@ pub(super) fn deferred(
         names: [token_name, _],
         until,
         mark,
-    } = keep_moves(check, statement, moves, on, at)?;
+    } = keep_moves(check, (statement, first), moves, on, at)?;
     check.claim(Claim {
         token,
         type_: claimed_type,
@@ -929,14 +939,20 @@ fn reservable_for_moves(check: &Tokens<'_>) -> Option<luminus_rules::StatementDe
 /// O(1) beside the types written.
 fn keep_moves(
     check: &mut Tokens<'_>,
-    statement: luminus_rules::StatementDepth,
+    (statement, first): (luminus_rules::StatementDepth, Option<Value>),
     mut moves: Moves,
     on: Unknown,
     at: At,
 ) -> Stopping<MovesKept> {
-    let first = crate::checked::unknown_type(check, at)?;
-    let first_type = check.value(&first)?;
-    check.given_up(first);
+    let first_type = match first {
+        Some(first) => first,
+        None => {
+            let first = crate::checked::unknown_type(check, at)?;
+            let first_type = check.value(&first)?;
+            check.given_up(first);
+            first_type
+        }
+    };
     let expected = place_type(check, first_type, at)?;
     // The moves stand in front of the statement, as the moves the search
     // writes at once do: their part is marked there.

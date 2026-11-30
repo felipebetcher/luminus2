@@ -482,14 +482,14 @@ fn decided(
             "the two are not of one type, and no equation of them can be stated".to_string(),
         ));
     };
-    let why = match prove(check, node, goal)? {
+    let (why, waited) = match prove(check, node, goal)? {
         Ready::Now(Proved::Yes(proof)) => return Ok(Same::Proved(proof)),
         Ready::Now(Proved::Stopped(budget)) => return Ok(Same::Stopped(budget)),
-        Ready::Now(Proved::No(why)) => why,
+        Ready::Now(Proved::No(why)) => (why, None),
         Ready::Waits(on) if !apart => return Ok(Same::Waits(on)),
         // Asked whether they are apart, one not proved the same is asked
-        // that next, and a wait there is a doubt.
-        Ready::Waits(_) => String::new(),
+        // that next: proved apart, the wait does not matter.
+        Ready::Waits(on) => (String::new(), Some(on)),
     };
     if !apart {
         return Ok(Same::Doubt(why));
@@ -498,10 +498,11 @@ fn decided(
     else {
         return Ok(Same::Doubt(why));
     };
-    Ok(match prove(check, node, not)? {
-        Ready::Now(Proved::Yes(_)) => Same::Apart,
-        Ready::Now(Proved::Stopped(budget)) => Same::Stopped(budget),
-        Ready::Now(Proved::No(_)) | Ready::Waits(_) => Same::Doubt(why),
+    Ok(match (prove(check, node, not)?, waited) {
+        (Ready::Now(Proved::Yes(_)), _) => Same::Apart,
+        (Ready::Now(Proved::Stopped(budget)), _) => Same::Stopped(budget),
+        (Ready::Waits(on), _) | (Ready::Now(Proved::No(_)), Some(on)) => Same::Waits(on),
+        (Ready::Now(Proved::No(_)), None) => Same::Doubt(why),
     })
 }
 

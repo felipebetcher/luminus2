@@ -10,9 +10,9 @@
 //! - each use of a local, with the event it stands at: its own, or for
 //!   a part walked later (`Check::resumed`), the `Part` that stands for
 //!   that part where it was marked;
-//! - each local a pattern bound as a field of another, with the event of
-//!   the binding: a use of the other through that field since is a use of
-//!   it, as the count sends it there;
+//! - the binding of each local, and each local a pattern bound as a
+//!   field of another, with where the binding stands: a use of the other
+//!   through that field since is a use of it, as the count sends it there;
 //! - the `match`es whose branches are open where the log ends, with the
 //!   event of each branch, and as they were where each part walked later
 //!   was marked (`later`), for a search answered there (`standing_at`).
@@ -21,7 +21,10 @@
 //! the moves of a request that waited (`waiting.rs`), stands where that
 //! part was marked, before where a later search stands though it was
 //! logged after; and so does a claim on a token, at the mark of the moves
-//! it waits for (`on_the_path`).
+//! it waits for (`on_the_path`), and a binding. Two events are ordered by
+//! where they stand, then by when they were logged (`Order`): a token a
+//! request's moves took in their place was used before a token bound
+//! after the request's statement, so the two were never in hand together.
 //!
 //! **It is valid for a part of the log, and knows which.** It keeps how
 //! many events it read and the stamp of the last (`read`, `stamp`). The
@@ -79,6 +82,13 @@ use crate::checker::Checker;
 /// of each of its branches.
 type Open = (u32, Vec<u32>);
 
+/// Where an event stands in the order the count reads the log: the event
+/// it stands at, the mark of the part walked later it is of, then its own
+/// among the events of that part. A use or a binding of a part walked
+/// later, as the moves of a request that waited, stands before what
+/// follows that part's mark, though it was logged after.
+pub type Order = (u32, u32);
+
 /// The search's index of the log (the top of the module).
 #[derive(Default)]
 pub(crate) struct Index {
@@ -86,9 +96,10 @@ pub(crate) struct Index {
     read: u32,
     stamp: u32,
     uses: Map<Local, Vec<(u32, u32)>>,
-    /// The event that bound each local the log binds.
-    bound: Map<Local, u32>,
-    fields_out_of: Map<Local, (Local, u32, u32)>,
+    /// Where the binding of each local the log binds stands
+    /// (`Order`).
+    bound: Map<Local, Order>,
+    fields_out_of: Map<Local, (Local, u32, Order)>,
     open: Vec<Open>,
     /// The `match`es open where each part walked later was marked, by
     /// the event that stands for it.
@@ -179,14 +190,16 @@ impl Index {
                 field,
                 of: Some(of),
             } => {
-                self.fields_out_of.insert(local, (of, field, at));
-                self.bound.insert(local, at);
+                let order = (stands_for_later(check, at).unwrap_or(at), at);
+                self.fields_out_of.insert(local, (of, field, order));
+                self.bound.insert(local, order);
                 Undo::Field(local)
             }
             LoggedEvent::Bound {
                 local, of: None, ..
             } => {
-                self.bound.insert(local, at);
+                let order = (stands_for_later(check, at).unwrap_or(at), at);
+                self.bound.insert(local, order);
                 Undo::Bound(local)
             }
             LoggedEvent::Branches => {
@@ -262,7 +275,7 @@ impl Index {
         local: Local,
         path: &[u32],
         whole: bool,
-        before: Option<u32>,
+        before: Option<Order>,
     ) -> Option<Spot> {
         let (mut local, mut path, mut after) = (local, path.to_vec(), None);
         loop {
@@ -275,21 +288,22 @@ impl Index {
         }
     }
 
-    /// As `spent`, of the uses of the local itself, those after the event
-    /// `after` and before the event `before` alone where each is given.
+    /// As `spent`, of the uses of the local itself, those that stand after
+    /// `after` and before `before` alone where each is given.
     fn spent_after(
         &self,
         check: &Checker<'_>,
         local: Local,
         path: &[u32],
         whole: bool,
-        (after, before): (Option<u32>, Option<u32>),
+        (after, before): (Option<Order>, Option<Order>),
     ) -> Option<Spot> {
         let uses = self.uses.get(&local)?;
         'uses: for &used in uses.iter().rev() {
             let event = used.0;
-            if after.is_some_and(|after| event <= after)
-                || before.is_some_and(|before| event >= before)
+            let order = (used.1, event);
+            if after.is_some_and(|after| order <= after)
+                || before.is_some_and(|before| order >= before)
                 || !self.on_the_path(used)
                 || !counted(check, event)
             {
@@ -385,20 +399,20 @@ pub fn spent(check: &mut Checker<'_>, local: Local, path: &[u32]) -> Option<Spot
     })
 }
 
-/// The event that bound a local, where the log binds it; none for one
-/// bound before the log of the definition in work began.
-pub fn bound_at(check: &mut Checker<'_>, local: Local) -> Option<u32> {
+/// Where the binding of a local stands (`Order`), where the log binds it;
+/// none for one bound before the log of the definition in work began.
+pub fn bound_at(check: &mut Checker<'_>, local: Local) -> Option<Order> {
     asked(check, |index, _| index.bound.get(&local).copied())
 }
 
-/// As `spent`, of a use logged before the event `before`: tokens a look
+/// As `spent`, of a use that stands before `before`: tokens a look
 /// takes together are in hand together where none was used before the
 /// last of them was bound, as the rules' look asks (`luminus_checker_search`, `token_facts.rs`).
 pub fn spent_before(
     check: &mut Checker<'_>,
     local: Local,
     path: &[u32],
-    before: u32,
+    before: Order,
 ) -> Option<Spot> {
     asked(check, |index, check| {
         index.spent(check, local, path, true, Some(before))

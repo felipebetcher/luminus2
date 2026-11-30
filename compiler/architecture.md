@@ -1444,8 +1444,7 @@ the comparisons on it asked at last and its defaults given, the step asked
 again, and LUS2002 for that unknown where pressing fixes nothing, as Lean
 elaborates with `postpone := .no`. The other steps that still press have
 no place to wait in yet, and press where the text would have them wait:
-the write that starts a cell, a move's proof and the measure
-(`scratchpad/specification/failing.md`).
+a move's proof and the measure (`scratchpad/specification/failing.md`).
 
 The checker reads a member of another block as it was proposed, and
 every such read goes through one function of the rules, which keeps the
