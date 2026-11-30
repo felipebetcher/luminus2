@@ -88,3 +88,42 @@ a parameter of a former of the cycle, which the code refuses.
 **Verdict: partial.** No code for a local function. A call of the
 definition inside its own body is read by its parameters only where it
 is one application with nothing over it; a projection of it refuses.
+
+### `syntax.md#functions/what-no-lambda-captures`
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 828-831: no variable whose type `Objective` refutes or does not decide (`In`, `Acquires`, `Releases`, a type with one in a field) is captured, LUS4028 | `count/src/replay/captured.rs:66-86`: the captured type judged by `Judgment::Capturable` (`conversion/src/judgment.rs`), a fault `CaptureOfFactNotObjective` where it does not hold | `tests/judgments/capture.lus` |
+| 831: a mention in the body | `count/src/log.rs:2266-2285` (`captured`, called by the rule of a variable, `typing/src/forms.rs:2116`): a local made before the innermost lambda, outside a type position | `tests/judgments/capture.lus` |
+| 831: a mention in what the checker solved there | the same rule of a variable, run by the driver of a finished term over a solution (architecture, Unknowns) | `syntax-functions-what-no-lambda-captures.lus`: `need(v)` with `seen: In(v) = _` left out inside a lambda, LUS4028 |
+| 832: in a lambda of any kind | `captured` reads the innermost lambda whatever its kind (`log.rs:2267`) | `tests/judgments/capture.lus` (one that runs, one erased) |
+| 832: in a local function of any kind | the same: a local function is a lambda to the count | `syntax-functions-what-no-lambda-captures.lus`: `g = function (n: u64) -> u64 { keep(v, seen); n }` LUS4028 |
+| 835-836: a capture is a path; `pair.n` captures that field alone | `log.rs:2290-2294` (`capture_narrowed`), called at `typing/src/forms.rs:1154` | `tests/judgments/capture_by_path.lus`, `capture_by_a_longer_path.lus` |
+| 837-838: the type judged by `Objective`, what is captured held at `ghost`, so a token counts as objective | `Judgment::Capturable` walks the parts as `Objective` does, a `tracked` former capturable by its class (`judgment.rs:26-44`, the module comment; the arm at :866 read) | not probed |
+| 839-841: a part the judgment does not decide (a type variable, an application of one, a stuck call) is asked of `Capturable` | `captured.rs:52` (`JudgedFacts::Among(capture.environment)`): the facts among the locals of the environment | `tests/judgments/capture.lus` (`generic`, `open`) |
+| 842: what the lambda binds inside counts as its binders | `log.rs:2270` (`made_since(lambda.locals)`) | `tests/judgments/capture.lus` |
+| 842-845: a mention in a type position is no capture: a binder's type, a lambda's or local function's type, a result type, a `match`'s motive and branch hypotheses, the types of a `cast`, the family of an `ap` | `log.rs:2253-2259` (`enter_type`), called from 26 places of `typing` (`binders.rs:633,650,758`, `matching.rs:1231,1306,1702,2037,2269`, `forms.rs:1280,1308,1927,2006`, `equality.rs:294` (`cast`), `join.rs`, `cells.rs`, `cell_views.rs`, `tags.rs`). **The family of an `ap`** is entered by `enter_erased` (`equality.rs:306`), not `enter_type`, so a mention there is a capture. `ap` is written only by the checker, along a `match` on `Equal` whose family is the motive; a lambda as family is a lambda of its own, erased with a sort for result, which captures anything by the next rule, so the difference may never show. **The proof of a `cast`** is inside `enter_type` (`equality.rs:294` to the `leave` at :94), which the text does not list | `syntax-functions-what-no-lambda-captures.lus`: a `match` on a proof made from `seen` inside a lambda is LUS4028, so a scrutinee is not walked as a type |
+| 845-847: a hole decided inside mentions only what its goal and its hypotheses mention | not found: no code in `captured.rs` or `log.rs` reads a decided hole; a decided proof is a term the checker writes, walked by the rule of a variable where it names a local | not probed |
+
+**Verdict: partial.** The family of an `ap` is walked as erased and not
+as a type position, against the list of 843-845; no probe could show the
+difference. The proof of a `cast` is walked as a type position, which
+the list does not name. "A hole decided inside mentions only what its
+goal and hypotheses mention" was not found in code.
+
+### `syntax.md#functions/capture-by-the-result`
+
+| Case (syntax.md) | Code | Probe |
+|---|---|---|
+| 851-856: an erased lambda whose result is objective, decided under its binders, captures anything | `count/src/replay/captured.rs:55-67`: kind `Erased` and `Objective` of the result (`capture.result`, set by `lambda_result`, `log.rs:2318-2327`) with the environment's facts, then `continue` | `tests/judgments/capture.lus` (`refutes`) |
+| 856: so a refutation `Not(P)` captures freely | the same: `Empty` is objective | `tests/judgments/capture.lus` (`refutes`) |
+| 851 (by contrast): an erased lambda whose result is not objective captures by the rules above | `captured.rs:55-67` falls through to `Capturable` | `syntax-functions-capture-by-the-result.lus`: an erased lambda giving `In(v)` that captures `seen` is LUS4028 |
+| 857-858: a lambda that runs captures by the rules above even where it gives a proposition | `captured.rs:55`: only `Kind::Erased` takes the exemption | `syntax-functions-capture-by-the-result.lus` (`gives_proposition`), LUS4028 |
+
+The result is judged with the facts of the environment the capture
+stands in (`JudgedFacts::Among`, :52), not with no fact: a fact
+`Objective(T)` in scope makes a result `T` objective. The text says
+"decided under its binders"; whether a fact of the scope counts is not
+said.
+
+**Verdict: whole.**

@@ -1,0 +1,41 @@
+// syntax.md, Functions, What no lambda captures (828-849): a mention of a
+// fact in the proof of a `match` on an equality inside a lambda.
+// A `match` on a proof of `Equal` is a `cast` along an `ap` (theory.md,
+// Cast); the text names "the types of a `cast` and the family of an
+// `ap`" as type positions, not the proof.
+(View, In) = std.atomic;
+apply = function (f: function (x: u64) -> u64, x: u64) -> u64 { f(x) };
+external same_by: function (v: ghost View, seen: In(v), a: u64, b: u64) -> Equal(a, b);
+Holder = type (n: u64) { Hold(value: u64) };
+
+// The proof is a call that mentions `seen`: a capture of an `In`,
+// LUS4028 by the text.
+through_proof = function (v: ghost View, seen: In(v), a: u64, b: u64, held: Holder(a)) -> u64 {
+    apply(f = function (y) {
+        moved: Holder(b) = match same_by(v, seen, a, b) { .Reflexivity { held } };
+        y
+    }, x = 1) // expected LUS4028
+};
+
+// The same mention outside the `match`, as a statement of the lambda:
+// LUS4028.
+outside = function (v: ghost View, seen: In(v), a: u64, b: u64) -> u64 {
+    apply(f = function (y) {
+        proof: ghost Equal(a, b) = same_by(v, seen, a, b);
+        y
+    }, x = 1) // expected LUS4028
+};
+
+// 831: "in what the checker solved there": a binder left out that the
+// checker fills with `seen` inside the lambda.
+need = function (v: ghost View, seen: In(v) = _) -> u64 { 1 };
+solved = function (v: ghost View, seen: In(v)) -> u64 {
+    apply(f = function (y) { need(v); y }, x = 1) // expected LUS4028
+};
+
+// 832: in a local function of any kind.
+keep = function (v: ghost View, seen: In(v)) { };
+local = function (v: ghost View, seen: In(v)) -> u64 {
+    g = function (n: u64) -> u64 { keep(v, seen); n }; // expected LUS4028
+    g(n = 1)
+};
