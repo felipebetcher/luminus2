@@ -134,9 +134,11 @@ fn named_by_its_own_rule(statement: Statement<'_>, value: Node) -> bool {
 /// `pattern = e; rest` is `match e { pattern { rest } }`, and with
 /// `else { branches }` it is `match e { pattern { rest } branches }`
 /// (`language/syntax.md`, Blocks, Patterns in a binding). The rest is
-/// the rest of the block, to its `}`; where the block has no value the
-/// `match` stands as its last statement. `names` takes the bindings by a
-/// name, and otherwise those by any other pattern.
+/// the rest of the block, to its `}`, its end included: the `match` is the
+/// last expression of the block, with no `;`, so where the block has no
+/// value a branch with none makes the value the block's end made, where
+/// the names the pattern binds are in scope. `names` takes the bindings by
+/// a name, and otherwise those by any other pattern.
 ///
 /// Left out: a value that may be a module, since "a module has no type
 /// that can be written, so it stands only where none is asked: the right
@@ -186,7 +188,7 @@ pub fn bindings(tree: &SyntaxTree, roots: &[&str], exits_wanted: bool, names: bo
             let Some(block) = parents[node.index()] else {
                 continue;
             };
-            let Expression::Block { has_value, .. } = statement.expression(block) else {
+            let Expression::Block { .. } = statement.expression(block) else {
                 continue;
             };
             let StatementForm::Binding {
@@ -240,7 +242,7 @@ pub fn bindings(tree: &SyntaxTree, roots: &[&str], exits_wanted: bool, names: bo
                     pieces.push(text(" "));
                 }
             }
-            pieces.push(text(if has_value { "}" } else { "};" }));
+            pieces.push(text("}"));
             sites.push(Site {
                 statement: index,
                 more: 0,

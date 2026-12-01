@@ -842,8 +842,9 @@ erased.
 Where a binder of that type is of a type of class `tracked` that is not known
 yet, the lambda is read once the rest of its statement is, the search for
 tokens among it, since a token of the statement may fix it; one still not
-known then is its environment (below). A pattern the statement binds takes
-the value apart after that, so it opens what the environment fixed.
+known then is its environment (below). A pattern the statement binds, and
+the rows of a `match` whose scrutinee holds the lambda, take the value apart
+after that, so they open what the environment fixed.
 Its parameter list is positional: each entry is a name or a pattern, and the
 lambda names its binders as it likes, in the order of its type, whatever
 kind of function it is: its list declares new names and gives none. An
@@ -1005,6 +1006,13 @@ so is `absurd()` of the prelude, whose erased `Empty` binder is a hole the
 contradiction decides. It compiles to nothing (rule 5 of
 [Rules](theory.md#rules)), and its class is not known, so it stands in a type
 and in an erased function too (rule 6 of [Rules](theory.md#rules)).
+
+**The scrutinee.** The scrutinee is a statement of its own, as the value of a
+binding by a pattern is ([Blocks](#blocks)): what its statement fixes where it
+ends is fixed before the rows take it apart, the requests that wait for that
+end ([The search for tokens](tokens.md#the-search-for-tokens)), the defaults
+of the binders it leaves out, and the environment of a lambda in it
+([Lambdas](#lambdas)).
 
 **The motive.** The result type is the expected type. With none, it is an
 unknown made outside the `match`, which a branch solves when the type of its
@@ -1280,7 +1288,10 @@ adds the old `x` to `a`.
 unify with the type of `e` (LUS2014 otherwise). `pattern = e else { branch* };
 rest` is `match e { pattern { rest } branch* }`: the branches after `else`
 cover the other constructors, and each is a value of the enclosing block.
-Everything of [`match`](#match) holds of both.
+The rest runs to the `}` of the block, its end included: where the block has
+no value, the `match` is its last expression, and a branch with no value is
+the value the end of the block makes, with the names the pattern binds in
+scope. Everything of [`match`](#match) holds of both.
 
 ### Where paths meet
 

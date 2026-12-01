@@ -1,0 +1,65 @@
+//~ RULE syntax.md#match/the-scrutinee
+// The scrutinee of a `match` is a statement of its own: what its statement
+// fixes where it ends is fixed before the rows take it apart, as the value
+// of a binding by a pattern is before the rest of its block.
+
+(Effects, open_heap, close_heap) = std.effects;
+(Allocator, malloc) = std.memory;
+
+// A default it leaves out is given before the row: `make`'s `state` is the
+// `Heap` in scope, taken before `close_heap` takes it in the row.
+Box = type (A: Allocator = malloc, instance: A.Instance = A.home(.())) { (count: u64) };
+external make: function (A: constant Allocator = malloc, instance: A.Instance = A.home(.()), state: A.State(instance))
+    -> (state, made: Box(A = A, instance = instance));
+external drop: function (A: constant Allocator = _, instance: A.Instance = _, state: A.State(instance), box: Box(A = A, instance = instance))
+    -> (state);
+made_and_dropped = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
+    open_heap();
+    match make().made {
+        b {
+            drop(box = b);
+            close_heap();
+        }
+    }
+};
+
+// A request that waits for the end of its statement is answered before the
+// row: `count` takes `rest`, which the row does not leave.
+external Tok: tracked Type;
+#[instance]
+external no_mask_of_tok: NoMask(Tok);
+external count: tracked function (list: tracked List(Tok) = _) -> (list: tracked List(Tok));
+counted = tracked function (list: tracked List(Tok)) -> (nodes: tracked List(Tok)) {
+    match list {
+        .Nil { (nodes = .Nil) }
+        .Prepend(entry, rest) {
+            match count() { (list = back) { (nodes = .Prepend(entry, back)) } }
+        }
+    }
+};
+
+// A name a row gives the scrutinee binds it as `name = e;` binds its value:
+// the loop it is takes and gives back `steps` where the name holds it.
+Count = free type { None, More(less: Self) };
+Steps = tracked type (n: Natural) { Made };
+external step: tracked function (n: Natural = _, steps: Steps(n) = _) -> (steps: Steps(n));
+external done: tracked function (n: Natural = _, steps: Steps(n) = _);
+walked = tracked function (n: Count, steps: Steps(0)) -> Count {
+    m = n;
+    match loop walk {
+        match m {
+            .None { m }
+            .More(less) {
+                mutable m = less;
+                step();
+                rest = walk();
+                .More(less = rest)
+            }
+        }
+    } {
+        counted {
+            done();
+            counted
+        }
+    }
+};

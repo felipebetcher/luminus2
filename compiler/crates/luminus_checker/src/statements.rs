@@ -611,8 +611,7 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                 _ => {
                     // The binding is the `match` whose first row goes on
                     // with the rest of the block (`expression.rs`, `case_on`).
-                    let typed =
-                        crate::expression::scrutinee_walked(check, value, Some(pattern), true)?;
+                    let typed = crate::expression::scrutinee_walked(check, value, Some(pattern))?;
                     let scrutinee = check.value(&typed)?;
                     let mut writing = writing(check)?;
                     writing.new_statement();

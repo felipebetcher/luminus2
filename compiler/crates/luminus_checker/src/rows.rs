@@ -218,6 +218,9 @@ pub(crate) struct Rows {
     /// its uses count where it stands then. One that stood where nothing
     /// is counted stands again.
     root: Option<Typed<Inferable>>,
+    /// What `root` holds: the scrutinee as walked, or what the rule of a
+    /// split handed back to its default branch.
+    root_is: Root,
     /// The place each place is a field of, with the name of the field,
     /// and how each place that was split is taken apart: what the value
     /// no row takes is written from (`witness`).
@@ -240,6 +243,18 @@ pub(crate) struct Rows {
     /// Of a `match` on an address, the address as written, its value and
     /// its type: a name of the scrutinee names it (`tags.rs`).
     address: Option<(Value, Value)>,
+}
+
+/// What the scrutinee the rows hold is (`Rows::root`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Root {
+    /// The value as walked: a name a row gives it binds it as a binding
+    /// by a name binds its value, `match e { n { .. } }` as `n = e;`.
+    Walked,
+    /// The value the rule of a split hands back to its default branch,
+    /// out of the program where the scrutinee is: a name of it holds it
+    /// as the rule does.
+    HandedBack,
 }
 
 /// The join point of a body that several leaves take: its name, the
@@ -335,6 +350,7 @@ pub(crate) fn written<'s>(
         scrutinee,
         untaken: true,
         root: Some(scrutinee_apart(root)?),
+        root_is: Root::Walked,
         from: Map::default(),
         taken: Map::default(),
         joins: Map::default(),
@@ -522,8 +538,14 @@ impl Rows {
         // its class alone would not: a `ghost type` is read by its fields
         // under `tracked` (`language/theory.md`, The class), and a value
         // out of the program, as a `ghost` scrutinee a default branch is
-        // handed back, is named out of it.
+        // handed back, is named out of it. The scrutinee as walked is
+        // bound as a binding by a name binds its value, by no mark it
+        // does not write (`language/syntax.md`, Blocks, Bindings): its
+        // walk counts where the name holds it, as code.
+        let walked =
+            matches!(at, Stands::Root) && self.root.is_some() && self.root_is == Root::Walked;
         let mark = match value {
+            _ if walked => None,
             Value::Local(_) if check.waits_on(type_)?.is_some() => None,
             Value::Local(local) => {
                 let held = check.held_local(local)?;
@@ -1337,7 +1359,9 @@ impl Rows {
                     ..
                 },
                 Some(_),
-            ) if check.state.locals().contains_key(&local) => Some(self.root.take()),
+            ) if check.state.locals().contains_key(&local) => {
+                Some((self.root.take(), self.root_is))
+            }
             // A name of a `match` on an address names the address: the
             // value in the cell is no use of anything.
             (
@@ -1354,7 +1378,10 @@ impl Rows {
                     at: Stands::Root, ..
                 },
                 Some(given_back),
-            ) => Some(self.root.replace(given_back)),
+            ) => {
+                let held = self.root.replace(given_back);
+                Some((held, std::mem::replace(&mut self.root_is, Root::HandedBack)))
+            }
             _ => None,
         };
         let expected = offer.expected;
@@ -1367,8 +1394,9 @@ impl Rows {
         });
         check.leave_unreached(dead);
         self.dead -= dead;
-        if let Some(root) = root {
+        if let Some((root, root_is)) = root {
             self.root = root;
+            self.root_is = root_is;
         }
         Ok(BranchPart { names, body: body? })
     }

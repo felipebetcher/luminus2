@@ -517,9 +517,7 @@ not reduced to a program of `tests/`:**
 known yet" at a binding with `else` whose branch is a `match` with no
 branch, `arc.lus` 414, `linked_list.lus` 498, 643 (the message of
 `elaboration/nothing_fixes.lus`), at `halves.lus` 96, the `match` on
-what `spawn` made, read now that the thread's state checks, and at `halves.lus` 81, where the proof
-`long: length(items) == n` the call of `sum_of` leaves out reads the
-`items` the token found fixes; "Malformed", `array_list.lus` 671 (the
+what `spawn` made, read now that the thread's state checks; "Malformed", `array_list.lus` 671 (the
 mend of `clear`) and `lanes.lus` 260; "an unknown given a value it may
 not hold", `system.lus` 477, 1538; "a value whose argument is not of the
 type of its binder", `array_list.lus` 797, and `stream.lus` 462 at the

@@ -2341,7 +2341,7 @@ fn match_<'s>(
         .clone()
         .find_map(|branch| check.state.statement().branch(branch))
         .map(|branch| branch.pattern);
-    let typed = scrutinee_walked(check, scrutinee, first, false)?;
+    let typed = scrutinee_walked(check, scrutinee, first)?;
     let value = check.value(&typed)?;
     match_on(check, node, scrutinee, branches, (typed, value), expected)
 }
@@ -2354,16 +2354,16 @@ fn match_<'s>(
 /// The rows decide where the scrutinee stands: a split looks at it, a
 /// name binds it, and the default branch is given it back. So it is
 /// walked apart, and its uses count where the rows take it; one that
-/// gives a new value is bound first. Where the rows go on with the rest
-/// of the block they cannot wait for the type they read: what the
-/// statement left open is filled first, as at its end, so a lambda that
-/// waited for its statement, and its environment, fix that type
-/// (`language/syntax.md`, Lambdas).
+/// gives a new value is bound first. The scrutinee is a statement of its
+/// own (`language/syntax.md`, `match`, The scrutinee): what its statement
+/// fixes where it ends is fixed before the rows take it apart, the
+/// requests that wait for that end, the defaults, and a lambda that
+/// waited for its statement with its environment (Lambdas). So the rows
+/// of a `match` read the value as the rest of a binding does.
 pub(crate) fn scrutinee_walked<'s>(
     check: &mut Walking<'s>,
     scrutinee: Node,
     first: Option<Node>,
-    goes_on: bool,
 ) -> Stopping<Typed<luminus_rules::terms::Inferable>> {
     let path = refined_path(check, scrutinee)?;
     let began = check.began();
@@ -2373,9 +2373,7 @@ pub(crate) fn scrutinee_walked<'s>(
         (None, Some(pattern)) => crate::statements::taken_apart(check, scrutinee, pattern),
         (None, None) => infer(check, scrutinee),
     })?;
-    if goes_on && check.waits_on(walked.type_())?.is_some() {
-        crate::ends::settle_statement(check, since)?;
-    }
+    crate::ends::settle_statement(check, since)?;
     front::named_with_its_type(check, scrutinee, began, walked)
 }
 

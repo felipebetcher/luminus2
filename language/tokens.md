@@ -144,7 +144,8 @@ as `state: A.State(instance)` while the default of `A` has not come in, is a
 request only once its type is a token's: it is answered then, where it stood,
 as above, and where its type holds no token it is a binder left out as any
 other, which its default fills. A call bound in front of its statement is a statement of its own
-([Blocks](syntax.md#blocks)). In one call a request that exactly one candidate
+([Blocks](syntax.md#blocks)), and so is the scrutinee of a `match`
+([`match`](syntax.md#match), The scrutinee). In one call a request that exactly one candidate
 answers is taken first, and this repeats until no request is left that one
 candidate answers; the rest are then answered as above. Among the requests
 taken, a request of a fixed part takes its part before a request of the call
