@@ -188,7 +188,10 @@ where the attempt would pop it (`Context::pop`), so a rule a driver dropped betw
 nothing open past it and nothing the attempt wrote is read after it. An attempt is a closure (`attempt`, `Tried`): what
 it keeps comes out as it is, and of one given up only what is `Leaves`,
 a type that holds no value of the region, so nothing the attempt made is
-read after it is gone.
+read after it is gone. A search that holds several open across a loop
+takes a stack of them that a closure ends (`attempts`); the raw attempt
+is private to `luminus_checker_state`, `checker.rs`, so none is left
+open on a path that returns early.
 
 **Visibility** is two lookups and nothing else. A name of another module
 is read through `Module::field` (`luminus_names`, `names.rs`), which answers LUS1005 for

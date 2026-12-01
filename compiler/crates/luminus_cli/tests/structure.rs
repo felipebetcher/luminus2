@@ -1489,8 +1489,9 @@ const DECIDERS: &[Decider] = &[
     ),
     // An attempt is a closure (`luminus_checker_state`, `checker.rs`, `attempt`): given up, only
     // what is `Leaves` leaves it, so no value it made is read after (unit
-    // 28: three deciders answered a failure that held such values). A
-    // raw attempt is held open only where a closure cannot hold it.
+    // 28: three deciders answered a failure that held such values). The
+    // raw attempt is private to its module; a search that holds several
+    // open across a loop takes a stack that a closure ends (`attempts`).
     (
         "begin_attempt(",
         "luminus_checker",
@@ -1500,9 +1501,8 @@ const DECIDERS: &[Decider] = &[
                 "the one attempt, a closure",
             ),
             (
-                "luminus_checker_tokens/src/stages.rs free answer_all",
-                "a stack of choices, each an attempt open across the loop that takes the next; \
-                 what leaves one given up is the loop's place in it",
+                "luminus_checker_state/src/checker.rs method begin",
+                "an attempt on the stack `attempts` lends its body, which ends every one it holds",
             ),
         ],
     ),

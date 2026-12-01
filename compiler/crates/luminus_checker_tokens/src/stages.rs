@@ -25,8 +25,7 @@ use luminus_checker_asking::unify::{
 use luminus_checker_report::blame::blame;
 use luminus_checker_search::deciders::{Decision, When};
 use luminus_checker_state::checker::Reading as _;
-use luminus_checker_state::checker::{Stop, Stopping};
-use luminus_checker_state::layer::CheckerLayer;
+use luminus_checker_state::checker::{Stop, Stopping, Tried};
 use luminus_checker_state::unknowns::{Purpose, TakenUpBy, Waiting, Waits};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::Place;
@@ -472,93 +471,87 @@ pub fn propositions_with_unknowns(check: &mut Tokens<'_>, since: usize) -> Stopp
 /// proposition, so the depth is no nesting.
 pub(crate) fn answer_all<'s>(check: &mut Tokens<'s>, open: &[(Unknown, Value)]) -> Stopping<bool> {
     // For each proposition answered so far: what may answer it, the next
-    // of those to try, and the attempt the one taken was made in.
-    struct Choice<'s> {
+    // of those to try, and whether the one taken holds an attempt open.
+    struct Choice {
         found: Vec<(Value, Value)>,
         next: usize,
-        trial: Option<
-            luminus_checker_state::checker::Attempt<'s, <Tokens<'s> as CheckerLayer<'s>>::Mark>,
-        >,
+        tried: bool,
     }
-    let mut choices: Vec<Choice<'s>> = Vec::with_capacity(open.len());
-    loop {
-        let at = choices.len();
-        if at == open.len() {
-            for choice in choices.into_iter().rev() {
-                if let Some(trial) = choice.trial {
-                    luminus_checker_state::checker::keep(check, trial);
-                }
-            }
-            return Ok(true);
-        }
-        let (unknown, type_) = open[at];
-        if check.writer().solution(unknown).is_some() {
-            choices.push(Choice {
-                found: Vec::new(),
-                next: 0,
-                trial: None,
-            });
-            continue;
-        }
-        let found = in_own_scope(check, unknown, |check, own| candidates(check, own, type_))??;
-        choices.push(Choice {
-            found,
-            next: 0,
-            trial: None,
-        });
-        // Take the next choice that fits at the top, giving up the choices
-        // below it that have none left.
+    let answered = luminus_checker_state::checker::attempts(check, |check, attempts| {
+        let mut choices: Vec<Choice> = Vec::with_capacity(open.len());
         loop {
-            let Some(top) = choices.last_mut() else {
-                return Ok(false);
-            };
-            if let Some(trial) = top.trial.take() {
-                luminus_checker_state::checker::give_up(check, trial);
+            let at = choices.len();
+            if at == open.len() {
+                return Ok(Tried::Kept(()));
             }
-            let (unknown, type_) = open[choices.len() - 1];
-            let top = choices.last_mut().ok_or(Wrong::malformed())?;
-            let Some(&(value, held)) = top.found.get(top.next) else {
-                choices.pop();
+            let (unknown, type_) = open[at];
+            if check.writer().solution(unknown).is_some() {
+                choices.push(Choice {
+                    found: Vec::new(),
+                    next: 0,
+                    tried: false,
+                });
                 continue;
-            };
-            top.next += 1;
-            let trial = luminus_checker_state::checker::begin_attempt(check);
-            // A choice a rule refuses, or whose wakes refuse, is given
-            // up, and so is one that waits where the statement ends: the
-            // next is tried, and what stays open is said where the
-            // definition ends.
-            let fits = in_own_scope(check, unknown, |check, _| {
-                Ok::<_, Stop>(
-                    luminus_checker_asking::unify::fit(check, held, type_)
-                        .refused_as_none()?
-                        .is_some()
-                        && check
-                            .solve_to(unknown, value, None)?
-                            .refused_as_none()?
-                            .is_some(),
-                )
-            })
-            .map_err(Stop::from)
-            .and_then(|fits| fits)
-            .and_then(|fits| match fits {
-                true => Ok(drain(check).refused_as_none()?.is_some()),
-                false => Ok(false),
+            }
+            let found = in_own_scope(check, unknown, |check, own| candidates(check, own, type_))??;
+            choices.push(Choice {
+                found,
+                next: 0,
+                tried: false,
             });
-            match fits {
-                Ok(true) => {
-                    choices.last_mut().ok_or(Wrong::malformed())?.trial = Some(trial);
-                    break;
+            // Take the next choice that fits at the top, giving up the
+            // choices below it that have none left.
+            loop {
+                let Some(top) = choices.last_mut() else {
+                    return Ok(Tried::GivenUp(()));
+                };
+                if std::mem::take(&mut top.tried) {
+                    attempts.give_up_last(check);
                 }
-                Ok(false) | Err(Stop::Waits(_)) => {
-                    luminus_checker_state::checker::give_up(check, trial)
-                }
-                Err(stop) => {
-                    luminus_checker_state::checker::give_up(check, trial);
-                    return Err(stop);
+                let (unknown, type_) = open[choices.len() - 1];
+                let top = choices.last_mut().ok_or(Wrong::malformed())?;
+                let Some(&(value, held)) = top.found.get(top.next) else {
+                    choices.pop();
+                    continue;
+                };
+                top.next += 1;
+                attempts.begin(check);
+                // A choice a rule refuses, or whose wakes refuse, is given
+                // up, and so is one that waits where the statement ends:
+                // the next is tried, and what stays open is said where the
+                // definition ends.
+                let fits = in_own_scope(check, unknown, |check, _| {
+                    Ok::<_, Stop>(
+                        luminus_checker_asking::unify::fit(check, held, type_)
+                            .refused_as_none()?
+                            .is_some()
+                            && check
+                                .solve_to(unknown, value, None)?
+                                .refused_as_none()?
+                                .is_some(),
+                    )
+                })
+                .map_err(Stop::from)
+                .and_then(|fits| fits)
+                .and_then(|fits| match fits {
+                    true => Ok(drain(check).refused_as_none()?.is_some()),
+                    false => Ok(false),
+                });
+                match fits {
+                    Ok(true) => {
+                        choices.last_mut().ok_or(Wrong::malformed())?.tried = true;
+                        break;
+                    }
+                    Ok(false) | Err(Stop::Waits(_)) => attempts.give_up_last(check),
+                    Err(stop) => {
+                        attempts.give_up_last(check);
+                        return Err(stop);
+                    }
                 }
             }
         }
-    }
+    })?;
+    Ok(matches!(answered, Tried::Kept(())))
 }
 
 /// Runs the stages that read the scope over the unknowns made since

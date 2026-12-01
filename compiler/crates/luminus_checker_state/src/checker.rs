@@ -691,7 +691,13 @@ pub struct LateComparison {
     pub place: Place,
 }
 
-pub struct Attempt<'s, M> {
+/// An attempt open: where the check and each layer stood as it began.
+/// Only `begin_attempt` makes one, and `keep` or `give_up` takes it; all
+/// three are private to this module, so the only attempts are those of
+/// `attempt` and of a stack of them (`attempts`), each of which ends every
+/// attempt it began on every path.
+#[must_use = "an attempt is ended by `keep` or `give_up`"]
+struct Attempt<'s, M> {
     check: Checkpoint<'s>,
     state: M,
 }
@@ -2001,8 +2007,8 @@ impl<T: Leaves, E: Leaves> Leaves for Result<T, E> {
 /// `Kept`, and taken back where it answers `GivenUp`, which is all that
 /// leaves it (`Leaves`). A diagnostic reported keeps it; a refusal gives
 /// it up (`stopped`). The one way the checker tries something it may
-/// take back, but for the places `structure.rs` lists, which hold an
-/// attempt open across a loop.
+/// take back; a search that holds several open across a loop takes a
+/// stack of them (`attempts`).
 pub fn attempt<'s, Y: CheckerLayer<'s>, T, L: Leaves>(
     check: &mut Y,
     body: impl FnOnce(&mut Y) -> Stopping<Tried<T, L>>,
@@ -2021,10 +2027,79 @@ pub fn attempt<'s, Y: CheckerLayer<'s>, T, L: Leaves>(
     }
 }
 
+/// Runs `body` with a stack of attempts it opens and gives up one at a
+/// time, as a search that backtracks over a list of choices does, the
+/// attempts of the choices taken staying open across its loop
+/// (`luminus_checker_tokens`, `stages.rs`, `answer_all`). Where `body`
+/// answers, every attempt still open is ended as `attempt` ends its one,
+/// innermost first: kept where it answers `Kept`, given up where it
+/// answers `GivenUp`, and by its stop where it stops (`stopped`). So no
+/// path leaves one open. The stack is lent to `body` and never handed out:
+/// nothing else makes one.
+pub fn attempts<'s, Y: CheckerLayer<'s>, T, L: Leaves>(
+    check: &mut Y,
+    body: impl FnOnce(&mut Y, &mut Attempts<'s, Y::Mark>) -> Stopping<Tried<T, L>>,
+) -> Stopping<Tried<T, L>> {
+    let mut stack = Attempts { open: Vec::new() };
+    let answered = body(check, &mut stack);
+    let open = stack.open;
+    match answered {
+        Ok(Tried::Kept(kept)) => {
+            for trial in open.into_iter().rev() {
+                keep(check, trial);
+            }
+            Ok(Tried::Kept(kept))
+        }
+        Ok(Tried::GivenUp(leaving)) => {
+            for trial in open.into_iter().rev() {
+                give_up(check, trial);
+            }
+            Ok(Tried::GivenUp(leaving.left()))
+        }
+        Err(mut stop) => {
+            for trial in open.into_iter().rev() {
+                stop = stopped(check, trial, stop);
+            }
+            Err(stop)
+        }
+    }
+}
+
+/// The attempts `attempts` lends its body, the last begun on top. O(1)
+/// each to begin, and what giving up takes back.
+pub struct Attempts<'s, M> {
+    open: Vec<Attempt<'s, M>>,
+}
+
+impl<'s, M> Attempts<'s, M> {
+    /// Begins an attempt on top of those open.
+    pub fn begin<L: CheckerLayer<'s, Mark = M>>(&mut self, check: &mut L) {
+        self.open.push(begin_attempt(check));
+    }
+
+    /// Gives up the attempt on top: what was done since it began is taken
+    /// back. Nothing where none is open.
+    pub fn give_up_last<L: CheckerLayer<'s, Mark = M>>(&mut self, check: &mut L) {
+        if let Some(trial) = self.open.pop() {
+            give_up(check, trial);
+        }
+    }
+
+    /// How many attempts are open.
+    pub fn len(&self) -> usize {
+        self.open.len()
+    }
+
+    /// Whether none is open.
+    pub fn is_empty(&self) -> bool {
+        self.open.is_empty()
+    }
+}
+
 /// Marks the state of the check, which holds where the writer stands
 /// (`Check::checkpoint`), of the unknowns and of the logs, to come back
 /// to.
-pub fn begin_attempt<'s, L: CheckerLayer<'s>>(check: &mut L) -> Attempt<'s, L::Mark> {
+fn begin_attempt<'s, L: CheckerLayer<'s>>(check: &mut L) -> Attempt<'s, L::Mark> {
     // What was given before the attempt wakes outside it.
     crate::unknowns::told(check.checker());
     let checkpoint = check.checker().checkpoint();
@@ -2035,7 +2110,7 @@ pub fn begin_attempt<'s, L: CheckerLayer<'s>>(check: &mut L) -> Attempt<'s, L::M
 }
 
 /// Keeps what was done since an attempt started.
-pub fn keep<'s, L: CheckerLayer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
+fn keep<'s, L: CheckerLayer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
     // What the attempt made is an entry made inside it.
     unknowns(check.checker());
     check.checker().commit(attempt.check);
@@ -2048,7 +2123,7 @@ pub fn keep<'s, L: CheckerLayer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark
 /// driver that stopped dropped between two steps, leaves nothing open
 /// past the attempt, as a statement that failed leaves nothing past
 /// itself (`CheckerState::start`).
-pub fn give_up<'s, L: CheckerLayer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
+fn give_up<'s, L: CheckerLayer<'s>>(check: &mut L, attempt: Attempt<'s, L::Mark>) {
     // What the attempt made is an entry made inside it, given up with it.
     unknowns(check.checker());
     check.back(attempt.state);
@@ -2067,7 +2142,7 @@ pub fn give_up<'s, L: CheckerLayer<'s>>(check: &mut L, attempt: Attempt<'s, L::M
 /// Ends an attempt that a stop ended: one that reported its error is
 /// kept, so the report stays with the definition that fails; one a rule
 /// refused, which no place was blamed for yet, is given up. The stop.
-pub(crate) fn stopped<'s, L: CheckerLayer<'s>>(
+fn stopped<'s, L: CheckerLayer<'s>>(
     check: &mut L,
     attempt: Attempt<'s, L::Mark>,
     stop: Stop,
