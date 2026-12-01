@@ -450,10 +450,7 @@ fn bound_by_name(check: &mut Walking<'_>, value: Node) -> Stopping<ByName> {
     }
     if !check.position_here().in_code()
         || !in_front
-        || !matches!(
-            statement.expression(value),
-            Expression::Function { body: Some(_), .. }
-        )
+        || !matches!(statement.expression(value), Expression::Function { .. })
     {
         return Ok(ByName::Value);
     }

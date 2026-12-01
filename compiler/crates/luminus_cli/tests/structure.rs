@@ -2389,7 +2389,6 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
             "CONSTANT",
             "SYMBOL",
             "EXITS",
-            "BODY",
             "UNBOUNDED",
             "VALUE",
             "MARK",

@@ -9,7 +9,8 @@
 //! (`expected`): `.(entries)` is a constructor with no name and the
 //! `Call` of its entries, in an operand of its own where it stands alone,
 //! and after an operand it is a `ConstructorStep` and that `Call`. A
-//! number, a float and a string are each a literal of that kind.
+//! number, a float and a string are each a literal of that kind. A
+//! function with no body is a function type, with no label.
 //!
 //! Time: O(the nodes of the files).
 
@@ -276,17 +277,28 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
                     parameters.map(list),
                     list(constructors)
                 ),
+                // With no body, a function type.
+                Expression::Function {
+                    binders,
+                    result,
+                    body: None,
+                    ..
+                } => format!(
+                    "function type {} {:?}",
+                    list(binders),
+                    result.map(syntax::Node::index)
+                ),
                 Expression::Function {
                     name,
                     binders,
                     result,
-                    body,
+                    body: Some(body),
                 } => format!(
-                    "function {:?} {} {:?} {:?}",
+                    "function {:?} {} {:?} {}",
                     name.map(text),
                     list(binders),
                     result.map(syntax::Node::index),
-                    body.map(syntax::Node::index)
+                    body.index()
                 ),
                 Expression::Lambda { parameters, body } => {
                     format!("lambda {} {}", list(parameters), body.index())
@@ -347,9 +359,18 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
         nodes(reduced_children(statement, node).into_iter())
     )
     .unwrap();
-    // A number, a float and a string are one kind, a literal.
+    // A number, a float and a string are one kind, a literal; a function
+    // with no body is a function type.
     let kind = match kind {
         NodeKind::Number | NodeKind::Float | NodeKind::String => "Literal".to_owned(),
+        NodeKind::Function
+            if matches!(
+                statement.expression(node),
+                Expression::Function { body: None, .. }
+            ) =>
+        {
+            "FunctionType".to_owned()
+        }
         _ => format!("{kind:?}"),
     };
     writeln!(out, "kind {kind}").unwrap();
@@ -579,17 +600,20 @@ fn reduced(statement: reduced::Statement<'_>, node: reduced::Node) -> String {
                     parameters.map(list),
                     list(constructors)
                 ),
+                Expression::FunctionType { binders, result } => {
+                    format!("function type {} {:?}", list(binders), result.map(id))
+                }
                 Expression::Function {
                     name,
                     binders,
                     result,
                     body,
                 } => format!(
-                    "function {:?} {} {:?} {:?}",
+                    "function {:?} {} {:?} {}",
                     name.map(text),
                     list(binders),
                     result.map(id),
-                    body.map(id)
+                    id(body)
                 ),
                 Expression::Lambda { parameters, body } => {
                     format!("lambda {} {}", list(parameters), id(body))

@@ -44,6 +44,10 @@ The forms merged:
   constructor.
 - A literal is `Literal`, with its kind, a number, a float or a string,
   and its text. A reader asks the kind only where the kinds differ.
+- A `function` with no body is `FunctionType`, which has no label, and a
+  `Function` always has its body. `function () { body }` is a `Lambda`
+  of no parameter, which the checker reads as a function with no binder
+  where nothing is expected.
 
 A test of the crate reads each node of the library, the examples and the
 tests through the forms its kind is read by, both in the tree and in the

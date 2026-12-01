@@ -32,7 +32,9 @@ pub(crate) fn as_written(binders: &[Node]) -> Vec<Item> {
 /// place of an argument included.
 pub(crate) fn variadic_place(check: &Walking<'_>, node: Node) -> Option<u32> {
     let statement = check.state.statement();
-    let Expression::Function { binders, .. } = statement.expression(node) else {
+    let (Expression::Function { binders, .. } | Expression::FunctionType { binders, .. }) =
+        statement.expression(node)
+    else {
         return None;
     };
     let binders: Vec<Node> = binders.collect();

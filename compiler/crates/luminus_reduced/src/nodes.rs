@@ -166,8 +166,11 @@ pub enum NodeKind {
     /// `public Name(fields): result`. [`Binders`], [the result].
     ConstructorDeclaration,
     /// `function name(binders) -> result { body }`. `Binders`, [the
-    /// result], [the `Block`].
+    /// result], the `Block`.
     Function,
+    /// `function (binders) -> result`, with no body. `Binders`, [the
+    /// result].
+    FunctionType,
     /// `function (parameters) { body }`. The `Tuple`, the `Block`.
     Lambda,
     /// `match scrutinee { branches }`. The scrutinee, then `Branch` nodes.
@@ -246,10 +249,9 @@ pub(crate) mod bit {
     pub(crate) const ATTRIBUTES: u8 = 8;
     pub(crate) const RESULT: u8 = 8;
     pub(crate) const CONSTANT: u8 = 8;
-    /// A C symbol, the branches after `else`, or a body.
+    /// A C symbol, or the branches after `else`.
     pub(crate) const SYMBOL: u8 = 16;
     pub(crate) const EXITS: u8 = 16;
-    pub(crate) const BODY: u8 = 16;
     pub(crate) const UNBOUNDED: u8 = 32;
     /// The last child of a block is its value.
     pub(crate) const VALUE: u8 = 1;
@@ -444,6 +446,7 @@ impl Reduction<'_> {
             return;
         }
         let index = self.push(NodeKind::Error, node, true);
+        let mut kind = kind_of(statement.kind(node));
         let fits = match statement.kind(node) {
             Written::Error | Written::UnnamedConstructor => false,
             Written::Definition | Written::Declaration | Written::External => {
@@ -574,11 +577,22 @@ impl Reduction<'_> {
                 _ => false,
             },
             Written::Function => match statement.expression(node) {
+                // With no body it is a function type, which has no label
+                // (`language/syntax.md`, Grammar, `function`).
                 Expression::Function {
-                    name, result, body, ..
+                    result, body: None, ..
                 } => {
                     self.set(index, bit::RESULT, result.is_some());
-                    self.set(index, bit::BODY, body.is_some());
+                    kind = NodeKind::FunctionType;
+                    true
+                }
+                Expression::Function {
+                    name,
+                    result,
+                    body: Some(_),
+                    ..
+                } => {
+                    self.set(index, bit::RESULT, result.is_some());
                     if let Some(name) = name {
                         self.set(index, bit::NAMED, true);
                         self.name(index, name);
@@ -667,7 +681,7 @@ impl Reduction<'_> {
             },
         };
         if fits {
-            self.nodes.kinds[index] = kind_of(statement.kind(node));
+            self.nodes.kinds[index] = kind;
         }
     }
 }

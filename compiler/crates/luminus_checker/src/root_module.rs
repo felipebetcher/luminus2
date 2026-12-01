@@ -158,8 +158,7 @@ pub(crate) fn starts_here(check: &mut Walking<'_>, block: Node) -> Stopping<bool
     let Some(value) = run.main_of_build().and_then(|main| main.value()) else {
         return Ok(false);
     };
-    if !matches!(statement.expression(value), Expression::Function { body: Some(body), .. } if body == block)
-    {
+    if !matches!(statement.expression(value), Expression::Function { body, .. } if body == block) {
         return Ok(false);
     }
     let Some(member) = check.of_statement.defining else {

@@ -89,7 +89,9 @@ fn texts() -> &'static Texts {
 pub fn binder_names(role: Role) -> Option<Vec<Option<&'static str>>> {
     role.expected()?;
     let (statement, node) = text(role, None);
-    let Expression::Function { binders, .. } = statement.expression(node) else {
+    let (Expression::Function { binders, .. } | Expression::FunctionType { binders, .. }) =
+        statement.expression(node)
+    else {
         return None;
     };
     Some(

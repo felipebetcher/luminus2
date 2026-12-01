@@ -43,7 +43,9 @@ pub fn of_signature(check: &Asking<'_>, binders: &[Node]) -> Vec<Item> {
 /// number among the binders of the type: a binder or a `_`.
 pub(crate) fn signature_binder(check: &Asking<'_>, node: Node, position: u32) -> Option<Node> {
     let statement = check.state.statement();
-    let Expression::Function { binders, .. } = statement.expression(node) else {
+    let (Expression::Function { binders, .. } | Expression::FunctionType { binders, .. }) =
+        statement.expression(node)
+    else {
         return None;
     };
     let binders: Vec<Node> = binders.collect();

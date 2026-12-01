@@ -96,12 +96,16 @@ pub fn marking(statement: Statement<'_>, node: Node) -> Marking {
             Marking::Sort(Some(class_of(mark)), lowest, operand)
         }
         (None, true, Expression::Sort) => Marking::Sort(None, false, operand),
-        (Some(Mark::Ghost), false, Expression::Function { .. }) => {
-            Marking::Kind(Kind::Erased, operand)
-        }
-        (Some(Mark::Tracked), false, Expression::Function { .. }) => {
-            Marking::Kind(Kind::Tracked, operand)
-        }
+        (
+            Some(Mark::Ghost),
+            false,
+            Expression::Function { .. } | Expression::FunctionType { .. },
+        ) => Marking::Kind(Kind::Erased, operand),
+        (
+            Some(Mark::Tracked),
+            false,
+            Expression::Function { .. } | Expression::FunctionType { .. },
+        ) => Marking::Kind(Kind::Tracked, operand),
         (Some(mark), false, Expression::Type { .. }) => Marking::Type(class_of(mark), operand),
         (None, _, _) => Marking::Constant(operand),
         (Some(mark), constant, _) => Marking::Holding {

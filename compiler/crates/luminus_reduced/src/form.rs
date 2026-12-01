@@ -140,11 +140,18 @@ pub enum Expression<'file> {
         parameters: Option<Children<'file>>,
         constructors: Children<'file>,
     },
+    /// A function, with its body.
     Function {
         name: Option<Name>,
         binders: Children<'file>,
         result: Option<Node>,
-        body: Option<Node>,
+        body: Node,
+    },
+    /// `function (binders) -> result` with no body: a function type,
+    /// which has no label.
+    FunctionType {
+        binders: Children<'file>,
+        result: Option<Node>,
     },
     Lambda {
         parameters: Children<'file>,
@@ -451,14 +458,21 @@ impl<'file> Statement<'file> {
                     constructors: children,
                 })
             }
-            NodeKind::Function => children.next().map(|binders| Expression::Function {
-                name: self.optional_name(node, self.has(node, bit::NAMED)),
-                binders: self.children(binders),
-                result: self
+            NodeKind::Function => children.next().and_then(|binders| {
+                let result = self
                     .has(node, bit::RESULT)
                     .then(|| children.next())
-                    .flatten(),
-                body: self.has(node, bit::BODY).then(|| children.next()).flatten(),
+                    .flatten();
+                children.next().map(|body| Expression::Function {
+                    name: self.optional_name(node, self.has(node, bit::NAMED)),
+                    binders: self.children(binders),
+                    result,
+                    body,
+                })
+            }),
+            NodeKind::FunctionType => children.next().map(|binders| Expression::FunctionType {
+                binders: self.children(binders),
+                result: children.next(),
             }),
             NodeKind::Lambda => children
                 .next()

@@ -286,11 +286,7 @@ fn tests_of(
     // The name that calls it, and for a function `self` too.
     let (body, name, by_self) = match statement.expression(node) {
         Expression::Loop { name, body, .. } => (body, Some(name), false),
-        Expression::Function {
-            name,
-            body: Some(body),
-            ..
-        } => (body, name, true),
+        Expression::Function { name, body, .. } => (body, name, true),
         _ => return Vec::new(),
     };
     let name = name.map(|name| statement.text(name));
@@ -323,7 +319,9 @@ fn tests_of(
     let mut work = vec![body];
     while let Some(at) = work.pop() {
         match statement.kind(at) {
-            NodeKind::Function | NodeKind::Lambda | NodeKind::Loop => continue,
+            NodeKind::Function | NodeKind::FunctionType | NodeKind::Lambda | NodeKind::Loop => {
+                continue;
+            }
             NodeKind::Match => {
                 if let Expression::Match {
                     scrutinee,
@@ -1821,7 +1819,7 @@ fn own_function(
         _ => value,
     };
     let walked = match statement.expression(form) {
-        luminus_reduced::Expression::Function { body: Some(_), .. } => true,
+        luminus_reduced::Expression::Function { .. } => true,
         luminus_reduced::Expression::Lambda { mut parameters, .. } => parameters.all(|parameter| {
             matches!(
                 statement.pattern(parameter),
@@ -1839,7 +1837,7 @@ fn function_body(
     function: luminus_reduced::Node,
 ) -> Option<luminus_reduced::Node> {
     match statement.expression(function) {
-        luminus_reduced::Expression::Function { body, .. } => body,
+        luminus_reduced::Expression::Function { body, .. } => Some(body),
         luminus_reduced::Expression::Lambda { body, .. } => Some(body),
         _ => None,
     }

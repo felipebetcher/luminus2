@@ -366,7 +366,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             at_node(node),
             Message::new("no `self` is in scope here: it names a function in its body"),
         )),
-        Expression::Function { .. } => {
+        Expression::Function { .. } | Expression::FunctionType { .. } => {
             function(check, node, None, Before::Nothing, Awaited::default())
                 .map(|written| written.typed)
         }
@@ -489,7 +489,7 @@ pub(crate) fn own_body<'s>(
                 (_, Expression::Lambda { parameters, body }) => {
                     lambda(check, function, (parameters, body), expected, awaited.body)
                 }
-                (_, Expression::Function { body: Some(_), .. }) => {
+                (_, Expression::Function { .. }) => {
                     let kind = expected_kind(check, expected)?;
                     let before = Before::Expected(expected.type_());
                     let written = self::function(check, function, kind, before, awaited)?;
@@ -554,7 +554,7 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
         Expression::Lambda { parameters, body } => {
             walked_lambda(check, node, parameters, body, expected)
         }
-        Expression::Function { body: Some(_), .. } if lifts(check) => {
+        Expression::Function { .. } if lifts(check) => {
             lifted_function(check, node, node, None, expected)
         }
         Expression::Marked { .. }
@@ -562,7 +562,7 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
                 && matches!(
                     marking(statement, node),
                     Marking::Kind(_, function_node)
-                        if matches!(statement.expression(function_node), Expression::Function { body: Some(_), .. })
+                        if matches!(statement.expression(function_node), Expression::Function { .. })
                 ) =>
         {
             let Marking::Kind(kind, function_node) = marking(statement, node) else {
@@ -573,7 +573,7 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
         // A function with its binders written and no kind written is of
         // the kind of the type expected, as a lambda is, whether it writes
         // `->` or not (`language/theory.md`, Three kinds of function).
-        Expression::Function { body: Some(_), .. } => {
+        Expression::Function { .. } => {
             let kind = expected_kind(check, expected)?;
             let written = function(
                 check,

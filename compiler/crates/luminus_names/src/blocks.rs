@@ -443,7 +443,7 @@ fn walk_with<'s>(
                             | Expression::Match { .. }
                             | Expression::Loop { .. }
                             | Expression::Lambda { .. }
-                            | Expression::Function { body: Some(_), .. }
+                            | Expression::Function { .. }
                     )
                 {
                     // What is pushed first is walked last.
@@ -551,9 +551,13 @@ fn walk_with<'s>(
                         body,
                     } => {
                         work.push(Work::Leave(hidden.bound.len()));
-                        work.extend(body.map(Work::Expression));
+                        work.push(Work::Expression(body));
                         work.push(Work::BindSelf);
                         work.extend(name.map(Work::Bind));
+                        work.push(Work::Binders(binders, result));
+                    }
+                    Expression::FunctionType { binders, result } => {
+                        work.push(Work::Leave(hidden.bound.len()));
                         work.push(Work::Binders(binders, result));
                     }
                     Expression::Lambda { parameters, body } => {

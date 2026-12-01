@@ -1946,7 +1946,7 @@ fn signature(
     };
     luminus_rules::Typing::definition_body(check, member, |check, _, awaited| {
         let signature = match statement.expression(form) {
-            Expression::Function { body: None, .. } => Some((form, awaited)),
+            Expression::FunctionType { .. } => Some((form, awaited)),
             _ => None,
         };
         declared(check, node, first, signature)
@@ -2054,7 +2054,7 @@ fn own_function(statement: Statement<'_>, value: Node) -> Option<Node> {
     };
     matches!(
         statement.expression(form),
-        Expression::Function { body: Some(_), .. } | Expression::Lambda { .. }
+        Expression::Function { .. } | Expression::Lambda { .. }
     )
     .then_some(form)
 }
@@ -2102,12 +2102,7 @@ fn definition_of<'s>(
         Marking::Kind(kind, operand) => (Some(kind), operand),
         _ => (None, value),
     };
-    if let Expression::Function {
-        body: Some(_),
-        name: label,
-        ..
-    } = statement.expression(form)
-    {
+    if let Expression::Function { name: label, .. } = statement.expression(form) {
         let label = label.map(|label| statement.text(label));
         let mut declare = |check: &mut Walking<'s>, signature: &Typed| {
             finish(check, first)?;

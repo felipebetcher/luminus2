@@ -254,12 +254,10 @@ impl Target {
             _ => value,
         };
         match statement.expression(form) {
-            Expression::Function { body: Some(_), .. } | Expression::Lambda { .. } => {
-                Self::Definition {
-                    function: true,
-                    type_: false,
-                }
-            }
+            Expression::Function { .. } | Expression::Lambda { .. } => Self::Definition {
+                function: true,
+                type_: false,
+            },
             Expression::Type { .. } => Self::Definition {
                 function: false,
                 type_: true,

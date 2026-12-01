@@ -48,7 +48,9 @@ pub fn declared(
                 crate::function_drivers::signature_binder(check, node, crossing.binders[number])
             }
             CrossingPlace::Result => match statement.expression(node) {
-                Expression::Function { result, .. } => result,
+                Expression::Function { result, .. } | Expression::FunctionType { result, .. } => {
+                    result
+                }
                 _ => None,
             },
         };

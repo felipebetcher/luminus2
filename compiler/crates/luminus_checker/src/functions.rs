@@ -208,7 +208,13 @@ fn form(statement: luminus_reduced::Statement<'_>, node: Node) -> Option<Form> {
             label: name,
             binders: binders.collect(),
             result,
-            body,
+            body: Some(body),
+        }),
+        Expression::FunctionType { binders, result } => Some(Form {
+            label: None,
+            binders: binders.collect(),
+            result,
+            body: None,
         }),
         Expression::Lambda { parameters, body } if parameters.is_empty() => Some(Form {
             label: None,
