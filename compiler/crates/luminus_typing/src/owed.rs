@@ -82,8 +82,10 @@ struct Row {
     owed: bool,
 }
 
-/// Where the rows stood at a checkpoint.
-#[derive(Clone, Copy, Debug)]
+/// Where the rows stood at a checkpoint, moved into the one `back` that
+/// comes back to it.
+#[derive(Debug)]
+#[must_use]
 pub struct OwingMark {
     rows: usize,
     discharged: usize,

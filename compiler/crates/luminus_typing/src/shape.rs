@@ -758,7 +758,7 @@ impl<'s> Typing<'s> {
             _ => return Ok(None),
         };
         let values = (0..arguments.count())
-            .map(|at| self.state().region().value(arguments.start() + at))
+            .map(|at| self.state().region().argument(arguments, at))
             .collect::<Option<Vec<_>>>()
             .ok_or(Wrong::malformed())?;
         Ok(Some((function, values)))
@@ -931,7 +931,7 @@ impl<'s> Typing<'s> {
         value: Value,
     ) -> Result<SequenceReader, Wrong> {
         let names = &reader.sequence;
-        let (given, start, slots) = (names.given, names.start, names.slots);
+        let (given, frame, slots) = (names.given, names.frame, names.slots);
         let (outside, replaced) = match index.among(given) {
             Among::Outside(outer) => (
                 self.state_mut().replaced(names.outside, outer, value)?,
@@ -946,7 +946,7 @@ impl<'s> Typing<'s> {
                 false => self
                     .state()
                     .region()
-                    .value(start + position)
+                    .frame_value(frame, position)
                     .ok_or(Wrong::malformed())?,
             };
             self.give_value(&mut sequence, kept)?;
@@ -1025,14 +1025,12 @@ impl<'s> Typing<'s> {
             }
             let given = machine.values().reserve(values.len());
             for (position, value) in values.iter().enumerate() {
-                machine
-                    .values()
-                    .give(given.start() + position as u32, *value);
+                machine.values().give(given, position as u32, *value);
             }
             let hypotheses = form.hypotheses.len();
             let body = form.body;
             let environment =
-                machine.under_names(work, sequence.instance(), arms.inside, given.start(), form)?;
+                machine.under_names(work, sequence.instance(), arms.inside, given, form)?;
             Ok::<_, Wrong>((environment, hypotheses, body))
         })?;
         let hypotheses = self.after(environment, values.len(), hypotheses)?;
@@ -1054,12 +1052,11 @@ impl<'s> Typing<'s> {
             return Ok(Vec::new());
         }
         let frame = environment.frame().ok_or(Wrong::malformed())?;
-        let start = self.state().region()[frame].start();
         (fields..fields + hypotheses)
             .map(|at| {
                 self.state()
                     .region()
-                    .value(start + at as u32)
+                    .frame_value(frame, at as u32)
                     .ok_or(Wrong::malformed())
             })
             .collect()
@@ -1336,7 +1333,7 @@ impl<'s> Typing<'s> {
                             .checked_sub(branch_fields)
                             .ok_or(Wrong::malformed())?;
                         let values: Vec<_> = (fields as u32..given.count())
-                            .map(|at| self.state().region().value(given.start() + at))
+                            .map(|at| self.state().region().argument(given, at))
                             .collect::<Option<_>>()
                             .ok_or(Wrong::malformed())?;
                         return Ok(Some(StatementShape::Other(
@@ -1347,7 +1344,7 @@ impl<'s> Typing<'s> {
                         .checked_sub(names.len() - hypotheses.len())
                         .ok_or(Wrong::malformed())?;
                     for field in parameters as u32..given.count() {
-                        let field = self.state().region().value(given.start() + field);
+                        let field = self.state().region().argument(given, field);
                         self.give_value(&mut reader.sequence, field.ok_or(Wrong::malformed())?)?;
                     }
                     self.stated_hypotheses(closure.instance(), &hypotheses, &mut reader.sequence)?;

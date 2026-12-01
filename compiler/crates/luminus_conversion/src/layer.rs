@@ -437,8 +437,9 @@ impl<'s> luminus_work::layer::CheckpointPart<'s> for Converting<'s> {
     }
 
     /// Keeps what this layer and the ones beneath did since a mark.
-    fn checkpoint_kept(&mut self, mark: &ConvertingMark<'s>) {
-        self.below.checkpoint_kept(&mark.below);
+    fn checkpoint_kept(&mut self, mark: ConvertingMark<'s>) {
+        self.below.state_mut().values().commit(mark.region);
+        self.below.checkpoint_kept(mark.below);
     }
 }
 

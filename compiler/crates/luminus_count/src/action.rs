@@ -77,20 +77,20 @@ pub enum Reason {
     Member(Member),
 }
 
-/// Where a function began among what its body may run.
-#[derive(Clone, Copy, Debug)]
+/// Where a function began among what its body may run: made by the
+/// count where the function begins, and moved into the one end of it
+/// (`Count::function_ends`).
+#[derive(Debug)]
+#[must_use]
 pub struct FunctionMark {
     /// Where the body of `main` stood around the function
     /// (`Count::main`), given back where it ends.
-    pub around_main: Option<Option<crate::value::Global>>,
-    pub surely: u32,
-    pub leans: u32,
-    pub raised: Raised,
+    pub(crate) around_main: Option<Option<crate::value::Global>>,
+    pub(crate) surely: u32,
+    pub(crate) leans: u32,
+    pub(crate) raised: Raised,
     /// Whether the function is a lambda, which captures.
-    pub lambda: bool,
-    /// The erased positions around a function whose body is counted
-    /// wherever it stands, given back where it ends.
-    pub erased: u32,
+    pub(crate) lambda: bool,
 }
 
 /// What the body of a function ran, where it runs.
@@ -156,18 +156,16 @@ impl<'s> Counting<'s> {
                     let Some(arguments) = node.arguments() else {
                         return Ok(Verdict::Term);
                     };
-                    return self.all_known(arguments.start(), arguments.count(), members);
+                    return self.all_known(arguments, members);
                 }
                 Value::Tuple(tuple) => {
                     let fields = self.state().region()[tuple].fields();
-                    return self.all_known(fields.start(), fields.count(), members);
+                    return self.all_known(fields, members);
                 }
                 // A number holds no function; a list holds its values.
                 Value::Literal(literal) => {
                     return match self.state().region()[literal] {
-                        LiteralNode::List { items, .. } => {
-                            self.all_known(items.start(), items.count(), members)
-                        }
+                        LiteralNode::List { items, .. } => self.all_known(items, members),
                         _ => Ok(Verdict::Term),
                     };
                 }
@@ -208,10 +206,14 @@ impl<'s> Counting<'s> {
         }
     }
 
-    fn all_known(&mut self, start: u32, count: u32, members: &mut Vec<Leaned>) -> Rule<Verdict> {
+    fn all_known(
+        &mut self,
+        run: crate::value::Arguments,
+        members: &mut Vec<Leaned>,
+    ) -> Rule<Verdict> {
         let mut verdict = Verdict::Term;
-        for position in 0..count {
-            let part = self.state().region().value(start + position);
+        for position in 0..run.count() {
+            let part = self.state().region().argument(run, position);
             let part = part.ok_or(Wrong::malformed())?;
             verdict = verdict.max(self.nested(|check| check.known(part, members))?);
             if verdict == Verdict::NoTerm {

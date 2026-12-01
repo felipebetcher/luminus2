@@ -82,7 +82,7 @@ impl<'s> Converting<'s> {
                 let part = check
                     .state()
                     .region()
-                    .value(given.start() + position)
+                    .argument(given, position)
                     .ok_or(Wrong::malformed())?;
                 parts.push(check.value_form(part)?);
             }

@@ -161,8 +161,8 @@ impl<'s> Converting<'s> {
             (self.telescope_of(closure)?, self.telescope_of(closure)?);
         let mut equations = Vec::with_capacity((given.count() - parameters) as usize);
         for position in 0..given.count() {
-            let left = self.state().region().value(given.start() + position);
-            let right = self.state().region().value(other.start() + position);
+            let left = self.state().region().argument(given, position);
+            let right = self.state().region().argument(other, position);
             let (left, right) = (
                 left.ok_or(Wrong::malformed())?,
                 right.ok_or(Wrong::malformed())?,
@@ -263,7 +263,7 @@ impl<'s> Converting<'s> {
             Value::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
                 for position in 0..parameters {
-                    let value = self.state().region().value(given.start() + position);
+                    let value = self.state().region().argument(given, position);
                     self.give(&mut telescope, value.ok_or(Wrong::malformed())?)
                         .map_err(|_| Wrong::FieldCount)?;
                 }
@@ -293,15 +293,15 @@ impl<'s> Converting<'s> {
             .state_mut()
             .values()
             .reserve((parameters + fields) as usize);
-        let frame = self
-            .state_mut()
-            .values()
-            .frame_over(environment, given.start() + parameters);
+        let frame = self.state_mut().values().frame_over(
+            environment,
+            given.skipping(parameters).ok_or(Wrong::malformed())?,
+        );
         let inside = Environment::of(environment, frame, fields);
         let mut bound = Vec::with_capacity(fields as usize);
         for position in 0..given.count() {
             let value = if position < parameters {
-                let value = self.state().region().value(of_type.start() + position);
+                let value = self.state().region().argument(of_type, position);
                 value.ok_or(Wrong::malformed())?
             } else {
                 let Some(telescope) = &mut telescope else {
@@ -312,9 +312,7 @@ impl<'s> Converting<'s> {
                 bound.push((variable, mark));
                 variable
             };
-            self.state_mut()
-                .values()
-                .give(given.start() + position, value);
+            self.state_mut().values().give(given, position, value);
         }
         let type_ = match &telescope {
             Some(telescope) => self.result(telescope)?,

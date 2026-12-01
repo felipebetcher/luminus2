@@ -393,8 +393,10 @@ impl Default for Holds {
     }
 }
 
-/// Where what a sequence holds stood (`Holds::mark`).
-#[derive(Clone, Copy, Debug)]
+/// Where what a sequence holds stood (`Holds::mark`), moved into the
+/// one `back` that comes back to it.
+#[derive(Debug)]
+#[must_use]
 pub struct HoldsMark {
     verdict: Verdict,
     members: usize,
@@ -402,7 +404,6 @@ pub struct HoldsMark {
 
 impl Holds {
     /// Where it stands, to come back to (`back`). O(1).
-    #[must_use]
     pub fn mark(&self) -> HoldsMark {
         HoldsMark {
             verdict: self.verdict,
@@ -2252,10 +2253,10 @@ impl<'s> Counting<'s> {
                     {
                         let element = self.state().region()[of]
                             .arguments()
-                            .and_then(|given| self.state().region().value(given.start()))
+                            .and_then(|given| self.state().region().argument(given, 0))
                             .ok_or(Wrong::malformed())?;
                         for position in 0..items.count() {
-                            let item = self.state().region().value(items.start() + position);
+                            let item = self.state().region().argument(items, position);
                             work.push((item.ok_or(Wrong::malformed())?, element));
                         }
                     }
@@ -2336,7 +2337,7 @@ impl<'s> Counting<'s> {
             let field = self
                 .state()
                 .region()
-                .value(values.start() + position)
+                .argument(values, position)
                 .ok_or(Wrong::malformed())?;
             let type_ = self.parameter(&telescope)?;
             let mark = self
@@ -3461,7 +3462,6 @@ impl<'s> Counting<'s> {
             leans: self.count.leans.len() as u32,
             raised: self.raised(),
             lambda,
-            erased,
         }
     }
 

@@ -1416,11 +1416,11 @@ impl<'s> CheckerState<'s> {
 
     /// Keeps what was changed since the mark.
     fn keep(&mut self, mark: Mark<'s>) {
-        self.own.commit();
-        self.locals.commit();
+        self.own.commit(mark.own);
+        self.locals.commit(mark.locals);
         self.unknowns.keep(mark.unknowns);
         self.logs.keep(mark.logs);
-        self.changes.commit();
+        self.changes.commit(mark.changes);
     }
 
     /// Takes back what was changed since the mark, each field as `mark`

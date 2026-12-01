@@ -359,7 +359,7 @@ pub trait CheckpointPart<'s> {
     fn checkpoint_back(&mut self, mark: Self::Mark, keep_levels: bool);
 
     /// Keeps what changed since the mark.
-    fn checkpoint_kept(&mut self, mark: &Self::Mark);
+    fn checkpoint_kept(&mut self, mark: Self::Mark);
 }
 
 /// A layer of the check once its check ended: it gives back what is
@@ -467,13 +467,13 @@ impl<'s> crate::layer::CheckpointPart<'s> for Work<'s> {
         }
     }
 
-    /// Keeps what this layer did since a mark.
-    fn checkpoint_kept(&mut self, mark: &WorkMark<'s>) {
+    /// Keeps what this layer did since a mark. The region's own mark is
+    /// the layer of conversion's, which commits it.
+    fn checkpoint_kept(&mut self, mark: WorkMark<'s>) {
         self.serials.kept(mark.serial);
         if self.serials.open.is_empty() {
             self.entries.settled();
         }
-        self.state.values().commit();
     }
 }
 

@@ -91,6 +91,13 @@ one another.
   wherever it is mentioned (`State::member`, `rigid_member`).
 - An environment shows at least one value of its frame, so one scope is
   one environment (`value.rs`).
+- A run of values (`Arguments`) and a frame are read and given through
+  the region, by a position in them (`Region::argument`, `arguments`,
+  `frame_value`; `Values::give`, `give_in_frame`), and a part of a run
+  is asked of the run (`first`, `skipping`, `last`), none where it
+  holds fewer. Where a run or a frame starts among the values is the
+  region's alone, so no reader adds a position to a start, and none
+  reads past the end of a run into the next.
 - An unknown is read in an environment: its value holds the environment
   cut to the binders it was made under, and its solution is a term
   evaluated there.

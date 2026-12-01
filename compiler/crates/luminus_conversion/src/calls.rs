@@ -50,7 +50,7 @@ impl<'s> Converting<'s> {
         let field = self
             .state()
             .region()
-            .value(given.start() + 2)
+            .argument(given, 2)
             .ok_or(Wrong::malformed())?;
         let field = self.weak_head(field)?;
         let Some((record, _)) = self.address_of_field(field)? else {

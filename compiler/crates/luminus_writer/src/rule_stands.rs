@@ -933,9 +933,7 @@ impl<'s> Writing<'s> {
                 let (built, after) = self.nested(|check| {
                     check.pattern_at(rule, opened, next, replaced, opening, changed, splits)
                 })?;
-                self.state_mut()
-                    .values()
-                    .give(given.start() + argument, built);
+                self.state_mut().values().give(given, argument, built);
                 next = after;
             }
             value = self.evaluating(|machine, work| machine.applied(work, value, given))?;

@@ -299,7 +299,7 @@ impl<'s> Converting<'s> {
         let part = self
             .state()
             .region()
-            .value(arguments.start())
+            .argument(arguments, 0)
             .ok_or(Wrong::malformed())?;
         Ok(Some((judgment, part)))
     }
@@ -488,8 +488,9 @@ impl<'s> Converting<'s> {
         let mut facts = Vec::new();
         while let Some(frame) = environment.frame() {
             let node = self.state().region()[frame];
-            for position in node.start()..node.start() + environment.visible() {
-                let Some(Value::Local(local)) = self.state().region().value(position) else {
+            for position in 0..environment.visible() {
+                let Some(Value::Local(local)) = self.state().region().frame_value(frame, position)
+                else {
                     continue;
                 };
                 let type_ = self.state().region()[local].type_();
@@ -623,8 +624,8 @@ impl<'s> Converting<'s> {
         }
         for position in 0..pattern.count() {
             let (Some(one), Some(other)) = (
-                self.state().region().value(pattern.start() + position),
-                self.state().region().value(target.start() + position),
+                self.state().region().argument(pattern, position),
+                self.state().region().argument(target, position),
             ) else {
                 return Err(Wrong::malformed().into());
             };
@@ -1142,7 +1143,7 @@ impl<'s> Judging<'_, '_> {
         };
         let arguments = node.arguments().unwrap_or(Arguments::NONE);
         let values: Vec<Value> = (0..arguments.count())
-            .map(|position| check.state().region().value(arguments.start() + position))
+            .map(|position| check.state().region().argument(arguments, position))
             .collect::<Option<_>>()
             .ok_or(Wrong::malformed())?;
         let declared =
@@ -1161,7 +1162,7 @@ impl<'s> Judging<'_, '_> {
                         let at = check
                             .state()
                             .region()
-                            .value(fields.start())
+                            .argument(fields, 0)
                             .ok_or(Wrong::malformed())?;
                         self.bounds.push(Bound::Number(at));
                     }

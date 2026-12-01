@@ -474,7 +474,7 @@ impl<'s> Converting<'s> {
                     let value = self
                         .state()
                         .region()
-                        .value(given.start() + position)
+                        .argument(given, position)
                         .ok_or(Wrong::malformed())?;
                     let of_a_sort = matches!(self.weak_head(binder)?, Value::Sort(..));
                     let polarity = if of_a_sort {
@@ -952,7 +952,7 @@ impl<'s> Converting<'s> {
             check
                 .state()
                 .region()
-                .value(arguments.start() + position)
+                .argument(arguments, position)
                 .ok_or(Wrong::malformed())
         };
         let mut differ = Vec::new();
@@ -1009,7 +1009,7 @@ impl<'s> Converting<'s> {
         let now = node.arguments().unwrap_or(Arguments::NONE);
         let mut arguments = Vec::with_capacity(now.count().min(parameters) as usize);
         for position in 0..now.count().min(parameters) {
-            let argument = self.state().region().value(now.start() + position);
+            let argument = self.state().region().argument(now, position);
             arguments.push(argument.ok_or(Wrong::malformed())?);
         }
         let opened = opened.min(self.walking.made.len());
@@ -1120,7 +1120,7 @@ impl<'s> Converting<'s> {
                         .arguments()
                         .unwrap_or(Arguments::NONE);
                     for position in 0..given.count() {
-                        let argument = self.state().region().value(given.start() + position);
+                        let argument = self.state().region().argument(given, position);
                         work.push(argument.ok_or(Wrong::malformed())?);
                     }
                 }

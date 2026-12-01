@@ -366,7 +366,7 @@ impl<'s> Counting<'s> {
             fields.push(
                 self.state()
                     .region()
-                    .value(given.start() + position)
+                    .argument(given, position)
                     .ok_or(Wrong::malformed())?,
             );
         }

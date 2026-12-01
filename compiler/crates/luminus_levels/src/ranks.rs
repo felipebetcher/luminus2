@@ -43,7 +43,7 @@ use std::collections::VecDeque;
 use luminus_structures::Map;
 use luminus_terms::Site;
 
-use crate::facts::{Facts, Ranks};
+use crate::facts::{Facts, Ranks, RanksMark};
 use crate::{Wrong, up};
 
 /// A level this search reached, in its own table of paths.
@@ -276,12 +276,12 @@ impl Ranks for LeastRanks {
         Ok(true)
     }
 
-    fn mark(&self) -> usize {
-        self.trail.len()
+    fn mark(&self) -> RanksMark {
+        RanksMark(self.trail.len())
     }
 
-    fn undo(&mut self, mark: usize) {
-        while self.trail.len() > mark {
+    fn undo(&mut self, mark: RanksMark) {
+        while self.trail.len() > mark.0 {
             match self.trail.pop().expect("the trail is longer than the mark") {
                 Undo::Raised(level, before) => self.ranks[level as usize] = before,
                 Undo::Lowest(level) => self.lowest[level as usize] = false,

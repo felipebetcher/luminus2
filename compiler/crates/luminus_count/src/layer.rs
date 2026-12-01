@@ -312,9 +312,16 @@ impl<'s> luminus_work::layer::CheckpointPart<'s> for Counting<'s> {
     }
 
     /// Keeps what this layer and the ones beneath did since a mark.
-    fn checkpoint_kept(&mut self, mark: &CountingMark<'s>) {
-        self.below.checkpoint_kept(&mark.below);
-        self.count_memos.commit();
+    fn checkpoint_kept(&mut self, mark: CountingMark<'s>) {
+        let CountingMark {
+            below,
+            // What was logged and the leans stay as they are.
+            count: _,
+            memos,
+            leans_at: _,
+        } = mark;
+        self.below.checkpoint_kept(below);
+        self.count_memos.commit(memos);
     }
 }
 

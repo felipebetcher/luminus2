@@ -222,8 +222,16 @@ impl<'s> Typing<'s> {
     /// Keeps what was done since a checkpoint.
     pub fn commit(&mut self, checkpoint: Checkpoint<'s>) {
         for marks in self.ended(checkpoint) {
-            self.below.checkpoint_kept(&marks.below);
-            self.typing_memos.commit();
+            let Marks {
+                serial: _,
+                below,
+                memos,
+                // What is found of the bodies and owed since stays.
+                recursion: _,
+                owing: _,
+            } = marks;
+            self.below.checkpoint_kept(below);
+            self.typing_memos.commit(memos);
             if self.attempts() == 0 {
                 self.owing.settled();
             }

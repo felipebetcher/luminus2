@@ -41,7 +41,7 @@ impl<'s> Converting<'s> {
                     let argument = self
                         .state()
                         .region()
-                        .value(arguments.start() + position)
+                        .argument(arguments, position)
                         .ok_or(Wrong::malformed())?;
                     let argument = self.weak_head(argument)?;
                     if let Value::Rigid(written) = argument {
@@ -73,7 +73,7 @@ impl<'s> Converting<'s> {
                 let precision = self
                     .state()
                     .region()
-                    .value(arguments.start())
+                    .argument(arguments, 0)
                     .ok_or(Wrong::malformed())?;
                 let precision = self.weak_head(precision)?;
                 Numeric::Float {
