@@ -2345,9 +2345,14 @@ fn match_<'s>(
     // name binds it, and the default branch is given it back. So it is
     // walked apart, and its uses count where the rows take it.
     let began = check.began();
-    let walked = luminus_rules::Typing::part_apart(check, |check| match path {
-        Some(field) => Ok::<_, Stop>(check.variable(Fresh::NEW, field)?),
-        None => infer(check, scrutinee),
+    let first = branches
+        .clone()
+        .find_map(|branch| check.state.statement().branch(branch))
+        .map(|branch| branch.pattern);
+    let walked = luminus_rules::Typing::part_apart(check, |check| match (path, first) {
+        (Some(field), _) => Ok::<_, Stop>(check.variable(Fresh::NEW, field)?),
+        (None, Some(pattern)) => crate::statements::taken_apart(check, scrutinee, pattern),
+        (None, None) => infer(check, scrutinee),
     })?;
     // A scrutinee that gives a new value is bound first.
     let typed = front::named_with_its_type(check, scrutinee, began, walked)?;

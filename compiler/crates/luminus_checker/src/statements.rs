@@ -613,36 +613,8 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                     // walked apart (`rows.rs`).
                     let began = check.began();
                     let since = Since::begin(check);
-                    // A tuple pattern on an operator names its result
-                    // and its equation.
                     let walked = luminus_rules::Typing::part_apart(check, |check| {
-                        let tuple = matches!(
-                            source.pattern(pattern),
-                            Pattern::Apart {
-                                head: Head::Tuple,
-                                ..
-                            }
-                        );
-                        match (tuple, source.expression(value)) {
-                            (true, Expression::Operation { operands, .. }) => {
-                                stand_at(check, at_node(value));
-
-                                crate::operators::operation(
-                                    check,
-                                    value,
-                                    operands,
-                                    None,
-                                    crate::operators::Read::Whole,
-                                )
-                                .map_err(|stop| blame(check, stop, at_node(value)))
-                            }
-                            // And so on the function of an operation.
-                            (true, Expression::Operand { primary, postfixes }) => {
-                                let whole = crate::operators::Read::Whole;
-                                operand(check, value, primary, postfixes, whole)
-                            }
-                            _ => infer(check, value),
-                        }
+                        taken_apart(check, value, pattern)
                     })?;
                     // The pattern is the last thing its statement does with
                     // the value: where the value's type waits, what the
@@ -697,6 +669,36 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
             "this statement in a block",
             "syntax.md#blocks",
         )),
+    }
+}
+
+/// The value a pattern takes apart, inferred: where the pattern is a
+/// tuple pattern and the value an operator or a call of the function of
+/// an operation, its result and its equation, which the pattern names
+/// (`language/values.md`, Hoisting). The pattern of a binding, and the
+/// first row of a `match`, which is the pattern of the binding the
+/// `match` stands for (`language/syntax.md`, Patterns in a binding).
+pub(crate) fn taken_apart(check: &mut Walking<'_>, value: Node, pattern: Node) -> Stopping<Typed> {
+    let source = check.state.statement();
+    let tuple = matches!(
+        source.pattern(pattern),
+        Pattern::Apart {
+            head: Head::Tuple,
+            ..
+        }
+    );
+    match (tuple, source.expression(value)) {
+        (true, Expression::Operation { operands, .. }) => {
+            stand_at(check, at_node(value));
+            crate::operators::operation(check, value, operands, None, crate::operators::Read::Whole)
+                .map_err(|stop| blame(check, stop, at_node(value)))
+        }
+        // And so on the function of an operation.
+        (true, Expression::Operand { primary, postfixes }) => {
+            let whole = crate::operators::Read::Whole;
+            operand(check, value, primary, postfixes, whole)
+        }
+        _ => infer(check, value),
     }
 }
 
