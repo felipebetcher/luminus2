@@ -40,7 +40,7 @@ use crate::ends::settle_statement;
 use crate::expression::written_type;
 use crate::layer::Walking;
 use crate::signatures::binders_to;
-use crate::statements::{unit_typed, writing};
+use crate::statements::unit_typed;
 use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::function_drivers::{argument_holes, driven, of_signature};
 use luminus_checker_asking::unify::Since;
@@ -513,11 +513,13 @@ pub(crate) fn lambda<'s>(
         Entries::Patterns,
         One::ByPlace,
     )?;
+    // A parameter is a name or `_`: a pattern among them is a parameter
+    // of a name nobody wrote, bound at the head of the body
+    // (`luminus_reduced`).
     let mut names = Vec::with_capacity(signs.len());
     for (pattern, sign) in patterns.iter().zip(&signs) {
         names.push(match pattern.map(|pattern| statement.pattern(pattern)) {
             Some(Pattern::Name(name)) => Some(statement.text(name)),
-            Some(Pattern::Hole) => None,
             None if sign.asked != Asked::Written => None,
             None => {
                 return Err(check.state.error(
@@ -527,41 +529,29 @@ pub(crate) fn lambda<'s>(
                         .with("name", text(sign.name.as_deref().unwrap_or(""))),
                 ));
             }
-            // A pattern takes the binder apart at the head of the body:
-            // the binder itself has no name.
             Some(_) => None,
         });
     }
     let depth = check.state.scope().len();
-    // A binder a pattern takes apart: its pattern, where it is more than
-    // a name.
-    let opened = |position: usize| {
-        patterns[position].filter(|pattern| {
-            !matches!(
-                statement.pattern(*pattern),
-                Pattern::Name(_) | Pattern::Hole
-            )
-        })
-    };
     // A lambda states no kind: it takes that of the type expected.
     luminus_checker_asking::function_drivers::function_driven(
         check,
         (expected, awaited),
         None,
         names.len(),
-        |check, position| names[position].map(|name| check.rules.name(name)),
+        // The name of a binder is what a term prints: a name nobody
+        // wrote prints as none.
+        |check, position| {
+            names[position]
+                .filter(|name| !luminus_reduced::unwritten(name))
+                .map(|name| check.rules.name(name))
+        },
         |check, position, local, mark| {
             check.state.enter_marked(names[position], local, mark);
             stand_at(check, at_node(patterns[position].unwrap_or(node)));
         },
         |check, _, result| {
             // Each binder is the entry of the scope its position makes.
-            let opened: Vec<OpenedBinder> = (0..names.len())
-                .filter_map(|position| {
-                    opened(position)
-                        .map(|pattern| (pattern, check.state.scope()[depth + position].local))
-                })
-                .collect();
             if let Some((position, kept)) = environment {
                 let Value::Local(binder) = check.state.scope()[depth + position].local else {
                     return Err(luminus_rules::Wrong::malformed().into());
@@ -570,31 +560,6 @@ pub(crate) fn lambda<'s>(
             }
             let walked = crate::loops::function_body(check, |check| {
                 luminus_checker_tokens::in_front::body(check, (result, None), |check| {
-                    // Each pattern is a binding of its binder, in order, in
-                    // front of the body.
-                    for (pattern, local) in opened {
-                        let Value::Local(binder) = local else {
-                            return Err(luminus_rules::Wrong::malformed().into());
-                        };
-                        let typed = luminus_rules::Typing::part_apart(check, |check| {
-                            let variable = check.variable(Fresh::NEW, binder)?;
-                            luminus_checker_tokens::checked::inferred_here(check, variable)
-                        })?;
-                        let mut writing = writing(check)?;
-                        writing.new_statement();
-                        let bound = crate::rows::bind_rows(
-                            check,
-                            &mut writing,
-                            "syntax.md#functions",
-                            pattern,
-                            pattern,
-                            pattern,
-                            &[],
-                            (typed, local),
-                        );
-                        luminus_checker_tokens::in_front::put(check, writing);
-                        bound?;
-                    }
                     crate::loops::body(check, body, result)
                 })
             });
@@ -689,7 +654,3 @@ pub(crate) fn warn_defaults(
     }
     Ok(())
 }
-
-/// A binder of a lambda that a pattern takes apart: the pattern, and the
-/// variable of the binder.
-type OpenedBinder = (Node, Value);

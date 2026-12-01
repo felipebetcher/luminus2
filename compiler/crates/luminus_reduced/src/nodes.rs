@@ -18,22 +18,38 @@
 //! (`origin.rs`), which only what reports reads.
 //!
 //! A statement is made from its node of the syntax tree whole, once, when
-//! it is first asked for: the nodes of the tree in their order, each read
+//! it is first asked for: a walk of the tree in preorder, with a stack of
+//! what is left to make in place of a recursion, each written node read
 //! through the form of its kind. A written node gives one node, but a
 //! written form merged into another gives the nodes of that form, each
-//! with it as its origin (`unnamed_constructor`, the crate's `CLAUDE.md`).
-//! A node stays open until the written subtree it was made from ends: the
-//! open nodes are a stack, each pushed and popped once. A node of the tree whose form does not fit its kind, which no
-//! tree holds outside an `Error`, is an `Error` node here.
+//! with it as its origin (`unnamed_constructor`, `lambda`, the crate's
+//! `CLAUDE.md`). A node made is closed, its subtree ended, once what it
+//! holds is made. A node of the tree whose form does not fit its kind,
+//! which no tree holds outside an `Error`, is an `Error` node here.
+//!
+//! A name nobody wrote, as the one a lambda gives a parameter it takes
+//! apart by a pattern, is a text of its own: its bytes are those of the
+//! written node it stands for, its origin, and what it reads is a word no
+//! program can write, `(1)`, `(2)`, ..., one for each in the statement.
+//! It has two letters no name has, so no name written is close to it.
 //!
 //! Time: O(the nodes and the texts of the statement) to make it, and O(1)
 //! to read a node, a child, a field or a text. Space: 14 bytes a node
 //! (kind 1, bits 1, end 4, field 4, origin 4), 8 a text, 1 an operator,
-//! and while it is made the stack of the open nodes, its depth.
+//! a word for each name nobody wrote, and while it is made the stack of
+//! what is left, its depth and the children of the nodes on it.
 
 use crate::form::LiteralKind;
 use luminus_structures::{Id, Map};
 use luminus_syntax as syntax;
+
+/// Whether a word is one this crate made for a name nobody wrote: no
+/// name a program writes starts with `(`. What a message says of such a
+/// name is `_`, as of a binder with no name, so no program meets it.
+#[must_use]
+pub fn unwritten(word: &str) -> bool {
+    word.starts_with('(')
+}
 
 /// What a `Node` indexes.
 pub struct NodeOfStatement;
@@ -280,6 +296,8 @@ pub(crate) struct Nodes {
     /// The origin of each node: the node of its statement in the syntax
     /// tree it was made from.
     pub(crate) written: Vec<syntax::Node>,
+    /// What each name nobody wrote reads, by its text.
+    pub(crate) made_names: Map<Text, Box<str>>,
 }
 
 /// The making of the nodes of one statement.
@@ -288,13 +306,33 @@ struct Reduction<'tree> {
     nodes: Nodes,
     /// The text made for each token that is one, by the token.
     texts_of_tokens: Map<syntax::Token, Text>,
-    /// The end of the subtree of each written node.
-    written_ends: Vec<u32>,
     /// Where each written node stands in an operand, by its index.
     in_operand: Vec<InOperand>,
-    /// The nodes made whose written subtree has not ended, innermost
-    /// last, each with the end of that subtree.
-    open: Vec<(usize, u32)>,
+    /// The nodes made from the written node in work that hold what is
+    /// made after it, to close once its children are made.
+    opened: Vec<usize>,
+    /// What is left to make, the next last.
+    tasks: Vec<Task>,
+    /// Each pattern among the parameters of a lambda, with the name
+    /// nobody wrote that the parameter is.
+    parameters: Map<syntax::Node, Text>,
+    /// Each body of a lambda with such a pattern, with its patterns.
+    bodies: Map<syntax::Node, Vec<syntax::Node>>,
+}
+
+/// What is left to make.
+#[derive(Clone, Copy)]
+enum Task {
+    /// The nodes of a written node, then of its children; `pattern` where
+    /// it is a pattern of a lambda made in its body, not its parameter.
+    Visit { node: syntax::Node, pattern: bool },
+    /// The end of the subtree of a node made: the next node made.
+    Close(usize),
+    /// The binding of a pattern of a lambda to its parameter, at the
+    /// head of the body.
+    Binding(syntax::Node),
+    /// The value of that binding: the name of the parameter.
+    Parameter(syntax::Node),
 }
 
 /// Where a written node stands in the operand around it.
@@ -322,20 +360,16 @@ impl Nodes {
                 texts: Vec::new(),
                 operators: Vec::new(),
                 written: Vec::with_capacity(count),
+                made_names: Map::default(),
             },
             texts_of_tokens: Map::default(),
-            written_ends: vec![0; count],
             in_operand: vec![InOperand::No; count],
-            open: Vec::new(),
+            opened: Vec::new(),
+            tasks: Vec::new(),
+            parameters: Map::default(),
+            bodies: Map::default(),
         };
-        // The end of a written subtree is that of its last child, or the
-        // node itself: from the last node back, each child is read once.
-        for index in (0..count).rev() {
-            let node = syntax::Node::from_index(index);
-            let last = statement.children(node).last();
-            reduction.written_ends[index] = last.map_or(index as u32 + 1, |child| {
-                reduction.written_ends[child.index()]
-            });
+        for node in (0..count).map(syntax::Node::from_index) {
             if statement.kind(node) == syntax::NodeKind::Operand {
                 for (position, child) in statement.children(node).enumerate() {
                     reduction.in_operand[child.index()] = match position {
@@ -345,29 +379,108 @@ impl Nodes {
                 }
             }
         }
-        for index in 0..count {
-            reduction.close(index as u32);
-            reduction.node(syntax::Node::from_index(index));
+        if count > 0 {
+            reduction.tasks.push(Task::Visit {
+                node: statement.root(),
+                pattern: false,
+            });
         }
-        reduction.close(count as u32);
+        while let Some(task) = reduction.tasks.pop() {
+            match task {
+                Task::Visit { node, pattern } => reduction.visit(node, pattern),
+                Task::Close(index) => {
+                    reduction.nodes.ends[index] = reduction.nodes.kinds.len() as u32;
+                }
+                Task::Binding(pattern) => {
+                    let binding = reduction.push(NodeKind::Binding, pattern, false);
+                    reduction.tasks.push(Task::Close(binding));
+                    reduction.tasks.push(Task::Parameter(pattern));
+                    reduction.tasks.push(Task::Visit {
+                        node: pattern,
+                        pattern: true,
+                    });
+                }
+                Task::Parameter(pattern) => reduction.parameter(pattern),
+            }
+        }
         reduction.nodes
     }
 }
 
 impl Reduction<'_> {
-    /// Ends the nodes whose written subtree ends before the written node
-    /// `next`: their subtree ends at the next node made.
-    fn close(&mut self, next: u32) {
-        while let Some(&(node, end)) = self.open.last()
-            && end <= next
-        {
-            self.nodes.ends[node] = self.nodes.kinds.len() as u32;
-            self.open.pop();
+    /// Makes the nodes of a written node, then leaves its children to
+    /// make, and the nodes it closes after them. A pattern among the
+    /// parameters of a lambda is the name of its parameter there, and its
+    /// own nodes are made at the head of the body (`lambda`).
+    fn visit(&mut self, node: syntax::Node, pattern: bool) {
+        if !pattern && self.parameters.contains_key(&node) {
+            self.parameter(node);
+            return;
+        }
+        self.node(node);
+        if self.statement.kind(node) == syntax::NodeKind::Lambda {
+            self.lambda(node);
+        }
+        for index in std::mem::take(&mut self.opened) {
+            self.tasks.push(Task::Close(index));
+        }
+        let children: Vec<syntax::Node> = self.statement.children(node).collect();
+        self.tasks
+            .extend(children.into_iter().rev().map(|child| Task::Visit {
+                node: child,
+                pattern: false,
+            }));
+        if let Some(patterns) = self.bodies.remove(&node) {
+            self.tasks
+                .extend(patterns.into_iter().rev().map(Task::Binding));
         }
     }
 
+    /// A lambda reads a pattern among its parameters as a parameter of a
+    /// name nobody wrote, and the binding of the pattern to that name at
+    /// the head of its body (`language/syntax.md`, Functions, Lambdas: "a
+    /// pattern is a binding by a pattern at the head of the body"). A name
+    /// or `_` is a parameter as written.
+    fn lambda(&mut self, lambda: syntax::Node) {
+        let statement = self.statement;
+        let syntax::Expression::Lambda { parameters, body } = statement.expression(lambda) else {
+            return;
+        };
+        let mut patterns = Vec::new();
+        for entry in parameters {
+            let value = statement.entry(entry).value;
+            if matches!(
+                statement.pattern(value),
+                syntax::Pattern::Name(_) | syntax::Pattern::Hole | syntax::Pattern::Error
+            ) {
+                continue;
+            }
+            let bytes = statement.node_bytes(value);
+            let text = Id::from_index(self.nodes.texts.len());
+            self.nodes.texts.push((bytes.start, bytes.end));
+            let word = format!("({})", self.nodes.made_names.len() + 1);
+            self.nodes.made_names.insert(text, word.into_boxed_str());
+            self.parameters.insert(value, text);
+            patterns.push(value);
+        }
+        if !patterns.is_empty() {
+            self.bodies.insert(body, patterns);
+        }
+    }
+
+    /// The name of the parameter a pattern of a lambda stands for, made
+    /// from the pattern.
+    fn parameter(&mut self, pattern: syntax::Node) {
+        let Some(&text) = self.parameters.get(&pattern) else {
+            return;
+        };
+        let index = self.push(NodeKind::Name, pattern, false);
+        self.nodes.fields[index] = text.word();
+    }
+
     /// Makes a node of `kind` from the written node `written`: open until
-    /// the written subtree ends where `whole`, a leaf where not. Its index.
+    /// what is made after it from the written subtree is made where
+    /// `whole`, a leaf where not. Its index.
     fn push(&mut self, kind: NodeKind, written: syntax::Node, whole: bool) -> usize {
         let index = self.nodes.kinds.len();
         self.nodes.kinds.push(kind);
@@ -376,7 +489,7 @@ impl Reduction<'_> {
         self.nodes.written.push(written);
         self.nodes.ends.push(index as u32 + 1);
         if whole {
-            self.open.push((index, self.written_ends[written.index()]));
+            self.opened.push(index);
         }
         index
     }

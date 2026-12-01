@@ -73,9 +73,15 @@ impl<'file> Statement<'file> {
         self.nodes.kinds.len()
     }
 
-    /// The text of a name.
+    /// The text of a name: as written, or the word of a name nobody
+    /// wrote.
     #[must_use]
     pub fn text(self, name: Name) -> &'file str {
+        if !self.nodes.made_names.is_empty()
+            && let Some(word) = self.nodes.made_names.get(&name.0)
+        {
+            return word;
+        }
         self.text_at(self.nodes.texts[name.0.index()])
     }
 

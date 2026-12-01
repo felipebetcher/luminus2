@@ -1039,11 +1039,13 @@ impl<'s> CheckerState<'s> {
     /// The local a local stands for: itself, or the origin of what the
     /// binder it is handed stands for. O(1).
     /// How a message names a local: the name of its binder, or the part
-    /// as written it was bound for in front, or `_`.
+    /// as written it was bound for in front, or `_`, as for a name nobody
+    /// wrote (`luminus_reduced::unwritten`).
     pub fn named_local(&self, local: Local) -> &str {
         self.locals
             .get(&local)
             .and_then(|&binder| self.binders[binder as usize].name)
+            .filter(|name| !luminus_reduced::unwritten(name))
             .or_else(|| self.logs.as_written.get(&local).map(String::as_str))
             .unwrap_or("_")
     }

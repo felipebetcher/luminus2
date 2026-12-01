@@ -10,7 +10,11 @@
 //! `Call` of its entries, in an operand of its own where it stands alone,
 //! and after an operand it is a `ConstructorStep` and that `Call`. A
 //! number, a float and a string are each a literal of that kind. A
-//! function with no body is a function type, with no label.
+//! function with no body is a function type, with no label. A pattern
+//! among the parameters of a lambda, more than a name or `_`, is a
+//! parameter of a name nobody wrote, `(1)`, `(2)`, ... in the order of
+//! the statement, and at the head of the body the binding of the pattern
+//! to that name (`lambdas`).
 //!
 //! Time: O(the nodes of the files).
 
@@ -412,6 +416,80 @@ fn expected(
     }
 }
 
+/// The patterns among the parameters of the lambdas of a statement, each
+/// with the name its parameter is, and the body of each such lambda with
+/// its patterns: by the order of the statement.
+fn lambdas(statement: syntax::Statement<'_>) -> (Vec<Option<String>>, Vec<Vec<usize>>) {
+    let mut names = vec![None; statement.node_count()];
+    let mut bodies = vec![Vec::new(); statement.node_count()];
+    let mut count = 0;
+    for node in (0..statement.node_count()).map(syntax::Node::from_index) {
+        let syntax::Expression::Lambda { parameters, body } = statement.expression(node) else {
+            continue;
+        };
+        if statement.kind(node) != syntax::NodeKind::Lambda {
+            continue;
+        }
+        for entry in parameters {
+            let value = statement.entry(entry).value;
+            if matches!(
+                statement.pattern(value),
+                syntax::Pattern::Name(_) | syntax::Pattern::Hole | syntax::Pattern::Error
+            ) {
+                continue;
+            }
+            count += 1;
+            names[value.index()] = Some(format!("({count})"));
+            bodies[body.index()].push(value.index());
+        }
+    }
+    (names, bodies)
+}
+
+/// The nodes a pattern among the parameters of a lambda gives: the name
+/// of its parameter, then in the body the binding, the pattern, and the
+/// name again as its value.
+fn parameter(pattern: Vec<String>, name: &str, at: usize) -> Vec<String> {
+    let name_node =
+        format!("expression name {name}\npattern name {name}\nchildren []\nkind Name\n");
+    let mut nodes = vec![
+        name_node.clone(),
+        format!(
+            "statement binding {at} {at} None\nattributes None\nchildren [{at} {at}]\nkind Binding\n"
+        ),
+    ];
+    nodes.extend(pattern);
+    nodes.push(name_node);
+    nodes
+}
+
+/// A line of a written node whose list starts with the patterns its
+/// lambda binds there: `[a b]` with `p` before is `[p a b]`.
+fn with_patterns_first(form: &str, before: &[usize]) -> String {
+    if before.is_empty() {
+        return form.to_owned();
+    }
+    let first: Vec<String> = before.iter().map(usize::to_string).collect();
+    let first = first.join(" ");
+    form.lines()
+        .map(|line| {
+            let line = if line.starts_with("expression block [") || line.starts_with("children [") {
+                let open = line.find('[').unwrap();
+                let rest = &line[open + 1..];
+                let joined = if rest.starts_with(']') {
+                    first.clone()
+                } else {
+                    format!("{first} ")
+                };
+                format!("{}[{joined}{rest}", &line[..open])
+            } else {
+                line.to_owned()
+            };
+            line + "\n"
+        })
+        .collect()
+}
+
 /// The forms of a reduced node that its kind is read by, written out, the
 /// nodes it names as the written nodes they were made from.
 fn reduced(statement: reduced::Statement<'_>, node: reduced::Node) -> String {
@@ -712,13 +790,21 @@ fn every_node_reads_the_forms_of_its_written_node() {
                     }
                 }
             }
+            let (names, bodies) = lambdas(statement);
             for node in (0..statement.node_count()).map(syntax::Node::from_index) {
                 let reduced: Vec<String> = made[node.index()]
                     .iter()
                     .map(|&made| reduced(reduced_statement, made))
                     .collect();
+                let mut expected = expected(statement, node, in_operand[node.index()]);
+                if let Some(name) = &names[node.index()] {
+                    expected = parameter(expected, name, node.index());
+                }
+                if let Some(first) = expected.first_mut() {
+                    *first = with_patterns_first(first, &bodies[node.index()]);
+                }
                 assert_eq!(
-                    expected(statement, node, in_operand[node.index()]),
+                    expected,
                     reduced,
                     "{}: statement {index}, node {}",
                     path.display(),

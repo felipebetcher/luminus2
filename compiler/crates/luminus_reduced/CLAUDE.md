@@ -13,7 +13,9 @@ the nodes of this crate, never those of the tree.
   its form and one field; and how they are made from the tree.
 - `statement`: `Statement`, through which a statement's nodes, their
   children and their texts are read. A `Node` is counted from its
-  statement; a `Name` and a `Literal` are texts of the statement.
+  statement; a `Name` and a `Literal` are texts of the statement. A name
+  nobody wrote reads a word no program can write, `(1)`, and its origin
+  is the written node it stands for.
 - `form`: the forms, each read from a node in O(1). A reader matches on
   these. A name, a literal, an operator, a mark, whether a part is
   written: each is a field of its form, and no reader of a form reads a
@@ -48,6 +50,11 @@ The forms merged:
   `Function` always has its body. `function () { body }` is a `Lambda`
   of no parameter, which the checker reads as a function with no binder
   where nothing is expected.
+- A pattern among the parameters of a lambda, more than a name or `_`,
+  is a parameter of a name nobody wrote, and at the head of the body the
+  binding of the pattern to that name: `function (.(a, b)) { body }` is
+  `function ((1)) { .(a, b) = (1); body }`. A lambda's parameters are
+  names and `_`.
 
 A test of the crate reads each node of the library, the examples and the
 tests through the forms its kind is read by, both in the tree and in the
