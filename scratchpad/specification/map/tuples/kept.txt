@@ -1,0 +1,79 @@
+# file statement cause: the statements of the library kept as written in the rounds
+bytes.lus BoundedScalar TYPE-CLOSES
+arc.lus clone REFUSED-AS-WRITTEN LUS2001
+arc.lus drop REFUSED-AS-WRITTEN LUS3001
+arc.lus dropping_handle_decrements_count REFUSED-AS-WRITTEN LUS9003
+arc.lus get REFUSED-AS-WRITTEN LUS4001
+arc.lus handle_keeps_state_positive REFUSED-AS-WRITTEN LUS4001
+arc.lus one_less REFUSED-AS-WRITTEN LUS4001
+arc.lus read_under_handle_is_positive REFUSED-AS-WRITTEN LUS4001
+arc.lus start REFUSED-AS-WRITTEN LUS4018
+array_list.lus clear REFUSED-AS-WRITTEN LUS2001
+array_list.lus get REFUSED-AS-WRITTEN LUS2011
+array_list.lus lend REFUSED-AS-WRITTEN LUS9003
+array_list.lus push REFUSED-AS-WRITTEN LUS2011
+array_list.lus resize_to REFUSED-AS-WRITTEN LUS4018
+array_list.lus set REFUSED-AS-WRITTEN LUS2011
+chain.lus drain REFUSED-AS-WRITTEN LUS2002
+linked_list.lus add_last REFUSED-AS-WRITTEN LUS4023
+linked_list.lus deallocate REFUSED-AS-WRITTEN LUS4001
+linked_list.lus pop_back REFUSED-AS-WRITTEN LUS9003
+linked_list.lus pop_front REFUSED-AS-WRITTEN LUS9003
+linked_list.lus push_back REFUSED-AS-WRITTEN LUS4020
+linked_list.lus take_first REFUSED-AS-WRITTEN LUS2002
+linked_list.lus take_last REFUSED-AS-WRITTEN LUS2002
+logical.lus equal_parts_give_equal_nodes REFUSED-AS-WRITTEN LUS4028
+logical.lus same_entries_give_same_nothing_below REFUSED-AS-WRITTEN LUS4028
+logical.lus singletons_at_one_key_join_entries REFUSED-AS-WRITTEN LUS2001
+logical.lus tree_join_is_associative REFUSED-AS-WRITTEN LUS4028
+logical.lus tree_join_is_commutative REFUSED-AS-WRITTEN LUS4028
+memory.lus held_ranges_do_not_overlap REFUSED-AS-WRITTEN LUS3001
+memory.lus Fractional ROLE-SHAPE
+memory.lus move_out ROLE-SHAPE
+memory.lus write ROLE-SHAPE
+memory.lus move_out_at ROLE-SHAPE
+memory.lus write_at ROLE-SHAPE
+memory.lus index ROLE-SHAPE
+memory.lus Forgettable ROLE-SHAPE
+memory.lus Freezable ROLE-SHAPE
+fixed_integers.lus fixed_integer_sum ROLE-SHAPE
+fixed_integers.lus fixed_integer_difference ROLE-SHAPE
+fixed_integers.lus fixed_integer_product ROLE-SHAPE
+fixed_integers.lus fixed_integer_quotient ROLE-SHAPE
+fixed_integers.lus fixed_integer_remainder ROLE-SHAPE
+fixed_integers.lus fixed_integer_minimum ROLE-SHAPE
+fixed_integers.lus fixed_integer_maximum ROLE-SHAPE
+fixed_integers.lus convert ROLE-SHAPE
+floats.lus from_bits ROLE-SHAPE
+floats.lus float_sum ROLE-SHAPE
+floats.lus float_difference ROLE-SHAPE
+floats.lus float_product ROLE-SHAPE
+floats.lus float_quotient ROLE-SHAPE
+prelude.lus Lexicographic ROLE-SHAPE
+bytes.lus cells_read_alike_from_same_bytes MIX-LEFT
+bytes.lus cells_read_from_their_window MIX-LEFT
+bytes.lus numbers_read_as_cells MIX-LEFT
+bytes.lus read_cells_make_valid_array MIX-LEFT
+bytes.lus value_reads_alike_from_same_bytes MIX-LEFT
+bytes.lus value_reads_from_its_window MIX-LEFT
+prelude.lus append_keeps_cells_filled MIX-LEFT
+prelude.lus contents_of_solid_type_are_filled MIX-LEFT
+prelude.lus replicate_of_filled_is_filled MIX-LEFT
+prelude.lus take_keeps_cells_filled MIX-LEFT
+prelude.lus update_with_filled_keeps_cells_filled MIX-LEFT
+prelude.lus prepend_keeps_cells_filled MIX-LEFT
+prelude.lus representation_without_array_is_filled MIX-LEFT
+array_list.lus decide_order MIX-LEFT
+array_list.lus decide_order_from MIX-LEFT
+array_list.lus grow MIX-LEFT
+array_list.lus new MIX-LEFT
+array_list.lus reserve MIX-LEFT
+array_list.lus size MIX-LEFT
+orders.lus list_less_is_transitive MIX-LEFT
+orders.lus list_trichotomy MIX-LEFT
+atomic.lus released_view MIX-LEFT
+effects.lus open_heap MIX-LEFT
+logical.lus copy MIX-LEFT
+classical.lus excluded_middle EQUAL-ROW
+prelude.lus common_factor_keeps_quotient_scales_remainder TYPE-NOMINAL
+prelude.lus natural_first_pairs_are_accessible TYPE-NOMINAL
