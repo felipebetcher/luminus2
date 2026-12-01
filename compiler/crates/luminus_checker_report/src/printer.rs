@@ -788,11 +788,16 @@ impl<R: Read> Printer<'_, R> {
     /// The work that writes a case, and how many names it brings into
     /// scope for the statements after it: a `match`, or, where it has a
     /// rest, the binding by a pattern of the rest's constructor with the
-    /// other branches after its `else`. A constructor is written by its
-    /// name where the type of the value taken apart is at hand, and the
-    /// default branch as `_`.
+    /// other branches after its `else`. A `match` writes a constructor by
+    /// its name where the type of its scrutinee is at hand, and its
+    /// default branch after `else`; a binding writes each by its number,
+    /// which no way of writing the type of its value changes, and its
+    /// default branch with no pattern.
     fn case(&self, case: Case<'_>, then: &mut Vec<Work>) -> u32 {
-        let constructors = self.constructor_names(case.scrutinee.term());
+        let constructors = match case.rest {
+            None => self.constructor_names(case.scrutinee.term()),
+            Some(_) => Vec::new(),
+        };
         let constructor = |number: ConstructorNumber| {
             number
                 .item(&constructors)
@@ -841,7 +846,8 @@ impl<R: Read> Printer<'_, R> {
                 Some(number) => {
                     format!(" .{}({}) {{ ", constructor(number), written(&branch_names))
                 }
-                None => " _ { ".to_owned(),
+                None if rest.is_none() => " else { ".to_owned(),
+                None => format!(" {} {{ ", written(&branch_names)),
             }));
             let count = branch_names.len() as u32;
             then.extend(branch_names.into_iter().map(Work::Bind));
