@@ -62,6 +62,10 @@
 //!   `DROPPED_ERRORS` who may drop the error of a result in the checker
 //!   whole, each with why. A reader added that names, keeps, forces or
 //!   drops a wait fails here in the commit that writes it.
+//! - The checker reads the reduced form of the source and never the
+//!   syntax tree (`READ_THE_REDUCED_FORM`), and where a part was written,
+//!   its origin, is read by what reports: `luminus_checker_report`, and
+//!   each other reader listed with why (`ORIGIN_READERS`).
 //! - A limit only refuses (`CLAUDE.md`). `CONSTANTS` lists each integer
 //!   constant of the sources, with whether it is a bound and what it
 //!   refuses, or why it changes no answer. A constant that would stand
@@ -3586,6 +3590,95 @@ fn no_constructor_is_named_by_a_bare_number() {
     assert!(
         found.is_empty(),
         "a constructor named by a bare number, past the table of its type: {found:#?}"
+    );
+}
+
+/// The checker reads the reduced form of the source (`luminus_reduced`),
+/// never the syntax tree: one reader of the tree, so the nodes the
+/// checker's crates hand each other have one numbering. A crate of the
+/// checker, or `luminus_names`, that names `luminus_syntax` in its
+/// manifest fails here.
+const READ_THE_REDUCED_FORM: &[&str] = &[
+    "luminus_names",
+    "luminus_checker_state",
+    "luminus_checker_report",
+    "luminus_checker_asking",
+    "luminus_checker_search",
+    "luminus_checker_tokens",
+    "luminus_checker",
+];
+
+#[test]
+fn the_checker_reads_no_syntax_tree() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let found: Vec<&str> = READ_THE_REDUCED_FORM
+        .iter()
+        .copied()
+        .filter(|name| {
+            let manifest = std::fs::read_to_string(crates.join(name).join("Cargo.toml"))
+                .expect("a manifest is read");
+            manifest.contains("luminus_syntax")
+        })
+        .collect();
+    assert!(
+        found.is_empty(),
+        "a crate of the checker that depends on the syntax tree: {found:?}"
+    );
+}
+
+/// Where a part of the source was written is its origin (`luminus_reduced`,
+/// `origin.rs`), which a rule never reads: what reports reads it, to say
+/// where, to write a fix or to quote the source, and that is
+/// `luminus_checker_report`. Each other file of a crate that reads the
+/// reduced form and reads an origin is listed with why. A reader added
+/// fails here in the commit that writes it.
+const ORIGIN_READERS: &[(&str, &str)] = &[
+    (
+        "luminus_cli/src/check.rs",
+        "the command, which turns the place of each diagnostic into its bytes in the file",
+    ),
+    (
+        "luminus_checker/src/writes.rs",
+        "which names a part's way out reads is told by the names written after it in the \
+         order of the source (`places_of`, `end`): the walk does not yet read it from the forms",
+    ),
+    (
+        "luminus_checker/src/measure.rs",
+        "the tests a measure is read from are tried in the order the source writes them",
+    ),
+];
+
+#[test]
+fn an_origin_is_read_where_listed() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut found = BTreeSet::new();
+    for file in sources() {
+        let name = name_of(&file);
+        let Some((owner, _)) = name.split_once('/') else {
+            continue;
+        };
+        let manifest = std::fs::read_to_string(crates.join(owner).join("Cargo.toml"))
+            .expect("a manifest is read");
+        if owner == "luminus_reduced"
+            || owner == "luminus_checker_report"
+            || !manifest.contains("luminus_reduced")
+        {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        if text.contains(".origin()") {
+            found.insert(name);
+        }
+    }
+    let listed: BTreeSet<String> = ORIGIN_READERS
+        .iter()
+        .map(|(name, _)| (*name).to_owned())
+        .collect();
+    let new: Vec<_> = found.difference(&listed).collect();
+    let gone: Vec<_> = listed.difference(&found).collect();
+    assert!(
+        new.is_empty() && gone.is_empty(),
+        "a reader of an origin that is not listed: {new:?}\nlisted and reading none: {gone:?}"
     );
 }
 

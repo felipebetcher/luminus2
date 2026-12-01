@@ -50,8 +50,13 @@ why nothing can.
   is a line of `DECIDERS`. The checker writes no term: it depends on
   no builder of terms (`luminus_rules`, `terms`), and has the rules'
   writer only by a shared reference.
-- **Equal by its shape.** Terms are interned by their builder, so equal
-  shapes are one term; a `type` nothing binds is one block for each
+- **Equal by its shape.** The checker reads the reduced form of the
+  source, whose nodes hold no place in it: where a node or a name was
+  written is its origin, a table beside. A crate of the checker that
+  depends on the syntax tree fails the structure test
+  (`READ_THE_REDUCED_FORM`), and so does a reader of an origin outside
+  what reports that is not listed (`ORIGIN_READERS`). Terms are
+  interned by their builder, so equal shapes are one term; a `type` nothing binds is one block for each
   shape (`Admissions::admit_shape`); no map orders anything by an address,
   since every map iterates in the order of insertion (`clippy.toml`).
 - **The cost follows what is read.** Every module states its cost at its
