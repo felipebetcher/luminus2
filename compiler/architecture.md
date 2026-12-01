@@ -1,6 +1,6 @@
 # Architecture
 
-The compiler is twenty-three crates. A dependency points down this table, and
+The compiler is twenty-four crates. A dependency points down this table, and
 no crate depends on one below it.
 
 | Crate | Holds | Depends on |
@@ -17,6 +17,7 @@ no crate depends on one below it.
 | `luminus_rules` | the top of the rules: the end of a statement and of a block, admission, positivity, copies, crossing to C; the check whole and what the other crates use of the rules; the blocks of a run that stood | writer, typing, count, conversion, work, values, levels, terms, structures |
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
+| `luminus_reduced` | the reduced form of the source, which the checker reads, and where each part of it was written | syntax, structures |
 | `luminus_decide` | the search that decides a hole | terms, rules, structures |
 | `luminus_names` | what a block is read from: the blocks and names of a file, the modules of a run, what a block asks of what is outside it, the roles and their table | syntax, rules, diagnostics, structures |
 | `luminus_checker_state` | the bottom layer of the checker: the rules' check and the checker's state over a block, the unknowns, the logs, the parts in work, the lookups | names, syntax, levels, rules, diagnostics, structures |
@@ -1556,9 +1557,15 @@ under each tuning (`Tuning`) and compare what it says.
 ## The source
 
 `luminus_syntax` turns the text of a file into a `SyntaxTree`: its tokens,
-its top-level statements and its syntax errors. The checker reads a
-top-level statement through a `Statement`, and groups statements into the
-blocks of `language/theory.md` itself, since a cycle of forward
+its top-level statements and its syntax errors. `luminus_reduced` reads
+the tree, and the checker reads its reduced form and never the tree: a
+`ReducedFile` owns the tree of a file, and makes the nodes of a top-level
+statement once, when the statement is first asked for, a flat array in
+the order of the nodes of the tree. Each node is read through a form, as
+the grammar writes it, whose names, literals, operators and marks are
+fields; where a node or a name was written is its origin, a table beside
+the nodes, which what reports reads. The checker groups statements into
+the blocks of `language/theory.md` itself, since a cycle of forward
 declarations is told by the names its members mention.
 
 A place in the source is a `Token` or a `Node` of a statement: the n-th

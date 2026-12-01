@@ -294,6 +294,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "luminus_reduced"
+version = "0.0.0"
+dependencies = [
+ "luminus_structures",
+ "luminus_syntax",
+]
+
+[[package]]
 name = "luminus_rules"
 version = "0.0.0"
 dependencies = [

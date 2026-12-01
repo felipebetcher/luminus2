@@ -308,6 +308,19 @@ impl SyntaxTree {
             .map(|&start| Statement { tree: self, start })
     }
 
+    /// The top-level statement at `index` in the order of the file.
+    ///
+    /// # Panics
+    ///
+    /// When the file has no statement at `index`.
+    #[must_use]
+    pub fn statement(&self, index: usize) -> Statement<'_> {
+        Statement {
+            tree: self,
+            start: self.statements[index],
+        }
+    }
+
     /// The syntax errors of the file, in the order of the file.
     #[must_use]
     pub fn errors(&self) -> &[SyntaxError] {

@@ -1,0 +1,602 @@
+//! The forms of a reduced statement, read from a node.
+//!
+//! A form is made when it is asked for, from the kind, the bits, the
+//! field and the children of its node, in O(1): a reader matches on forms
+//! and never on how a node is laid out. A name, a literal, an operator,
+//! a mark and whether a part is written are fields of the form, read with
+//! no token. A node the form does not fit reads as the `Error` of the
+//! form.
+
+use luminus_structures::Id;
+
+use crate::nodes::{Literal, Name, Node, NodeKind, Operator, bit};
+use crate::statement::{Children, Statement};
+
+/// A statement, of the top level or of a block.
+#[derive(Clone, Copy)]
+pub enum StatementForm<'file> {
+    Definition {
+        attributes: Option<Children<'file>>,
+        public: bool,
+        name: Name,
+        declared_type: Option<Node>,
+        value: Node,
+    },
+    Declaration {
+        public: bool,
+        name: Name,
+        declared_type: Node,
+    },
+    External {
+        attributes: Option<Children<'file>>,
+        public: bool,
+        name: Name,
+        declared_type: Node,
+        symbol: Option<Literal>,
+    },
+    Binding {
+        pattern: Node,
+        value: Node,
+        /// The branches after `else`.
+        exits: Option<Children<'file>>,
+    },
+    Write {
+        name: Name,
+        /// `Postfix::Field`, `Postfix::Dereference` and `Postfix::Index`.
+        steps: Children<'file>,
+        value: Node,
+    },
+    /// An expression standing as a statement, or as the value of a block.
+    Expression(Node),
+    Error,
+}
+
+/// `name` or `name(arguments)` in `#[...]`.
+#[derive(Clone, Copy)]
+pub struct Attribute<'file> {
+    pub name: Name,
+    pub arguments: Children<'file>,
+}
+
+/// A mark before an operand.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mark {
+    Free,
+    Linear,
+    Ghost,
+    Tracked,
+    Proposition,
+}
+
+/// The level at which operators bind, tightest first.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Level {
+    Product,
+    Sum,
+    Comparison,
+}
+
+/// An expression.
+#[derive(Clone, Copy)]
+pub enum Expression<'file> {
+    Name(Name),
+    Number(Literal),
+    Float(Literal),
+    String(Literal),
+    Hole,
+    Sort,
+    SelfValue,
+    SelfType,
+    Constructor {
+        name: Name,
+    },
+    /// `lowest` stands only before a mark and `Type`.
+    Marked {
+        mark: Option<Mark>,
+        lowest: bool,
+        constant: bool,
+        operand: Node,
+    },
+    Operand {
+        primary: Node,
+        postfixes: Children<'file>,
+    },
+    UnnamedConstructor {
+        entries: Children<'file>,
+    },
+    TupleType {
+        binders: Children<'file>,
+    },
+    Tuple {
+        entries: Children<'file>,
+    },
+    List {
+        items: Children<'file>,
+    },
+    Array {
+        item: Node,
+        count: Node,
+    },
+    Block {
+        /// The statements, and after them the value where `has_value`.
+        items: Children<'file>,
+        has_value: bool,
+    },
+    Type {
+        name: Option<Name>,
+        parameters: Option<Children<'file>>,
+        constructors: Children<'file>,
+    },
+    Function {
+        name: Option<Name>,
+        binders: Children<'file>,
+        result: Option<Node>,
+        body: Option<Node>,
+    },
+    Lambda {
+        parameters: Children<'file>,
+        body: Node,
+    },
+    Match {
+        scrutinee: Node,
+        branches: Children<'file>,
+    },
+    Loop {
+        name: Name,
+        invariants: Option<Children<'file>>,
+        unbounded: bool,
+        body: Node,
+    },
+    /// Operands joined by the operators of one level, read from the left.
+    Operation {
+        level: Level,
+        operands: Operands<'file>,
+    },
+    Error,
+}
+
+/// What follows a primary in an operand, or a name in a write.
+#[derive(Clone, Copy)]
+pub enum Postfix<'file> {
+    Call(Children<'file>),
+    Field(Name),
+    Dereference,
+    Pointer,
+    Break,
+    Index(Node),
+    UnnamedConstructor(Children<'file>),
+    Error,
+}
+
+/// A pattern.
+#[derive(Clone, Copy)]
+pub enum Pattern<'file> {
+    Name(Name),
+    Hole,
+    Constructor {
+        name: Name,
+        /// The fields, where the pattern writes parentheses.
+        fields: Option<Children<'file>>,
+    },
+    UnnamedConstructor {
+        fields: Children<'file>,
+    },
+    Tuple {
+        fields: Children<'file>,
+    },
+    Alternatives(Children<'file>),
+    As {
+        pattern: Node,
+        name: Name,
+    },
+    Error,
+}
+
+/// An entry of a call, a constructor, a tuple or a pattern.
+#[derive(Clone, Copy)]
+pub struct Entry {
+    pub public: bool,
+    pub name: Option<Name>,
+    pub value: Node,
+}
+
+/// An entry of a list of binders.
+#[derive(Clone, Copy)]
+pub enum BinderForm {
+    Binder {
+        name: Name,
+        declared_type: Node,
+        default: Option<Node>,
+    },
+    /// A name with no type in a result: the parameter of that name given
+    /// back.
+    Given {
+        name: Name,
+        default: Option<Node>,
+    },
+    /// `...`.
+    Variadic,
+    Error,
+}
+
+/// A constructor in the body of a `type`.
+#[derive(Clone, Copy)]
+pub struct ConstructorDeclaration<'file> {
+    pub public: bool,
+    pub name: Option<Name>,
+    /// The fields, where the constructor writes parentheses.
+    pub fields: Option<Children<'file>>,
+    pub result: Option<Node>,
+}
+
+/// A branch of a `match` or of an `else`.
+#[derive(Clone, Copy)]
+pub struct Branch {
+    pub pattern: Node,
+    pub body: Node,
+}
+
+/// The operands of an operation not yet walked.
+#[derive(Clone, Copy)]
+pub struct Operands<'file> {
+    statement: Statement<'file>,
+    children: Children<'file>,
+    /// Where the operator before the next operand is, none before the
+    /// first.
+    operator: Option<u32>,
+    first: u32,
+}
+
+impl Iterator for Operands<'_> {
+    /// The operator before the operand, none before the first, and the
+    /// operand.
+    type Item = (Option<Operator>, Node);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let operand = self.children.next()?;
+        let operator = self
+            .operator
+            .map(|at| self.statement.nodes.operators[at as usize]);
+        self.operator = Some(self.operator.map_or(self.first, |at| at + 1));
+        Some((operator, operand))
+    }
+}
+
+impl<'file> Statement<'file> {
+    /// The children of the next child, where `present`.
+    fn optional_list(
+        self,
+        children: &mut Children<'file>,
+        present: bool,
+    ) -> Option<Children<'file>> {
+        present
+            .then(|| children.next())
+            .flatten()
+            .map(|list| self.children(list))
+    }
+
+    /// The name a node writes, where `named`.
+    fn optional_name(self, node: Node, named: bool) -> Option<Name> {
+        named.then(|| self.name_of(node))
+    }
+
+    /// The attributes written before a statement of the top level: a
+    /// definition, a forward declaration or an `external`.
+    #[must_use]
+    pub fn attributes(self, node: Node) -> Option<Children<'file>> {
+        match self.statement(node) {
+            StatementForm::Definition { attributes, .. }
+            | StatementForm::External { attributes, .. } => attributes,
+            StatementForm::Declaration { .. } if self.has(node, bit::ATTRIBUTES) => {
+                self.children(node).next().map(|list| self.children(list))
+            }
+            _ => None,
+        }
+    }
+
+    /// The statement a node of a block or of the top level is.
+    #[must_use]
+    pub fn statement(self, node: Node) -> StatementForm<'file> {
+        let mut children = self.children(node);
+        let public = self.has(node, bit::PUBLIC);
+        let kind = self.kind(node);
+        let attributes = if matches!(
+            kind,
+            NodeKind::Definition | NodeKind::Declaration | NodeKind::External
+        ) && self.has(node, bit::ATTRIBUTES)
+        {
+            children.next().map(|list| self.children(list))
+        } else {
+            None
+        };
+        let form = match kind {
+            NodeKind::Definition => {
+                let declared_type = self
+                    .has(node, bit::TYPED)
+                    .then(|| children.next())
+                    .flatten();
+                children.next().map(|value| StatementForm::Definition {
+                    attributes,
+                    public,
+                    name: self.name_of(node),
+                    declared_type,
+                    value,
+                })
+            }
+            NodeKind::Declaration => {
+                children
+                    .next()
+                    .map(|declared_type| StatementForm::Declaration {
+                        public,
+                        name: self.name_of(node),
+                        declared_type,
+                    })
+            }
+            NodeKind::External => children.next().map(|declared_type| {
+                let name = self.name_of(node);
+                StatementForm::External {
+                    attributes,
+                    public,
+                    name,
+                    declared_type,
+                    // The symbol is the text after the name.
+                    symbol: self
+                        .has(node, bit::SYMBOL)
+                        .then(|| Literal(Id::from_index(name.0.index() + 1))),
+                }
+            }),
+            NodeKind::Binding => children
+                .next()
+                .zip(children.next())
+                .map(|(pattern, value)| StatementForm::Binding {
+                    pattern,
+                    value,
+                    exits: self.has(node, bit::EXITS).then_some(children),
+                }),
+            NodeKind::Write => {
+                children
+                    .next()
+                    .zip(children.next())
+                    .map(|(path, value)| StatementForm::Write {
+                        name: self.name_of(path),
+                        steps: self.children(path),
+                        value,
+                    })
+            }
+            NodeKind::Error => None,
+            _ => Some(StatementForm::Expression(node)),
+        };
+        form.unwrap_or(StatementForm::Error)
+    }
+
+    /// The attribute a child of the attributes of a statement is.
+    #[must_use]
+    pub fn attribute(self, node: Node) -> Attribute<'file> {
+        Attribute {
+            name: self.name_of(node),
+            arguments: self.children(node),
+        }
+    }
+
+    /// The expression a node is.
+    #[must_use]
+    pub fn expression(self, node: Node) -> Expression<'file> {
+        let mut children = self.children(node);
+        let form = match self.kind(node) {
+            NodeKind::Name => Some(Expression::Name(self.name_of(node))),
+            NodeKind::Number => Some(Expression::Number(self.literal_of(node))),
+            NodeKind::Float => Some(Expression::Float(self.literal_of(node))),
+            NodeKind::String => Some(Expression::String(self.literal_of(node))),
+            NodeKind::Hole => Some(Expression::Hole),
+            NodeKind::Sort => Some(Expression::Sort),
+            NodeKind::SelfValue => Some(Expression::SelfValue),
+            NodeKind::SelfType => Some(Expression::SelfType),
+            NodeKind::Constructor => Some(Expression::Constructor {
+                name: self.name_of(node),
+            }),
+            NodeKind::Marked => children.next().map(|operand| Expression::Marked {
+                mark: match self.bits(node) & bit::MARK {
+                    1 => Some(Mark::Free),
+                    2 => Some(Mark::Linear),
+                    3 => Some(Mark::Ghost),
+                    4 => Some(Mark::Tracked),
+                    5 => Some(Mark::Proposition),
+                    _ => None,
+                },
+                lowest: self.has(node, bit::LOWEST),
+                constant: self.has(node, bit::CONSTANT),
+                operand,
+            }),
+            NodeKind::Operand => children.next().map(|primary| Expression::Operand {
+                primary,
+                postfixes: children,
+            }),
+            NodeKind::UnnamedConstructor => {
+                Some(Expression::UnnamedConstructor { entries: children })
+            }
+            NodeKind::Binders => Some(Expression::TupleType { binders: children }),
+            NodeKind::Tuple => Some(Expression::Tuple { entries: children }),
+            NodeKind::List => Some(Expression::List { items: children }),
+            NodeKind::Array => children
+                .next()
+                .zip(children.next())
+                .map(|(item, count)| Expression::Array { item, count }),
+            NodeKind::Block => Some(Expression::Block {
+                items: children,
+                has_value: self.has(node, bit::VALUE),
+            }),
+            NodeKind::Type => {
+                let parameters = self.optional_list(&mut children, self.has(node, bit::PARAMETERS));
+                Some(Expression::Type {
+                    name: self.optional_name(node, self.has(node, bit::NAMED)),
+                    parameters,
+                    constructors: children,
+                })
+            }
+            NodeKind::Function => children.next().map(|binders| Expression::Function {
+                name: self.optional_name(node, self.has(node, bit::NAMED)),
+                binders: self.children(binders),
+                result: self
+                    .has(node, bit::RESULT)
+                    .then(|| children.next())
+                    .flatten(),
+                body: self.has(node, bit::BODY).then(|| children.next()).flatten(),
+            }),
+            NodeKind::Lambda => children
+                .next()
+                .zip(children.next())
+                .map(|(parameters, body)| Expression::Lambda {
+                    parameters: self.children(parameters),
+                    body,
+                }),
+            NodeKind::Match => children.next().map(|scrutinee| Expression::Match {
+                scrutinee,
+                branches: children,
+            }),
+            NodeKind::Loop => {
+                let invariants = self.optional_list(&mut children, self.has(node, bit::PARAMETERS));
+                children.next().map(|body| Expression::Loop {
+                    name: self.name_of(node),
+                    invariants,
+                    unbounded: self.has(node, bit::UNBOUNDED),
+                    body,
+                })
+            }
+            NodeKind::Product => Some(self.operation(node, Level::Product, children)),
+            NodeKind::Sum => Some(self.operation(node, Level::Sum, children)),
+            NodeKind::Comparison => Some(self.operation(node, Level::Comparison, children)),
+            _ => None,
+        };
+        form.unwrap_or(Expression::Error)
+    }
+
+    fn literal_of(self, node: Node) -> Literal {
+        Literal(self.name_of(node).0)
+    }
+
+    fn operation(self, node: Node, level: Level, children: Children<'file>) -> Expression<'file> {
+        Expression::Operation {
+            level,
+            operands: Operands {
+                statement: self,
+                children,
+                operator: None,
+                first: self.field(node),
+            },
+        }
+    }
+
+    /// The postfix a child of an operand after the first, or a step of a
+    /// write, is.
+    #[must_use]
+    pub fn postfix(self, node: Node) -> Postfix<'file> {
+        let mut children = self.children(node);
+        match self.kind(node) {
+            NodeKind::Call => Postfix::Call(children),
+            NodeKind::Field => Postfix::Field(self.name_of(node)),
+            NodeKind::Dereference => Postfix::Dereference,
+            NodeKind::Pointer => Postfix::Pointer,
+            NodeKind::Break => Postfix::Break,
+            NodeKind::Index => children.next().map_or(Postfix::Error, Postfix::Index),
+            NodeKind::UnnamedConstructor => Postfix::UnnamedConstructor(children),
+            _ => Postfix::Error,
+        }
+    }
+
+    /// The pattern a node is, where a pattern stands: before the `=` of a
+    /// binding, at the head of a branch, as a parameter of a lambda, or as
+    /// the value of an entry of one of these.
+    #[must_use]
+    pub fn pattern(self, node: Node) -> Pattern<'file> {
+        let mut children = self.children(node);
+        let form = match self.kind(node) {
+            NodeKind::Name => Some(Pattern::Name(self.name_of(node))),
+            NodeKind::Hole => Some(Pattern::Hole),
+            NodeKind::Constructor => Some(Pattern::Constructor {
+                name: self.name_of(node),
+                fields: None,
+            }),
+            NodeKind::Operand => {
+                children
+                    .next()
+                    .zip(children.next())
+                    .map(|(_, call)| Pattern::Constructor {
+                        name: self.name_of(node),
+                        fields: Some(self.children(call)),
+                    })
+            }
+            NodeKind::UnnamedConstructor => Some(Pattern::UnnamedConstructor { fields: children }),
+            NodeKind::Tuple => Some(Pattern::Tuple { fields: children }),
+            NodeKind::Alternatives => Some(Pattern::Alternatives(children)),
+            NodeKind::As => children.next().map(|pattern| Pattern::As {
+                pattern,
+                name: self.name_of(node),
+            }),
+            _ => None,
+        };
+        form.unwrap_or(Pattern::Error)
+    }
+
+    /// The entry a child of a call, a constructor, a tuple or a pattern is.
+    #[must_use]
+    pub fn entry(self, node: Node) -> Entry {
+        if self.kind(node) != NodeKind::Entry {
+            return Entry {
+                public: false,
+                name: None,
+                value: node,
+            };
+        }
+        Entry {
+            public: self.has(node, bit::PUBLIC),
+            name: self.optional_name(node, self.has(node, bit::NAMED)),
+            value: self.children(node).next().unwrap_or(node),
+        }
+    }
+
+    /// The binder a child of a list of binders is.
+    #[must_use]
+    pub fn binder(self, node: Node) -> BinderForm {
+        let mut children = self.children(node);
+        match self.kind(node) {
+            NodeKind::Binder => {
+                children
+                    .next()
+                    .map_or(BinderForm::Error, |declared_type| BinderForm::Binder {
+                        name: self.name_of(node),
+                        declared_type,
+                        default: children.next(),
+                    })
+            }
+            NodeKind::Given => BinderForm::Given {
+                name: self.name_of(node),
+                default: children.next(),
+            },
+            NodeKind::Variadic => BinderForm::Variadic,
+            _ => BinderForm::Error,
+        }
+    }
+
+    /// The constructor a child of a `type` after its parameters is.
+    #[must_use]
+    pub fn constructor(self, node: Node) -> ConstructorDeclaration<'file> {
+        let mut children = self.children(node);
+        ConstructorDeclaration {
+            public: self.has(node, bit::PUBLIC),
+            name: self.optional_name(node, self.has(node, bit::NAMED)),
+            fields: self.optional_list(&mut children, self.has(node, bit::PARAMETERS)),
+            result: children.next(),
+        }
+    }
+
+    /// The branch a child of a `match` after its scrutinee, or of a binding
+    /// after its value, is.
+    #[must_use]
+    pub fn branch(self, node: Node) -> Option<Branch> {
+        let mut children = self.children(node);
+        children
+            .next()
+            .zip(children.next())
+            .map(|(pattern, body)| Branch { pattern, body })
+    }
+}
