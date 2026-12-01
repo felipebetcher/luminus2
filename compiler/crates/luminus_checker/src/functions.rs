@@ -519,7 +519,10 @@ pub(crate) fn lambda<'s>(
     let mut names = Vec::with_capacity(signs.len());
     for (pattern, sign) in patterns.iter().zip(&signs) {
         names.push(match pattern.map(|pattern| statement.pattern(pattern)) {
-            Some(Pattern::Name(name)) => Some(statement.text(name)),
+            Some(Pattern::Binder {
+                name: Some(name),
+                alias: None,
+            }) => Some(statement.text(name)),
             None if sign.asked != Asked::Written => None,
             None => {
                 return Err(check.state.error(

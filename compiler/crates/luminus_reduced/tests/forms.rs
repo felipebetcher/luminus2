@@ -18,7 +18,10 @@
 //! it only groups, gives no node: what stands there is its value
 //! (`groups`). A statement `e;` of a block is the binding of `e` to `_`,
 //! both made from it, but a `loop` and a call or a `break` of a loop
-//! around it (`discarded`).
+//! around it (`discarded`). A pattern is read as a binder, one that
+//! takes the value apart by its head, or the sides of `p | q`, each with
+//! the name `as` gives it, which the node of `as` reads with the form of
+//! the pattern on its left (`written_pattern`).
 //!
 //! Time: O(the nodes of the files).
 
@@ -70,29 +73,60 @@ fn reduced_children(
     children
 }
 
-/// The pattern an operand is: a constructor and the `Call` of its
-/// fields, or none.
-fn written_operand_pattern(
+/// The pattern a written node is, written out as the reduced node made
+/// from it reads it, with the name `as` gives it: a binder, a pattern
+/// that takes the value apart by its head, or the sides of `p | q`. An
+/// operand is a constructor and the `Call` of its fields, a bare
+/// constructor has no field, and `as` names the pattern on its left.
+fn written_pattern(
     statement: syntax::Statement<'_>,
     node: syntax::Node,
+    alias: Option<String>,
     stand: &[usize],
 ) -> String {
+    use syntax::{Expression, NodeKind, Pattern};
     let standing = |node: syntax::Node| stand[node.index()];
     let list = |children: syntax::Children<'_>| nodes(children.map(standing));
-    let mut children = statement.children(node);
-    let (Some(primary), Some(call)) = (children.next(), children.next()) else {
-        return "error".to_owned();
-    };
-    if unnamed(statement, primary) {
-        return format!("unnamed {}", list(statement.children(primary)));
+    let text = |token: syntax::Token| statement.token_text(token).to_owned();
+    if statement.kind(node) == NodeKind::Operand {
+        let mut children = statement.children(node);
+        let (Some(primary), Some(call)) = (children.next(), children.next()) else {
+            return "error".to_owned();
+        };
+        if unnamed(statement, primary) {
+            return format!(
+                "apart constructor None {} {alias:?}",
+                list(statement.children(primary))
+            );
+        }
+        return match (statement.expression(primary), statement.kind(call)) {
+            (Expression::Constructor { name }, NodeKind::Call) => format!(
+                "apart constructor {:?} {} {alias:?}",
+                Some(text(name)),
+                list(statement.children(call))
+            ),
+            _ => "error".to_owned(),
+        };
     }
-    match (statement.expression(primary), statement.kind(call)) {
-        (syntax::Expression::Constructor { name }, syntax::NodeKind::Call) => format!(
-            "constructor {} {:?}",
-            statement.token_text(name),
-            Some(list(statement.children(call)))
+    match statement.pattern(node) {
+        Pattern::Name(name) => format!("binder {:?} {alias:?}", Some(text(name))),
+        Pattern::Hole => format!("binder None {alias:?}"),
+        Pattern::Constructor { name, fields } => format!(
+            "apart constructor {:?} {} {alias:?}",
+            Some(text(name)),
+            fields.map_or_else(|| "[]".to_owned(), list)
         ),
-        _ => "error".to_owned(),
+        Pattern::UnnamedConstructor { fields } => {
+            format!("apart constructor None {} {alias:?}", list(fields))
+        }
+        Pattern::Tuple { fields } => format!("apart tuple {} {alias:?}", list(fields)),
+        Pattern::Alternatives(sides) => format!("alternatives {} {alias:?}", list(sides)),
+        Pattern::As { pattern, name }
+            if alias.is_none() && statement.kind(pattern) != NodeKind::As =>
+        {
+            written_pattern(statement, pattern, Some(text(name)), stand)
+        }
+        Pattern::As { .. } | Pattern::Error => "error".to_owned(),
     }
 }
 
@@ -100,7 +134,7 @@ fn written_operand_pattern(
 /// written out as the reduced node made from it reads them.
 fn written(statement: syntax::Statement<'_>, node: syntax::Node, stand: &[usize]) -> String {
     let standing = |node: syntax::Node| stand[node.index()];
-    use syntax::{BinderForm, Expression, NodeKind, Pattern, Postfix, StatementForm};
+    use syntax::{BinderForm, Expression, NodeKind, Postfix, StatementForm};
     let text = |token: syntax::Token| statement.token_text(token).to_owned();
     let list = |children: syntax::Children<'_>| nodes(children.map(standing));
     let mut out = String::new();
@@ -342,27 +376,17 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node, stand: &[usize]
             writeln!(out, "expression {form}").unwrap();
         }
     }
-    let pattern = match kind {
-        NodeKind::Operand => Some(written_operand_pattern(statement, node, stand)),
-        NodeKind::Name
-        | NodeKind::Hole
-        | NodeKind::Constructor
-        | NodeKind::Tuple
-        | NodeKind::Alternatives
-        | NodeKind::As => Some(match statement.pattern(node) {
-            Pattern::Name(name) => format!("name {}", text(name)),
-            Pattern::Hole => "hole".to_owned(),
-            Pattern::Constructor { name, fields } => {
-                format!("constructor {} {:?}", text(name), fields.map(list))
-            }
-            Pattern::UnnamedConstructor { fields } => format!("unnamed {}", list(fields)),
-            Pattern::Tuple { fields } => format!("tuple {}", list(fields)),
-            Pattern::Alternatives(sides) => format!("alternatives {}", list(sides)),
-            Pattern::As { pattern, name } => format!("as {} {}", standing(pattern), text(name)),
-            Pattern::Error => "error".to_owned(),
-        }),
-        _ => None,
-    };
+    let pattern = matches!(
+        kind,
+        NodeKind::Operand
+            | NodeKind::Name
+            | NodeKind::Hole
+            | NodeKind::Constructor
+            | NodeKind::Tuple
+            | NodeKind::Alternatives
+            | NodeKind::As
+    )
+    .then(|| written_pattern(statement, node, None, stand));
     if let Some(pattern) = pattern {
         writeln!(out, "pattern {pattern}").unwrap();
     }
@@ -412,7 +436,7 @@ fn expected(
         // Alone: an operand of its own.
         None => vec![
             format!(
-                "expression operand {at} [{at}]\npattern unnamed {entries}\nchildren [{at} {at}]\nkind Operand\n"
+                "expression operand {at} [{at}]\npattern apart constructor None {entries} None\nchildren [{at} {at}]\nkind Operand\n"
             ),
             constructor,
             call,
@@ -572,7 +596,7 @@ fn discarding(value: Vec<String>, at: usize, standing: usize) -> Vec<String> {
         format!(
             "statement binding {at} {standing} None\nattributes None\nchildren [{at} {standing}]\nkind Binding\n"
         ),
-        "expression hole\npattern hole\nchildren []\nkind Hole\n".to_owned(),
+        "expression hole\npattern binder None None\nchildren []\nkind Hole\n".to_owned(),
     ];
     nodes.extend(value);
     nodes
@@ -612,8 +636,9 @@ fn lambdas(statement: syntax::Statement<'_>) -> (Vec<Option<String>>, Vec<Vec<us
 /// of its parameter, then in the body the binding, the pattern, and the
 /// name again as its value.
 fn parameter(pattern: Vec<String>, name: &str, at: usize) -> Vec<String> {
-    let name_node =
-        format!("expression name {name}\npattern name {name}\nchildren []\nkind Name\n");
+    let name_node = format!(
+        "expression name {name}\npattern binder Some({name:?}) None\nchildren []\nkind Name\n"
+    );
     let mut nodes = vec![
         name_node.clone(),
         format!(
@@ -891,17 +916,32 @@ fn reduced(statement: reduced::Statement<'_>, node: reduced::Node) -> String {
         | NodeKind::Operand
         | NodeKind::Tuple
         | NodeKind::Alternatives
-        | NodeKind::As => Some(match statement.pattern(node) {
-            Pattern::Name(name) => format!("name {}", text(name)),
-            Pattern::Hole => "hole".to_owned(),
-            Pattern::Constructor { name, fields } => {
-                format!("constructor {} {:?}", text(name), fields.map(list))
+        | NodeKind::As => Some({
+            let form = statement.pattern(node);
+            let alias = form.alias().map(text);
+            match form {
+                Pattern::Binder { name, .. } => {
+                    format!("binder {:?} {alias:?}", name.map(text))
+                }
+                Pattern::Apart {
+                    head: reduced::Head::Constructor(name),
+                    fields,
+                    ..
+                } => format!(
+                    "apart constructor {:?} {} {alias:?}",
+                    name.map(text),
+                    list(fields)
+                ),
+                Pattern::Apart {
+                    head: reduced::Head::Tuple,
+                    fields,
+                    ..
+                } => format!("apart tuple {} {alias:?}", list(fields)),
+                Pattern::Alternatives { sides, .. } => {
+                    format!("alternatives {} {alias:?}", list(sides))
+                }
+                Pattern::Error => "error".to_owned(),
             }
-            Pattern::UnnamedConstructor { fields } => format!("unnamed {}", list(fields)),
-            Pattern::Tuple { fields } => format!("tuple {}", list(fields)),
-            Pattern::Alternatives(sides) => format!("alternatives {}", list(sides)),
-            Pattern::As { pattern, name } => format!("as {} {}", id(pattern), text(name)),
-            Pattern::Error => "error".to_owned(),
         }),
         _ => None,
     };

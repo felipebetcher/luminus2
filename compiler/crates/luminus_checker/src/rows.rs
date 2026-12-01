@@ -102,7 +102,7 @@
 
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, Name, Node, NodeKind, Pattern};
+use luminus_reduced::{Children, Head, Name, Node, Pattern};
 use luminus_rules::Nesting;
 use luminus_rules::terms::{ConstructorNumber, Inferable};
 use luminus_rules::{
@@ -158,10 +158,30 @@ pub(crate) enum Gives {
 #[derive(Clone)]
 struct Row {
     /// The patterns left to test, in reading order, each on a place.
-    tests: Vec<(usize, Node)>,
+    tests: Vec<Test>,
     /// The names bound so far, each to a place.
     names: Vec<(Name, usize)>,
     gives: Gives,
+}
+
+/// A pattern left to test on a place, and whether the name `as` gives
+/// the place is bound yet.
+#[derive(Clone, Copy)]
+struct Test {
+    place: usize,
+    pattern: Node,
+    aliased: bool,
+}
+
+impl Test {
+    /// A pattern to test on a place, its alias not bound yet.
+    fn new(place: usize, pattern: Node) -> Self {
+        Self {
+            place,
+            pattern,
+            aliased: false,
+        }
+    }
 }
 
 /// The rows of one `match` or of one binding.
@@ -297,7 +317,7 @@ pub(crate) fn match_rows<'s>(
     let written: Vec<Row> = branches
         .iter()
         .map(|&(pattern, body)| Row {
-            tests: vec![(0, pattern)],
+            tests: vec![Test::new(0, pattern)],
             names: Vec::new(),
             gives: Gives::Body(body),
         })
@@ -362,12 +382,12 @@ pub(crate) fn bind_rows<'s>(
         return rows.bind_sides(check, writing, pattern);
     }
     let mut written = vec![Row {
-        tests: vec![(0, pattern)],
+        tests: vec![Test::new(0, pattern)],
         names: Vec::new(),
         gives: Gives::Rest,
     }];
     written.extend(others.iter().map(|&(pattern, body)| Row {
-        tests: vec![(0, pattern)],
+        tests: vec![Test::new(0, pattern)],
         names: Vec::new(),
         gives: Gives::Body(body),
     }));
@@ -555,16 +575,27 @@ impl Rows {
     fn kind(&self, check: &mut Walking<'_>, place: usize, pattern: Node) -> Stopping<Kind> {
         let type_ = self.places[place].type_;
         let statement = check.state.statement();
-        if !matches!(statement.pattern(pattern), Pattern::Tuple { .. })
-            && let Some(count) = luminus_checker_tokens::pieces::fields(check, type_)?
+        let form = statement.pattern(pattern);
+        if !matches!(
+            form,
+            Pattern::Apart {
+                head: Head::Tuple,
+                ..
+            }
+        ) && let Some(count) = luminus_checker_tokens::pieces::fields(check, type_)?
         {
             return Ok(Kind::Through(count));
         }
         // A proof of an equality is taken apart by its one constructor
         // where the pattern names it, and by the fields of what the
         // equality stands for otherwise.
-        let by_constructor = matches!(statement.pattern(pattern), Pattern::Constructor { .. })
-            && check.equal_sides(type_)?.is_some();
+        let by_constructor = matches!(
+            form,
+            Pattern::Apart {
+                head: Head::Constructor(Some(_)),
+                ..
+            }
+        ) && check.equal_sides(type_)?.is_some();
         if !by_constructor && field_signs(check, type_)?.is_some() {
             return Ok(Kind::Record);
         }
@@ -614,31 +645,34 @@ impl Rows {
         'rows: while let Some(mut row) = work.pop() {
             let mut at = 0;
             while at < row.tests.len() {
-                let (place, pattern) = row.tests[at];
-                match statement.pattern(pattern) {
-                    Pattern::Name(name) => {
-                        row.names.push((name, place));
+                let Test {
+                    place,
+                    pattern,
+                    aliased,
+                } = row.tests[at];
+                let form = statement.pattern(pattern);
+                // The name `as` gives the whole value names the place.
+                if !aliased && let Some(alias) = form.alias() {
+                    row.names.push((alias, place));
+                    row.tests[at].aliased = true;
+                }
+                match form {
+                    Pattern::Binder { name, .. } => {
+                        row.names.extend(name.map(|name| (name, place)));
                         row.tests.remove(at);
                     }
-                    Pattern::Hole => {
-                        row.tests.remove(at);
-                    }
-                    Pattern::As { pattern, name } => {
-                        row.names.push((name, place));
-                        row.tests[at] = (place, pattern);
-                    }
-                    Pattern::Alternatives(sides) => {
+                    Pattern::Alternatives { sides, .. } => {
                         let sides: Vec<Node> = sides.collect();
                         same_names(check, pattern, &sides)?;
                         for side in sides.into_iter().rev() {
                             let mut one = row.clone();
-                            one.tests[at] = (place, side);
+                            one.tests[at] = Test::new(place, side);
                             work.push(one);
                         }
                         continue 'rows;
                     }
                     Pattern::Error => return Err(Stop::Reported),
-                    _ => at += 1,
+                    Pattern::Apart { .. } => at += 1,
                 }
             }
             read.push(row);
@@ -655,18 +689,18 @@ impl Rows {
         pattern: Node,
         signs: &[luminus_rules::Sign],
         fields: usize,
-    ) -> Stopping<Vec<(usize, Node)>> {
+    ) -> Stopping<Vec<Test>> {
         let statement = check.state.statement();
-        let entries: Option<Children<'_>> = match statement.pattern(pattern) {
-            Pattern::Constructor { fields, .. } => fields,
-            Pattern::UnnamedConstructor { fields } | Pattern::Tuple { fields } => Some(fields),
-            _ => None,
+        let (entries, one): (Option<Children<'_>>, One) = match statement.pattern(pattern) {
+            Pattern::Apart {
+                head: Head::Tuple,
+                fields,
+                ..
+            } => (Some(fields), One::FieldOnly),
+            Pattern::Apart { fields, .. } => (Some(fields), One::Field),
+            _ => (None, One::Field),
         };
         let callee = builds(check, self.places[place].type_)?;
-        let one = match statement.pattern(pattern) {
-            Pattern::Tuple { .. } => One::FieldOnly,
-            _ => One::Field,
-        };
         let read = read_entries(
             check,
             pattern,
@@ -679,7 +713,7 @@ impl Rows {
         Ok(read
             .into_iter()
             .enumerate()
-            .filter_map(|(field, entry)| entry.map(|entry| (fields + field, entry)))
+            .filter_map(|(field, entry)| entry.map(|entry| Test::new(fields + field, entry)))
             .collect())
     }
 
@@ -698,11 +732,11 @@ impl Rows {
     ) -> Stopping<Vec<Row>> {
         let mut split = Vec::with_capacity(rows.len());
         for row in rows {
-            let Some(at) = row.tests.iter().position(|(tested, _)| *tested == place) else {
+            let Some(at) = row.tests.iter().position(|test| test.place == place) else {
                 split.push(row.clone());
                 continue;
             };
-            let pattern = row.tests[at].1;
+            let pattern = row.tests[at].pattern;
             if !keeps(check, pattern)? {
                 continue;
             }
@@ -728,11 +762,10 @@ impl Rows {
                 rows.iter().find_map(|row| {
                     row.tests
                         .iter()
-                        .find(|(place, _)| *place == field)
-                        .and_then(|(_, pattern)| match statement.pattern(*pattern) {
-                            Pattern::Name(name) => Some(name),
-                            Pattern::As { name, .. } => Some(name),
-                            _ => None,
+                        .find(|test| test.place == field)
+                        .and_then(|test| match statement.pattern(test.pattern) {
+                            form @ Pattern::Binder { name, .. } => form.alias().or(name),
+                            form => form.alias(),
                         })
                 })
             })
@@ -821,8 +854,8 @@ impl Rows {
             .map(|row| {
                 let mut row = row.clone();
                 for test in &mut row.tests {
-                    if test.0 == place {
-                        test.0 = inner;
+                    if test.place == place {
+                        test.place = inner;
                     }
                 }
                 row
@@ -859,8 +892,8 @@ impl Rows {
             let written = split.iter().find_map(|row| {
                 row.tests
                     .iter()
-                    .find(|(at, _)| *at == first + position)
-                    .map(|(_, pattern)| *pattern)
+                    .find(|test| test.place == first + position)
+                    .map(|test| test.pattern)
             });
             if let Some(pattern) = written {
                 let run = &mut check.below.state;
@@ -911,7 +944,7 @@ impl Rows {
             None if self.untaken => (0, self.scrutinee),
             None => return Err(Wrong::BranchCount.into()),
             Some(first) => match first.tests.first() {
-                Some(test) => *test,
+                Some(test) => (test.place, test.pattern),
                 None => return self.leaf(check, &rows[0], expected),
             },
         };
@@ -1096,14 +1129,21 @@ impl Rows {
         let mut own = Vec::new();
         let mut default = false;
         for row in rows {
-            let Some(&(_, pattern)) = row.tests.iter().find(|(tested, _)| *tested == place) else {
+            let Some(pattern) = row
+                .tests
+                .iter()
+                .find(|test| test.place == place)
+                .map(|test| test.pattern)
+            else {
                 numbers.push(None);
                 default = true;
                 continue;
             };
             let name = match statement.pattern(pattern) {
-                Pattern::Constructor { name, .. } => Some(statement.text(name)),
-                Pattern::UnnamedConstructor { .. } => None,
+                Pattern::Apart {
+                    head: Head::Constructor(name),
+                    ..
+                } => name.map(|name| statement.text(name)),
                 _ => {
                     return Err(check.state.error_found_by(
                         Code::TypeMismatch,
@@ -1413,7 +1453,12 @@ impl Rows {
         let Place { type_, value, .. } = self.places[0];
         let mut facts = Vec::new();
         for row in &rows[..own] {
-            let [(0, pattern)] = row.tests[..] else {
+            let [
+                Test {
+                    place: 0, pattern, ..
+                },
+            ] = row.tests[..]
+            else {
                 continue;
             };
             let Some(of_row) = pattern_value(check, pattern, type_)? else {
@@ -1707,7 +1752,7 @@ impl Rows {
         let (place, pattern) = match rows.first() {
             None => return Ok(()),
             Some(first) => match first.tests.first() {
-                Some(test) => *test,
+                Some(test) => (test.place, test.pattern),
                 None => {
                     let entry = reached.entry(first.gives).or_insert(Reached {
                         live: 0,
@@ -1748,8 +1793,8 @@ impl Rows {
                     .map(|row| {
                         let mut row = row.clone();
                         for test in &mut row.tests {
-                            if test.0 == place {
-                                test.0 = inner;
+                            if test.place == place {
+                                test.place = inner;
                             }
                         }
                         row
@@ -1976,7 +2021,7 @@ impl Rows {
         let node = self.node;
         let motive = crate::expression::unknown_expected(check, node)?;
         let written = vec![Row {
-            tests: vec![(0, pattern)],
+            tests: vec![Test::new(0, pattern)],
             names: Vec::new(),
             gives: Gives::Names,
         }];
@@ -2104,7 +2149,7 @@ impl Rows {
             let Some(first) = rows.first().filter(|row| row.gives == Gives::Rest) else {
                 return Err(Wrong::malformed().into());
             };
-            let Some(&(place, pattern)) = first.tests.first() else {
+            let Some(&Test { place, pattern, .. }) = first.tests.first() else {
                 let statement = check.state.statement();
                 for &(name, place) in &rows[0].names {
                     let written = statement.text(name);
@@ -2274,17 +2319,11 @@ fn has_sides(check: &Walking<'_>, pattern: Node) -> bool {
     let mut work = vec![pattern];
     while let Some(pattern) = work.pop() {
         match statement.pattern(pattern) {
-            Pattern::Alternatives(_) => return true,
-            Pattern::Constructor {
-                fields: Some(fields),
-                ..
-            }
-            | Pattern::UnnamedConstructor { fields }
-            | Pattern::Tuple { fields } => {
+            Pattern::Alternatives { .. } => return true,
+            Pattern::Apart { fields, .. } => {
                 work.extend(fields.map(|field| statement.entry(field).value));
             }
-            Pattern::As { pattern, .. } => work.push(pattern),
-            _ => {}
+            Pattern::Binder { .. } | Pattern::Error => {}
         }
     }
     false
@@ -2402,8 +2441,12 @@ fn respected(
 fn opens(check: &mut Walking<'_>, type_: Value, pattern: Node, of_tuple: bool) -> Stopping<()> {
     let statement = check.state.statement();
     let written = match statement.pattern(pattern) {
-        Pattern::Tuple { .. } if of_tuple => return Ok(()),
-        Pattern::Tuple { .. } => {
+        Pattern::Apart {
+            head: Head::Tuple, ..
+        } if of_tuple => return Ok(()),
+        Pattern::Apart {
+            head: Head::Tuple, ..
+        } => {
             return Err(check.state.error_found_by(
                 Code::TypeMismatch,
                 "syntax.md#application",
@@ -2411,7 +2454,10 @@ fn opens(check: &mut Walking<'_>, type_: Value, pattern: Node, of_tuple: bool) -
                 Message::new("a record is taken apart by its constructor: write `.(...)`"),
             ));
         }
-        Pattern::Constructor { name, .. } => Some(statement.text(name)),
+        Pattern::Apart {
+            head: Head::Constructor(name),
+            ..
+        } => name.map(|name| statement.text(name)),
         _ => None,
     };
     let (of, known) = match luminus_checker_asking::shapes::called(
@@ -2445,22 +2491,17 @@ fn same_names(check: &mut Walking<'_>, pattern: Node, sides: &[Node]) -> Stoppin
         let mut names = Vec::new();
         let mut work = vec![side];
         while let Some(pattern) = work.pop() {
-            match statement.pattern(pattern) {
-                Pattern::Name(name) => names.push(statement.text(name)),
-                Pattern::As { pattern, name } => {
-                    names.push(statement.text(name));
-                    work.push(pattern);
+            let form = statement.pattern(pattern);
+            names.extend(form.alias().map(|alias| statement.text(alias)));
+            match form {
+                Pattern::Binder { name, .. } => {
+                    names.extend(name.map(|name| statement.text(name)));
                 }
-                Pattern::Constructor {
-                    fields: Some(fields),
-                    ..
-                }
-                | Pattern::UnnamedConstructor { fields }
-                | Pattern::Tuple { fields } => {
+                Pattern::Apart { fields, .. } => {
                     work.extend(fields.map(|field| statement.entry(field).value));
                 }
-                Pattern::Alternatives(sides) => work.extend(sides.take(1)),
-                _ => {}
+                Pattern::Alternatives { sides, .. } => work.extend(sides.take(1)),
+                Pattern::Error => {}
             }
         }
         names.sort_unstable();
@@ -2481,14 +2522,8 @@ fn same_names(check: &mut Walking<'_>, pattern: Node, sides: &[Node]) -> Stoppin
 /// their own, which may take one body on several paths. O(the nodes of
 /// the patterns).
 fn has_alternatives(check: &Walking<'_>, rows: &[Row]) -> bool {
-    let statement = check.state.statement();
-    rows.iter().any(|row| {
-        row.tests.iter().any(|&(_, pattern)| {
-            statement
-                .subtree(pattern)
-                .any(|node| statement.kind(node) == NodeKind::Alternatives)
-        })
-    })
+    rows.iter()
+        .any(|row| row.tests.iter().any(|test| has_sides(check, test.pattern)))
 }
 
 /// LUS2056 where the type of a name a row binds names what one path to
@@ -2505,11 +2540,16 @@ fn paths_disagree(check: &mut Walking<'_>, at: Node) -> Stop {
 
 /// The value a pattern made only of constructors stands for, at a type:
 /// a constructor at the values of its fields, by position, or a tuple of
-/// them; none for any other pattern. O(the pattern).
+/// them; none for any other pattern, one with a name `as` gives among
+/// them. O(the pattern).
 fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stopping<Option<Value>> {
     let statement = check.state.statement();
     match statement.pattern(pattern) {
-        Pattern::Constructor { name, fields } => {
+        Pattern::Apart {
+            head: Head::Constructor(name),
+            fields,
+            alias: None,
+        } => {
             let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
                 check,
                 luminus_checker_asking::shapes::Stands::AsItStands,
@@ -2518,16 +2558,16 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
             else {
                 return Ok(None);
             };
-            let written = statement.text(name);
+            let written = name.map(|name| statement.text(name));
             let Some(number) = check
                 .state
                 .constructors(mentioned.block, mentioned.member)
-                .and_then(|known| Constructor::numbered(known, Some(written)))
+                .and_then(|known| Constructor::numbered(known, written))
             else {
                 return Ok(None);
             };
             let mut values = Vec::new();
-            for field in fields.into_iter().flatten() {
+            for field in fields {
                 let entry = statement.entry(field);
                 if entry.name.is_some() {
                     return Ok(None);
@@ -2551,7 +2591,11 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
                     .and_then(|at| at.value),
             )
         }
-        Pattern::Tuple { fields } => {
+        Pattern::Apart {
+            head: Head::Tuple,
+            fields,
+            alias: None,
+        } => {
             let Some(luminus_rules::Fields {
                 telescope: Some(mut telescope),
                 count,

@@ -1113,7 +1113,12 @@ fn module_pattern<'s>(
             Message::new("bind a module, or take the value apart inside a body"),
         )
     };
-    let luminus_reduced::Pattern::Tuple { fields } = statement.pattern(pattern) else {
+    let luminus_reduced::Pattern::Apart {
+        head: luminus_reduced::Head::Tuple,
+        fields,
+        alias: None,
+    } = statement.pattern(pattern)
+    else {
         return Err(no_module(check));
     };
     let Some(Stands::Module(module)) = stands_for(check, value)? else {
@@ -1122,7 +1127,7 @@ fn module_pattern<'s>(
     let mut outcome = Ok(());
     for entry in fields {
         let entry = statement.entry(entry);
-        let luminus_reduced::Pattern::Name(bound) = statement.pattern(entry.value) else {
+        let Some(bound) = statement.pattern(entry.value).bare() else {
             outcome = Err(check.state.error_found_by(
                 Code::StatementNotAllowedHere,
                 "syntax.md#modules-and-visibility",

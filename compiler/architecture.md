@@ -1577,7 +1577,9 @@ grammar writes, but where written forms of one meaning are merged into
 one, which the checker reads by one path (`luminus_reduced`,
 `CLAUDE.md`): a constructor is one head, with its name or none, and
 its entries the call after it; a literal is one form, with its kind; a
-function with no body is a function type; a pattern among the
+function with no body is a function type; a pattern is a binder or
+one that takes the value apart by its head, a constructor or a tuple,
+or the sides of `p | q`, each with the name `as` gives it; a pattern among the
 parameters of a lambda is a parameter of a name nobody wrote, bound to
 the pattern at the head of the body; a block that only groups is its
 value; a statement `e;` is the binding of `e` to `_`, but a `loop` and a

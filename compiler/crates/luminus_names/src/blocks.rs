@@ -53,7 +53,7 @@ use luminus_structures::{Map, Set};
 
 use crate::names::At;
 use luminus_reduced::{
-    BinderForm, Children, Expression, Name, Node, Pattern, Postfix, Statement, StatementForm,
+    BinderForm, Children, Expression, Head, Name, Node, Pattern, Postfix, Statement, StatementForm,
 };
 
 /// The statements of one block, by their place in the file, in order.
@@ -339,23 +339,25 @@ fn walk_with<'s>(
                 }
             }
             Work::Bind(name) => hidden.bind(statement.text(name), Some(name)),
-            Work::Pattern(pattern) => match statement.pattern(pattern) {
-                Pattern::Name(name) => hidden.bind(statement.text(name), Some(name)),
-                Pattern::Constructor {
-                    fields: Some(fields),
-                    ..
+            Work::Pattern(pattern) => {
+                let form = statement.pattern(pattern);
+                // The name `as` gives is bound after the pattern's own.
+                work.extend(form.alias().map(Work::Bind));
+                match form {
+                    Pattern::Binder { name, .. } => {
+                        work.extend(name.map(Work::Bind));
+                    }
+                    Pattern::Apart { fields, .. } => {
+                        work.extend(
+                            fields.map(|field| Work::Pattern(statement.entry(field).value)),
+                        );
+                    }
+                    Pattern::Alternatives { sides, .. } => {
+                        work.extend(sides.map(Work::Pattern));
+                    }
+                    Pattern::Error => {}
                 }
-                | Pattern::UnnamedConstructor { fields }
-                | Pattern::Tuple { fields } => {
-                    work.extend(fields.map(|field| Work::Pattern(statement.entry(field).value)));
-                }
-                Pattern::Alternatives(patterns) => work.extend(patterns.map(Work::Pattern)),
-                Pattern::As { pattern, name } => {
-                    work.push(Work::Bind(name));
-                    work.push(Work::Pattern(pattern));
-                }
-                Pattern::Constructor { fields: None, .. } | Pattern::Hole | Pattern::Error => {}
-            },
+            }
             Work::Branch(branch) => {
                 if let Some(branch) = statement.branch(branch) {
                     work.push(Work::Leave(hidden.bound.len()));
@@ -765,15 +767,14 @@ pub fn exported(statement: Statement<'_>) -> Vec<Name> {
             }
         }
         StatementForm::Binding { pattern, .. } => match statement.pattern(pattern) {
-            Pattern::Tuple { fields } => fields
+            Pattern::Apart {
+                head: Head::Tuple,
+                fields,
+                alias: None,
+            } => fields
                 .map(|field| statement.entry(field))
                 .filter(|entry| entry.public)
-                .filter_map(|entry| {
-                    entry.name.or(match statement.pattern(entry.value) {
-                        Pattern::Name(name) => Some(name),
-                        _ => None,
-                    })
-                })
+                .filter_map(|entry| entry.name.or(statement.pattern(entry.value).bare()))
                 .collect(),
             _ => Vec::new(),
         },
@@ -791,30 +792,7 @@ pub fn written(statement: Statement<'_>) -> Vec<Name> {
         StatementForm::Definition { name, .. }
         | StatementForm::Declaration { name, .. }
         | StatementForm::External { name, .. } => vec![name],
-        StatementForm::Binding { pattern, .. } => {
-            let mut names = Vec::new();
-            let mut patterns = vec![pattern];
-            while let Some(pattern) = patterns.pop() {
-                match statement.pattern(pattern) {
-                    Pattern::Name(name) => names.push(name),
-                    Pattern::Constructor {
-                        fields: Some(fields),
-                        ..
-                    }
-                    | Pattern::UnnamedConstructor { fields }
-                    | Pattern::Tuple { fields } => {
-                        patterns.extend(fields.map(|field| statement.entry(field).value));
-                    }
-                    Pattern::Alternatives(alternatives) => patterns.extend(alternatives),
-                    Pattern::As { pattern, name } => {
-                        names.push(name);
-                        patterns.push(pattern);
-                    }
-                    Pattern::Constructor { fields: None, .. } | Pattern::Hole | Pattern::Error => {}
-                }
-            }
-            names
-        }
+        StatementForm::Binding { pattern, .. } => statement.bound_names(pattern),
         _ => Vec::new(),
     }
 }

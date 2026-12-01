@@ -191,28 +191,60 @@ pub enum Postfix<'file> {
     Error,
 }
 
-/// A pattern.
+/// What a pattern that takes a value apart takes it apart by.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Head {
+    /// A constructor by its name, none for the one with no name.
+    Constructor(Option<Name>),
+    /// A tuple.
+    Tuple,
+}
+
+/// A pattern. Each form but the error holds the name `as` gives the
+/// whole value, none where no `as` is written.
 #[derive(Clone, Copy)]
 pub enum Pattern<'file> {
-    Name(Name),
-    Hole,
-    Constructor {
-        name: Name,
-        /// The fields, where the pattern writes parentheses.
-        fields: Option<Children<'file>>,
+    /// A name, or none for `_`: the whole value, taken apart by nothing.
+    Binder {
+        name: Option<Name>,
+        alias: Option<Name>,
     },
-    UnnamedConstructor {
+    /// A pattern that takes the value apart by its head: its fields, each
+    /// an entry whose value is a pattern, none where nothing is written
+    /// after a constructor.
+    Apart {
+        head: Head,
         fields: Children<'file>,
+        alias: Option<Name>,
     },
-    Tuple {
-        fields: Children<'file>,
-    },
-    Alternatives(Children<'file>),
-    As {
-        pattern: Node,
-        name: Name,
+    /// `p | q`: the value taken by either side.
+    Alternatives {
+        sides: Children<'file>,
+        alias: Option<Name>,
     },
     Error,
+}
+
+impl Pattern<'_> {
+    /// The name `as` gives the whole value.
+    #[must_use]
+    pub fn alias(self) -> Option<Name> {
+        match self {
+            Self::Binder { alias, .. }
+            | Self::Apart { alias, .. }
+            | Self::Alternatives { alias, .. } => alias,
+            Self::Error => None,
+        }
+    }
+
+    /// A bare name: the name of a binder no `as` names again.
+    #[must_use]
+    pub fn bare(self) -> Option<Name> {
+        match self {
+            Self::Binder { name, alias: None } => name,
+            _ => None,
+        }
+    }
 }
 
 /// An entry of a call, a constructor, a tuple or a pattern.
@@ -537,17 +569,38 @@ impl<'file> Statement<'file> {
 
     /// The pattern a node is, where a pattern stands: before the `=` of a
     /// binding, at the head of a branch, as a parameter of a lambda, or as
-    /// the value of an entry of one of these.
+    /// the value of an entry of one of these. `p as name` is the node of
+    /// `as`, read as `p` with its alias.
     #[must_use]
     pub fn pattern(self, node: Node) -> Pattern<'file> {
+        if self.kind(node) != NodeKind::As {
+            return self.unaliased(node, None);
+        }
+        match self.children(node).next() {
+            Some(inner) if self.kind(inner) != NodeKind::As => {
+                self.unaliased(inner, Some(self.name_of(node)))
+            }
+            _ => Pattern::Error,
+        }
+    }
+
+    /// The pattern a node is, written with no `as`, given the alias `as`
+    /// gives it.
+    fn unaliased(self, node: Node, alias: Option<Name>) -> Pattern<'file> {
         let mut children = self.children(node);
         let form = match self.kind(node) {
-            NodeKind::Name => Some(Pattern::Name(self.name_of(node))),
-            NodeKind::Hole => Some(Pattern::Hole),
+            NodeKind::Name => Some(Pattern::Binder {
+                name: Some(self.name_of(node)),
+                alias,
+            }),
+            NodeKind::Hole => Some(Pattern::Binder { name: None, alias }),
+            // A constructor with nothing written after it.
             NodeKind::Constructor => match self.expression(node) {
-                Expression::Constructor { name: Some(name) } => {
-                    Some(Pattern::Constructor { name, fields: None })
-                }
+                Expression::Constructor { name: Some(name) } => Some(Pattern::Apart {
+                    head: Head::Constructor(Some(name)),
+                    fields: self.children(node),
+                    alias,
+                }),
                 _ => None,
             },
             // A constructor and the `Call` of its fields.
@@ -555,31 +608,53 @@ impl<'file> Statement<'file> {
                 children
                     .next()
                     .zip(children.next())
-                    .and_then(|(primary, call)| {
-                        let fields = self.children(call);
-                        match (self.expression(primary), self.kind(call)) {
-                            (Expression::Constructor { name: Some(name) }, NodeKind::Call) => {
-                                Some(Pattern::Constructor {
-                                    name,
-                                    fields: Some(fields),
+                    .and_then(
+                        |(primary, call)| match (self.expression(primary), self.kind(call)) {
+                            (Expression::Constructor { name }, NodeKind::Call) => {
+                                Some(Pattern::Apart {
+                                    head: Head::Constructor(name),
+                                    fields: self.children(call),
+                                    alias,
                                 })
                             }
-                            (Expression::Constructor { name: None }, NodeKind::Call) => {
-                                Some(Pattern::UnnamedConstructor { fields })
-                            }
                             _ => None,
-                        }
-                    })
+                        },
+                    )
             }
-            NodeKind::Tuple => Some(Pattern::Tuple { fields: children }),
-            NodeKind::Alternatives => Some(Pattern::Alternatives(children)),
-            NodeKind::As => children.next().map(|pattern| Pattern::As {
-                pattern,
-                name: self.name_of(node),
+            NodeKind::Tuple => Some(Pattern::Apart {
+                head: Head::Tuple,
+                fields: children,
+                alias,
+            }),
+            NodeKind::Alternatives => Some(Pattern::Alternatives {
+                sides: children,
+                alias,
             }),
             _ => None,
         };
         form.unwrap_or(Pattern::Error)
+    }
+
+    /// The names a pattern binds, each name `as` gives before the names
+    /// of the pattern it names, and of `p | q` those of each side. O(the
+    /// nodes of the pattern), with a stack of its own.
+    #[must_use]
+    pub fn bound_names(self, pattern: Node) -> Vec<Name> {
+        let mut names = Vec::new();
+        let mut patterns = vec![pattern];
+        while let Some(pattern) = patterns.pop() {
+            let form = self.pattern(pattern);
+            names.extend(form.alias());
+            match form {
+                Pattern::Binder { name, .. } => names.extend(name),
+                Pattern::Apart { fields, .. } => {
+                    patterns.extend(fields.map(|field| self.entry(field).value));
+                }
+                Pattern::Alternatives { sides, .. } => patterns.extend(sides),
+                Pattern::Error => {}
+            }
+        }
+        names
     }
 
     /// The entry a child of a call, a constructor, a tuple or a pattern is.

@@ -61,6 +61,17 @@ The forms merged:
   is a `type`, a bare name as an entry with no name, and a block that is
   the whole value of a definition, a binding or a write, or the whole
   type a definition declares, keep the block.
+- A pattern is a `Binder`, a name or none for `_`, or a pattern that
+  takes the value apart, `Apart`, by its `Head`, a constructor with its
+  name or none or a tuple, with its fields as entries: `.Some(x)`,
+  `.(a, b)`, `(a, b)` and a bare `.None`, which has no field. `p | q` is
+  `Alternatives`, which nests as a pattern does ("Patterns nest", and
+  "a row reached on two paths has one body", `language/syntax.md`,
+  Rows), so a row `p | q { body }` is one row whose sides the checker
+  reads, at any depth, in one place. `p as name` is the form of `p` with
+  `name` its alias, a field of every form: the node of `as` is read so,
+  and the node under it is `p` with no alias. A pattern inside a pattern
+  stays inside it.
 - A statement `e;` of a block is the binding of `e` to `_`, a `Binding`
   and a `Hole` made from it: `f(x);` is `_ = f(x);`. Two statements stay
   as written, each read through a block that only groups it: a `loop`,

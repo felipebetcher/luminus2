@@ -9,8 +9,8 @@ mod statement;
 
 pub use file::ReducedFile;
 pub use form::{
-    Attribute, BinderForm, Branch, ConstructorDeclaration, Entry, Expression, Level, LiteralKind,
-    Mark, Operands, Pattern, Postfix, StatementForm,
+    Attribute, BinderForm, Branch, ConstructorDeclaration, Entry, Expression, Head, Level,
+    LiteralKind, Mark, Operands, Pattern, Postfix, StatementForm,
 };
 pub use nodes::{Literal, Name, Node, NodeKind, NodeOfStatement, Operator, Text, unwritten};
 pub use origin::Origin;

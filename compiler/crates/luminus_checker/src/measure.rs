@@ -1634,9 +1634,11 @@ fn binder_names<'s>(
             })
             .collect(),
         luminus_reduced::Expression::Lambda { parameters, .. } => parameters
-            .map(|parameter| match statement.pattern(parameter) {
-                luminus_reduced::Pattern::Name(name) => Some(statement.text(name)),
-                _ => None,
+            .map(|parameter| {
+                statement
+                    .pattern(parameter)
+                    .bare()
+                    .map(|name| statement.text(name))
             })
             .collect(),
         _ => Vec::new(),
@@ -1820,12 +1822,9 @@ fn own_function(
     };
     let walked = match statement.expression(form) {
         luminus_reduced::Expression::Function { .. } => true,
-        luminus_reduced::Expression::Lambda { mut parameters, .. } => parameters.all(|parameter| {
-            matches!(
-                statement.pattern(parameter),
-                luminus_reduced::Pattern::Name(_)
-            )
-        }),
+        luminus_reduced::Expression::Lambda { mut parameters, .. } => {
+            parameters.all(|parameter| statement.pattern(parameter).bare().is_some())
+        }
         _ => false,
     };
     walked.then_some(form)

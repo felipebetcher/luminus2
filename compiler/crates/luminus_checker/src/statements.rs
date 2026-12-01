@@ -26,7 +26,7 @@
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
 
-use luminus_reduced::{Children, Expression, Name, Node, Pattern, StatementForm};
+use luminus_reduced::{Children, Expression, Head, Name, Node, Pattern, StatementForm};
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 
 use crate::constructors::marked_type;
@@ -528,9 +528,9 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
             pattern,
             value,
             exits: None,
-        } => match source.pattern(pattern) {
-            Pattern::Name(name) => Some((name, value, bound_by_name(check, value)?)),
-            _ => None,
+        } => match source.pattern(pattern).bare() {
+            Some(name) => Some((name, value, bound_by_name(check, value)?)),
+            None => None,
         },
         _ => None,
     };
@@ -595,16 +595,21 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                 .map(|branch| (branch.pattern, branch.body))
                 .collect();
             match source.pattern(pattern) {
-                Pattern::Name(name)
-                    if others.is_empty() && frame_array_bound(check, item, name, value)? =>
-                {
-                    Ok(())
-                }
-                Pattern::Name(name) if others.is_empty() => {
+                Pattern::Binder {
+                    name: Some(name),
+                    alias: None,
+                } if others.is_empty() && frame_array_bound(check, item, name, value)? => Ok(()),
+                Pattern::Binder {
+                    name: Some(name),
+                    alias: None,
+                } if others.is_empty() => {
                     let (_, binding) = bind(check, Some(name), None, value)?;
                     addressed(check, item, name, binding)
                 }
-                Pattern::Hole if others.is_empty() => bind(check, None, None, value).map(|_| ()),
+                Pattern::Binder {
+                    name: None,
+                    alias: None,
+                } if others.is_empty() => bind(check, None, None, value).map(|_| ()),
                 _ => {
                     // The rows decide where the value stands, so it is
                     // walked apart (`rows.rs`).
@@ -613,8 +618,15 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                     // A tuple pattern on an operator names its result
                     // and its equation.
                     let walked = luminus_rules::Typing::part_apart(check, |check| {
-                        match (source.pattern(pattern), source.expression(value)) {
-                            (Pattern::Tuple { .. }, Expression::Operation { operands, .. }) => {
+                        let tuple = matches!(
+                            source.pattern(pattern),
+                            Pattern::Apart {
+                                head: Head::Tuple,
+                                ..
+                            }
+                        );
+                        match (tuple, source.expression(value)) {
+                            (true, Expression::Operation { operands, .. }) => {
                                 stand_at(check, at_node(value));
 
                                 crate::operators::operation(
@@ -627,7 +639,7 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                                 .map_err(|stop| blame(check, stop, at_node(value)))
                             }
                             // And so on the function of an operation.
-                            (Pattern::Tuple { .. }, Expression::Operand { primary, postfixes }) => {
+                            (true, Expression::Operand { primary, postfixes }) => {
                                 let whole = crate::operators::Read::Whole;
                                 operand(check, value, primary, postfixes, whole)
                             }
@@ -708,8 +720,15 @@ fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
             value,
             exits: None,
         } => match source.pattern(pattern) {
-            Pattern::Name(name) => (Err(name), value),
-            Pattern::Tuple { fields } => (Ok(fields), value),
+            Pattern::Binder {
+                name: Some(name),
+                alias: None,
+            } => (Err(name), value),
+            Pattern::Apart {
+                head: Head::Tuple,
+                fields,
+                alias: None,
+            } => (Ok(fields), value),
             _ => return Ok(false),
         },
         _ => return Ok(false),
@@ -733,7 +752,7 @@ fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
         (Ok(fields), Stands::Module(module)) => {
             for entry in fields {
                 let entry = source.entry(entry);
-                let Pattern::Name(bound) = source.pattern(entry.value) else {
+                let Some(bound) = source.pattern(entry.value).bare() else {
                     return Err(run.error_found_by(
                         Code::StatementNotAllowedHere,
                         "syntax.md#modules-and-visibility",

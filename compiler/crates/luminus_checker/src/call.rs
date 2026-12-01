@@ -45,7 +45,7 @@
 
 use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
-use luminus_reduced::{Expression, Name, Node, Pattern, Statement};
+use luminus_reduced::{Expression, Name, Node, Statement};
 use luminus_rules::terms::Class;
 use luminus_rules::{Asked, Expected, Held, Parameter, Sign, Standing, Typed};
 
@@ -106,10 +106,7 @@ fn bare(statement: Statement<'_>, entries: Entries, value: Node) -> Option<Name>
             Expression::Name(name) => Some(name),
             _ => None,
         },
-        Entries::Patterns => match statement.pattern(value) {
-            Pattern::Name(name) => Some(name),
-            _ => None,
-        },
+        Entries::Patterns => statement.pattern(value).bare(),
     }
 }
 

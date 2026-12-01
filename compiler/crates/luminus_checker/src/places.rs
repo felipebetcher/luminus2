@@ -68,7 +68,7 @@
 //! O(the fields of each addressing path) for a binder.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Name, Node, NodeKind, Pattern, Postfix};
+use luminus_reduced::{Name, Node, NodeKind, Postfix};
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
 
 use crate::layer::Walking;
@@ -1152,27 +1152,5 @@ pub(crate) fn binder_cells(check: &mut Walking<'_>, item: Node, names: &[Name]) 
 
 /// The names a pattern binds, in order.
 fn pattern_names(check: &Walking<'_>, pattern: Node) -> Vec<Name> {
-    let statement = check.state.statement();
-    let mut names = Vec::new();
-    let mut patterns = vec![pattern];
-    while let Some(pattern) = patterns.pop() {
-        match statement.pattern(pattern) {
-            Pattern::Name(name) => names.push(name),
-            Pattern::Constructor {
-                fields: Some(fields),
-                ..
-            }
-            | Pattern::UnnamedConstructor { fields }
-            | Pattern::Tuple { fields } => {
-                patterns.extend(fields.map(|field| statement.entry(field).value));
-            }
-            Pattern::Alternatives(alternatives) => patterns.extend(alternatives),
-            Pattern::As { pattern, name } => {
-                names.push(name);
-                patterns.push(pattern);
-            }
-            Pattern::Constructor { fields: None, .. } | Pattern::Hole | Pattern::Error => {}
-        }
-    }
-    names
+    check.state.statement().bound_names(pattern)
 }
