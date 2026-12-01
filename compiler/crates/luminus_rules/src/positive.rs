@@ -346,6 +346,10 @@ impl<'s> Check<'s> {
                 let node = check.state().region()[rigid];
                 check.strictly_applied(reading, type_, node)
             }
+            Value::Constructed(c) => {
+                let node = check.state().region()[c].as_rigid();
+                check.strictly_applied(reading, type_, node)
+            }
             // A tuple is read field by field: what a definition gives may
             // be a record of types, of which a projection takes one.
             Value::Tuple(tuple) => {

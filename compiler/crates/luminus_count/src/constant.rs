@@ -249,6 +249,17 @@ impl<'s> Counting<'s> {
                     };
                     self.held_parts(&mut work, arguments, telescope, parameters)?;
                 }
+                Value::Constructed(c) => {
+                    let node = self.state().region()[c];
+                    let Some(arguments) = node.arguments() else {
+                        continue;
+                    };
+                    let type_ = self
+                        .evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
+                    let parameters = node.parameters().count();
+                    let telescope = Some(self.telescope(type_)?);
+                    self.held_parts(&mut work, arguments, telescope, parameters)?;
+                }
                 Value::Local(local) => match self.state_mut().opened_local(local) {
                     Some(bound) => work.push((bound, type_)),
                     None => {

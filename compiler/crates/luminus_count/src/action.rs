@@ -162,6 +162,13 @@ impl<'s> Counting<'s> {
                     let fields = self.state().region()[tuple].fields();
                     return self.all_known(fields.start(), fields.count(), members);
                 }
+                Value::Constructed(c) => {
+                    let node = self.state().region()[c];
+                    let Some(arguments) = node.arguments() else {
+                        return Ok(Verdict::Term);
+                    };
+                    return self.all_known(arguments.start(), arguments.count(), members);
+                }
                 // A number holds no function; a list holds its values.
                 Value::Literal(literal) => {
                     return match self.state().region()[literal] {

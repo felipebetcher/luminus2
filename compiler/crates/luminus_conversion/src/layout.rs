@@ -1030,7 +1030,7 @@ impl<'s> Converting<'s> {
             (2.., _) => {}
             _ => {
                 if laying.stuck.is_some() {
-                    let type_ = self.state_mut().values().rigid(node);
+                    let type_ = self.evaluating(|machine, work| machine.made_rigid(work, node));
                     Self::stuck_on(laying, type_);
                 }
                 return Ok(None);

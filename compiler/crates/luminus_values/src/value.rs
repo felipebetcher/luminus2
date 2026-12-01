@@ -123,6 +123,8 @@ pub enum Value {
     Rigid(Rigid),
     TupleType(Closure),
     Tuple(Tuple),
+    /// SPIKE: a constructor applied, its parameters apart from its fields.
+    Constructed(Constructed),
     Local(Local),
     Unknown(Flexible),
     Neutral(Neutral),
@@ -176,6 +178,11 @@ handle!(
     /// A value of a tuple type.
     Tuple,
     TupleNode
+);
+handle!(
+    /// SPIKE: a constructor applied.
+    Constructed,
+    ConstructedNode
 );
 handle!(
     /// A variable of the check.
@@ -645,6 +652,78 @@ impl RigidNode {
     #[inline]
     pub fn global(&self) -> Global {
         self.mention.global()
+    }
+}
+
+/// SPIKE: a constructor applied: its mention, its number, the parameters
+/// of its type and its fields, two runs.
+#[derive(Clone, Copy, Debug)]
+pub struct ConstructedNode {
+    pub(crate) mention: Mention,
+    pub(crate) number: ConstructorNumber,
+    pub(crate) parameters: Arguments,
+    pub(crate) fields: Arguments,
+}
+
+impl ConstructedNode {
+    #[inline]
+    #[must_use]
+    pub fn mention(&self) -> Mention {
+        self.mention
+    }
+    #[inline]
+    #[must_use]
+    pub fn global(&self) -> Global {
+        self.mention.global()
+    }
+    #[inline]
+    #[must_use]
+    pub fn number(&self) -> ConstructorNumber {
+        self.number
+    }
+    #[inline]
+    #[must_use]
+    pub fn parameters(&self) -> Arguments {
+        self.parameters
+    }
+    #[inline]
+    #[must_use]
+    pub fn fields(&self) -> Arguments {
+        self.fields
+    }
+    /// The parameters then the fields as one run, where they are one
+    /// (the spike makes them so).
+    #[inline]
+    #[must_use]
+    pub fn arguments(&self) -> Option<Arguments> {
+        let count = self.parameters.count + self.fields.count;
+        if count == 0 {
+            return None;
+        }
+        if self.parameters.count == 0 {
+            return Some(self.fields);
+        }
+        if self.fields.count == 0 {
+            return Some(self.parameters);
+        }
+        assert_eq!(
+            self.parameters.start + self.parameters.count,
+            self.fields.start,
+            "spike: one run"
+        );
+        Some(Arguments {
+            start: self.parameters.start,
+            count,
+        })
+    }
+    /// The same constructor as a rigid node, for whoever reads the run.
+    #[inline]
+    #[must_use]
+    pub fn as_rigid(&self) -> RigidNode {
+        RigidNode {
+            mention: self.mention,
+            arguments: self.arguments(),
+        }
     }
 }
 
@@ -1325,6 +1404,7 @@ pub struct Region {
     pub(crate) closures: Table<ClosureNode>,
     pub(crate) rigids: Table<RigidNode>,
     pub(crate) tuples: Table<TupleNode>,
+    pub(crate) constructeds: Table<ConstructedNode>,
     pub(crate) literals: Table<LiteralNode>,
     /// The words of the magnitudes too long for their node.
     pub(crate) words: Vec<u32>,
@@ -1463,6 +1543,7 @@ read_by_handle!(
     Closure => ClosureNode in closures,
     Rigid => RigidNode in rigids,
     Tuple => TupleNode in tuples,
+    Constructed => ConstructedNode in constructeds,
     Local => LocalNode in locals,
     Neutral => NeutralNode in neutrals,
     Suspended => SuspensionNode in suspensions,
@@ -1494,7 +1575,7 @@ pub trait Follows {
 
 /// The state of a region to come back to (`Check::checkpoint`).
 pub struct RegionMark {
-    lengths: [usize; 20],
+    lengths: [usize; 21],
     answers: [AnswersMark; 2],
     refined_reads: usize,
     trail: usize,
@@ -1776,6 +1857,7 @@ impl Region {
             closures: Table::new(),
             rigids: Table::new(),
             tuples: Table::new(),
+            constructeds: Table::new(),
             literals: Table::new(),
             words: Vec::new(),
             locals: Table::new(),
@@ -1818,7 +1900,7 @@ impl Region {
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
         self.dropped += 1;
-        self.release(&[0; 20]);
+        self.release(&[0; 21]);
         self.through.clear();
         self.stuck.clear();
         self.maxes.clear();
@@ -1839,7 +1921,7 @@ impl Region {
         self.in_force.clear();
     }
 
-    fn lengths(&self) -> [usize; 20] {
+    fn lengths(&self) -> [usize; 21] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -1861,10 +1943,11 @@ impl Region {
             self.literals.len(),
             self.words.len(),
             self.suspended.len(),
+            self.constructeds.len(),
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 20]) {
+    fn release(&mut self, lengths: &[usize; 21]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -1885,6 +1968,7 @@ impl Region {
         self.literals.truncate(lengths[17]);
         self.words.truncate(lengths[18]);
         self.suspended.truncate(lengths[19]);
+        self.constructeds.truncate(lengths[20]);
     }
 
     fn answers_marks(&self) -> [AnswersMark; 2] {
@@ -1912,6 +1996,7 @@ impl Region {
             closures: _,
             rigids: _,
             tuples: _,
+            constructeds: _,
             literals: _,
             words: _,
             locals: _,
@@ -2714,6 +2799,26 @@ impl Region {
         self.neutral(Head::Ap(ap), None, None)
     }
 
+    /// SPIKE: the rigid node a rigid or a constructed value reads as.
+    #[must_use]
+    pub fn rigid_view(&self, value: Value) -> Option<RigidNode> {
+        match value {
+            Value::Rigid(rigid) => Some(self.rigids[rigid.0]),
+            Value::Constructed(c) => Some(self.constructeds[c.0].as_rigid()),
+            _ => None,
+        }
+    }
+
+    /// SPIKE: a constructor applied.
+    #[inline]
+    pub(crate) fn constructed(&mut self, node: ConstructedNode) -> Value {
+        crate::spike(0, 1);
+        if node.parameters.count > 0 {
+            crate::spike(1, 1);
+        }
+        Value::Constructed(Constructed(self.constructeds.push(node)))
+    }
+
     /// A tuple over a run of values.
     #[inline]
     pub(crate) fn tuple(&mut self, fields: Arguments) -> Value {
@@ -2831,6 +2936,7 @@ impl Region {
 
     #[inline]
     pub(crate) fn rigid(&mut self, rigid: RigidNode) -> Value {
+        crate::spike(5, 1);
         Value::Rigid(Rigid(self.rigids.push(rigid)))
     }
 
@@ -2860,5 +2966,21 @@ impl Region {
 impl Default for Region {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod spike_sizes {
+    #[test]
+    fn spike_sizes() {
+        eprintln!(
+            "SPIKE sizes: RigidNode {} TupleNode {} ConstructedNode {} Mention {} Arguments {} Value {}",
+            size_of::<super::RigidNode>(),
+            size_of::<super::TupleNode>(),
+            size_of::<super::ConstructedNode>(),
+            size_of::<super::Mention>(),
+            size_of::<super::Arguments>(),
+            size_of::<super::Value>(),
+        );
     }
 }

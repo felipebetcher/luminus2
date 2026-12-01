@@ -858,10 +858,9 @@ impl<'s> Typing<'s> {
         let [mut arguments, _] = self.exclusion_arguments(exclusion)?;
         arguments.extend_from_slice(fields);
         let arguments = (!arguments.is_empty()).then(|| self.values(&arguments));
-        Ok(self
-            .state_mut()
-            .values()
-            .rigid(RigidNode::new(exclusion.constructor, arguments)))
+        Ok(self.evaluating(|machine, work| {
+            machine.made_rigid(work, RigidNode::new(exclusion.constructor, arguments))
+        }))
     }
 
     /// The parameters of the type of the scrutinee of an exclusion, and
@@ -926,9 +925,7 @@ impl<'s> Typing<'s> {
         arguments.extend_from_slice(indices);
         let arguments = (!arguments.is_empty()).then(|| self.values(&arguments));
         Ok(self
-            .state_mut()
-            .values()
-            .rigid(exclusion.former.at(arguments)))
+            .evaluating(|machine, work| machine.made_rigid(work, exclusion.former.at(arguments))))
     }
 
     /// The indices the constructor of an exclusion gives its value at
@@ -2169,10 +2166,9 @@ impl<'s> Respecting {
             let mut arguments = self.parameters.clone();
             arguments.push(value);
             let arguments = check.values(&arguments);
-            let at_class = check
-                .state_mut()
-                .values()
-                .rigid(RigidNode::new(self.class, Some(arguments)));
+            let at_class = check.evaluating(|machine, work| {
+                machine.made_rigid(work, RigidNode::new(self.class, Some(arguments)))
+            });
             let type_ = self
                 .split
                 .kind

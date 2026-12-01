@@ -1069,7 +1069,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn is_arithmetic(&mut self, value: Value) -> bool {
         match value {
             Value::Literal(_) => self.is_natural_literal(value),
-            Value::Rigid(_) => {
+            Value::Rigid(_) | Value::Constructed(_) => {
                 self.evaluating(|machine, work| machine.layer(work, value))
                     .of()
                     .is_some()
@@ -1086,7 +1086,7 @@ impl<'s> Converting<'s> {
         let value = self.evaluating(|machine, work| machine.force(work, value))?;
         Ok(match value {
             Value::Literal(_) if self.is_natural_literal(value) => Some(Sort::Natural),
-            Value::Rigid(_)
+            Value::Rigid(_) | Value::Constructed(_)
                 if self
                     .evaluating(|machine, work| machine.layer(work, value))
                     .of()
@@ -1094,7 +1094,11 @@ impl<'s> Converting<'s> {
             {
                 Some(Sort::Natural)
             }
-            Value::Rigid(_) if self.integer_constructor(value).is_some() => Some(Sort::Integer),
+            Value::Rigid(_) | Value::Constructed(_)
+                if self.integer_constructor(value).is_some() =>
+            {
+                Some(Sort::Integer)
+            }
             Value::Neutral(neutral) => match self.linear_operation(neutral)? {
                 Some((Operation::SignedDifference { .. }, _)) => Some(Sort::Integer),
                 Some((_, of)) => match self.known_name(of) {
@@ -2201,7 +2205,7 @@ impl<'s> Converting<'s> {
         let weak = self.weak_head(met)?;
 
         if fraction.bottom_positive
-            && matches!(weak, Value::Rigid(_))
+            && matches!(weak, Value::Rigid(_) | Value::Constructed(_))
             && self
                 .evaluating(|machine, work| machine.constructor_of(work, weak))?
                 .is_some()
@@ -2939,10 +2943,9 @@ impl<'s> Converting<'s> {
                 );
             }
             let arguments = (!fields.is_empty()).then(|| self.state_mut().run_of(&fields));
-            let value = self
-                .state_mut()
-                .values()
-                .rigid(crate::value::RigidNode::new(constructor, arguments));
+            let value = self.evaluating(|machine, work| {
+                machine.made_rigid(work, crate::value::RigidNode::new(constructor, arguments))
+            });
             let negated = self.member_called(global, &[value])?;
             let mut reader = Reader::new(Some(global));
             let mut read = |check: &mut Self, member, at, sort| {
@@ -3091,10 +3094,9 @@ impl<'s> Converting<'s> {
                 }
             }
             let arguments = (!fields.is_empty()).then(|| self.state_mut().run_of(&fields));
-            let value = self
-                .state_mut()
-                .values()
-                .rigid(crate::value::RigidNode::new(constructor, arguments));
+            let value = self.evaluating(|machine, work| {
+                machine.made_rigid(work, crate::value::RigidNode::new(constructor, arguments))
+            });
             let mut reader = Reader::new(Some(global));
             // A value whose top is zero is where no quotient reads it.
             let value_top = self.member_called(top, &[value])?;
@@ -3110,10 +3112,10 @@ impl<'s> Converting<'s> {
             // The fraction type of the field, by the inverse the result
             // names.
             let inverted = self.member_called(global, &[value])?;
-            let Value::Rigid(result) = self.weak_head(inverted)? else {
+            let weak = self.weak_head(inverted)?;
+            let Some(result) = self.state().region().rigid_view(weak) else {
                 return Ok(false);
             };
-            let result = self.state().region()[result];
             if !self
                 .state()
                 .same_global(result.global(), constructor.global())
@@ -3287,7 +3289,7 @@ impl<'s> Converting<'s> {
         }
         let nodes_of = |check: &mut Self, type_, value| {
             let run = check.values(&[type_, value]);
-            check.state_mut().values().rigid(node.at(Some(run)))
+            check.evaluating(|machine, work| machine.made_rigid(work, node.at(Some(run))))
         };
         // A closed number, or one more than a value, read in one step.
         let layer = self.evaluating(|machine, work| machine.layer(work, counted));
@@ -3394,7 +3396,8 @@ impl<'s> Converting<'s> {
                         return Ok(None);
                     }
                     let run = self.values(&[part]);
-                    let part_depth = self.state_mut().values().rigid(node.at(Some(run)));
+                    let part_depth = self
+                        .evaluating(|machine, work| machine.made_rigid(work, node.at(Some(run))));
                     self.nested(|check| check.read_number(reader, part_depth, Sort::Natural))?
                 }
             };

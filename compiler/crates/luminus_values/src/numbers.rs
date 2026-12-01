@@ -302,10 +302,13 @@ impl<'s> State<'s> {
             .ok_or(Wrong::malformed())?;
         // A constructor of no binder is its mention alone, as a term
         // writes it: no call of it exists.
-        Ok(self.region.rigid(RigidNode {
-            mention,
-            arguments: (arguments.count > 0).then_some(arguments),
-        }))
+        Ok(self.made_rigid(
+            work,
+            RigidNode {
+                mention,
+                arguments: (arguments.count > 0).then_some(arguments),
+            },
+        ))
     }
 
     /// A run of these values.
@@ -438,8 +441,8 @@ impl<'s> State<'s> {
                 },
                 LiteralNode::Word { .. } | LiteralNode::List { .. } => other,
             },
-            Value::Rigid(rigid) => {
-                let node = self.region.rigids[rigid.0];
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let node = self.region.rigid_view(value).expect("spike");
                 match self.natural_constructor(work, node) {
                     Some((NaturalForm::Zero, of)) => Layer {
                         closed: Vec::new(),
@@ -585,6 +588,9 @@ impl<'s> State<'s> {
         let parameters = self.region.rigids[of.0]
             .arguments
             .unwrap_or(Arguments::NONE);
+        if parameters.count > 0 && fields.count > 0 {
+            crate::spike(2, u64::from(parameters.count));
+        }
         let arguments = if parameters.count == 0 {
             fields
         } else if fields.count == 0 {

@@ -123,7 +123,17 @@ impl<'s> Typing<'s> {
                 Ok(term)
             }
             Err(Escape::Wrong(wrong)) => Err(wrong.into()),
-            Err(Escape::OutOfScope | Escape::Occurs) => Err(Wrong::malformed().into()),
+            Err(escape @ (Escape::OutOfScope | Escape::Occurs)) => {
+                if std::env::var_os("SPIKE_DEBUG").is_some() {
+                    eprintln!(
+                        "SPIKE stated_value escape {:?} value {:?} shape {:?}",
+                        matches!(escape, Escape::Occurs),
+                        value,
+                        self.shape(value).map(|s| format!("{s:?}"))
+                    );
+                }
+                Err(Wrong::malformed().into())
+            }
         }
     }
 
@@ -165,8 +175,12 @@ impl<'s> Typing<'s> {
                 None,
                 self.state_mut().values().raised(level, 1)?,
             )),
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let node = match forced {
+                    Value::Rigid(rigid) => self.state().region()[rigid],
+                    Value::Constructed(c) => self.state().region()[c].as_rigid(),
+                    _ => unreachable!(),
+                };
                 let declared =
                     self.evaluating(|machine, work| machine.declared_type(work, node.mention()))?;
                 match node.arguments() {
@@ -184,7 +198,7 @@ impl<'s> Typing<'s> {
                                 .ok_or(Wrong::malformed())?;
                             self.give(&mut telescope, argument)?;
                         }
-                        Some(self.call_result(Value::Rigid(rigid), &telescope)?)
+                        Some(self.call_result(forced, &telescope)?)
                     }
                 }
             }

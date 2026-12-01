@@ -88,10 +88,9 @@ impl<'s> Converting<'s> {
         let [type_, value] = given[..] else {
             return Ok(None);
         };
-        let rep = self
-            .state_mut()
-            .values()
-            .rigid(RigidNode::new(member.mention(), None));
+        let rep = self.evaluating(|machine, work| {
+            machine.made_rigid(work, RigidNode::new(member.mention(), None))
+        });
         let Some(laid) = self.layout_of(member, type_)? else {
             return Ok(None);
         };
@@ -197,7 +196,9 @@ impl<'s> Converting<'s> {
                         let [byte] = items[..] else {
                             return Ok(None);
                         };
-                        let Value::Rigid(list_rigid) = self.state_mut().values().rigid(list) else {
+                        let Value::Rigid(list_rigid) =
+                            self.evaluating(|machine, work| machine.made_rigid(work, list))
+                        else {
                             return Err(Wrong::malformed());
                         };
                         let parameters = self.state_mut().run_of(&[byte]);
@@ -377,7 +378,8 @@ impl<'s> Converting<'s> {
         types: [Value; 2],
         value: Value,
     ) -> Result<Value, Wrong> {
-        let Value::Rigid(sides) = self.state_mut().values().rigid(sides) else {
+        let Value::Rigid(sides) = self.evaluating(|machine, work| machine.made_rigid(work, sides))
+        else {
             return Err(Wrong::malformed());
         };
         let arguments = self.state_mut().run_of(&[types[0], types[1], value]);
@@ -437,7 +439,9 @@ impl<'s> Converting<'s> {
                     let Some((unit, _)) = self.former_of(result)? else {
                         return Ok(None);
                     };
-                    let Value::Rigid(unit) = self.state_mut().values().rigid(unit) else {
+                    let Value::Rigid(unit) =
+                        self.evaluating(|machine, work| machine.made_rigid(work, unit))
+                    else {
                         return Err(Wrong::malformed());
                     };
                     break self.evaluating(|machine, work| {

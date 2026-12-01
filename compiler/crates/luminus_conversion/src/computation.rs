@@ -296,8 +296,8 @@ impl<'s> Converting<'s> {
             return Written::Other;
         };
         match value {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let node = self.state().region().rigid_view(value).expect("spike");
                 Written::Applied(
                     self.symbol(node.global()),
                     node.arguments().unwrap_or(Arguments::NONE),
@@ -643,8 +643,11 @@ impl<'s> Converting<'s> {
         let different = |check: &mut Self| check.different_since(start, left, right);
         match (left, right) {
             (Value::Neutral(_), Value::Neutral(_)) => self.written_compared(left, right),
-            (Value::Rigid(left), Value::Rigid(right)) => {
-                let (left, right) = (self.state().region()[left], self.state().region()[right]);
+            (Value::Rigid(_), Value::Rigid(_)) | (Value::Constructed(_), Value::Constructed(_)) => {
+                let (left, right) = (
+                    self.state().region().rigid_view(left).expect("spike"),
+                    self.state().region().rigid_view(right).expect("spike"),
+                );
                 let (Some(left_given), Some(right_given)) = (left.arguments(), right.arguments())
                 else {
                     return Ok(different(self));

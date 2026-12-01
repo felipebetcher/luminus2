@@ -338,6 +338,25 @@ impl<'s> Converting<'s> {
                     };
                 check.mentions_arguments(walk, arguments, from, fields_from, under_constructors)
             }
+            Value::Constructed(c) => {
+                let node = check.state().region()[c];
+                if (walk.sought)(Met::Global(node.global())) {
+                    return Ok(found(under_constructors));
+                }
+                let Some(arguments) = node.arguments() else {
+                    return Ok(Mentions::No);
+                };
+                let parameters = node.parameters().count();
+                let former = check
+                    .evaluating(|machine, work| machine.former_of(work, node.global()))
+                    .ok_or(Wrong::malformed())?;
+                let fields_from = match check.values_of(former).by_constructors() {
+                    Some(_) => parameters,
+                    None => arguments.count(),
+                };
+                let from = if walk.values_only { parameters } else { 0 };
+                check.mentions_arguments(walk, arguments, from, fields_from, under_constructors)
+            }
             Value::Tuple(tuple) => {
                 let fields = check.state().region()[tuple].fields();
                 check.mentions_arguments(walk, fields, 0, 0, under_constructors)

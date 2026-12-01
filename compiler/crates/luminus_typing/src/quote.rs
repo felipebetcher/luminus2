@@ -657,7 +657,12 @@ impl Quote {
             } => Ok(self.unknown(check, unknown, environment)?.term()),
             Shape::Neutral(neutral) => {
                 if self.escaped.contains(&Value::Neutral(neutral)) {
-                    return Err(Escape::OutOfScope);
+                    return {
+                        if std::env::var_os("SPIKE_DEBUG").is_some() {
+                            eprintln!("SPIKE quote escape at 660");
+                        }
+                        Err(Escape::OutOfScope)
+                    };
                 }
                 let (depth, bound) = (Self::builder(check).depth(), self.bound.len());
                 match self.of_neutral(check, neutral) {
@@ -672,7 +677,12 @@ impl Quote {
                         Self::builder(check).abandon(depth);
                         self.bound.truncate(bound);
                         self.escaped.insert(Value::Neutral(neutral));
-                        Err(Escape::OutOfScope)
+                        {
+                            if std::env::var_os("SPIKE_DEBUG").is_some() {
+                                eprintln!("SPIKE quote escape at 675");
+                            }
+                            Err(Escape::OutOfScope)
+                        }
                     }
                     Err(Escape::OutOfScope) => {
                         Self::builder(check).abandon(depth);
@@ -804,7 +814,12 @@ impl Quote {
     ) -> Result<Term, Escape> {
         let mut telescope = check.telescope(type_)?;
         if telescope.count() as usize != spine.len() {
-            return Err(Escape::OutOfScope);
+            return {
+                if std::env::var_os("SPIKE_DEBUG").is_some() {
+                    eprintln!("SPIKE quote escape at 807");
+                }
+                Err(Escape::OutOfScope)
+            };
         }
         let mut binders = Vec::with_capacity(spine.len());
         for &local in spine {
@@ -1249,7 +1264,12 @@ impl Quote {
             }
             None => {
                 if self.hidden.contains(&local) {
-                    return Err(Escape::OutOfScope);
+                    return {
+                        if std::env::var_os("SPIKE_DEBUG").is_some() {
+                            eprintln!("SPIKE quote escape at 1252");
+                        }
+                        Err(Escape::OutOfScope)
+                    };
                 }
                 if self.defines {
                     return self.defined(check, local);
@@ -1258,15 +1278,23 @@ impl Quote {
                     Target::Here => None,
                     Target::ScopeOf(unknown) => Some(unknown),
                 };
-                let level = check
-                    .local_level(local, seen_from)
-                    .ok_or(Escape::OutOfScope)?;
+                let level = check.local_level(local, seen_from).ok_or_else(|| {
+                    if std::env::var_os("SPIKE_DEBUG").is_some() {
+                        eprintln!("SPIKE quote escape at 1263");
+                    }
+                    Escape::OutOfScope
+                })?;
                 // Written in place in the scope of an unknown, a local of a
                 // deeper scope is out of it.
                 if let (true, Target::ScopeOf(unknown)) = (self.in_place, self.target)
                     && !Self::builder(check).unknown_depth(unknown).sees(level)
                 {
-                    return Err(Escape::OutOfScope);
+                    return {
+                        if std::env::var_os("SPIKE_DEBUG").is_some() {
+                            eprintln!("SPIKE quote escape at 1269");
+                        }
+                        Err(Escape::OutOfScope)
+                    };
                 }
                 level
             }
@@ -1278,7 +1306,12 @@ impl Quote {
     /// mentioned. A local with none escapes.
     fn defined<'s>(&mut self, check: &mut Typing<'s>, local: Local) -> Result<Inferable, Escape> {
         let Some(value) = check.local_value(local) else {
-            return Err(Escape::OutOfScope);
+            return {
+                if std::env::var_os("SPIKE_DEBUG").is_some() {
+                    eprintln!("SPIKE quote escape at 1281");
+                }
+                Err(Escape::OutOfScope)
+            };
         };
         let depth = Self::builder(check).depth();
         let term = self.by_value(check, local, value);
@@ -1554,7 +1587,12 @@ impl Quote {
                     }
                     // A cast a rule made on the way holds no proof: no
                     // term says it.
-                    let proof = proof.ok_or(Escape::OutOfScope)?;
+                    let proof = proof.ok_or_else(|| {
+                        if std::env::var_os("SPIKE_DEBUG").is_some() {
+                            eprintln!("SPIKE quote escape at 1557");
+                        }
+                        Escape::OutOfScope
+                    })?;
                     let mut part = |check: &mut Typing<'s>, value| {
                         check.nested(|check| self.value(check, value))
                     };
@@ -1829,7 +1867,12 @@ impl Quote {
         // value it computes to.
         let taken = check.read_variable(reader, index)?;
         let taken = check.force(taken)?;
-        let of = check.matched_type(taken)?.ok_or(Escape::OutOfScope)?;
+        let of = check.matched_type(taken)?.ok_or_else(|| {
+            if std::env::var_os("SPIKE_DEBUG").is_some() {
+                eprintln!("SPIKE quote escape at 1832");
+            }
+            Escape::OutOfScope
+        })?;
         let type_ = self.value(check, of)?;
         let local = check.new_variable(of);
         let replaced = check.reader_replacing(reader, index, local)?;

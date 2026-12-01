@@ -201,7 +201,8 @@ impl<'s> Check<'s> {
             });
         }
         let layout = self.layout_member()?;
-        let layout = layout.map(|node| self.state_mut().values().rigid(node));
+        let layout =
+            layout.map(|node| self.evaluating(|machine, work| machine.made_rigid(work, node)));
         let mut copies = Copies::default();
         let mut stopped = Vec::new();
         let mut crossed = Vec::new();
@@ -748,7 +749,7 @@ impl<'s> Check<'s> {
         let Some(call) = layout else {
             return Ok(None);
         };
-        let layout = self.state_mut().values().rigid(call);
+        let layout = self.evaluating(|machine, work| machine.made_rigid(work, call));
         let crossing = self.crossing(layout, type_, variadic, Some(values))?;
         let global = mention.global();
         crossed.push(Crossed {

@@ -330,8 +330,8 @@ impl<'s> Typing<'s> {
     pub fn member_alone(&mut self, value: Value) -> Result<Option<Mentioned<'s>>, Wrong> {
         Ok(
             match self.evaluating(|machine, work| machine.force(work, value))? {
-                Value::Rigid(rigid) => {
-                    let node = self.state().region()[rigid];
+                forced @ (Value::Rigid(_) | Value::Constructed(_)) => {
+                    let node = self.state().region().rigid_view(forced).expect("spike");
                     node.arguments()
                         .is_none()
                         .then(|| self.mentioned(node.mention()))
@@ -367,6 +367,10 @@ impl<'s> Typing<'s> {
             Value::Tuple(tuple) => Shape::Tuple(self.state().region()[tuple].fields()),
             Value::Rigid(rigid) => {
                 let node = self.state().region()[rigid];
+                Shape::Rigid(self.mentioned(node.mention()), node.arguments())
+            }
+            Value::Constructed(c) => {
+                let node = self.state().region()[c];
                 Shape::Rigid(self.mentioned(node.mention()), node.arguments())
             }
             Value::Local(local) => Shape::Local(local),
@@ -541,18 +545,21 @@ impl<'s> Typing<'s> {
         value: Value,
         arguments: &[Value],
     ) -> Result<Option<Value>, Wrong> {
-        let Value::Rigid(rigid) = self.force(value)? else {
+        let forced = self.force(value)?;
+        let Some(node) = self.state().region().rigid_view(forced) else {
             return Ok(None);
         };
-        let node = self.state().region()[rigid];
         match node.arguments() {
             Some(held) if held.count() as usize == arguments.len() => {}
             _ => return Ok(None),
         }
         let arguments = self.values(arguments);
-        Ok(Some(self.state_mut().values().rigid(
-            crate::value::RigidNode::new(node.mention(), Some(arguments)),
-        )))
+        Ok(Some(self.evaluating(|machine, work| {
+            machine.made_rigid(
+                work,
+                crate::value::RigidNode::new(node.mention(), Some(arguments)),
+            )
+        })))
     }
 
     /// The mention the reading of a block stands under; none for the
@@ -733,13 +740,15 @@ impl<'s> Typing<'s> {
     ///
     /// At the bound of the check.
     pub fn application(&mut self, value: Value) -> Result<Option<Application>, Wrong> {
-        let (function, arguments) = match self.force(value)? {
-            Value::Rigid(rigid) => {
-                let node = self.state().region()[rigid];
+        let forced = self.force(value)?;
+        let (function, arguments) = match forced {
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let node = self.state().region().rigid_view(forced).expect("spike");
                 let Some(arguments) = node.arguments() else {
                     return Ok(None);
                 };
-                let alone = self.state_mut().values().rigid(node.at(None));
+                let alone =
+                    self.evaluating(|machine, work| machine.made_rigid(work, node.at(None)));
                 (alone, arguments)
             }
             Value::Neutral(neutral) => {

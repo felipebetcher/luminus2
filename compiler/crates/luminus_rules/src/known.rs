@@ -714,14 +714,10 @@ impl<'s> Check<'s> {
                     else {
                         return Ok(false);
                     };
-                    let unsigned = self
-                        .state_mut()
-                        .values()
-                        .rigid(RigidNode::new(unsigned, None));
-                    let Value::Rigid(unsigned) = unsigned else {
-                        return Err(Wrong::malformed().into());
-                    };
-                    [Value::Rigid(unsigned), variables[0]]
+                    let unsigned = self.evaluating(|machine, work| {
+                        machine.made_rigid(work, RigidNode::new(unsigned, None))
+                    });
+                    [unsigned, variables[0]]
                 }
             };
             let last = types[types.len() - 1];

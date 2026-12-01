@@ -642,7 +642,8 @@ impl<'s> Converting<'s> {
                 let mut telescope = self.telescope_of(closure)?;
                 self.open_binders(&mut telescope)?;
                 let arguments = Some(self.given(&telescope));
-                type_ = self.state_mut().values().rigid(former.at(arguments));
+                type_ =
+                    self.evaluating(|machine, work| machine.made_rigid(work, former.at(arguments)));
             }
         }
         match self.class_of(type_) {

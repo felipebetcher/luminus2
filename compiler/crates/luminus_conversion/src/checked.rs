@@ -94,12 +94,12 @@ impl<'s> Converting<'s> {
                 match node.arguments() {
                     Some(given) => {
                         let arguments = parts(self, given)?;
-                        self.state_mut()
-                            .values()
-                            .rigid(crate::value::RigidNode::new(
-                                node.mention(),
-                                Some(arguments),
-                            ))
+                        self.evaluating(|machine, work| {
+                            machine.made_rigid(
+                                work,
+                                crate::value::RigidNode::new(node.mention(), Some(arguments)),
+                            )
+                        })
                     }
                     None => value,
                 }

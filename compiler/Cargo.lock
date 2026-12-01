@@ -235,6 +235,7 @@ dependencies = [
  "luminus_structures",
  "luminus_syntax",
  "luminus_terms",
+ "luminus_values",
 ]
 
 [[package]]

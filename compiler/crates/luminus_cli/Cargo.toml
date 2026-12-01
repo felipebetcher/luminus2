@@ -25,6 +25,7 @@ luminus_reduced = { workspace = true }
 luminus_diagnostics = { workspace = true }
 luminus_decide = { workspace = true }
 luminus_checker = { workspace = true }
+luminus_values = { workspace = true }
 
 [[test]]
 name = "programs"

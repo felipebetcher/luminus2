@@ -1583,13 +1583,12 @@ impl<'s> Typing<'s> {
         if let (Some(local), Some(telescope)) = (variable, &record.telescope) {
             let given = self.given(telescope);
             let built = match record.constructor {
-                Some(constructor) => self
-                    .state_mut()
-                    .values()
-                    .rigid(crate::value::RigidNode::new(
-                        constructor.mention(),
-                        Some(given),
-                    )),
+                Some(constructor) => self.evaluating(|machine, work| {
+                    machine.made_rigid(
+                        work,
+                        crate::value::RigidNode::new(constructor.mention(), Some(given)),
+                    )
+                }),
                 None => self.state_mut().values().tuple(given),
             };
             let before = self.state().region().refined();

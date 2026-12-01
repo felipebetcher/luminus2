@@ -278,6 +278,7 @@ impl<'s> Writing<'s> {
     pub fn head_type(&mut self, value: Value) -> Result<Option<Value>, Wrong> {
         let mention = match self.evaluating(|machine, work| machine.force(work, value))? {
             Value::Rigid(rigid) => self.state().region()[rigid].mention(),
+            Value::Constructed(c) => self.state().region()[c].mention(),
             Value::Neutral(neutral) => match self.state().region()[neutral].head() {
                 crate::value::Head::Definition(mention) => mention,
                 // A member with no body, at its arguments.

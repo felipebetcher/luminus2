@@ -781,6 +781,11 @@ impl<'s> State<'s> {
                 Value::Tuple(tuple) => {
                     push(&self.region, &mut stack, self.region.tuples[tuple.0].fields)?;
                 }
+                Value::Constructed(c) => {
+                    let node = self.region.constructeds[c.0];
+                    push(&self.region, &mut stack, node.parameters)?;
+                    push(&self.region, &mut stack, node.fields)?;
+                }
                 Value::Local(local) => match self.opened_local(local) {
                     Some(bound) => stack.push(bound),
                     None => return Ok(false),
@@ -2573,10 +2578,13 @@ impl<'s> State<'s> {
             let fields = self.region.reserve(2);
             self.region.give(fields.start, held);
             self.region.give(fields.start + 1, value);
-            let cell = self.region.rigid(RigidNode {
-                mention: initialized,
-                arguments: Some(fields),
-            });
+            let cell = self.made_rigid(
+                work,
+                RigidNode {
+                    mention: initialized,
+                    arguments: Some(fields),
+                },
+            );
             self.region.give(given.start + position as u32, cell);
         }
         let list = match repeated {
@@ -2724,7 +2732,12 @@ impl<'s> State<'s> {
             Declaration::Definition { .. } | Declaration::Declared { .. }
         );
         if !unfolds {
-            return Ok(Value::Rigid(self.rigid_member(mention)));
+            let rigid = self.rigid_member(mention);
+            let node = self.region.rigids[rigid.0];
+            if let Value::Constructed(constructed) = self.made_rigid(work, node) {
+                return Ok(Value::Constructed(constructed));
+            }
+            return Ok(Value::Rigid(rigid));
         }
         let key = mention.key();
         let shared = self.takes(Shortcut::Mentions);
@@ -2818,10 +2831,13 @@ impl<'s> State<'s> {
                     let called = Elimination::Apply(arguments);
                     return Ok(Control::Return(self.eliminated(function, called)?));
                 }
-                Ok(Control::Return(self.region.rigid(RigidNode {
-                    arguments: Some(arguments),
-                    ..node
-                })))
+                Ok(Control::Return(self.made_rigid(
+                    work,
+                    RigidNode {
+                        arguments: Some(arguments),
+                        ..node
+                    },
+                )))
             }
             stuck => Ok(Control::Return(
                 self.eliminated(stuck, Elimination::Apply(arguments))?,
@@ -2842,6 +2858,60 @@ impl<'s> State<'s> {
 
     /// How many parameters a former has, as it states. O(1).
     #[inline]
+    /// SPIKE: the value of a member at its arguments: a constructor applied
+    /// to every argument, or a constructor of no binder alone, is a
+    /// `Constructed`, its parameters apart from its fields; any other is a
+    /// rigid. O(1).
+    pub fn made_rigid(&mut self, work: &TermBuilder<'s>, node: RigidNode) -> Value {
+        let global = node.global();
+        let Some(Declaration::Constructor {
+            former,
+            number,
+            type_,
+            ..
+        }) = self.declaration(work, global)
+        else {
+            return self.region.rigid(node);
+        };
+        let former = Global {
+            source: global.source,
+            member: former,
+        };
+        let Ok(parameters) = self.parameters(work, former) else {
+            return self.region.rigid(node);
+        };
+        match node.arguments {
+            Some(arguments) if arguments.count >= parameters => {
+                self.region.constructed(crate::value::ConstructedNode {
+                    mention: node.mention,
+                    number,
+                    parameters: Arguments {
+                        start: arguments.start,
+                        count: parameters,
+                    },
+                    fields: Arguments {
+                        start: arguments.start + parameters,
+                        count: arguments.count - parameters,
+                    },
+                })
+            }
+            None if parameters == 0
+                && !matches!(
+                    self.form(work, node.mention.reading(), type_),
+                    Form::FunctionType { .. }
+                ) =>
+            {
+                self.region.constructed(crate::value::ConstructedNode {
+                    mention: node.mention,
+                    number,
+                    parameters: Arguments::NONE,
+                    fields: Arguments::NONE,
+                })
+            }
+            _ => self.region.rigid(node),
+        }
+    }
+
     pub fn parameters(&self, work: &TermBuilder<'s>, former: Global) -> Result<u32, Wrong> {
         match self.declaration(work, former) {
             Some(Declaration::Former { parameters, .. }) => Ok(parameters),
@@ -2867,6 +2937,7 @@ impl<'s> State<'s> {
     fn field(&mut self, work: &TermBuilder<'s>, value: Value, field: u32) -> Result<Value, Wrong> {
         let (fields, skipped) = match value {
             Value::Tuple(tuple) => (self.region.tuples[tuple.0].fields, 0),
+            Value::Constructed(c) => (self.region.constructeds[c.0].fields, 0),
             Value::Rigid(handle) => {
                 let rigid = self.region.rigids[handle.0];
                 let Some(former) = self.former_of(work, rigid.global()) else {
@@ -2915,6 +2986,13 @@ impl<'s> State<'s> {
         work: &TermBuilder<'s>,
         value: Value,
     ) -> Result<Option<(ConstructorNumber, Arguments)>, Wrong> {
+        if let Value::Constructed(c) = value {
+            let node = self.region.constructeds[c.0];
+            return Ok(Some((
+                node.number,
+                node.arguments().unwrap_or(Arguments::NONE),
+            )));
+        }
         let Value::Rigid(handle) = value else {
             return self.constructor_parts(value);
         };
@@ -2949,6 +3027,7 @@ impl<'s> State<'s> {
             return Err(Wrong::malformed());
         }
         let count = parameters as usize + fields.len();
+        crate::spike(3, u64::from(parameters));
         let arguments = self.region.reserve(count);
         for position in 0..parameters {
             let value = self.region.value(given.start + position);
@@ -2960,7 +3039,7 @@ impl<'s> State<'s> {
                 .give(arguments.start + parameters + position as u32, *field);
         }
         let arguments = (count > 0).then_some(arguments);
-        Ok(self.region.rigid(RigidNode::new(constructor, arguments)))
+        Ok(self.made_rigid(work, RigidNode::new(constructor, arguments)))
     }
 
     /// The value of a constructor a value is written with, with its
@@ -2973,7 +3052,12 @@ impl<'s> State<'s> {
         work: &TermBuilder<'s>,
         value: Value,
     ) -> Result<Option<(RigidNode, ConstructorNumber)>, Wrong> {
-        let Value::Rigid(handle) = self.constructor_form(work, value)? else {
+        let formed = self.constructor_form(work, value)?;
+        if let Value::Constructed(c) = formed {
+            let node = self.region.constructeds[c.0];
+            return Ok(Some((node.as_rigid(), node.number)));
+        }
+        let Value::Rigid(handle) = formed else {
             return Ok(None);
         };
         let rigid = self.region.rigids[handle.0];

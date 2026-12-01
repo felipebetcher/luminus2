@@ -2271,6 +2271,20 @@ impl<'s> Converting<'s> {
                 }
                 (fields, record.parameters)
             }
+            Value::Constructed(c) => {
+                let node = self.state().region()[c];
+                let Some(record) = self.record_of(waiting)? else {
+                    return Ok(Step::Answer(self.different()));
+                };
+                let same = record.constructor.is_some_and(|constructor| {
+                    self.state()
+                        .same_global(constructor.global(), node.global())
+                });
+                if !same || node.fields().count() != record.fields() {
+                    return Ok(Step::Answer(self.different()));
+                }
+                (node.fields(), 0)
+            }
             _ => return Ok(Step::Answer(self.different())),
         };
         // Each field against that field of the value that waits; the last
@@ -2924,8 +2938,13 @@ impl<'s> Converting<'s> {
             (Value::Function(left), Value::Function(right)) => {
                 return self.compare_functions(left, right, mode);
             }
-            (Value::Rigid(left), Value::Rigid(right)) => {
-                let (left, right) = (self.state().region()[left], self.state().region()[right]);
+            (Value::Rigid(_), Value::Rigid(_)) | (Value::Constructed(_), Value::Constructed(_)) => {
+                let node = |check: &Self, value: Value| match value {
+                    Value::Rigid(rigid) => check.state().region()[rigid],
+                    Value::Constructed(c) => check.state().region()[c].as_rigid(),
+                    _ => unreachable!(),
+                };
+                let (left, right) = (node(self, left), node(self, right));
                 if !self.state().same_global(left.global(), right.global()) {
                     // An array is the list of its cells: it fits a list
                     // of the contents of its element.
@@ -3067,13 +3086,17 @@ impl<'s> Converting<'s> {
                     self.evaluating(|machine, work| machine.constructor_form(work, left))?,
                     self.evaluating(|machine, work| machine.constructor_form(work, right))?,
                 )),
-                (Some(LiteralNode::List { .. }), None) if matches!(right, Value::Rigid(_)) => {
+                (Some(LiteralNode::List { .. }), None)
+                    if matches!(right, Value::Rigid(_) | Value::Constructed(_)) =>
+                {
                     Some(pair(
                         self.evaluating(|machine, work| machine.constructor_form(work, left))?,
                         right,
                     ))
                 }
-                (None, Some(LiteralNode::List { .. })) if matches!(left, Value::Rigid(_)) => {
+                (None, Some(LiteralNode::List { .. }))
+                    if matches!(left, Value::Rigid(_) | Value::Constructed(_)) =>
+                {
                     Some(pair(
                         left,
                         self.evaluating(|machine, work| machine.constructor_form(work, right))?,
@@ -3383,6 +3406,10 @@ impl<'s> Converting<'s> {
             }
             Value::Rigid(rigid) => {
                 let global = self.state().region()[rigid].global();
+                return Ok(self.state().gives_proof(self.work(), global));
+            }
+            Value::Constructed(c) => {
+                let global = self.state().region()[c].global();
                 return Ok(self.state().gives_proof(self.work(), global));
             }
             _ => return Ok(false),

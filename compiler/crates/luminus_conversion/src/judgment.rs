@@ -907,7 +907,7 @@ impl<'s> Property<'s> for Judging<'_, '_> {
                     .collect(),
             )),
             Judgment::Plain => {
-                let type_ = check.state_mut().values().rigid(node);
+                let type_ = check.evaluating(|machine, work| machine.made_rigid(work, node));
                 let alone = check.alone(type_)?;
                 let count = check
                     .state()
@@ -947,7 +947,8 @@ impl<'s> Property<'s> for Judging<'_, '_> {
     // A record met again inside its own fields has no value, and so not
     // one; every other judgment holds there, coinductively.
     fn cycle(&self, check: &mut Converting<'s>, node: RigidNode) -> Judged {
-        (self.judgment == Judgment::OneValue).then(|| check.state_mut().values().rigid(node))
+        (self.judgment == Judgment::OneValue)
+            .then(|| check.evaluating(|machine, work| machine.made_rigid(work, node)))
     }
 
     // A reach is read again at other parameters: what it found is its
@@ -1167,7 +1168,8 @@ impl<'s> Judging<'_, '_> {
                     }
                     Some(_) => return Err(Wrong::malformed().into()),
                     None => {
-                        let whole = check.state_mut().values().rigid(node);
+                        let whole =
+                            check.evaluating(|machine, work| machine.made_rigid(work, node));
                         self.bounds.push(Bound::Part(whole));
                     }
                 }

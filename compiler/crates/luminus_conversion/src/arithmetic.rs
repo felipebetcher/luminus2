@@ -148,10 +148,7 @@ impl<'s> Converting<'s> {
         &mut self,
         value: Value,
     ) -> Option<(crate::enumerations::IntegerForm, Value)> {
-        let Value::Rigid(rigid) = value else {
-            return None;
-        };
-        let node = self.state().region()[rigid];
+        let node = self.state().region().rigid_view(value)?;
         let Declaration::Constructor { number, .. } =
             self.state().declaration(self.work(), node.global())?
         else {

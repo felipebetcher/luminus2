@@ -221,8 +221,11 @@ impl<'s> Converting<'s> {
         let left = self.evaluating(|machine, work| machine.constructor_form(work, left))?;
         let right = self.evaluating(|machine, work| machine.constructor_form(work, right))?;
         match (left, right) {
-            (Value::Rigid(one), Value::Rigid(other)) => {
-                let (one, other) = (self.state().region()[one], self.state().region()[other]);
+            (Value::Rigid(_) | Value::Constructed(_), Value::Rigid(_) | Value::Constructed(_)) => {
+                let (one, other) = (
+                    self.state().region().rigid_view(left).expect("spike"),
+                    self.state().region().rigid_view(right).expect("spike"),
+                );
                 let constructor = |check: &mut Self, global| match check
                     .state()
                     .declaration(check.work(), global)

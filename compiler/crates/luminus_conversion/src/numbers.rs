@@ -44,8 +44,7 @@ impl<'s> Converting<'s> {
                         .value(arguments.start() + position)
                         .ok_or(Wrong::malformed())?;
                     let argument = self.weak_head(argument)?;
-                    if let Value::Rigid(written) = argument {
-                        let written = self.state().region()[written];
+                    if let Some(written) = self.state().region().rigid_view(argument) {
                         if let Some(Declaration::Constructor { number, .. }) =
                             self.state().declaration(self.work(), written.global())
                             && let Some(former) = self.evaluating(|machine, work| {

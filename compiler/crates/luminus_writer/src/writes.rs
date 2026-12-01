@@ -362,12 +362,15 @@ impl<'s> Writing<'s> {
             // A constructor with no binder is its value.
             let given = former.arguments().unwrap_or(crate::value::Arguments::NONE);
             let value = fields.is_empty().then(|| {
-                self.state_mut()
-                    .values()
-                    .rigid(crate::value::RigidNode::new(
-                        constructor,
-                        (given.count() > 0).then_some(given),
-                    ))
+                self.evaluating(|machine, work| {
+                    machine.made_rigid(
+                        work,
+                        crate::value::RigidNode::new(
+                            constructor,
+                            (given.count() > 0).then_some(given),
+                        ),
+                    )
+                })
             });
             return Ok(Some(ConstructorAt {
                 fields: Vec::new(),
@@ -387,6 +390,7 @@ impl<'s> Writing<'s> {
             if fields.len() == count as usize {
                 let given = former.arguments().unwrap_or(crate::value::Arguments::NONE);
                 let mut arguments = Vec::with_capacity((parameters + count) as usize);
+                luminus_values::spike(4, u64::from(parameters));
                 for position in 0..parameters {
                     arguments.push(
                         self.state()

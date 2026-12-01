@@ -177,6 +177,10 @@ impl<'s> State<'s> {
                 Some(arguments) => self.run(arguments),
                 None => Vec::new(),
             },
+            Value::Constructed(c) => match region.constructeds[c.0].arguments() {
+                Some(arguments) => self.run(arguments),
+                None => Vec::new(),
+            },
             Value::Neutral(neutral) => {
                 let node = region.neutrals[neutral.0];
                 let mut parts = Vec::new();
@@ -257,8 +261,12 @@ impl<'s> State<'s> {
                 }
                 LiteralNode::Word { .. } | LiteralNode::List { .. } => Shape::Itself(value),
             },
-            Value::Rigid(rigid) => {
-                let node = region.rigids[rigid.0];
+            Value::Rigid(_) | Value::Constructed(_) => {
+                let node = match value {
+                    Value::Constructed(c) => region.constructeds[c.0].as_rigid(),
+                    Value::Rigid(rigid) => region.rigids[rigid.0],
+                    _ => unreachable!(),
+                };
                 let arguments = node.arguments.map(|arguments| {
                     self.run(arguments)
                         .iter()
