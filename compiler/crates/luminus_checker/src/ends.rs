@@ -145,9 +145,10 @@ impl Unsettled {
 /// What a statement walked, once the end of that statement ran: what it
 /// fixes where it ends (the requests that wait for that end, the
 /// defaults, a lambda's environment) is fixed in it. Only `Unsettled::settle`
-/// makes one, so a step that takes one, as the rows of a `match` take the
-/// scrutinee (`expression.rs`, `case_on`), cannot be handed a value whose
-/// statement is still open.
+/// makes one, and `and_then` one of what is read of it after, so a step
+/// that takes one, as the rows of a `match` take the scrutinee
+/// (`expression.rs`, `case_on`), cannot be handed a value whose statement
+/// is still open.
 pub(crate) struct Settled<T>(T);
 
 impl<T> Settled<T> {
