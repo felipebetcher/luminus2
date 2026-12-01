@@ -236,9 +236,8 @@ pub enum StatementShape {
     Case {
         value: Value,
         rest: Option<RestShape>,
-        /// The constructors that have a branch, each with how many fields
-        /// its branch binds, in order.
-        branches: Vec<(ConstructorNumber, usize)>,
+        /// The constructors that have a branch, in order.
+        branches: Vec<OwnBranch>,
         default: bool,
         /// Whether it holds the proof a case on a class of a quotient
         /// owes: an arm under three names.
@@ -264,6 +263,10 @@ pub enum StatementShape {
     /// constructor: the sequence is the branch of that one.
     Other(Body),
 }
+
+/// A constructor of a case read that has a branch of its own, with the
+/// names of the fields its branch binds.
+pub type OwnBranch = (ConstructorNumber, Vec<Option<String>>);
 
 /// The rest of a case read: its constructor, and its names, each a
 /// variable, the last of which are hypotheses.
@@ -1405,13 +1408,16 @@ impl<'s> Typing<'s> {
                     }
                     None => None,
                 };
-                let branches: Vec<(ConstructorNumber, usize)> = own
+                let branches: Vec<OwnBranch> = own
                     .iter()
                     .map(|&(number, branch)| {
                         let form =
                             self.state()
                                 .branch_form(self.work(), closure.instance(), branch);
-                        (number, form.fields())
+                        let names = (0..form.fields())
+                            .map(|at| text(self, form.names.get(at)))
+                            .collect();
+                        (number, names)
                     })
                     .collect();
                 Ok(Some(StatementShape::Case {

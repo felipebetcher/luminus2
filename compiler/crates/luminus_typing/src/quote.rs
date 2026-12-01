@@ -60,8 +60,8 @@
 use luminus_conversion::for_rules::ConvertingForRules;
 use luminus_count::for_rules::CountingForRules;
 use luminus_terms::{
-    Binder, BinderLevel, Bound, CaseBound, ConstructorNumber, Default, Inferable, JoinEnds, Kind,
-    Primitive, Read as _, RestBound, Site, Target as Mention, Term, TermBuilder, Unknown,
+    Binder, BinderLevel, Bound, CaseBound, Default, Inferable, JoinEnds, Kind, Primitive,
+    Read as _, RestBound, Site, Target as Mention, Term, TermBuilder, Unknown,
 };
 use luminus_work::for_rules::WorkForRules;
 
@@ -1012,6 +1012,13 @@ impl Quote {
                     respects,
                     arms,
                 } => {
+                    // The case that waits, at the head of what is
+                    // written, is a value: it is written as the `match`
+                    // of its arms whatever statement it was, the rest of
+                    // its sequence the branch of the rest's constructor,
+                    // so one value has one spelling. A case after it is
+                    // a statement of the term, written as it is.
+                    let waits = first.is_some();
                     let (scrutinee, over) = match first.take() {
                         Some(first) => first,
                         None => (self.inferring(check, value)?, None),
@@ -1026,14 +1033,35 @@ impl Quote {
                     // the names of the rest are bound here.
                     let fields = taken.bindings.len() - taken.hypotheses;
                     let builder = Self::builder(check);
+                    let mut rest_names = Vec::with_capacity(taken.bindings.len());
                     for (name, binding) in taken.names.iter().zip(&taken.bindings).take(fields) {
                         let variable = builder.bind();
                         if let Value::Local(local) = *binding {
                             self.bound.push((local, variable.level()));
                         }
-                        names.push((variable, name.as_ref().map(|name| builder.name(name))));
+                        rest_names.push((variable, name.as_ref().map(|name| builder.name(name))));
                     }
-                    let types = self.hypotheses(check, &taken.bindings[fields..], &mut names)?;
+                    let mut stated = &taken.bindings[fields..];
+                    if waits && let Some(over) = over {
+                        // As a branch of a case over the variable states
+                        // (`case_written`).
+                        self.occurred = true;
+                        let at =
+                            check.bound_on_a_variable(over, taken.constructor, arms.inside())?;
+                        stated = &stated[..at.unwrap_or(stated.len())];
+                    }
+                    let types = self.hypotheses(check, stated, &mut rest_names)?;
+                    if waits {
+                        let body = check.nested(|check| self.sequence_from(check, reader, None))?;
+                        let branch = Self::builder(check).branch_with(&rest_names, &types, body);
+                        let at = case
+                            .branches
+                            .partition_point(|(number, _)| *number < taken.constructor);
+                        case.branches.insert(at, (taken.constructor, branch));
+                        alone = Some(case);
+                        break;
+                    }
+                    names.extend(rest_names);
                     case.rest = Some(RestBound {
                         constructor: taken.constructor,
                         count: taken.bindings.len() as u32,
@@ -1749,7 +1777,7 @@ impl Quote {
         check: &mut Typing<'s>,
         arms: &Arms,
         (scrutinee, over): (Inferable, Option<Value>),
-        (branches, default, respects): (&[(ConstructorNumber, usize)], bool, bool),
+        (branches, default, respects): (&[crate::shape::OwnBranch], bool, bool),
     ) -> Result<CaseBound, Escape> {
         let bound = self.bound.len();
         let (local, bound_variable) = self.variable(check);
@@ -1758,16 +1786,22 @@ impl Quote {
         self.bound.truncate(bound);
         let motive = Self::builder(check).branch(&[(bound_variable, None)], motive);
         let mut written = Vec::with_capacity(branches.len());
-        for &(number, fields) in branches {
+        for (number, fields) in branches {
+            let number = *number;
             let (locals, variables): (Vec<_>, Vec<_>) =
-                (0..fields).map(|_| self.variable(check)).unzip();
+                fields.iter().map(|_| self.variable(check)).unzip();
             let (body, mut stated) = check.case_branch(arms, Arm::Constructor(number), &locals)?;
             if let Some(over) = over {
                 self.occurred = true;
                 let bound = check.bound_on_a_variable(over, number, arms.inside())?;
                 stated.truncate(bound.unwrap_or(stated.len()));
             }
-            let mut names: Vec<_> = variables.into_iter().map(|bound| (bound, None)).collect();
+            let builder = Self::builder(check);
+            let mut names: Vec<_> = variables
+                .into_iter()
+                .zip(fields)
+                .map(|(bound, name)| (bound, name.as_ref().map(|name| builder.name(name))))
+                .collect();
             let types = self.hypotheses(check, &stated, &mut names)?;
             let body = check.nested(|check| self.body(check, body))?;
             self.bound.truncate(bound);
