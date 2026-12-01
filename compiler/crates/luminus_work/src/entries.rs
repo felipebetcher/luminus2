@@ -263,8 +263,10 @@ impl Entries {
     }
 }
 
-/// Where the table stood at a checkpoint.
-#[derive(Clone, Copy, Debug)]
+/// Where the table stood at a checkpoint, moved into the one `back`
+/// that comes back to it.
+#[derive(Debug)]
+#[must_use]
 pub struct EntriesMark {
     rows: usize,
     given: usize,

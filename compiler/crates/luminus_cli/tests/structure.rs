@@ -4064,6 +4064,10 @@ const HANDED_CODE: &[(&str, &str)] = &[
          call this",
     ),
     ("luminus_levels/src/facts.rs new", RANKS),
+    (
+        "luminus_conversion/src/reading.rs aside",
+        "a reading kept open is a structure its driver holds, not the check: the code is given          that reading alone, and what it read there is taken back on every path, a `?`          included, as an incremental solver pops what it pushed",
+    ),
 ];
 
 /// Why the rules ask whoever finds the ranks (`luminus_levels`, `Ranks`).

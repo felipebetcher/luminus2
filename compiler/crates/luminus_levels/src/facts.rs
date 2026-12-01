@@ -172,8 +172,9 @@ pub struct Keeping<'s> {
 }
 
 /// Where the facts kept stood, to come back to: a comparison given up
-/// takes back what it kept, and which site it blamed.
-#[derive(Clone, Copy)]
+/// takes back what it kept, and which site it blamed. Moved into the one
+/// `back` that comes back to it.
+#[must_use]
 pub struct Mark {
     trail: usize,
     blamed: Option<Site>,
@@ -260,7 +261,6 @@ impl<'s> Keeping<'s> {
     }
 
     /// Where the facts stand now, to come back to with `back`. O(1).
-    #[must_use]
     pub fn mark(&self) -> Mark {
         Mark {
             trail: self.facts.mark(),

@@ -92,8 +92,8 @@ impl TypingMemos {
     }
 
     /// Keeps what was kept since a mark.
-    pub fn commit(&mut self) {
-        self.holdings.commit();
-        self.leaned.commit();
+    pub fn commit(&mut self, mark: TypingMemosMark) {
+        self.holdings.commit(mark.holdings);
+        self.leaned.commit(mark.leaned);
     }
 }

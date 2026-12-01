@@ -149,8 +149,10 @@ impl<V: Copy> Kept<V> {
     }
 }
 
-/// Where a memo stood, to come back to (`Region::checkpoint`).
-#[derive(Clone, Copy)]
+/// Where a memo stood, to come back to (`Region::checkpoint`): moved
+/// into the one `truncate` that comes back to it, or dropped where what
+/// was kept since stays.
+#[must_use]
 pub struct AnswersMark {
     order: u32,
     unknowns: u32,

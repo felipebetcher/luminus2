@@ -314,11 +314,11 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
 
     fn keep_own(&mut self, mark: Self::OwnMark) {
         self.frames.keep(mark.frames);
-        self.fields.commit();
-        self.meetings.commit();
+        self.fields.commit(mark.fields);
+        self.meetings.commit(mark.meetings);
         self.logs.keep(mark.logs);
-        self.of_statement.ends_at.commit();
-        self.changes.commit();
+        self.of_statement.ends_at.commit(mark.ends_at);
+        self.changes.commit(mark.changes);
     }
 
     fn back_own(&mut self, mark: Self::OwnMark) {

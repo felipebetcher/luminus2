@@ -77,20 +77,20 @@ pub enum Reason {
     Member(Member),
 }
 
-/// Where a function began among what its body may run.
-#[derive(Clone, Copy, Debug)]
+/// Where a function began among what its body may run: made by the
+/// count where the function begins, and moved into the one end of it
+/// (`Count::function_ends`).
+#[derive(Debug)]
+#[must_use]
 pub struct FunctionMark {
     /// Where the body of `main` stood around the function
     /// (`Count::main`), given back where it ends.
-    pub around_main: Option<Option<crate::value::Global>>,
-    pub surely: u32,
-    pub leans: u32,
-    pub raised: Raised,
+    pub(crate) around_main: Option<Option<crate::value::Global>>,
+    pub(crate) surely: u32,
+    pub(crate) leans: u32,
+    pub(crate) raised: Raised,
     /// Whether the function is a lambda, which captures.
-    pub lambda: bool,
-    /// The erased positions around a function whose body is counted
-    /// wherever it stands, given back where it ends.
-    pub erased: u32,
+    pub(crate) lambda: bool,
 }
 
 /// What the body of a function ran, where it runs.

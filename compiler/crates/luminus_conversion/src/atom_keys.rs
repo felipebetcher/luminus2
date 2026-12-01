@@ -213,10 +213,10 @@ impl<'s> Converting<'s> {
     ///
     /// At the bound of the check.
     pub(crate) fn atom_key(&mut self, keys: &mut AtomKeys, value: Value) -> Result<AtomKey, Wrong> {
-        let met = self.state().region().met_length();
+        let met = self.state().region().met_mark();
         let key = self.key_of(keys, value)?;
         Ok(match key {
-            Some(key) if self.state().region().met_length() == met => AtomKey::Of(key),
+            Some(key) if !self.state().region().met_past(&met) => AtomKey::Of(key),
             _ => AtomKey::MetAnUnknown,
         })
     }
@@ -233,14 +233,14 @@ impl<'s> Converting<'s> {
                 AtomKey::MetAnUnknown => None,
             });
         }
-        let met = self.state().region().met_length();
+        let met = self.state().region().met_mark();
         let opened = self.opened_for_key(value)?;
         let key = match opened {
             Some(opened) => self.nested(|check| check.key_of_opened(keys, opened))?,
             None => None,
         };
         let known = match key {
-            Some(key) if self.state().region().met_length() == met => AtomKey::Of(key),
+            Some(key) if !self.state().region().met_past(&met) => AtomKey::Of(key),
             _ => AtomKey::MetAnUnknown,
         };
         keys.of.insert(value, known);

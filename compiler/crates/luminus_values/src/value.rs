@@ -1501,7 +1501,16 @@ pub trait Follows {
     fn position_moved(&mut self);
 }
 
-/// The state of a region to come back to (`Check::checkpoint`).
+/// Where the unknowns a reading met stood (`Region::met_mark`): moved
+/// into the one `unmet` that takes back those met since, or dropped
+/// where they stay.
+#[derive(Debug)]
+#[must_use]
+pub struct MetMark(usize);
+
+/// The state of a region to come back to (`Check::checkpoint`), moved
+/// into the one `rollback` or `commit` that ends it.
+#[must_use]
 pub struct RegionMark {
     lengths: [usize; 20],
     answers: [AnswersMark; 2],
@@ -1565,11 +1574,11 @@ impl Values<'_> {
         self.0.tuple(fields)
     }
 
-    /// Takes back the unknowns noted since `length`: a trial of
+    /// Takes back the unknowns noted since a mark: a trial of
     /// conversion given up, whose reads no answer rests on.
     #[inline]
-    pub fn unmet(&mut self, length: usize) {
-        self.0.unmet(length)
+    pub fn unmet(&mut self, mark: MetMark) {
+        self.0.unmet(mark)
     }
 
     /// An answer kept, once the reading in work is told what it rested
@@ -1773,8 +1782,8 @@ impl Values<'_> {
 
     /// Keeps what was done since a checkpoint.
     #[inline]
-    pub fn commit(&mut self) {
-        self.0.commit()
+    pub fn commit(&mut self, mark: RegionMark) {
+        self.0.commit(mark)
     }
 }
 
@@ -1900,9 +1909,10 @@ impl Region {
         [self.through.mark(), self.stuck.mark()]
     }
 
-    fn answers_back(&mut self, marks: &[AnswersMark; 2]) {
-        self.through.truncate(marks[0]);
-        self.stuck.truncate(marks[1]);
+    fn answers_back(&mut self, marks: [AnswersMark; 2]) {
+        let [through, stuck] = marks;
+        self.through.truncate(through);
+        self.stuck.truncate(stuck);
     }
 
     /// From here to the matching `rollback` or `commit`, each cell
@@ -1999,7 +2009,7 @@ impl Region {
             }
         }
         self.release(&mark.lengths);
-        self.answers_back(&mark.answers);
+        self.answers_back(mark.answers);
         self.dependent = mark.dependent;
         // What was read stays read, as `met` does; a refinement the
         // attempt made is gone, and its number is made again.
@@ -2017,7 +2027,7 @@ impl Region {
 
     /// Keeps what was done since a checkpoint.
     #[inline]
-    pub(crate) fn commit(&mut self) {
+    pub(crate) fn commit(&mut self, _: RegionMark) {
         self.close();
     }
 
@@ -2162,18 +2172,27 @@ impl Region {
         self.met.get(start.met as usize..).unwrap_or(&[])
     }
 
-    /// How many unknowns were noted, for a trial of conversion to take
-    /// back what it read (`unmet`).
+    /// Where the unknowns noted stand, for a trial of conversion to take
+    /// back what it read (`unmet`), or to ask whether it met one
+    /// (`met_past`). O(1).
     #[inline]
-    pub fn met_length(&self) -> usize {
-        self.met.len()
+    pub fn met_mark(&self) -> MetMark {
+        MetMark(self.met.len())
     }
 
-    /// Takes back the unknowns noted since `length`: a trial of
+    /// Whether an unknown was noted since a mark, or one noted before it
+    /// was taken back. O(1).
+    #[inline]
+    #[must_use]
+    pub fn met_past(&self, mark: &MetMark) -> bool {
+        self.met.len() != mark.0
+    }
+
+    /// Takes back the unknowns noted since a mark: a trial of
     /// conversion given up, whose reads no answer rests on.
     #[inline]
-    pub(crate) fn unmet(&mut self, length: usize) {
-        self.met.truncate(length);
+    pub(crate) fn unmet(&mut self, mark: MetMark) {
+        self.met.truncate(mark.0);
     }
 
     /// Notes an unknown a read found unsolved where a rule needed its

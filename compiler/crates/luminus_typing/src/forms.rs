@@ -209,8 +209,9 @@ struct SequenceHeld {
 }
 
 /// Where a sequence stood (`Sequence::mark`): only the sequence makes
-/// one and goes back to it.
-#[derive(Clone, Copy, Debug)]
+/// one and goes back to it, once.
+#[derive(Debug)]
+#[must_use]
 pub struct SequenceMark {
     names: Names,
     expected: Option<Expected>,
@@ -291,7 +292,6 @@ impl Sequence {
 
     /// Where the sequence stands, for an attempt of its driver that may
     /// be given up (`back`). O(1).
-    #[must_use]
     pub fn mark(&self) -> SequenceMark {
         SequenceMark {
             names: self.names,

@@ -393,8 +393,10 @@ impl Default for Holds {
     }
 }
 
-/// Where what a sequence holds stood (`Holds::mark`).
-#[derive(Clone, Copy, Debug)]
+/// Where what a sequence holds stood (`Holds::mark`), moved into the
+/// one `back` that comes back to it.
+#[derive(Debug)]
+#[must_use]
 pub struct HoldsMark {
     verdict: Verdict,
     members: usize,
@@ -402,7 +404,6 @@ pub struct HoldsMark {
 
 impl Holds {
     /// Where it stands, to come back to (`back`). O(1).
-    #[must_use]
     pub fn mark(&self) -> HoldsMark {
         HoldsMark {
             verdict: self.verdict,
@@ -3461,7 +3462,6 @@ impl<'s> Counting<'s> {
             leans: self.count.leans.len() as u32,
             raised: self.raised(),
             lambda,
-            erased,
         }
     }
 

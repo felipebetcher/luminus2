@@ -266,12 +266,13 @@ pub struct RestsOn {
 }
 
 /// A mark of what a comparison that is tried keeps (`trial`): the facts
-/// about levels, the pairs found equal and the unknowns met.
-#[derive(Clone, Copy)]
+/// about levels, the pairs found equal and the unknowns met. Moved into
+/// the one `give_up` or `passed_over` that takes them back, or dropped
+/// where the comparison's answer stands.
 struct Trial {
     facts: Option<luminus_levels::Mark>,
     pairs: crate::answers::AnswersMark,
-    met: usize,
+    met: crate::value::MetMark,
 }
 
 /// The turn of conversion in work (`compare_pairs`): its reading, its
@@ -459,7 +460,6 @@ enum Rest<A> {
 }
 
 /// What is done once the arguments of two runs are compared.
-#[derive(Clone, Copy)]
 enum ArgumentsThen {
     /// Their answer is the answer.
     Answer,
@@ -1030,7 +1030,7 @@ impl<'s> Converting<'s> {
             if self.limits().tuning.shortcuts.single {
                 // It only ends the turn: where it does not, what it read
                 // is no part of the answer.
-                let met = self.state().region().met_length();
+                let met = self.state().region().met_mark();
                 if self.single(left)? && self.single(right)? {
                     return Ok(Step::Answer(Conversion::Equal));
                 }
@@ -1047,7 +1047,7 @@ impl<'s> Converting<'s> {
                 // number the reading reads.
                 if !turn.linear_asked && (self.is_arithmetic(left) || self.is_arithmetic(right)) {
                     turn.linear_asked = true;
-                    let met = self.state().region().met_length();
+                    let met = self.state().region().met_mark();
                     if self.linear_one(left, right, true)? == Some(true) {
                         return Ok(Step::Answer(Conversion::Equal));
                     }
@@ -1080,7 +1080,7 @@ impl<'s> Converting<'s> {
                 turn.linear_asked = true;
                 // It only accepts: where it does not, what it read is no
                 // part of the answer the turn goes on to find.
-                let met = self.state().region().met_length();
+                let met = self.state().region().met_mark();
                 if self.linear_one(left, right, mode != Mode::AsWritten)? == Some(true) {
                     return Ok(Step::Answer(Conversion::Equal));
                 }
@@ -2865,7 +2865,7 @@ impl<'s> Converting<'s> {
         // where it is an atom until they are closed: it waits on the
         // unknown, as a call stuck on one does.
         if mode != Mode::AsWritten {
-            let met = self.state().region().met_length();
+            let met = self.state().region().met_mark();
             if let Some(unknown) = self.held_against_number(left, right)? {
                 return Ok(Step::Answer(self.blocked_on(unknown)?));
             }
@@ -2937,7 +2937,7 @@ impl<'s> Converting<'s> {
                     // An array is the list of its cells: it fits a list
                     // of the contents of its element.
                     if fit {
-                        let met = self.state().region().met_length();
+                        let met = self.state().region().met_mark();
                         if let Some(next) = self.array_as_cells(left, right, mode)? {
                             return Ok(next);
                         }
@@ -3266,15 +3266,15 @@ impl<'s> Converting<'s> {
     /// How many unknowns the readings in work have met so far, for a
     /// memo filled inside a reading to take back what it met
     /// (`unmet_since`). O(1).
-    pub fn met_so_far(&self) -> usize {
-        self.state().region().met_length()
+    pub fn met_so_far(&self) -> crate::value::MetMark {
+        self.state().region().met_mark()
     }
 
-    /// Takes back the unknowns met since `length`: what a memo filled
+    /// Takes back the unknowns met since a mark: what a memo filled
     /// inside a reading read, which no answer of that reading rests on.
     /// O(1).
-    pub fn unmet_since(&mut self, length: usize) {
-        self.state_mut().values().unmet(length);
+    pub fn unmet_since(&mut self, mark: crate::value::MetMark) {
+        self.state_mut().values().unmet(mark);
     }
 
     /// Keeps of the unknowns met those made before the first `made`: an
@@ -3353,24 +3353,39 @@ impl<'s> Converting<'s> {
         Trial {
             facts: self.kept().map(|kept| kept.mark()),
             pairs: self.conversion_memos.pairs.mark(),
-            met: self.state().region().met_length(),
+            met: self.state().region().met_mark(),
         }
     }
 
     /// Gives up what a comparison kept since a mark.
     fn give_up(&mut self, trial: Trial) {
-        if let (Some(kept), Some(facts)) = (self.kept(), trial.facts) {
+        let Trial {
+            facts,
+            pairs,
+            // What it read stays read: the answer comes of it.
+            met: _,
+        } = trial;
+        self.give_up_kept(facts, pairs);
+    }
+
+    fn give_up_kept(
+        &mut self,
+        facts: Option<luminus_levels::Mark>,
+        pairs: crate::answers::AnswersMark,
+    ) {
+        if let (Some(kept), Some(facts)) = (self.kept(), facts) {
             kept.back(facts);
         }
-        self.conversion_memos.pairs.truncate(trial.pairs);
+        self.conversion_memos.pairs.truncate(pairs);
     }
 
     /// Gives up a comparison tried first, whose answer is not the one
     /// given: what it kept, and what it read, which no answer rests on,
     /// since the answer comes of what is compared after it.
     fn passed_over(&mut self, trial: Trial) {
-        self.give_up(trial);
-        self.state_mut().values().unmet(trial.met);
+        let Trial { facts, pairs, met } = trial;
+        self.give_up_kept(facts, pairs);
+        self.state_mut().values().unmet(met);
     }
 
     /// Whether a value is known, with no type found, to be of a type
