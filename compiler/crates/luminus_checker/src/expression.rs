@@ -2455,11 +2455,19 @@ pub(crate) fn match_on<'s>(
     expected: Expected,
 ) -> Stopping<Typed> {
     let scrutinee_type = typed.type_();
-    // The rows read the type of the scrutinee, and ask each constructor
-    // whether it fits the value (`Check::probe`), which reads its head.
-    let waits = match check.waits_on(scrutinee_type)? {
-        Some(on) => Some(on),
-        None => check.waits_on(scrutinee_value)?,
+    let rows = crate::rows::branches(check.state.statement(), branches);
+    // A split reads the type of the scrutinee, and one that takes it
+    // apart by its constructors asks each whether it fits the value
+    // (`Check::probe`), which reads its head. Rows that split nothing
+    // read neither, and wait on nothing.
+    let splits = crate::rows::splits(check.state.statement(), &rows, None);
+    let waits = match splits {
+        false => None,
+        true => match check.waits_on(scrutinee_type)? {
+            Some(on) => Some(on),
+            None if crate::rows::opened_by_fields(check, scrutinee_type)? => None,
+            None => check.waits_on(scrutinee_value)?,
+        },
     };
     if let Some(on) = waits {
         // Its ends are walked when the walk is taken up, after its
@@ -2475,7 +2483,6 @@ pub(crate) fn match_on<'s>(
         };
         return postpone(check, step, Some(expected), on, at_node(node));
     }
-    let rows = crate::rows::branches(check.state.statement(), branches);
     let value = (typed, scrutinee_value);
     case_on(check, (node, scrutinee), &rows, None, value, Some(expected))?
         .ok_or(luminus_rules::Wrong::malformed().into())
@@ -2492,10 +2499,21 @@ pub(crate) fn case_on<'s>(
     check: &mut Walking<'s>,
     (node, scrutinee): (Node, Node),
     rows: &[luminus_reduced::Branch],
-    rest: Option<(Node, &mut luminus_checker_tokens::in_front::Writing<'s>)>,
+    rest: Option<Node>,
     (typed, scrutinee_value): (Typed<luminus_rules::terms::Inferable>, Value),
     expected: Option<Expected>,
 ) -> Stopping<Option<Typed>> {
+    let statement = check.state.statement();
+    if !crate::rows::splits(statement, rows, rest) {
+        // Rows that only name the scrutinee read nothing of it.
+        let section = match rest {
+            Some(_) => "syntax.md#blocks",
+            None => "syntax.md#match",
+        };
+        let value = (typed, scrutinee_value);
+        let at = (node, scrutinee, section);
+        return crate::rows::written(check, at, rows, rest, value, None, expected);
+    }
     // The rows read the type of the scrutinee here, whose head waits no
     // longer (`luminus_checker_tokens`, `stages.rs`, `pattern_asks`).
     let at = luminus_checker_tokens::stages::Boundary::statement_ends();
@@ -2514,8 +2532,8 @@ pub(crate) fn case_on<'s>(
     let scrutinee_type = typed.type_();
     // The ends of a binding are those of its block, whose value a branch
     // after `else` gives.
-    let ends = match &rest {
-        Some((_, writing)) => writing.ends,
+    let ends = match rest {
+        Some(_) => crate::rows::in_block(check, |_, writing| Ok(writing.ends))?,
         None => crate::writes::ends_at(check, node),
     };
     // A rule that reads the motive before its branches reads it decided.
@@ -2534,12 +2552,13 @@ pub(crate) fn case_on<'s>(
     }
     // The branches after `else` give the value of the block, and a proof
     // is taken apart for what the block gives: the block has a type.
-    let mut rest = rest;
-    let section = match &mut rest {
-        Some((_, writing)) => {
+    let section = match rest {
+        Some(_) => {
             let of_proof = check.is_proposition(scrutinee_type).refused_as_none()? == Some(true);
             if !rows.is_empty() || of_proof {
-                check.sequence_type(&mut writing.sequence)?;
+                crate::rows::in_block(check, |check, writing| {
+                    Ok(check.sequence_type(&mut writing.sequence).map(|_| ())?)
+                })?;
             }
             "syntax.md#blocks"
         }

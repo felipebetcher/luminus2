@@ -1081,16 +1081,10 @@ fn own_address(
     Ok(!(path.indexed && check.pointed(type_)?.is_some()))
 }
 
-/// The cells of the binders a statement's pattern binds, after the
-/// statement: each field it names whose path takes its address.
-pub(crate) fn pattern_cells(check: &mut Walking<'_>, item: Node, pattern: Node) -> Stopping<()> {
-    let names = pattern_names(check, pattern);
-    binder_cells(check, item, &names)
-}
-
-/// The cells of the binders of the function, lambda or branch whose body
-/// is the block `block`, at its head. None where the block is no such
-/// body.
+/// The cells of the binders of the function or lambda whose body is the
+/// block `block`, at its head. None where the block is no such body; the
+/// names a row of a `match` binds get theirs where they are bound
+/// (`rows.rs`, `name_places`).
 pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
     let statement = check.state.statement();
     let Some(parent) = crate::loops::parent_of(check, block) else {
@@ -1115,10 +1109,6 @@ pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
                 names
             }
             _ => Vec::new(),
-        },
-        NodeKind::Branch => match statement.branch(parent) {
-            Some(branch) => pattern_names(check, branch.pattern),
-            None => Vec::new(),
         },
         _ => Vec::new(),
     };

@@ -704,8 +704,13 @@ impl<'s> Writing<'s> {
     ) -> Stopping<Value> {
         self.reserve(check.tokens(), 1);
         let declaring = check.tokens().bind_type(Fresh::NEW, mark, false);
-        let written_type = check.tokens().written_typed(type_)?;
-        let binding = declaring.answer(check.tokens(), Some(written_type))?;
+        // A type that still waits is the value's own, which a name of it
+        // takes from the value, as a binding by a name does.
+        let written_type = match check.tokens().waits_on(type_)? {
+            Some(_) => None,
+            None => Some(check.tokens().written_typed(type_)?),
+        };
+        let binding = declaring.answer(check.tokens(), written_type)?;
         let value = value(check)?;
         let valued = binding.answer(check.tokens(), value)?;
         let valued = luminus_checker_asking::unify::next(check.tokens(), valued)?;

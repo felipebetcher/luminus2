@@ -17,8 +17,8 @@
 //!
 //! The sequence of a block is held by the front while a statement's value
 //! is walked (`front.rs`), and taken to add the statement once it is. A
-//! binder of the block, or of the function, lambda or branch whose body
-//! the block is, that has a cell gets it where it is bound (`places.rs`).
+//! binder of the block, or of the function or lambda whose body the
+//! block is, that has a cell gets it where it is bound (`places.rs`).
 //!
 //! Time: O(1) for each statement beside the walk of its parts, and
 //! O(log statements) for each name found while the block is checked_block.
@@ -105,8 +105,8 @@ fn block_in<'s>(
     value: Option<Node>,
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
-    // The binders of the function, lambda or branch whose body the block
-    // is that have a cell get it at its head (`places.rs`).
+    // The binders of the function or lambda whose body the block is that
+    // have a cell get it at its head (`places.rs`).
     let owed = crate::places::body_binders(check, node);
     // What the first thread holds is in scope in the body of `main` from
     // its first statement (`root_module.rs`).
@@ -616,18 +616,16 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                     let scrutinee = check.value(&typed)?;
                     let mut writing = writing(check)?;
                     writing.new_statement();
-                    let bound = crate::expression::case_on(
+                    luminus_checker_tokens::in_front::put(check, writing);
+                    crate::expression::case_on(
                         check,
                         (item, value),
                         &others,
-                        Some((pattern, &mut writing)),
+                        Some(pattern),
                         (typed, scrutinee),
                         None,
-                    );
-                    luminus_checker_tokens::in_front::put(check, writing);
-                    bound?;
-                    // A field the pattern binds that has a cell gets it.
-                    crate::places::pattern_cells(check, item, pattern)
+                    )
+                    .map(|_| ())
                 }
             }
         }

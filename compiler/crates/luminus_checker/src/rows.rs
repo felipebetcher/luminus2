@@ -295,22 +295,24 @@ enum Kind {
 /// as the rows of a `match` and of the branches after `else` do; or, on
 /// the path of the row that goes on with the rest of the block, into the
 /// sequence of the block, which each split on the way writes into.
-enum Toward<'w, 's> {
+#[derive(Clone, Copy)]
+enum Toward {
     Value(Expected),
-    Rest(&'w mut Writing<'s>),
+    Rest,
 }
 
 /// The rows of a `match`, or of a binding by a pattern, over the
 /// scrutinee walked: each branch a row with its body, and for a binding
 /// its pattern first, a row that goes on with the rest of the block
-/// (`rest`, the pattern and the sequence of the block). `section` is that
+/// (`rest`, its pattern), written into the sequence of the block in
+/// front. `section` is that
 /// of the rule of the form. The answer is the term of a `match`, and none
 /// for a binding: its statements are in the sequence of the block.
 pub(crate) fn written<'s>(
     check: &mut Walking<'s>,
     (node, scrutinee, section): (Node, Node, &'static str),
     branches: &[Branch],
-    rest: Option<(Node, &mut Writing<'s>)>,
+    rest: Option<Node>,
     (root, value): (Typed<Inferable>, Value),
     address: Option<(Value, Value)>,
     expected: Option<Expected>,
@@ -338,13 +340,16 @@ pub(crate) fn written<'s>(
         joins: Map::default(),
         rest: None,
         dead: 0,
-        block: rest
-            .as_ref()
-            .map(|(_, writing)| (writing.depth, writing.ends)),
+        block: match rest {
+            Some(_) => Some(in_block(check, |_, writing| {
+                Ok((writing.depth, writing.ends))
+            })?),
+            None => None,
+        },
         address,
     };
     let mut written = Vec::with_capacity(branches.len() + 1);
-    written.extend(rest.as_ref().map(|&(pattern, _)| Row {
+    written.extend(rest.map(|pattern| Row {
         tests: vec![Test::new(0, pattern)],
         names: Vec::new(),
         gives: Gives::Rest,
@@ -356,7 +361,7 @@ pub(crate) fn written<'s>(
     let mut reached = rows.reached_where_shared(check, &written)?;
     let goes_on = reached.remove(&Gives::Rest);
     let shared = Rows::taken_twice(reached);
-    let Some((pattern, writing)) = rest else {
+    let Some(pattern) = rest else {
         let expected = expected.ok_or(Wrong::malformed())?;
         if !shared.is_empty()
             && let Some(mut writing) = luminus_checker_tokens::in_front::take(check)
@@ -372,21 +377,37 @@ pub(crate) fn written<'s>(
         .map(Some);
     };
     if !shared.is_empty() {
-        let expected = check.sequence_type(&mut writing.sequence)?;
-        rows.join_rows(check, writing, (&written, shared), expected)?;
+        in_block(check, |check, writing| {
+            let expected = check.sequence_type(&mut writing.sequence)?;
+            rows.join_rows(check, writing, (&written, shared), expected)
+        })?;
     }
     // A rest reached on several paths, by the sides of an or-pattern, is
     // a label (`sides`).
     match has_sides(check, pattern) {
         true => {
             let names = goes_on.map(|reached| reached.names).unwrap_or_default();
-            rows.sides(check, writing, names, written)?;
+            in_block(check, |check, writing| {
+                rows.sides(check, writing, names, written)
+            })?;
         }
         false => {
-            rows.tree(check, written, Toward::Rest(writing))?;
+            rows.tree(check, written, Toward::Rest)?;
         }
     }
     Ok(None)
+}
+
+/// Writes into the sequence of the block in front, which the path of a
+/// row that goes on writes into.
+pub(crate) fn in_block<'s, T>(
+    check: &mut Walking<'s>,
+    write: impl FnOnce(&mut Walking<'s>, &mut Writing<'s>) -> Stopping<T>,
+) -> Stopping<T> {
+    let mut writing = luminus_checker_tokens::in_front::take(check).ok_or(Wrong::malformed())?;
+    let written = write(check, &mut writing);
+    luminus_checker_tokens::in_front::put(check, writing);
+    written
 }
 
 /// The scrutinee, as the rows keep it until a split or a name takes it:
@@ -503,6 +524,7 @@ impl Rows {
         // out of the program, as a `ghost` scrutinee a default branch is
         // handed back, is named out of it.
         let mark = match value {
+            Value::Local(_) if check.waits_on(type_)?.is_some() => None,
             Value::Local(local) => {
                 let held = check.held_local(local)?;
                 let alone = check.held(None, type_, luminus_rules::Held::Linear)?;
@@ -521,26 +543,20 @@ impl Rows {
         writing.bind_place(check, |check| self.placed(check, place), type_, mark, name)
     }
 
-    /// Writes into the sequence the path writes into: that of the block
-    /// on the path that goes on, the one in front otherwise. None where
-    /// no sequence stands in front.
+    /// Writes into the sequence in front, which the path writes into:
+    /// that of the block on the path that goes on. None where no sequence
+    /// stands in front.
     fn in_sequence<'s, T>(
         &mut self,
         check: &mut Walking<'s>,
-        toward: &mut Toward<'_, 's>,
         write: impl FnOnce(&mut Self, &mut Walking<'s>, &mut Writing<'s>) -> Stopping<T>,
     ) -> Stopping<Option<T>> {
-        match toward {
-            Toward::Rest(writing) => write(self, check, writing).map(Some),
-            Toward::Value(_) => {
-                let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
-                    return Ok(None);
-                };
-                let written = write(self, check, &mut writing);
-                luminus_checker_tokens::in_front::put(check, writing);
-                written.map(Some)
-            }
-        }
+        let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
+            return Ok(None);
+        };
+        let written = write(self, check, &mut writing);
+        luminus_checker_tokens::in_front::put(check, writing);
+        written.map(Some)
     }
 
     /// The scrutinee that a split takes and a row names, where it is no
@@ -554,7 +570,6 @@ impl Rows {
     fn alias_bound_first<'s>(
         &mut self,
         check: &mut Walking<'s>,
-        toward: &mut Toward<'_, 's>,
         rows: &[Row],
         kind: &Kind,
     ) -> Stopping<()> {
@@ -574,7 +589,7 @@ impl Rows {
         if !matches!(at, Stands::Root) || local || !aliased || self.address.is_some() {
             return Ok(());
         }
-        let bound = self.in_sequence(check, toward, |rows, check, writing| {
+        let bound = self.in_sequence(check, |rows, check, writing| {
             rows.bind_place(check, writing, 0, None)
         })?;
         if let Some(level) = bound {
@@ -981,7 +996,7 @@ impl Rows {
         &mut self,
         check: &mut Walking<'s>,
         mut rows: Vec<Row>,
-        mut toward: Toward<'_, 's>,
+        toward: Toward,
     ) -> Stopping<Option<Typed>> {
         loop {
             rows = self.read(check, rows)?;
@@ -997,23 +1012,23 @@ impl Rows {
             };
             let kind = self.kind(check, place, pattern)?;
             if place == 0 {
-                self.alias_bound_first(check, &mut toward, &rows, &kind)?;
+                self.alias_bound_first(check, &rows, &kind)?;
             }
-            let expected = match &mut toward {
-                Toward::Rest(writing) => {
-                    rows = match kind {
+            let expected = match toward {
+                Toward::Rest => {
+                    rows = in_block(check, |check, writing| match kind {
                         Kind::Through(count) => {
-                            self.through(check, writing, &rows, place, pattern, count)?
+                            self.through(check, writing, &rows, place, pattern, count)
                         }
-                        Kind::Record => self.open(check, writing, &rows, place, pattern)?,
+                        Kind::Record => self.open(check, writing, &rows, place, pattern),
                         Kind::Variant(constructors, of) => {
                             let at = (place, pattern);
-                            self.taken_on(check, writing, &rows, at, (&constructors, of))?
+                            self.taken_on(check, writing, &rows, at, (&constructors, of))
                         }
-                    };
+                    })?;
                     continue;
                 }
-                Toward::Value(expected) => *expected,
+                Toward::Value(expected) => expected,
             };
             return self
                 .split_into_value(check, rows, (place, pattern), kind, expected)
@@ -1365,24 +1380,25 @@ impl Rows {
         &mut self,
         check: &mut Walking<'s>,
         row: &Row,
-        mut toward: Toward<'_, 's>,
+        toward: Toward,
     ) -> Stopping<Option<Typed>> {
         if self.untaken && row.names.iter().all(|(_, place)| *place != 0) {
             // No row looks at the scrutinee: it is still a statement of
             // what is written, with no name.
             self.untaken = false;
-            self.in_sequence(check, &mut toward, |rows, check, writing| {
+            self.in_sequence(check, |rows, check, writing| {
                 rows.bind_place(check, writing, 0, None)
             })?
             .ok_or(Wrong::malformed())?;
         }
-        let expected = match &toward {
-            Toward::Value(expected) => *expected,
-            Toward::Rest(_) if row.gives == Gives::Rest => {
-                self.name_places(check, &mut toward, row)?;
+        let expected = match toward {
+            Toward::Value(expected) => expected,
+            Toward::Rest if row.gives == Gives::Rest => {
+                let node = self.node;
+                self.name_places(check, row, node)?;
                 return Ok(None);
             }
-            Toward::Rest(_) => return Err(Wrong::malformed().into()),
+            Toward::Rest => return Err(Wrong::malformed().into()),
         };
         let typed = match row.gives {
             Gives::Body(body) => match self.joins.get(&body) {
@@ -1394,7 +1410,7 @@ impl Rows {
                     self.called(check, row, body, (local, &names, &carried), expected)
                 }
                 _ => {
-                    self.name_places(check, &mut toward, row)?;
+                    self.name_places(check, row, body)?;
                     // A branch ends what the `match` ends.
                     if let Some(ends) = self.ends(check) {
                         crate::writes::hand_on(check, body, ends);
@@ -1624,6 +1640,7 @@ impl Rows {
         (expected, meeting): (Expected, Option<usize>),
     ) -> Stopping<Value> {
         let kind = check.position_here().kind();
+        let cells: Vec<Name> = names.iter().map(|&(name, _, _)| name).collect();
         let all: Vec<Option<&'s str>> = texts
             .iter()
             .map(|text| Some(*text))
@@ -1675,11 +1692,13 @@ impl Rows {
                 }
             },
             // The body reads the binders in place of the locals they stand
-            // for, as a loop's does.
+            // for, as a loop's does. Each name of the row that has a cell
+            // gets it there, as at a leaf (`name_places`).
             |check, _, asked| {
                 let ends = crate::writes::ends_at(check, body);
                 crate::writes::under_binders(check, (&rebinding, level), |check| {
                     luminus_checker_tokens::in_front::body(check, (asked, ends), |check| {
+                        crate::places::binder_cells(check, body, &cells)?;
                         check_against(check, body, asked)
                     })
                 })
@@ -2139,13 +2158,10 @@ impl Rows {
     }
 
     /// Binds the names of a row to their places, in the sequence the path
-    /// writes into.
-    fn name_places<'s>(
-        &mut self,
-        check: &mut Walking<'s>,
-        toward: &mut Toward<'_, 's>,
-        row: &Row,
-    ) -> Stopping<()> {
+    /// writes into, and gives each that has one its cell (`places.rs`,
+    /// `binder_cells`), at `at`: the one place a name a row binds gets
+    /// both, whether its leaf is a body or the rest of the block.
+    fn name_places<'s>(&mut self, check: &mut Walking<'s>, row: &Row, at: Node) -> Stopping<()> {
         let statement = check.state.statement();
         for &(name, place) in &row.names {
             let written = statement.text(name);
@@ -2159,12 +2175,13 @@ impl Rows {
                 continue;
             }
             stand_at(check, at_name(name));
-            self.in_sequence(check, toward, |rows, check, writing| {
+            self.in_sequence(check, |rows, check, writing| {
                 rows.bind_place(check, writing, place, Some(name))
             })?
             .ok_or(Wrong::malformed())?;
         }
-        Ok(())
+        let names: Vec<Name> = row.names.iter().map(|&(name, _)| name).collect();
+        crate::places::binder_cells(check, at, &names)
     }
 
     /// A split on the path of the row that goes on, as a statement of
@@ -2307,6 +2324,37 @@ struct Arms<'r> {
     names_taken: bool,
     depth: usize,
     places: usize,
+}
+
+/// Whether the rows split the scrutinee, and so read its type: a row
+/// tests a constructor or a tuple on it, through the sides of an
+/// or-pattern, or there is no row, and a `match` with none looks at it
+/// still. Rows that only name it read nothing of it, as a binding by a
+/// name does not. `rest` is the pattern of a binding. O(the heads of the
+/// patterns).
+pub(crate) fn splits(statement: Statement<'_>, branches: &[Branch], rest: Option<Node>) -> bool {
+    if branches.is_empty() && rest.is_none() {
+        return true;
+    }
+    let mut work: Vec<Node> = rest
+        .into_iter()
+        .chain(branches.iter().map(|branch| branch.pattern))
+        .collect();
+    while let Some(pattern) = work.pop() {
+        match statement.pattern(pattern) {
+            Pattern::Apart { .. } | Pattern::Error => return true,
+            Pattern::Alternatives { sides, .. } => work.extend(sides),
+            Pattern::Binder { .. } => {}
+        }
+    }
+    false
+}
+
+/// Whether a split of a value of this type opens it by its fields,
+/// reading nothing of the value: a record, or a tuple type, that is no
+/// equality, which a constructor may take apart (`Rows::kind`).
+pub(crate) fn opened_by_fields(check: &mut Walking<'_>, type_: Value) -> Stopping<bool> {
+    Ok(field_signs(check, type_)?.is_some() && check.equal_sides(type_)?.is_none())
 }
 
 /// Whether a pattern has an or-pattern in it, at any depth. O(the
