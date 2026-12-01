@@ -155,8 +155,7 @@ pub fn from_table(
     };
     let at = luminus_checker_state::checker::unknowns(check)
         .entry(unknown)
-        .place
-        .at;
+        .place;
     // The chain of goals above this one.
     let mut above = check.premises.get(&unknown).copied();
     while let Some((parent, parent_slot, parent_type)) = above {
@@ -248,7 +247,7 @@ pub(crate) type Applied = (Vec<(Unknown, Value, Value)>, Value, Value);
 pub(crate) fn applied(
     check: &mut Asking<'_>,
     target: luminus_rules::terms::Target,
-    at: luminus_names::names::At,
+    at: impl luminus_checker_state::checker::Where,
 ) -> Stopping<Applied> {
     let (member, type_) = crate::unify::applied(check, luminus_rules::Callee::Member(target), &[])?;
     let mut arguments = Vec::new();

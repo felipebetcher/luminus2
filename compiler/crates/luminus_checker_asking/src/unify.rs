@@ -85,10 +85,10 @@ use luminus_rules::{
 
 use crate::layer::Asking;
 use luminus_checker_report::blame::{blame, open_message, open_section};
-use luminus_checker_state::checker::{Stop, Stopping};
+use luminus_checker_state::checker::{Stop, Stopping, Where};
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::unknowns::{Purpose, Waiting, Waits};
-use luminus_names::names::{At, Place};
+use luminus_names::names::Place;
 use luminus_structures::Map;
 
 /// Goes on from what conversion left blocked: each
@@ -265,7 +265,7 @@ fn settled_question<T>(check: &mut Asking<'_>, fitted: Fitted<T>) -> Result<T, R
 /// gone on from (`answered_question`), a comparison that still waits
 /// kept to be asked again, and a refusal blamed at a place as a fit
 /// there is (`fits`).
-pub fn fitted_at<T>(check: &mut Asking<'_>, fitted: Fitted<T>, at: At) -> Stopping<T> {
+pub fn fitted_at<T>(check: &mut Asking<'_>, fitted: Fitted<T>, at: impl Where) -> Stopping<T> {
     match answered_kept(check, fitted) {
         Ok(answer) => Ok(answer),
         Err(Refusal::Differs(wrong, differ)) if Refusal::Wrong(wrong).is_mismatch() => {
@@ -878,9 +878,9 @@ fn compare_refused(
             found,
             expected,
             "theory.md#conversion-and-equality",
-            place.at,
+            place,
         ),
-        false => blame(check, refusal.into(), place.at),
+        false => blame(check, refusal.into(), place),
     }
 }
 
@@ -2307,7 +2307,7 @@ pub fn cannot_infer(check: &mut Asking<'_>, unknown: Unknown) -> Stop {
     check.state.error_found_by(
         Code::CannotInfer,
         open_section(&entry.role),
-        entry.place.at,
+        entry.place,
         message,
     )
 }
@@ -2386,7 +2386,7 @@ pub fn answered_by_search(
 pub fn unknown_at(
     check: &mut Asking<'_>,
     expected: Expected,
-    at: At,
+    at: impl Where,
     role: Purpose,
 ) -> Stopping<(Unknown, Typed)> {
     let (unknown, typed) = check.hole(expected)?;
@@ -2401,7 +2401,7 @@ pub fn unknown_at(
 pub fn found_at(
     check: &mut Asking<'_>,
     expected: Expected,
-    at: At,
+    at: impl Where,
     (role, found): (Purpose, luminus_rules::FoundFor),
 ) -> Stopping<(Unknown, Typed)> {
     let (unknown, typed) = check.found_value(expected, found)?;
@@ -2410,9 +2410,9 @@ pub fn found_at(
 }
 
 /// Notes what an unknown is for and where it was made.
-fn noted(check: &mut Asking<'_>, unknown: Unknown, at: At, role: Purpose) {
+fn noted(check: &mut Asking<'_>, unknown: Unknown, at: impl Where, role: Purpose) {
     let computed = check.position_here().computed();
-    let place = check.state.place(at);
+    let place = at.place(&check.state);
     let entry = luminus_checker_state::checker::unknowns(check).entry_mut(unknown);
     (entry.role, entry.place, entry.computed) = (role, place, computed);
 }

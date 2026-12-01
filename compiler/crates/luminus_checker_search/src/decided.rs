@@ -84,7 +84,7 @@ use luminus_structures::{Integer, Rational};
 
 use crate::layer::Searching;
 use luminus_checker_asking::views::view_of;
-use luminus_checker_state::checker::{Answered as _, Reading as _, Stop, Stopping};
+use luminus_checker_state::checker::{Answered as _, Reading as _, Stop, Stopping, Where};
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
 
@@ -766,19 +766,14 @@ fn asked_by(check: &mut Searching<'_>, unknown: Unknown) -> String {
     else {
         return "the checker".to_owned();
     };
-    let run = &check.state;
-    // The place of a hole may be in a statement other than the one the
-    // walk stands in, whose node is none of this one's.
-    let statement = run.statement();
-    let operator = match entry.place.at {
-        luminus_names::names::At::Node(node) if node.index() < statement.node_count() => matches!(
-            statement.expression(node),
+    // The place of a hole is read in its own statement.
+    let written = check.state.written(entry.place);
+    let operator = match written.at {
+        At::Node(node) => matches!(
+            written.statement.expression(node),
             luminus_reduced::Expression::Operation { .. }
         ),
-        luminus_names::names::At::Node(_)
-        | luminus_names::names::At::Text(_)
-        | luminus_names::names::At::First(_)
-        | luminus_names::names::At::Before(_) => false,
+        At::Text(_) | At::First(_) | At::Before(_) => false,
     };
     match &entry.role {
         luminus_checker_state::unknowns::Purpose::Hole => "the `_` written here".to_owned(),
@@ -798,7 +793,7 @@ fn asked_by(check: &mut Searching<'_>, unknown: Unknown) -> String {
 
 /// The search refuted the problem of every hypothesis but not that of
 /// those its certificate named: a fault of the compiler.
-pub(crate) fn fault(check: &mut Searching<'_>, at: At) -> Stop {
+pub(crate) fn fault(check: &mut Searching<'_>, at: impl Where) -> Stop {
     check.state.error(
         Code::CompilerFault,
         at,

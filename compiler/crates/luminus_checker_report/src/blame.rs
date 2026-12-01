@@ -6,11 +6,10 @@
 //! Time: O(the message), which prints the values it names.
 
 use luminus_checker_state::checker::{
-    Checker, Refused, Reported, Stop, Stopping, passed, unknowns,
+    Checker, Refused, Reported, Stop, Stopping, Where, passed, unknowns,
 };
 use luminus_checker_state::unknowns::Purpose;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
-use luminus_names::names::At;
 use luminus_rules::{Refusal, Wrong};
 
 /// `blame` where a statement ends: a wait that reaches it was kept by no
@@ -21,11 +20,11 @@ use luminus_rules::{Refusal, Wrong};
 pub fn blame_ended<'s, C: crate::printer::Says<'s>>(
     check: &mut Checker<'s, C>,
     stop: Stop,
-    at: At,
+    at: impl Where,
 ) -> Reported {
     match blame(check, stop, at) {
         Stop::Waits(_) => {
-            let place = check.state.place(at);
+            let place = at.place(&check.state);
             check.state.say(Diagnostic::new(
                 Code::CompilerFault,
                 place,
@@ -47,7 +46,7 @@ pub fn blame_ended<'s, C: crate::printer::Says<'s>>(
 pub fn blamed<'s, C: crate::printer::Says<'s>>(
     check: &mut Checker<'s, C>,
     stop: Stop,
-    at: At,
+    at: impl Where,
 ) -> Stopping<()> {
     match blame(check, stop, at) {
         Stop::Reported => Ok(()),
@@ -61,7 +60,7 @@ pub fn blamed<'s, C: crate::printer::Says<'s>>(
 pub fn said<'s, C: crate::printer::Says<'s>>(
     check: &mut Checker<'s, C>,
     refused: impl Into<Refused>,
-    at: At,
+    at: impl Where,
 ) {
     let reported = blame(check, Stop::Refusal(refused.into()), at);
     debug_assert!(
@@ -78,7 +77,7 @@ pub fn said<'s, C: crate::printer::Says<'s>>(
 pub fn blame<'s, C: crate::printer::Says<'s>>(
     check: &mut Checker<'s, C>,
     stop: Stop,
-    at: At,
+    at: impl Where,
 ) -> Stop {
     let refusal = match stop {
         Stop::Reported => return stop,

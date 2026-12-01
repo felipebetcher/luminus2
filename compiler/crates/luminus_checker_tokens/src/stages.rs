@@ -29,7 +29,7 @@ use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::unknowns::{Purpose, TakenUpBy, Waiting, Waits};
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_names::names::At;
+use luminus_names::names::Place;
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Held, Value, Wrong};
@@ -134,7 +134,7 @@ pub fn stages(check: &mut Tokens<'_>, over: Over, ending: Ending) -> Stopping<()
                         // One that waits on itself is asked again when
                         // the definition ends.
                         if on != open.unknown {
-                            let place = check.state.place(open.at);
+                            let place = open.place;
                             luminus_checker_state::checker::unknowns(check).wait_new(
                                 on,
                                 Waiting::new(
@@ -219,19 +219,21 @@ pub(crate) fn staged(
             None => Staged::NotMine,
         },
         Stage::Hypothesis => in_own_scope(check, open.unknown, |check, own| {
-            hypothesis(check, &by, own, open.type_, open.at)
+            hypothesis(check, &by, own, open.type_, open.place)
         })
         .map_err(Stop::from)
         .and_then(|found| found)
         .map_err(|stop| match stop {
             Stop::Waits(on) => luminus_checker_state::checker::waits(on),
-            stop => blame(check, stop, open.at),
+            stop => blame(check, stop, open.place),
         })?
         .into(),
         Stage::Deciders => {
             let when = ending.when();
             match in_own_scope(check, open.unknown, |check, own| {
-                luminus_checker_search::deciders::decide(check, &by, own, open.type_, open.at, when)
+                luminus_checker_search::deciders::decide(
+                    check, &by, own, open.type_, open.place, when,
+                )
             })?? {
                 Decision::Solved => Staged::Solved,
                 Decision::Open => Staged::NotMine,
@@ -260,11 +262,12 @@ pub(crate) fn token(check: &mut Tokens<'_>, open: &Open, ending: Ending) -> Stop
     let Purpose::Token { later, .. } = &open.role else {
         return Ok(Staged::NotMine);
     };
-    let (unknown, type_, at) = (open.unknown, open.type_, open.at);
+    let (unknown, type_, at) = (open.unknown, open.type_, open.place);
     // The token is found, and used where its binder stood, in the scope
-    // the unknown was made in, under the refinement it was made under.
+    // the unknown was made in, under the refinement it was made under:
+    // the search writes in front of the statement the walk stands in.
     let found = in_own_scope(check, unknown, |check, _| {
-        let luminus_names::names::At::Node(node) = at else {
+        let Some(node) = check.state.node_in_work(at) else {
             return Ok::<_, luminus_checker_state::checker::Stop>(Staged::NotMine);
         };
         // The search reads the path to where the request stood.
@@ -389,7 +392,7 @@ pub(crate) fn hypothesis(
     _: &ByStages,
     own: &Own,
     type_: Value,
-    at: At,
+    at: Place,
 ) -> Stopping<bool> {
     let unknown = own.unknown();
     if luminus_checker_asking::unify::is_fact(check, type_)? {
@@ -648,13 +651,13 @@ pub fn ask_at_last(check: &mut Tokens<'_>, kept: Vec<usize>, blames: bool) -> St
                         found,
                         expected,
                         "theory.md#conversion-and-equality",
-                        place.at,
+                        place,
                     )
                 })?;
                 return Err(error);
             }
             Err(wrong) => {
-                return Err(blame(check, wrong.into(), place.at));
+                return Err(blame(check, wrong.into(), place));
             }
         }
     }
@@ -963,7 +966,7 @@ impl From<bool> for Staged {
 pub(crate) struct Open {
     pub(crate) unknown: Unknown,
     pub(crate) type_: Value,
-    pub(crate) at: At,
+    pub(crate) place: Place,
     pub(crate) role: Purpose,
 }
 
@@ -1033,7 +1036,7 @@ impl Open {
         Ok(Some(Self {
             unknown: entry.unknown,
             type_: check.entry_type(entry.unknown).ok_or(Wrong::malformed())?,
-            at: entry.place.at,
+            place: entry.place,
             role: entry.role.clone(),
         }))
     }
@@ -1087,7 +1090,7 @@ pub(crate) fn unanswered(check: &mut Tokens<'_>, index: usize) -> Stopping<()> {
         return Err(check.state.error_found_by(
             Code::CannotInfer,
             "tokens.md#the-search-for-tokens",
-            open.at,
+            open.place,
             Message::new(
                 "no token in scope, as it stands where the statement ends, answers `{name}`: give it by name",
             )
@@ -1112,14 +1115,14 @@ pub(crate) fn one_value(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping
         };
         (only, solved)
     })
-    .map_err(|wrong| blame(check, wrong.into(), open.at))?;
+    .map_err(|wrong| blame(check, wrong.into(), open.place))?;
     // A type that waits has no one value as it stands: the stage gives
     // way to those after it, as one of a type of several values does, and
     // the unknown is offered it again where its statement ends.
     match only.decided() {
         Ok(Ok(Some(_))) => solved?,
         Ok(Ok(None)) | Err(Stop::Waits(_)) => Ok(false),
-        Ok(Err(refused)) => Err(blame(check, refused.wrong().into(), open.at)),
+        Ok(Err(refused)) => Err(blame(check, refused.wrong().into(), open.place)),
         Err(stop) => Err(stop),
     }
 }
@@ -1138,7 +1141,7 @@ pub(crate) fn from_table(
     filled
         .map_err(Stop::from)
         .and_then(|filled| filled)
-        .map_err(|stop| blame(check, stop, open.at))
+        .map_err(|stop| blame(check, stop, open.place))
 }
 
 /// The stage of a default: the equation of the binder with it, a
@@ -1157,7 +1160,7 @@ pub(crate) fn default(check: &mut Tokens<'_>, open: ValueOpen<'_>) -> Stopping<(
     else {
         return Err(Wrong::malformed().into());
     };
-    let (unknown, at) = (open.unknown, open.at);
+    let (unknown, at) = (open.unknown, open.place);
     let place = luminus_checker_state::checker::unknowns(check)
         .entry(unknown)
         .place;

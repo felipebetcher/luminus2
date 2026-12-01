@@ -224,9 +224,7 @@ impl Held {
                 &new,
                 &mut self.bounded,
             )?);
-            let facts = self
-                .facts
-                .get_or_insert_with(|| crate::token_facts::Facts::at(goal.at()));
+            let facts = self.facts.get_or_insert_default();
             made.extend(crate::token_facts::of_atoms(check, &new, facts)?);
             made.extend(crate::judgment::depth_bounds(check, goal, &new)?);
             let stepped = &mut self.stepped;

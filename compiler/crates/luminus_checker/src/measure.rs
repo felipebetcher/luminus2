@@ -742,7 +742,7 @@ fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) 
         return Err(check.state.error_found_by(
             Code::BudgetPassed,
             "errors.md#limits",
-            place.at,
+            place,
             luminus_checker_state::checker::passed(
                 &format!(
                     "the search for a measure of this {} among {MOST_COLUMNS} columns of its candidates",
@@ -793,7 +793,7 @@ fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) 
         return Err(check.state.error_found_by(
             Code::BudgetPassed,
             "errors.md#limits",
-            place.at,
+            place,
             luminus_checker_state::checker::passed(&what, budget),
         ));
     }
@@ -829,7 +829,7 @@ fn decided(check: &mut Walking<'_>, part: &Fuel, place: Place, what: Recursion) 
     Err(check.state.error_found_by(
         Code::CannotProveItEnds,
         what.section(),
-        place.at,
+        place,
         Message::new(
             "cannot prove that this {what} ends: no list of its binders goes down at every call, and no measure the checker reads, nor an order of them, is shown to ({tried});{best} write a `fuel`, or `unbounded`",
         )
@@ -1343,7 +1343,7 @@ fn nested_fuel(
         };
         let goal = library_value(check, Role::Objective, &[rest_type])?;
         let (answer, hole, typed) =
-            luminus_checker_search::deciders::hole_quietly(check, goal, place.at, None)?;
+            luminus_checker_search::deciders::hole_quietly(check, goal, place, None)?;
         match answer {
             Quietly::Proved(()) => {}
             Quietly::Refuted(_) | Quietly::Stopped(_) | Quietly::NoAnswer => {
@@ -1570,7 +1570,13 @@ fn walk_part<'s>(
     })();
     let fuel = check.pop_frame::<Fuel>()?;
     walked?;
-    let place = check.state.place(At::Node(part[0].function));
+    // Said at the definition of the part written first in the source, in
+    // its own statement.
+    let first = part
+        .iter()
+        .min_by_key(|again| again.source.statement)
+        .ok_or(luminus_rules::Wrong::malformed())?;
+    let place = Place::new(first.source.statement, At::Node(first.function));
     let what = if part.len() == 1 {
         Recursion::Function
     } else {

@@ -881,7 +881,8 @@ fn check_file(
         );
         region = used;
         let place = |place: luminus_names::Place| {
-            at(bytes_of(statements[place.statement as usize], place.at))
+            let written = place.written_in(&statements);
+            at(bytes_of(written.statement, written.at))
         };
         let said = found.diagnostics.len();
         for diagnostic in &checked_block.diagnostics {

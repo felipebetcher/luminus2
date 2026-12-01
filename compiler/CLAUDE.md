@@ -55,7 +55,12 @@ why nothing can.
   written is its origin, a table beside. A crate of the checker that
   depends on the syntax tree fails the structure test
   (`READ_THE_REDUCED_FORM`), and so does a reader of an origin outside
-  what reports that is not listed (`ORIGIN_READERS`). Terms are
+  what reports that is not listed (`ORIGIN_READERS`). A node is counted
+  from its statement, so a kept place gives its node only with its own
+  statement (`luminus_names`, `Place`, private parts), or where the walk
+  stands in that statement, at run time (`node_in_work`). What a type
+  cannot refuse: an `At` of another statement's node made where the
+  walk stands, since a node does not know its statement. Terms are
   interned by their builder, so equal shapes are one term; a `type` nothing binds is one block for each
   shape (`Admissions::admit_shape`); no map orders anything by an address,
   since every map iterates in the order of insertion (`clippy.toml`).

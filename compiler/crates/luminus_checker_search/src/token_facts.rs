@@ -80,10 +80,6 @@ struct Found {
 /// What the facts of one search found and tried, across its rounds.
 #[derive(Default)]
 pub(crate) struct Facts {
-    /// The node of the statement the goal stands in, where a reading of
-    /// an address that runs out of its budget is said; none for a goal
-    /// at a token, where no fact at an address is stated.
-    node: Option<luminus_reduced::Node>,
     /// How many nodes of the reader were read.
     read: usize,
     /// The accesses at the nodes of a `Pointer` type, each with its node.
@@ -93,19 +89,6 @@ pub(crate) struct Facts {
 }
 
 impl Facts {
-    /// The facts of a goal that stands at `at`.
-    pub(crate) fn at(at: luminus_names::names::At) -> Self {
-        Self {
-            node: match at {
-                luminus_names::names::At::Node(node) => Some(node),
-                luminus_names::names::At::Text(_)
-                | luminus_names::names::At::First(_)
-                | luminus_names::names::At::Before(_) => None,
-            },
-            ..Self::default()
-        }
-    }
-
     /// How many facts were tried: each counts as a merge of the closure
     /// it is given to (`equality.rs`).
     pub(crate) fn tried(&self) -> usize {
@@ -135,7 +118,7 @@ pub(crate) fn instances(
         )?
         .is_some()
         {
-            for found in at_address(check, facts.node, value)? {
+            for found in at_address(check, value)? {
                 facts.at_nodes.push((node, found));
             }
             continue;
@@ -320,7 +303,7 @@ pub(crate) fn of_atoms(
                 let Some(at) = numbered(check, atom)? else {
                     continue;
                 };
-                for found in at_address(check, facts.node, at)? {
+                for found in at_address(check, at)? {
                     if one_token(check, facts, Role::Placed, &found)? {
                         made.extend(placed(check, &found)?);
                     }
@@ -376,7 +359,7 @@ fn of_term(
                 }
             }
             Spoken::Content => {
-                for other in at_address(check, facts.node, at)? {
+                for other in at_address(check, at)? {
                     made.extend(agree(check, facts, &found, &other)?);
                 }
             }
@@ -392,11 +375,7 @@ fn of_term(
 /// asks no relation of two addresses (`tokens::at_address`), which reads
 /// the arithmetic: through it, three programs of `tests/` broke
 /// (`scratchpad/foundation/unit-35.md`).
-fn at_address(
-    check: &mut Searching<'_>,
-    _node: Option<luminus_reduced::Node>,
-    at: Value,
-) -> Stopping<Vec<Found>> {
+fn at_address(check: &mut Searching<'_>, at: Value) -> Stopping<Vec<Found>> {
     let Value::Local(root) = luminus_checker_asking::addresses::root(check, at)? else {
         return Ok(Vec::new());
     };

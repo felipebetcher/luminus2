@@ -1576,7 +1576,16 @@ reduced statement, counted from the start of the statement, or, for a
 fix, the first token written of a node or the token written before it
 (`luminus_names`, `At`). It does not move when text before the statement
 changes, and the nodes of a statement whose tokens did not change are the
-same bytes. The origin of a statement gives the bytes of any of its
+same bytes. A node or a text means something only in its own statement,
+so what is kept past where it was made, as an unknown, a step that waits
+or a goal of the stages, holds a `Place`, the number of its statement
+beside it, whose parts are private: it is read only with its own
+statement (`Place::written_in`, and in the checker
+`CheckerState::written`), and said at as it is (`Where`). What acts
+where the walk stands, as a search that writes in front of the statement
+in work, takes its node only where the walk stands in its statement
+(`CheckerState::node_in_work`): where the walk stands is a fact of the
+run, which no type holds. The origin of a statement gives the bytes of any of its
 places in its file, and `luminus_structures::Lines` turns an offset into
 a line and a column. So an
 error holds a place for as long as it may be kept, and bytes when it is

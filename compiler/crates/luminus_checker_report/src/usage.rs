@@ -16,7 +16,7 @@ use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_rules::{Fault, FaultKind, Wrong};
 
 use crate::printer::{Says, Worded};
-use luminus_checker_state::checker::Checker;
+use luminus_checker_state::checker::{Checker, Where};
 use luminus_names::names::{At, Place};
 
 /// The code of a fault.
@@ -373,11 +373,11 @@ fn stuck_at<'s, C: Says<'s>>(
 pub fn said<'s, C: Says<'s>>(
     check: &mut Checker<'s, C>,
     faults: Result<Vec<Fault>, Wrong>,
-    whole: At,
+    whole: impl Where,
 ) {
     match faults {
         Ok(faults) => {
-            let whole = check.state.place(whole);
+            let whole = whole.place(&check.state);
             report(check, faults, whole);
         }
         Err(wrong) => crate::blame::said(check, wrong, whole),
@@ -454,16 +454,14 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
         if let Some(other) = fault.other.and_then(Place::of_spot) {
             diagnostic = diagnostic.with_note(other, Message::new(note(fault.kind)));
         }
+        let written = check.state.written(place);
         if fault.kind.is_warning()
-            && let At::Node(written) = place.at
+            && let At::Node(node) = written.at
         {
             // The fix writes `ghost`: in place of `tracked`, or before a
             // type that writes no mark.
-            let first = check.state.statement().origin().first_text(written);
-            let at = Place {
-                statement: place.statement,
-                at: At::First(written),
-            };
+            let first = written.statement.origin().first_text(node);
+            let at = Place::new(place.statement(), At::First(node));
             let replacement = match fault.kind {
                 FaultKind::TrackedOnFree => "ghost".to_owned(),
                 _ => format!("ghost {first}"),

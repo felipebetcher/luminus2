@@ -83,7 +83,7 @@ use luminus_checker_tokens::stages::{
     Ending, Over, ask_at_last, propositions_with_unknowns, stages,
 };
 use luminus_diagnostics::{Code, Message};
-use luminus_names::names::At;
+use luminus_names::names::{At, Place};
 use luminus_reduced::Expression;
 use luminus_rules::Value;
 use luminus_rules::terms::Read as _;
@@ -174,10 +174,10 @@ pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     if matches!(entry.role, Purpose::Hole | Purpose::Binder { .. })
         && let Some(fault) = check.found_refused(entry.unknown)?
     {
-        luminus_checker_report::usage::said(check, Ok(vec![fault]), entry.place.at);
+        luminus_checker_report::usage::said(check, Ok(vec![fault]), entry.place);
         return Err(luminus_checker_state::checker::Stop::Reported);
     }
-    let (at, unknown) = (entry.place.at, entry.unknown);
+    let (at, unknown) = (entry.place, entry.unknown);
     // The value of a place is the part's, of the type the part has.
     let part = match entry.role {
         Purpose::Part => check.entry_type(unknown),
@@ -185,9 +185,12 @@ pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
         _ => None,
     };
     let run = &mut check.below.state;
-    if let (Some(part_type), At::Node(node)) = (part, at) {
+    // The part is read in its own statement, which an unknown of an
+    // earlier statement of the definition is not.
+    let written = run.written(at);
+    if let (Some(part_type), At::Node(node)) = (part, written.at) {
         // The walk of a part waited to the end on the type it reads.
-        let statement = run.statement();
+        let statement = written.statement;
         let constructs = |node| {
             matches!(
                 statement.expression(node),
@@ -223,15 +226,15 @@ pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                     ),
                 ));
             };
-            let written = match run.statement().expression(constructed) {
-                Expression::Constructor { name, .. } => Some(run.statement().text(name)),
+            let name = match statement.expression(constructed) {
+                Expression::Constructor { name, .. } => Some(statement.text(name)),
                 _ => None,
             };
             let type_text = luminus_checker_report::printer::printed_in(check, expected, unknown);
             return Err(luminus_checker_tokens::called::unknown_constructor_of(
                 check,
-                constructed,
-                written,
+                Place::new(at.statement(), At::Node(constructed)),
+                name,
                 &[],
                 type_text,
             ));

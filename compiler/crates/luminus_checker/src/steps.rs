@@ -80,7 +80,7 @@ use luminus_checker_state::unknowns::{Waiting, Waits};
 use luminus_checker_tokens::checked::checked;
 use luminus_checker_tokens::layer::ReachesTokens;
 use luminus_checker_tokens::waiting::TokensStep;
-use luminus_names::names::At;
+use luminus_names::names::{At, Place};
 
 /// A step of the walk that reads the head of a type, with what it was
 /// given.
@@ -268,7 +268,7 @@ pub(crate) fn part_ends(check: &mut Walking<'_>, mark: usize) -> Stopping<()> {
 /// an end is walked, and its term solves the unknown that stood for it.
 fn take_up_alone(check: &mut Walking<'_>, kept: u32, chosen: Option<Choice>) -> Stopping<()> {
     let waiting = luminus_checker_state::checker::unknowns(check).step_mut(kept);
-    let at = waiting.place.at;
+    let at = waiting.place;
     let what = match waiting.what {
         Waits::Walk(index) => Waits::Walk(index),
         Waits::Tokens(index) => Waits::Tokens(index),
@@ -419,7 +419,7 @@ fn solved_meanwhile(
     check: &mut Walking<'_>,
     placeholder: Unknown,
     typed: Typed,
-    at: At,
+    at: Place,
 ) -> Stopping<()> {
     let Some(type_) = check.entry_type(placeholder) else {
         return Err(luminus_rules::Wrong::malformed().into());

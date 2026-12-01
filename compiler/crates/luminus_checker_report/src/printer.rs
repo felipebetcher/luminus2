@@ -1429,7 +1429,7 @@ pub fn mismatch<'s, C: Says<'s>>(
     found: Value,
     expected: Value,
     section: &str,
-    at: luminus_names::names::At,
+    at: impl luminus_checker_state::checker::Where,
 ) -> luminus_checker_state::checker::Stop {
     let quoted = |check: &mut Checker<'s, C>, value| {
         check

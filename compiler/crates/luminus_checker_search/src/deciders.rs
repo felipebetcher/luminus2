@@ -84,11 +84,12 @@ use luminus_rules::{
 use crate::layer::Searching;
 use luminus_checker_asking::unify::{Fact, Own, in_own_scope};
 use luminus_checker_report::blame::blame;
+use luminus_checker_state::checker::Where;
 use luminus_checker_state::checker::{
     Answered as _, Reading as _, Stop, Stopping, node as at_node,
 };
 use luminus_checker_state::layer::CheckerLayer;
-use luminus_names::names::At;
+use luminus_names::names::{At, Place};
 use luminus_names::role_table::Role;
 use luminus_reduced::{Literal, Node};
 use luminus_structures::natural;
@@ -597,7 +598,7 @@ pub(crate) struct Goal<'g> {
     type_: Expected,
     /// The binders opened, one run for each function type in turn.
     parameters: Vec<Vec<luminus_rules::ProofBinder>>,
-    at: At,
+    at: Place,
     /// The hypotheses of the scope a hole that waited kept.
     given: Option<Given>,
     aside: Aside,
@@ -821,7 +822,7 @@ impl Goal<'_> {
     }
 
     /// Where the hole stands in the source.
-    pub(crate) fn at(&self) -> At {
+    pub(crate) fn at(&self) -> Place {
         self.at
     }
 
@@ -1031,9 +1032,10 @@ pub fn decide(
     _: &luminus_checker_asking::instances::ByStages,
     own: &Own,
     goal: Value,
-    at: At,
+    at: impl Where,
     when: When,
 ) -> Stopping<Decision> {
+    let at = at.place(&check.state);
     let given = check
         .logs
         .kept_decisions
@@ -1101,12 +1103,13 @@ impl<R: luminus_checker_state::checker::Leaves> luminus_checker_state::checker::
 pub fn hole_quietly(
     check: &mut Searching<'_>,
     goal: Value,
-    at: At,
+    at: impl Where,
     left: Option<Failing>,
 ) -> Stopping<(Quietly<(), Refutation>, Unknown, luminus_rules::Typed)> {
     if check.question_budget.is_some() {
         return Err(luminus_rules::Wrong::malformed().into());
     }
+    let at = at.place(&check.state);
     let expected = check.as_type(goal)?;
     let (hole, typed) = luminus_checker_asking::unify::unknown_at(
         check,
@@ -1152,6 +1155,7 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
     given: Option<&[(Value, Value)]>,
     kept: fn(&mut Searching<'_>, Refutation) -> R,
 ) -> Stopping<Quietly<Value, R>> {
+    let at = at.map(|at| check.state.place(at));
     // A goal with no hypotheses given reads those where the walk stands,
     // so a decider never asks one: inside one a question is a part of its
     // goal (`Goal::part`).
@@ -1170,7 +1174,6 @@ pub fn quietly<R: luminus_checker_state::checker::Leaves>(
                 luminus_checker_state::checker::unknowns(check)
                     .entry(hole)
                     .place
-                    .at
             });
             let outcome = in_own_scope(check, hole, |check, own| {
                 run(check, own, goal, at, When::Quietly, given)
@@ -1224,8 +1227,9 @@ pub fn contradicted(
     check: &mut Searching<'_>,
     hole: Unknown,
     goal: Value,
-    at: At,
+    at: impl Where,
 ) -> Stopping<bool> {
+    let at = at.place(&check.state);
     in_own_scope(check, hole, |check, own| {
         let goal = Goal {
             own,
@@ -1253,7 +1257,7 @@ fn run(
     check: &mut Searching<'_>,
     own: &Own,
     whole: Value,
-    at: At,
+    at: Place,
     when: When,
     given: Option<Given>,
 ) -> Stopping<Outcome> {
@@ -1288,7 +1292,7 @@ fn asked_and_written(
     check: &mut Searching<'_>,
     own: &Own,
     whole: Value,
-    at: At,
+    at: Place,
     when: When,
     given: Option<Given>,
 ) -> Stopping<Outcome> {
@@ -1525,7 +1529,7 @@ fn opened<'g>(
     check: &mut Searching<'_>,
     own: &'g Own,
     whole: Value,
-    at: At,
+    at: Place,
     given: Option<Given>,
     aside: Aside,
 ) -> Stopping<Opened<'g>> {
@@ -2049,7 +2053,7 @@ fn waits(
 fn reported(
     check: &mut Searching<'_>,
     hole: Unknown,
-    at: At,
+    at: Place,
     failure: Failure,
 ) -> luminus_checker_state::checker::Stop {
     let (code, section, message) = match failure {
@@ -2094,7 +2098,8 @@ fn reported(
             );
         }
         Some(Failing::Literal(type_)) => {
-            if let At::Node(node) = at
+            // The literal is said where the walk stands in its statement.
+            if let Some(node) = check.state.node_in_work(at)
                 && let luminus_reduced::Expression::Number(token) =
                     check.state.statement().expression(node)
             {
@@ -2107,17 +2112,17 @@ fn reported(
         None => {}
     }
     if computed && owed {
-        let run = &mut check.state;
-        let place = run.place(at);
-        let call = match at {
-            At::Node(node) if of_call => {
-                Some(luminus_checker_report::written::text(run.statement(), node))
-            }
+        let written = check.state.written(at);
+        let call = match written.at {
+            At::Node(node) if of_call => Some(luminus_checker_report::written::text(
+                written.statement,
+                node,
+            )),
             _ => None,
         };
         let diagnostic = luminus_checker_report::usage::stuck(
             check,
-            place,
+            at,
             "the checker computes this, and it is stuck at {name}: what the operation owes does not hold",
             luminus_checker_report::usage::Stopped::Operation(call),
         );

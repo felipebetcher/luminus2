@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 
-use luminus_reduced::{Node, Statement};
+use luminus_reduced::Node;
 use luminus_rules::terms::{Block, Member};
 use luminus_structures::{Trail, TrailMark, TrailedMap};
 
@@ -36,9 +36,6 @@ pub(crate) struct Walking<'s> {
     /// The layer below, which the walk reaches by dereference, and by
     /// this field where a borrow of it stands beside one of the walk's.
     pub(crate) below: Tokens<'s>,
-    /// The statements of the file, which a fix may write in front of
-    /// (`tags.rs`, the tag of a type of the file).
-    pub(crate) statements: &'s [Statement<'s>],
     /// How many statements of a block whose value is walked were opened,
     /// the number of the next (`statements.rs`).
     pub(crate) statements_made: u32,
@@ -193,10 +190,9 @@ pub(crate) struct Mark {
 }
 
 impl<'s> Walking<'s> {
-    pub(crate) fn new(below: Tokens<'s>, statements: &'s [Statement<'s>]) -> Self {
+    pub(crate) fn new(below: Tokens<'s>) -> Self {
         Self {
             below,
-            statements,
             statements_made: 0,
             fields: TrailedMap::default(),
             shapes: Vec::new(),
@@ -265,9 +261,7 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Walking<'s> {
     fn mark_own(&mut self) -> Self::OwnMark {
         let Self {
             below: _,
-            // Unchanged inside an attempt, or a numbering no answer reads
-            // as made by the attempt.
-            statements: _,
+            // A numbering no answer reads as made by the attempt.
             statements_made: _,
             fields,
             shapes,

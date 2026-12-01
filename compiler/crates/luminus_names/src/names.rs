@@ -46,7 +46,7 @@
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::Diagnostic;
-use luminus_reduced::{Node, Text};
+use luminus_reduced::{Node, Statement, Text};
 use luminus_rules::terms::{Block, Known, Member, Read as _, Target};
 use luminus_rules::{Admitted, RowsByBlock, Rules, RulesByBlock, Spot, StatedRow, StatedRows};
 use luminus_structures::{Map, PersistentMap, Set};
@@ -69,13 +69,82 @@ pub enum At {
 /// A place in a file that does not move when the text before its
 /// statement changes: a statement by its number, and a node or a text
 /// counted from its start.
+///
+/// A node or a text means something only in its own statement, so a
+/// place gives what it names only with that statement (`written_in`): no
+/// reader can pair it with another.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Place {
-    pub statement: u32,
+    statement: u32,
+    at: At,
+}
+
+/// What a place names, with the statement it is counted in.
+#[derive(Clone, Copy)]
+pub struct WrittenAt<'file> {
+    pub statement: Statement<'file>,
     pub at: At,
 }
 
+impl WrittenAt<'_> {
+    /// The node the place names, where it names one: written as it is,
+    /// its first token, or the token before it.
+    #[must_use]
+    pub fn node(self) -> Option<Node> {
+        match self.at {
+            At::Node(node) | At::First(node) | At::Before(node) => Some(node),
+            At::Text(_) => None,
+        }
+    }
+}
+
 impl Place {
+    /// The part `at` of the statement numbered `statement`.
+    #[must_use]
+    pub fn new(statement: u32, at: At) -> Self {
+        Self { statement, at }
+    }
+
+    /// The number of the statement the place is counted in.
+    #[must_use]
+    pub fn statement(self) -> u32 {
+        self.statement
+    }
+
+    /// What the place names, read in its statement among `statements`,
+    /// those of its file. O(1).
+    ///
+    /// # Panics
+    ///
+    /// Where the file has no statement of the place's number.
+    #[must_use]
+    pub fn written_in<'file>(self, statements: &[Statement<'file>]) -> WrittenAt<'file> {
+        WrittenAt {
+            statement: statements[self.statement as usize],
+            at: self.at,
+        }
+    }
+
+    /// `written_in`, where the statement in work, of the number
+    /// `in_work.0`, is read as `in_work.1`: the walk reads the text of a
+    /// role's expected type in place of the statement of its attribute
+    /// (`luminus_checker`, `expected_types.rs`), and its places name
+    /// that text.
+    #[must_use]
+    pub fn written_where<'file>(
+        self,
+        statements: &[Statement<'file>],
+        in_work: (u32, Statement<'file>),
+    ) -> WrittenAt<'file> {
+        if self.statement == in_work.0 {
+            return WrittenAt {
+                statement: in_work.1,
+                at: self.at,
+            };
+        }
+        self.written_in(statements)
+    }
+
     /// The spot the rules keep for this place (`luminus_rules`,
     /// `Spot`): the statement above the 34 low bits, then which kind of
     /// place it is in two bits, then the text or the node, which is never

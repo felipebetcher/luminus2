@@ -34,7 +34,7 @@ use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::resolve::InTable;
 use luminus_checker_state::roles::plays;
-use luminus_names::names::{At, Key};
+use luminus_names::names::Key;
 use luminus_names::operations::{HELD, Held, Relation};
 use luminus_names::role_table::Role;
 use luminus_rules::{EliminationShape, HeadShape, Shape, Value};
@@ -551,7 +551,7 @@ pub(crate) fn at_head<'s>(check: &mut Searching<'s>, value: Value) -> Stopping<O
 /// at an integer type: `decide_not` is written as a call (`decision`).
 pub fn decision_value(
     check: &mut Searching<'_>,
-    _at: At,
+    _at: impl luminus_checker_state::checker::Where,
     proposition: Value,
 ) -> Stopping<Option<(Value, Value)>> {
     let (decides, read) = match head(check, proposition)? {

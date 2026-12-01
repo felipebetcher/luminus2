@@ -86,7 +86,9 @@ use luminus_structures::{Map, PersistentMap, Trail, TrailMark, TrailedMap};
 use crate::layer::CheckerLayer;
 use crate::logs::Logs;
 use crate::unknowns::{Purpose, UnknownEntry, Unknowns};
-use luminus_names::names::{At, Constructor, Failure, Module, Names, Place, Program, Stands};
+use luminus_names::names::{
+    At, Constructor, Failure, Module, Names, Place, Program, Stands, WrittenAt,
+};
 
 /// The checker at work over one block: the rules' check of the
 /// block in work and the checker's own state, side by side, which
@@ -766,6 +768,8 @@ pub struct CheckerState<'s> {
     /// registers (`luminus_checker_search`, `deciders.rs`, `DECIDED`), given where the
     /// checker is made.
     pub(crate) decided: &'static [luminus_names::role_table::Role],
+    /// The statements of the file, in which a place is read (`written`).
+    statements: &'s [Statement<'s>],
     pub(crate) statement: Statement<'s>,
     pub(crate) statement_index: u32,
     pub(crate) names: &'s Names,
@@ -870,14 +874,17 @@ impl<'s> OfStatement<'s> {
 }
 
 impl<'s> CheckerState<'s> {
+    /// The state over a block of the file whose statements are
+    /// `statements`, standing in `statement`, the block's first.
     pub fn new(
-        statement: Statement<'s>,
+        (statements, statement): (&'s [Statement<'s>], Statement<'s>),
         (names, program): (&'s Names, &'s Program),
         (admissions, errors_said): (&'s mut luminus_rules::Admissions, luminus_rules::ErrorsSaid),
         decided: &'static [luminus_names::role_table::Role],
     ) -> Self {
         Self {
             decided,
+            statements,
             admissions,
             errors_said,
             program,
@@ -911,10 +918,29 @@ impl<'s> CheckerState<'s> {
         }
     }
 
+    /// The place of a part of the statement in work.
     pub fn place(&self, at: At) -> Place {
-        Place {
-            statement: self.statement_index,
-            at,
+        Place::new(self.statement_index, at)
+    }
+
+    /// What a place names, read in its own statement: the one reading of
+    /// a place a walk did not just make. O(1).
+    pub fn written(&self, place: Place) -> WrittenAt<'s> {
+        place.written_where(self.statements, (self.statement_index, self.statement))
+    }
+
+    /// The node a place names where the walk stands in its statement, for
+    /// what acts where the walk stands, as a search that writes in front
+    /// of the statement in work; none in any other statement. Where the
+    /// walk stands is a fact of the run, which no type holds, so this is
+    /// read at run time.
+    pub fn node_in_work(&self, place: Place) -> Option<Node> {
+        if place.statement() != self.statement_index {
+            return None;
+        }
+        match self.written(place).at {
+            At::Node(node) => Some(node),
+            At::Text(_) | At::First(_) | At::Before(_) => None,
         }
     }
 
@@ -1321,6 +1347,7 @@ impl<'s> CheckerState<'s> {
             // where one starts, which no attempt spans, and a shape
             // admitted is one block for each shape, whoever admits it.
             decided: _,
+            statements: _,
             statement: _,
             statement_index: _,
             names: _,
@@ -1445,16 +1472,22 @@ impl<'s> CheckerState<'s> {
     }
 
     /// Says an error of `code` at `at` (`say`), and stops what found it.
-    pub fn error(&mut self, code: Code, at: At, message: Message) -> Stop {
-        let place = self.place(at);
+    pub fn error(&mut self, code: Code, at: impl Where, message: Message) -> Stop {
+        let place = at.place(self);
         self.say(Diagnostic::new(code, place, message));
         Stop::Reported
     }
 
     /// The error of a code of several sections, found by the rule of
     /// `section` (`say`).
-    pub fn error_found_by(&mut self, code: Code, section: &str, at: At, message: Message) -> Stop {
-        let place = self.place(at);
+    pub fn error_found_by(
+        &mut self,
+        code: Code,
+        section: &str,
+        at: impl Where,
+        message: Message,
+    ) -> Stop {
+        let place = at.place(self);
         self.say(Diagnostic::new(code, place, message).found_by(section));
         Stop::Reported
     }
@@ -1488,6 +1521,11 @@ impl<'s> CheckerState<'s> {
 
     pub fn statement_index(&self) -> u32 {
         self.statement_index
+    }
+
+    /// The statements of the file, by their number.
+    pub fn statements(&self) -> &'s [Statement<'s>] {
+        self.statements
     }
 
     pub fn scope(&self) -> &[ScopeEntry<'s>] {
@@ -2047,6 +2085,25 @@ pub(crate) fn stopped<'s, L: CheckerLayer<'s>>(
 /// The place of a node, and of a name.
 pub fn node(node: Node) -> At {
     At::Node(node)
+}
+
+/// Where something is said or made: a part of the statement the walk
+/// stands in, or a place of any statement, which keeps its own. So what
+/// is kept past its statement is said where it was written.
+pub trait Where: Copy {
+    fn place(self, run: &CheckerState<'_>) -> Place;
+}
+
+impl Where for At {
+    fn place(self, run: &CheckerState<'_>) -> Place {
+        run.place(self)
+    }
+}
+
+impl Where for Place {
+    fn place(self, _: &CheckerState<'_>) -> Place {
+        self
+    }
 }
 
 pub fn name(name: Name) -> At {

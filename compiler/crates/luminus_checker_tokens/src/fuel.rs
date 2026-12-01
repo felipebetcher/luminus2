@@ -12,7 +12,7 @@
 use crate::layer::Tokens;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::unknowns::Purpose;
-use luminus_names::names::At;
+use luminus_names::names::{At, Place};
 use luminus_names::role_table::Role;
 use luminus_rules::Local;
 use luminus_rules::Parameter;
@@ -43,7 +43,7 @@ pub struct Call {
     /// call stands.
     pub fuel: Unknown,
     pub passed: Value,
-    pub at: At,
+    pub at: Place,
     /// The definition it calls, by its place in the part.
     pub callee: usize,
     /// How the turn it starts stands to the measure.
@@ -218,7 +218,7 @@ pub(crate) fn inner_call(
     let call = Call {
         fuel,
         passed,
-        at,
+        at: check.state.place(at),
         callee,
         turn: Turn::Measured,
     };

@@ -339,7 +339,7 @@ pub(crate) fn closure(check: &mut Searching<'_>, goal: &deciders::Goal<'_>) -> S
     // The rules with a condition, matched over the closure's classes in
     // its rounds (`conditional.rs`).
     let mut matching = crate::conditional::Matching::default();
-    matching.facts = crate::token_facts::Facts::at(goal.at());
+    matching.facts = crate::token_facts::Facts::default();
     let searched = check
         .nested(|check| search(check, &lemmas, &opened, &hypotheses, (goal, &mut matching)))?;
     let mut steps = matching.steps;

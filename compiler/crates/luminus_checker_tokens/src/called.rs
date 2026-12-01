@@ -547,13 +547,13 @@ pub fn unknown_constructor(
     type_: Value,
 ) -> Stop {
     let type_text = luminus_checker_report::printer::printed(check, type_);
-    unknown_constructor_of(check, node, written, constructors, type_text)
+    unknown_constructor_of(check, at_node(node), written, constructors, type_text)
 }
 
 /// LUS2024 with the type expected already written.
 pub fn unknown_constructor_of(
     check: &mut Tokens<'_>,
-    node: Node,
+    at: impl luminus_checker_state::checker::Where,
     written: Option<&str>,
     constructors: &[Constructor],
     type_text: String,
@@ -580,7 +580,7 @@ pub fn unknown_constructor_of(
     check.state.error_found_by(
         Code::UnknownConstructor,
         "syntax.md#application",
-        at_node(node),
+        at,
         message
             .with("type", text(&type_text))
             .with("name", text(written.unwrap_or("")))

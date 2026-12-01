@@ -12,14 +12,18 @@ use crate::unify::{at_an_end, compare, owed_compared};
 use luminus_checker_report::blame::blame;
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::unknowns::{TakenUpBy, Waits};
-use luminus_names::names::At;
 use luminus_rules::Value;
 
 /// Asks that a type found fit the type expected at a place: refused where
 /// they differ, kept where the rules owe it (`luminus_rules`, `owed.rs`).
 /// What it woke is taken up by whoever drains next.
-pub fn fits(check: &mut Asking<'_>, found: Value, expected: Value, at: At) -> Stopping<()> {
-    let place = check.state.place(at);
+pub fn fits(
+    check: &mut Asking<'_>,
+    found: Value,
+    expected: Value,
+    at: impl luminus_checker_state::checker::Where,
+) -> Stopping<()> {
+    let place = at.place(&check.state);
     compare(check, found, expected, place)
 }
 
@@ -40,7 +44,7 @@ pub fn taken_up(check: &mut Asking<'_>, kept: u32) -> Stopping<()> {
             let (question, place) = (question.clone(), waiting.place);
             luminus_checker_state::checker::unknowns(check).settle(kept);
             let asked = check.kind_asked(question);
-            asked.map_err(|refusal| blame(check, refusal.into(), place.at))
+            asked.map_err(|refusal| blame(check, refusal.into(), place))
         }
         Waits::Walk(_) | Waits::Tokens(_) | Waits::Stages { .. } => {
             Err(luminus_rules::Wrong::malformed().into())

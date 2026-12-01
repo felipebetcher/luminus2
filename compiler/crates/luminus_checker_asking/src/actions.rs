@@ -90,8 +90,7 @@ pub fn settle(check: &mut Asking<'_>) {
         if let Err(refusal) = check.settle_late(late, &acts) {
             let at = luminus_checker_state::checker::unknowns(check)
                 .entry(unknown)
-                .place
-                .at;
+                .place;
             match Stop::from(refusal) {
                 // What its statement left open: the statement failed, and
                 // said why.
@@ -112,7 +111,7 @@ pub fn settle(check: &mut Asking<'_>) {
             Ok(crate::unify::AtLast::Apart | crate::unify::AtLast::Waits(_)) => Wrong::Mismatch,
             Err(wrong) => wrong,
         };
-        said(check, wrong, kept.place.at);
+        said(check, wrong, kept.place);
     }
 
     // Every definition is decided now: an action at its rank, or none.

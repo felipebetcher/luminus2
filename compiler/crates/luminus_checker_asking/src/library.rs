@@ -15,7 +15,6 @@ use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::roles::{played_call, role_mention};
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_names::names::At;
 use luminus_names::role_table::Role;
 use luminus_reduced::Node;
 use luminus_rules::enumerations::ContentForm;
@@ -88,7 +87,11 @@ pub fn role_value(check: &mut Asking<'_>, role: Role) -> Stopping<Option<Value>>
 
 /// The role `Equal` at a type and two sides; LUS1004 where the run does
 /// not play it with `Unit` and `Empty`.
-pub fn equal_of_role(check: &mut Asking<'_>, at: At, sides: [Value; 3]) -> Stopping<Value> {
+pub fn equal_of_role(
+    check: &mut Asking<'_>,
+    at: impl luminus_checker_state::checker::Where,
+    sides: [Value; 3],
+) -> Stopping<Value> {
     let equal = match role_value(check, Role::Equal)? {
         Some(former) => {
             Some(crate::unify::applied(check, luminus_rules::Callee::Value(former), &sides)?.0)
@@ -181,7 +184,7 @@ pub fn natural_value(check: &mut Asking<'_>, node: Node, words: &[u32]) -> Stopp
 /// another type makes a proof it refuses. O(two comparisons).
 pub fn equation_goal(
     check: &mut Asking<'_>,
-    at: luminus_names::names::At,
+    at: impl luminus_checker_state::checker::Where,
     [of, one, other]: [Value; 3],
 ) -> Stopping<Option<Value>> {
     for side in [one, other] {

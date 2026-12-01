@@ -197,20 +197,19 @@ pub fn check_block<'s>(
     let errors_said = rules_check
         .errors_said()
         .expect("a check made now has lent nothing");
-    let mut check = Walking::new(
-        luminus_checker_tokens::layer::Tokens::new(luminus_checker_search::layer::Searching::new(
-            luminus_checker_asking::layer::Asking::new(Checker {
+    let mut check = Walking::new(luminus_checker_tokens::layer::Tokens::new(
+        luminus_checker_search::layer::Searching::new(luminus_checker_asking::layer::Asking::new(
+            Checker {
                 rules: rules_check,
                 state: CheckerState::new(
-                    first,
+                    (statements, first),
                     (names, program),
                     (admissions, errors_said),
                     &luminus_checker_search::deciders::DECIDED,
                 ),
-            }),
+            },
         )),
-        statements,
-    );
+    ));
     // The operations of numbers the block stands on, before anything is
     // said.
     crate::operators::read_number_operations(&mut check);
@@ -2700,7 +2699,7 @@ fn block_end_said<'s>(
         let place = Place::of_spot(unmet.spot)
             .unwrap_or_else(|| luminus_checker_state::checker::standing_place(check));
         let run = &mut check.state;
-        run.stand_in_statement(statements[place.statement as usize], place.statement);
+        run.stand_in_statement(statements[place.statement() as usize], place.statement());
         match unmet.reason {
             Wrong::Mismatch => {
                 let reported = luminus_checker_report::printer::mismatch(
@@ -2708,11 +2707,11 @@ fn block_end_said<'s>(
                     unmet.found,
                     unmet.expected,
                     "theory.md#conversion-and-equality",
-                    place.at,
+                    place,
                 );
                 debug_assert!(matches!(reported, Stop::Reported), "a mismatch is said");
             }
-            reason => luminus_checker_report::blame::said(check, reason, place.at),
+            reason => luminus_checker_report::blame::said(check, reason, place),
         }
     }
 }
@@ -2725,27 +2724,20 @@ fn field_place<C>(
     constructor: Member,
     field: Option<u32>,
 ) -> Place {
-    let run = &mut check.state;
-    let (statement, at) = match fields.get(&constructor) {
-        Some(written) => {
-            let node = match field {
-                Some(field) => written
-                    .fields
-                    .get((field - written.parameters) as usize)
-                    .copied(),
-                None => written.result,
-            };
-            match node {
-                Some(node) => (written.statement, at_node(node)),
-                None => (written.statement, run.places()[constructor.index()].at),
-            }
-        }
-        None => {
-            let place = run.places()[constructor.index()];
-            (place.statement, place.at)
-        }
+    let reserved = check.state.places()[constructor.index()];
+    let Some(written) = fields.get(&constructor) else {
+        return reserved;
     };
-    Place { statement, at }
+    let node = match field {
+        Some(field) => written
+            .fields
+            .get((field - written.parameters) as usize)
+            .copied(),
+        None => written.result,
+    };
+    node.map_or(reserved, |node| {
+        Place::new(written.statement, at_node(node))
+    })
 }
 
 /// The former at the parameters in scope from `depth`: what a constructor
@@ -2782,7 +2774,8 @@ fn at_parameters(
 /// two).
 fn definition_target(check: &Walking<'_>, name: &str) -> luminus_checker_state::attributes::Target {
     let after = check.state.statement_index() as usize + 1;
-    check.statements[after.min(check.statements.len())..]
+    let statements = check.state.statements();
+    statements[after.min(statements.len())..]
         .iter()
         .find_map(|statement| match statement.statement(statement.root()) {
             StatementForm::Definition {

@@ -173,7 +173,7 @@ fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
     let place = run.place(at_node(node));
     let mut diagnostic = Diagnostic::new(Code::NoAccessHere, place, message).found_by("memory.md");
     if let Some((statement, count)) = here
-        && let Some(&written_in) = check.statements.get(statement as usize)
+        && let Some(&written_in) = check.state.statements().get(statement as usize)
     {
         let last = count.saturating_sub(1) as u64;
         let width = match last {
@@ -183,10 +183,7 @@ fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
             _ => "u64",
         };
         let root = written_in.root();
-        let at = Place {
-            statement,
-            at: At::First(root),
-        };
+        let at = Place::new(statement, At::First(root));
         diagnostic = diagnostic.with_edit(
             at,
             format!(

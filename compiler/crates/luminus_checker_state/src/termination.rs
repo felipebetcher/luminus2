@@ -251,7 +251,7 @@ fn close_part(check: &mut Checker<'_>, members: &[Member]) {
     // and how the part ends is not asked.
     let grows = !instances.growing().is_empty();
     // In the order of the source: the call blamed is the first.
-    calls.sort_by_key(|call| call.place.statement);
+    calls.sort_by_key(|call| call.place.statement());
     let lists = if failed {
         None
     } else if grows {
