@@ -912,6 +912,12 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
                 work.push(type_);
                 work.extend(items.iter());
             }
+            Form::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => work.extend([from, to, proof.term(), value]),
             Form::Decided { goal, .. } => work.push(goal),
             Form::Ap {
                 family,

@@ -1732,18 +1732,6 @@ impl<'s> State<'s> {
                     };
                     self.region.cast(node)
                 }
-                // A cast keeps its value as the head it sees at the type
-                // it states.
-                Primitive::Cast => {
-                    let node = crate::value::CastNode {
-                        from: self.argument(work, instance, parts.get(0), environment)?,
-                        to: self.argument(work, instance, type_, environment)?,
-                        value: self.argument(work, instance, parts.get(2), environment)?,
-                        proof: Some(self.argument(work, instance, parts.get(1), environment)?),
-                        seen: None,
-                    };
-                    self.region.cast(node)
-                }
                 // A move of tokens nothing opens.
                 Primitive::Cut { .. } | Primitive::Mend { .. } | Primitive::Viewed { .. } => {
                     let closure = self.region.closure(inside(term));
@@ -1817,6 +1805,21 @@ impl<'s> State<'s> {
                     items: given,
                     repeated: None,
                 })
+            }
+            Form::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => {
+                let node = crate::value::CastNode {
+                    from: self.argument(work, instance, from, environment)?,
+                    to: self.argument(work, instance, to, environment)?,
+                    value: self.argument(work, instance, value, environment)?,
+                    proof: Some(self.argument(work, instance, proof.term(), environment)?),
+                    seen: None,
+                };
+                self.region.cast(node)
             }
             // A proof nothing opens.
             Form::Decided { .. } => {
@@ -2670,10 +2673,10 @@ impl<'s> State<'s> {
                     | Primitive::View
                     | Primitive::Cut { .. }
                     | Primitive::Mend { .. }
-                    | Primitive::Viewed { .. }
-                    | Primitive::Cast,
+                    | Primitive::Viewed { .. },
                 ..
             }
+            | Form::Cast { .. }
             | Form::Ap { .. }
             | Form::Sequence { .. } => {
                 let closure = ClosureNode {

@@ -290,6 +290,17 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
         };
         let inside = standing.inside();
         match block.form(term) {
+            Form::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => {
+                work.push((from, inside, false));
+                work.push((to, inside, false));
+                work.push((proof.term(), Standing::Irrelevant, false));
+                work.push((value, inside, false));
+            }
             Form::Ap {
                 family,
                 left,
@@ -371,13 +382,7 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
             } => {
                 work.push((type_, inside, false));
                 for (position, part) in parts.iter().enumerate() {
-                    // The proofs a list of cells seen as an array and a
-                    // cast hold.
-                    let proof = match primitive {
-                        Primitive::Sized => position > 0,
-                        Primitive::Cast => position == 1,
-                        _ => false,
-                    };
+                    let proof = primitive == Primitive::Sized && position > 0;
                     let standing = if proof { Standing::Irrelevant } else { inside };
                     work.push((part, standing, false));
                 }

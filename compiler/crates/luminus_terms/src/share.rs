@@ -445,7 +445,7 @@ pub(crate) fn children(node: Node, extra: &[u32]) -> (Vec<Child>, u32) {
             }
             1 + count
         }
-        Tag::Ap => {
+        Tag::Cast | Tag::Ap => {
             for part in 0..4 {
                 child(part, part, false);
             }
@@ -476,7 +476,7 @@ pub(crate) fn record_length(node: Node, extra: &[u32]) -> usize {
         Tag::Number | Tag::Offset => 3 + extra[2] as usize,
         Tag::List => 2 + extra[1] as usize,
         Tag::Primitive => 4 + extra[3] as usize,
-        Tag::Ap => 4,
+        Tag::Cast | Tag::Ap => 4,
         Tag::Decided => 3 + extra[2] as usize,
         // A leaf is its head and its payload.
         Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown => 0,

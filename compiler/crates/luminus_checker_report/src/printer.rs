@@ -397,9 +397,8 @@ impl<R: Read> Printer<'_, R> {
                 }
                 // The value in a cell a `match` on its address reads.
                 Primitive::Tag => then.push(Work::Term(parts.get(1), around)),
-                // A cast is written as its value.
-                Primitive::Cast => then.push(Work::Term(parts.get(2), around)),
             },
+            Form::Cast { value, .. } => then.push(Work::Term(value, around)),
             Form::Decided { .. } | Form::Ap { .. } => then.push(Work::Text("_")),
             Form::Number {
                 negative,

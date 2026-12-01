@@ -474,9 +474,8 @@ impl<'s> Check<'s> {
                 Primitive::View => parts.push(at(of.get(0))),
                 Primitive::Array { .. } => parts.extend(of.from(1).iter().map(at)),
                 Primitive::Sized => {}
-                // A cast is its value.
-                Primitive::Cast => parts.push(at(of.get(2))),
             },
+            Form::Cast { value, .. } => parts.push(at(value)),
             Form::Application {
                 function,
                 arguments,

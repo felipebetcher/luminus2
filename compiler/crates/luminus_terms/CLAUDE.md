@@ -187,12 +187,10 @@ only way to make one, and the block a finished one is frozen into.
   `repeated` or each; `Sized` a list of cells seen as an array, with the
   proof of its length and the mention of `array_length` that states it;
   `Tag` the value in a cell read for its tag through a token at the
-  cell, of the cell's type, the scrutinee of a `match` on an address;
-  `Cast` a value seen at the type it states along a proof that its own
-  type is equal to it.
-- `Ap` is a term only the checker writes: the proof that a family gives
-  equal types at two equal values. Its type is derived from its parts
-  and stated nowhere, so it is no primitive.
+  cell, of the cell's type, the scrutinee of a `match` on an address.
+- `Cast` and `Ap` are terms only the checker writes: a value seen at
+  another type along a proof that the two types are equal, and the proof
+  that a family gives equal types at two equal values.
 - `freeze_apart` sets groups of members apart, each that mentions no
   other member of the builder in a block of its own, which the block
   then imports, and renumbers the members that stay; `freeze_group`

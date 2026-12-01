@@ -1245,11 +1245,6 @@ pub enum Primitive {
     /// `.Initialized(v)`, which it looks at and does not take, and `v`,
     /// erased, which is its value. Its type is the cell's.
     Tag,
-    /// A value seen at the type the primitive states, `to`, along a proof
-    /// that the type of the value, `from`, is equal to it
-    /// (`language/theory.md`, Cast): its parts are `from`, the proof, and
-    /// the value, which checks against `from`.
-    Cast,
 }
 
 impl Primitive {
@@ -1265,7 +1260,6 @@ impl Primitive {
             Self::View => parts >= 2,
             Self::Viewed { .. } => parts == 1,
             Self::Tag => parts == 2,
-            Self::Cast => parts == 3,
         }
     }
 }
@@ -1626,6 +1620,15 @@ pub enum Form<'t, U> {
         type_: Term,
         parts: Terms<'t>,
     },
+    /// A value of the type `from` seen at the type `to`, along a proof
+    /// that the two types are equal (`language/theory.md`, Cast). Only
+    /// the checker writes one.
+    Cast {
+        from: Term,
+        to: Term,
+        proof: Inferable,
+        value: Term,
+    },
     /// A hole the checker decided (`language/proofs.md`, Proofs), by the
     /// certificate (`arithmetic.rs`, in words). Only the checker writes
     /// one. It is closed: `goal` is a function type that reads nothing of
@@ -1762,6 +1765,16 @@ impl<'t, U> Form<'t, U> {
                     part(item, 0);
                 }
             }
+            Self::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => {
+                for term in [from, to, proof.term(), value] {
+                    part(term, 0);
+                }
+            }
             Self::Ap {
                 family,
                 left,
@@ -1831,6 +1844,17 @@ impl<'t, U> Form<'t, U> {
             },
             Self::List { type_, items } => Form::List { type_, items },
             Self::Offset { type_, by, rest } => Form::Offset { type_, by, rest },
+            Self::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => Form::Cast {
+                from,
+                to,
+                proof,
+                value,
+            },
             Self::Ap {
                 family,
                 left,

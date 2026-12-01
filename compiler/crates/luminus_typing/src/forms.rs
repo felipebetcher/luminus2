@@ -1921,8 +1921,8 @@ impl<'s> Typing<'s> {
                 Primitive::View => self.infer_view(term, environment),
                 Primitive::Viewed { into } => self.infer_viewed(term, environment, into),
                 Primitive::Tag => self.infer_tag(term, environment),
-                Primitive::Cast => self.infer_cast(term, environment),
             },
+            Form::Cast { .. } => self.infer_cast(term, environment),
             Form::Ap { .. } => self.infer_ap(term, environment),
             Form::Decided { .. } => self.infer_decided(term, environment),
             Form::Variable(index) => self.infer_variable(term, index, environment),
@@ -2536,25 +2536,24 @@ impl<'s> Typing<'s> {
         }
     }
 
-    /// The type of a `cast` of a finished term: the type it states, `to`,
-    /// which its rule takes as a part.
+    /// The type of a `cast` of a finished term.
     #[inline(never)]
     fn infer_cast(&mut self, term: Term, environment: Environment) -> Rule<Typed> {
-        let Form::Primitive {
-            primitive: Primitive::Cast,
-            type_: to,
-            parts,
+        let Form::Cast {
+            from,
+            to,
+            proof,
+            value,
         } = self.work().form(term)
         else {
             return Err(Wrong::malformed().into());
         };
-        let (from, proof, value) = (parts.get(0), parts.get(1), parts.get(2));
         let step = self.cast(Self::read_node(term, environment));
         self.parts_driven(step, |check, part, expected| {
             let term = match part {
                 CastPart::From => from,
                 CastPart::To => to,
-                CastPart::Proof => proof,
+                CastPart::Proof => proof.term(),
                 CastPart::Value => value,
             };
             check.part_of(term, environment, expected)
