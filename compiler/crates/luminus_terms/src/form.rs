@@ -2006,8 +2006,11 @@ pub enum Ends<'t> {
 /// hypotheses. Where the case has a rest, the branch of the rest's
 /// constructor is the rest of the sequence: its names are names of the
 /// sequence, bound by the statement, and what the case learns holds to
-/// the end of the sequence. A case with no rest is the last statement of
-/// its sequence, and its value the sequence's.
+/// the end of the sequence. The type of the sequence where the case
+/// stands is the motive at the value taken apart, and what follows it has
+/// the motive at the rest's constructor over those names, as the branch
+/// of a `match` has. A case with no rest is the last statement of its
+/// sequence, and its value the sequence's.
 #[derive(Clone, Copy, Debug)]
 pub struct Case<'t> {
     pub scrutinee: Inferable,

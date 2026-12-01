@@ -1117,25 +1117,11 @@ impl Rows {
                     &constructors,
                     self.places[place].type_,
                 )?;
-                let Place { type_, value, .. } = self.places[place];
+                let value = self.places[place].value;
                 let (typed, subject) = self.mention(check, place)?;
                 let depth = check.state.scope().len();
-                // Each branch is checked at the type expected with the
-                // scrutinee, as it stands, read as the constructor of the
-                // branch (`language/syntax.md`, Refinement). A variable
-                // the rules' refinement defines in the branch, so the
-                // type expected reads it so as it is. Any other scrutinee,
-                // a call, a name of known value or a value written out,
-                // no refinement reaches: the motive is the type expected
-                // with each occurrence of it abstracted, where the type so
-                // read still checks.
-                let abstracted = abstracts(check, value, type_)?;
+                let abstracted = self.abstracted(check, place)?;
                 let node = self.node;
-                // The type expected is read for the scrutinee before any
-                // branch: a meeting of the ends is decided first.
-                if abstracted {
-                    crate::meetings::decided_if_read(check, node, value)?;
-                }
                 let places = self.places.len();
                 stand_at(check, at_node(self.blamed(place, pattern)));
                 let asking = check.eliminate(Fresh::NEW, typed, &subject, own, default);
@@ -1167,6 +1153,29 @@ impl Rows {
                 Ok(eliminated)
             }
         }
+    }
+
+    /// Whether the motive of a split of a place is read off the type
+    /// expected with the value abstracted, for a `match` and for a
+    /// binding by a pattern alike. Each branch, and what follows a
+    /// binding, is checked at the type expected with the scrutinee, as it
+    /// stands, read as the constructor of the branch (`language/syntax.md`,
+    /// Refinement). A variable the rules' refinement defines in the
+    /// branch, so the type expected reads it so as it is. Any other
+    /// scrutinee, a call, a name of known value or a value written out,
+    /// no refinement reaches: the motive is the type expected with each
+    /// occurrence of it abstracted, where the type so read still checks
+    /// (`motives.rs`, `motive_read_off`). The type expected is then read
+    /// for the scrutinee before any branch: the meeting of the part the
+    /// rows end is decided first.
+    fn abstracted(&self, check: &mut Walking<'_>, place: usize) -> Stopping<bool> {
+        let Place { type_, value, .. } = self.places[place];
+        let abstracted = abstracts(check, value, type_)?;
+        if abstracted {
+            let ends = self.ends(check);
+            crate::meetings::decided_if_read(check, (self.node, ends), value)?;
+        }
+        Ok(abstracted)
     }
 
     /// The branches the rule of a split asks, each the tree of
@@ -2253,9 +2262,10 @@ impl Rows {
             constructors,
             self.places[place].type_,
         )?;
-        let Place { type_, .. } = self.places[place];
+        let Place { type_, value, .. } = self.places[place];
         let (typed, subject) = self.mention(check, place)?;
         let depth = check.state.scope().len();
+        let abstracted = self.abstracted(check, place)?;
         let node = self.node;
         let places = self.places.len();
         let signs = match check.fields_at(type_, taken)? {
@@ -2282,8 +2292,8 @@ impl Rows {
         stand_at(check, at_node(self.blamed(place, pattern)));
         let asking = check.take_statement(&writing.sequence, typed, subject, taken, own, default);
         let asking = self.answered(check, place, constructors, asking)?;
-        let stated_type = check.written_typed(asking.expected())?;
-        let step = match asking.answer(check, stated_type)? {
+        let motive = motive_read_off(check, asking.expected(), value, asking.inside(), abstracted)?;
+        let step = match asking.answer(check, motive)? {
             Next::Step(step) => step,
             Next::Waits(waiting) => {
                 let step = luminus_checker_asking::unify::answered(check, *waiting)?;

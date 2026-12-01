@@ -79,3 +79,74 @@ inside = function (T: ghost Type, n: Natural, v: Vector(T, n)) -> Vector(T, n) {
         .Prepend(m, h, rest) { identity(v) }
     }
 };
+
+// A binding by a pattern is the `match` it stands for: its motive is the
+// type expected with the value abstracted, what follows it is checked at
+// the motive at its constructor, and each branch after `else` at the
+// motive at its own.
+by_else = function (a: Natural) -> Pick(double(a)) {
+    .Successor(p) = double(a) else { .Zero { .() } };
+    p
+};
+by_name_of_a_value = function (a: Natural) -> Pick(double(a)) {
+    twice = double(a);
+    .Successor(p) = twice else { .Zero { .() } };
+    p
+};
+
+// Two in a row: the second reads the type the first left, not the type of
+// the block, and its branch after `else` is checked at its motive there.
+Two = function (m: Natural, n: Natural) -> ghost Type {
+    match m {
+        .Zero { Natural }
+        .Successor(x) { Pick(n) }
+    }
+};
+two_in_a_row = function (a: Natural, b: Natural) -> Two(double(a), double(b)) {
+    .Successor(p) = double(a) else { .Zero { .Zero } };
+    .Successor(q) = double(b) else { .Zero { .() } };
+    q
+};
+
+// The block has the type expected where it began: outside it, nothing
+// names what its pattern bound.
+whole_block = function (a: Natural) -> Pick(double(a)) {
+    x: Pick(double(a)) = {
+        .Successor(p) = double(a) else { .Zero { .() } };
+        p
+    };
+    x
+};
+
+// A label after the statement, the rest of an or-pattern, gives the type
+// expected where it stands.
+Choice = type { Left, Right };
+label_after = function (a: Natural, c: Choice) -> Pick(double(a)) {
+    .Successor(p) = double(a) else { .Zero { .() } };
+    .Left | .Right = c;
+    p
+};
+
+// Where an equation of the indices is left, the constructor is not known
+// to have the type of the value: what follows is checked at the motive at
+// the value (`refinement_errors.lus`).
+Sized = type (length: Natural) {
+    Empty: Self(.Zero),
+    More(n: Natural, rest: Self(n)): Self(.Successor(n)),
+};
+built = function (n: Natural) -> Sized(n) {
+    match n {
+        .Zero { .Empty }
+        .Successor(m) { .More(n = m, rest = self(m)) }
+    }
+};
+Size = function (n: Natural, sized: Sized(n)) -> ghost Type {
+    match sized {
+        .Empty { Single }
+        .More(n, rest) { Natural }
+    }
+};
+left_open = function (a: Natural, given: Size(double(a), built(double(a)))) -> Size(double(a), built(double(a))) {
+    .More(m, rest) = built(double(a)) else { .Empty { given } };
+    given
+};

@@ -156,15 +156,22 @@ impl Names {
 }
 
 /// A sequence a rule fills: the names of one frame, the type expected of
-/// it where one is known, whether it owes that type to be a proposition,
-/// the statements written, and the statements that took a value apart,
-/// which end with it. Only the rules make one and add to it.
+/// it where one is known, and of what follows where a statement changed
+/// that, whether it owes that type to be a proposition, the statements
+/// written, and the statements that took a value apart, which end with
+/// it. Only the rules make one and add to it.
 #[derive(Debug)]
 pub struct Sequence {
     /// The environment it stands in.
     outside: Environment,
     pub(crate) names: Names,
+    /// The type expected of the sequence whole.
     expected: Option<Expected>,
+    /// The type expected of what follows, where a statement that took a
+    /// value apart by a motive that reads it changed it: the motive at
+    /// the constructor it took (`continues_at`). None while it is the
+    /// type expected of the sequence.
+    from_here: Option<Expected>,
     owes: bool,
     /// Whether its rules write its statements: its node is to write.
     pub(crate) writes: bool,
@@ -207,6 +214,7 @@ struct SequenceHeld {
 pub struct SequenceMark {
     names: Names,
     expected: Option<Expected>,
+    from_here: Option<Expected>,
     owes: bool,
     statements: usize,
     bound: usize,
@@ -288,6 +296,7 @@ impl Sequence {
         SequenceMark {
             names: self.names,
             expected: self.expected,
+            from_here: self.from_here,
             owes: self.owes,
             statements: self.written.statements.len(),
             bound: self.written.names.len(),
@@ -307,6 +316,7 @@ impl Sequence {
         let SequenceMark {
             names,
             expected,
+            from_here,
             owes,
             statements,
             bound,
@@ -315,6 +325,7 @@ impl Sequence {
         } = mark;
         self.names = names;
         self.expected = expected;
+        self.from_here = from_here;
         self.owes = owes;
         self.written.statements.truncate(statements);
         self.written.names.truncate(bound);
@@ -335,10 +346,18 @@ impl Sequence {
         self.names.inside()
     }
 
-    /// The type expected of it, where one is known.
+    /// The type expected of what follows, where one is known: of the
+    /// sequence, or what a statement that took a value apart changed it
+    /// to.
     #[must_use]
     pub fn expected(&self) -> Option<Expected> {
-        self.expected
+        self.from_here.or(self.expected)
+    }
+
+    /// What follows has the type a statement that took a value apart
+    /// gives it, the motive at the constructor it took.
+    pub(crate) fn continues_at(&mut self, expected: Expected) {
+        self.from_here = Some(expected);
     }
 
     /// Whether its rules write its statements.
@@ -1263,6 +1282,7 @@ impl<'s> Typing<'s> {
             outside: environment,
             names: self.names(environment, slots),
             expected,
+            from_here: None,
             owes: false,
             writes: Typing::<'s>::existing(node).is_none(),
             written: Statements::default(),
@@ -1353,9 +1373,21 @@ impl<'s> Typing<'s> {
         term: luminus_terms::Term,
         type_: Value,
     ) -> Result<luminus_terms::Term, Wrong> {
+        self.statement_written_under(at, 0, term, type_)
+    }
+
+    /// As `statement_written`, `under` more binders of the statement's
+    /// own: the motive a statement states, under its binder.
+    pub(crate) fn statement_written_under(
+        &mut self,
+        at: StatementAt,
+        under: u32,
+        term: luminus_terms::Term,
+        type_: Value,
+    ) -> Result<luminus_terms::Term, Wrong> {
         let writing = self.work_mut();
         let made = (writing.depth(), writing.environment_now());
-        self.statement_term(at, 0, term, made, type_)
+        self.statement_term(at, under, term, made, type_)
     }
 
     /// The term of a statement, written under the binders and in the
@@ -1481,7 +1513,7 @@ impl<'s> Typing<'s> {
         // only where a proof is expected (rule 4 of Rules): the type
         // expected of the sequence is then a proposition.
         // A type that waits on an unknown is asked when it is known.
-        let expected = match sequence.expected {
+        let expected = match sequence.expected() {
             Some(expected) if self.waits_on(expected.type_())?.is_none() => Some(expected.type_()),
             _ => None,
         };
@@ -1613,7 +1645,9 @@ impl<'s> Typing<'s> {
             sequence,
             result,
         };
-        let Some(expected) = ends.sequence.expected else {
+        // The result is of the type expected of what follows the last
+        // statement that changed it.
+        let Some(expected) = ends.sequence.expected() else {
             return ends.ended(self).map(Next::Step);
         };
         self.asked_at(expected)?;
@@ -2888,8 +2922,8 @@ impl<'s> Typing<'s> {
                         case.own,
                         case.default,
                     )?;
-                    let stated = self.infer_written(case.motive, asking.inside())?;
-                    let stated = asking.answer(self, stated)?;
+                    let motive = Motive::Family(self.infer_written(case.motive, asking.inside())?);
+                    let stated = asking.answer(self, motive)?;
                     let step = self.went_on(stated)?;
                     let rest = self.split_driven(step, term, cursor)?;
                     let mut binding = rest.bind(self, &mut sequence, Vec::new())?;

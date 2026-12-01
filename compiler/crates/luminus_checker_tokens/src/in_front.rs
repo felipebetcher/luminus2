@@ -320,8 +320,10 @@ pub fn taken_apart(
         let sequence = &mut writing.sequence;
         let asking =
             check.take_statement(sequence, whole, subject, constructor, Vec::new(), false)?;
-        let stated = check.written_typed(asking.expected())?;
-        let stated = asking.answer(check, stated)?;
+        // A proof taken apart where it stands is refined in the type
+        // expected as a variable is: the motive reads nothing of it.
+        let motive = luminus_rules::Motive::Constant(asking.expected());
+        let stated = asking.answer(check, motive)?;
         let step = luminus_checker_asking::unify::next(check, stated)?;
         // It has no other branch: the type leaves one constructor.
         let SplitStep::Ends(rest) = step else {

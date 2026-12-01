@@ -1907,16 +1907,17 @@ fn decided_first(check: &mut Walking<'_>, node: Node, meeting: usize) -> Stoppin
     decide(check, node, meeting).map(|_| ())
 }
 
-/// Where the rows read the type expected of a `match` for a scrutinee
-/// that is no variable (`rows.rs`): the meeting of the part in work the
-/// `match` at `node` ends is decided first where its value names the
-/// scrutinee, so that the type read is the one its branches give.
+/// Where the rows read the type expected of a `match`, or of a binding
+/// by a pattern, for a scrutinee that is no variable (`rows.rs`): the
+/// meeting of the part in work `ends`, which the `match` or the block of
+/// the binding ends, at `node`, is decided first where its value names
+/// the scrutinee, so that the type read is the one its branches give.
 pub(crate) fn decided_if_read(
     check: &mut Walking<'_>,
-    node: Node,
+    (node, ends): (Node, Option<usize>),
     scrutinee: Value,
 ) -> Stopping<()> {
-    let Some(ends) = crate::writes::ends_at(check, node) else {
+    let Some(ends) = ends else {
         return Ok(());
     };
     let Some(meeting) = check.frames.get::<crate::writes::Ends>(ends).meeting() else {

@@ -24,3 +24,48 @@ wrong = function (n: Natural) -> Vector(Unit, n) {
         .Successor(m) { .Nil } //~ ERROR LUS2001
     }
 };
+
+// A binding by a pattern is the `match` it stands for: a branch after
+// `else` is checked at the motive at its constructor, here `Single`.
+Single = type { () };
+add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(p) { .Successor(self(p, b)) }
+    }
+};
+double = function (n: Natural) -> Natural { add(n, n) };
+Pick = function (n: Natural) -> ghost Type {
+    match n {
+        .Zero { Single }
+        .Successor(p) { Natural }
+    }
+};
+else_at_its_constructor = function (a: Natural) -> Pick(double(a)) {
+    .Successor(p) = double(a) else { .Zero { .Zero } }; //~ ERROR LUS2024
+    p
+};
+
+// Where an equation of the indices is left, the constructor is not known
+// to have the type of the value: what follows a binding is checked at the
+// motive at the value, which nothing reduces, and not at the constructor.
+Sized = type (length: Natural) {
+    Empty: Self(.Zero),
+    More(n: Natural, rest: Self(n)): Self(.Successor(n)),
+};
+built = function (n: Natural) -> Sized(n) {
+    match n {
+        .Zero { .Empty }
+        .Successor(m) { .More(n = m, rest = self(m)) }
+    }
+};
+Size = function (n: Natural, sized: Sized(n)) -> ghost Type {
+    match sized {
+        .Empty { Single }
+        .More(n, rest) { Natural }
+    }
+};
+left_open = function (a: Natural, given: Size(double(a), built(double(a)))) -> Size(double(a), built(double(a))) {
+    .More(m, rest) = built(double(a)) else { .Empty { given } };
+    .Zero //~ ERROR LUS2024
+};
