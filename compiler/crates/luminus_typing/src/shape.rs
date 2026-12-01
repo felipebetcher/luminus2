@@ -180,12 +180,9 @@ pub enum EliminationShape {
     Case(Closure, u32),
     /// The field of that number.
     Project(u32),
-    /// The address of the field of that number, of the type the closure
-    /// is, read through `address_type`.
-    Address(Closure, crate::cells::FieldAt),
-    /// The view of the address at the values, of the type the closure
-    /// is.
-    View(Closure, Arguments),
+    /// The address of a field, or the view of the address at values, of
+    /// the type the closure is.
+    Address(Closure, crate::value::Addressed),
 }
 
 /// A term in its environment, not evaluated yet: the body of a function,
@@ -512,8 +509,9 @@ impl<'s> Typing<'s> {
                 Elimination::Apply(arguments) => EliminationShape::Apply(arguments),
                 Elimination::Case(closure, cursor) => EliminationShape::Case(closure, cursor),
                 Elimination::Project(field) => EliminationShape::Project(field),
-                Elimination::Address(type_, field) => EliminationShape::Address(type_, field),
-                Elimination::View(type_, values) => EliminationShape::View(type_, values),
+                Elimination::Address(type_, addressed) => {
+                    EliminationShape::Address(type_, addressed)
+                }
             }),
         }
     }

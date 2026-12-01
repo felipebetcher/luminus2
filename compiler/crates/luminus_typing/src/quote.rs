@@ -1682,33 +1682,29 @@ impl Quote {
                 let reader = stopped.ok_or(Wrong::malformed())?;
                 self.sequence_from(check, reader, Some((inner, over)))
             }
-            Some(EliminationShape::Address(type_, field)) => {
-                let node = check.state().region()[type_];
-                let type_ = check.evaluating(|machine, work| {
-                    machine.argument(work, node.instance(), node.term(), node.environment())
-                })?;
-                let type_ = check.nested(|check| self.value(check, type_))?;
-                let primitive = Primitive::FieldAddress {
-                    constructor: field.constructor(),
-                    field: field.field(),
-                };
-                let inner = Self::of_class(check, inner)?;
-                Ok(Self::builder(check)
-                    .primitive(primitive, type_, &[inner])
-                    .term())
-            }
-            Some(EliminationShape::View(type_, values)) => {
+            // The primitive the address is, at its type written back: the
+            // address of a field, or the view of the address at values.
+            Some(EliminationShape::Address(type_, addressed)) => {
                 let node = check.state().region()[type_];
                 let type_ = check.evaluating(|machine, work| {
                     machine.argument(work, node.instance(), node.term(), node.environment())
                 })?;
                 let type_ = check.nested(|check| self.value(check, type_))?;
                 let mut parts = vec![Self::of_class(check, inner)?];
-                for value in self.arguments(check, values)? {
-                    parts.push(Self::of_class(check, value)?);
-                }
+                let primitive = match addressed {
+                    crate::value::Addressed::Field(field) => Primitive::FieldAddress {
+                        constructor: field.constructor(),
+                        field: field.field(),
+                    },
+                    crate::value::Addressed::View(values) => {
+                        for value in self.arguments(check, values)? {
+                            parts.push(Self::of_class(check, value)?);
+                        }
+                        Primitive::View
+                    }
+                };
                 Ok(Self::builder(check)
-                    .primitive(Primitive::View, type_, &parts)
+                    .primitive(primitive, type_, &parts)
                     .term())
             }
         }

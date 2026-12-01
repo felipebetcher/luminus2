@@ -2451,8 +2451,8 @@ fn same_stuck(check: &Searching<'_>, before: Value, after: Value) -> bool {
                 one == other
             }
             (
-                Some(EliminationShape::Address(_, one)),
-                Some(EliminationShape::Address(_, other)),
+                Some(EliminationShape::Address(_, luminus_rules::Addressed::Field(one))),
+                Some(EliminationShape::Address(_, luminus_rules::Addressed::Field(other))),
             ) => one == other,
             _ => false,
         }

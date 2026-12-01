@@ -74,7 +74,7 @@ impl<'s> Converting<'s> {
     /// The one reader of a step of an address (`language/tokens.md`,
     /// Cutting and mending): the address it is a step of, and the step.
     /// The address of a field is its elimination
-    /// (`Elimination::Address`), and so is a view (`Elimination::View`);
+    /// (`Elimination::Address`), and so is a view;
     /// a call of `at_offset` is a range of
     /// the array there; `retype` to the element type of a range of one
     /// cell is that cell, and any other `retype` the first bytes of the
@@ -95,8 +95,13 @@ impl<'s> Converting<'s> {
         if let Value::Neutral(neutral) = at {
             let node = self.state().region()[neutral];
             let step = match node.elimination() {
-                Some(crate::value::Elimination::Address(_, at)) => AddressStep::Field(at),
-                Some(crate::value::Elimination::View(_, values)) => AddressStep::View { values },
+                Some(crate::value::Elimination::Address(_, crate::value::Addressed::Field(at))) => {
+                    AddressStep::Field(at)
+                }
+                Some(crate::value::Elimination::Address(
+                    _,
+                    crate::value::Addressed::View(values),
+                )) => AddressStep::View { values },
                 _ => return Ok(None),
             };
             return Ok(node.eliminated().map(|of| (of, step)));

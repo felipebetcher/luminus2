@@ -812,9 +812,7 @@ impl<'s> State<'s> {
                                 let environment_of = self.region.closures[closure.0].environment;
                                 environment(&self.region, &mut stack, environment_of)?;
                             }
-                            Some(Elimination::Address(..) | Elimination::View(..)) => {
-                                return Ok(false);
-                            }
+                            Some(Elimination::Address(..)) => return Ok(false),
                         }
                         if node.of.is_none() {
                             match node.head {
@@ -1691,8 +1689,10 @@ impl<'s> State<'s> {
                 Primitive::FieldAddress { constructor, field } => {
                     let type_ = self.region.closure(inside(type_));
                     let at = crate::value::FieldAt { constructor, field };
-                    self.pending
-                        .push(Pending::Eliminate(Elimination::Address(type_, at)));
+                    self.pending.push(Pending::Eliminate(Elimination::Address(
+                        type_,
+                        crate::value::Addressed::Field(at),
+                    )));
                     return Ok(Control::Enter(inside(parts.get(0))));
                 }
                 // The value in a cell read for its tag is the value.
@@ -1706,8 +1706,10 @@ impl<'s> State<'s> {
                         let value = self.argument(work, instance, value, environment)?;
                         self.region.give(given.start + position as u32, value);
                     }
-                    self.pending
-                        .push(Pending::Eliminate(Elimination::View(type_, given)));
+                    self.pending.push(Pending::Eliminate(Elimination::Address(
+                        type_,
+                        crate::value::Addressed::View(given),
+                    )));
                     return Ok(Control::Enter(inside(parts.get(0))));
                 }
                 Primitive::Array { .. } => self.array_at(work, closure, Copies::AsItStands)?,
@@ -1951,11 +1953,11 @@ impl<'s> State<'s> {
             Pending::Eliminate(Elimination::Project(field)) => {
                 Control::Return(self.field(work, value, field)?)
             }
-            // The address of a field is the address it is of and a step:
-            // nothing opens it.
-            Pending::Eliminate(
-                elimination @ (Elimination::Address(..) | Elimination::View(..)),
-            ) => Control::Return(self.eliminated(value, elimination)?),
+            // The address of a field or a view is the address it is of
+            // and a step: nothing opens it.
+            Pending::Eliminate(elimination @ Elimination::Address(..)) => {
+                Control::Return(self.eliminated(value, elimination)?)
+            }
             Pending::Eliminate(Elimination::Case(stopped, cursor)) => {
                 self.sequence_taken_up(work, stopped, cursor, value)?
             }

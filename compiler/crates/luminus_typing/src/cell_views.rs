@@ -9,7 +9,7 @@
 //! where nothing runs; its type is the one it states, which the rule
 //! checks is `Pointer(B(q))`. It asks no layout: an address grants
 //! nothing, and only a move of a view makes a token at it. Its value is
-//! the address eliminated by the view (`Elimination::View`), which keeps
+//! the address eliminated by the view (`Elimination::Address`, `Addressed::View`), which keeps
 //! its type and `q`, so quote writes it back as the form it was and two
 //! views compare by their values; `Check::address_step` reads it as a
 //! step of its own (`AddressStep::View`).

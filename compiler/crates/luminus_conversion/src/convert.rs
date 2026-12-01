@@ -228,7 +228,8 @@ use luminus_work::run::{Refusal, Wrong};
 
 use crate::layer::Aside;
 use crate::value::{
-    Arguments, Closure, Elimination, Environment, Global, Head, LiteralNode, Neutral, Value,
+    Addressed, Arguments, Closure, Elimination, Environment, Global, Head, LiteralNode, Neutral,
+    Value,
 };
 use luminus_work::layer::Nesting;
 
@@ -2488,15 +2489,17 @@ impl<'s> Converting<'s> {
             && match (left.elimination(), right.elimination()) {
                 (None, None) | (Some(Elimination::Case(..)), Some(Elimination::Case(..))) => true,
                 (Some(Elimination::Apply(one)), Some(Elimination::Apply(other)))
-                | (Some(Elimination::View(_, one)), Some(Elimination::View(_, other))) => {
-                    one.count() == other.count()
-                }
+                | (
+                    Some(Elimination::Address(_, Addressed::View(one))),
+                    Some(Elimination::Address(_, Addressed::View(other))),
+                ) => one.count() == other.count(),
                 (Some(Elimination::Project(one)), Some(Elimination::Project(other))) => {
                     one == other
                 }
-                (Some(Elimination::Address(_, one)), Some(Elimination::Address(_, other))) => {
-                    one == other
-                }
+                (
+                    Some(Elimination::Address(_, Addressed::Field(one))),
+                    Some(Elimination::Address(_, Addressed::Field(other))),
+                ) => one == other,
                 _ => false,
             };
         if before.ends() || (A::GOES_ON && !shaped && before.differs()) {
@@ -2535,7 +2538,10 @@ impl<'s> Converting<'s> {
             }
             // The type of a view is the value's at its values: the two
             // views compare by them.
-            (Some(Elimination::View(_, given)), Some(Elimination::View(_, other))) => {
+            (
+                Some(Elimination::Address(_, Addressed::View(given))),
+                Some(Elimination::Address(_, Addressed::View(other))),
+            ) => {
                 rests.push(rest);
                 return self.arguments_begin(
                     rests,
@@ -2557,9 +2563,10 @@ impl<'s> Converting<'s> {
             }
             // The type of the address of a field is that of the field of
             // the record at the address: the two addresses compare by it.
-            (Some(Elimination::Address(_, left)), Some(Elimination::Address(_, right))) => {
-                self.equal_if(left == right)
-            }
+            (
+                Some(Elimination::Address(_, Addressed::Field(left))),
+                Some(Elimination::Address(_, Addressed::Field(right))),
+            ) => self.equal_if(left == right),
             _ => self.different(),
         };
         let answer = self.and(before, last);
@@ -4207,7 +4214,7 @@ impl<'s> Converting<'s> {
                         machine.enter_branch(work, (node, cursor), Arm::Motive, &[eliminated])
                     })?
                 }
-                Some(Elimination::Address(type_, _) | Elimination::View(type_, _)) => {
+                Some(Elimination::Address(type_, _)) => {
                     let node = self.state().region()[type_];
                     self.evaluating(|machine, work| {
                         machine.evaluate(work, node.instance(), node.term(), node.environment())

@@ -342,16 +342,13 @@ impl<'s> Counting<'s> {
     }
 
     /// Whether every elimination on the spine of a neutral is the address
-    /// of a field or a view, the same address (`Elimination::Address`,
-    /// `View`). O(the spine).
+    /// of a field or a view, the same address (`Elimination::Address`).
+    /// O(the spine).
     fn fields_of_address(&self, neutral: crate::value::Neutral) -> bool {
         let mut at = neutral;
         loop {
             let node = self.state().region()[at];
-            if !matches!(
-                node.elimination(),
-                Some(Elimination::Address(..) | Elimination::View(..))
-            ) {
+            if !matches!(node.elimination(), Some(Elimination::Address(..))) {
                 return false;
             }
             match node.of() {

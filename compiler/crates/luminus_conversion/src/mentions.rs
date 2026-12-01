@@ -33,8 +33,8 @@ use crate::layer::Converting;
 use crate::value::Mention;
 use crate::value::RigidNode;
 use crate::value::{
-    Arguments, ClosureNode, Elimination, Environment, Global, Head, Instance, LiteralNode, Local,
-    Value,
+    Addressed, Arguments, ClosureNode, Elimination, Environment, Global, Head, Instance,
+    LiteralNode, Local, Value,
 };
 use luminus_structures::Set;
 use luminus_work::layer::Nesting;
@@ -445,11 +445,14 @@ impl<'s> Converting<'s> {
                     Some(Elimination::Apply(arguments)) => {
                         check.mentions_arguments(walk, arguments, 0, arguments.count(), false)?
                     }
-                    Some(Elimination::Case(closure, _) | Elimination::Address(closure, _)) => {
+                    Some(
+                        Elimination::Case(closure, _)
+                        | Elimination::Address(closure, Addressed::Field(_)),
+                    ) => {
                         let node = check.state().region()[closure];
                         check.mentions_term(walk, node)?
                     }
-                    Some(Elimination::View(closure, values)) => {
+                    Some(Elimination::Address(closure, Addressed::View(values))) => {
                         let node = check.state().region()[closure];
                         check
                             .mentions_term(walk, node)?

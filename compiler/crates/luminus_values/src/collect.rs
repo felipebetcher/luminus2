@@ -203,12 +203,12 @@ impl Elimination {
     pub(crate) fn each<V: Visitor + ?Sized>(&mut self, visitor: &mut V) {
         match self {
             Self::Apply(arguments) => visitor.arguments(arguments),
-            Self::Case(closure, _) | Self::Address(closure, _) => {
+            Self::Case(closure, _) => visitor.closure(closure),
+            Self::Address(closure, addressed) => {
                 visitor.closure(closure);
-            }
-            Self::View(closure, arguments) => {
-                visitor.closure(closure);
-                visitor.arguments(arguments);
+                if let crate::value::Addressed::View(arguments) = addressed {
+                    visitor.arguments(arguments);
+                }
             }
             Self::Project(_) => {}
         }

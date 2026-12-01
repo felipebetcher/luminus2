@@ -1052,14 +1052,23 @@ pub enum Elimination {
     Case(Closure, u32),
     /// The field of that number of the neutral.
     Project(u32),
+    /// An address a primitive makes of the neutral, an address, that
+    /// nothing opens: the closure is its type, a `Pointer`, and the step
+    /// says which address it is.
+    Address(Closure, Addressed),
+}
+
+/// The step from an address to the address a primitive makes of it
+/// (`Elimination::Address`).
+#[derive(Clone, Copy, Debug)]
+pub enum Addressed {
     /// The address of a field of the record of a constructor in the cell
-    /// at the neutral, an address (`Primitive::FieldAddress`): the
-    /// closure is its type, a `Pointer` of the cell of the field.
-    Address(Closure, crate::value::FieldAt),
-    /// The address of the cell of a some-type at the neutral viewed at
-    /// the values of the binders it leaves out (`Primitive::View`): the
-    /// closure is its type, a `Pointer` of the value's type at them.
-    View(Closure, Arguments),
+    /// (`Primitive::FieldAddress`), of `Pointer` of the cell of the field.
+    Field(FieldAt),
+    /// The address of the cell of a some-type viewed at the values of the
+    /// binders it leaves out (`Primitive::View`), of `Pointer` of the
+    /// value's type at them.
+    View(Arguments),
 }
 
 #[derive(Clone, Copy, Debug)]

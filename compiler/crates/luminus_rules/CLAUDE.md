@@ -1262,7 +1262,7 @@ The block in work is the check's writer (`Check::work`).
   Views): its address (`Primitive::View`), the address and values of the
   binders the some-type leaves out, of the type it states, `Pointer` of
   the value's type at them, which asks no layout; its value is the
-  address eliminated by the view (`Elimination::View`), which keeps its
+  address eliminated by the view (`Elimination::Address`, a view), which keeps its
   type and its values, so quote writes it back and two views compare by
   their values. The two moves (`Primitive::Viewed { into }`) take an
   access at the some-type at the view and back: an empty cell at any
