@@ -16,7 +16,9 @@
 //! the statement, and at the head of the body the binding of the pattern
 //! to that name (`lambdas`). A block of one value and no statement, where
 //! it only groups, gives no node: what stands there is its value
-//! (`groups`).
+//! (`groups`). A statement `e;` of a block is the binding of `e` to `_`,
+//! both made from it, but a `loop` and a call or a `break` of a loop
+//! around it (`discarded`).
 //!
 //! Time: O(the nodes of the files).
 
@@ -489,6 +491,93 @@ fn groups(statement: syntax::Statement<'_>) -> Vec<usize> {
     stand
 }
 
+/// The statements `e;` of the blocks of a statement that are the binding
+/// of `e` to `_`, by their index: each statement of a block that is an
+/// expression, but the value of the block, a `loop` and a call or a
+/// `break` of a loop whose body holds it across no function or lambda,
+/// each read through a block that only groups it (`stand`).
+fn discarded(statement: syntax::Statement<'_>, stand: &[usize]) -> Vec<bool> {
+    use syntax::{Expression, NodeKind, Postfix, StatementForm};
+    let count = statement.node_count();
+    let mut loops: Vec<Option<syntax::Node>> = vec![None; count];
+    let mut discarded = vec![false; count];
+    for node in (0..count).map(syntax::Node::from_index) {
+        let body = match statement.expression(node) {
+            Expression::Loop { body, .. } if statement.kind(node) == NodeKind::Loop => Some(body),
+            _ => None,
+        };
+        let crossed = matches!(statement.kind(node), NodeKind::Function | NodeKind::Lambda);
+        for child in statement.children(node) {
+            loops[child.index()] = match body {
+                Some(body) if body == child => Some(node),
+                _ if crossed => None,
+                _ => loops[node.index()],
+            };
+        }
+    }
+    for block in (0..count).map(syntax::Node::from_index) {
+        let Expression::Block { items, has_value } = statement.expression(block) else {
+            continue;
+        };
+        if statement.kind(block) != NodeKind::Block {
+            continue;
+        }
+        let items: Vec<syntax::Node> = items.collect();
+        let statements = items.len().saturating_sub(usize::from(has_value));
+        for &item in &items[..statements] {
+            if !matches!(statement.statement(item), StatementForm::Expression(_)) {
+                continue;
+            }
+            let standing = syntax::Node::from_index(stand[item.index()]);
+            let kept = match statement.expression(standing) {
+                Expression::Loop { .. } => statement.kind(standing) == NodeKind::Loop,
+                Expression::Operand { primary, postfixes } => {
+                    let postfixes: Vec<Postfix<'_>> = postfixes
+                        .map(|postfix| statement.postfix(postfix))
+                        .collect();
+                    match (statement.expression(primary), &postfixes[..]) {
+                        (
+                            Expression::Name(name),
+                            [Postfix::Call(_)] | [Postfix::Break, Postfix::Call(_)],
+                        ) => {
+                            let mut around = loops[item.index()];
+                            let mut found = false;
+                            while let Some(loop_node) = around {
+                                if let Expression::Loop { name: named, .. } =
+                                    statement.expression(loop_node)
+                                    && statement.token_text(named) == statement.token_text(name)
+                                {
+                                    found = true;
+                                    break;
+                                }
+                                around = loops[loop_node.index()];
+                            }
+                            found
+                        }
+                        _ => false,
+                    }
+                }
+                _ => false,
+            };
+            discarded[item.index()] = !kept;
+        }
+    }
+    discarded
+}
+
+/// The nodes a statement `e;` gives: the binding of `e` to `_`, its `_`,
+/// then the nodes of `e`, where `e` is no block that only groups.
+fn discarding(value: Vec<String>, at: usize, standing: usize) -> Vec<String> {
+    let mut nodes = vec![
+        format!(
+            "statement binding {at} {standing} None\nattributes None\nchildren [{at} {standing}]\nkind Binding\n"
+        ),
+        "expression hole\npattern hole\nchildren []\nkind Hole\n".to_owned(),
+    ];
+    nodes.extend(value);
+    nodes
+}
+
 /// The patterns among the parameters of the lambdas of a statement, each
 /// with the name its parameter is, and the body of each such lambda with
 /// its patterns: by the order of the statement.
@@ -864,17 +953,28 @@ fn every_node_reads_the_forms_of_its_written_node() {
                 }
             }
             let (names, bodies) = lambdas(statement);
-            let stand = groups(statement);
+            let mut stand = groups(statement);
+            // A statement `e;` stands as the binding made from it.
+            let discarded = discarded(statement, &stand);
+            let grouped = stand.clone();
+            for (node, discarded) in discarded.iter().enumerate() {
+                if *discarded {
+                    stand[node] = node;
+                }
+            }
             for node in (0..statement.node_count()).map(syntax::Node::from_index) {
                 let reduced: Vec<String> = made[node.index()]
                     .iter()
                     .map(|&made| reduced(reduced_statement, made))
                     .collect();
-                let mut expected = match stand[node.index()] == node.index() {
+                let mut expected = match grouped[node.index()] == node.index() {
                     true => expected(statement, node, in_operand[node.index()], &stand),
                     // A group gives no node.
                     false => Vec::new(),
                 };
+                if discarded[node.index()] {
+                    expected = discarding(expected, node.index(), grouped[node.index()]);
+                }
                 if let Some(name) = &names[node.index()] {
                     expected = parameter(expected, name, node.index());
                 }

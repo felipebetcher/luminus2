@@ -61,6 +61,13 @@ The forms merged:
   is a `type`, a bare name as an entry with no name, and a block that is
   the whole value of a definition, a binding or a write, or the whole
   type a definition declares, keep the block.
+- A statement `e;` of a block is the binding of `e` to `_`, a `Binding`
+  and a `Hole` made from it: `f(x);` is `_ = f(x);`. Two statements stay
+  as written, each read through a block that only groups it: a `loop`,
+  which is a statement where no value is expected, and a call or a
+  `break` of a loop whose body holds it, which ends its path. So
+  `StatementForm::Expression` is the value of a block, one of these two,
+  or a statement of the top level.
 
 A test of the crate reads each node of the library, the examples and the
 tests through the forms its kind is read by, both in the tree and in the

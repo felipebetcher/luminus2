@@ -22,11 +22,12 @@
 //! what is left to make in place of a recursion, each written node read
 //! through the form of its kind. A written node gives one node, but a
 //! written form merged into another gives the nodes of that form, each
-//! with it as its origin (`unnamed_constructor`, `lambda`, the crate's
-//! `CLAUDE.md`), and a block that only groups gives none: its value
-//! stands there (`grouped`). A node made is closed, its subtree ended, once what it
-//! holds is made. A node of the tree whose form does not fit its kind,
-//! which no tree holds outside an `Error`, is an `Error` node here.
+//! with it as its origin (`unnamed_constructor`, `lambda`, `discarded`,
+//! the crate's `CLAUDE.md`), and a block that only groups gives none:
+//! its value stands there (`grouped`). A node made is closed, its subtree
+//! ended, once what it holds is made. A node of the tree whose form does
+//! not fit its kind, which no tree holds outside an `Error`, is an
+//! `Error` node here.
 //!
 //! A name nobody wrote, as the one a lambda gives a parameter it takes
 //! apart by a pattern, is a text of its own: its bytes are those of the
@@ -34,11 +35,13 @@
 //! program can write, `(1)`, `(2)`, ..., one for each in the statement.
 //! It has two letters no name has, so no name written is close to it.
 //!
-//! Time: O(the nodes and the texts of the statement) to make it, and O(1)
-//! to read a node, a child, a field or a text. Space: 14 bytes a node
-//! (kind 1, bits 1, end 4, field 4, origin 4), 8 a text, 1 an operator,
-//! a word for each name nobody wrote, and while it is made the stack of
-//! what is left, its depth and the children of the nodes on it.
+//! Time: O(the nodes and the texts of the statement) to make it, and for
+//! each statement `e;` that calls a name the loops around it; O(1) to
+//! read a node, a child, a field or a text. Space: 14 bytes a node (kind
+//! 1, bits 1, end 4, field 4, origin 4), 8 a text, 1 an operator, a word
+//! for each name nobody wrote, and while it is made the parent and the
+//! loop around each written node, the stack of what is left, its depth
+//! and the children of the nodes on it.
 
 use crate::form::LiteralKind;
 use luminus_structures::{Id, Map};
@@ -321,6 +324,10 @@ struct Reduction<'tree> {
     parameters: Map<syntax::Node, Text>,
     /// Each body of a lambda with such a pattern, with its patterns.
     bodies: Map<syntax::Node, Vec<syntax::Node>>,
+    /// The loop whose body holds each written node, by its index, none
+    /// across the body of a function or a lambda: what a call of a loop
+    /// as a statement may name (`discarded`).
+    loops: Vec<Option<syntax::Node>>,
 }
 
 /// What is left to make.
@@ -336,6 +343,9 @@ enum Task {
     Binding(syntax::Node),
     /// The value of that binding: the name of the parameter.
     Parameter(syntax::Node),
+    /// A statement `e;` that discards its value: the binding of `e` to
+    /// `_` (`discarded`).
+    Discarded(syntax::Node),
 }
 
 /// Where a written node stands in the operand around it.
@@ -372,10 +382,30 @@ impl Nodes {
             tasks: Vec::new(),
             parameters: Map::default(),
             bodies: Map::default(),
+            loops: vec![None; count],
         };
+        // A parent comes before its children in preorder, so the loop
+        // around a parent is known before its children are read.
         for node in (0..count).map(syntax::Node::from_index) {
+            let around = match statement.expression(node) {
+                syntax::Expression::Loop { body, .. }
+                    if statement.kind(node) == syntax::NodeKind::Loop =>
+                {
+                    Some((body, Some(node)))
+                }
+                _ => None,
+            };
+            let crossed = matches!(
+                statement.kind(node),
+                syntax::NodeKind::Function | syntax::NodeKind::Lambda
+            );
             for child in statement.children(node) {
                 reduction.parents[child.index()] = Some(node);
+                reduction.loops[child.index()] = match around {
+                    Some((body, of)) if body == child => of,
+                    _ if crossed => None,
+                    _ => reduction.loops[node.index()],
+                };
             }
             if statement.kind(node) == syntax::NodeKind::Operand {
                 for (position, child) in statement.children(node).enumerate() {
@@ -408,6 +438,15 @@ impl Nodes {
                     });
                 }
                 Task::Parameter(pattern) => reduction.parameter(pattern),
+                Task::Discarded(item) => {
+                    let binding = reduction.push(NodeKind::Binding, item, false);
+                    reduction.push(NodeKind::Hole, item, false);
+                    reduction.tasks.push(Task::Close(binding));
+                    reduction.tasks.push(Task::Visit {
+                        node: item,
+                        pattern: false,
+                    });
+                }
             }
         }
         reduction.nodes
@@ -439,11 +478,25 @@ impl Reduction<'_> {
             self.tasks.push(Task::Close(index));
         }
         let children: Vec<syntax::Node> = self.statement.children(node).collect();
-        self.tasks
-            .extend(children.into_iter().rev().map(|child| Task::Visit {
-                node: child,
-                pattern: false,
-            }));
+        // The statements of a block, but its value.
+        let statements = match self.statement.expression(node) {
+            syntax::Expression::Block { has_value, .. }
+                if self.statement.kind(node) == syntax::NodeKind::Block =>
+            {
+                children.len().saturating_sub(usize::from(has_value))
+            }
+            _ => 0,
+        };
+        for (position, child) in children.into_iter().enumerate().rev() {
+            self.tasks
+                .push(match position < statements && self.discarded(child) {
+                    true => Task::Discarded(child),
+                    false => Task::Visit {
+                        node: child,
+                        pattern: false,
+                    },
+                });
+        }
         if let Some(patterns) = self.bodies.remove(&node) {
             self.tasks
                 .extend(patterns.into_iter().rev().map(Task::Binding));
@@ -518,6 +571,57 @@ impl Reduction<'_> {
             _ => false,
         };
         fits.then_some(value)
+    }
+
+    /// Whether a statement `e;` of a block is the binding of `e` to `_`:
+    /// "a statement `e;` discards its value" as a binding by `_` does,
+    /// and a call used as a statement puts in scope what one bound by a
+    /// pattern that leaves its fields out does (`language/syntax.md`,
+    /// Blocks, Bindings). The text keeps two statements apart, which stay
+    /// as written, read through a block that only groups them: a `loop`,
+    /// since "where no value is expected the loop is a statement", and a
+    /// call or a `break` of a loop around it, which "ends its path: it is
+    /// the last expression, or the last statement, of its block", where a
+    /// binding's value is no place for it (`language/values.md`, `loop`).
+    /// A loop is one whose body holds the statement, across no function
+    /// or lambda; the checker tells whether a name hidden there still
+    /// names it. O(the loops around the statement).
+    fn discarded(&self, item: syntax::Node) -> bool {
+        use syntax::{Expression, NodeKind as Written, Postfix, StatementForm};
+        let statement = self.statement;
+        if !matches!(statement.statement(item), StatementForm::Expression(_)) {
+            return false;
+        }
+        let standing = self.grouped(item).unwrap_or(item);
+        match statement.expression(standing) {
+            Expression::Loop { .. } => statement.kind(standing) != Written::Loop,
+            Expression::Operand { primary, postfixes } => {
+                let Expression::Name(name) = statement.expression(primary) else {
+                    return true;
+                };
+                let postfixes: Vec<Postfix<'_>> = postfixes
+                    .map(|postfix| statement.postfix(postfix))
+                    .collect();
+                if !matches!(
+                    postfixes[..],
+                    [Postfix::Call(_)] | [Postfix::Break, Postfix::Call(_)]
+                ) {
+                    return true;
+                }
+                let called = statement.token_text(name);
+                let mut around = self.loops[item.index()];
+                while let Some(loop_node) = around {
+                    if let Expression::Loop { name, .. } = statement.expression(loop_node)
+                        && statement.token_text(name) == called
+                    {
+                        return false;
+                    }
+                    around = self.loops[loop_node.index()];
+                }
+                true
+            }
+            _ => true,
+        }
     }
 
     /// A lambda reads a pattern among its parameters as a parameter of a
