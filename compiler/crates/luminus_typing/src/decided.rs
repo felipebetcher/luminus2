@@ -104,6 +104,13 @@ impl<'s> Typing<'s> {
             }
             None => {
                 let reading = self.read_hole(&types, proved)?.ok_or(Wrong::NotRefuted)?;
+                if luminus_work::run::tracing() {
+                    eprintln!(
+                        "recheck trace: decided problem {:?} certificate {:?}",
+                        reading.problem,
+                        Certificate::from_words(certificate)
+                    );
+                }
                 let read = Certificate::from_words(certificate)
                     .and_then(|read| refutes(&reading.problem, &read).ok())
                     .ok_or(Wrong::NotRefuted)?;

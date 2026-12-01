@@ -281,19 +281,54 @@ pub enum Given {
     Type,
 }
 
+std::thread_local! {
+    /// Whether this thread runs the second check of the experiment.
+    static RECHECKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Says whether this thread runs the second check of the experiment,
+/// and gives what it said before. O(1).
+pub fn rechecking(on: bool) -> bool {
+    RECHECKING.with(|flag| flag.replace(on))
+}
+
+/// Whether a refusal of the second check is written out where it is
+/// made: `LUMINUS_RECHECK_TRACE` is set and this thread runs it. O(1).
+#[must_use]
+pub fn tracing() -> bool {
+    RECHECKING.with(std::cell::Cell::get) && std::env::var_os("LUMINUS_RECHECK_TRACE").is_some()
+}
+
 /// `Wrong::Misplaced`, with where it was made written out where
 /// `LUMINUS_RECHECK_TRACE` is set: an aid of the experiment of a second
 /// check. O(1) without it.
 #[must_use]
 #[track_caller]
 pub fn misplaced_here() -> Wrong {
-    if std::env::var_os("LUMINUS_RECHECK_TRACE").is_some() {
+    if tracing() {
         eprintln!(
-            "recheck trace: Misplaced at {}",
-            std::panic::Location::caller()
+            "recheck trace: Misplaced at {}\n{}",
+            std::panic::Location::caller(),
+            std::backtrace::Backtrace::force_capture()
         );
     }
     Wrong::Misplaced
+}
+
+/// A refusal of the second check, written out with where it was made
+/// where `LUMINUS_RECHECK_TRACE` is set (`misplaced_here`). O(1)
+/// without it.
+#[must_use]
+#[track_caller]
+pub fn traced(wrong: Wrong) -> Wrong {
+    if tracing() {
+        eprintln!(
+            "recheck trace: {wrong:?} at {}\n{}",
+            std::panic::Location::caller(),
+            std::backtrace::Backtrace::force_capture()
+        );
+    }
+    wrong
 }
 
 /// Why a rule gives no answer.

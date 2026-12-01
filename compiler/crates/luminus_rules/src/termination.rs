@@ -64,6 +64,11 @@ impl<'s> Check<'s> {
                     .as_deref()
                     .is_some_and(|passed| goes_down(&own.order, &other.order, passed));
             if !smaller {
+                if luminus_work::run::tracing() {
+                    eprintln!(
+                        "recheck trace: Recursion of {member:?}: {mention:?}, own {own:?}, other {other:?}"
+                    );
+                }
                 return Err(Wrong::Recursion);
             }
         }

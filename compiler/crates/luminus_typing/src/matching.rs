@@ -699,7 +699,7 @@ impl<'s> Typing<'s> {
             return Err(Refusal::Stuck(unknown));
         }
         let Value::FunctionType(closure) = self.weak_head(stated)? else {
-            return Err(Wrong::HypothesisType.into());
+            return Err(luminus_work::run::traced(Wrong::HypothesisType).into());
         };
         let mut telescope = self.telescope_of(closure)?;
         let mut fields = self.excluded_fields(exclusion)?;
@@ -707,13 +707,13 @@ impl<'s> Typing<'s> {
             .as_ref()
             .map_or(0, |fields| fields.count() - fields.given());
         if telescope.count() != count + 1 {
-            return Err(Wrong::HypothesisType.into());
+            return Err(luminus_work::run::traced(Wrong::HypothesisType).into());
         }
         let mut answer = Conversion::Equal;
         let mut variables = Vec::with_capacity(count as usize);
         for _ in 0..count {
             let Some(fields) = &mut fields else {
-                return Err(Wrong::HypothesisType.into());
+                return Err(luminus_work::run::traced(Wrong::HypothesisType).into());
             };
             let (stated, own) = (self.parameter(&telescope)?, self.parameter(fields)?);
             let next = self.levels_aside(|check| check.conversion(stated, own))?;
@@ -724,7 +724,7 @@ impl<'s> Typing<'s> {
         }
         let equation = self.parameter(&telescope)?;
         let Some(equality) = self.equality(equation)? else {
-            return Err(Wrong::HypothesisType.into());
+            return Err(luminus_work::run::traced(Wrong::HypothesisType).into());
         };
         let value = self.excluded_value(exclusion, &variables)?;
         let sides = match self.exclusion_indices(exclusion)? {
@@ -735,11 +735,11 @@ impl<'s> Typing<'s> {
             // own indices.
             Some((mut family, indices)) => {
                 let Value::TupleType(closure) = self.weak_head(equality.of)? else {
-                    return Err(Wrong::HypothesisType.into());
+                    return Err(luminus_work::run::traced(Wrong::HypothesisType).into());
                 };
                 let mut tuple = self.telescope_of(closure)?;
                 if tuple.count() != indices.len() as u32 + 1 {
-                    return Err(Wrong::HypothesisType.into());
+                    return Err(luminus_work::run::traced(Wrong::HypothesisType).into());
                 }
                 let mut bound = Vec::with_capacity(indices.len());
                 for _ in 0..indices.len() {
@@ -788,7 +788,7 @@ impl<'s> Typing<'s> {
         match answer {
             Conversion::Equal if empty => Ok(()),
             Conversion::Blocked(blocked) => Err(self.refusal_of(blocked)),
-            _ => Err(Wrong::HypothesisType.into()),
+            _ => Err(luminus_work::run::traced(Wrong::HypothesisType).into()),
         }
     }
 
@@ -957,7 +957,7 @@ impl<'s> Typing<'s> {
             return Err(Refusal::Stuck(unknown));
         }
         let Some(equality) = self.equality(stated)? else {
-            return Err(Wrong::HypothesisType.into());
+            return Err(luminus_work::run::traced(Wrong::HypothesisType).into());
         };
         let mut answer = Conversion::Equal;
         for (stated, of) in [
@@ -971,7 +971,7 @@ impl<'s> Typing<'s> {
         match answer {
             Conversion::Equal => Ok(()),
             Conversion::Blocked(blocked) => Err(self.refusal_of(blocked)),
-            Conversion::Apart(_) => Err(Wrong::HypothesisType.into()),
+            Conversion::Apart(_) => Err(luminus_work::run::traced(Wrong::HypothesisType).into()),
         }
     }
 

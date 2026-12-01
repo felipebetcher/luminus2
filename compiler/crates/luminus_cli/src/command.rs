@@ -49,7 +49,16 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
         }
         Command::DumpCore(arguments) => {
             let sources = match load(&arguments, &Map::default()) {
-                Ok(sources) => sources,
+                // The experiment of a second check reads the core of a
+                // build (`recheck.rs`).
+                Ok(mut sources) => {
+                    if std::env::var_os("LUMINUS_RECHECK_BUILD").is_some()
+                        && let Some(path) = arguments.paths.first()
+                    {
+                        sources.build(path);
+                    }
+                    sources
+                }
                 Err(error) => {
                     let _ = writeln!(errors, "luminus: {error}");
                     return WRONG_USE;

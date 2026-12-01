@@ -58,6 +58,9 @@ pub struct Rechecked {
     /// Whether the block the second check froze is the same words as
     /// the first: the same terms, kinds and statements.
     pub same_words: Option<bool>,
+    /// Where the block the second check froze differs first from the
+    /// first's, where it does.
+    pub difference: Option<String>,
 }
 
 /// One position of the clock of the frozen block: a member declared, a
@@ -80,6 +83,20 @@ pub fn recheck_block<'s>(
     admissions: &mut Admissions,
     lemmas: &Lemmas<'_>,
 ) -> (Rechecked, Region) {
+    let around = luminus_work::run::rechecking(true);
+    let answer = recheck_whole(block, region, limits, in_force, admissions, lemmas);
+    luminus_work::run::rechecking(around);
+    answer
+}
+
+fn recheck_whole<'s>(
+    block: &'s Arc<Block>,
+    region: Region,
+    limits: Limits,
+    in_force: InForceForBlock<'s>,
+    admissions: &mut Admissions,
+    lemmas: &Lemmas<'_>,
+) -> (Rechecked, Region) {
     let (builder, members) = TermBuilder::of_frozen(block);
     let ranks = luminus_levels::LeastRanks::new(limits.steps);
     let work = <Work<'s> as WorkForRules<'s>>::over(builder, region, limits, in_force);
@@ -89,18 +106,62 @@ pub fn recheck_block<'s>(
         .expect("a check made now has lent nothing");
     let mut rechecked = Rechecked::default();
     let mut outcome: Vec<Option<String>> = vec![None; members.len()];
+    if luminus_work::run::tracing() {
+        for copied in &members {
+            eprintln!(
+                "recheck member {:?} {} written {:?} closed {:?} order {:?}",
+                copied.member,
+                kind_of(&copied.declaration),
+                copied.written,
+                copied.stated.termination.as_ref().map(|t| t.closed),
+                copied.stated.termination.as_ref().map(|t| t.order.to_vec()),
+            );
+        }
+    }
+    let mut formings: Formings = Vec::new();
     for event in events(&members) {
         match event {
-            Event::Declared(member) => {
-                let refused = declared(&mut check, &members, member, limits);
+            Event::Declared(member) | Event::Defined(member) => {
+                let copied = &members[member.index()];
+                let at_definition = matches!(event, Event::Defined(_))
+                    || copied.written.defined == copied.written.declared;
+                let refused = match copied.declaration {
+                    Declaration::Former { .. } if at_definition => {
+                        former_opens(&mut check, &members, member, limits, &mut formings)
+                    }
+                    Declaration::Former { type_, .. } => {
+                        reserve_to(&mut check, member);
+                        starts(&mut check, copied, limits);
+                        let walked = ahead(&mut check, member, type_);
+                        let stood = walked.is_ok();
+                        let ended = ends(&mut check, &[], stood);
+                        walked.and(ended)
+                    }
+                    Declaration::Constructor { .. } => {
+                        constructor(&mut check, &members, member, &mut formings)
+                    }
+                    _ if !formings.is_empty() => {
+                        Err("a member declared while a `type` lacks constructors".to_owned())
+                    }
+                    _ if matches!(event, Event::Declared(_)) => {
+                        declared(&mut check, &members, member, limits)
+                    }
+                    _ => defined(&mut check, &members, member, limits),
+                };
                 if let Err(refused) = refused {
                     note(&mut outcome, member, refused);
-                }
-            }
-            Event::Defined(member) => {
-                let refused = defined(&mut check, &members, member, limits);
-                if let Err(refused) = refused {
-                    note(&mut outcome, member, refused);
+                    // A `type` refused leaves the statement failed, and
+                    // the `type`s it was declared inside with it.
+                    if !formings.is_empty() {
+                        for (former, _, _) in formings.drain(..) {
+                            note(
+                                &mut outcome,
+                                former,
+                                "a `type` it holds was refused".to_owned(),
+                            );
+                        }
+                        let _ = ends(&mut check, &[], false);
+                    }
                 }
             }
             Event::Closed(cycle) => {
@@ -145,6 +206,17 @@ pub fn recheck_block<'s>(
             refused: outcome[copied.member.index()].clone(),
         });
     }
+    if std::env::var_os("RECHECK_ACTS_LATE").is_some() {
+        for copied in &members {
+            if matches!(
+                copied.declaration,
+                Declaration::Definition { .. } | Declaration::StaticCell { .. }
+            ) && check.writer().declaration(copied.member).is_some()
+            {
+                check.state_acts(copied.member, copied.stated.acts);
+            }
+        }
+    }
     let judged = check.block_ends();
     rechecked.end = judged
         .end()
@@ -159,7 +231,25 @@ pub fn recheck_block<'s>(
                 .as_ref()
                 .err()
                 .map(|refused| format!("{:?} at {:?}", refused.reason, refused.member));
-            rechecked.same_words = Some(frozen.shown.block.shape() == block.shape());
+            let difference = frozen.shown.block.shape().first_difference(&block.shape());
+            rechecked.same_words = Some(difference.is_none());
+            if difference.is_some() && luminus_work::run::tracing() {
+                eprintln!(
+                    "recheck trace: words\n  second {:#?}\n  first {:#?}",
+                    frozen.shown.block.structures_written(),
+                    block.structures_written()
+                );
+            }
+            let difference = difference.map(|difference| {
+                format!(
+                    "{difference}; stated reads {} and {}; structures {} and {}",
+                    frozen.shown.block.rules().len(),
+                    block.rules().len(),
+                    frozen.shown.block.structures(),
+                    block.structures(),
+                )
+            });
+            rechecked.difference = difference;
         }
         Err(not) => rechecked.admission = Some(format!("not frozen: {not:?}")),
     }
@@ -185,16 +275,12 @@ fn kind_of(declaration: &Declaration) -> &'static str {
     }
 }
 
-/// The positions of the clock of the block, in their order. A
-/// constructor is declared with its former.
+/// The positions of the clock of the block, in their order.
 fn events(members: &[CopiedMember]) -> Vec<Event> {
     let mut positioned: Vec<(u32, Event)> = Vec::new();
     let mut closes: Vec<(u32, Vec<Member>)> = Vec::new();
     for copied in members {
         let member = copied.member;
-        if matches!(copied.declaration, Declaration::Constructor { .. }) {
-            continue;
-        }
         let written = copied.written;
         positioned.push((written.declared, Event::Declared(member)));
         if written.defined != written.declared {
@@ -256,7 +342,12 @@ fn ends(check: &mut Check<'_>, bodies: &[Defined], stood: bool) -> Result<(), St
     match check.statement_ends(bodies) {
         Ok(ended) => match ended.faults {
             Ok(faults) => match faults.iter().find(|fault| !fault.kind.is_warning()) {
-                Some(fault) => Err(format!("the count of uses: {:?}", fault.kind)),
+                Some(fault) => {
+                    if luminus_work::run::tracing() {
+                        eprintln!("recheck trace: count {fault:?}");
+                    }
+                    Err(format!("the count of uses: {:?}", fault.kind))
+                }
                 None => Ok(()),
             },
             Err(wrong) => Err(wrong_said("the count of uses", wrong)),
@@ -281,7 +372,9 @@ fn stated_when_declared(check: &mut Check<'_>, member: Member, copied: &CopiedMe
         copied.declaration,
         Declaration::Definition { .. } | Declaration::StaticCell { .. }
     ) {
-        check.state_acts(member, copied.stated.acts);
+        if std::env::var_os("RECHECK_ACTS_LATE").is_none() {
+            check.state_acts(member, copied.stated.acts);
+        }
     }
     if let Some(budget) = copied.stated.budget {
         check.state_budget(member, budget);
@@ -342,12 +435,9 @@ fn declared(
             (mark, variadic),
             (polarities, depth, on_values),
         ),
-        Declaration::Former {
-            type_,
-            parameters,
-            tag,
-        } => former(check, members, member, (type_, parameters, tag)),
-        Declaration::Constructor { .. } => Err("a constructor stands with its former".to_owned()),
+        Declaration::Former { .. } | Declaration::Constructor { .. } => {
+            Err("a `type` is declared by its former".to_owned())
+        }
     };
     let stood = walked.is_ok();
     let ended = ends(check, &[], stood);
@@ -506,54 +596,133 @@ fn external(
         .map_err(|refusal| said("the declaration of the external", &refusal))
 }
 
-/// A former, of its type, and each of its constructors, of theirs; then
-/// what its class and proposition ask.
-fn former(
+/// The `type`s whose constructors are being declared, innermost last:
+/// each former, the rule in work, and how many constructors it lacks.
+type Formings = Vec<(
+    Member,
+    luminus_typing::in_attempt::InAttempt<luminus_typing::declarations::Forming>,
+    usize,
+)>;
+
+/// A former, of its type: a statement begins where no `type` is being
+/// declared, and its constructors come at their own positions.
+fn former_opens(
     check: &mut Check<'_>,
     members: &[CopiedMember],
     member: Member,
-    (type_, parameters, tag): (Term, u32, Option<luminus_terms::TagWidth>),
+    limits: Limits,
+    formings: &mut Formings,
 ) -> Result<(), String> {
+    let copied = &members[member.index()];
+    let Declaration::Former {
+        type_,
+        parameters,
+        tag,
+    } = copied.declaration
+    else {
+        return Err("no former".to_owned());
+    };
+    reserve_to(check, member);
+    if formings.is_empty() {
+        starts(check, copied, limits);
+    }
     check.declares_types();
     let declaring = check.declared_type();
-    let typed = check
+    let forming = check
         .infer_written(type_, Environment::EMPTY)
         .and_then(|typed| declaring.answer(check, typed))
-        .map_err(|refusal| said("the type of the former", &refusal))?;
-    let forming = check
-        .declare_former(member, &typed, parameters, tag)
-        .map_err(|refusal| said("the former", &refusal))?;
-    for &constructor in &members[member.index()].constructors {
-        reserve_to(check, constructor);
-        let Declaration::Constructor {
-            type_,
-            name,
-            former,
-            ..
-        } = members[constructor.index()].declaration
-        else {
-            return Err("a constructor of the former is no constructor".to_owned());
-        };
-        if former != member {
-            return Err("a constructor of another former".to_owned());
+        .map_err(|refusal| said("the type of the former", &refusal))
+        .and_then(|typed| {
+            check
+                .declare_former(member, &typed, parameters, tag)
+                .map_err(|refusal| said("the former", &refusal))
+        });
+    let forming = match forming {
+        Ok(forming) => forming,
+        Err(refused) => {
+            if formings.is_empty() {
+                let _ = ends(check, &[], false);
+            }
+            return Err(refused);
         }
-        let is_function = matches!(check.writer().form(type_), Form::FunctionType { .. });
-        let declaring = check.declared_type();
-        let typed = match is_function {
-            true => check.infer_function_type(type_, Environment::EMPTY, Some(parameters as usize)),
-            false => check.infer_written(type_, Environment::EMPTY),
-        }
-        .and_then(|typed| declaring.answer(check, typed))
-        .map_err(|refusal| said("the type of a constructor", &refusal))?;
-        let name = name.map(|name| check.writer().text(name).to_owned());
-        forming
-            .declare_constructor(check, constructor, &typed, name.as_deref())
-            .map_err(|refusal| said("a constructor", &refusal))?;
+    };
+    formings.push((member, forming, copied.constructors.len()));
+    if copied.constructors.is_empty() {
+        return former_closes(check, members, formings);
     }
+    Ok(())
+}
+
+/// A constructor, of its type, on the former being declared.
+fn constructor(
+    check: &mut Check<'_>,
+    members: &[CopiedMember],
+    member: Member,
+    formings: &mut Formings,
+) -> Result<(), String> {
+    let Declaration::Constructor {
+        type_,
+        name,
+        former,
+        ..
+    } = members[member.index()].declaration
+    else {
+        return Err("no constructor".to_owned());
+    };
+    reserve_to(check, member);
+    let Some((open, forming, left)) = formings.last_mut() else {
+        return Err("a constructor whose former was refused".to_owned());
+    };
+    if *open != former {
+        return Err("a constructor of a former not the innermost being declared".to_owned());
+    }
+    let Declaration::Former { parameters, .. } = members[former.index()].declaration else {
+        return Err("a constructor of no former".to_owned());
+    };
+    let is_function = matches!(check.writer().form(type_), Form::FunctionType { .. });
+    let declaring = check.declared_type();
+    let typed = match is_function {
+        true => check.infer_function_type(type_, Environment::EMPTY, Some(parameters as usize)),
+        false => check.infer_written(type_, Environment::EMPTY),
+    }
+    .and_then(|typed| declaring.answer(check, typed))
+    .map_err(|refusal| said("the type of a constructor", &refusal))?;
+    let name = name.map(|name| check.writer().text(name).to_owned());
+    forming
+        .declare_constructor(check, member, &typed, name.as_deref())
+        .map_err(|refusal| said("a constructor", &refusal))?;
+    *left -= 1;
+    if *left == 0 {
+        return former_closes(check, members, formings);
+    }
+    Ok(())
+}
+
+/// The innermost former has its last constructor: what its class and
+/// proposition ask, and the end of the statement where it was the
+/// outermost.
+fn former_closes(
+    check: &mut Check<'_>,
+    members: &[CopiedMember],
+    formings: &mut Formings,
+) -> Result<(), String> {
+    let (former, forming, _) = formings.pop().expect("a former is being declared");
     let formed = forming
         .ends(check)
-        .map_err(|refusal| said("the last constructor", &refusal))?;
-    formed
-        .judged(check)
-        .map_err(|refusal| said("the class and proposition of the former", &refusal))
+        .map_err(|refusal| said("the last constructor", &refusal));
+    let judged = formed.and_then(|formed| {
+        formed
+            .judged(check)
+            .map_err(|refusal| said("the class and proposition of the former", &refusal))
+    });
+    if let Err(refused) = judged {
+        if formings.is_empty() {
+            let _ = ends(check, &[], false);
+        }
+        return Err(refused);
+    }
+    if formings.is_empty() {
+        ends(check, &[], true)?;
+    }
+    stated_when_ended(check, former, &members[former.index()])
 }

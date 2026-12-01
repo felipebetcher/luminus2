@@ -255,6 +255,86 @@ impl Block {
     }
 }
 
+impl Block {
+    /// Each structure of the block, its tag and its words: an aid of the
+    /// experiment of a second check, which reads where two blocks differ.
+    #[must_use]
+    pub fn structures_written(&self) -> Vec<String> {
+        (0..self.store.nodes.len())
+            .map(|index| {
+                let node = self.store.nodes[Id::from_index(index)];
+                let words = self.store.words(node);
+                let length = crate::share::record_length(node, words);
+                format!(
+                    "{index}: {:?} field {} {:?}",
+                    node.tag(),
+                    node.field(),
+                    &words[..length.min(words.len())]
+                )
+            })
+            .collect()
+    }
+}
+
+impl Shape {
+    /// Where two shapes differ first, said for a reader: the experiment of
+    /// a second check reads why the block it froze is not the first.
+    /// O(the words).
+    #[must_use]
+    pub fn first_difference(&self, other: &Self) -> Option<String> {
+        if self.words != other.words {
+            let at = self
+                .words
+                .iter()
+                .zip(&other.words)
+                .position(|(a, b)| a != b)
+                .unwrap_or(self.words.len().min(other.words.len()));
+            return Some(format!(
+                "words at {at} of {} and {}",
+                self.words.len(),
+                other.words.len()
+            ));
+        }
+        if self.names != other.names {
+            return Some("names".to_owned());
+        }
+        if self.imports != other.imports {
+            return Some(format!(
+                "imports: {} and {}",
+                self.imports.len(),
+                other.imports.len()
+            ));
+        }
+        for (at, (one, two)) in self.members.iter().zip(&other.members).enumerate() {
+            let (Some(one), Some(two)) = (one, two) else {
+                continue;
+            };
+            if one.written != two.written {
+                return Some(format!(
+                    "member {at} written {:?} and {:?}",
+                    one.written, two.written
+                ));
+            }
+            if one.stated != two.stated {
+                return Some(format!(
+                    "member {at} stated {:?} and {:?}",
+                    one.stated, two.stated
+                ));
+            }
+            if one.declaration != two.declaration {
+                return Some(format!(
+                    "member {at} declared {:?} and {:?}",
+                    one.declaration, two.declaration
+                ));
+            }
+            if one != two {
+                return Some(format!("member {at}"));
+            }
+        }
+        (self.members.len() != other.members.len()).then(|| "members".to_owned())
+    }
+}
+
 impl fmt::Debug for Block {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter

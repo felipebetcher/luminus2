@@ -1418,7 +1418,7 @@ impl<'s> Typing<'s> {
         self.leave();
         if self.verdict_since(raised) == Verdict::NoTerm && self.position_here().new_value_stands()
         {
-            return Err(Wrong::NewValueInsideExpression);
+            return Err(luminus_work::run::traced(Wrong::NewValueInsideExpression));
         }
         Ok(())
     }

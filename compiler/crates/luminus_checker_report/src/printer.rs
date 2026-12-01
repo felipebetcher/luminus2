@@ -233,8 +233,14 @@ impl<R: Read> Printer<'_, R> {
         match next {
             Work::Text(text) => self.out.push_str(text),
             Work::Owned(text) => self.out.push_str(&text),
-            Work::Bind(name) => self.opened.open((name, None)),
-            Work::BindTyped(name, type_) => self.opened.open((name, Some(type_))),
+            Work::Bind(name) => {
+                let name = self.levelled(name);
+                self.opened.open((name, None));
+            }
+            Work::BindTyped(name, type_) => {
+                let name = self.levelled(name);
+                self.opened.open((name, Some(type_)));
+            }
             Work::Unbind(count) => self.opened.close(count as usize),
             Work::Hide(under) => self.opened.hide(under),
             Work::Restore => self.opened.show(),
@@ -243,6 +249,18 @@ impl<R: Read> Printer<'_, R> {
                 self.term(term, around, solution, &mut then);
                 work.extend(then.into_iter().rev());
             }
+        }
+    }
+
+    /// A binder with no name, named `_` and its place among the binders
+    /// opened where `LUMINUS_RECHECK_BUILD` is set: an aid of the
+    /// experiment of a second check, which reads which `_` a term names.
+    fn levelled(&self, name: Option<String>) -> Option<String> {
+        match name {
+            None if std::env::var_os("LUMINUS_RECHECK_BUILD").is_some() => {
+                Some(format!("_{}", self.opened.count()))
+            }
+            name => name,
         }
     }
 

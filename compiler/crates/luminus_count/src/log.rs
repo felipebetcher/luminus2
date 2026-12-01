@@ -1964,7 +1964,7 @@ impl<'s> Counting<'s> {
         let mark = began.raised();
         self.alive(mark.attempt)?;
         if self.verdict_since(mark) == Verdict::NoTerm {
-            return Err(Wrong::NewValueInsideExpression);
+            return Err(luminus_work::run::traced(Wrong::NewValueInsideExpression));
         }
         for member in self.undecided_since(mark).to_vec() {
             self.lean(member, spot);
@@ -2004,7 +2004,7 @@ impl<'s> Counting<'s> {
             // Where no such call may stand it is refused as one where
             // nothing runs, and this rests on that.
             Verdict::NoTerm if !self.position_here().new_value_stands() => Ok(()),
-            Verdict::NoTerm => Err(Wrong::NewValueInsideExpression),
+            Verdict::NoTerm => Err(luminus_work::run::traced(Wrong::NewValueInsideExpression)),
             Verdict::Term | Verdict::Undecided => Ok(()),
         }
     }
@@ -2852,7 +2852,7 @@ impl<'s> Counting<'s> {
             (Nowhere::Term, Verdict::Term) | (Nowhere::Jump, _) => Ok(()),
             (Nowhere::Term, _) if !gave.new_value_stands => Ok(()),
             (Nowhere::Term, Verdict::NoTerm | Verdict::Undecided) => {
-                Err(Wrong::NewValueInsideExpression)
+                Err(luminus_work::run::traced(Wrong::NewValueInsideExpression))
             }
         }
     }

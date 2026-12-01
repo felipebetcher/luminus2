@@ -92,6 +92,10 @@ pub(crate) fn after_block(
                         .same_words
                         .map_or("null".to_owned(), |same| same.to_string()),
                 ));
+                line.push_str(&format!(
+                    ",\"difference\":{}",
+                    optional(rechecked.difference.as_deref())
+                ));
                 line.push_str(",\"members\":[");
                 for (at, member) in rechecked.members.iter().enumerate() {
                     if at > 0 {

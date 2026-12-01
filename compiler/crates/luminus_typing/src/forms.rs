@@ -1862,7 +1862,7 @@ impl<'s> Typing<'s> {
         let node = Self::read_node(term, environment);
         let form = self.work().form(term);
         if let Some(wrong) = Self::checked_only(&form) {
-            if std::env::var_os("LUMINUS_RECHECK_TRACE").is_some() {
+            if luminus_work::run::tracing() {
                 eprintln!(
                     "recheck trace: {wrong:?} at\n{}",
                     std::backtrace::Backtrace::force_capture()
