@@ -198,7 +198,12 @@ rewrites of its source that keep its meaning, each of which makes a part
 of it pass through one more feature: under a `match`, under a default
 branch, behind a name, through a tuple, declared ahead, in another
 module, and so on (`luminus_cli/tests/meetings/rewrites.rs` lists them,
-each with the places it applies at and why). The compiler must say of
+each with the places it applies at and why). Others, the reductions,
+write a form as what the text says it stands for, with the forms that
+remain: a binding as a `match`, `self` and `Self` as a label, `_` as a
+name nothing reads, a statement `e;` as `_ = e;`, and so on
+(`meetings/reductions.rs`, each with its places, and the sentence of
+`language/` for each place it leaves out). The compiler must say of
 the rewritten program what it said of the program: the same codes on the
 same top-level statements, each counted once, and the same definitions
 left not checked. Lines are not compared, since a rewrite moves them. So
@@ -250,8 +255,8 @@ fail, as the statements that changed. Read it. It is one of two things:
   so the table is that of every rewrite. A `.` is a program to write;
 - `waits.txt`, the failures that are known and owed, one on a line as
   `program rewrite statement code phase`: the code reported in that
-  statement of that program under that rewrite, and the phase that fixes
-  it. The rewrite is `-` where the program itself is marked with a code
+  statement of that program under that rewrite, or no longer reported
+  there, and the phase that fixes it. The rewrite is `-` where the program itself is marked with a code
   that is a fault of the compiler, and a pair `first+second` where only
   the pair fails, held by the runs that take pairs. A line that no longer fails is a
   failure, so the list holds only what is still wrong, and every run

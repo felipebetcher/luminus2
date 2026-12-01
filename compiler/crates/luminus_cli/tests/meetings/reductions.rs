@@ -1,8 +1,9 @@
-//! The reductions of an experiment: each replaces a written form by what
-//! the text of `language/` says it stands for, written with the forms
-//! that remain, so that the compiler must say of the reduced program
-//! what it said of the program. A run takes them only where it names
-//! them, `rewrite=reduce`; no other run sees them.
+//! The reductions of the test of meetings: each writes a form as what the
+//! text of `language/` says it stands for, with the forms that remain, so
+//! that the compiler must say of the reduced program what it said of the
+//! program. A place where the text gives the written form a rule of its
+//! own, or where the reduction would need a form the syntax lacks, is
+//! left out, with the sentence of the text that says so.
 //!
 //! Each finds its sites from the syntax alone, in O(the nodes of the
 //! file), with a map from each node to its parent made once for each
@@ -11,7 +12,8 @@
 use std::ops::Range;
 
 use luminus_syntax::{
-    Expression, Node, NodeKind, Pattern, Postfix, Statement, StatementForm, SyntaxTree, TokenKind,
+    Expression, Mark, Node, NodeKind, Pattern, Postfix, Statement, StatementForm, SyntaxTree,
+    TokenKind,
 };
 
 use super::rewrites::{Edit, Piece, Site};
@@ -40,16 +42,142 @@ fn inside(inner: &Range<u32>, outer: &Range<u32>) -> bool {
     outer.start <= inner.start && inner.end <= outer.end
 }
 
+/// Whether a value is a path that may end in a module: a name of
+/// `modules`, then fields only.
+fn module_path(statement: Statement<'_>, value: Node, modules: &[String]) -> bool {
+    let (head, steps) = match statement.expression(value) {
+        Expression::Name(name) => (name, true),
+        Expression::Operand { primary, postfixes } => {
+            let Expression::Name(name) = statement.expression(primary) else {
+                return false;
+            };
+            let fields = postfixes
+                .into_iter()
+                .all(|postfix| matches!(statement.postfix(postfix), Postfix::Field(_)));
+            (name, fields)
+        }
+        _ => return false,
+    };
+    steps
+        && modules
+            .iter()
+            .any(|module| module == statement.token_text(head))
+}
+
+/// The names that may stand for a module in a file: the roots of the
+/// run, and each name a definition of the top level binds to a path from
+/// one of them, in the order of the file.
+fn modules(tree: &SyntaxTree, roots: &[&str]) -> Vec<String> {
+    let mut modules: Vec<String> = roots.iter().map(|root| (*root).to_owned()).collect();
+    for statement in tree.statements() {
+        if let StatementForm::Definition {
+            name,
+            declared_type: None,
+            value,
+            ..
+        } = statement.statement(statement.root())
+            && module_path(statement, value, &modules)
+        {
+            modules.push(statement.token_text(name).to_owned());
+        }
+    }
+    modules
+}
+
+/// Whether a binding by a name is one the text gives a rule of its own,
+/// by its value.
+fn named_by_its_own_rule(statement: Statement<'_>, value: Node) -> bool {
+    let form = match statement.expression(value) {
+        Expression::Marked { operand, mark, .. } => (operand, mark),
+        _ => (value, None),
+    };
+    match statement.expression(form.0) {
+        // "A local function that runs, that a block binds by name, may
+        // have them. It is a definition at the top level, made where the
+        // block binds it" (`language/values.md`, Constants and keys).
+        Expression::Function { body: Some(_), .. } => {
+            !matches!(form.1, Some(Mark::Ghost | Mark::Tracked))
+        }
+        // "A `type` that is not the whole value of a top-level
+        // definition, one bound in a block [...] is a former over the
+        // names in scope it mentions [...]. The binding, and `Self`
+        // inside, are the former at those names" (`language/syntax.md`,
+        // Inductive types, A `type` inside another value).
+        Expression::Type { .. } => true,
+        // "Where the call is the whole value of a binding by name,
+        // `buffer = alloca(T = u8, count = n);`, the local is that name.
+        // Anywhere else the local has no name" (`language/library.md`,
+        // `alloca`).
+        // The callee is a name or a path of a module to one.
+        Expression::Operand { primary, postfixes } => {
+            let Expression::Name(mut last) = statement.expression(primary) else {
+                return false;
+            };
+            let postfixes: Vec<Node> = postfixes.into_iter().collect();
+            let Some((call, path)) = postfixes.split_last() else {
+                return false;
+            };
+            for step in path {
+                let Postfix::Field(field) = statement.postfix(*step) else {
+                    return false;
+                };
+                last = field;
+            }
+            matches!(statement.postfix(*call), Postfix::Call(_))
+                && statement.token_text(last) == "alloca"
+        }
+        _ => false,
+    }
+}
+
 /// `pattern = e; rest` is `match e { pattern { rest } }`, and with
 /// `else { branches }` it is `match e { pattern { rest } branches }`
 /// (`language/syntax.md`, Blocks, Patterns in a binding). The rest is
 /// the rest of the block, to its `}`; where the block has no value the
 /// `match` stands as its last statement. `names` takes the bindings by a
 /// name, and otherwise those by any other pattern.
-pub fn bindings(tree: &SyntaxTree, exits_wanted: bool, names: bool) -> Vec<Site> {
+///
+/// Left out: a value that may be a module, since "a module has no type
+/// that can be written, so it stands only where none is asked: the right
+/// side of a definition or a pattern binding, and the head of a path"
+/// (`language/syntax.md`, Modules and visibility, A module is a value),
+/// where a scrutinee is LUS1010; a path that ends in a value of a module
+/// is left out with it. And a binding by a name that the text gives a
+/// rule of its own (`named_by_its_own_rule`).
+pub fn bindings(tree: &SyntaxTree, roots: &[&str], exits_wanted: bool, names: bool) -> Vec<Site> {
     let mut sites = Vec::new();
+    let file_modules = modules(tree, roots);
     for (index, statement) in tree.statements().enumerate() {
         let parents = parents(statement);
+        // A local bound to a module is one too, wherever it is read in
+        // the statement.
+        let mut modules = file_modules.clone();
+        loop {
+            let found: Vec<String> = nodes(statement)
+                .filter_map(|node| match statement.statement(node) {
+                    StatementForm::Binding { pattern, value, .. }
+                        if statement.kind(node) == NodeKind::Binding =>
+                    {
+                        match statement.pattern(pattern) {
+                            Pattern::Name(name)
+                                if module_path(statement, value, &modules)
+                                    && !modules
+                                        .iter()
+                                        .any(|module| module == statement.token_text(name)) =>
+                            {
+                                Some(statement.token_text(name).to_owned())
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                })
+                .collect();
+            if found.is_empty() {
+                break;
+            }
+            modules.extend(found);
+        }
         for node in nodes(statement) {
             if statement.kind(node) != NodeKind::Binding {
                 continue;
@@ -72,7 +200,10 @@ pub fn bindings(tree: &SyntaxTree, exits_wanted: bool, names: bool) -> Vec<Site>
                 continue;
             }
             let named = matches!(statement.pattern(pattern), Pattern::Name(_));
-            if named != names {
+            if named != names
+                || module_path(statement, value, &modules)
+                || (named && named_by_its_own_rule(statement, value))
+            {
                 continue;
             }
             let bytes = statement.node_bytes(node);
@@ -571,8 +702,9 @@ pub fn as_patterns(tree: &SyntaxTree) -> Vec<Site> {
 
 /// The patterns of a statement, where a pattern stands: before the `=`
 /// of a binding in a block, at the head of a row, a parameter of a
-/// lambda, and an entry of one of these.
-fn patterns(statement: Statement<'_>, parents: &[Option<Node>]) -> Vec<Node> {
+/// lambda, and an entry of one of these; each with whether it stands in
+/// a side of `p | q`.
+fn patterns(statement: Statement<'_>, parents: &[Option<Node>]) -> Vec<(Node, bool)> {
     let mut roots = Vec::new();
     for node in nodes(statement) {
         match statement.kind(node) {
@@ -595,13 +727,18 @@ fn patterns(statement: Statement<'_>, parents: &[Option<Node>]) -> Vec<Node> {
             _ => {}
         }
     }
+    let mut roots: Vec<(Node, bool)> = roots.into_iter().map(|root| (root, false)).collect();
     let mut all = Vec::new();
-    while let Some(pattern) = roots.pop() {
-        all.push(pattern);
+    while let Some((pattern, side)) = roots.pop() {
+        all.push((pattern, side));
         match statement.pattern(pattern) {
-            Pattern::Alternatives(choices) => roots.extend(choices),
-            Pattern::As { pattern, .. } => roots.push(pattern),
-            _ => roots.extend(pattern_entries(statement, pattern)),
+            Pattern::Alternatives(choices) => roots.extend(choices.map(|choice| (choice, true))),
+            Pattern::As { pattern, .. } => roots.push((pattern, side)),
+            _ => roots.extend(
+                pattern_entries(statement, pattern)
+                    .into_iter()
+                    .map(|entry| (entry, side)),
+            ),
         }
     }
     all
@@ -610,12 +747,18 @@ fn patterns(statement: Statement<'_>, parents: &[Option<Node>]) -> Vec<Node> {
 /// `_` in a pattern binds a field to a name the program cannot write
 /// (`language/syntax.md`, `match`, The hypotheses of a branch): it is a
 /// name nothing reads. A site for each.
+///
+/// Left out: a `_` in a side of `p | q`, since "`p | q` binds the same
+/// names at the same types in both (LUS2056)" (`language/syntax.md`,
+/// `match`, Rows): a name the program writes for it is a name the other
+/// side does not bind, and the syntax has no name the program cannot
+/// write.
 pub fn holes(tree: &SyntaxTree) -> Vec<Site> {
     let mut sites = Vec::new();
     for (index, statement) in tree.statements().enumerate() {
         let parents = parents(statement);
-        for pattern in patterns(statement, &parents) {
-            if !matches!(statement.pattern(pattern), Pattern::Hole) {
+        for (pattern, side) in patterns(statement, &parents) {
+            if side || !matches!(statement.pattern(pattern), Pattern::Hole) {
                 continue;
             }
             let bytes = statement.node_bytes(pattern);
@@ -749,158 +892,6 @@ pub fn statements(tree: &SyntaxTree) -> Vec<Site> {
                     }],
                 });
             }
-        }
-    }
-    sites
-}
-
-/// Whether a node of a statement is a type as written: the type of a
-/// binder, the stated type of a definition or a declaration, or the
-/// result of a function.
-fn type_positions(statement: Statement<'_>) -> Vec<Node> {
-    let mut types = Vec::new();
-    for node in nodes(statement) {
-        match statement.kind(node) {
-            NodeKind::Binder => {
-                if let luminus_syntax::BinderForm::Binder { declared_type, .. } =
-                    statement.binder(node)
-                {
-                    types.push(declared_type);
-                }
-            }
-            NodeKind::Definition => {
-                if let StatementForm::Definition {
-                    declared_type: Some(stated),
-                    ..
-                } = statement.statement(node)
-                {
-                    types.push(stated);
-                }
-            }
-            NodeKind::Declaration | NodeKind::External => match statement.statement(node) {
-                StatementForm::Declaration { declared_type, .. }
-                | StatementForm::External { declared_type, .. } => types.push(declared_type),
-                _ => {}
-            },
-            NodeKind::Function => {
-                if let Expression::Function {
-                    result: Some(result),
-                    ..
-                } = statement.expression(node)
-                    && statement.kind(result) != NodeKind::Binders
-                {
-                    types.push(result);
-                }
-            }
-            _ => {}
-        }
-    }
-    types
-}
-
-/// The names of the prelude a reduction of an operator calls.
-pub const OPERATOR_FUNCTIONS: [&str; 9] = [
-    "Less",
-    "LessOrEqual",
-    "Equal",
-    "Not",
-    "sum",
-    "difference",
-    "product",
-    "quotient",
-    "remainder",
-];
-
-/// In a type nothing runs, and an operator there is the call of its
-/// operation in place (`language/values.md`, Operators, Hoisting): `a +
-/// b` is `sum(a = a, b = b)`, and so `difference`, `product`, `quotient`
-/// and `remainder` of the prelude (`language/tokens.md`, Operators). A
-/// comparison that is the whole type is its proposition (Operators,
-/// Propositions): `a < b` is `Less(a, b)`, `a <= b` `LessOrEqual(a, b)`,
-/// `>` and `>=` the same with the operands swapped, `a == b` `Equal(a,
-/// b)` and `a != b` `Not(Equal(a, b))`. A site for each operation.
-pub fn operators(tree: &SyntaxTree) -> Vec<Site> {
-    let mut sites = Vec::new();
-    for (index, statement) in tree.statements().enumerate() {
-        let types = type_positions(statement);
-        let ranges: Vec<Range<u32>> = types
-            .iter()
-            .map(|node| statement.node_bytes(*node))
-            .collect();
-        for node in nodes(statement) {
-            let Expression::Operation { level, operands } = statement.expression(node) else {
-                continue;
-            };
-            let bytes = statement.node_bytes(node);
-            let operands: Vec<(Option<TokenKind>, Node)> = operands.collect();
-            let pieces = match level {
-                luminus_syntax::Level::Comparison => {
-                    if !types.contains(&node) {
-                        continue;
-                    }
-                    let [(None, left), (Some(operator), right)] = operands[..] else {
-                        continue;
-                    };
-                    let (left, right) = (statement.node_bytes(left), statement.node_bytes(right));
-                    let (before, first, second, after) = match operator {
-                        TokenKind::Less => ("Less(", left, right, ")"),
-                        TokenKind::LessEqual => ("LessOrEqual(", left, right, ")"),
-                        TokenKind::Greater => ("Less(", right, left, ")"),
-                        TokenKind::GreaterEqual => ("LessOrEqual(", right, left, ")"),
-                        TokenKind::EqualEqual => ("Equal(", left, right, ")"),
-                        TokenKind::NotEqual => ("Not(Equal(", left, right, "))"),
-                        _ => continue,
-                    };
-                    vec![
-                        text(before),
-                        Piece::Source(first),
-                        text(", "),
-                        Piece::Source(second),
-                        text(after),
-                    ]
-                }
-                _ => {
-                    if !ranges.iter().any(|range| inside(&bytes, range)) {
-                        continue;
-                    }
-                    // Read from the left: the first operand, then each
-                    // operation on what came before.
-                    let mut pieces = Vec::new();
-                    let mut opened = Vec::new();
-                    for (operator, _) in operands.iter().skip(1).rev() {
-                        let function = match operator {
-                            Some(TokenKind::Plus) => "sum",
-                            Some(TokenKind::Minus) => "difference",
-                            Some(TokenKind::Star) => "product",
-                            Some(TokenKind::Slash) => "quotient",
-                            Some(TokenKind::Percent) => "remainder",
-                            _ => break,
-                        };
-                        opened.push(function);
-                    }
-                    if opened.len() + 1 != operands.len() {
-                        continue;
-                    }
-                    for function in &opened {
-                        pieces.push(Piece::Text(format!("{function}(a = ")));
-                    }
-                    pieces.push(Piece::Source(statement.node_bytes(operands[0].1)));
-                    for (_, operand) in &operands[1..] {
-                        pieces.push(text(", b = "));
-                        pieces.push(Piece::Source(statement.node_bytes(*operand)));
-                        pieces.push(text(")"));
-                    }
-                    pieces
-                }
-            };
-            sites.push(Site {
-                statement: index,
-                more: 0,
-                edits: vec![Edit {
-                    range: bytes,
-                    pieces,
-                }],
-            });
         }
     }
     sites

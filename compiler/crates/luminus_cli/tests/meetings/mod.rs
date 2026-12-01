@@ -124,12 +124,6 @@ impl Options {
         options
     }
 
-    /// Whether the run takes the reductions of the experiment, which also
-    /// run over the library and the examples.
-    pub fn reducing(&self) -> bool {
-        self.named.iter().any(|name| name.starts_with("reduce"))
-    }
-
     /// Whether the run asks the test anything.
     pub fn asked(&self) -> bool {
         !self.named.is_empty() || self.pairs || self.every || self.brief || self.write_table
@@ -139,17 +133,8 @@ impl Options {
     /// the waits.
     pub fn settle(&mut self, filters: &[String]) -> Result<(), String> {
         let named = &self.named;
-        // The reductions of the experiment are taken only by a name that
-        // starts with `reduce`, and then alone.
-        let reducing = named.iter().any(|name| name.starts_with("reduce"));
-        let all: &[Rewrite] = if reducing {
-            &Rewrite::REDUCTIONS
-        } else {
-            &Rewrite::ALL
-        };
-        self.rewrites = all
-            .iter()
-            .copied()
+        self.rewrites = Rewrite::ALL
+            .into_iter()
             .filter(|rewrite| {
                 named.is_empty() || named.iter().any(|name| rewrite.name().contains(name))
             })
@@ -418,7 +403,9 @@ impl Outcome {
 /// pair fails and neither rewrite alone does. The phase is who fixes it.
 /// A line stands for the code reported in that statement of that
 /// program under that rewrite, or under a pair a rewrite alone is in,
-/// and for nothing else; one that no longer stands for a failure fails
+/// or for that code no longer reported there, where what the rewrite
+/// broke is read by a statement refused as written; and for nothing
+/// else; one that no longer stands for a failure fails
 /// the run, so the list holds only what is still wrong. A line of a pair
 /// is held where the run takes pairs.
 struct Waits {
@@ -471,7 +458,8 @@ impl Waits {
         Ok(Self { lines })
     }
 
-    /// The line that stands for a code reported in a statement.
+    /// The line that stands for a code reported, or no longer reported,
+    /// in a statement.
     fn line(&self, program: &str, rewrite: &str, statement: &str, code: Code) -> Option<usize> {
         self.lines.iter().position(|wait| {
             // A failure of a rewrite is one of each pair it is in.
@@ -600,11 +588,9 @@ impl Stage {
         let mut files = Vec::new();
         for file in &program.files {
             let path = real(file);
-            let own = program.paths.iter().any(|named| real(named) == path);
-            if !own
-                && library
-                    .as_ref()
-                    .is_some_and(|library| path.starts_with(library))
+            if library
+                .as_ref()
+                .is_some_and(|library| path.starts_with(library))
             {
                 continue;
             }
@@ -658,6 +644,12 @@ impl Stage {
             .roots
             .iter()
             .any(|(root, directory)| root == LIBRARY && real(directory) == shared);
+        let roots: Vec<&str> = self
+            .program
+            .roots
+            .iter()
+            .map(|(root, _)| root.as_str())
+            .collect();
         let mut found = Vec::new();
         for (index, file) in self.files.iter().enumerate() {
             // A name of a file may be read by another file of the
@@ -676,6 +668,7 @@ impl Stage {
                     sites(
                         rewrite,
                         &file.tree,
+                        &roots,
                         prelude,
                         &named_elsewhere,
                         self.equality.as_ref(),
@@ -923,8 +916,9 @@ fn check(stage: &Stage) -> Result<Checked<'_>, String> {
 struct Difference {
     /// The statement of the program it is about.
     statement: String,
-    /// The code reported and not expected, where it is one.
-    reported: Option<Code>,
+    /// The code reported and not expected, or expected and not
+    /// reported, where it is one.
+    code: Option<Code>,
     said: String,
 }
 
@@ -946,7 +940,7 @@ fn compare<'stage>(
             return Compared {
                 differences: vec![Difference {
                     statement: String::new(),
-                    reported: None,
+                    code: None,
                     said: how.trim().to_owned(),
                 }],
                 checked: None,
@@ -956,10 +950,10 @@ fn compare<'stage>(
     let after = answer(stage, &checked, statements);
     let data = expectation == Expectation::Same;
     let mut differences = Vec::new();
-    let mut differs = |statement: &str, reported: Option<Code>, said: String| {
+    let mut differs = |statement: &str, code: Option<Code>, said: String| {
         differences.push(Difference {
             statement: statement.to_owned(),
-            reported,
+            code,
             said,
         });
     };
@@ -972,7 +966,7 @@ fn compare<'stage>(
         let name = statements.name(*file, *statement);
         differs(
             name,
-            None,
+            Some(*code),
             format!("`{name}`: {code} was reported, and is not"),
         );
     }
@@ -1172,12 +1166,8 @@ impl Met<'_> {
             .differences
             .iter()
             .map(|difference| {
-                self.waits.line(
-                    self.name,
-                    rewrites,
-                    &difference.statement,
-                    difference.reported?,
-                )
+                self.waits
+                    .line(self.name, rewrites, &difference.statement, difference.code?)
             })
             .collect();
         match lines {

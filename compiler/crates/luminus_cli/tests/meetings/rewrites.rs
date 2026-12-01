@@ -1,13 +1,16 @@
 //! The rewrites of the test of meetings: each reads the tree of a file
 //! and gives the places where it applies, as edits of the text.
 //!
-//! A rewrite keeps the meaning of a program and makes a part of it pass
-//! through one more feature. It applies at a place where the source
+//! A rewrite keeps the meaning of a program. Most make a part of it pass
+//! through one more feature, and apply at a place where the source
 //! writes the type expected, since a wrapper that hides that type would
 //! change what a constructor with no type, a number or a `_` is read
 //! as. There are three such places, found from the syntax alone: the
 //! value of a definition that states its type, at the top level or in a
-//! block, and the body of a function that writes its result.
+//! block, and the body of a function that writes its result. The
+//! reductions (`reductions.rs`) write a form as what the text says it
+//! stands for, wherever the form stands, so that a program and its
+//! reduced writing are told the same.
 //!
 //! A site is the edits of one place. An edit replaces a range of the
 //! text by pieces, each a text or a range of the source written again.
@@ -115,23 +118,43 @@ pub enum Rewrite {
     /// function is the operation (`language/tokens.md`, A function of a
     /// trait).
     OrderAsFunction,
-    /// The reductions of an experiment (`reductions.rs`): a written form
-    /// replaced by what the text says it stands for. A run takes them
-    /// only where it names them.
-    ReduceBinding,
+    /// The reductions, each in `reductions.rs` with its places: a written
+    /// form is written as what the text says it stands for, with the
+    /// forms that remain. Their names start with `reduce`.
+    ///
+    /// A binding by a pattern that takes apart, with no `else`, in a
+    /// block: `p = e; rest` is `match e { p { rest } }`.
+    ReduceBindingPattern,
+    /// A binding with `else`: `p = e else { rows }; rest` is
+    /// `match e { p { rest } rows }`.
     ReduceBindingElse,
+    /// A binding by a name: the name is a pattern, so `x = e; rest` is
+    /// `match e { x { rest } }`.
     ReduceBindingName,
-    ReduceSelf,
+    /// `self` in the body of a function is the label of the function.
+    ReduceSelfValue,
+    /// `Self` in the constructors of a `type` is the label of the type.
     ReduceSelfType,
+    /// A block with nothing but a value, where the value needs no
+    /// grouping, is the value.
     ReduceGroup,
+    /// A row `p | q { body }` is the rows `p { body } q { body }`.
     ReduceAlternatives,
-    ReduceNested,
-    ReduceAs,
-    ReduceHole,
+    /// A pattern that takes apart two levels is one level and a binding
+    /// of the next.
+    ReduceNestedPattern,
+    /// `p as n` is `p`, with `n` bound to the whole value.
+    ReduceAsPattern,
+    /// `_` where a pattern stands is a name nothing reads.
+    ReduceHolePattern,
+    /// A pattern among the parameters of a lambda is a binding at the
+    /// head of its body.
     ReduceLambdaPattern,
+    /// A statement `e;` is `_ = e;`.
     ReduceStatement,
-    ReduceOperator,
-    ReduceDereference,
+    /// `p.dereference.x` is `p.x`, and so before an index.
+    ReduceDereferenceStep,
+    /// A write to a local with no address rebinds it at its type.
     ReduceWrite,
     /// A constructor where the source writes the type expected, `.C` or
     /// `.(...)`, written with that type before the dot
@@ -203,7 +226,7 @@ impl Equality {
 }
 
 impl Rewrite {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 37] = [
         Self::UnderMatch,
         Self::UnderWaitingMatch,
         Self::UnderDefault,
@@ -225,25 +248,19 @@ impl Rewrite {
         Self::SuccessorsAsNumeral,
         Self::AsConstant,
         Self::OrderAsFunction,
-    ];
-
-    /// The reductions, which a run takes only where a name it gives
-    /// starts with `reduce`.
-    pub const REDUCTIONS: [Self; 17] = [
-        Self::ReduceBinding,
+        Self::ReduceBindingPattern,
         Self::ReduceBindingElse,
         Self::ReduceBindingName,
-        Self::ReduceSelf,
+        Self::ReduceSelfValue,
         Self::ReduceSelfType,
         Self::ReduceGroup,
         Self::ReduceAlternatives,
-        Self::ReduceNested,
-        Self::ReduceAs,
-        Self::ReduceHole,
+        Self::ReduceNestedPattern,
+        Self::ReduceAsPattern,
+        Self::ReduceHolePattern,
         Self::ReduceLambdaPattern,
         Self::ReduceStatement,
-        Self::ReduceOperator,
-        Self::ReduceDereference,
+        Self::ReduceDereferenceStep,
         Self::ReduceWrite,
         Self::ReduceTypedConstructor,
         Self::ReduceList,
@@ -273,20 +290,19 @@ impl Rewrite {
             Self::SuccessorsAsNumeral => "successors-as-numeral",
             Self::AsConstant => "as-constant",
             Self::OrderAsFunction => "order-as-function",
-            Self::ReduceBinding => "reduce-binding-pattern",
+            Self::ReduceBindingPattern => "reduce-binding-pattern",
             Self::ReduceBindingElse => "reduce-binding-else",
             Self::ReduceBindingName => "reduce-binding-name",
-            Self::ReduceSelf => "reduce-self-value",
+            Self::ReduceSelfValue => "reduce-self-value",
             Self::ReduceSelfType => "reduce-self-type",
             Self::ReduceGroup => "reduce-group",
             Self::ReduceAlternatives => "reduce-alternatives",
-            Self::ReduceNested => "reduce-nested-pattern",
-            Self::ReduceAs => "reduce-as-pattern",
-            Self::ReduceHole => "reduce-hole-pattern",
+            Self::ReduceNestedPattern => "reduce-nested-pattern",
+            Self::ReduceAsPattern => "reduce-as-pattern",
+            Self::ReduceHolePattern => "reduce-hole-pattern",
             Self::ReduceLambdaPattern => "reduce-lambda-pattern",
             Self::ReduceStatement => "reduce-statement",
-            Self::ReduceOperator => "reduce-operator-in-type",
-            Self::ReduceDereference => "reduce-dereference-step",
+            Self::ReduceDereferenceStep => "reduce-dereference-step",
             Self::ReduceWrite => "reduce-write",
             Self::ReduceTypedConstructor => "reduce-typed-constructor",
             Self::ReduceList => "reduce-list",
@@ -744,10 +760,12 @@ impl Place {
     }
 }
 
-/// The sites of a rewrite in a file, in the order of the source.
+/// The sites of a rewrite in a file, in the order of the source. `roots`
+/// are the names of the roots of the run, the library's among them.
 pub fn sites(
     rewrite: Rewrite,
     tree: &SyntaxTree,
+    roots: &[&str],
     prelude: bool,
     named_elsewhere: &dyn Fn(&str) -> bool,
     equality: Option<&Equality>,
@@ -918,28 +936,19 @@ pub fn sites(
             }
             orders_as_functions(tree)
         }
-        Rewrite::ReduceBinding => reductions::bindings(tree, false, false),
-        Rewrite::ReduceBindingElse => reductions::bindings(tree, true, false),
-        Rewrite::ReduceBindingName => reductions::bindings(tree, false, true),
-        Rewrite::ReduceSelf => reductions::self_values(tree),
+        Rewrite::ReduceBindingPattern => reductions::bindings(tree, roots, false, false),
+        Rewrite::ReduceBindingElse => reductions::bindings(tree, roots, true, false),
+        Rewrite::ReduceBindingName => reductions::bindings(tree, roots, false, true),
+        Rewrite::ReduceSelfValue => reductions::self_values(tree),
         Rewrite::ReduceSelfType => reductions::self_types(tree),
         Rewrite::ReduceGroup => reductions::groups(tree),
         Rewrite::ReduceAlternatives => reductions::alternatives(tree),
-        Rewrite::ReduceNested => reductions::nested(tree),
-        Rewrite::ReduceAs => reductions::as_patterns(tree),
-        Rewrite::ReduceHole => reductions::holes(tree),
+        Rewrite::ReduceNestedPattern => reductions::nested(tree),
+        Rewrite::ReduceAsPattern => reductions::as_patterns(tree),
+        Rewrite::ReduceHolePattern => reductions::holes(tree),
         Rewrite::ReduceLambdaPattern => reductions::lambda_patterns(tree),
         Rewrite::ReduceStatement => reductions::statements(tree),
-        Rewrite::ReduceOperator => {
-            let shadowed = reductions::OPERATOR_FUNCTIONS
-                .iter()
-                .any(|name| defines(tree, name));
-            if !prelude || shadowed {
-                return Vec::new();
-            }
-            reductions::operators(tree)
-        }
-        Rewrite::ReduceDereference => reductions::dereferences(tree),
+        Rewrite::ReduceDereferenceStep => reductions::dereferences(tree),
         Rewrite::ReduceWrite => reductions::writes(tree),
         Rewrite::ReduceTypedConstructor => each(&|place| {
             // The type before the dot is a name, or a former applied, or a
