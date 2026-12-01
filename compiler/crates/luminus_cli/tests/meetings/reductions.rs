@@ -7,7 +7,8 @@
 //!
 //! Each finds its sites from the syntax alone, in O(the nodes of the
 //! file), with a map from each node to its parent made once for each
-//! statement.
+//! statement; the bindings take a pass more over a statement for each
+//! local it binds to a module.
 
 use std::ops::Range;
 
