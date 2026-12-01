@@ -201,7 +201,7 @@ module, and so on (`luminus_cli/tests/meetings/rewrites.rs` lists them,
 each with the places it applies at and why). Others, the reductions,
 write a form as what the text says it stands for, with the forms that
 remain: a binding as a `match`, `self` and `Self` as a label, `_` as a
-name nothing reads, a statement `e;` as `_ = e;`, and so on
+name nothing reads, `p as n` as `p` and a binding of `n`, and so on
 (`meetings/reductions.rs`, each with its places, and the sentence of
 `language/` for each place it leaves out). The compiler must say of
 the rewritten program what it said of the program: the same codes on the

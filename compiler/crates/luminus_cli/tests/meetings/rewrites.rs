@@ -135,9 +135,6 @@ pub enum Rewrite {
     ReduceSelfValue,
     /// `Self` in the constructors of a `type` is the label of the type.
     ReduceSelfType,
-    /// A block with nothing but a value, where the value needs no
-    /// grouping, is the value.
-    ReduceGroup,
     /// A row `p | q { body }` is the rows `p { body } q { body }`.
     ReduceAlternatives,
     /// A pattern that takes apart two levels is one level and a binding
@@ -147,11 +144,6 @@ pub enum Rewrite {
     ReduceAsPattern,
     /// `_` where a pattern stands is a name nothing reads.
     ReduceHolePattern,
-    /// A pattern among the parameters of a lambda is a binding at the
-    /// head of its body.
-    ReduceLambdaPattern,
-    /// A statement `e;` is `_ = e;`.
-    ReduceStatement,
     /// `p.dereference.x` is `p.x`, and so before an index.
     ReduceDereferenceStep,
     /// A write to a local with no address rebinds it at its type.
@@ -226,7 +218,7 @@ impl Equality {
 }
 
 impl Rewrite {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 34] = [
         Self::UnderMatch,
         Self::UnderWaitingMatch,
         Self::UnderDefault,
@@ -253,13 +245,10 @@ impl Rewrite {
         Self::ReduceBindingName,
         Self::ReduceSelfValue,
         Self::ReduceSelfType,
-        Self::ReduceGroup,
         Self::ReduceAlternatives,
         Self::ReduceNestedPattern,
         Self::ReduceAsPattern,
         Self::ReduceHolePattern,
-        Self::ReduceLambdaPattern,
-        Self::ReduceStatement,
         Self::ReduceDereferenceStep,
         Self::ReduceWrite,
         Self::ReduceTypedConstructor,
@@ -295,13 +284,10 @@ impl Rewrite {
             Self::ReduceBindingName => "reduce-binding-name",
             Self::ReduceSelfValue => "reduce-self-value",
             Self::ReduceSelfType => "reduce-self-type",
-            Self::ReduceGroup => "reduce-group",
             Self::ReduceAlternatives => "reduce-alternatives",
             Self::ReduceNestedPattern => "reduce-nested-pattern",
             Self::ReduceAsPattern => "reduce-as-pattern",
             Self::ReduceHolePattern => "reduce-hole-pattern",
-            Self::ReduceLambdaPattern => "reduce-lambda-pattern",
-            Self::ReduceStatement => "reduce-statement",
             Self::ReduceDereferenceStep => "reduce-dereference-step",
             Self::ReduceWrite => "reduce-write",
             Self::ReduceTypedConstructor => "reduce-typed-constructor",
@@ -964,13 +950,10 @@ pub fn sites(
         Rewrite::ReduceBindingName => reductions::bindings(tree, roots, false, true),
         Rewrite::ReduceSelfValue => reductions::self_values(tree),
         Rewrite::ReduceSelfType => reductions::self_types(tree),
-        Rewrite::ReduceGroup => reductions::groups(tree),
         Rewrite::ReduceAlternatives => reductions::alternatives(tree),
         Rewrite::ReduceNestedPattern => reductions::nested(tree),
         Rewrite::ReduceAsPattern => reductions::as_patterns(tree),
         Rewrite::ReduceHolePattern => reductions::holes(tree),
-        Rewrite::ReduceLambdaPattern => reductions::lambda_patterns(tree),
-        Rewrite::ReduceStatement => reductions::statements(tree),
         Rewrite::ReduceDereferenceStep => reductions::dereferences(tree),
         Rewrite::ReduceWrite => reductions::writes(tree),
         Rewrite::ReduceTypedConstructor => each(&|place| {
