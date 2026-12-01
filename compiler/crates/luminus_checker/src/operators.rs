@@ -282,25 +282,9 @@ fn is_literal(check: &Walking<'_>, operand: &Operand) -> Option<bool> {
 /// Whether a part is an operator of arithmetic.
 fn is_arithmetic(check: &Walking<'_>, node: Node) -> bool {
     matches!(
-        check.state.statement().expression(grouped(check, node)),
+        check.state.statement().expression(node),
         Expression::Operation { level, .. } if level != luminus_reduced::Level::Comparison
     )
-}
-
-/// What a block with no statement inside an expression groups: the
-/// block only groups (`language/values.md`, Hoisting), so an operator of
-/// arithmetic inside it counts as its leaves. A loop over the blocks.
-fn grouped(check: &Walking<'_>, mut node: Node) -> Node {
-    let statement = check.state.statement();
-    while let Expression::Block {
-        mut items,
-        has_value: true,
-    } = statement.expression(node)
-        && let (Some(value), None) = (items.next(), items.next())
-    {
-        node = value;
-    }
-    node
 }
 
 /// An operand walked, where it has a type of its own. One that takes its
@@ -313,9 +297,9 @@ pub(crate) fn typed(check: &mut Walking<'_>, operand: Operand) -> Stopping<Opera
 }
 
 /// Whether a part has no type of its own but the one where it stands: a
-/// number or a constructor written as it stands, an operator of
-/// arithmetic over such parts, and a block that is only its value, one
-/// of those. A loop over a stack of its own.
+/// number or a constructor written as it stands, and an operator of
+/// arithmetic over such parts; a block that only groups is its value
+/// (`luminus_reduced`). A loop over a stack of its own.
 pub(crate) fn takes_its_type(check: &Walking<'_>, node: Node) -> bool {
     let statement = check.state.statement();
     let mut work = vec![node];
@@ -329,13 +313,6 @@ pub(crate) fn takes_its_type(check: &Walking<'_>, node: Node) -> bool {
             {
                 work.extend(operands.map(|(_, part)| part));
             }
-            Expression::Block {
-                mut items,
-                has_value: true,
-            } => match (items.next(), items.next()) {
-                (Some(value), None) => work.push(value),
-                _ => return false,
-            },
             _ => return false,
         }
     }
@@ -622,7 +599,6 @@ enum Sum {
 /// as the operators nest, on the stack that grows.
 fn leaves(check: &mut Walking<'_>, node: Node) -> Stopping<Sum> {
     let statement = check.state.statement();
-    let node = grouped(check, node);
     match statement.expression(node) {
         Expression::Operation { operands, level }
             if level != luminus_reduced::Level::Comparison =>

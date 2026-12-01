@@ -23,7 +23,8 @@
 //! through the form of its kind. A written node gives one node, but a
 //! written form merged into another gives the nodes of that form, each
 //! with it as its origin (`unnamed_constructor`, `lambda`, the crate's
-//! `CLAUDE.md`). A node made is closed, its subtree ended, once what it
+//! `CLAUDE.md`), and a block that only groups gives none: its value
+//! stands there (`grouped`). A node made is closed, its subtree ended, once what it
 //! holds is made. A node of the tree whose form does not fit its kind,
 //! which no tree holds outside an `Error`, is an `Error` node here.
 //!
@@ -308,6 +309,8 @@ struct Reduction<'tree> {
     texts_of_tokens: Map<syntax::Token, Text>,
     /// Where each written node stands in an operand, by its index.
     in_operand: Vec<InOperand>,
+    /// The parent of each written node, by its index.
+    parents: Vec<Option<syntax::Node>>,
     /// The nodes made from the written node in work that hold what is
     /// made after it, to close once its children are made.
     opened: Vec<usize>,
@@ -364,12 +367,16 @@ impl Nodes {
             },
             texts_of_tokens: Map::default(),
             in_operand: vec![InOperand::No; count],
+            parents: vec![None; count],
             opened: Vec::new(),
             tasks: Vec::new(),
             parameters: Map::default(),
             bodies: Map::default(),
         };
         for node in (0..count).map(syntax::Node::from_index) {
+            for child in statement.children(node) {
+                reduction.parents[child.index()] = Some(node);
+            }
             if statement.kind(node) == syntax::NodeKind::Operand {
                 for (position, child) in statement.children(node).enumerate() {
                     reduction.in_operand[child.index()] = match position {
@@ -417,6 +424,13 @@ impl Reduction<'_> {
             self.parameter(node);
             return;
         }
+        if let Some(value) = self.grouped(node) {
+            self.tasks.push(Task::Visit {
+                node: value,
+                pattern,
+            });
+            return;
+        }
         self.node(node);
         if self.statement.kind(node) == syntax::NodeKind::Lambda {
             self.lambda(node);
@@ -434,6 +448,76 @@ impl Reduction<'_> {
             self.tasks
                 .extend(patterns.into_iter().rev().map(Task::Binding));
         }
+    }
+
+    /// What a block grouped where it only groups: the value it ends in,
+    /// through the blocks of one value inside it, a loop over them.
+    ///
+    /// "A block with no statement inside an expression only groups"
+    /// (`language/values.md`, Hoisting): `{ e }` is `e` as an entry, an
+    /// item, an index, a count, the type or the default of a binder, a
+    /// statement or the value of a block, a scrutinee and an operand of an
+    /// operator. Where it does not only group it stays: "the body of a
+    /// function, a lambda, a branch or a loop is a block of its own" (the
+    /// same); a block under a mark is what the mark is on
+    /// (`language/syntax.md`, Grammar, A mark); a block whose value is a
+    /// `type`, marked or not, makes it one that nothing binds, which
+    /// belongs to no module (`language/syntax.md`, Inductive types, A
+    /// `type` inside another value); an entry with no name that is a bare
+    /// name names the field of that name (Application), where `{ x }` is a
+    /// value. And a block that is the whole value of a definition, a
+    /// binding or a write, or the whole type a definition declares, is in
+    /// no expression, and the text gives that whole value rules of its
+    /// own: `static` stands only as the whole value of a definition at the
+    /// top level (`language/values.md`, Constants and keys), `alloca`'s
+    /// local is the name of the binding it is the whole value of
+    /// (`language/library.md`), and a declared function type as written is
+    /// read as the body is (`language/syntax.md`, Termination).
+    fn grouped(&self, block: syntax::Node) -> Option<syntax::Node> {
+        use syntax::{Expression, NodeKind as Written};
+        let statement = self.statement;
+        let value_of = |node: syntax::Node| match statement.expression(node) {
+            Expression::Block {
+                mut items,
+                has_value: true,
+            } if statement.kind(node) == Written::Block => match (items.next(), items.next()) {
+                (Some(value), None) => Some(value),
+                _ => None,
+            },
+            _ => None,
+        };
+        let mut value = value_of(block)?;
+        while let Some(inner) = value_of(value) {
+            value = inner;
+        }
+        let parent = self.parents[block.index()]?;
+        let under = match statement.expression(value) {
+            Expression::Marked { operand, .. } => operand,
+            _ => value,
+        };
+        if statement.kind(under) == Written::Type {
+            return None;
+        }
+        let first = statement.children(parent).next() == Some(block);
+        let fits = match statement.kind(parent) {
+            Written::Entry
+            | Written::List
+            | Written::Array
+            | Written::Index
+            | Written::Binder
+            | Written::Given
+            | Written::Block
+            | Written::Product
+            | Written::Sum
+            | Written::Comparison => true,
+            // A scrutinee, not a branch.
+            Written::Match => first,
+            Written::Call | Written::Tuple | Written::UnnamedConstructor => {
+                statement.kind(value) != Written::Name
+            }
+            _ => false,
+        };
+        fits.then_some(value)
     }
 
     /// A lambda reads a pattern among its parameters as a parameter of a

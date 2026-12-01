@@ -14,7 +14,9 @@
 //! among the parameters of a lambda, more than a name or `_`, is a
 //! parameter of a name nobody wrote, `(1)`, `(2)`, ... in the order of
 //! the statement, and at the head of the body the binding of the pattern
-//! to that name (`lambdas`).
+//! to that name (`lambdas`). A block of one value and no statement, where
+//! it only groups, gives no node: what stands there is its value
+//! (`groups`).
 //!
 //! Time: O(the nodes of the files).
 
@@ -49,13 +51,18 @@ fn unnamed(statement: syntax::Statement<'_>, node: syntax::Node) -> bool {
 /// The children of a written node as the reduced node made from it
 /// holds them: `.(entries)` after an operand is two nodes, a constructor
 /// and the `Call` of its entries.
-fn reduced_children(statement: syntax::Statement<'_>, node: syntax::Node) -> Vec<usize> {
+fn reduced_children(
+    statement: syntax::Statement<'_>,
+    node: syntax::Node,
+    stand: &[usize],
+) -> Vec<usize> {
+    let standing = |node: syntax::Node| stand[node.index()];
     let operand = statement.kind(node) == syntax::NodeKind::Operand;
     let mut children = Vec::new();
     for child in statement.children(node) {
-        children.push(child.index());
+        children.push(standing(child));
         if operand && unnamed(statement, child) {
-            children.push(child.index());
+            children.push(standing(child));
         }
     }
     children
@@ -63,8 +70,13 @@ fn reduced_children(statement: syntax::Statement<'_>, node: syntax::Node) -> Vec
 
 /// The pattern an operand is: a constructor and the `Call` of its
 /// fields, or none.
-fn written_operand_pattern(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
-    let list = |children: syntax::Children<'_>| nodes(children.map(syntax::Node::index));
+fn written_operand_pattern(
+    statement: syntax::Statement<'_>,
+    node: syntax::Node,
+    stand: &[usize],
+) -> String {
+    let standing = |node: syntax::Node| stand[node.index()];
+    let list = |children: syntax::Children<'_>| nodes(children.map(standing));
     let mut children = statement.children(node);
     let (Some(primary), Some(call)) = (children.next(), children.next()) else {
         return "error".to_owned();
@@ -84,10 +96,11 @@ fn written_operand_pattern(statement: syntax::Statement<'_>, node: syntax::Node)
 
 /// The forms of a node of the syntax tree that its kind is read by,
 /// written out as the reduced node made from it reads them.
-fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
+fn written(statement: syntax::Statement<'_>, node: syntax::Node, stand: &[usize]) -> String {
+    let standing = |node: syntax::Node| stand[node.index()];
     use syntax::{BinderForm, Expression, NodeKind, Pattern, Postfix, StatementForm};
     let text = |token: syntax::Token| statement.token_text(token).to_owned();
-    let list = |children: syntax::Children<'_>| nodes(children.map(syntax::Node::index));
+    let list = |children: syntax::Children<'_>| nodes(children.map(standing));
     let mut out = String::new();
     let kind = statement.kind(node);
     match kind {
@@ -107,8 +120,8 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
                     "definition {:?} {public} {} {:?} {}",
                     attributes.map(list),
                     text(name),
-                    declared_type.map(syntax::Node::index),
-                    value.index()
+                    declared_type.map(standing),
+                    standing(value)
                 ),
                 StatementForm::Declaration {
                     public,
@@ -117,7 +130,7 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
                 } => format!(
                     "declaration {public} {} {}",
                     text(name),
-                    declared_type.index()
+                    standing(declared_type)
                 ),
                 StatementForm::External {
                     attributes,
@@ -129,7 +142,7 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
                     "external {:?} {public} {} {} {:?}",
                     attributes.map(list),
                     text(name),
-                    declared_type.index(),
+                    standing(declared_type),
                     symbol.map(text)
                 ),
                 StatementForm::Binding {
@@ -138,14 +151,14 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
                     exits,
                 } => format!(
                     "binding {} {} {:?}",
-                    pattern.index(),
-                    value.index(),
+                    standing(pattern),
+                    standing(value),
                     exits.map(list)
                 ),
                 StatementForm::Write { name, steps, value } => {
-                    format!("write {} {} {}", text(name), list(steps), value.index())
+                    format!("write {} {} {}", text(name), list(steps), standing(value))
                 }
-                StatementForm::Expression(value) => format!("expression {}", value.index()),
+                StatementForm::Expression(value) => format!("expression {}", standing(value)),
                 StatementForm::Error => "error".to_owned(),
             };
             writeln!(out, "statement {form}").unwrap();
@@ -163,7 +176,7 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
                 Postfix::Dereference => "dereference".to_owned(),
                 Postfix::Pointer => "pointer".to_owned(),
                 Postfix::Break => "break".to_owned(),
-                Postfix::Index(index) => format!("index {}", index.index()),
+                Postfix::Index(index) => format!("index {}", standing(index)),
                 Postfix::UnnamedConstructor(_) | Postfix::Error => "error".to_owned(),
             };
             writeln!(out, "postfix {form}").unwrap();
@@ -175,7 +188,7 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
                 "entry {} {:?} {}",
                 entry.public,
                 entry.name.map(text),
-                entry.value.index()
+                standing(entry.value)
             )
             .unwrap();
         }
@@ -188,14 +201,12 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
                 } => format!(
                     "binder {} {} {:?}",
                     text(name),
-                    declared_type.index(),
-                    default.map(syntax::Node::index)
+                    standing(declared_type),
+                    default.map(standing)
                 ),
-                BinderForm::Given { name, default } => format!(
-                    "given {} {:?}",
-                    text(name),
-                    default.map(syntax::Node::index)
-                ),
+                BinderForm::Given { name, default } => {
+                    format!("given {} {:?}", text(name), default.map(standing))
+                }
                 BinderForm::Variadic => "variadic".to_owned(),
                 BinderForm::Error => "error".to_owned(),
             };
@@ -209,7 +220,7 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
                 constructor.public,
                 constructor.name.map(text),
                 constructor.fields.map(list),
-                constructor.result.map(syntax::Node::index)
+                constructor.result.map(standing)
             )
             .unwrap();
         }
@@ -226,7 +237,7 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
         NodeKind::Branch => {
             let branch = statement
                 .branch(node)
-                .map(|branch| (branch.pattern.index(), branch.body.index()));
+                .map(|branch| (standing(branch.pattern), standing(branch.body)));
             writeln!(out, "branch {branch:?}").unwrap();
         }
         NodeKind::Error
@@ -253,12 +264,12 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
                     lowest,
                     constant,
                     operand,
-                } => format!("marked {mark:?} {lowest} {constant} {}", operand.index()),
+                } => format!("marked {mark:?} {lowest} {constant} {}", standing(operand)),
                 Expression::Operand { primary, .. } => {
-                    let children = reduced_children(statement, node);
+                    let children = reduced_children(statement, node, stand);
                     format!(
                         "operand {} {}",
-                        primary.index(),
+                        standing(primary),
                         nodes(children.into_iter().skip(1))
                     )
                 }
@@ -266,7 +277,7 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
                 Expression::Tuple { entries } => format!("tuple {}", list(entries)),
                 Expression::List { items } => format!("list {}", list(items)),
                 Expression::Array { item, count } => {
-                    format!("array {} {}", item.index(), count.index())
+                    format!("array {} {}", standing(item), standing(count))
                 }
                 Expression::Block { items, has_value } => {
                     format!("block {} {has_value}", list(items))
@@ -287,11 +298,7 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
                     result,
                     body: None,
                     ..
-                } => format!(
-                    "function type {} {:?}",
-                    list(binders),
-                    result.map(syntax::Node::index)
-                ),
+                } => format!("function type {} {:?}", list(binders), result.map(standing)),
                 Expression::Function {
                     name,
                     binders,
@@ -301,16 +308,16 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
                     "function {:?} {} {:?} {}",
                     name.map(text),
                     list(binders),
-                    result.map(syntax::Node::index),
-                    body.index()
+                    result.map(standing),
+                    standing(body)
                 ),
                 Expression::Lambda { parameters, body } => {
-                    format!("lambda {} {}", list(parameters), body.index())
+                    format!("lambda {} {}", list(parameters), standing(body))
                 }
                 Expression::Match {
                     scrutinee,
                     branches,
-                } => format!("match {} {}", scrutinee.index(), list(branches)),
+                } => format!("match {} {}", standing(scrutinee), list(branches)),
                 Expression::Loop {
                     name,
                     invariants,
@@ -320,11 +327,11 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
                     "loop {} {:?} {unbounded} {}",
                     text(name),
                     invariants.map(list),
-                    body.index()
+                    standing(body)
                 ),
                 Expression::Operation { level, operands } => {
                     let operands: Vec<String> = operands
-                        .map(|(operator, operand)| format!("{operator:?} {}", operand.index()))
+                        .map(|(operator, operand)| format!("{operator:?} {}", standing(operand)))
                         .collect();
                     format!("operation {level:?} {}", operands.join(", "))
                 }
@@ -334,7 +341,7 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
         }
     }
     let pattern = match kind {
-        NodeKind::Operand => Some(written_operand_pattern(statement, node)),
+        NodeKind::Operand => Some(written_operand_pattern(statement, node, stand)),
         NodeKind::Name
         | NodeKind::Hole
         | NodeKind::Constructor
@@ -349,7 +356,7 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
             Pattern::UnnamedConstructor { fields } => format!("unnamed {}", list(fields)),
             Pattern::Tuple { fields } => format!("tuple {}", list(fields)),
             Pattern::Alternatives(sides) => format!("alternatives {}", list(sides)),
-            Pattern::As { pattern, name } => format!("as {} {}", pattern.index(), text(name)),
+            Pattern::As { pattern, name } => format!("as {} {}", standing(pattern), text(name)),
             Pattern::Error => "error".to_owned(),
         }),
         _ => None,
@@ -360,7 +367,7 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
     writeln!(
         out,
         "children {}",
-        nodes(reduced_children(statement, node).into_iter())
+        nodes(reduced_children(statement, node, stand).into_iter())
     )
     .unwrap();
     // A number, a float and a string are one kind, a literal; a function
@@ -388,12 +395,14 @@ fn expected(
     statement: syntax::Statement<'_>,
     node: syntax::Node,
     in_operand: Option<bool>,
+    stand: &[usize],
 ) -> Vec<String> {
+    let standing = |node: syntax::Node| stand[node.index()];
     if !unnamed(statement, node) {
-        return vec![written(statement, node)];
+        return vec![written(statement, node, stand)];
     }
-    let entries = nodes(statement.children(node).map(syntax::Node::index));
-    let at = node.index();
+    let entries = nodes(statement.children(node).map(standing));
+    let at = standing(node);
     let constructor =
         "expression constructor None\npattern error\nchildren []\nkind Constructor\n".to_owned();
     let call = format!("postfix call {entries}\nchildren {entries}\nkind Call\n");
@@ -414,6 +423,70 @@ fn expected(
             call,
         ],
     }
+}
+
+/// What stands for each written node in the reduced statement, by its
+/// index: itself, or for a block of one value and no statement where it
+/// only groups, the value it ends in through the blocks of one value
+/// inside it. A group is an entry, an item, an index, a count, a binder's
+/// type or default, a statement or the value of a block, a scrutinee or
+/// an operand of an operator, but a block whose value is a `type`, marked
+/// or not, and a bare name as an entry with no name.
+fn groups(statement: syntax::Statement<'_>) -> Vec<usize> {
+    use syntax::{Expression, NodeKind};
+    let count = statement.node_count();
+    let mut parents = vec![None; count];
+    for node in (0..count).map(syntax::Node::from_index) {
+        for child in statement.children(node) {
+            parents[child.index()] = Some(node);
+        }
+    }
+    let value_of = |node: syntax::Node| match statement.expression(node) {
+        Expression::Block {
+            mut items,
+            has_value: true,
+        } if statement.kind(node) == NodeKind::Block => match (items.next(), items.next()) {
+            (Some(value), None) => Some(value),
+            _ => None,
+        },
+        _ => None,
+    };
+    let mut stand: Vec<usize> = (0..count).collect();
+    for block in (0..count).map(syntax::Node::from_index) {
+        let (Some(mut value), Some(parent)) = (value_of(block), parents[block.index()]) else {
+            continue;
+        };
+        while let Some(inner) = value_of(value) {
+            value = inner;
+        }
+        let under = match statement.expression(value) {
+            Expression::Marked { operand, .. } => operand,
+            _ => value,
+        };
+        let first = statement.children(parent).next() == Some(block);
+        let groups = statement.kind(under) != NodeKind::Type
+            && match statement.kind(parent) {
+                NodeKind::Entry
+                | NodeKind::List
+                | NodeKind::Array
+                | NodeKind::Index
+                | NodeKind::Binder
+                | NodeKind::Given
+                | NodeKind::Block
+                | NodeKind::Product
+                | NodeKind::Sum
+                | NodeKind::Comparison => true,
+                NodeKind::Match => first,
+                NodeKind::Call | NodeKind::Tuple | NodeKind::UnnamedConstructor => {
+                    statement.kind(value) != NodeKind::Name
+                }
+                _ => false,
+            };
+        if groups {
+            stand[block.index()] = value.index();
+        }
+    }
+    stand
 }
 
 /// The patterns among the parameters of the lambdas of a statement, each
@@ -791,12 +864,17 @@ fn every_node_reads_the_forms_of_its_written_node() {
                 }
             }
             let (names, bodies) = lambdas(statement);
+            let stand = groups(statement);
             for node in (0..statement.node_count()).map(syntax::Node::from_index) {
                 let reduced: Vec<String> = made[node.index()]
                     .iter()
                     .map(|&made| reduced(reduced_statement, made))
                     .collect();
-                let mut expected = expected(statement, node, in_operand[node.index()]);
+                let mut expected = match stand[node.index()] == node.index() {
+                    true => expected(statement, node, in_operand[node.index()], &stand),
+                    // A group gives no node.
+                    false => Vec::new(),
+                };
                 if let Some(name) = &names[node.index()] {
                     expected = parameter(expected, name, node.index());
                 }

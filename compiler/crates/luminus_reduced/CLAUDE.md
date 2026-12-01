@@ -55,6 +55,12 @@ The forms merged:
   binding of the pattern to that name: `function (.(a, b)) { body }` is
   `function ((1)) { .(a, b) = (1); body }`. A lambda's parameters are
   names and `_`.
+- A block of one value and no statement, where it only groups, is its
+  value: `{ e }` gives the nodes of `e` alone (`nodes.rs`, `grouped`,
+  which says where). A body, a block under a mark, a block whose value
+  is a `type`, a bare name as an entry with no name, and a block that is
+  the whole value of a definition, a binding or a write, or the whole
+  type a definition declares, keep the block.
 
 A test of the crate reads each node of the library, the examples and the
 tests through the forms its kind is read by, both in the tree and in the

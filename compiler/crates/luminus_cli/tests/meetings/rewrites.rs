@@ -461,8 +461,17 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
         for node in (0..reduced_statement.node_count()).map(luminus_reduced::Node::from_index) {
             made[origin.written_node(node).index()].get_or_insert(node);
         }
-        let as_reduced = |node: luminus_syntax::Node| {
-            made[node.index()].expect("every written node gives a reduced node")
+        // A block that only groups gives no node: its value stands for it.
+        let as_reduced = |mut node: luminus_syntax::Node| loop {
+            match made[node.index()] {
+                Some(reduced) => break reduced,
+                None => {
+                    node = statement
+                        .children(node)
+                        .next()
+                        .expect("a written node that gives no node is a group of its value");
+                }
+            }
         };
         let tracked = tracked_bodies(statement);
         let top_value = match statement.statement(statement.root()) {

@@ -1572,7 +1572,8 @@ one, which the checker reads by one path (`luminus_reduced`,
 its entries the call after it; a literal is one form, with its kind; a
 function with no body is a function type; a pattern among the
 parameters of a lambda is a parameter of a name nobody wrote, bound to
-the pattern at the head of the body. Where a node or a name was written is
+the pattern at the head of the body; a block that only groups is its
+value. Where a node or a name was written is
 its origin, a table beside the nodes, which what reports reads: a node
 made of a merged form has as its origin the written node it was made
 from. The checker groups statements into
