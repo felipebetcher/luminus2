@@ -150,9 +150,56 @@ enum Data {
     ReadOnly,
 }
 
-/// The value a place holds, where a value is expected.
-pub(crate) fn read(check: &mut Walking<'_>, node: Node, place: Place) -> Stopping<Typed> {
-    match reach(check, node, place, Use::Read)? {
+/// A field step after what stands for a type, where the walk of a place
+/// stops: it names a constructor of that type (`language/syntax.md`,
+/// Application, A constructor with its type), and the steps after it are
+/// of the value that constructor builds.
+pub(crate) struct Named {
+    /// What stands before the dot.
+    pub(crate) type_: Typed,
+    pub(crate) name: Name,
+    pub(crate) rest: Vec<(Step, Subject)>,
+}
+
+/// What the walk of a place reaches: where it stands, or a field step
+/// after what stands for a type.
+enum Reached {
+    At(At),
+    Named(Named),
+}
+
+/// What an operand reads of a place: its value or its address, or the
+/// first field step of it after what stands for a type.
+pub(crate) enum Read {
+    Typed(Typed),
+    Named(Named),
+}
+
+/// The value a place holds, where a value is expected, or the first field
+/// step of it after what stands for a type.
+pub(crate) fn read_or_named(check: &mut Walking<'_>, node: Node, place: Place) -> Stopping<Read> {
+    match reach(check, node, place, Use::Read, true)? {
+        Reached::At(at) => read_at(check, node, at).map(Read::Typed),
+        Reached::Named(named) => Ok(Read::Named(named)),
+    }
+}
+
+/// The address of a place, or the first field step of it after what
+/// stands for a type.
+pub(crate) fn address_or_named(
+    check: &mut Walking<'_>,
+    node: Node,
+    place: Place,
+) -> Stopping<Read> {
+    match reach(check, node, place, Use::Address, true)? {
+        Reached::At(at) => address_at(check, node, at).map(Read::Typed),
+        Reached::Named(named) => Ok(Read::Named(named)),
+    }
+}
+
+/// The value where a walk stands.
+fn read_at(check: &mut Walking<'_>, node: Node, at: At) -> Stopping<Typed> {
+    match at {
         At::Value(value) | At::Constant { value, .. } => Ok(value),
         At::Cell(at) => read_cell(check, node, at),
         At::Packed(at) => {
@@ -171,9 +218,10 @@ fn packing(check: &mut Walking<'_>, node: Node, role: Role, value: Typed) -> Sto
     crate::expression::call_written(check, node, function, vec![(Some("item"), item)])
 }
 
-/// The address of a place, `.pointer` (LUS2038 where it is no place).
-pub(crate) fn address(check: &mut Walking<'_>, node: Node, place: Place) -> Stopping<Typed> {
-    match reach(check, node, place, Use::Address)? {
+/// The address where a walk stands, `.pointer` (LUS2038 where it is no
+/// place).
+fn address_at(check: &mut Walking<'_>, node: Node, at: At) -> Stopping<Typed> {
+    match at {
         At::Cell(at) | At::Packed(at) => Ok(at),
         At::Element(at, index, data) => element_address(check, node, at, index, data),
         At::Constant { name, fields, .. } => constant_cell(check, node, name, &fields),
@@ -195,7 +243,10 @@ pub(crate) fn write(
     {
         return crate::records::path_written(check, item, local, &fields, value);
     }
-    match reach(check, item, place, Use::Write)? {
+    let Reached::At(at) = reach(check, item, place, Use::Write, false)? else {
+        return Err(luminus_rules::Wrong::malformed().into());
+    };
+    match at {
         At::Cell(at) => write_cell(check, item, at, value, false),
         At::Packed(at) => write_cell(check, item, at, value, true),
         At::Element(at, index, _) => element_written(check, item, at, index, value),
@@ -226,8 +277,15 @@ fn fields_held(
     Ok(own_address(check, local, &path)?.then_some(fields))
 }
 
-/// Walks the steps of a place.
-fn reach(check: &mut Walking<'_>, node: Node, place: Place, used: Use) -> Stopping<At> {
+/// Walks the steps of a place. Where `named` stops, a field step after
+/// what stands for a type stops the walk (`Named`).
+fn reach(
+    check: &mut Walking<'_>,
+    node: Node,
+    place: Place,
+    used: Use,
+    named: bool,
+) -> Stopping<Reached> {
     let erased = check.position_here().erased();
     let mut steps = place.steps.into_iter().peekable();
     let mut at = match place.root {
@@ -267,10 +325,25 @@ fn reach(check: &mut Walking<'_>, node: Node, place: Place, used: Use) -> Stoppi
             }
         },
     };
-    for (step, subject) in steps {
+    while let Some((step, subject)) = steps.next() {
+        if named
+            && let Step::Field(name) = step
+            && let At::Value(value) | At::Constant { value, .. } = &at
+            && crate::expression::stands_for_a_type(check, value)?
+        {
+            let (At::Value(value) | At::Constant { value, .. }) = at else {
+                return Err(luminus_rules::Wrong::malformed().into());
+            };
+            let (type_, _) = crate::front::named_in_front(check, node, subject.began(), value)?;
+            return Ok(Reached::Named(Named {
+                type_,
+                name,
+                rest: steps.collect(),
+            }));
+        }
         at = taken(check, node, at, step, subject, used, erased)?;
     }
-    Ok(at)
+    Ok(Reached::At(at))
 }
 
 /// One step of the walk.

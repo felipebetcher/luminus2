@@ -1642,46 +1642,6 @@ pub(crate) fn operand<'s>(
     while let Some(postfix) = postfixes.next() {
         let subject = subjects.pop().expect("one subject for each postfix");
         if let Some(step) = PlaceStep::of(postfix) {
-            // A field of what stands for a type names a constructor of it.
-            let mut subject = subject;
-            let constant = match root {
-                Root::Constant { name, .. } => Some(name),
-                _ => None,
-            };
-            if let (PlaceStep::Field(name), true) = (step, steps.is_empty())
-                && let Root::Value(typed) | Root::Constant { value: typed, .. } = root
-            {
-                let (typed, in_front) =
-                    crate::front::named_in_front(check, node, subject.began(), typed)?;
-                // A part bound in front is read by its name, in a subject
-                // of its own (`places.rs`, `taken`).
-                if in_front {
-                    subject = check.subject();
-                }
-                if stands_for_a_type(check, &typed)? {
-                    let entries = postfixes.next_if(|next| matches!(next, Postfix::Call(_)));
-                    if entries.is_some() {
-                        subjects.pop();
-                    }
-                    let entries = entries.and_then(|entries| match entries {
-                        Postfix::Call(entries) => Some(entries),
-                        _ => None,
-                    });
-                    let type_ = former_applied(check, primary, typed)?;
-                    root = Root::Value(construct(
-                        check,
-                        node,
-                        type_,
-                        Which::Name(Some(name)),
-                        entries,
-                    )?);
-                    continue;
-                }
-                root = match constant {
-                    Some(name) => Root::Constant { value: typed, name },
-                    None => Root::Value(typed),
-                };
-            }
             steps.push((step, subject));
             continue;
         }
@@ -1690,18 +1650,34 @@ pub(crate) fn operand<'s>(
             steps: std::mem::take(&mut steps),
         };
         let typed = match postfix {
-            Postfix::Pointer => crate::places::address(check, node, place)?,
+            Postfix::Pointer => {
+                let read = |check: &mut Walking<'s>, place| {
+                    crate::places::address_or_named(check, node, place)
+                };
+                before_the_postfix(check, (node, primary), place, None, read)?.0
+            }
             Postfix::Call(entries) => {
-                let typed = crate::places::read(check, node, place)?;
-                let typed = named(check, node, subject.began(), typed)?;
-                call(check, node, typed, subject, entries)?
+                let read = |check: &mut Walking<'s>, place| {
+                    crate::places::read_or_named(check, node, place)
+                };
+                match before_the_postfix(check, (node, primary), place, Some(entries), read)? {
+                    // The call was the entries of a constructor.
+                    (built, true) => built,
+                    (typed, false) => {
+                        let typed = named(check, node, subject.began(), typed)?;
+                        call(check, node, typed, subject, entries)?
+                    }
+                }
             }
             // `.(` after an operand names the constructor with no name of
             // the type on its left, whatever stands there: a step with no
             // name is no field (`language/syntax.md`, Grammar, `.`). Its
             // entries are the call after it.
             Postfix::Constructor => {
-                let typed = crate::places::read(check, node, place)?;
+                let read = |check: &mut Walking<'s>, place| {
+                    crate::places::read_or_named(check, node, place)
+                };
+                let (typed, _) = before_the_postfix(check, (node, primary), place, None, read)?;
                 let typed = named(check, node, subject.began(), typed)?;
                 let entries = match postfixes.next_if(|next| matches!(next, Postfix::Call(_))) {
                     Some(Postfix::Call(entries)) => {
@@ -1736,13 +1712,50 @@ pub(crate) fn operand<'s>(
         };
         root = Root::Value(typed);
     }
-    crate::places::read(check, node, Place { root, steps })
+    let read = |check: &mut Walking<'s>, place| crate::places::read_or_named(check, node, place);
+    Ok(before_the_postfix(check, (node, primary), Place { root, steps }, None, read)?.0)
+}
+
+/// What stands before a postfix of an operand, as `read` reaches its
+/// place, and whether the call given was taken. A field step after what
+/// stands for a type names a constructor of it, as `.(` does on the one
+/// path of a constructor with its type (`language/syntax.md`, Application,
+/// A constructor with its type): its entries are the call after it where
+/// the step is the last before the call, and the steps after it are of
+/// the value built. A loop over the constructors named along the place.
+fn before_the_postfix<'s>(
+    check: &mut Walking<'s>,
+    (node, primary): (Node, Node),
+    mut place: Place,
+    mut call: Option<Children<'s>>,
+    read: impl Fn(&mut Walking<'s>, Place) -> Stopping<crate::places::Read>,
+) -> Stopping<(Typed, bool)> {
+    loop {
+        let named = match read(check, place)? {
+            crate::places::Read::Typed(typed) => return Ok((typed, false)),
+            crate::places::Read::Named(named) => named,
+        };
+        let entries = match named.rest.is_empty() {
+            true => call.take(),
+            false => None,
+        };
+        let taken = entries.is_some();
+        let type_ = former_applied(check, primary, named.type_)?;
+        let built = construct(check, node, type_, Which::Name(Some(named.name)), entries)?;
+        if taken {
+            return Ok((built, true));
+        }
+        place = Place {
+            root: Root::Value(built),
+            steps: named.rest,
+        };
+    }
 }
 
 /// Whether what stands before a dot is a type, so that the dot names a
 /// constructor of it: its type is a sort, or it is the former of a `type`.
 /// Anything else is a value, and the dot reads a field of it.
-fn stands_for_a_type(check: &mut Walking<'_>, typed: &Typed) -> Stopping<bool> {
+pub(crate) fn stands_for_a_type(check: &mut Walking<'_>, typed: &Typed) -> Stopping<bool> {
     if luminus_checker_asking::shapes::kind(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,

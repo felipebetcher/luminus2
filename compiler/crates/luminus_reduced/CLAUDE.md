@@ -43,7 +43,7 @@ The forms merged:
   is the operand of `T`, a `ConstructorStep`, the constructor with no
   name of the type on its left, and the `Call`. `T.Some(x)` is a
   `Field` and a `Call`: only the checker tells a field from a
-  constructor.
+  constructor, by what stands before the dot, at any step.
 - A literal is `Literal`, with its kind, a number, a float or a string,
   and its text. A reader asks the kind only where the kinds differ.
 - A `function` with no body is `FunctionType`, which has no label, and a
