@@ -80,7 +80,7 @@ impl<'s> Converting<'s> {
                 given.push(
                     self.state()
                         .region()
-                        .value(run.start() + position)
+                        .argument(*run, position)
                         .ok_or(Wrong::malformed())?,
                 );
             }
@@ -138,7 +138,7 @@ impl<'s> Converting<'s> {
             arguments.push(
                 self.state()
                     .region()
-                    .value(given.start() + position)
+                    .argument(given, position)
                     .ok_or(Wrong::malformed())?,
             );
         }
@@ -502,7 +502,7 @@ impl<'s> Converting<'s> {
             } => Ok(self
                 .state()
                 .region()
-                .value(arguments.start() + parameters + position)),
+                .argument(arguments, parameters + position)),
         }
     }
 

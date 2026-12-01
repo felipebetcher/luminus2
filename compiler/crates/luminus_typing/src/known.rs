@@ -79,7 +79,7 @@ impl<'s> Typing<'s> {
             Instruction::Sequential { at } => {
                 let given = self.given(telescope);
                 (u32::from(at) < given.count())
-                    .then(|| self.state().region().value(given.start() + u32::from(at)))
+                    .then(|| self.state().region().argument(given, u32::from(at)))
                     .flatten()
             }
             Instruction::Atomic | Instruction::Observation | Instruction::Resolution => None,

@@ -326,7 +326,7 @@ impl<'s> Converting<'s> {
         let type_ = self
             .state()
             .region()
-            .value(given.start())
+            .argument(given, 0)
             .ok_or(Wrong::malformed())?;
         let Some(words) = self.layout_words(node)? else {
             return Ok(None);
@@ -354,7 +354,7 @@ impl<'s> Converting<'s> {
         let type_ = self
             .state()
             .region()
-            .value(run.start())
+            .argument(*run, 0)
             .ok_or(Wrong::malformed())?;
         let Some(words) = self.layout_words(member)? else {
             return Ok(None);
@@ -371,7 +371,7 @@ impl<'s> Converting<'s> {
                 check
                     .state()
                     .region()
-                    .value(given.start() + at)
+                    .argument(given, at)
                     .ok_or(Wrong::malformed())
             };
             match (table, given.count()) {
@@ -828,7 +828,7 @@ impl<'s> Converting<'s> {
             check
                 .state()
                 .region()
-                .value(given.start() + at)
+                .argument(given, at)
                 .ok_or(Wrong::malformed())
         };
         match self.known_name(global) {
@@ -1223,7 +1223,7 @@ impl<'s> Converting<'s> {
                         work.push(
                             self.state()
                                 .region()
-                                .value(given.start() + position)
+                                .argument(given, position)
                                 .ok_or(Wrong::malformed())?,
                         );
                     }

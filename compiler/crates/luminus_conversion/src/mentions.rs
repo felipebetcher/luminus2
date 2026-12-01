@@ -516,7 +516,7 @@ impl<'s> Converting<'s> {
     ) -> Result<Mentions, Wrong> {
         let mut mentions = Mentions::No;
         for position in from..arguments.count() {
-            let Some(value) = self.state().region().value(arguments.start() + position) else {
+            let Some(value) = self.state().region().argument(arguments, position) else {
                 continue;
             };
             let under = under_constructors && position >= fields_from;

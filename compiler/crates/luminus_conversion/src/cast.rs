@@ -137,14 +137,10 @@ impl<'s> Converting<'s> {
         Ok(
             match self.cast_constructor(left, right, (from, to), node.value())? {
                 Some(Constructed::AtAnotherIndex(fields)) => {
-                    let field = fields
-                        .start()
-                        .checked_add(field)
-                        .ok_or(Wrong::malformed())?;
-                    if field >= fields.start() + fields.count() {
+                    if field >= fields.count() {
                         return Err(Wrong::malformed());
                     }
-                    self.state().region().value(field)
+                    self.state().region().argument(fields, field)
                 }
                 Some(Constructed::Whole(_)) | None => None,
             },
@@ -196,7 +192,7 @@ impl<'s> Converting<'s> {
             let seen = self.cast_value(source, target, projected);
             self.give(&mut from, projected)?;
             self.give(&mut to, seen)?;
-            self.state_mut().values().give(fields.start() + field, seen);
+            self.state_mut().values().give(fields, field, seen);
         }
         Ok(Some(self.state_mut().values().tuple(fields)))
     }
@@ -237,17 +233,19 @@ impl<'s> Converting<'s> {
                     let given = constructor.arguments().unwrap_or(Arguments::NONE);
                     let arguments = self.state_mut().values().reserve((count + fields) as usize);
                     for parameter in 0..count {
-                        let at = self.state().region().value(given.start() + parameter);
-                        self.state_mut()
-                            .values()
-                            .give(arguments.start() + parameter, at.ok_or(Wrong::malformed())?);
+                        let at = self.state().region().argument(given, parameter);
+                        self.state_mut().values().give(
+                            arguments,
+                            parameter,
+                            at.ok_or(Wrong::malformed())?,
+                        );
                     }
                     for field in 0..fields {
                         let projected =
                             self.evaluating(|machine, work| machine.project(work, value, field))?;
                         self.state_mut()
                             .values()
-                            .give(arguments.start() + count + field, projected);
+                            .give(arguments, count + field, projected);
                     }
                     let arguments = (count + fields > 0).then_some(arguments);
                     (
@@ -272,9 +270,10 @@ impl<'s> Converting<'s> {
         let (target, _) = self.fields_of(to, at_to)?;
         let arguments = self.state_mut().values().reserve(given.count() as usize);
         for parameter in 0..parameters {
-            let of_type = self.state().region().value(seen_at.start() + parameter);
+            let of_type = self.state().region().argument(seen_at, parameter);
             self.state_mut().values().give(
-                arguments.start() + parameter,
+                arguments,
+                parameter,
                 of_type.ok_or(Wrong::malformed())?,
             );
         }
@@ -282,14 +281,12 @@ impl<'s> Converting<'s> {
             (Some(mut source), Some(mut target)) => {
                 for field in parameters..given.count() {
                     let (before, after) = (self.parameter(&source)?, self.parameter(&target)?);
-                    let held = self.state().region().value(given.start() + field);
+                    let held = self.state().region().argument(given, field);
                     let held = held.ok_or(Wrong::malformed())?;
                     let seen = self.cast_value(before, after, held);
                     self.give(&mut source, held)?;
                     self.give(&mut target, seen)?;
-                    self.state_mut()
-                        .values()
-                        .give(arguments.start() + field, seen);
+                    self.state_mut().values().give(arguments, field, seen);
                 }
                 Some(self.result(&target)?)
             }
@@ -306,9 +303,12 @@ impl<'s> Converting<'s> {
                 }
             };
             if !self.converts_as_it_stands(gives, to_type)? {
-                return Ok(
-                    result.map(|_| Constructed::AtAnotherIndex(arguments.skipping(parameters)))
-                );
+                return match result {
+                    Some(_) => Ok(Some(Constructed::AtAnotherIndex(
+                        arguments.skipping(parameters).ok_or(Wrong::malformed())?,
+                    ))),
+                    None => Ok(None),
+                };
             }
         }
         // A constructor that takes nothing holds no arguments.
@@ -342,14 +342,12 @@ impl<'s> Converting<'s> {
         let back = self.state_mut().values().reserve(given.count() as usize);
         for position in 0..given.count() {
             let (source, target) = (self.parameter(&from)?, self.parameter(&to)?);
-            let argument = self.state().region().value(given.start() + position);
+            let argument = self.state().region().argument(given, position);
             let argument = argument.ok_or(Wrong::malformed())?;
             let seen = self.cast_value(target, source, argument);
             self.give(&mut to, argument)?;
             self.give(&mut from, seen)?;
-            self.state_mut()
-                .values()
-                .give(back.start() + position, seen);
+            self.state_mut().values().give(back, position, seen);
         }
         let (source, target) = (self.result(&from)?, self.result(&to)?);
         let result = self.evaluating(|machine, work| machine.applied(work, node.value(), back))?;

@@ -195,7 +195,7 @@ impl<'s> Converting<'s> {
             .map(|position| {
                 self.state()
                     .region()
-                    .value(given.start() + position)
+                    .argument(given, position)
                     .ok_or(Wrong::malformed())
             })
             .collect::<Result<_, _>>()?;

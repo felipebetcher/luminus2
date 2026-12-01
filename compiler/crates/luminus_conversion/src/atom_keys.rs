@@ -445,11 +445,7 @@ impl<'s> Converting<'s> {
         };
         let mut read = Vec::with_capacity(positions.len());
         for (place, position) in positions.into_iter().enumerate() {
-            let Some(argument) = self
-                .state()
-                .region()
-                .value(arguments.start() + place as u32)
-            else {
+            let Some(argument) = self.state().region().argument(arguments, place as u32) else {
                 read.push(keys.number(KeyPart::Unread));
                 continue;
             };

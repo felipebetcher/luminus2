@@ -207,7 +207,10 @@ impl<'s> Converting<'s> {
         };
         let (telescope, _) = self.fields_of(former, mention)?;
         // The constructor at the parameters of the type, its indices left.
-        let arguments = former.arguments().map(|given| given.first(parameters));
+        let arguments = former
+            .arguments()
+            .map(|given| given.first(parameters).ok_or(Wrong::malformed()))
+            .transpose()?;
         Ok(Some((
             Record {
                 telescope,
@@ -296,7 +299,7 @@ impl<'s> Converting<'s> {
             return self
                 .state()
                 .region()
-                .value(types.start() + field)
+                .argument(types, field)
                 .ok_or(Wrong::malformed());
         }
         let binder = self.next_binder(telescope)?;
@@ -317,10 +320,9 @@ impl<'s> Converting<'s> {
         if telescope.given == telescope.count {
             return Err(Wrong::ArgumentCount);
         }
-        let start = self.state().region()[telescope.frame].start();
         self.state_mut()
             .values()
-            .give(start + telescope.given, value);
+            .give_in_frame(telescope.frame, telescope.given, value);
         telescope.given += 1;
         Ok(())
     }
@@ -439,10 +441,10 @@ impl<'s> Converting<'s> {
                 .state_mut()
                 .values()
                 .rigid(constructor.at(given.filter(|given| given.count() > 0))),
-            None => self
-                .state_mut()
-                .values()
-                .tuple(given.map_or(Arguments::NONE, |given| given.skipping(before))),
+            None => self.state_mut().values().tuple(match given {
+                Some(given) => given.skipping(before).ok_or(Wrong::malformed())?,
+                None => Arguments::NONE,
+            }),
         }))
     }
 }

@@ -150,7 +150,7 @@ impl<'s> Converting<'s> {
         }
         self.state()
             .region()
-            .value(arguments.start() + position)
+            .argument(arguments, position)
             .ok_or(Wrong::malformed())
     }
 
@@ -192,7 +192,7 @@ impl<'s> Converting<'s> {
         let value = self
             .state()
             .region()
-            .value(node.start() + environment.visible() - 1)?;
+            .frame_value(frame, environment.visible() - 1)?;
         *environment = Environment::of(node.parent(), frame, environment.visible() - 1);
         Some(value)
     }

@@ -512,7 +512,12 @@ impl<'s> crate::evaluate::State<'s> {
     }
 }
 
-/// A run of values of the region: the arguments of a call.
+/// A run of values of the region: the arguments of a call. Its items
+/// and its parts are asked of it and of the region
+/// (`Region::argument`, `Region::arguments`, `first`, `skipping`,
+/// `last`): where it starts among the values of the region is the
+/// region's alone, so no reader adds a position to it and reads past
+/// its end.
 #[derive(Clone, Copy, Debug)]
 pub struct Arguments {
     pub(crate) start: u32,
@@ -520,36 +525,40 @@ pub struct Arguments {
 }
 
 impl Arguments {
-    /// The first `count` values of the run.
+    /// The first `count` values of the run; none where it holds fewer.
     #[inline]
     #[must_use]
-    pub fn first(self, count: u32) -> Self {
-        Self {
+    pub fn first(self, count: u32) -> Option<Self> {
+        (count <= self.count).then_some(Self {
             start: self.start,
             count,
-        }
+        })
     }
 
-    /// The values of the run past its first `count`.
+    /// The values of the run past its first `count`; none where it holds
+    /// fewer.
     #[inline]
     #[must_use]
-    pub fn skipping(self, count: u32) -> Self {
-        Self {
+    pub fn skipping(self, count: u32) -> Option<Self> {
+        Some(Self {
             start: self.start + count,
-            count: self.count - count,
-        }
+            count: self.count.checked_sub(count)?,
+        })
+    }
+
+    /// The last `count` values of the run, as the fields of a
+    /// constructor stand after the parameters of its type; none where
+    /// it holds fewer.
+    #[inline]
+    #[must_use]
+    pub fn last(self, count: u32) -> Option<Self> {
+        self.skipping(self.count.checked_sub(count)?)
     }
 
     #[inline]
     #[must_use]
     pub fn count(&self) -> u32 {
         self.count
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn start(&self) -> u32 {
-        self.start
     }
 }
 
@@ -1191,6 +1200,8 @@ impl SuspensionNode {
 #[derive(Clone, Copy, Debug)]
 pub struct FrameNode {
     pub(crate) parent: Environment,
+    /// The index of its first value among the values of the region:
+    /// the region's alone (`Region::frame_value`, `Values::give_in_frame`).
     pub(crate) start: u32,
     /// The binders whose values stand outside it: those of `parent`.
     /// The first value of the frame is the binder opened there.
@@ -1202,12 +1213,6 @@ impl FrameNode {
     #[must_use]
     pub fn parent(&self) -> Environment {
         self.parent
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn start(&self) -> u32 {
-        self.start
     }
 }
 
@@ -1563,9 +1568,23 @@ impl Values<'_> {
         self.0.reserve(count)
     }
 
+    /// Gives the value at a position of a run reserved (`reserve`).
+    ///
+    /// # Panics
+    ///
+    /// Past the end of the run, as an index past the end of a slice.
     #[inline]
-    pub fn give(&mut self, index: u32, value: Value) {
-        self.0.give(index, value)
+    pub fn give(&mut self, run: Arguments, position: u32, value: Value) {
+        assert!(position < run.count, "a value is given inside its run");
+        self.0.give(run.start + position, value)
+    }
+
+    /// Gives the value at a position of a frame (`frame`): the binder
+    /// opened there.
+    #[inline]
+    pub fn give_in_frame(&mut self, frame: Frame, position: u32, value: Value) {
+        let start = self.0.frames[frame.0].start;
+        self.0.give(start + position, value)
     }
 
     /// A tuple over a run of values.
@@ -1656,10 +1675,10 @@ impl Values<'_> {
         self.0.set_level(local, level)
     }
 
-    /// A frame over values that are in the region already.
+    /// A frame over a run of values that are in the region already.
     #[inline]
-    pub fn frame_over(&mut self, parent: Environment, start: u32) -> Frame {
-        self.0.frame_over(parent, start)
+    pub fn frame_over(&mut self, parent: Environment, values: Arguments) -> Frame {
+        self.0.frame_over(parent, values.start)
     }
 
     /// The found level of these parts: one part for each level, the one
@@ -2566,10 +2585,37 @@ impl Region {
         }
     }
 
-    /// The value at an index of a run, if it was given.
+    /// The value at an index of the values of the region, if it was
+    /// given.
     #[inline]
-    pub fn value(&self, index: u32) -> Option<Value> {
+    pub(crate) fn value(&self, index: u32) -> Option<Value> {
         self.values.get(index as usize).copied().flatten()
+    }
+
+    /// The value at a position of a run: none past the run's end, or
+    /// where it was not given yet. O(1).
+    #[inline]
+    #[must_use]
+    pub fn argument(&self, run: Arguments, position: u32) -> Option<Value> {
+        if position >= run.count {
+            return None;
+        }
+        self.value(run.start + position)
+    }
+
+    /// Each value of a run, in order, none where it was not given yet.
+    /// O(1) for each.
+    #[inline]
+    pub fn arguments(&self, run: Arguments) -> impl ExactSizeIterator<Item = Option<Value>> + '_ {
+        (run.start..run.start + run.count).map(|index| self.value(index))
+    }
+
+    /// The value at a position of a frame, the binder opened there; none
+    /// where it was not given yet. O(1).
+    #[inline]
+    #[must_use]
+    pub fn frame_value(&self, frame: Frame, position: u32) -> Option<Value> {
+        self.value(self.frames[frame.0].start + position)
     }
 
     /// A frame of `count` values to give, inside an environment.

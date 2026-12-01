@@ -128,7 +128,7 @@ impl Typing<'_> {
             let argument = self
                 .state()
                 .region()
-                .value(arguments.start() + place)
+                .argument(arguments, place)
                 .ok_or(Wrong::malformed())?;
             let argument = self.evaluating(|machine, work| machine.force(work, argument))?;
             let Value::Local(local) = argument else {
@@ -186,7 +186,7 @@ impl Typing<'_> {
             read.push(
                 self.state()
                     .region()
-                    .value(arguments.start() + place as u32)
+                    .argument(arguments, place as u32)
                     .ok_or(Wrong::malformed())?,
             );
         }

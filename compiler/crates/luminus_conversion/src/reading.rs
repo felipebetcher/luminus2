@@ -1956,7 +1956,7 @@ impl<'s> Converting<'s> {
             .map(|position| {
                 self.state()
                     .region()
-                    .value(arguments.start() + position)
+                    .argument(arguments, position)
                     .ok_or(Wrong::malformed())
             })
             .collect::<Result<_, _>>()?;
@@ -2328,7 +2328,7 @@ impl<'s> Converting<'s> {
             let field = self
                 .state()
                 .region()
-                .value(given.start() + position)
+                .argument(given, position)
                 .ok_or(Wrong::malformed())?;
             if self.give(&mut telescope, field).is_err() {
                 return Ok(None);
@@ -3135,7 +3135,7 @@ impl<'s> Converting<'s> {
             let inner = self
                 .state()
                 .region()
-                .value(given.start())
+                .argument(given, 0)
                 .ok_or(Wrong::malformed())?;
             let Value::Neutral(neutral) =
                 self.evaluating(|machine, work| machine.force(work, inner))?
@@ -3279,7 +3279,7 @@ impl<'s> Converting<'s> {
             check
                 .state()
                 .region()
-                .value(arguments.start() + position)
+                .argument(arguments, position)
                 .ok_or(Wrong::malformed())
         };
         if arguments.count() != 2 {
@@ -3334,7 +3334,7 @@ impl<'s> Converting<'s> {
                 let field = self
                     .state()
                     .region()
-                    .value(fields.start() + position)
+                    .argument(fields, position)
                     .ok_or(Wrong::malformed())?;
                 self.give(&mut telescope, field)?;
                 let part = nodes_of(self, field_type, field);
@@ -3373,7 +3373,7 @@ impl<'s> Converting<'s> {
         let of = self
             .state()
             .region()
-            .value(arguments.start())
+            .argument(arguments, 0)
             .ok_or(Wrong::malformed())?;
         let bounds = match self.reach_of(of) {
             Ok(Some(bounds)) => bounds,
@@ -3397,7 +3397,7 @@ impl<'s> Converting<'s> {
                     self.nested(|check| check.read_number(reader, number, Sort::Natural))?
                 }
                 Bound::Part(part) => {
-                    let one = self.state().region().value(arguments.start());
+                    let one = self.state().region().argument(arguments, 0);
                     if bounds_itself(self, one, part)? {
                         return Ok(None);
                     }

@@ -203,7 +203,7 @@ impl<'s> Converting<'s> {
                 && let Some(marked) = arguments
                     .count()
                     .checked_sub(1)
-                    .and_then(|last| self.state().region().value(arguments.start() + last))
+                    .and_then(|last| self.state().region().argument(arguments, last))
                 && self.converts_as_it_stands(marked, root)?
             {
                 return Ok(Some(Allocation::Frame(of)));
@@ -314,10 +314,9 @@ impl<'s> Converting<'s> {
             return Ok(None);
         };
         let region = self.state().region();
-        let (Some(held), Some(content)) = (
-            region.value(arguments.start()),
-            region.value(arguments.start() + 1),
-        ) else {
+        let (Some(held), Some(content)) =
+            (region.argument(arguments, 0), region.argument(arguments, 1))
+        else {
             return Err(Wrong::malformed());
         };
         Ok(Some((held, content)))
@@ -343,7 +342,7 @@ impl<'s> Converting<'s> {
             values.push(
                 self.state()
                     .region()
-                    .value(arguments.start() + place)
+                    .argument(arguments, place)
                     .ok_or(Wrong::malformed())?,
             );
         }

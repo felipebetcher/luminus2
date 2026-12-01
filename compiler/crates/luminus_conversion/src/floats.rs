@@ -55,7 +55,7 @@ impl<'s> Converting<'s> {
         let read = self
             .state()
             .region()
-            .value(arguments.start() + arguments.count() - 1)
+            .argument(arguments, arguments.count() - 1)
             .ok_or(Wrong::malformed())?;
         if self.evaluating(|machine, work| machine.force(work, read))? != variable {
             return Ok(None);

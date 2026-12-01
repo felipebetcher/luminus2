@@ -849,7 +849,7 @@ impl<'s> Function {
         if self.looks {
             let given = check.given(telescope);
             let arguments: Vec<Value> = (0..given.count())
-                .map(|position| check.state().region().value(given.start() + position))
+                .map(|position| check.state().region().argument(given, position))
                 .collect::<Option<_>>()
                 .ok_or(Wrong::malformed())?;
             match check.looks(function_type, &arguments)? {
@@ -1196,7 +1196,7 @@ impl<'s> Typing<'s> {
             let value = self
                 .state()
                 .region()
-                .value(arguments.start() + position)
+                .argument(arguments, position)
                 .ok_or(Wrong::malformed())?;
             let constant = self.next_binder(&telescope)?.constant;
             let type_ = self.parameter(&telescope)?;
@@ -1247,12 +1247,12 @@ impl<'s> Typing<'s> {
         let value = self
             .state()
             .region()
-            .value(given.start() + given.count() - 1)
+            .argument(given, given.count() - 1)
             .ok_or(Wrong::malformed())?;
         let held = self
             .state()
             .region()
-            .value(given.start())
+            .argument(given, 0)
             .ok_or(Wrong::malformed())?;
         let in_hand = matches!(self.in_hand_value(value, held), Ok(true));
         if in_hand {

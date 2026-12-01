@@ -407,7 +407,7 @@ impl<'s> Typing<'s> {
         let inner = self
             .state()
             .region()
-            .value(given.start())
+            .argument(given, 0)
             .ok_or(Wrong::malformed())?;
         Ok(Some((node, inner)))
     }
@@ -832,7 +832,7 @@ impl<'s> Typing<'s> {
                 fields.push(
                     self.state()
                         .region()
-                        .value(arguments.start() + at)
+                        .argument(arguments, at)
                         .ok_or(Wrong::malformed())?,
                 );
             }
@@ -870,7 +870,7 @@ impl<'s> Typing<'s> {
             let given = self
                 .state()
                 .region()
-                .value(arguments.start() + at)
+                .argument(arguments, at)
                 .ok_or(Wrong::malformed())?;
             self.give(&mut telescope, given)?;
         }
@@ -924,13 +924,15 @@ impl<'s> Typing<'s> {
                 } else {
                     let given = self.state_mut().values().reserve(mentioned.len() + 1);
                     for (at, &before) in mentioned.iter().enumerate() {
-                        self.state_mut()
-                            .values()
-                            .give(given.start() + at as u32, frame.binders[before].local);
+                        self.state_mut().values().give(
+                            given,
+                            at as u32,
+                            frame.binders[before].local,
+                        );
                     }
                     self.state_mut()
                         .values()
-                        .give(given.start() + mentioned.len() as u32, binder.local);
+                        .give(given, mentioned.len() as u32, binder.local);
                     (FieldCell::Mentions, self.state_mut().values().tuple(given))
                 };
                 pieces.push(Piece::Cell {
@@ -1030,12 +1032,12 @@ impl<'s> Typing<'s> {
                     let mine = self
                         .state()
                         .region()
-                        .value(own_arguments.start() + at)
+                        .argument(own_arguments, at)
                         .ok_or(Wrong::malformed())?;
                     let theirs = self
                         .state()
                         .region()
-                        .value(given_arguments.start() + at)
+                        .argument(given_arguments, at)
                         .ok_or(Wrong::malformed())?;
                     if at == position {
                         if !self.is_part_product(theirs, part, mine)? {
@@ -1101,12 +1103,12 @@ impl<'s> Typing<'s> {
         let first = self
             .state()
             .region()
-            .value(arguments.start())
+            .argument(arguments, 0)
             .ok_or(Wrong::malformed())?;
         let second = self
             .state()
             .region()
-            .value(arguments.start() + 1)
+            .argument(arguments, 1)
             .ok_or(Wrong::malformed())?;
         Ok(self.converts_as_it_stands(first, outer)?
             && self.converts_as_it_stands(second, inner)?)
@@ -1984,7 +1986,7 @@ impl<'s> Typing<'s> {
         let of = self
             .state()
             .region()
-            .value(parameters.start())
+            .argument(parameters, 0)
             .ok_or(Wrong::malformed())?;
         self.give(&mut telescope, of)?;
         let mark = self.next_binder(&telescope)?.mark;

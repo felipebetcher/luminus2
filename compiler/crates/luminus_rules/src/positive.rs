@@ -252,7 +252,7 @@ impl<'s> Check<'s> {
                 .arguments()
                 .unwrap_or(Arguments::NONE);
             for index in parameters..given.count() {
-                let index = self.state().region().value(given.start() + index);
+                let index = self.state().region().argument(given, index);
                 if self.occurs(reading, index.ok_or(Wrong::malformed())?, false)? {
                     return Ok(Some((of.global().member(), None)));
                 }
@@ -351,7 +351,7 @@ impl<'s> Check<'s> {
             Value::Tuple(tuple) => {
                 let fields = check.state().region()[tuple].fields();
                 for position in 0..fields.count() {
-                    let field = check.state().region().value(fields.start() + position);
+                    let field = check.state().region().argument(fields, position);
                     if !check.strictly(reading, field.ok_or(Wrong::malformed())?)? {
                         return Ok(false);
                     }
@@ -377,7 +377,7 @@ impl<'s> Check<'s> {
             check
                 .state()
                 .region()
-                .value(given.start() + position)
+                .argument(given, position)
                 .ok_or(Wrong::malformed())
         };
         match self.state().declaration(self.work(), node.global()) {
@@ -586,7 +586,7 @@ impl<'s> Check<'s> {
         }
         let positive = self.positive_parameters(reading, callee)?;
         for position in 0..arguments.count() {
-            let value = self.state().region().value(arguments.start() + position);
+            let value = self.state().region().argument(*arguments, position);
             let value = value.ok_or(Wrong::malformed())?;
             let stands = if positive.get(position as usize).copied().unwrap_or(false) {
                 self.strictly(reading, value)?
@@ -599,7 +599,7 @@ impl<'s> Check<'s> {
         }
         for arguments in applied {
             for position in 0..arguments.count() {
-                let value = self.state().region().value(arguments.start() + position);
+                let value = self.state().region().argument(arguments, position);
                 if self.occurs(reading, value.ok_or(Wrong::malformed())?, false)? {
                     return Ok(false);
                 }

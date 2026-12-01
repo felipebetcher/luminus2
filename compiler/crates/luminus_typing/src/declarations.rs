@@ -558,14 +558,13 @@ impl<'s> Typing<'s> {
             return Ok(false);
         };
         let rigid = self.state().region()[rigid];
-        let (start, count) = rigid
-            .arguments()
-            .map_or((0, 0), |given| (given.start(), given.count()));
+        let given = rigid.arguments().unwrap_or(crate::value::Arguments::NONE);
+        let count = given.count();
         if !self.state().same_global(rigid.global(), former) || count != binders {
             return Ok(false);
         }
         for (position, parameter) in parameters.iter().enumerate() {
-            let argument = self.state().region().value(start + position as u32);
+            let argument = self.state().region().argument(given, position as u32);
             let argument = argument.ok_or(Wrong::malformed())?;
             if self.evaluating(|machine, work| machine.force(work, argument))? != *parameter {
                 return Ok(false);

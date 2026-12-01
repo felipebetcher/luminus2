@@ -135,8 +135,7 @@ enum Written {
 #[derive(Clone, Copy, Debug)]
 pub struct Names {
     pub(crate) outside: Environment,
-    frame: Frame,
-    pub(crate) start: u32,
+    pub(crate) frame: Frame,
     pub(crate) given: u32,
     pub(crate) slots: u32,
 }
@@ -925,12 +924,11 @@ impl<'s> Typing<'s> {
             given: 0,
             ..*other
         };
-        let from = self.state().region()[other.frame].start();
         for at in 0..given.min(other.given) {
             let value = self
                 .state()
                 .region()
-                .value(from + at)
+                .frame_value(other.frame, at)
                 .ok_or(Wrong::malformed())?;
             self.give(&mut again, value)?;
         }
@@ -1217,7 +1215,6 @@ impl<'s> Typing<'s> {
         Names {
             outside: environment,
             frame,
-            start: self.state().region()[frame].start(),
             given: 0,
             slots: slots as u32,
         }
@@ -1261,7 +1258,7 @@ impl<'s> Typing<'s> {
         }
         self.state_mut()
             .values()
-            .give(sequence.start + sequence.given, value);
+            .give_in_frame(sequence.frame, sequence.given, value);
         sequence.given += 1;
         Ok(())
     }
@@ -3179,8 +3176,7 @@ impl<'s> Typing<'s> {
         value: Value,
     ) -> Result<Value, Wrong> {
         let frame = self.state_mut().values().frame(environment, 1);
-        let start = self.state().region()[frame].start();
-        self.state_mut().values().give(start, value);
+        self.state_mut().values().give_in_frame(frame, 0, value);
         self.evaluate(term, Environment::of(environment, frame, 1))
     }
 }

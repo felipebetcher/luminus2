@@ -1152,10 +1152,9 @@ impl<'s> Converting<'s> {
                 }
                 let local = self.state_mut().values().local(rest.type_);
                 for frame in rest.frames {
-                    let start = self.state().region()[frame].start();
                     self.state_mut()
                         .values()
-                        .give(start + rest.position as u32, local);
+                        .give_in_frame(frame, rest.position as u32, local);
                 }
                 rest.position += 1;
                 self.binders_next(rests, rest)
@@ -1541,10 +1540,9 @@ impl<'s> Converting<'s> {
             })?;
             let local = self.state_mut().values().local(type_);
             for frame in [left_frame, right_frame] {
-                let start = self.state().region()[frame].start();
                 self.state_mut()
                     .values()
-                    .give(start + position as u32, local);
+                    .give_in_frame(frame, position as u32, local);
             }
         }
         let left_body = self.evaluating(|machine, work| {
@@ -2145,9 +2143,7 @@ impl<'s> Converting<'s> {
                 let given = self.state_mut().values().reserve(count as usize);
                 for position in 0..count {
                     let variable = self.bind(&mut telescope)?;
-                    self.state_mut()
-                        .values()
-                        .give(given.start() + position, variable);
+                    self.state_mut().values().give(given, position, variable);
                 }
                 return Ok(Step::Pair {
                     before: Conversion::Equal,
@@ -2300,7 +2296,7 @@ impl<'s> Converting<'s> {
             let written = check
                 .state()
                 .region()
-                .value(rest.fields.start() + rest.skipped + field)
+                .argument(rest.fields, rest.skipped + field)
                 .ok_or(Wrong::malformed())?;
             let projected =
                 check.evaluating(|machine, work| machine.project(work, rest.waiting, field))?;
@@ -2340,9 +2336,7 @@ impl<'s> Converting<'s> {
         let given = self.state_mut().values().reserve(count as usize);
         for position in 0..count {
             let variable = self.bind(&mut telescope)?;
-            self.state_mut()
-                .values()
-                .give(given.start() + position, variable);
+            self.state_mut().values().give(given, position, variable);
         }
         let body = self.result(&telescope)?;
         let applied = self.evaluating(|machine, work| machine.applied(work, waiting, given))?;
@@ -3153,12 +3147,12 @@ impl<'s> Converting<'s> {
         let held = self
             .state()
             .region()
-            .value(array_given.start())
+            .argument(array_given, 0)
             .ok_or(Wrong::malformed())?;
         let of = self
             .state()
             .region()
-            .value(list_given.start())
+            .argument(list_given, 0)
             .ok_or(Wrong::malformed())?;
         let of = self.evaluating(|machine, work| machine.force(work, of))?;
         let content = if self.state().flexible(of).is_some() {
@@ -3578,7 +3572,7 @@ impl<'s> Converting<'s> {
             let argument = self
                 .state()
                 .region()
-                .value(call.arguments.start() + position)
+                .argument(call.arguments, position)
                 .ok_or(Wrong::malformed())?;
             if let Some(unknown) = self.unknown_held(argument)? {
                 return Ok(Some(unknown));
@@ -3654,7 +3648,7 @@ impl<'s> Converting<'s> {
                 let argument = self
                     .state()
                     .region()
-                    .value(arguments.start() + position)
+                    .argument(arguments, position)
                     .ok_or(Wrong::malformed())?;
                 if !self.is_closed(argument)? {
                     return Ok(None);
@@ -3942,7 +3936,7 @@ impl<'s> Converting<'s> {
         };
         let mut telescope = self.telescope_of(closure)?;
         for position in 0..given.count() {
-            let argument = self.state().region().value(given.start() + position);
+            let argument = self.state().region().argument(given, position);
             self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
         }
         match self.call_result(Value::Rigid(rigid), &telescope) {
@@ -3982,7 +3976,7 @@ impl<'s> Converting<'s> {
         let held = self
             .state()
             .region()
-            .value(given.start())
+            .argument(given, 0)
             .ok_or(Wrong::malformed())?;
         if let Some(content) = self.library_applied(
             luminus_work::stated::StatedRow::Alone(Known::Content),
@@ -4018,7 +4012,7 @@ impl<'s> Converting<'s> {
         for (position, value) in values.iter().enumerate() {
             self.state_mut()
                 .values()
-                .give(given.start() + position as u32, *value);
+                .give(given, position as u32, *value);
         }
         Ok(self.evaluating(|machine, work| machine.applied(work, function, given))?)
     }
@@ -4071,10 +4065,9 @@ impl<'s> Converting<'s> {
                 )
             })?;
             let local = self.state_mut().values().local(type_);
-            let start = self.state().region()[frame].start();
             self.state_mut()
                 .values()
-                .give(start + position as u32, local);
+                .give_in_frame(frame, position as u32, local);
             locals.push(local);
         }
         let body = self.evaluating(|machine, work| {
@@ -4213,7 +4206,7 @@ impl<'s> Converting<'s> {
                     };
                     let mut telescope = self.telescope_of(closure)?;
                     for position in 0..arguments.count() {
-                        let argument = self.state().region().value(arguments.start() + position);
+                        let argument = self.state().region().argument(arguments, position);
                         self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
                     }
                     match self.call_result(eliminated, &telescope) {
@@ -4291,7 +4284,7 @@ impl<'s> Converting<'s> {
         let value = |arguments: Arguments| {
             self.state()
                 .region()
-                .value(arguments.start() + position)
+                .argument(arguments, position)
                 .ok_or(Wrong::malformed())
         };
         Ok([value(left)?, value(right)?])

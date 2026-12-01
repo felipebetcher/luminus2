@@ -1075,13 +1075,8 @@ impl<'s> State<'s> {
         for (position, value) in values.iter().enumerate() {
             self.region.give(given.start + position as u32, *value);
         }
-        let environment = self.under_names(
-            work,
-            closure.instance,
-            closure.environment,
-            given.start,
-            form,
-        )?;
+        let environment =
+            self.under_names(work, closure.instance, closure.environment, given, form)?;
         Ok(ClosureNode {
             instance: closure.instance,
             term: form.body,
@@ -1103,13 +1098,13 @@ impl<'s> State<'s> {
         work: &TermBuilder<'s>,
         instance: Instance,
         outside: Environment,
-        fields: u32,
+        fields: Arguments,
         form: luminus_terms::BranchForm<'_>,
     ) -> Result<Environment, Wrong> {
         let names = form.names.len() as u32;
         let count = names - form.hypotheses.len() as u32;
         if form.hypotheses.is_empty() {
-            let frame = self.region.frame_over(outside, fields);
+            let frame = self.region.frame_over(outside, fields.start);
             return Ok(Environment::of(outside, frame, count));
         }
         let frame = self.region.frame(outside, names as usize);
@@ -1117,7 +1112,7 @@ impl<'s> State<'s> {
         for field in 0..count {
             let value = self
                 .region
-                .value(fields + field)
+                .argument(fields, field)
                 .ok_or(Wrong::malformed())?;
             self.region.give(start + field, value);
         }
@@ -1166,7 +1161,7 @@ impl<'s> State<'s> {
         for (position, value) in fields.iter().enumerate() {
             self.region.give(given.start + position as u32, *value);
         }
-        let inside = self.under_names(work, instance, environment, given.start, form)?;
+        let inside = self.under_names(work, instance, environment, given, form)?;
         self.evaluate(work, instance, form.body, inside)
     }
 
@@ -2246,12 +2241,9 @@ impl<'s> State<'s> {
                     let fields = (rest.names.len() - rest.hypotheses.len()) as u32;
                     // The fields are the last arguments: the parameters
                     // of the type come before them.
-                    let parameters = arguments
-                        .count
-                        .checked_sub(fields)
-                        .ok_or(Wrong::malformed())?;
+                    let of_fields = arguments.last(fields).ok_or(Wrong::malformed())?;
                     for field in 0..fields {
-                        let value = self.region.value(arguments.start + parameters + field);
+                        let value = self.region.argument(of_fields, field);
                         self.region
                             .give(start + given + field, value.ok_or(Wrong::malformed())?);
                     }
@@ -2447,20 +2439,11 @@ impl<'s> State<'s> {
         arguments: Arguments,
     ) -> Result<ClosureNode, Wrong> {
         let fields = (form.names.len() - form.hypotheses.len()) as u32;
-        let parameters = arguments
-            .count
-            .checked_sub(fields)
-            .ok_or(Wrong::malformed())?;
+        let fields = arguments.last(fields).ok_or(Wrong::malformed())?;
         Ok(ClosureNode {
             instance,
             term: form.body,
-            environment: self.under_names(
-                work,
-                instance,
-                environment,
-                arguments.start + parameters,
-                form,
-            )?,
+            environment: self.under_names(work, instance, environment, fields, form)?,
         })
     }
 

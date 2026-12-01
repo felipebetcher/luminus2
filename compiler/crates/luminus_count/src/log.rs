@@ -2253,10 +2253,10 @@ impl<'s> Counting<'s> {
                     {
                         let element = self.state().region()[of]
                             .arguments()
-                            .and_then(|given| self.state().region().value(given.start()))
+                            .and_then(|given| self.state().region().argument(given, 0))
                             .ok_or(Wrong::malformed())?;
                         for position in 0..items.count() {
-                            let item = self.state().region().value(items.start() + position);
+                            let item = self.state().region().argument(items, position);
                             work.push((item.ok_or(Wrong::malformed())?, element));
                         }
                     }
@@ -2337,7 +2337,7 @@ impl<'s> Counting<'s> {
             let field = self
                 .state()
                 .region()
-                .value(values.start() + position)
+                .argument(values, position)
                 .ok_or(Wrong::malformed())?;
             let type_ = self.parameter(&telescope)?;
             let mark = self

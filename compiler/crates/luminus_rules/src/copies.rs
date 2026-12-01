@@ -791,11 +791,12 @@ impl<'s> Check<'s> {
             }
         }
         let frame = self.state_mut().values().frame(environment, names);
-        let start = self.state().region()[frame].start();
         for slot in 0..names {
             let type_ = types.get(slot).copied().unwrap_or(Value::sort(None));
             let local = self.state_mut().values().local(type_);
-            self.state_mut().values().give(start + slot as u32, local);
+            self.state_mut()
+                .values()
+                .give_in_frame(frame, slot as u32, local);
         }
         Ok(Environment::of(environment, frame, names as u32))
     }
@@ -819,7 +820,6 @@ impl<'s> Check<'s> {
             .state_mut()
             .values()
             .frame(environment, sequence.slots as usize);
-        let start = self.state().region()[frame].start();
         let mut given = 0;
         let mut others = sequence.others.iter();
         for statement in sequence.statements {
@@ -854,7 +854,7 @@ impl<'s> Check<'s> {
                         }
                         parts.push(here(value));
                     }
-                    self.state_mut().values().give(start + given, bound);
+                    self.state_mut().values().give_in_frame(frame, given, bound);
                     given += 1;
                 }
                 Statement::Open { value, names } => {
@@ -867,7 +867,7 @@ impl<'s> Check<'s> {
                             self.evaluating(|machine, work| machine.project(work, opened, field))?;
                         self.state_mut()
                             .values()
-                            .give(start + given + field, projected);
+                            .give_in_frame(frame, given + field, projected);
                     }
                     given += names;
                 }
@@ -893,23 +893,26 @@ impl<'s> Check<'s> {
                     let fields = names - hypotheses;
                     match self.evaluating(|machine, work| machine.taken(work, taken))? {
                         Some((number, arguments)) if Some(number) == constructor => {
-                            let parameters = arguments
-                                .count()
-                                .checked_sub(fields)
-                                .ok_or(Wrong::malformed())?;
+                            let of_fields = arguments.last(fields).ok_or(Wrong::malformed())?;
                             for field in 0..fields {
                                 let value = self
                                     .state()
                                     .region()
-                                    .value(arguments.start() + parameters + field)
+                                    .argument(of_fields, field)
                                     .ok_or(Wrong::malformed())?;
-                                self.state_mut().values().give(start + given + field, value);
+                                self.state_mut().values().give_in_frame(
+                                    frame,
+                                    given + field,
+                                    value,
+                                );
                             }
                             for hypothesis in fields..names {
                                 let proof = self.state_mut().values().local(Value::sort(None));
-                                self.state_mut()
-                                    .values()
-                                    .give(start + given + hypothesis, proof);
+                                self.state_mut().values().give_in_frame(
+                                    frame,
+                                    given + hypothesis,
+                                    proof,
+                                );
                             }
                             given += names;
                         }
@@ -930,19 +933,10 @@ impl<'s> Check<'s> {
                             let (environment, body) = self.evaluating(|machine, work| {
                                 let form = machine.branch_form(work, instance, arm);
                                 let fields = (form.names.len() - form.hypotheses.len()) as u32;
-                                let parameters = arguments
-                                    .count()
-                                    .checked_sub(fields)
-                                    .ok_or(Wrong::malformed())?;
+                                let of_fields = arguments.last(fields).ok_or(Wrong::malformed())?;
                                 let body = form.body;
                                 Ok::<_, Wrong>((
-                                    machine.under_names(
-                                        work,
-                                        instance,
-                                        inside,
-                                        arguments.start() + parameters,
-                                        form,
-                                    )?,
+                                    machine.under_names(work, instance, inside, of_fields, form)?,
                                     body,
                                 ))
                             })?;
@@ -986,7 +980,9 @@ impl<'s> Check<'s> {
                             }
                             for slot in 0..names {
                                 let local = self.state_mut().values().local(Value::sort(None));
-                                self.state_mut().values().give(start + given + slot, local);
+                                self.state_mut()
+                                    .values()
+                                    .give_in_frame(frame, given + slot, local);
                             }
                             given += names;
                         }
@@ -997,7 +993,7 @@ impl<'s> Check<'s> {
                         machine.evaluate(work, instance, type_, inside)
                     })?;
                     let join = self.state_mut().values().local(type_);
-                    self.state_mut().values().give(start + given, join);
+                    self.state_mut().values().give_in_frame(frame, given, join);
                     given += 1;
                     parts.push(Part2 {
                         term: value,
@@ -1024,7 +1020,7 @@ impl<'s> Check<'s> {
                             let parameter = self.state_mut().values().local(type_);
                             self.state_mut()
                                 .values()
-                                .give(start + given + slot, parameter);
+                                .give_in_frame(frame, given + slot, parameter);
                         }
                         given += count;
                     }

@@ -156,18 +156,16 @@ impl<'s> Counting<'s> {
                     let Some(arguments) = node.arguments() else {
                         return Ok(Verdict::Term);
                     };
-                    return self.all_known(arguments.start(), arguments.count(), members);
+                    return self.all_known(arguments, members);
                 }
                 Value::Tuple(tuple) => {
                     let fields = self.state().region()[tuple].fields();
-                    return self.all_known(fields.start(), fields.count(), members);
+                    return self.all_known(fields, members);
                 }
                 // A number holds no function; a list holds its values.
                 Value::Literal(literal) => {
                     return match self.state().region()[literal] {
-                        LiteralNode::List { items, .. } => {
-                            self.all_known(items.start(), items.count(), members)
-                        }
+                        LiteralNode::List { items, .. } => self.all_known(items, members),
                         _ => Ok(Verdict::Term),
                     };
                 }
@@ -208,10 +206,14 @@ impl<'s> Counting<'s> {
         }
     }
 
-    fn all_known(&mut self, start: u32, count: u32, members: &mut Vec<Leaned>) -> Rule<Verdict> {
+    fn all_known(
+        &mut self,
+        run: crate::value::Arguments,
+        members: &mut Vec<Leaned>,
+    ) -> Rule<Verdict> {
         let mut verdict = Verdict::Term;
-        for position in 0..count {
-            let part = self.state().region().value(start + position);
+        for position in 0..run.count() {
+            let part = self.state().region().argument(run, position);
             let part = part.ok_or(Wrong::malformed())?;
             verdict = verdict.max(self.nested(|check| check.known(part, members))?);
             if verdict == Verdict::NoTerm {

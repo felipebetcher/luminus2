@@ -512,7 +512,7 @@ impl<'s> Converting<'s> {
             let type_ = self.part_type(node)?;
             self.state_mut()
                 .values()
-                .give(types.start() + position as u32, type_);
+                .give(types, position as u32, type_);
         }
         let (block, tuple) = fields_with_no_name(parts.len());
         let instance = self.state_mut().reading_of(block)?;
@@ -658,7 +658,7 @@ impl<'s> Converting<'s> {
                     check
                         .state()
                         .region()
-                        .value(given.start() + position)
+                        .argument(given, position)
                         .ok_or(Wrong::malformed())
                 };
                 let (x, y) = (value(self, 3)?, value(self, 4)?);
@@ -750,7 +750,7 @@ impl<'s> Converting<'s> {
             return Ok(());
         };
         for position in one.given()..values.count() {
-            let value = self.state().region().value(values.start() + position);
+            let value = self.state().region().argument(values, position);
             let value = value.ok_or(Wrong::malformed())?;
             let (before, after) = (self.parameter(one)?, self.parameter(other)?);
             let seen = if self.one_shape_as_written(before, after)? {
@@ -933,7 +933,7 @@ impl<'s> Converting<'s> {
                     check
                         .state()
                         .region()
-                        .value(arguments.start() + parameters)
+                        .argument(arguments, parameters)
                         .ok_or(Wrong::malformed())
                 };
                 let values = [value(self, left)?, value(self, right)?];
@@ -1022,7 +1022,7 @@ impl<'s> Converting<'s> {
                 self.cast_value(before, after, one)
             };
             let equal = self.equal_at(former, after, seen, other);
-            self.state_mut().values().give(types.start() + field, equal);
+            self.state_mut().values().give(types, field, equal);
             self.give(&mut left, one)?;
             self.give(&mut right, other)?;
         }
@@ -1039,7 +1039,7 @@ impl<'s> Converting<'s> {
             Side::Written(arguments, skipped) => self
                 .state()
                 .region()
-                .value(arguments.start() + skipped + field)
+                .argument(arguments, skipped + field)
                 .ok_or(Wrong::malformed()),
             Side::Fields(value, skipped) => {
                 Ok(self.evaluating(|machine, work| machine.project(work, value, skipped + field))?)
@@ -1137,7 +1137,7 @@ impl<'s> Converting<'s> {
         let given = node.arguments().ok_or(Wrong::malformed())?;
         let mut keys = Vec::with_capacity(3);
         for position in u32::from(!signed)..given.count() {
-            let key = self.state().region().value(given.start() + position);
+            let key = self.state().region().argument(given, position);
             keys.push(key.ok_or(Wrong::malformed())?);
         }
         let mut number = |check: &mut Self, side| {
@@ -1472,7 +1472,7 @@ impl<'s> Converting<'s> {
         if !self.is_known(node.global(), |known| matches!(known, Known::Equal { .. })) {
             return None;
         }
-        let value = |position| self.state().region().value(arguments.start() + position);
+        let value = |position| self.state().region().argument(arguments, position);
         Some(Equality {
             former: node.at(None),
             of: value(0)?,
@@ -1497,9 +1497,7 @@ impl<'s> Converting<'s> {
     pub(crate) fn values(&mut self, values: &[Value]) -> Arguments {
         let run = self.state_mut().values().reserve(values.len());
         for (position, value) in values.iter().enumerate() {
-            self.state_mut()
-                .values()
-                .give(run.start() + position as u32, *value);
+            self.state_mut().values().give(run, position as u32, *value);
         }
         run
     }

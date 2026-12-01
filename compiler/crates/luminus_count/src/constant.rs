@@ -184,7 +184,7 @@ impl<'s> Counting<'s> {
                 Value::Literal(literal) => {
                     if let LiteralNode::List { items, .. } = self.state().region()[literal] {
                         for at in 0..items.count() {
-                            let item = self.state().region().value(items.start() + at);
+                            let item = self.state().region().argument(items, at);
                             work.push((item.ok_or(Wrong::malformed())?, None));
                         }
                     }
@@ -320,7 +320,7 @@ impl<'s> Counting<'s> {
             let part = self
                 .state()
                 .region()
-                .value(parts.start() + at)
+                .argument(parts, at)
                 .ok_or(Wrong::malformed())?;
             let Some(telescope) = telescope
                 .as_mut()
