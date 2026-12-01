@@ -215,12 +215,12 @@ impl Typing<'_> {
             return Err(self.refuse(weak, Wrong::NotARecord));
         };
         let mut fields = Vec::new();
-        for position in frame.parameters..frame.binders.len() {
+        for (field, position) in frame.fields() {
             let binder = frame.binders[position];
             if !self.has_cell(binder)? {
                 continue;
             }
-            let field = FieldAt::new(frame.constructor, (position - frame.parameters) as u32);
+            let field = FieldAt::new(frame.constructor, field);
             match self.field_cell(of, field)? {
                 cell @ (FieldCell::Type(_) | FieldCell::Mentions) => fields.push((field, cell)),
                 FieldCell::None => return Err(Wrong::CellType.into()),

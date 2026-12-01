@@ -506,6 +506,13 @@ pub struct Record {
 }
 
 impl Record {
+    /// The place of a field among the binders of the constructor, by its
+    /// number among the fields: past the parameters in front of them.
+    #[must_use]
+    pub fn binder_of_field(&self, field: u32) -> u32 {
+        self.parameters + field
+    }
+
     pub fn fields(&self) -> u32 {
         self.telescope
             .as_ref()

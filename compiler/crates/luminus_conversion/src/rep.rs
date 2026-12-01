@@ -54,11 +54,10 @@ type ConstructedFields = Option<(Fields, ConstructorNumber)>;
 enum Fields {
     /// By projection of the value.
     Projected(Value),
-    /// The arguments of a constructor, after its parameters.
+    /// The arguments of a constructor after its parameters: its fields.
     Given {
         constructor: Mention,
-        arguments: Arguments,
-        parameters: u32,
+        fields: Arguments,
     },
 }
 
@@ -294,8 +293,8 @@ impl<'s> Converting<'s> {
         Ok(Some((
             Fields::Given {
                 constructor: node.mention(),
-                arguments,
-                parameters,
+                // Where it holds fewer than the parameters, no field.
+                fields: arguments.skipping(parameters).unwrap_or(Arguments::NONE),
             },
             number,
         )))
@@ -495,14 +494,7 @@ impl<'s> Converting<'s> {
             Fields::Projected(value) => Ok(Some(self.evaluating(|machine, work| {
                 machine.eliminate_value(work, value, Elimination::Project(position))
             })?)),
-            Fields::Given {
-                arguments,
-                parameters,
-                ..
-            } => Ok(self
-                .state()
-                .region()
-                .argument(arguments, parameters + position)),
+            Fields::Given { fields, .. } => Ok(self.state().region().argument(fields, position)),
         }
     }
 

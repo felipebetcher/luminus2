@@ -687,7 +687,7 @@ impl<'s> Typing<'s> {
         let mut never = Vec::new();
         for field in 0..count {
             if let Some((constructor, term)) = declared {
-                let position = (record.parameters + field) as usize;
+                let position = record.binder_of_field(field) as usize;
                 let function = match self.state().block_of(constructor) {
                     None => declared_function(self.work(), term, position),
                     Some(block) => declared_function(&**block, term, position),
