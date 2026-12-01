@@ -176,7 +176,7 @@ pub fn check_syntax(sources: &Sources) -> Report {
 }
 
 fn syntax_errors(sources: &Sources, file: File, diagnostics: &mut Vec<Diagnostic<Location>>) {
-    for error in sources.tree(file).errors() {
+    for error in sources.reduced(file).syntax_errors() {
         diagnostics.push(error.diagnostic().map_places(|bytes| Location {
             file,
             start: bytes.start,
@@ -298,7 +298,7 @@ impl Base {
                 })
                 .collect();
             let kept = Kept {
-                text: sources.tree(file).text().to_owned(),
+                text: sources.reduced(file).text().to_owned(),
                 edges,
                 module: Arc::clone(module),
                 found: run.found[file.index()].clone(),
@@ -343,7 +343,7 @@ impl Base {
     ) -> Option<(Found, Arc<Module>)> {
         let kept = self.modules.get(sources.module(file))?;
         let edges = sources.edges(file);
-        let same = kept.text == sources.tree(file).text()
+        let same = kept.text == sources.reduced(file).text()
             && edges.len() == kept.edges.len()
             && edges.iter().zip(reached).zip(&kept.edges).all(
                 |((edge, reached), (path, module))| {
@@ -711,7 +711,7 @@ fn graph_errors(
 ) -> Vec<bool> {
     let mut checked = vec![true; sources.files().len()];
     for file in sources.files() {
-        if !sources.tree(file).errors().is_empty() {
+        if !sources.reduced(file).syntax_errors().is_empty() {
             syntax_errors(sources, file, diagnostics);
             checked[file.index()] = false;
         }
@@ -831,6 +831,24 @@ fn symbols_agree(
     }
 }
 
+/// The bytes of a place in its file: what a report says where, read from
+/// the origin of the statement (`luminus_reduced`, `origin.rs`).
+pub(crate) fn bytes_of(
+    statement: luminus_reduced::Statement<'_>,
+    at: luminus_names::At,
+) -> Range<u32> {
+    let origin = statement.origin();
+    match at {
+        luminus_names::At::Text(text) => origin.text_bytes(text),
+        luminus_names::At::Node(node) => origin.node_bytes(node),
+        luminus_names::At::First(node) => origin.first_bytes(node),
+        luminus_names::At::Before(node) => origin.before_bytes(node).unwrap_or_else(|| {
+            let start = origin.node_bytes(node).start;
+            start..start
+        }),
+    }
+}
+
 fn check_file(
     sources: &Sources,
     file: File,
@@ -839,14 +857,14 @@ fn check_file(
     admissions: &Admissions,
 ) -> (Found, Arc<Module>) {
     let limits = admissions.limits();
-    let tree = sources.tree(file);
+    let reduced = sources.reduced(file);
     let at = |bytes: std::ops::Range<u32>| Location {
         file,
         start: bytes.start,
         end: bytes.end,
     };
     let mut found = Found::default();
-    let statements: Vec<_> = tree.statements().collect();
+    let statements: Vec<_> = reduced.statements().collect();
     let root_module = header.root_module;
     let mut names = Names::new(header);
     let mut region = Region::new();
@@ -862,8 +880,9 @@ fn check_file(
             &mut admissions,
         );
         region = used;
-        let place =
-            |place: luminus_names::Place| at(place.bytes(statements[place.statement as usize]));
+        let place = |place: luminus_names::Place| {
+            at(bytes_of(statements[place.statement as usize], place.at))
+        };
         let said = found.diagnostics.len();
         for diagnostic in &checked_block.diagnostics {
             found.diagnostics.push(diagnostic.clone().map_places(place));
@@ -873,11 +892,11 @@ fn check_file(
             let statement = statements[index as usize];
             match written(statement).first() {
                 Some(name) => (
-                    statement.token_text(*name).to_owned(),
-                    at(statement.token_bytes(*name)),
+                    statement.text(*name).to_owned(),
+                    at(bytes_of(statement, luminus_names::At::Text(name.text()))),
                 ),
                 None => {
-                    let bytes = statement.node_bytes(statement.root());
+                    let bytes = bytes_of(statement, luminus_names::At::Node(statement.root()));
                     (String::new(), at(bytes.start..bytes.start))
                 }
             }

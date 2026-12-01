@@ -37,9 +37,9 @@
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_reduced::{BinderForm, Expression, Node, ReducedFile, Statement, StatementForm};
 use luminus_rules::terms::{Block, Member, Target};
 use luminus_rules::{Asked, EliminationShape, Fresh, HeadShape, Typed, Value};
-use luminus_syntax::{BinderForm, Expression, Node, Statement, StatementForm, SyntaxTree};
 
 use crate::checker::{Answered as _, Checker, CheckerState, Stop, Stopping, node as at_node};
 use luminus_names::role_table::Role;
@@ -48,7 +48,7 @@ use luminus_structures::Map;
 /// Every expected type, parsed once in a process: an `external` for each
 /// part, by its role and its constructor.
 struct Texts {
-    tree: SyntaxTree,
+    file: ReducedFile,
     statements: Map<(Role, Option<luminus_rules::terms::ConstructorNumber>), usize>,
 }
 
@@ -72,13 +72,13 @@ fn texts() -> &'static Texts {
                 source.push_str(";\n");
             }
         }
-        let tree = luminus_syntax::parse(source).expect("the expected types are short");
+        let file = ReducedFile::parse(source).expect("the expected types are short");
         assert!(
-            tree.errors().is_empty(),
+            file.syntax_errors().is_empty(),
             "an expected type of a role does not parse: {:?}",
-            tree.errors()
+            file.syntax_errors()
         );
-        Texts { tree, statements }
+        Texts { file, statements }
     })
 }
 
@@ -96,7 +96,7 @@ pub fn binder_names(role: Role) -> Option<Vec<Option<&'static str>>> {
         binders
             .map(|binder| match statement.binder(binder) {
                 BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
-                    Some(statement.token_text(name))
+                    Some(statement.text(name))
                 }
                 BinderForm::Variadic | BinderForm::Error => None,
             })
@@ -111,11 +111,7 @@ pub fn text(
 ) -> (Statement<'static>, Node) {
     let texts = texts();
     let index = texts.statements[&(role, part)];
-    let statement = texts
-        .tree
-        .statements()
-        .nth(index)
-        .expect("each part is a statement");
+    let statement = texts.file.statement(index);
     let StatementForm::External { declared_type, .. } = statement.statement(statement.root())
     else {
         unreachable!("each part is an `external`");

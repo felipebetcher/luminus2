@@ -26,8 +26,8 @@
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
 
+use luminus_reduced::{Children, Expression, Name, Node, Pattern, StatementForm};
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
-use luminus_syntax::{Children, Expression, Node, Pattern, StatementForm, Token};
 
 use crate::constructors::marked_type;
 use crate::ends::settle_statement;
@@ -36,7 +36,7 @@ use crate::layer::Walking;
 use crate::paths::{Closing, Leaves, leave};
 use luminus_checker_asking::unify::{Since, unknown_at};
 use luminus_checker_report::blame::blame;
-use luminus_checker_state::checker::{Refused, Stop, Stopping, node as at_node, token as at_token};
+use luminus_checker_state::checker::{Refused, Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::roles::role_mention;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::called::{no_value, refuted_body};
@@ -457,7 +457,7 @@ fn bound_by_name(check: &mut Walking<'_>, value: Node) -> Stopping<ByName> {
 fn member_or_function(
     check: &mut Walking<'_>,
     item: Node,
-    (name, value): (Token, Node),
+    (name, value): (Name, Node),
     by_name: ByName,
 ) -> Stopping<()> {
     let statement = check.state.statement();
@@ -492,10 +492,10 @@ fn member_or_function(
 pub(crate) fn addressed<'s>(
     check: &mut Walking<'s>,
     item: Node,
-    name: Token,
+    name: Name,
     binding: Value,
 ) -> Stopping<()> {
-    crate::writes::hiding(check, check.state.statement().token_text(name), binding);
+    crate::writes::hiding(check, check.state.statement().text(name), binding);
     let Value::Local(local) = binding else {
         return Ok(());
     };
@@ -724,7 +724,7 @@ fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
     }
     let run = &mut check.below.state;
     match (pattern, stands) {
-        (Err(name), stands) => run.bind_alias(source.token_text(name), stands),
+        (Err(name), stands) => run.bind_alias(source.text(name), stands),
         (Ok(fields), Stands::Module(module)) => {
             for entry in fields {
                 let entry = source.entry(entry);
@@ -739,9 +739,9 @@ fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
                     ));
                 };
                 let field = entry.name.unwrap_or(bound);
-                match module.field(source.token_text(field)) {
+                match module.field(source.text(field)) {
                     (luminus_names::names::Found::Public, Some(stands)) => {
-                        run.bind_alias(source.token_text(bound), stands);
+                        run.bind_alias(source.text(bound), stands);
                     }
                     (found, _) => {
                         return Err(luminus_checker_state::resolve::no_field(
@@ -793,7 +793,7 @@ pub(crate) fn bind_unnamed(
 /// name, of the type of the local it hides (`writes.rs`, `write`).
 pub(crate) fn bind_written(
     check: &mut Walking<'_>,
-    name: Token,
+    name: Name,
     (type_, constant): (Value, bool),
     value: Node,
 ) -> Stopping<Value> {
@@ -812,7 +812,7 @@ pub(crate) type Walk<'a, 's> = &'a mut dyn FnMut(&mut Walking<'s>) -> Stopping<T
 
 pub(crate) fn bind<'s>(
     check: &mut Walking<'s>,
-    name: Option<Token>,
+    name: Option<Name>,
     declared: Option<Declared>,
     value: Node,
 ) -> Stopping<(u32, Value)> {
@@ -846,13 +846,13 @@ pub(crate) fn bind_walked_value<'s>(
 fn frame_array_bound<'s>(
     check: &mut Walking<'s>,
     item: Node,
-    name: Token,
+    name: Name,
     value: Node,
 ) -> Stopping<bool> {
     let Some((block, member, entries)) = crate::cells::called_frame_array(check, value)? else {
         return Ok(false);
     };
-    let written = check.state.statement().token_text(name);
+    let written = check.state.statement().text(name);
     let walk = crate::cells::frame_array_call(block, member, entries, value, None);
     crate::cells::frame_array(check, item, Some(written), walk)?;
     Ok(true)
@@ -896,7 +896,7 @@ pub(crate) fn opened_statement<'s>(
 
 fn bind_with<'s>(
     check: &mut Walking<'s>,
-    name: Option<Token>,
+    name: Option<Name>,
     declared: Option<Declared>,
     value: Node,
     walk: Option<Walk<'_, 's>>,
@@ -946,7 +946,7 @@ fn bind_with<'s>(
     check.pop_frame::<luminus_checker_tokens::in_front::OpenStatement>()?;
     let typed = typed?;
     // The name is blamed where it is written.
-    stand_at(check, name.map_or(at_node(value), at_token));
+    stand_at(check, name.map_or(at_node(value), at_name));
     let mut writing = writing(check)?;
     writing.in_statement.clear();
     writing.reserve(check, 1);

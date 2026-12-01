@@ -4,8 +4,8 @@
 //!
 //! Cost: none; it is data.
 
+use luminus_reduced::Node;
 use luminus_rules::{Typed, Value};
-use luminus_syntax::Node;
 
 /// An operand of a call the checker writes for a form of the language,
 /// as an operator or a literal (`luminus_checker`, `operators.rs`, `luminus_checker`, `literals.rs`).

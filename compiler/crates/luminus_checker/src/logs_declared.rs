@@ -8,9 +8,9 @@
 use crate::layer::Walking;
 use luminus_checker_asking::log_entries::monoid_type;
 use luminus_checker_state::checker::Stopping;
+use luminus_reduced::{Name, Node};
 use luminus_rules::Value;
 use luminus_rules::terms::{Kind, Member, Target};
-use luminus_syntax::{Node, Token};
 
 /// Writes the monoid of each log the attribute at `node` names and states
 /// the log on the former, whose type is `type_`. A name that is no binder
@@ -20,7 +20,7 @@ use luminus_syntax::{Node, Token};
 /// `first` is the first unknown of the statement.
 pub(crate) fn declared(
     check: &mut Walking<'_>,
-    (node, logs): (Node, &[(Token, Node)]),
+    (node, logs): (Node, &[(Name, Node)]),
     (former, type_): (Member, Value),
     first: usize,
 ) -> Stopping<()> {
@@ -28,7 +28,7 @@ pub(crate) fn declared(
     let signs = check.signature(&telescope)?;
     let mut named: Vec<usize> = Vec::with_capacity(logs.len());
     for &(name, value) in logs {
-        let text = check.state.statement().token_text(name);
+        let text = check.state.statement().text(name);
         let Some(binder) = signs
             .iter()
             .position(|sign| sign.name.as_deref() == Some(text))

@@ -12,6 +12,6 @@ pub use form::{
     Attribute, BinderForm, Branch, ConstructorDeclaration, Entry, Expression, Level, Mark,
     Operands, Pattern, Postfix, StatementForm,
 };
-pub use nodes::{Literal, Name, Node, NodeKind, NodeOfStatement, Operator};
+pub use nodes::{Literal, Name, Node, NodeKind, NodeOfStatement, Operator, Text};
 pub use origin::Origin;
 pub use statement::{Children, Statement};

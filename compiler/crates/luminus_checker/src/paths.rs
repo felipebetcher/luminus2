@@ -41,8 +41,8 @@
 //! value, of each freeze and of each end of a cell.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{Expression, Node};
 use luminus_rules::{Expected, Fresh, Local, Typed, Value};
-use luminus_syntax::{Expression, Node};
 
 use crate::layer::Walking;
 use luminus_checker_state::checker::Stopping;

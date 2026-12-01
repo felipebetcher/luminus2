@@ -50,8 +50,10 @@ use std::collections::BinaryHeap;
 use luminus_structures::strongly_connected;
 
 use luminus_structures::{Map, Set};
-use luminus_syntax::{
-    BinderForm, Children, Expression, Node, Pattern, Postfix, Statement, StatementForm, Token,
+
+use crate::names::At;
+use luminus_reduced::{
+    BinderForm, Children, Expression, Name, Node, Pattern, Postfix, Statement, StatementForm,
 };
 
 /// The statements of one block, by their place in the file, in order.
@@ -68,9 +70,9 @@ enum Role<'s> {
 
 fn role(statement: Statement<'_>) -> Role<'_> {
     match statement.statement(statement.root()) {
-        StatementForm::Declaration { name, .. } => Role::Declares(statement.token_text(name)),
+        StatementForm::Declaration { name, .. } => Role::Declares(statement.text(name)),
         StatementForm::Definition { name, .. } | StatementForm::External { name, .. } => {
-            Role::Defines(statement.token_text(name))
+            Role::Defines(statement.text(name))
         }
         _ => Role::Other,
     }
@@ -90,7 +92,7 @@ enum Work<'s> {
     /// them.
     Scope(Children<'s>, Option<Node>),
     /// A name bound from here to the end of the scope.
-    Bind(Token),
+    Bind(Name),
     /// The names a pattern binds, bound from here to the end of the scope.
     Pattern(Node),
     /// The end of a scope: the names bound past this many are let go.
@@ -112,13 +114,13 @@ struct Hidden<'a, 's> {
     /// Where writes are followed: the place in `bound` of each local of
     /// each name, innermost last.
     places: Option<Map<&'s str, Vec<u32>>>,
-    /// Where writes are followed: the token of the binder of each local
+    /// Where writes are followed: the name of the binder of each local
     /// of `bound`, none for `self`.
-    binders: Vec<Option<Token>>,
+    binders: Vec<Option<Name>>,
 }
 
 impl<'s> Hidden<'_, 's> {
-    fn bind(&mut self, name: &'s str, binder: Option<Token>) {
+    fn bind(&mut self, name: &'s str, binder: Option<Name>) {
         if (self.followed)(name) {
             if let Some(places) = &mut self.places {
                 places
@@ -152,9 +154,9 @@ impl<'s> Hidden<'_, 's> {
         self.places.as_ref()?.get(name)?.last().copied()
     }
 
-    /// The token of the binder of the innermost local of a name, where
+    /// The name of the binder of the innermost local of a name, where
     /// writes are followed; none where the statement binds none.
-    fn binder(&self, name: &str) -> Option<Token> {
+    fn binder(&self, name: &str) -> Option<Name> {
         self.binders
             .get(self.place(name)? as usize)
             .copied()
@@ -183,19 +185,19 @@ pub struct Uses<'s> {
     /// statement writes and does not bind, in the order of their first
     /// write.
     pub written: Map<Node, Vec<Written<'s>>>,
-    /// For each binder, by the token of its name, the paths from it that
+    /// For each binder, by its name as written, the paths from it that
     /// take an address (`language/memory.md`, A local with an address):
     /// fields, then `.pointer` or an index. Whether one goes through a
     /// `Pointer`, and so takes no address of the binder, is told by the
     /// types where the binder is bound (`luminus_checker`, `places.rs`, `has_cell`).
-    pub addressed: Map<Token, Vec<Addressing>>,
+    pub addressed: Map<Name, Vec<Addressing>>,
 }
 
 /// A path from a binder that takes an address: its fields, then
 /// `.pointer` or an index.
 #[derive(Clone)]
 pub struct Addressing {
-    pub fields: Vec<Token>,
+    pub fields: Vec<Name>,
     pub indexed: bool,
 }
 
@@ -246,13 +248,14 @@ impl<'s> Writes<'s> {
 }
 
 /// Walks a statement and tells `found` each mention of a name `followed`
-/// answers for that no local of the statement hides, with what follows the name
-/// where it is the head of an operand. It stops, and answers so, when
-/// `found` does. O(the nodes of the statement), with a stack of its own.
+/// answers for that no local of the statement hides: its text, where it
+/// is written, and what follows the name where it is the head of an
+/// operand. It stops, and answers so, when `found` does. O(the nodes of
+/// the statement), with a stack of its own.
 pub(crate) fn walk<'s>(
     statement: Statement<'s>,
     followed: &dyn Fn(&str) -> bool,
-    found: &mut dyn FnMut(Token, Option<Children<'s>>) -> bool,
+    found: &mut dyn FnMut(&'s str, At, Option<Children<'s>>) -> bool,
 ) -> bool {
     walk_with(statement, None, followed, found, None)
 }
@@ -263,7 +266,7 @@ pub fn walk_from<'s>(
     statement: Statement<'s>,
     part: Node,
     followed: &dyn Fn(&str) -> bool,
-    found: &mut dyn FnMut(Token, Option<Children<'s>>) -> bool,
+    found: &mut dyn FnMut(&'s str, At, Option<Children<'s>>) -> bool,
 ) -> bool {
     walk_with(statement, Some(part), followed, found, None)
 }
@@ -279,7 +282,7 @@ pub fn uses(statement: Statement<'_>) -> Uses<'_> {
         statement,
         None,
         &|_| true,
-        &mut |_, _| false,
+        &mut |_, _, _| false,
         Some(&mut writes),
     );
     writes.uses
@@ -291,7 +294,7 @@ fn walk_with<'s>(
     statement: Statement<'s>,
     part: Option<Node>,
     followed: &dyn Fn(&str) -> bool,
-    found: &mut dyn FnMut(Token, Option<Children<'s>>) -> bool,
+    found: &mut dyn FnMut(&'s str, At, Option<Children<'s>>) -> bool,
     mut writes: Option<&mut Writes<'s>>,
 ) -> bool {
     let mut hidden = Hidden {
@@ -335,9 +338,9 @@ fn walk_with<'s>(
                     writes.open.pop();
                 }
             }
-            Work::Bind(name) => hidden.bind(statement.token_text(name), Some(name)),
+            Work::Bind(name) => hidden.bind(statement.text(name), Some(name)),
             Work::Pattern(pattern) => match statement.pattern(pattern) {
-                Pattern::Name(name) => hidden.bind(statement.token_text(name), Some(name)),
+                Pattern::Name(name) => hidden.bind(statement.text(name), Some(name)),
                 Pattern::Constructor {
                     fields: Some(fields),
                     ..
@@ -406,7 +409,7 @@ fn walk_with<'s>(
                     work.push(Work::Expression(value));
                 }
                 StatementForm::Write { name, steps, value } => {
-                    let written = statement.token_text(name);
+                    let written = statement.text(name);
                     if let Some(writes) = &mut writes {
                         let whole = steps.clone().next().is_none();
                         writes.write(written, whole, hidden.place(written));
@@ -417,7 +420,7 @@ fn walk_with<'s>(
                             writes.uses.addressed.entry(binder).or_default().push(path);
                         }
                     }
-                    if hidden.mentions(written) && found(name, None) {
+                    if hidden.mentions(written) && found(written, At::Text(name.text()), None) {
                         return true;
                     }
                     work.push(Work::Expression(value));
@@ -449,37 +452,33 @@ fn walk_with<'s>(
                 }
                 match statement.expression(node) {
                     Expression::Name(name) => {
-                        if hidden.mentions(statement.token_text(name)) && found(name, None) {
+                        let text = statement.text(name);
+                        if hidden.mentions(text) && found(text, At::Text(name.text()), None) {
                             return true;
                         }
                     }
                     // `self` is a mention of the name `self`.
                     Expression::SelfValue => {
-                        if hidden.mentions("self")
-                            && let Some(token) = statement.tokens(node).next()
-                            && found(token, None)
-                        {
+                        if hidden.mentions("self") && found("self", At::Node(node), None) {
                             return true;
                         }
                     }
                     Expression::Marked { operand, .. } => work.push(Work::Expression(operand)),
                     Expression::Operand { primary, postfixes } => {
                         let head = match statement.expression(primary) {
-                            Expression::Name(name)
-                                if hidden.mentions(statement.token_text(name)) =>
-                            {
+                            Expression::Name(name) if hidden.mentions(statement.text(name)) => {
                                 Some(name)
                             }
                             _ => None,
                         };
                         if let Some(name) = head
-                            && found(name, Some(postfixes))
+                            && found(statement.text(name), At::Text(name.text()), Some(postfixes))
                         {
                             return true;
                         }
                         if let Some(writes) = &mut writes
                             && let Expression::Name(name) = statement.expression(primary)
-                            && let Some(binder) = hidden.binder(statement.token_text(name))
+                            && let Some(binder) = hidden.binder(statement.text(name))
                             && let Some(path) = addressing(statement, postfixes)
                         {
                             writes.uses.addressed.entry(binder).or_default().push(path);
@@ -623,14 +622,14 @@ pub fn blocks(statements: &[Statement<'_>]) -> Vec<BlockSource> {
         walk(
             *statement,
             &|name| scope.contains_key(name),
-            &mut |name, _| {
-                let to = node[scope[statement.token_text(name)]];
+            &mut |name, _, _| {
+                let to = node[scope[name]];
                 edges[from].push(to);
                 false
             },
         );
         for name in written(*statement) {
-            scope.insert(statement.token_text(name), index);
+            scope.insert(statement.text(name), index);
         }
         if let Role::Declares(name) = role(*statement) {
             declared.insert(name, index);
@@ -703,8 +702,8 @@ pub fn blocks(statements: &[Statement<'_>]) -> Vec<BlockSource> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PathWritten {
     pub statement: u32,
-    pub head: Token,
-    pub steps: Vec<Token>,
+    pub head: At,
+    pub steps: Vec<Name>,
 }
 
 /// The paths of a file that start at a root (`language/syntax.md`,
@@ -722,7 +721,7 @@ pub fn reaches(statements: &[Statement<'_>], roots: &Set<&str>) -> Vec<PathWritt
         walk(
             *statement,
             &|name| visible.contains(name),
-            &mut |head, postfixes| {
+            &mut |_, head, postfixes| {
                 let steps = postfixes
                     .into_iter()
                     .flatten()
@@ -740,7 +739,7 @@ pub fn reaches(statements: &[Statement<'_>], roots: &Set<&str>) -> Vec<PathWritt
             },
         );
         for name in written(*statement) {
-            visible.remove(statement.token_text(name));
+            visible.remove(statement.text(name));
         }
     }
     paths
@@ -751,7 +750,7 @@ pub fn reaches(statements: &[Statement<'_>], roots: &Set<&str>) -> Vec<PathWritt
 /// `public`. Read from its syntax alone, which is how a run knows the
 /// names bare in every file before it checks any (LUS1013).
 #[must_use]
-pub fn exported(statement: Statement<'_>) -> Vec<Token> {
+pub fn exported(statement: Statement<'_>) -> Vec<Name> {
     match statement.statement(statement.root()) {
         StatementForm::Definition { name, public, .. }
         | StatementForm::Declaration { name, public, .. }
@@ -784,7 +783,7 @@ pub fn exported(statement: Statement<'_>) -> Vec<Token> {
 /// module. Each is in scope from the statement after, and hides a root
 /// from there on.
 #[must_use]
-pub fn written(statement: Statement<'_>) -> Vec<Token> {
+pub fn written(statement: Statement<'_>) -> Vec<Name> {
     match statement.statement(statement.root()) {
         StatementForm::Definition { name, .. }
         | StatementForm::Declaration { name, .. }

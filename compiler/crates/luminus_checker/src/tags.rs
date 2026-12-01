@@ -17,9 +17,8 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_diagnostics::{Diagnostic, Value as Named};
+use luminus_reduced::Node;
 use luminus_rules::{Fresh, TagBytes, TagPart, Typed, Value};
-use luminus_syntax::Node;
-use luminus_syntax::Token;
 
 use crate::layer::Walking;
 use luminus_checker_asking::token_requests::Held;
@@ -183,14 +182,17 @@ fn in_niche(check: &mut Walking<'_>, node: Node, of: Value) -> Stopping<Stop> {
             0x1_0000..=0xffff_ffff => "u32",
             _ => "u64",
         };
-        let first = Token::from_index(0);
+        let root = written_in.root();
         let at = Place {
             statement,
-            at: At::Token(first),
+            at: At::First(root),
         };
         diagnostic = diagnostic.with_edit(
             at,
-            format!("#[tag({width})]\n{}", written_in.token_text(first)),
+            format!(
+                "#[tag({width})]\n{}",
+                luminus_checker_report::written::first(written_in, root)
+            ),
         );
     }
     check.state.say(diagnostic);

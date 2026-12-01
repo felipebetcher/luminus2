@@ -10,3 +10,4 @@ pub mod blame;
 pub mod copies;
 pub mod printer;
 pub mod usage;
+pub mod written;

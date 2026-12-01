@@ -77,10 +77,10 @@
 //! size of the entries the layer adds.
 
 use luminus_diagnostics::Value as Named;
+use luminus_reduced::Node;
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Kind, Member, Read as _, Target};
 use luminus_rules::{BinderPart, DefaultPart, Step, Typed, Value};
-use luminus_syntax::Node;
 
 use crate::layer::Asking;
 use crate::shapes::Stands;

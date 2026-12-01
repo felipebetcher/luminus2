@@ -36,9 +36,9 @@
 
 use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{Expression, Name, Node};
 use luminus_rules::Value;
 use luminus_rules::terms::{Member, Read};
-use luminus_syntax::{Expression, Node, Token};
 
 use crate::expression::call_written;
 use luminus_checker_asking::function_drivers::Item;
@@ -63,7 +63,7 @@ pub(crate) fn defined(check: &mut Walking<'_>) {
     let Some(member) = run.own().get(MAIN).and_then(|own| own.member) else {
         return;
     };
-    let at = luminus_checker_state::checker::token(main.name());
+    let at = luminus_checker_state::checker::name(main.name());
     if let Err(stop) = typed(check, member, at) {
         luminus_checker_report::blame::blame_ended(check, stop, at);
     }
@@ -102,9 +102,9 @@ fn typed(check: &mut Walking<'_>, member: Member, at: At) -> Stopping<()> {
 
 /// Says LUS2041 where a name is the `main` of a root module, a
 /// definition of the file, mentioned in code that runs.
-pub(crate) fn mentioned(check: &mut Walking<'_>, name: Token) {
+pub(crate) fn mentioned(check: &mut Walking<'_>, name: Name) {
     let run = &check.below.state;
-    let written = run.statement().token_text(name);
+    let written = run.statement().text(name);
     if !run.is_main_of_build(written) || check.position_here().erased() {
         return;
     }
@@ -118,7 +118,7 @@ pub(crate) fn mentioned(check: &mut Walking<'_>, name: Token) {
     }
     let place = check
         .state
-        .place(luminus_checker_state::checker::token(name));
+        .place(luminus_checker_state::checker::name(name));
     check.state.say(luminus_diagnostics::Diagnostic::new(
         Code::MainUsedAsValue,
         place,

@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use luminus_syntax as syntax;
 
-use crate::nodes::{Literal, Name, Node, NodeKind, Nodes};
+use crate::nodes::{Literal, Name, Node, NodeKind, Nodes, Text};
 use crate::origin::Origin;
 
 /// One top-level statement. Every node and text of it is read through it.
@@ -48,7 +48,7 @@ impl<'file> Statement<'file> {
 
     /// The name a node writes, where its kind writes one.
     pub(crate) fn name_of(self, node: Node) -> Name {
-        Name::from_word(self.field(node)).expect("the kind of the node writes a name")
+        Name(Text::from_word(self.field(node)).expect("the kind of the node writes a name"))
     }
 
     /// The children of a node, in order.
@@ -59,6 +59,12 @@ impl<'file> Statement<'file> {
             next: node.index() as u32 + 1,
             end: self.nodes.ends[node.index()],
         }
+    }
+
+    /// The nodes of the subtree of a node, itself first, in preorder.
+    /// O(1) each.
+    pub fn subtree(self, node: Node) -> impl Iterator<Item = Node> + use<'file> {
+        (node.index()..self.nodes.ends[node.index()] as usize).map(Node::from_index)
     }
 
     /// How many nodes the statement has.
@@ -104,8 +110,8 @@ impl<'file> Statement<'file> {
         &self.text[start as usize..end as usize]
     }
 
-    pub(crate) fn bytes_of_text(self, name: Name) -> Range<u32> {
-        let (start, end) = self.nodes.texts[name.0.index()];
+    pub(crate) fn bytes_of_text(self, text: Text) -> Range<u32> {
+        let (start, end) = self.nodes.texts[text.index()];
         start..end
     }
 }

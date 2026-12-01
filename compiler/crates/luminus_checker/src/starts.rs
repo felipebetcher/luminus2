@@ -34,9 +34,9 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::Constructor;
+use luminus_reduced::{Expression, Name, Node, Postfix, Statement};
 use luminus_rules::terms::ConstructorNumber;
 use luminus_rules::{Typed, Value};
-use luminus_syntax::{Expression, Node, Postfix, Statement, Token};
 
 use crate::layer::Walking;
 use luminus_checker_state::checker::{Stopping, node as at_node};
@@ -138,7 +138,7 @@ pub fn is_start(statement: Statement<'_>, value: Node) -> bool {
 pub(crate) fn binding(
     check: &mut Walking<'_>,
     item: Node,
-    name: Token,
+    name: Name,
     declared_type: Node,
     value: Node,
 ) -> Stopping<bool> {
@@ -169,10 +169,7 @@ pub(crate) fn binding(
 
 /// The constructor a value written is, by its name or none for `.(...)`,
 /// and its entries; none where it is no constructor called.
-fn constructor_entries(
-    statement: Statement<'_>,
-    value: Node,
-) -> Option<(Option<Token>, Vec<Node>)> {
+fn constructor_entries(statement: Statement<'_>, value: Node) -> Option<(Option<Name>, Vec<Node>)> {
     match statement.expression(value) {
         Expression::UnnamedConstructor { entries } => Some((None, entries.collect())),
         Expression::Operand { primary, postfixes } => {
@@ -195,7 +192,7 @@ fn constructor_entries(
 /// Whether an entry is written `.Uninitialized`.
 fn is_uninitialized(statement: Statement<'_>, value: Node) -> bool {
     let named = |node: Node| match statement.expression(node) {
-        Expression::Constructor { name } => statement.token_text(name) == "Uninitialized",
+        Expression::Constructor { name } => statement.text(name) == "Uninitialized",
         _ => false,
     };
     match statement.expression(value) {
@@ -209,7 +206,7 @@ fn is_uninitialized(statement: Statement<'_>, value: Node) -> bool {
 fn constructor_number(
     check: &mut Walking<'_>,
     of: Value,
-    name: Option<Token>,
+    name: Option<Name>,
 ) -> Stopping<Option<ConstructorNumber>> {
     let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
         check,
@@ -229,7 +226,7 @@ fn constructor_number(
     let statement = check.state.statement();
     Ok(match name {
         None => (constructors.len() == 1).then_some(ConstructorNumber::ONLY),
-        Some(name) => Constructor::numbered(&constructors, Some(statement.token_text(name))),
+        Some(name) => Constructor::numbered(&constructors, Some(statement.text(name))),
     })
 }
 

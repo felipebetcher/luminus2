@@ -7,7 +7,7 @@
 //!
 //! Time: O(1), a comparison of the name.
 
-use luminus_syntax::{Node, StatementForm, Token};
+use luminus_reduced::{Name, Node, StatementForm};
 
 use crate::checker::CheckerState;
 use luminus_names::marks::{Marking, marking};
@@ -21,14 +21,14 @@ pub const MAIN: &str = "main";
 /// one, so no gate reads the statement as `main` without asking.
 #[derive(Clone, Copy)]
 pub struct MainOfBuild {
-    name: Token,
+    name: Name,
     value: Option<Node>,
 }
 
 impl MainOfBuild {
     /// The name the statement defines.
     #[must_use]
-    pub fn name(self) -> Token {
+    pub fn name(self) -> Name {
         self.name
     }
 
@@ -64,7 +64,7 @@ impl CheckerState<'_> {
             StatementForm::External { name, .. } => (name, None),
             _ => return None,
         };
-        self.is_main_of_build(statement.token_text(name))
+        self.is_main_of_build(statement.text(name))
             .then_some(MainOfBuild { name, value })
     }
 }

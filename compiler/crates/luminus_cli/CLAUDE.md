@@ -2,8 +2,11 @@
 
 The program `luminus`, and the library it is made of.
 
-- `sources`: the files of a run and the graph of its modules. The files
-  the paths name are read, each is scanned for the paths it writes from a
+- `sources`: the files of a run and the graph of its modules. Each file
+  is parsed into its syntax tree and held as a `ReducedFile`
+  (`luminus_reduced`), whose statements the scan and the checker read;
+  the tree itself is read here for its text and its syntax errors. The
+  files the paths name are read, each is scanned for the paths it writes from a
   root, and the files those end in are read in turn, a wave at a time on
   every thread. It reports a path that reaches no file (LUS1002) and a
   clash of roots or of a file with a folder (LUS1013). The modules bare
@@ -32,7 +35,9 @@ The program `luminus`, and the library it is made of.
   admitted where it was checked_block, and a root module with no `main`
   (LUS6005). A file reached only through a root says an error only
   where a file of the paths rests on it (`reached_failures`). A stage of the compiler enters
-  here. `check_syntax` reads the files and goes no further, and
+  here. A place a diagnostic holds is turned into its bytes in its file
+  here, read from the origin of its statement (`bytes_of`).
+  `check_syntax` reads the files and goes no further, and
   `check_within` takes the bounds of each check. A `Base` is modules
   checked once; a run over it takes each that is the same (its name,
   its text, and each path reaching the same module) and checks the

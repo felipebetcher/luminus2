@@ -127,7 +127,7 @@ pub(crate) fn available(check: &mut Walking<'_>) -> bool {
 /// refusal is said.
 pub(crate) fn binder<'s>(
     check: &mut Walking<'s>,
-    node: luminus_syntax::Node,
+    node: luminus_reduced::Node,
     binders: &[(Option<&str>, Value)],
     measured: usize,
 ) -> Stopping<(Typed, Made)> {
@@ -187,7 +187,7 @@ pub(crate) fn binder<'s>(
 /// fuel is made of, and the position of the fuel. O(the binders).
 pub(crate) fn fueled_type<'s>(
     check: &mut Walking<'s>,
-    node: luminus_syntax::Node,
+    node: luminus_reduced::Node,
     type_: Value,
     names: &[Option<&'s str>],
 ) -> Stopping<(Typed, Made, usize)> {
@@ -279,25 +279,25 @@ pub(crate) fn fueled_type<'s>(
 /// O(the nodes of the body).
 fn tests_of(
     check: &Walking<'_>,
-    node: luminus_syntax::Node,
-) -> Vec<(luminus_syntax::Node, luminus_syntax::Node)> {
-    use luminus_syntax::{Expression, NodeKind, Postfix, StatementForm};
+    node: luminus_reduced::Node,
+) -> Vec<(luminus_reduced::Node, luminus_reduced::Node)> {
+    use luminus_reduced::{Expression, NodeKind, Postfix, StatementForm};
     let statement = check.state.statement();
     let (body, calls) = match statement.expression(node) {
-        Expression::Loop { name, body, .. } => (body, vec![statement.token_text(name)]),
+        Expression::Loop { name, body, .. } => (body, vec![statement.text(name)]),
         Expression::Function {
             name,
             body: Some(body),
             ..
         } => {
             let mut calls = vec!["self"];
-            calls.extend(name.map(|name| statement.token_text(name)));
+            calls.extend(name.map(|name| statement.text(name)));
             (body, calls)
         }
         _ => return Vec::new(),
     };
     // A call is the name followed by its arguments; `walk.break()` leaves.
-    let calls_it = |part: luminus_syntax::Node| {
+    let calls_it = |part: luminus_reduced::Node| {
         let mut work = vec![part];
         while let Some(at) = work.pop() {
             if let Expression::Operand {
@@ -305,7 +305,7 @@ fn tests_of(
                 mut postfixes,
             } = statement.expression(at)
                 && let Expression::Name(name) = statement.expression(primary)
-                && calls.contains(&statement.token_text(name))
+                && calls.contains(&statement.text(name))
                 && postfixes
                     .next()
                     .is_some_and(|first| matches!(statement.postfix(first), Postfix::Call(_)))
@@ -334,7 +334,7 @@ fn tests_of(
             }
             NodeKind::Block => {
                 if let Expression::Block { items, .. } = statement.expression(at) {
-                    let items: Vec<luminus_syntax::Node> = items.collect();
+                    let items: Vec<luminus_reduced::Node> = items.collect();
                     for (place, &item) in items.iter().enumerate() {
                         if let StatementForm::Binding {
                             value,
@@ -354,17 +354,18 @@ fn tests_of(
         }
         work.extend(statement.children(at));
     }
-    found.sort_by_key(|(below, _)| statement.first_token(*below).index());
+    // The tests in the order the source writes them.
+    found.sort_by_key(|(below, _)| statement.origin().start(*below));
     found
 }
 
 /// The operands of `a < b`, or of `b > a`, where an expression is one.
 fn less(
-    statement: luminus_syntax::Statement<'_>,
-    node: luminus_syntax::Node,
-) -> Option<(luminus_syntax::Node, luminus_syntax::Node)> {
-    let luminus_syntax::Expression::Operation {
-        level: luminus_syntax::Level::Comparison,
+    statement: luminus_reduced::Statement<'_>,
+    node: luminus_reduced::Node,
+) -> Option<(luminus_reduced::Node, luminus_reduced::Node)> {
+    let luminus_reduced::Expression::Operation {
+        level: luminus_reduced::Level::Comparison,
         operands,
     } = statement.expression(node)
     else {
@@ -372,8 +373,8 @@ fn less(
     };
     let operands: Vec<_> = operands.collect();
     match operands[..] {
-        [(None, a), (Some(luminus_syntax::TokenKind::Less), b)] => Some((a, b)),
-        [(None, b), (Some(luminus_syntax::TokenKind::Greater), a)] => Some((a, b)),
+        [(None, a), (Some(luminus_reduced::Operator::Less), b)] => Some((a, b)),
+        [(None, b), (Some(luminus_reduced::Operator::Greater), a)] => Some((a, b)),
         _ => None,
     }
 }
@@ -384,17 +385,12 @@ fn less(
 /// two are of no number it reads.
 fn gap(
     check: &mut Walking<'_>,
-    below: luminus_syntax::Node,
-    above: luminus_syntax::Node,
+    below: luminus_reduced::Node,
+    above: luminus_reduced::Node,
 ) -> Stopping<Option<Candidate>> {
     let statement = check.state.statement();
-    let text = |node: luminus_syntax::Node| {
-        let tokens: Vec<&str> = statement
-            .tokens(node)
-            .map(|token| statement.token_text(token))
-            .collect();
-        tokens.join(" ")
-    };
+    let text =
+        |node: luminus_reduced::Node| luminus_checker_report::written::spaced(statement, node);
     let (a_text, b_text) = (text(below), text(above));
     // The type of the test is what an operand that is a name reads, which
     // for a local with a cell is its content; else of the first that
@@ -402,7 +398,7 @@ fn gap(
     let is_name = |node| {
         matches!(
             statement.expression(node),
-            luminus_syntax::Expression::Name(_)
+            luminus_reduced::Expression::Name(_)
         )
     };
     let first_below = is_name(below) || !is_name(above);
@@ -452,7 +448,7 @@ fn gap(
 /// walked under gives up.
 fn operand(
     check: &mut Walking<'_>,
-    node: luminus_syntax::Node,
+    node: luminus_reduced::Node,
     type_: Option<Value>,
 ) -> Stopping<Option<(Value, Value)>> {
     use luminus_checker_state::checker::Tried;
@@ -1401,9 +1397,9 @@ fn solve(check: &mut Walking<'_>, unknown: Unknown, value: Value) -> Stopping<()
 /// function written with its binders and its body; none for any other
 /// value, which is not walked again.
 pub(crate) fn source_of(
-    statement: luminus_syntax::Statement<'_>,
+    statement: luminus_reduced::Statement<'_>,
     index: u32,
-    value: luminus_syntax::Node,
+    value: luminus_reduced::Node,
 ) -> Option<Source> {
     own_function(statement, value)?;
     Some(Source {
@@ -1416,7 +1412,7 @@ pub(crate) fn source_of(
 /// Walks again each part owed it (`walks_again`).
 pub(crate) fn again_owed<'s>(
     check: &mut Walking<'s>,
-    statements: &[luminus_syntax::Statement<'s>],
+    statements: &[luminus_reduced::Statement<'s>],
 ) {
     while let Some(part) = check.state.take_again() {
         again_part(check, statements, &part);
@@ -1456,7 +1452,7 @@ struct Again<'s> {
     /// The definition with a fuel it is rewritten to.
     fueled: Member,
     source: Source,
-    function: luminus_syntax::Node,
+    function: luminus_reduced::Node,
     names: Vec<Option<&'s str>>,
     /// The type of the definition with a fuel, and the position of its
     /// fuel.
@@ -1482,7 +1478,7 @@ struct Again<'s> {
 /// measure's decisions, and a call for each definition.
 fn again_part<'s>(
     check: &mut Walking<'s>,
-    statements: &[luminus_syntax::Statement<'s>],
+    statements: &[luminus_reduced::Statement<'s>],
     members: &[Member],
 ) {
     let mut sources = Vec::with_capacity(members.len());
@@ -1524,7 +1520,7 @@ fn again_part<'s>(
 /// each definition with a fuel declared and walked, then the measure.
 fn walk_part<'s>(
     check: &mut Walking<'s>,
-    statements: &[luminus_syntax::Statement<'s>],
+    statements: &[luminus_reduced::Statement<'s>],
     members: &[Member],
     sources: &[Source],
 ) -> Stopping<(Vec<Again<'s>>, Value)> {
@@ -1591,9 +1587,9 @@ fn walk_part<'s>(
 /// whose nodes are numbered in that statement.
 fn in_statement<'s>(
     check: &mut Walking<'s>,
-    statements: &[luminus_syntax::Statement<'s>],
+    statements: &[luminus_reduced::Statement<'s>],
     index: u32,
-) -> luminus_syntax::Statement<'s> {
+) -> luminus_reduced::Statement<'s> {
     let statement = statements[index as usize];
     let run = &mut check.below.state;
     if run.statement_index() != index {
@@ -1620,19 +1616,19 @@ fn declared_type(check: &mut Walking<'_>, member: Member) -> Stopping<Value> {
 
 /// The names of the binders a function writes.
 fn binder_names<'s>(
-    statement: luminus_syntax::Statement<'s>,
-    function: luminus_syntax::Node,
+    statement: luminus_reduced::Statement<'s>,
+    function: luminus_reduced::Node,
 ) -> Vec<Option<&'s str>> {
     match statement.expression(function) {
-        luminus_syntax::Expression::Function { binders, .. } => binders
+        luminus_reduced::Expression::Function { binders, .. } => binders
             .map(|binder| match statement.binder(binder) {
-                luminus_syntax::BinderForm::Binder { name, .. } => Some(statement.token_text(name)),
+                luminus_reduced::BinderForm::Binder { name, .. } => Some(statement.text(name)),
                 _ => None,
             })
             .collect(),
-        luminus_syntax::Expression::Lambda { parameters, .. } => parameters
+        luminus_reduced::Expression::Lambda { parameters, .. } => parameters
             .map(|parameter| match statement.pattern(parameter) {
-                luminus_syntax::Pattern::Name(name) => Some(statement.token_text(name)),
+                luminus_reduced::Pattern::Name(name) => Some(statement.text(name)),
                 _ => None,
             })
             .collect(),
@@ -1645,18 +1641,18 @@ fn binder_names<'s>(
 /// work.
 fn walk_fueled<'s>(
     check: &mut Walking<'s>,
-    statements: &[luminus_syntax::Statement<'s>],
+    statements: &[luminus_reduced::Statement<'s>],
     again: &Again<'s>,
 ) -> Stopping<Typed> {
     let statement = in_statement(check, statements, again.source.statement);
     let body = function_body(statement, again.function).ok_or(luminus_rules::Wrong::malformed())?;
     let label = match statement.expression(again.function) {
-        luminus_syntax::Expression::Function { name, .. } => name,
+        luminus_reduced::Expression::Function { name, .. } => name,
         _ => None,
     };
     let run = &mut check.below.state;
     run.name_self_value(Some(again.member));
-    check.of_statement.self_label = label.map(|label| (statement.token_text(label), again.member));
+    check.of_statement.self_label = label.map(|label| (statement.text(label), again.member));
     let names = &again.names;
     let count = again.position + 1;
     let walked = luminus_rules::Typing::member_inside(check, again.fueled, |check, awaited, _| {
@@ -1704,7 +1700,7 @@ fn walk_fueled<'s>(
 /// binders and the fuel of its measure, which `maker` makes.
 fn rewritten<'s>(
     check: &mut Walking<'s>,
-    statements: &[luminus_syntax::Statement<'s>],
+    statements: &[luminus_reduced::Statement<'s>],
     again: &Again<'s>,
     maker: Value,
 ) {
@@ -1808,19 +1804,19 @@ fn rewritten<'s>(
 /// with its body: a function with its binders, or a lambda whose
 /// parameters are names.
 fn own_function(
-    statement: luminus_syntax::Statement<'_>,
-    value: luminus_syntax::Node,
-) -> Option<luminus_syntax::Node> {
+    statement: luminus_reduced::Statement<'_>,
+    value: luminus_reduced::Node,
+) -> Option<luminus_reduced::Node> {
     let form = match luminus_names::marks::marking(statement, value) {
         luminus_names::marks::Marking::Kind(_, operand) => operand,
         _ => value,
     };
     let walked = match statement.expression(form) {
-        luminus_syntax::Expression::Function { body: Some(_), .. } => true,
-        luminus_syntax::Expression::Lambda { mut parameters, .. } => parameters.all(|parameter| {
+        luminus_reduced::Expression::Function { body: Some(_), .. } => true,
+        luminus_reduced::Expression::Lambda { mut parameters, .. } => parameters.all(|parameter| {
             matches!(
                 statement.pattern(parameter),
-                luminus_syntax::Pattern::Name(_)
+                luminus_reduced::Pattern::Name(_)
             )
         }),
         _ => false,
@@ -1830,12 +1826,12 @@ fn own_function(
 
 /// The body of the function a definition is (`own_function`).
 fn function_body(
-    statement: luminus_syntax::Statement<'_>,
-    function: luminus_syntax::Node,
-) -> Option<luminus_syntax::Node> {
+    statement: luminus_reduced::Statement<'_>,
+    function: luminus_reduced::Node,
+) -> Option<luminus_reduced::Node> {
     match statement.expression(function) {
-        luminus_syntax::Expression::Function { body, .. } => body,
-        luminus_syntax::Expression::Lambda { body, .. } => Some(body),
+        luminus_reduced::Expression::Function { body, .. } => body,
+        luminus_reduced::Expression::Lambda { body, .. } => Some(body),
         _ => None,
     }
 }

@@ -73,7 +73,7 @@ pub(crate) fn binder(
 /// Opens the environment of a lambda whose body is walked next.
 pub(crate) fn begins(
     check: &mut Walking<'_>,
-    node: luminus_syntax::Node,
+    node: luminus_reduced::Node,
     binder: Local,
     kept: Unknown,
 ) {

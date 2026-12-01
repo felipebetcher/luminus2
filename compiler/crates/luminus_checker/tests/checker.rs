@@ -7,10 +7,10 @@ use luminus_checker::check_block;
 use luminus_names::{
     Below, BlockSource, CheckedBlock, Header, Names, Program, Roles, blocks, roles_declared,
 };
+use luminus_reduced::ReducedFile;
 use luminus_rules::terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement};
 use luminus_rules::{Admissions, Collection, Limits, Region, Tuning};
 use luminus_structures::Set;
-use luminus_syntax::parse;
 
 const NATURALS: &str = "
 #[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
@@ -85,9 +85,9 @@ fn checked_with_region(text: &str, limits: Limits) -> (Vec<CheckedBlock>, Admiss
 
 /// The same, whatever is reported of each block.
 fn checked(text: &str, limits: Limits) -> (Vec<CheckedBlock>, Admissions, Region) {
-    let tree = parse(text.to_owned()).unwrap();
-    assert!(tree.errors().is_empty());
-    let statements: Vec<_> = tree.statements().collect();
+    let file = ReducedFile::parse(text.to_owned()).unwrap();
+    assert!(file.syntax_errors().is_empty());
+    let statements: Vec<_> = file.statements().collect();
     // A file that is its own prelude: it declares the roles.
     let mut names = Names::new(Header {
         name: "test".to_owned(),
@@ -133,8 +133,8 @@ odd = function (flag: Flag) -> Flag { even(flag) };
 even = function (flag) { odd(flag) };
 after = even;
 ";
-    let tree = parse(text.to_owned()).unwrap();
-    let statements: Vec<_> = tree.statements().collect();
+    let file = ReducedFile::parse(text.to_owned()).unwrap();
+    let statements: Vec<_> = file.statements().collect();
     let block = |statements: &[u32]| BlockSource {
         statements: statements.to_vec(),
     };
@@ -156,8 +156,8 @@ apart = function (flag: Flag) -> Flag { flag };
 first = function (flag) { second(flag) };
 second = function (flag) { first(flag) };
 ";
-    let tree = parse(text.to_owned()).unwrap();
-    let statements: Vec<_> = tree.statements().collect();
+    let file = ReducedFile::parse(text.to_owned()).unwrap();
+    let statements: Vec<_> = file.statements().collect();
     let block = |statements: &[u32]| BlockSource {
         statements: statements.to_vec(),
     };
@@ -180,8 +180,8 @@ first = function (flag) { plain(flag) };
 between = function (flag: Flag) -> Flag { flag };
 second = function (flag) { flag };
 ";
-    let tree = parse(text.to_owned()).unwrap();
-    let statements: Vec<_> = tree.statements().collect();
+    let file = ReducedFile::parse(text.to_owned()).unwrap();
+    let statements: Vec<_> = file.statements().collect();
     let block = |statements: &[u32]| BlockSource {
         statements: statements.to_vec(),
     };
@@ -284,9 +284,9 @@ field = function (pair: (even: Flag, odd: Flag)) -> Flag { pair.even };
 after = function (flag: Flag) -> Flag { kept = { even = flag; even }; even(kept) };
 even = function (flag) { flag };
 ";
-    let tree = parse(text.to_owned()).unwrap();
-    assert!(tree.errors().is_empty());
-    let statements: Vec<_> = tree.statements().collect();
+    let file = ReducedFile::parse(text.to_owned()).unwrap();
+    assert!(file.syntax_errors().is_empty());
+    let statements: Vec<_> = file.statements().collect();
     let block = |statements: &[u32]| BlockSource {
         statements: statements.to_vec(),
     };

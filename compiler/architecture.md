@@ -19,16 +19,16 @@ no crate depends on one below it.
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
 | `luminus_reduced` | the reduced form of the source, which the checker reads, and where each part of it was written | syntax, structures |
 | `luminus_decide` | the search that decides a hole | terms, rules, structures |
-| `luminus_names` | what a block is read from: the blocks and names of a file, the modules of a run, what a block asks of what is outside it, the roles and their table | syntax, rules, diagnostics, structures |
-| `luminus_checker_state` | the bottom layer of the checker: the rules' check and the checker's state over a block, the unknowns, the logs, the parts in work, the lookups | names, syntax, levels, rules, diagnostics, structures |
-| `luminus_checker_report` | what the checker says: errors, the printer of core terms, the classes and the count of uses | checker_state, names, syntax, levels, rules, diagnostics, structures |
-| `luminus_checker_asking` | the layer of the readers and askers of the rules | checker_report, checker_state, names, syntax, levels, rules, diagnostics, structures |
-| `luminus_checker_search` | the layer of the search for proofs | checker_asking, checker_report, checker_state, names, syntax, levels, rules, decide, diagnostics, structures |
-| `luminus_checker_tokens` | the layer of the search for tokens and of the stages | checker_search, checker_asking, checker_report, checker_state, names, syntax, levels, rules, decide, diagnostics, structures |
-| `luminus_checker` | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_asking, checker_report, checker_state, names, syntax, levels, rules, decide, diagnostics, structures |
+| `luminus_names` | what a block is read from: the blocks and names of a file, the modules of a run, what a block asks of what is outside it, the roles and their table | reduced, rules, diagnostics, structures |
+| `luminus_checker_state` | the bottom layer of the checker: the rules' check and the checker's state over a block, the unknowns, the logs, the parts in work, the lookups | names, reduced, levels, rules, diagnostics, structures |
+| `luminus_checker_report` | what the checker says: errors, the printer of core terms, the classes and the count of uses | checker_state, names, reduced, levels, rules, diagnostics, structures |
+| `luminus_checker_asking` | the layer of the readers and askers of the rules | checker_report, checker_state, names, reduced, levels, rules, diagnostics, structures |
+| `luminus_checker_search` | the layer of the search for proofs | checker_asking, checker_report, checker_state, names, reduced, levels, rules, decide, diagnostics, structures |
+| `luminus_checker_tokens` | the layer of the search for tokens and of the stages | checker_search, checker_asking, checker_report, checker_state, names, reduced, levels, rules, decide, diagnostics, structures |
+| `luminus_checker` | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_asking, checker_report, checker_state, names, reduced, levels, rules, decide, diagnostics, structures |
 | `luminus_cache` | bytes under the hash of a question, which no crate uses yet | nothing |
 | `luminus_backend` | erasure and code | nothing |
-| `luminus_cli` | the program `luminus` | checker, names, decide, rules, syntax, diagnostics, terms, structures |
+| `luminus_cli` | the program `luminus` | checker, names, decide, rules, reduced, syntax, diagnostics, terms, structures |
 
 The checker checks: it turns the source into terms, searches and
 proposes. The rules decide: each is written once, in `luminus_rules`,
@@ -321,7 +321,8 @@ class: the rules check that it is one.
 
 ## The checker
 
-The checker reads what a block is read from in `luminus_names` (the
+The checker reads the source as its reduced form (`luminus_reduced`,
+The source) and what a block is read from in `luminus_names` (the
 blocks and names of a file, what a block asks of what is outside it,
 the marks, the roles and their table, the operations of numbers). It is
 six crates, lowest first, each depending on those below it alone:
@@ -333,7 +334,9 @@ rules), `luminus_checker_search` (the search for proofs),
 fill what a statement left open) and `luminus_checker` (the walk over
 the source, the top). What it says is a crate of its own though it
 holds no state: it reads the bottom alone, and every layer above says
-its errors through it. Each other crate is a layer, a struct that holds
+its errors through it, and quotes the source through it, since where a
+part was written, its origin, is read by what reports
+(`luminus_checker_report`, `written.rs`). Each other crate is a layer, a struct that holds
 the layer below and reaches it by dereference, as the rules' layers do
 (`luminus_checker_state`, `layer.rs`): the `Checker` at the bottom,
 `Asking` of the askers, `Searching` of the search for proofs, `Tokens`
@@ -1568,12 +1571,14 @@ the nodes, which what reports reads. The checker groups statements into
 the blocks of `language/theory.md` itself, since a cycle of forward
 declarations is told by the names its members mention.
 
-A place in the source is a `Token` or a `Node` of a statement: the n-th
-token, or the n-th node, counted from the start of the statement. It does
-not move when text before the statement changes, and the nodes of a
-statement whose tokens did not change are the same bytes. A statement
-gives the bytes of any token or node in its file, and
-`luminus_structures::Lines` turns an offset into a line and a column. So an
+A place in the source is a node or a text, a name or a literal, of a
+reduced statement, counted from the start of the statement, or, for a
+fix, the first token written of a node or the token written before it
+(`luminus_names`, `At`). It does not move when text before the statement
+changes, and the nodes of a statement whose tokens did not change are the
+same bytes. The origin of a statement gives the bytes of any of its
+places in its file, and `luminus_structures::Lines` turns an offset into
+a line and a column. So an
 error holds a place for as long as it may be kept, and bytes when it is
 printed; an edit replaces a range of bytes of the text, and loses nothing
 it does not touch, since comments and white space are the bytes between
@@ -1591,7 +1596,7 @@ every value by its name.
 
 The place is what the holder of the diagnostic can keep. The parser makes
 a `SyntaxError`, a kind and its bytes, and `SyntaxError::diagnostic` gives
-the diagnostic over bytes. The checker keeps a token or a node of a
+the diagnostic over bytes. The checker keeps a place of a reduced
 statement. `Diagnostic::map_places` turns either into a `Location`, a file
 of the run and bytes in it, and that form is the one sorted into a report,
 written as text or as JSON, and fixed: a `FixRound` chooses the fixes

@@ -19,8 +19,8 @@
 //! Time: O(the names handed to the label) for its signature, and one
 //! statement in front. Space: one entry for the entry's ends.
 
+use luminus_reduced::{Expression, Node};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
-use luminus_syntax::{Expression, Node};
 
 use crate::expression::check_against;
 use crate::layer::Walking;
@@ -114,8 +114,7 @@ fn handed_to_label<'s>(
         .of_statement
         .name_places
         .get_or_insert_with(|| places_of(statement));
-    let end =
-        |node: Node| (statement.first_token(node).index() + statement.token_count(node)) as u32;
+    let end = |node: Node| crate::writes::end(statement, node);
     let (from, to) = (end(node), end(until));
     let mut after: Vec<&'s str> = places
         .iter()

@@ -1,8 +1,8 @@
 //! Where the nodes and the names of a reduced statement were written.
 //!
 //! The origin of a node is the node of the syntax tree it was made from,
-//! one entry of a table beside the nodes; the origin of a name is the
-//! bytes of its text. What reads an origin says where something was
+//! one entry of a table beside the nodes; the origin of a text, a name or
+//! a literal, is its bytes. What reads an origin says where something was
 //! written, writes a fix, or quotes the source in a message; a rule reads
 //! the forms. So only what reports reads it (`luminus_cli/tests/
 //! structure.rs`, `ORIGIN_READERS`).
@@ -19,7 +19,7 @@ use std::ops::Range;
 
 use luminus_syntax as syntax;
 
-use crate::nodes::{Name, Node};
+use crate::nodes::{Node, Text};
 use crate::statement::Statement;
 
 /// Where the parts of one statement were written.
@@ -49,10 +49,10 @@ impl<'file> Origin<'file> {
         self.source().node_text(self.written(node))
     }
 
-    /// The bytes of a name in its file.
+    /// The bytes of a text, a name or a literal, in its file.
     #[must_use]
-    pub fn name_bytes(self, name: Name) -> Range<u32> {
-        self.statement.bytes_of_text(name)
+    pub fn text_bytes(self, text: Text) -> Range<u32> {
+        self.statement.bytes_of_text(text)
     }
 
     /// The bytes of the first token of a node. A node with no token gives

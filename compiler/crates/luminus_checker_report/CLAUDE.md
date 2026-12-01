@@ -20,3 +20,6 @@ What is written about a module is in the `//!` header of its file.
   computes (`quote_settled` of the rules).
 - `usage`: what the classes and the count of uses refuse of a statement,
   as diagnostics.
+- `written`: what the source writes, where a message quotes it or a fix
+  writes over it: the origin of a part (`luminus_reduced`, `origin.rs`),
+  which the layers above read through it and no rule reads.

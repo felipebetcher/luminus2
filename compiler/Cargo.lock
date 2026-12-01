@@ -145,9 +145,9 @@ dependencies = [
  "luminus_diagnostics",
  "luminus_levels",
  "luminus_names",
+ "luminus_reduced",
  "luminus_rules",
  "luminus_structures",
- "luminus_syntax",
 ]
 
 [[package]]
@@ -159,9 +159,9 @@ dependencies = [
  "luminus_diagnostics",
  "luminus_levels",
  "luminus_names",
+ "luminus_reduced",
  "luminus_rules",
  "luminus_structures",
- "luminus_syntax",
 ]
 
 [[package]]
@@ -172,9 +172,9 @@ dependencies = [
  "luminus_diagnostics",
  "luminus_levels",
  "luminus_names",
+ "luminus_reduced",
  "luminus_rules",
  "luminus_structures",
- "luminus_syntax",
 ]
 
 [[package]]
@@ -188,9 +188,9 @@ dependencies = [
  "luminus_diagnostics",
  "luminus_levels",
  "luminus_names",
+ "luminus_reduced",
  "luminus_rules",
  "luminus_structures",
- "luminus_syntax",
 ]
 
 [[package]]
@@ -200,9 +200,9 @@ dependencies = [
  "luminus_diagnostics",
  "luminus_levels",
  "luminus_names",
+ "luminus_reduced",
  "luminus_rules",
  "luminus_structures",
- "luminus_syntax",
 ]
 
 [[package]]
@@ -217,9 +217,9 @@ dependencies = [
  "luminus_diagnostics",
  "luminus_levels",
  "luminus_names",
+ "luminus_reduced",
  "luminus_rules",
  "luminus_structures",
- "luminus_syntax",
 ]
 
 [[package]]
@@ -230,6 +230,7 @@ dependencies = [
  "luminus_decide",
  "luminus_diagnostics",
  "luminus_names",
+ "luminus_reduced",
  "luminus_rules",
  "luminus_structures",
  "luminus_syntax",
@@ -288,9 +289,9 @@ name = "luminus_names"
 version = "0.0.0"
 dependencies = [
  "luminus_diagnostics",
+ "luminus_reduced",
  "luminus_rules",
  "luminus_structures",
- "luminus_syntax",
 ]
 
 [[package]]

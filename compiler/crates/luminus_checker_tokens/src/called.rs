@@ -41,6 +41,9 @@ use luminus_diagnostics::Message;
 use luminus_diagnostics::Value as Named;
 use luminus_names::names::Constructor;
 use luminus_names::role_table::Role;
+use luminus_reduced::Expression;
+use luminus_reduced::Name;
+use luminus_reduced::Node;
 use luminus_rules::Asked;
 use luminus_rules::DefaultShape;
 use luminus_rules::Expected;
@@ -53,9 +56,6 @@ use luminus_rules::Typed;
 use luminus_rules::Value;
 use luminus_rules::terms::Target;
 use luminus_rules::{Parameter, Sign};
-use luminus_syntax::Expression;
-use luminus_syntax::Node;
-use luminus_syntax::Token;
 
 /// How whoever writes a call walks an operand that is a part of the
 /// source against its binder: given the call, the entry, the binder and
@@ -472,7 +472,7 @@ pub fn constructing(
 ) -> Stopping<Constructing> {
     let statement = check.state.statement();
     let written = match which {
-        Which::Name(name) => name.map(|name| statement.token_text(name)),
+        Which::Name(name) => name.map(|name| statement.text(name)),
         Which::Only | Which::Numbered(_) => None,
     };
     let weak = check.weak_head(expected)?;
@@ -688,7 +688,7 @@ pub fn no_value(check: &mut Tokens<'_>, node: Node) -> Stop {
 #[derive(Clone, Copy)]
 pub enum Which {
     /// The one of that name, or the one with no name.
-    Name(Option<Token>),
+    Name(Option<Name>),
     /// The only one the type has: what a block with no value gives.
     Only,
     /// The one of that number: what a literal of the type stands for.

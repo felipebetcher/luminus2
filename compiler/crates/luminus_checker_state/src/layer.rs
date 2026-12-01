@@ -59,7 +59,7 @@ pub trait CheckerLayer<'s>: luminus_rules::Driver<'s> + luminus_rules::Layer<'s>
     /// Starts a statement with nothing in scope and nothing waiting: the
     /// layers below first, then what lives for one statement in this
     /// one (`OwnFields::statement_starts_own`).
-    fn start_statement(&mut self, statement: luminus_syntax::Statement<'s>, index: u32);
+    fn start_statement(&mut self, statement: luminus_reduced::Statement<'s>, index: u32);
 
     fn mark(&mut self) -> Self::Mark;
 
@@ -217,7 +217,7 @@ macro_rules! layer {
                 self.$below.into_checker()
             }
 
-            fn start_statement(&mut self, statement: luminus_syntax::Statement<'s>, index: u32) {
+            fn start_statement(&mut self, statement: luminus_reduced::Statement<'s>, index: u32) {
                 self.$below.start_statement(statement, index);
                 $crate::layer::OwnFields::statement_starts_own(self);
             }

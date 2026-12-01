@@ -459,15 +459,14 @@ fn report<'s, C: Says<'s>>(check: &mut Checker<'s, C>, faults: Vec<Fault>, whole
         {
             // The fix writes `ghost`: in place of `tracked`, or before a
             // type that writes no mark.
-            let statement = check.state.statement();
-            let first = statement.first_token(written);
+            let first = check.state.statement().origin().first_text(written);
             let at = Place {
                 statement: place.statement,
-                at: At::Token(first),
+                at: At::First(written),
             };
             let replacement = match fault.kind {
                 FaultKind::TrackedOnFree => "ghost".to_owned(),
-                _ => format!("ghost {}", statement.token_text(first)),
+                _ => format!("ghost {first}"),
             };
             diagnostic = diagnostic.with_edit(at, replacement);
         }

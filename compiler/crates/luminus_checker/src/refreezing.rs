@@ -14,8 +14,8 @@ use luminus_checker_state::checker::Stopping;
 use luminus_checker_tokens::moves::value_operand;
 use luminus_checker_tokens::moves::{Applied, instance_mentioned, instance_of};
 use luminus_names::Role;
+use luminus_reduced::Node;
 use luminus_rules::{Typed, Value};
-use luminus_syntax::Node;
 
 /// The call `instance.freeze(at = address)` of the instance of
 /// `Freezable` at the former, its token found by the search.

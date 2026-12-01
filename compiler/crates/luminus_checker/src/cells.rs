@@ -46,8 +46,8 @@
 //! walks.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{Name, Node};
 use luminus_rules::{Fresh, Local, Value};
-use luminus_syntax::{Node, Token};
 
 use crate::expression::call_written;
 use crate::layer::Walking;
@@ -73,10 +73,10 @@ pub(crate) struct Cell {
 pub(crate) fn bind<'s>(
     check: &mut Walking<'s>,
     item: Node,
-    name: Token,
+    name: Name,
     initial: Local,
 ) -> Stopping<()> {
-    let written = check.state.statement().token_text(name);
+    let written = check.state.statement().text(name);
     let held = check.local_type(initial);
     made(
         check,
@@ -94,10 +94,10 @@ pub(crate) fn bind<'s>(
 pub(crate) fn bind_empty<'s>(
     check: &mut Walking<'s>,
     item: Node,
-    name: Token,
+    name: Name,
     held: Value,
 ) -> Stopping<Local> {
-    let written = check.state.statement().token_text(name);
+    let written = check.state.statement().text(name);
     made(check, item, Some(written), (None, held), false)
 }
 
@@ -162,35 +162,35 @@ pub(crate) fn called_frame_array<'s>(
     Option<(
         &'s std::sync::Arc<luminus_rules::terms::Block>,
         luminus_rules::terms::Member,
-        luminus_syntax::Children<'s>,
+        luminus_reduced::Children<'s>,
     )>,
 > {
     let statement = check.state.statement();
-    let luminus_syntax::Expression::Operand { primary, postfixes } = statement.expression(value)
+    let luminus_reduced::Expression::Operand { primary, postfixes } = statement.expression(value)
     else {
         return Ok(None);
     };
-    let luminus_syntax::Expression::Name(head) = statement.expression(primary) else {
+    let luminus_reduced::Expression::Name(head) = statement.expression(primary) else {
         return Ok(None);
     };
-    let postfixes: Vec<luminus_syntax::Postfix<'s>> =
+    let postfixes: Vec<luminus_reduced::Postfix<'s>> =
         postfixes.map(|node| statement.postfix(node)).collect();
-    let Some((luminus_syntax::Postfix::Call(entries), fields)) = postfixes.split_last() else {
+    let Some((luminus_reduced::Postfix::Call(entries), fields)) = postfixes.split_last() else {
         return Ok(None);
     };
     let Some(fields) = fields
         .iter()
         .map(|postfix| match postfix {
-            luminus_syntax::Postfix::Field(name) => Some(*name),
+            luminus_reduced::Postfix::Field(name) => Some(*name),
             _ => None,
         })
-        .collect::<Option<Vec<Token>>>()
+        .collect::<Option<Vec<Name>>>()
     else {
         return Ok(None);
     };
     let callee = match fields.is_empty() {
         true => {
-            let written = statement.token_text(head);
+            let written = statement.text(head);
             luminus_checker_state::resolve::member_named(&mut check.below.state, written)
         }
         false => match luminus_checker_state::resolve::path(check, head, &fields)? {
@@ -212,7 +212,7 @@ pub(crate) fn called_frame_array<'s>(
 pub(crate) fn frame_array_call<'s>(
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
-    entries: luminus_syntax::Children<'s>,
+    entries: luminus_reduced::Children<'s>,
     node: Node,
     subject: Option<luminus_rules::Subject>,
 ) -> impl FnMut(&mut Walking<'s>) -> Stopping<luminus_rules::Typed> {
@@ -543,13 +543,13 @@ pub(crate) fn field_address(
     check: &mut Walking<'_>,
     node: Node,
     at: luminus_rules::Typed,
-    name: Token,
+    name: Name,
 ) -> Stopping<luminus_rules::Typed> {
     match field(check, node, at, name)? {
         Field::Cell(address) => Ok(address),
         Field::Content(..) => Err(check.state.error(
             Code::NotAPlace,
-            luminus_checker_state::checker::token(name),
+            luminus_checker_state::checker::name(name),
             Message::new("an erased or `tracked` field has no cell, and so no address"),
         )),
     }
@@ -570,7 +570,7 @@ pub(crate) fn field(
     check: &mut Walking<'_>,
     node: Node,
     at: luminus_rules::Typed,
-    name: Token,
+    name: Name,
 ) -> Stopping<Field> {
     field_of(check, node, at, name, None)
 }
@@ -582,10 +582,10 @@ pub(crate) fn field_of(
     check: &mut Walking<'_>,
     node: Node,
     at: luminus_rules::Typed,
-    name: Token,
+    name: Name,
     known: Option<luminus_rules::terms::ConstructorNumber>,
 ) -> Stopping<Field> {
-    let written = check.state.statement().token_text(name);
+    let written = check.state.statement().text(name);
     let Some(of) = check.pointed(at.type_())? else {
         return Err(luminus_rules::Wrong::malformed().into());
     };
@@ -593,7 +593,7 @@ pub(crate) fn field_of(
         check.state.error_found_by(
             Code::NoSuchField,
             "memory.md",
-            luminus_checker_state::checker::token(name),
+            luminus_checker_state::checker::name(name),
             Message::new("the cell has no field `{name}`")
                 .with("name", luminus_diagnostics::Value::Text(written.to_owned())),
         )
@@ -633,7 +633,7 @@ pub(crate) fn field_of(
             true => check.state.error_found_by(
                 Code::NoSuchField,
                 "memory.md",
-                luminus_checker_state::checker::token(name),
+                luminus_checker_state::checker::name(name),
                 Message::new(
                     "no token at the cell states which constructor it holds: a field \
                      `{name}` is read in the branch of a `match` on the address",

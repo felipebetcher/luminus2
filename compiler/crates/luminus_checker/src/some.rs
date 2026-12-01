@@ -14,9 +14,9 @@
 //! going through cost the fields of the tuple.
 
 use luminus_checker_state::checker::{Answered as _, Reading as _};
+use luminus_reduced::{Children, Expression, Node, Postfix};
 use luminus_rules::terms::Class;
 use luminus_rules::{Asked, BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
-use luminus_syntax::{Children, Expression, Node, Postfix};
 
 use crate::call::{Callee, Entries, One, read_entries};
 use crate::expression::{check_against, infer};
@@ -79,7 +79,7 @@ pub(crate) fn formed<'s>(
     // Only a name that is in scope is asked what it is: any other is
     // said by the walk that reads the expression as written.
     if let Expression::Name(name) = statement.expression(primary) {
-        let written = statement.token_text(name);
+        let written = statement.text(name);
         let run = &check.below.state;
         let now = run.statement_index();
         let of_file = run

@@ -13,9 +13,9 @@
 
 use std::sync::Arc;
 
+use luminus_reduced::{Node, Statement};
 use luminus_rules::terms::{Block, Member};
 use luminus_structures::{Trail, TrailMark, TrailedMap};
-use luminus_syntax::{Node, Statement};
 
 use crate::local::{Closed, LocalMember};
 use crate::meetings::Meetings;

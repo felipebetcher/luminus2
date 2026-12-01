@@ -102,13 +102,13 @@
 
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{Children, Name, Node, NodeKind, Pattern};
 use luminus_rules::Nesting;
 use luminus_rules::terms::{ConstructorNumber, Inferable};
 use luminus_rules::{
     Arm, BinderPart, BranchPart, DefaultPart, Equation, Expected, Fresh, MatchEnds, Next, Offer,
     Refusal, RestStep, Shape, SplitKind, SplitStep, Subject, Typed, Value, Wrong,
 };
-use luminus_syntax::{Children, Node, Pattern, Token};
 
 use crate::call::{Entries, One, read_entries};
 use crate::expression::{builds, call_with, check_against};
@@ -117,7 +117,7 @@ use luminus_checker_asking::heads::Handed;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_report::blame::text;
 use luminus_checker_report::printer::field_signs;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node, token as at_token};
+use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_tokens::called::unknown_constructor;
 use luminus_checker_tokens::checked::{inferred_here, stand_at};
 use luminus_checker_tokens::in_front::Front;
@@ -160,7 +160,7 @@ struct Row {
     /// The patterns left to test, in reading order, each on a place.
     tests: Vec<(usize, Node)>,
     /// The names bound so far, each to a place.
-    names: Vec<(Token, usize)>,
+    names: Vec<(Name, usize)>,
     gives: Gives,
 }
 
@@ -182,7 +182,7 @@ pub(crate) struct Rows {
     root: Option<Typed<Inferable>>,
     /// The names an or-pattern of a binding binds, in the order of the
     /// fields of the tuple its sides give: that of the first side taken.
-    order: Option<Vec<Token>>,
+    order: Option<Vec<Name>>,
     /// The place each place is a field of, with the name of the field,
     /// and how each place that was split is taken apart: what the value
     /// no row takes is written from (`witness`).
@@ -220,7 +220,7 @@ struct Join {
 
 /// A name a row binds, with the type and the value of the place it
 /// names.
-type Named = (Token, Value, Value);
+type Named = (Name, Value, Value);
 
 /// What the binders of the join point of a body are: the names of its
 /// row with their texts, the locals around it it is handed, and the
@@ -447,7 +447,7 @@ impl Rows {
         writing: &mut Writing<'s>,
         value: Typed<Inferable>,
         subject: &Subject,
-        names: &[Option<Token>],
+        names: &[Option<Name>],
     ) -> Stopping<Vec<(u32, Value)>> {
         let mut written = Vec::with_capacity(names.len());
         for name in names {
@@ -493,7 +493,7 @@ impl Rows {
         check: &mut Walking<'s>,
         writing: &mut Writing<'s>,
         place: usize,
-        name: Option<Token>,
+        name: Option<Name>,
     ) -> Stopping<()> {
         let Place { at, type_, value } = self.places[place];
         let type_ = match (at, self.address) {
@@ -721,7 +721,7 @@ impl Rows {
         rows: &[Row],
         fields: usize,
         count: usize,
-    ) -> Vec<Option<Token>> {
+    ) -> Vec<Option<Name>> {
         let statement = check.state.statement();
         (fields..fields + count)
             .map(|field| {
@@ -880,7 +880,7 @@ impl Rows {
             );
             let (run, writer) = check.below.state_and_rules();
             let level = run.scope().len() as u32;
-            let written = name.map(|name| statement.token_text(name));
+            let written = name.map(|name| statement.text(name));
             bound.push(written.map(|written| writer.name(written)));
             run.enter(written, *field);
             let type_ = match field {
@@ -1102,7 +1102,7 @@ impl Rows {
                 continue;
             };
             let name = match statement.pattern(pattern) {
-                Pattern::Constructor { name, .. } => Some(statement.token_text(name)),
+                Pattern::Constructor { name, .. } => Some(statement.text(name)),
                 Pattern::UnnamedConstructor { .. } => None,
                 _ => {
                     return Err(check.state.error_found_by(
@@ -1304,7 +1304,7 @@ impl Rows {
             let Some(&(_, place)) = row
                 .names
                 .iter()
-                .find(|(bound, _)| statement.token_text(*bound) == name)
+                .find(|(bound, _)| statement.text(*bound) == name)
             else {
                 return Err(Wrong::malformed().into());
             };
@@ -1443,7 +1443,7 @@ impl Rows {
         let statement = check.state.statement();
         let texts: Vec<&str> = names
             .iter()
-            .map(|(name, _, _)| statement.token_text(*name))
+            .map(|(name, _, _)| statement.text(*name))
             .collect();
         let carried = crate::loops::carried(check, body, &texts)?;
         let at = writing.statement.clone();
@@ -1582,7 +1582,7 @@ impl Rows {
         let mut given: Vec<(Option<&'s str>, Value, Option<luminus_rules::terms::Class>)> =
             Vec::new();
         for &(name, type_, _) in names {
-            given.push((Some(statement.token_text(name)), type_, None));
+            given.push((Some(statement.text(name)), type_, None));
         }
         for &handed in carried {
             let local = luminus_checker_asking::heads::standing(check, handed)?;
@@ -1862,11 +1862,11 @@ impl Rows {
             .clone();
         let mut fields = Vec::with_capacity(order.len());
         for name in order {
-            let written = statement.token_text(name);
+            let written = statement.text(name);
             let Some(&(_, place)) = row
                 .names
                 .iter()
-                .find(|(bound, _)| statement.token_text(*bound) == written)
+                .find(|(bound, _)| statement.text(*bound) == written)
             else {
                 return Err(Wrong::malformed().into());
             };
@@ -1907,7 +1907,7 @@ impl Rows {
         let statement = check.state.statement();
         let texts: Vec<&'s str> = names
             .iter()
-            .map(|(name, _, _)| statement.token_text(*name))
+            .map(|(name, _, _)| statement.text(*name))
             .collect();
         let carried = crate::loops::used_once_in_rest(check, self.node, &texts)?;
         let all: Vec<Option<&'s str>> = texts
@@ -1990,14 +1990,14 @@ impl Rows {
         let subject = check.subject();
         stand_at(check, at_node(pattern));
         let statement = check.state.statement();
-        let names: Vec<Option<Token>> = signs
+        let names: Vec<Option<Name>> = signs
             .iter()
             .map(|sign| {
                 sign.name.as_deref().and_then(|written| {
                     order
                         .iter()
                         .copied()
-                        .find(|name| statement.token_text(*name) == written)
+                        .find(|name| statement.text(*name) == written)
                 })
             })
             .collect();
@@ -2069,7 +2069,7 @@ impl Rows {
     fn name_places<'s>(&mut self, check: &mut Walking<'s>, row: &Row) -> Stopping<()> {
         let statement = check.state.statement();
         for &(name, place) in &row.names {
-            let written = statement.token_text(name);
+            let written = statement.text(name);
             // A field bound under this name is the name already.
             if let Stands::Level(level) = self.places[place].at
                 && check
@@ -2079,7 +2079,7 @@ impl Rows {
             {
                 continue;
             }
-            stand_at(check, at_token(name));
+            stand_at(check, at_name(name));
             let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
                 return Err(Wrong::malformed().into());
             };
@@ -2107,7 +2107,7 @@ impl Rows {
             let Some(&(place, pattern)) = first.tests.first() else {
                 let statement = check.state.statement();
                 for &(name, place) in &rows[0].names {
-                    let written = statement.token_text(name);
+                    let written = statement.text(name);
                     if let Stands::Level(level) = self.places[place].at
                         && check
                             .state
@@ -2116,7 +2116,7 @@ impl Rows {
                     {
                         continue;
                     }
-                    stand_at(check, at_token(name));
+                    stand_at(check, at_name(name));
                     self.bind_place(check, writing, place, Some(name))?;
                 }
                 return Ok(());
@@ -2411,7 +2411,7 @@ fn opens(check: &mut Walking<'_>, type_: Value, pattern: Node, of_tuple: bool) -
                 Message::new("a record is taken apart by its constructor: write `.(...)`"),
             ));
         }
-        Pattern::Constructor { name, .. } => Some(statement.token_text(name)),
+        Pattern::Constructor { name, .. } => Some(statement.text(name)),
         _ => None,
     };
     let (of, known) = match luminus_checker_asking::shapes::called(
@@ -2446,9 +2446,9 @@ fn same_names(check: &mut Walking<'_>, pattern: Node, sides: &[Node]) -> Stoppin
         let mut work = vec![side];
         while let Some(pattern) = work.pop() {
             match statement.pattern(pattern) {
-                Pattern::Name(name) => names.push(statement.token_text(name)),
+                Pattern::Name(name) => names.push(statement.text(name)),
                 Pattern::As { pattern, name } => {
-                    names.push(statement.token_text(name));
+                    names.push(statement.text(name));
                     work.push(pattern);
                 }
                 Pattern::Constructor {
@@ -2478,15 +2478,15 @@ fn same_names(check: &mut Walking<'_>, pattern: Node, sides: &[Node]) -> Stoppin
 }
 
 /// Whether a row's pattern has sides anywhere: its sides are rows of
-/// their own, which may take one body on several paths. O(the tokens of
+/// their own, which may take one body on several paths. O(the nodes of
 /// the patterns).
 fn has_alternatives(check: &Walking<'_>, rows: &[Row]) -> bool {
     let statement = check.state.statement();
     rows.iter().any(|row| {
         row.tests.iter().any(|&(_, pattern)| {
             statement
-                .tokens(pattern)
-                .any(|token| statement.token_text(token) == "|")
+                .subtree(pattern)
+                .any(|node| statement.kind(node) == NodeKind::Alternatives)
         })
     })
 }
@@ -2518,7 +2518,7 @@ fn pattern_value(check: &mut Walking<'_>, pattern: Node, type_: Value) -> Stoppi
             else {
                 return Ok(None);
             };
-            let written = statement.token_text(name);
+            let written = statement.text(name);
             let Some(number) = check
                 .state
                 .constructors(mentioned.block, mentioned.member)

@@ -97,10 +97,10 @@
 //! comparison where a step stands: one, and one more for each part it
 //! keeps.
 
+use luminus_reduced::Node;
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{AsItStands, Shape, Step, Typed, Value};
-use luminus_syntax::Node;
 
 use crate::layer::Asking;
 use crate::token_requests::Held;

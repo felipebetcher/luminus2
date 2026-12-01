@@ -20,9 +20,9 @@
 //! `P`, and one application for each decision.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_reduced::Node;
 use luminus_rules::Nesting;
 use luminus_rules::{Expected, Typed, Value};
-use luminus_syntax::Node;
 
 use crate::layer::Walking;
 use luminus_checker_asking::operands::Operand;

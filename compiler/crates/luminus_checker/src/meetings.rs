@@ -115,10 +115,10 @@
 use luminus_checker_asking::heads::Most;
 use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Message};
+use luminus_reduced::Node;
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Typed, Value};
-use luminus_syntax::Node;
 
 use crate::layer::Walking;
 use luminus_checker_asking::heads::{argument_types, arguments, covering, differing, most};

@@ -30,11 +30,11 @@
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_reduced::{Expression, Name, Node, Postfix};
 use luminus_rules::terms::{Block, Member};
 use luminus_rules::{Fresh, Typed, Value};
-use luminus_syntax::{Expression, Node, Postfix, Token};
 
-use crate::checker::{Checker, CheckerState, Stop, Stopping, node as at_node, token as at_token};
+use crate::checker::{Checker, CheckerState, Stop, Stopping, name as at_name, node as at_node};
 use luminus_names::names::{Failure, Found, Module, Names, Program, Reached, Slot, Stands};
 
 /// What a name stands for where it is written.
@@ -156,15 +156,15 @@ enum Standing<'s> {
 /// out, or what a field of a module stands for. O(the steps taken).
 fn through<'s>(
     check: &mut Checker<'s>,
-    head: Token,
+    head: Name,
     start: Option<&'s Arc<Module>>,
-    steps: &[Token],
+    steps: &[Name],
 ) -> Stopping<(&'s Stands, usize)> {
     let run = &mut check.state;
     let statement = run.statement;
     let mut standing = match start {
         Some(module) => Standing::Module(module),
-        None => Standing::Root(statement.token_text(head).to_owned()),
+        None => Standing::Root(statement.text(head).to_owned()),
     };
     // What a path that ends on a module stands for is that module, as
     // the name that reached it holds it.
@@ -177,13 +177,13 @@ fn through<'s>(
                 let Some(step) = step else {
                     return Err(run.error(
                         Code::ModuleWhereValueIsAsked,
-                        at_token(steps.last().copied().unwrap_or(head)),
+                        at_name(steps.last().copied().unwrap_or(head)),
                         Message::new("a root or a folder is only the head of a path"),
                     ));
                 };
                 taken += 1;
                 path.push('.');
-                path.push_str(statement.token_text(step));
+                path.push_str(statement.text(step));
                 let program: &'s Program = run.program;
                 standing = match luminus_names::outside::path(program, &path) {
                     Some(Reached::Folder) => Standing::Root(path),
@@ -205,7 +205,7 @@ fn through<'s>(
                     };
                 };
                 taken += 1;
-                let written = statement.token_text(step);
+                let written = statement.text(step);
                 match module.field(written) {
                     (Found::Public, Some(stands @ Stands::Module(inner))) => {
                         reached = Some(stands);
@@ -223,10 +223,10 @@ fn through<'s>(
 
 /// A path the order of the run did not read: the scan of the file and
 /// the walk disagree on what hides a root.
-fn not_loaded(run: &mut CheckerState<'_>, step: Token) -> Stop {
+fn not_loaded(run: &mut CheckerState<'_>, step: Name) -> Stop {
     run.error(
         Code::CompilerFault,
-        at_token(step),
+        at_name(step),
         Message::new("the run did not load the module this path reaches"),
     )
 }
@@ -237,16 +237,16 @@ fn not_loaded(run: &mut CheckerState<'_>, step: Token) -> Stop {
 pub fn no_field(
     run: &mut CheckerState<'_>,
     module: &Arc<Module>,
-    name: Token,
+    name: Name,
     found: Found,
 ) -> Stop {
-    let written = run.statement.token_text(name);
+    let written = run.statement.text(name);
     let named = |text: &str| Named::Text(text.to_owned());
     if found == Found::Private {
         return run.error_found_by(
             Code::NameNotPublic,
             "syntax.md#modules-and-visibility",
-            at_token(name),
+            at_name(name),
             Message::new("`{name}` of `{module}` is not `public`")
                 .with("name", named(written))
                 .with("module", named(module.name())),
@@ -260,7 +260,7 @@ pub fn no_field(
     run.error_found_by(
         Code::NoSuchField,
         "syntax.md#modules-and-visibility",
-        at_token(name),
+        at_name(name),
         message
             .with("name", named(written))
             .with("module", named(module.name())),
@@ -269,7 +269,7 @@ pub fn no_field(
 
 /// The name at the head of a node that is nothing but a path, and the
 /// names of its steps: `name`, or `name.step.step`.
-fn path_of(run: &CheckerState<'_>, node: Node) -> Option<(Token, Vec<Token>)> {
+fn path_of(run: &CheckerState<'_>, node: Node) -> Option<(Name, Vec<Name>)> {
     let statement = run.statement;
     match statement.expression(node) {
         Expression::Name(name) => Some((name, Vec::new())),
@@ -296,11 +296,11 @@ fn path_of(run: &CheckerState<'_>, node: Node) -> Option<(Token, Vec<Token>)> {
 /// is a value, whose fields are projections.
 pub fn path<'s>(
     check: &mut Checker<'s>,
-    head: Token,
-    fields: &[Token],
+    head: Name,
+    fields: &[Name],
 ) -> Stopping<Option<(&'s Stands, usize)>> {
     let run = &check.state;
-    let written = run.statement.token_text(head);
+    let written = run.statement.text(head);
     let start = match resolve(run, written, !fields.is_empty()) {
         Resolved::Stands(stands @ Stands::Module(_)) => Some(stands),
         Resolved::Root => None,
@@ -326,7 +326,7 @@ pub fn stands_for<'s>(check: &mut Checker<'s>, value: Node) -> Stopping<Option<&
     let Some((head, steps)) = path_of(run, value) else {
         return Ok(None);
     };
-    let written = run.statement.token_text(head);
+    let written = run.statement.text(head);
     let of_another = |run: &CheckerState<'s>, stands: &Stands| match stands {
         Stands::Member(block, _) => run.home(Some(block)).is_some(),
         Stands::Module(_) => true,

@@ -66,9 +66,9 @@
 use luminus_checker_state::checker::Answered as _;
 use luminus_checker_state::operations::Domain;
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_reduced::{Expression, Node, Operands, Operator};
 use luminus_rules::Nesting;
 use luminus_rules::{Expected, Numeric, Typed, Value};
-use luminus_syntax::{Expression, Node, Operands, TokenKind};
 
 use crate::constructors::construct_numbered;
 use crate::expression::{call_written, check_against, not_built, walked};
@@ -263,8 +263,8 @@ fn is_literal(check: &Walking<'_>, operand: &Operand) -> Option<bool> {
     };
     let statement = check.state.statement();
     match statement.expression(*node) {
-        Expression::Number(token) | Expression::Float(token) => {
-            Some(statement.token_text(token).starts_with('-'))
+        Expression::Number(literal) | Expression::Float(literal) => {
+            Some(statement.digits(literal).starts_with('-'))
         }
         Expression::Constructor { .. } | Expression::UnnamedConstructor { .. } => Some(false),
         Expression::Operand { primary, .. }
@@ -283,7 +283,7 @@ fn is_literal(check: &Walking<'_>, operand: &Operand) -> Option<bool> {
 fn is_arithmetic(check: &Walking<'_>, node: Node) -> bool {
     matches!(
         check.state.statement().expression(grouped(check, node)),
-        Expression::Operation { level, .. } if level != luminus_syntax::Level::Comparison
+        Expression::Operation { level, .. } if level != luminus_reduced::Level::Comparison
     )
 }
 
@@ -325,7 +325,7 @@ pub(crate) fn takes_its_type(check: &Walking<'_>, node: Node) -> bool {
         }
         match statement.expression(node) {
             Expression::Operation { operands, level }
-                if level != luminus_syntax::Level::Comparison =>
+                if level != luminus_reduced::Level::Comparison =>
             {
                 work.extend(operands.map(|(_, part)| part));
             }
@@ -376,7 +376,7 @@ pub(crate) fn operation<'s>(
     };
     let mut left = Operand::Node(first);
     while let Some((operator, right)) = operands.next() {
-        let operator = operator.unwrap_or(TokenKind::Plus);
+        let operator = operator.unwrap_or(Operator::Plus);
         let right = Operand::Node(right);
         let last = operands.peek().is_none();
         let spelling = Spelling::Operator(operator);
@@ -408,11 +408,11 @@ pub(crate) fn operation<'s>(
                         None => false,
                     };
                 let (relation, left, right) = match operator {
-                    TokenKind::Less => (Relation::Less, left, right),
-                    TokenKind::LessEqual => (Relation::LessOrEqual, left, right),
-                    TokenKind::Greater => (Relation::Less, right, left),
-                    TokenKind::GreaterEqual => (Relation::LessOrEqual, right, left),
-                    TokenKind::EqualEqual => (Relation::Equal, left, right),
+                    Operator::Less => (Relation::Less, left, right),
+                    Operator::LessEqual => (Relation::LessOrEqual, left, right),
+                    Operator::Greater => (Relation::Less, right, left),
+                    Operator::GreaterEqual => (Relation::LessOrEqual, right, left),
+                    Operator::EqualEqual => (Relation::Equal, left, right),
                     _ => (Relation::NotEqual, left, right),
                 };
                 comparison(check, node, relation, spelling, left, right, proposition)
@@ -615,7 +615,7 @@ enum Sum {
     Leaf(Operand),
     /// The operands of one level, each after its operator, of the node
     /// of the operation.
-    Chain(Node, Vec<(Option<TokenKind>, Sum)>),
+    Chain(Node, Vec<(Option<Operator>, Sum)>),
 }
 
 /// The leaves of an operator of arithmetic, walked. A recursion as deep
@@ -624,7 +624,9 @@ fn leaves(check: &mut Walking<'_>, node: Node) -> Stopping<Sum> {
     let statement = check.state.statement();
     let node = grouped(check, node);
     match statement.expression(node) {
-        Expression::Operation { operands, level } if level != luminus_syntax::Level::Comparison => {
+        Expression::Operation { operands, level }
+            if level != luminus_reduced::Level::Comparison =>
+        {
             let mut parts = Vec::new();
             for (operator, part) in operands {
                 parts.push((operator, check.nested(|check| leaves(check, part))?));
@@ -643,7 +645,7 @@ fn folded(check: &mut Walking<'_>, sum: Sum, meet: Domain, of: Expected) -> Stop
         Sum::Leaf(leaf) if matches!(meet, Domain::Part | Domain::Rational) => Ok(leaf),
         Sum::Leaf(leaf) => {
             let node = leaf.node();
-            met(check, node, form(TokenKind::Plus), leaf, meet, of)
+            met(check, node, form(Operator::Plus), leaf, meet, of)
         }
         Sum::Chain(node, parts) => {
             let mut parts = parts.into_iter();
@@ -658,7 +660,7 @@ fn folded(check: &mut Walking<'_>, sum: Sum, meet: Domain, of: Expected) -> Stop
             let mut left = check.nested(|check| folded(check, first, meet, of))?;
             for (operator, right) in parts {
                 let right = check.nested(|check| folded(check, right, meet, of))?;
-                let operator = operator.unwrap_or(TokenKind::Plus);
+                let operator = operator.unwrap_or(Operator::Plus);
                 let operation = Operation::of_arithmetic(operator)
                     .ok_or_else(|| Stop::from(luminus_rules::Wrong::malformed()))?;
                 let spelling = Spelling::Operator(operator);
@@ -1216,7 +1218,7 @@ pub(crate) fn operation_called<'s>(
     node: Node,
     block: &'s std::sync::Arc<luminus_rules::terms::Block>,
     member: luminus_rules::terms::Member,
-    entries: luminus_syntax::Children<'s>,
+    entries: luminus_reduced::Children<'s>,
     read: Read,
 ) -> Stopping<Option<Typed>> {
     let statement = check.state.statement();
@@ -1227,7 +1229,7 @@ pub(crate) fn operation_called<'s>(
     let mut operands = [None, None];
     for (position, entry) in [first, second].into_iter().enumerate() {
         let form = statement.entry(entry);
-        let place = match form.name.map(|name| statement.token_text(name)) {
+        let place = match form.name.map(|name| statement.text(name)) {
             None => position,
             Some("a") => 0,
             Some("b") => 1,

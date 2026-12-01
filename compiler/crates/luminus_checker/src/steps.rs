@@ -66,10 +66,10 @@
 //! open around that one. Space: one entry for each walk kept.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{Children, Expression, Name, Node};
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Refusal, Subject, Typed, Value};
-use luminus_syntax::{Children, Expression, Node, Token};
 
 use crate::expression::{call, check_against, match_on, project};
 use crate::layer::Walking;
@@ -91,7 +91,7 @@ pub(crate) enum Step<'s> {
     Project {
         value: Typed,
         subject: Subject,
-        name: Token,
+        name: Name,
     },
     /// A call of a function that is walked.
     Call {
@@ -157,10 +157,10 @@ pub(crate) fn postpone<'s>(
         | Step::Match { node, .. }
         | Step::Check { node, .. }
         | Step::Compare { node, .. } => Some((
-            luminus_checker_tokens::in_front::as_written(statement, *node),
+            luminus_checker_report::written::as_written(statement, *node),
             Some(*node),
         )),
-        Step::Project { name, .. } => Some((format!(".{}", statement.token_text(*name)), None)),
+        Step::Project { name, .. } => Some((format!(".{}", statement.text(*name)), None)),
         Step::Meet { .. } | Step::Turn { .. } => None,
     };
     let (typed, postponed) =

@@ -17,10 +17,10 @@ use luminus_checker_state::roles::{played_call, role_mention};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
+use luminus_reduced::Node;
 use luminus_rules::enumerations::ContentForm;
 use luminus_rules::terms::{Known, Table};
 use luminus_rules::{Expected, Fresh, Refusal, Typed, Value, Wrong};
-use luminus_syntax::Node;
 
 /// A member of the library applied, as a value; none where the run has
 /// no such member before the statement in work.

@@ -68,8 +68,8 @@
 //! O(the fields of each addressing path) for a binder.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{Name, Node, NodeKind, Pattern, Postfix};
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
-use luminus_syntax::{Node, NodeKind, Pattern, Postfix, Token};
 
 use crate::layer::Walking;
 use luminus_checker_asking::operands::Operand;
@@ -79,7 +79,7 @@ use luminus_names::role_table::Role;
 /// A step of a path, as written.
 #[derive(Clone, Copy)]
 pub(crate) enum Step {
-    Field(Token),
+    Field(Name),
     Index(Node),
     Dereference,
 }
@@ -137,7 +137,7 @@ enum At {
     Constant {
         value: Typed,
         name: Node,
-        fields: Vec<Token>,
+        fields: Vec<Name>,
     },
 }
 
@@ -210,7 +210,7 @@ fn fields_held(
     check: &mut Walking<'_>,
     local: Local,
     steps: &[(Step, Subject)],
-) -> Stopping<Option<Vec<Token>>> {
+) -> Stopping<Option<Vec<Name>>> {
     let mut fields = Vec::with_capacity(steps.len());
     for (step, _) in steps {
         match step {
@@ -468,7 +468,7 @@ fn constant_cell(
     check: &mut Walking<'_>,
     node: Node,
     name: Node,
-    fields: &[Token],
+    fields: &[Name],
 ) -> Stopping<Typed> {
     let mut address = crate::literals::constant_address(check, node, name)?;
     for &field in fields {
@@ -937,10 +937,10 @@ pub(crate) fn indexes(check: &Walking<'_>, part: Node) -> bool {
     false
 }
 
-/// Whether a binder, by the token of its name, has a cell: whether a
+/// Whether a binder, by its name as written, has a cell: whether a
 /// path from it in its scope takes an address that is its own. The local
 /// is the binder as it stands where it is bound.
-pub(crate) fn has_cell(check: &mut Walking<'_>, name: Token, local: Local) -> Stopping<bool> {
+pub(crate) fn has_cell(check: &mut Walking<'_>, name: Name, local: Local) -> Stopping<bool> {
     let paths = {
         let run = &mut check.below.state;
         let statement = run.statement();
@@ -984,7 +984,7 @@ fn own_address(
         if check.pointed(type_)?.is_some() {
             return Ok(false);
         }
-        let written = check.state.statement().token_text(field);
+        let written = check.state.statement().text(field);
         let Some((fields, signs)) = luminus_checker_report::printer::field_signs(check, type_)?
         else {
             return Ok(false);
@@ -1018,23 +1018,23 @@ pub(crate) fn pattern_cells(check: &mut Walking<'_>, item: Node, pattern: Node) 
 /// The cells of the binders of the function, lambda or branch whose body
 /// is the block `block`, at its head. None where the block is no such
 /// body.
-pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Token> {
+pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Name> {
     let statement = check.state.statement();
     let Some(parent) = crate::loops::parent_of(check, block) else {
         return Vec::new();
     };
     let names = match statement.kind(parent) {
         NodeKind::Function => match statement.expression(parent) {
-            luminus_syntax::Expression::Function { binders, .. } => binders
+            luminus_reduced::Expression::Function { binders, .. } => binders
                 .filter_map(|binder| match statement.binder(binder) {
-                    luminus_syntax::BinderForm::Binder { name, .. } => Some(name),
+                    luminus_reduced::BinderForm::Binder { name, .. } => Some(name),
                     _ => None,
                 })
                 .collect(),
             _ => Vec::new(),
         },
         NodeKind::Lambda => match statement.expression(parent) {
-            luminus_syntax::Expression::Lambda { parameters, .. } => {
+            luminus_reduced::Expression::Lambda { parameters, .. } => {
                 let mut names = Vec::new();
                 for entry in parameters {
                     names.extend(pattern_names(check, statement.entry(entry).value));
@@ -1061,9 +1061,9 @@ pub(crate) fn body_binders(check: &mut Walking<'_>, block: Node) -> Vec<Token> {
 
 /// Gives a cell to each binder of `names` that has one, as it stands now
 /// in scope, each a statement of the block in work.
-pub(crate) fn binder_cells(check: &mut Walking<'_>, item: Node, names: &[Token]) -> Stopping<()> {
+pub(crate) fn binder_cells(check: &mut Walking<'_>, item: Node, names: &[Name]) -> Stopping<()> {
     for &name in names {
-        let written = check.state.statement().token_text(name);
+        let written = check.state.statement().text(name);
         let Some((Value::Local(local), _)) =
             luminus_checker_asking::heads::local_of(check, written)
         else {
@@ -1078,7 +1078,7 @@ pub(crate) fn binder_cells(check: &mut Walking<'_>, item: Node, names: &[Token])
 }
 
 /// The names a pattern binds, in order.
-fn pattern_names(check: &Walking<'_>, pattern: Node) -> Vec<Token> {
+fn pattern_names(check: &Walking<'_>, pattern: Node) -> Vec<Name> {
     let statement = check.state.statement();
     let mut names = Vec::new();
     let mut patterns = vec![pattern];

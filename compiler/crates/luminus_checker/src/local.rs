@@ -61,16 +61,16 @@
 //! closed over.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{Children, Expression, Name, Node};
 use luminus_rules::terms::Member;
 use luminus_rules::{Fresh, Local, Subject, Typed, Value};
-use luminus_syntax::{Children, Expression, Node, Token};
 
 use crate::expression::call_with;
 use crate::functions::Signature;
 use crate::layer::Walking;
 use luminus_checker_asking::operands::Operand;
 use luminus_checker_state::checker::{
-    Parts, Stop, Stopping, Surroundings, elsewhere, node as at_node, token as at_token,
+    Parts, Stop, Stopping, Surroundings, elsewhere, name as at_name, node as at_node,
 };
 use luminus_checker_state::roles::own;
 use luminus_names::names::At;
@@ -164,8 +164,8 @@ fn runs_in_checker(check: &Walking<'_>, node: Node) -> bool {
 /// A function the checker runs that a block binds names no local of the
 /// scope, nor the label of a `type` that closes over one (LUS2018): the
 /// checker decides it at its end, and it is the same function wherever it
-/// is called. The answer is the first such name.
-fn names_a_local(check: &Walking<'_>, node: Node) -> Option<Token> {
+/// is called. The answer is where the first such name is written.
+fn names_a_local(check: &Walking<'_>, node: Node) -> Option<At> {
     let statement = check.state.statement();
     let mut first = None;
     luminus_names::blocks::walk_from(
@@ -175,8 +175,8 @@ fn names_a_local(check: &Walking<'_>, node: Node) -> Option<Token> {
             luminus_checker_asking::heads::local_of(check, name).is_some()
                 || label(check, name).is_some_and(|label| label.closed.is_some())
         },
-        &mut |name, _| {
-            first = Some(name);
+        &mut |_, at, _| {
+            first = Some(at);
             true
         },
     );
@@ -197,8 +197,7 @@ fn mentioned<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Vec<Closed<'s>
             luminus_checker_asking::heads::local_of(check, name).is_some()
                 || label(check, name).is_some_and(|label| label.closed.is_some())
         },
-        &mut |name, _| {
-            let text = statement.token_text(name);
+        &mut |text, _, _| {
             if !named.contains(&text) {
                 named.push(text);
             }
@@ -292,7 +291,7 @@ fn closed_local<'s>(check: &mut Walking<'s>, name: &'s str, local: Local) -> Clo
 /// written, and its name the member's from here on.
 pub(crate) fn function(
     check: &mut Walking<'_>,
-    name: Token,
+    name: Name,
     node: Node,
     signature: Signature,
 ) -> Stopping<()> {
@@ -302,7 +301,7 @@ pub(crate) fn function(
         return Err(check.state.error_found_by(
             Code::MarkDoesNotFit,
             "values.md#constants-and-keys",
-            at_token(local),
+            local,
             Message::new(
                 "a function the checker runs that a block binds names no local of the scope: give it as an argument",
             ),
@@ -314,9 +313,9 @@ pub(crate) fn function(
         // for what it closes over: a function that calls itself is a
         // cycle of one, and its keys are those of each call.
         let label = match check.state.statement().expression(node) {
-            luminus_syntax::Expression::Function {
+            luminus_reduced::Expression::Function {
                 name: Some(label), ..
-            } => Some(check.state.statement().token_text(label)),
+            } => Some(check.state.statement().text(label)),
             _ => None,
         };
         let run = &mut check.below.state;
@@ -398,11 +397,11 @@ fn function_member<'s>(
 /// are the former at those locals.
 pub(crate) fn type_(
     check: &mut Walking<'_>,
-    name: Token,
+    name: Name,
     class: Option<luminus_rules::terms::Class>,
     node: Node,
 ) -> Stopping<()> {
-    let at = at_token(name);
+    let at = at_name(name);
     former_over_locals(check, (Some(name), at, class, node)).map(|_| ())
 }
 
@@ -497,7 +496,7 @@ fn held<'s>(
 
 fn former_over_locals(
     check: &mut Walking<'_>,
-    (name, at, class, node): (Option<Token>, At, Option<luminus_rules::terms::Class>, Node),
+    (name, at, class, node): (Option<Name>, At, Option<luminus_rules::terms::Class>, Node),
 ) -> Stopping<(Member, Vec<Local>)> {
     let self_type = check.state.self_type();
     let written = over_locals(check, (name, node, true), |check, prefix| {
@@ -516,7 +515,7 @@ fn former_over_locals(
 /// here on. The answer is the member and the locals it closes over.
 fn over_locals<'s>(
     check: &mut Walking<'s>,
-    (name, node, former): (Option<Token>, Node, bool),
+    (name, node, former): (Option<Name>, Node, bool),
     write: impl FnOnce(
         &mut Walking<'s>,
         Vec<luminus_checker_asking::function_drivers::Item>,
@@ -595,7 +594,7 @@ fn over_locals<'s>(
     let member = written?;
     if let Some(name) = name {
         let depth = run.scope().len();
-        let text = run.statement().token_text(name);
+        let text = run.statement().text(name);
         check.local_members.push(LocalMember {
             name: text,
             depth,
@@ -669,11 +668,11 @@ fn callee_at_locals<'s>(
 }
 
 /// A member a block bound, named where it is no callee (LUS2018).
-pub(crate) fn not_called(check: &mut Walking<'_>, name: Token) -> Stop {
+pub(crate) fn not_called(check: &mut Walking<'_>, name: Name) -> Stop {
     check.state.error_found_by(
         Code::MarkDoesNotFit,
         "values.md#constants-and-keys",
-        at_token(name),
+        at_name(name),
         Message::new(
             "a function with a key, or one the checker runs, that a block binds stands only as a callee: it is a definition of its own",
         ),

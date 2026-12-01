@@ -50,8 +50,8 @@
 use luminus_checker_tokens::in_front::Front;
 use luminus_checker_tokens::in_front::Reservation;
 use luminus_diagnostics::{Code, Message};
+use luminus_reduced::Node;
 use luminus_rules::{Began, Fresh, Typed, Value, Verdict};
-use luminus_syntax::Node;
 
 use crate::layer::Walking;
 use luminus_checker_state::checker::{Stopping, node as at_node};

@@ -21,8 +21,8 @@
 //! and `Roles::new` O(the roles declared), keeping the row each answers
 //! alone.
 
+use luminus_reduced::{Expression, Statement, StatementForm};
 use luminus_structures::Map;
-use luminus_syntax::{Expression, Statement, StatementForm};
 
 macro_rules! roles {
     (@expected) => {
@@ -555,7 +555,7 @@ pub fn declared(statements: &[Statement<'_>]) -> Vec<(Role, u32)> {
         };
         for node in attributes.into_iter().flatten() {
             let attribute = statement.attribute(node);
-            if statement.token_text(attribute.name) != "role" {
+            if statement.text(attribute.name) != "role" {
                 continue;
             }
             let mut arguments = attribute.arguments;
@@ -564,7 +564,7 @@ pub fn declared(statements: &[Statement<'_>]) -> Vec<(Role, u32)> {
             };
             let entry = statement.entry(argument);
             if let (None, Expression::Name(name)) = (entry.name, statement.expression(entry.value))
-                && let Some(role) = Role::of_name(statement.token_text(name))
+                && let Some(role) = Role::of_name(statement.text(name))
             {
                 roles.push((role, index as u32));
             }

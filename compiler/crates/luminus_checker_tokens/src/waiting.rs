@@ -950,7 +950,7 @@ fn keep_moves(
     let mark = later.stands_at();
     let text = format!(
         "the moves of {}",
-        crate::in_front::as_written(check.state.statement(), moves.node)
+        luminus_checker_report::written::as_written(check.state.statement(), moves.node)
     );
     let (names, placeholder, place) = reserve_place(
         check,

@@ -72,9 +72,9 @@
 
 use luminus_checker_state::checker::Answered as _;
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_reduced::{Children, Literal, Node};
 use luminus_rules::{Expected, Fresh, Numeric, Typed, Value, enumerations};
 use luminus_structures::natural;
-use luminus_syntax::{Children, Node, Token};
 
 use crate::constructors::construct_numbered;
 use crate::expression::{call_written, check_against};
@@ -202,7 +202,7 @@ fn word_type(
 pub(crate) fn number(
     check: &mut Walking<'_>,
     node: Node,
-    token: Token,
+    literal: Literal,
     expected: Option<Expected>,
     forced: bool,
 ) -> Stopping<Typed> {
@@ -210,7 +210,7 @@ pub(crate) fn number(
         Some(expected) => expected,
         None => crate::expression::unknown_expected(check, node)?,
     };
-    let (negative, words) = read(check, token);
+    let (negative, words) = read(check, literal);
     // A number waits on the type expected of it, and at an integer
     // type on its sign and its width.
     let waits = match check.waits_on(expected.type_())? {
@@ -282,7 +282,7 @@ pub(crate) fn number(
             let typed = fraction_of(check, node, Role::RationalFraction)?;
             luminus_checker_tokens::checked::checked(check, node, typed, expected)
         }
-        Numeric::Float { double } => float_at(check, node, expected, double),
+        Numeric::Float { double } => float_at(check, node, literal, expected, double),
         Numeric::Other => Err(Stop::from(luminus_rules::Wrong::NoNumber)),
     }
 }
@@ -292,6 +292,7 @@ pub(crate) fn number(
 pub(crate) fn float(
     check: &mut Walking<'_>,
     node: Node,
+    literal: Literal,
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
     let expected = match expected {
@@ -303,7 +304,7 @@ pub(crate) fn float(
         return postpone(check, step, Some(expected), on, at_node(node));
     }
     match check.numeric(expected.type_())? {
-        Numeric::Float { double } => float_at(check, node, expected, double),
+        Numeric::Float { double } => float_at(check, node, literal, expected, double),
         _ => Err(check.state.error_found_by(
             Code::TypeMismatch,
             "values.md#literals",
@@ -321,12 +322,14 @@ pub(crate) fn float(
 fn float_at(
     check: &mut Walking<'_>,
     node: Node,
+    literal: Literal,
     expected: Expected,
     double: Option<bool>,
 ) -> Stopping<Typed> {
-    let statement = check.state.statement();
-    let text: String = statement
-        .token_text(statement.first_token(node))
+    let text: String = check
+        .state
+        .statement()
+        .digits(literal)
         .chars()
         .filter(|&character| character != '_')
         .collect();
@@ -614,12 +617,8 @@ fn no_lanes(check: &mut Walking<'_>, node: Node, count: &[u32]) -> Stop {
 /// bytes in read-only static data, where code runs, and of `text_of`, the
 /// `Text` itself, where nothing does. The search reads its `Frozen` by its
 /// address (`luminus_checker_tokens`).
-pub(crate) fn string<'s>(
-    check: &mut Walking<'s>,
-    node: Node,
-    token: luminus_syntax::Token,
-) -> Stopping<Typed> {
-    let bytes = luminus_syntax::string_bytes(check.state.statement().token_text(token));
+pub(crate) fn string<'s>(check: &mut Walking<'s>, node: Node, literal: Literal) -> Stopping<Typed> {
+    let bytes = check.state.statement().bytes(literal);
     let name = if check.position_here().erased() {
         Role::TextOf
     } else {

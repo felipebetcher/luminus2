@@ -5,8 +5,8 @@
 //! name them, and O(the scope) to name a binder held `ghost`.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_reduced::Node;
 use luminus_rules::{Budget, Value};
-use luminus_syntax::Node;
 
 use crate::layer::Tokens;
 use luminus_checker_asking::token_requests::Head;

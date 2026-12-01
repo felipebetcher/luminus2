@@ -68,11 +68,11 @@
 use std::num::NonZeroU64;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_reduced::{Children, Expression, Name, Node, Statement};
 use luminus_rules::Declared;
 use luminus_rules::terms::{Kind, Polarity, TagWidth};
-use luminus_syntax::{Children, Expression, Node, Statement, Token};
 
-use crate::checker::{Checker, Stop, Stopping, node as at_node, token as at_token};
+use crate::checker::{Checker, Stop, Stopping, name as at_name, node as at_node};
 use luminus_names::marks::{Marking, marking};
 use luminus_names::role_table::Role;
 
@@ -315,9 +315,9 @@ pub struct Attributes {
     runs: Option<Node>,
     /// `polarity(...)`, and each binder it names with the polarity it
     /// states.
-    polarity: Option<(Node, Vec<(Token, Polarity)>)>,
+    polarity: Option<(Node, Vec<(Name, Polarity)>)>,
     /// `depth(binder)`, and the name of the binder.
-    depth: Option<(Node, Token)>,
+    depth: Option<(Node, Name)>,
     /// The role `role(name)` says the declaration plays, and where it is
     /// written.
     pub role: Option<(Role, Node)>,
@@ -328,7 +328,7 @@ pub struct Attributes {
     /// `log(binder = monoid, ...)`, and each binder named with the value
     /// of its monoid, which `logs_declared::declared` reads once the former
     /// is declared.
-    pub log: Option<(Node, Vec<(Token, Node)>)>,
+    pub log: Option<(Node, Vec<(Name, Node)>)>,
     /// What they carry to a definition, where they stand before its
     /// forward declaration.
     pub ahead: Ahead,
@@ -349,7 +349,7 @@ pub fn read(
     let mut seen: Vec<&'static str> = Vec::new();
     for node in attributes.into_iter().flatten() {
         let attribute = statement.attribute(node);
-        let name = statement.token_text(attribute.name);
+        let name = statement.text(attribute.name);
         let Some(row) = TABLE.iter().position(|entry| entry.name == name) else {
             return Err(unknown(check, attribute.name));
         };
@@ -478,7 +478,7 @@ pub fn read(
                         let Expression::Name(value) = statement.expression(entry.value) else {
                             return None;
                         };
-                        let polarity = match statement.token_text(value) {
+                        let polarity = match statement.text(value) {
                             "contained" => Polarity::Contained,
                             "positive" => Polarity::Positive,
                             "negative" => Polarity::Negative,
@@ -544,11 +544,11 @@ pub fn stated_of_external(
         .polarity
         .iter()
         .flat_map(|(_, named)| named)
-        .map(|&(name, polarity)| (statement.token_text(name), polarity))
+        .map(|&(name, polarity)| (statement.text(name), polarity))
         .collect();
     let written = luminus_rules::ExternalWritten {
         polarities: &polarities,
-        depth: attributes.depth.map(|(_, name)| statement.token_text(name)),
+        depth: attributes.depth.map(|(_, name)| statement.text(name)),
         on_values: attributes.on_values.is_some(),
     };
     let node = match check.external_stated(type_, &written)? {
@@ -580,7 +580,7 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
         .map(|&node| statement.entry(node))
         .collect();
     let name = |node: Node| match statement.expression(node) {
-        Expression::Name(token) => Some(statement.token_text(token)),
+        Expression::Name(token) => Some(statement.text(token)),
         _ => None,
     };
     let one_of = |node: Node, names: &[&str]| name(node).is_some_and(|text| names.contains(&text));
@@ -594,9 +594,8 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
         },
         Shape::AboveZero => match entries[..] {
             [entry] if entry.name.is_none() => match statement.expression(entry.value) {
-                Expression::Number(token) => {
-                    let (negative, magnitude) =
-                        luminus_syntax::number_value(statement.token_text(token));
+                Expression::Number(literal) => {
+                    let (negative, magnitude) = statement.number(literal);
                     let number = luminus_structures::natural::to_word(&magnitude);
                     let number = NonZeroU64::new(number.unwrap_or(u64::MAX));
                     number.filter(|_| !negative).map(Argument::Number)
@@ -623,7 +622,7 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
 /// The row of the attribute at `node`.
 fn entry_of(check: &Checker<'_>, node: Node) -> &'static Entry {
     let statement = check.state.statement;
-    let name = statement.token_text(statement.attribute(node).name);
+    let name = statement.text(statement.attribute(node).name);
     TABLE
         .iter()
         .find(|entry| entry.name == name)
@@ -631,14 +630,14 @@ fn entry_of(check: &Checker<'_>, node: Node) -> &'static Entry {
 }
 
 /// LUS1014 at the name of an attribute that is no row of the table.
-fn unknown(check: &mut Checker<'_>, name: Token) -> Stop {
+fn unknown(check: &mut Checker<'_>, name: Name) -> Stop {
     let names: Vec<String> = TABLE
         .iter()
         .map(|entry| format!("`{}`", entry.name))
         .collect();
     check.state.error(
         Code::UnknownAttribute,
-        at_token(name),
+        at_name(name),
         Message::new("this is no attribute: the attributes are {names}")
             .with("names", Named::Text(names.join(", "))),
     )

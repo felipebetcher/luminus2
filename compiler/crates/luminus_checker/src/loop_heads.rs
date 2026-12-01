@@ -13,8 +13,8 @@ use luminus_checker_asking::heads::{
     Choice, LogStart, Path, answering, applied, grown, keeps, next, number, opens, waits,
 };
 use luminus_checker_state::checker::{Parts, Stop, Stopping, node as at_node};
+use luminus_reduced::Node;
 use luminus_rules::terms::{Read as _, Unknown};
-use luminus_syntax::Node;
 
 /// A call of the loop at `node`, a path of its head: which token answers
 /// each value carried that has parts, and the value of each part there,

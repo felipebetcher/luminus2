@@ -12,11 +12,11 @@ use crate::layer::Tokens;
 use luminus_checker_state::checker::Reading as _;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, node as at_node};
 use luminus_diagnostics::{Code, Message};
+use luminus_reduced::Node;
 use luminus_rules::{
     BinderPart, DefaultPart, Equation, Exclusion, Expected, Hypothesis, Motive, Stated, Typed,
     Value, Wrong,
 };
-use luminus_syntax::Node;
 
 /// Whether the motive of a `match` on `value`, of `type_`, is read off
 /// the type expected with the scrutinee abstracted (`language/syntax.md`,

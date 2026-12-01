@@ -12,9 +12,9 @@ use crate::layer::Tokens;
 use luminus_checker_asking::addresses::*;
 use luminus_checker_state::checker::{Stop, Stopping};
 use luminus_names::role_table::Role;
+use luminus_reduced::Node;
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
-use luminus_syntax::Node;
 
 /// `high` less `low`, 0 where the two convert.
 pub(crate) fn difference(

@@ -127,13 +127,13 @@ pub const FUNCTIONS: [(Operation, Role); 9] = [
 
 impl Operation {
     /// The operation an operator of arithmetic stands for.
-    pub fn of_arithmetic(operator: luminus_syntax::TokenKind) -> Option<Self> {
+    pub fn of_arithmetic(operator: luminus_reduced::Operator) -> Option<Self> {
         Some(match operator {
-            luminus_syntax::TokenKind::Plus => Self::Sum,
-            luminus_syntax::TokenKind::Minus => Self::Difference,
-            luminus_syntax::TokenKind::Star => Self::Product,
-            luminus_syntax::TokenKind::Slash => Self::Quotient,
-            luminus_syntax::TokenKind::Percent => Self::Remainder,
+            luminus_reduced::Operator::Plus => Self::Sum,
+            luminus_reduced::Operator::Minus => Self::Difference,
+            luminus_reduced::Operator::Star => Self::Product,
+            luminus_reduced::Operator::Slash => Self::Quotient,
+            luminus_reduced::Operator::Percent => Self::Remainder,
             _ => return None,
         })
     }

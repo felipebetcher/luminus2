@@ -767,12 +767,18 @@ fn asked_by(check: &mut Searching<'_>, unknown: Unknown) -> String {
         return "the checker".to_owned();
     };
     let run = &check.state;
+    // The place of a hole may be in a statement other than the one the
+    // walk stands in, whose node is none of this one's.
+    let statement = run.statement();
     let operator = match entry.place.at {
-        luminus_names::names::At::Node(node) => matches!(
-            run.statement().expression(node),
-            luminus_syntax::Expression::Operation { .. }
+        luminus_names::names::At::Node(node) if node.index() < statement.node_count() => matches!(
+            statement.expression(node),
+            luminus_reduced::Expression::Operation { .. }
         ),
-        luminus_names::names::At::Token(_) => false,
+        luminus_names::names::At::Node(_)
+        | luminus_names::names::At::Text(_)
+        | luminus_names::names::At::First(_)
+        | luminus_names::names::At::Before(_) => false,
     };
     match &entry.role {
         luminus_checker_state::unknowns::Purpose::Hole => "the `_` written here".to_owned(),

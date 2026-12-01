@@ -450,7 +450,13 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
     let mut places = Vec::new();
     let statements: Vec<_> = tree.statements().collect();
     let in_program = in_program(tree);
+    // The compiler's readers of a mark and of a start read the reduced
+    // form, whose node is the written node of the same number.
+    let reduced =
+        luminus_reduced::ReducedFile::parse(tree.text().to_owned()).expect("the text parsed once");
+    let as_reduced = |node: luminus_syntax::Node| luminus_reduced::Node::from_index(node.index());
     for (index, statement) in tree.statements().enumerate() {
+        let reduced_statement = reduced.statement(index);
         let tracked = tracked_bodies(statement);
         let top_value = match statement.statement(statement.root()) {
             StatementForm::Definition { value, .. } => Some(value),
@@ -485,15 +491,16 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
             // A `type`, marked or not, is named only as the whole value
             // of a definition: under a wrapper it is one that nothing
             // binds.
-            let under = luminus_names::marks::marking(statement, value).operand(value);
-            if statement.kind(under) == NodeKind::Type {
+            let under = luminus_names::marks::marking(reduced_statement, as_reduced(value))
+                .operand(as_reduced(value));
+            if reduced_statement.kind(under) == luminus_reduced::NodeKind::Type {
                 continue;
             }
             // A start is a form of the binding, not a value: its
             // `.Uninitialized` entry stands only where it is the whole
             // value of a local with its type written, and elsewhere is
             // LUS2024 (`language/memory.md`, A local with an address).
-            if !body && luminus_checker::is_start(statement, value) {
+            if !body && luminus_checker::is_start(reduced_statement, as_reduced(value)) {
                 continue;
             }
             let top = node.index() == 0;

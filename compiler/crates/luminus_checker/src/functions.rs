@@ -31,9 +31,9 @@
 
 use luminus_diagnostics::{Code, Message};
 
+use luminus_reduced::{BinderForm, Children, Expression, Node, Pattern};
 use luminus_rules::terms::{Kind, Unknown};
 use luminus_rules::{Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Typed, Value};
-use luminus_syntax::{BinderForm, Children, Expression, Node, Pattern};
 
 use crate::call::{Callee, Entries, One, read_entries};
 use crate::ends::settle_statement;
@@ -191,13 +191,13 @@ pub(crate) fn function<'s>(
 /// nothing is expected is a function with no binder and no `->`
 /// (`language/syntax.md`, Functions), and reads so too.
 struct Form {
-    label: Option<luminus_syntax::Token>,
+    label: Option<luminus_reduced::Name>,
     binders: Vec<Node>,
     result: Option<Node>,
     body: Option<Node>,
 }
 
-fn form(statement: luminus_syntax::Statement<'_>, node: Node) -> Option<Form> {
+fn form(statement: luminus_reduced::Statement<'_>, node: Node) -> Option<Form> {
     match statement.expression(node) {
         Expression::Function {
             name,
@@ -389,7 +389,7 @@ pub(crate) fn function_read<'s>(
         .iter()
         .map(|item| match item {
             Item::Binder(binder) => match statement.binder(*binder) {
-                BinderForm::Binder { name, .. } => Some(statement.token_text(name)),
+                BinderForm::Binder { name, .. } => Some(statement.text(name)),
                 _ => None,
             },
             Item::Hole(_) | Item::Stated(..) => None,
@@ -428,7 +428,7 @@ pub(crate) fn function_read<'s>(
                             true => crate::loops::local_recursion(
                                 check,
                                 node,
-                                label.map(|label| statement.token_text(label)),
+                                label.map(|label| statement.text(label)),
                                 (type_, &names, &locals),
                                 body,
                                 result,
@@ -510,7 +510,7 @@ pub(crate) fn lambda<'s>(
     let mut names = Vec::with_capacity(signs.len());
     for (pattern, sign) in patterns.iter().zip(&signs) {
         names.push(match pattern.map(|pattern| statement.pattern(pattern)) {
-            Some(Pattern::Name(name)) => Some(statement.token_text(name)),
+            Some(Pattern::Name(name)) => Some(statement.text(name)),
             Some(Pattern::Hole) => None,
             None if sign.asked != Asked::Written => None,
             None => {
@@ -665,22 +665,17 @@ pub(crate) fn warn_defaults(
         else {
             continue;
         };
-        let hole = statement.first_token(default);
-        let Some(equals) = hole.index().checked_sub(1) else {
-            continue;
-        };
         let run = &mut check.below.state;
         let place = run.place(at_node(default));
-        let equals = run.place(luminus_names::At::Token(luminus_syntax::Token::from_index(
-            equals,
-        )));
+        // The `=` before the default.
+        let equals = run.place(luminus_names::At::Before(default));
         let diagnostic = luminus_diagnostics::Diagnostic::new(
             Code::DefaultNoCallCanFind,
             place,
             Message::new(
                 "nothing a call writes fixes `{name}`, and nothing answers for its type: a call that leaves it out cannot find it",
             )
-            .with("name", text(statement.token_text(name))),
+            .with("name", text(statement.text(name))),
         )
         .with_edit(equals, "")
         .with_edit(place, "");

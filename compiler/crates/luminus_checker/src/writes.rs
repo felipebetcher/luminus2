@@ -58,8 +58,8 @@ use luminus_checker_asking::heads::WriterLevel;
 use luminus_checker_asking::heads::local_of;
 use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{Children, Name, Node, NodeKind, Postfix};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Subject, Typed, Value};
-use luminus_syntax::{Children, Node, NodeKind, Postfix, Token};
 
 use crate::expression::call_with;
 use crate::front;
@@ -69,7 +69,7 @@ use crate::loops::{InWork, current_standing, handed_type, of_a_cell, used_once};
 use luminus_checker_asking::heads::Handed;
 use luminus_checker_asking::heads::standing;
 use luminus_checker_asking::operands::Operand;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node, token as at_token};
+use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 use luminus_structures::Map;
 
@@ -140,8 +140,7 @@ pub(crate) fn read_after<'s>(
         .of_statement
         .name_places
         .get_or_insert_with(|| places_of(statement));
-    let end =
-        |node: Node| (statement.first_token(node).index() + statement.token_count(node)) as u32;
+    let end = |node: Node| end(statement, node);
     // The ranges of tokens that follow the part on its way out.
     let mut after = Vec::new();
     let (mut at, mut leaving) = (node, false);
@@ -263,17 +262,17 @@ pub(crate) fn handed_out<'s>(
     Ok(out)
 }
 
-/// Where each name is written in a statement, by the place of its token,
-/// and the parent of each node. O(the tokens and the nodes).
-pub(crate) fn places_of<'s>(statement: luminus_syntax::Statement<'s>) -> NamePlaces<'s> {
+/// Where each name is written in a statement, by its position in the
+/// order of the source, and the parent of each node. O(the tokens and
+/// the nodes).
+///
+/// Which names a part's way out reads is told by the names written after
+/// it in the source, so this reads the origin of the statement
+/// (`luminus_reduced`, `origin.rs`), as `end` does.
+pub(crate) fn places_of<'s>(statement: luminus_reduced::Statement<'s>) -> NamePlaces<'s> {
     let mut places: Map<&'s str, Vec<u32>> = Map::default();
-    for token in statement.tokens(statement.root()) {
-        if statement.token_kind(token) == luminus_syntax::TokenKind::Name {
-            places
-                .entry(statement.token_text(token))
-                .or_default()
-                .push(token.index() as u32);
-        }
+    for (name, position) in statement.origin().written_names() {
+        places.entry(name).or_default().push(position);
     }
     let mut parents = vec![None; statement.node_count()];
     let mut work = vec![statement.root()];
@@ -284,6 +283,12 @@ pub(crate) fn places_of<'s>(statement: luminus_syntax::Statement<'s>) -> NamePla
         }
     }
     (places, parents)
+}
+
+/// Where a node ends in the order of the source: the position after its
+/// last token, which `places_of` counts the places of names in. O(1).
+pub(crate) fn end(statement: luminus_reduced::Statement<'_>, node: Node) -> u32 {
+    statement.origin().end(node)
 }
 
 /// Where each name is written in a statement, and the parent of each
@@ -836,12 +841,12 @@ pub(crate) fn writing_part<'s>(
 pub(crate) fn write<'s>(
     check: &mut Walking<'s>,
     item: Node,
-    name: Token,
+    name: Name,
     steps: Children<'s>,
     value: Node,
 ) -> Stopping<()> {
     let statement = check.state.statement();
-    let text = statement.token_text(name);
+    let text = statement.text(name);
     let steps: Vec<Postfix<'s>> = steps.map(|step| statement.postfix(step)).collect();
     // Where nothing runs, a write to a local bound where something is
     // counted changes nothing after it, whatever it writes of the local:
@@ -851,7 +856,7 @@ pub(crate) fn write<'s>(
     {
         return Err(check.state.error(
             Code::ErasedWriteToOuterLocal,
-            at_token(name),
+            at_name(name),
             Message::new(
                 "nothing runs here, so a write changes nothing after it: `{name}` is bound outside",
             )
@@ -952,10 +957,10 @@ pub(crate) fn telescoped(check: &mut Walking<'_>, type_: Value) -> Stopping<Valu
 /// declared address. With it, how many of the steps the path took.
 fn address_named<'s>(
     check: &mut Walking<'s>,
-    name: Token,
+    name: Name,
     steps: &[Postfix<'s>],
 ) -> Stopping<Option<(luminus_rules::Typed, usize)>> {
-    let fields: Vec<Token> = steps
+    let fields: Vec<Name> = steps
         .iter()
         .map_while(|step| match step {
             Postfix::Field(field) => Some(*field),
@@ -969,7 +974,7 @@ fn address_named<'s>(
         Some(_) => None,
         None => {
             let run = &mut check.below.state;
-            let text = run.statement().token_text(name);
+            let text = run.statement().text(name);
             luminus_checker_state::resolve::member_named(run, text)
                 .map(|(block, member)| (block, member, 0))
         }
@@ -991,9 +996,9 @@ fn address_named<'s>(
 /// A write to a name that is no local: LUS2040 where it names a
 /// definition, which is never written, and LUS1004 where nothing binds
 /// it.
-fn no_local(check: &mut Walking<'_>, name: Token) -> Stop {
+fn no_local(check: &mut Walking<'_>, name: Name) -> Stop {
     let run = &mut check.below.state;
-    let text = run.statement().token_text(name);
+    let text = run.statement().text(name);
     let named = match luminus_checker_state::resolve::resolve(run, text, false) {
         luminus_checker_state::resolve::Resolved::Outside
         | luminus_checker_state::resolve::Resolved::Root => {
@@ -1006,7 +1011,7 @@ fn no_local(check: &mut Walking<'_>, name: Token) -> Stop {
     }
     check.state.error(
         Code::WriteToTopLevelDefinition,
-        at_token(name),
+        at_name(name),
         Message::new("`{name}` is no local: a top-level definition is never written")
             .with("name", luminus_checker_report::blame::text(text)),
     )

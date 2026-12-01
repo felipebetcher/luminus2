@@ -76,12 +76,12 @@
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
+use luminus_reduced::{Name, Node, Statement};
 use luminus_rules::terms::{Block, Class, Member, Unknown};
 use luminus_rules::{
     Budget, Check, Checkpoint, Environment, Escape, Local, MadeAs, Refusal, Value, Wrong,
 };
 use luminus_structures::{Map, PersistentMap, Trail, TrailMark, TrailedMap};
-use luminus_syntax::{Node, Statement, Token};
 
 use crate::layer::CheckerLayer;
 use crate::logs::Logs;
@@ -580,7 +580,7 @@ impl<C> NeverWaits for luminus_rules::Typed<C> {}
 /// What a reader says of why it did not read, as words.
 impl NeverWaits for String {}
 /// The name a pattern of a binding is, where it is no pattern.
-impl NeverWaits for Token {}
+impl NeverWaits for Name {}
 impl<E: NeverWaits> NeverWaits for &E {}
 
 /// The answer of a result whose error is no stop of a step, or none.
@@ -2044,13 +2044,13 @@ pub(crate) fn stopped<'s, L: CheckerLayer<'s>>(
     }
 }
 
-/// The place of a node, and of a token.
+/// The place of a node, and of a name.
 pub fn node(node: Node) -> At {
     At::Node(node)
 }
 
-pub fn token(token: Token) -> At {
-    At::Token(token)
+pub fn name(name: Name) -> At {
+    At::Text(name.text())
 }
 
 /// The message of a budget passed (LUS9002, `language/errors.md`,

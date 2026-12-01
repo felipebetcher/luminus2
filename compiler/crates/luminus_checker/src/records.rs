@@ -17,13 +17,13 @@
 //! whole after writes.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{Name, Node};
 use luminus_rules::Nesting;
 use luminus_rules::{Fresh, Local, Typed, Value};
-use luminus_syntax::{Node, Token};
 
 use crate::layer::Walking;
 use luminus_checker_asking::operands::Operand;
-use luminus_checker_state::checker::{Stopping, node as at_node, token as at_token};
+use luminus_checker_state::checker::{Stopping, name as at_name, node as at_node};
 
 /// A field of a local written since it was bound: the local, the field
 /// by its number, and the local that holds what was written with its
@@ -68,13 +68,13 @@ pub(crate) fn field_read(check: &Walking<'_>, local: Local, field: u32) -> Optio
 pub(crate) fn field_number(
     check: &mut Walking<'_>,
     local: Local,
-    name: Token,
+    name: Name,
 ) -> Stopping<Option<u32>> {
     let type_ = check.local_type(local);
     let Some((_, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
-    let written = check.state.statement().token_text(name);
+    let written = check.state.statement().text(name);
     Ok(signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -88,12 +88,12 @@ pub(crate) fn any_written(check: &Walking<'_>, local: Local) -> bool {
 
 /// The number of a field of a record by its name, and the type the field
 /// has under the fields before it as they are now.
-fn field_of(check: &mut Walking<'_>, local: Local, name: Token) -> Stopping<Option<(u32, Value)>> {
+fn field_of(check: &mut Walking<'_>, local: Local, name: Name) -> Stopping<Option<(u32, Value)>> {
     let type_ = check.local_type(local);
     let Some((fields, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
         return Ok(None);
     };
-    let written = check.state.statement().token_text(name);
+    let written = check.state.statement().text(name);
     let Some(number) = signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -118,7 +118,7 @@ pub(crate) fn field_written(
     check: &mut Walking<'_>,
     item: Node,
     local: Local,
-    field: Token,
+    field: Name,
     value: Node,
 ) -> Stopping<()> {
     let type_ = check.local_type(local);
@@ -126,7 +126,7 @@ pub(crate) fn field_written(
         return Err(check.state.error_found_by(
             Code::TokensOpenedOutsideModule,
             "memory.md#the-cut",
-            at_token(field),
+            at_name(field),
             Message::new("the module of this record does not export its constructor: a function of the module writes it"),
         ));
     }
@@ -134,7 +134,7 @@ pub(crate) fn field_written(
         return Err(check.state.error_found_by(
             Code::NoSuchField,
             "memory.md",
-            at_token(field),
+            at_name(field),
             Message::new("no field of this name is written: the local holds no record that has it"),
         ));
     };
@@ -161,7 +161,7 @@ pub(crate) fn path_written(
     check: &mut Walking<'_>,
     item: Node,
     local: Local,
-    fields: &[Token],
+    fields: &[Name],
     value: Node,
 ) -> Stopping<()> {
     let [first, ref rest @ ..] = fields[..] else {
@@ -208,7 +208,7 @@ fn rebuilt(
     node: Node,
     (base, path): (Local, &[u32]),
     type_: Value,
-    fields: &[Token],
+    fields: &[Name],
     value: Node,
 ) -> Stopping<Typed> {
     let [first, ref rest @ ..] = fields[..] else {
@@ -220,7 +220,7 @@ fn rebuilt(
     let Some((record, signs)) = luminus_checker_report::printer::field_signs(check, type_)? else {
         return Err(no_field(check, first));
     };
-    let written = check.state.statement().token_text(first);
+    let written = check.state.statement().text(first);
     let Some(position) = signs
         .iter()
         .position(|sign| sign.name.as_deref() == Some(written))
@@ -267,20 +267,20 @@ fn rebuilt(
     crate::constructors::record_of(check, node, type_, parts)
 }
 
-fn private(check: &mut Walking<'_>, field: Token) -> luminus_checker_state::checker::Stop {
+fn private(check: &mut Walking<'_>, field: Name) -> luminus_checker_state::checker::Stop {
     check.state.error_found_by(
         Code::TokensOpenedOutsideModule,
         "memory.md#the-cut",
-        at_token(field),
+        at_name(field),
         Message::new("the module of this record does not export its constructor: a function of the module writes it"),
     )
 }
 
-fn no_field(check: &mut Walking<'_>, field: Token) -> luminus_checker_state::checker::Stop {
+fn no_field(check: &mut Walking<'_>, field: Name) -> luminus_checker_state::checker::Stop {
     check.state.error_found_by(
         Code::NoSuchField,
         "memory.md",
-        at_token(field),
+        at_name(field),
         Message::new("no field of this name is written: the local holds no record that has it"),
     )
 }

@@ -65,8 +65,8 @@ use luminus_checker_asking::operands::Operand;
 use luminus_checker_search::deciders::Quietly;
 use luminus_checker_state::checker::{Stopping, Tried, attempt, node as at_node};
 use luminus_names::role_table::Role;
+use luminus_reduced::Node;
 use luminus_rules::{Step, Typed, Value};
-use luminus_syntax::Node;
 
 use crate::layer::Walking;
 

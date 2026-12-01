@@ -45,13 +45,13 @@
 
 use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
+use luminus_reduced::{Expression, Name, Node, Pattern, Statement};
 use luminus_rules::terms::Class;
 use luminus_rules::{Asked, Expected, Held, Parameter, Sign, Standing, Typed};
-use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
 
 use crate::expression::check_against;
 use crate::layer::Walking;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node, token as at_token};
+use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::called::{left_out, one_token};
 use luminus_checker_tokens::checked::Answer;
@@ -100,7 +100,7 @@ pub(crate) enum One {
 }
 
 /// The name an entry is, where it is a bare name.
-fn bare(statement: Statement<'_>, entries: Entries, value: Node) -> Option<Token> {
+fn bare(statement: Statement<'_>, entries: Entries, value: Node) -> Option<Name> {
     match entries {
         Entries::Values => match statement.expression(value) {
             Expression::Name(name) => Some(name),
@@ -151,7 +151,7 @@ pub(crate) fn read_entries(
     {
         let form = statement.entry(entry);
         if let (None, Some(name)) = (form.name, bare(statement, kind, form.value)) {
-            let written = statement.token_text(name);
+            let written = statement.text(name);
             match find(written) {
                 Some(position) => {
                     filled[position] = Some(form.value);
@@ -162,7 +162,7 @@ pub(crate) fn read_entries(
                     return Err(check.state.error_found_by(
                         Code::NoSuchField,
                         "syntax.md#tuple-types",
-                        at_token(name),
+                        at_name(name),
                         Message::new("no field is named `{name}`")
                             .with("name", Named::Text(written.to_owned())),
                     ));
@@ -177,13 +177,13 @@ pub(crate) fn read_entries(
     for &entry in &entries {
         let form = statement.entry(entry);
         let position = if let Some(name) = form.name {
-            let written = statement.token_text(name);
+            let written = statement.text(name);
             match find(written) {
                 None => {
                     return Err(check.state.error_found_by(
                         Code::NoBinderOfThatName,
                         kind.section(),
-                        at_token(name),
+                        at_name(name),
                         Message::new("no binder is named `{name}`")
                             .with("name", Named::Text(written.to_owned())),
                     ));
@@ -191,7 +191,7 @@ pub(crate) fn read_entries(
                 Some(position) if filled[position].is_some() => {
                     return Err(check.state.error(
                         Code::EntryMissingOrGivenTwice,
-                        at_token(name),
+                        at_name(name),
                         Message::new("`{name}` is given twice")
                             .with("name", Named::Text(written.to_owned())),
                     ));
@@ -257,8 +257,8 @@ fn unnamed(
         };
         let value = statement.entry(entry).value;
         let other = match bare(statement, kind, value) {
-            Some(written) if statement.token_text(written) == name => continue,
-            Some(written) => find(statement.token_text(written)).is_some(),
+            Some(written) if statement.text(written) == name => continue,
+            Some(written) => find(statement.text(written)).is_some(),
             None => false,
         };
         let run = &mut check.below.state;
@@ -271,10 +271,11 @@ fn unnamed(
         )
         .found_by(kind.section());
         if !other {
-            let first = statement.first_token(value);
-            let text = statement.token_text(first);
-            diagnostic =
-                diagnostic.with_edit(run.place(at_token(first)), format!("{name} = {text}"));
+            let text = luminus_checker_report::written::first(statement, value);
+            diagnostic = diagnostic.with_edit(
+                run.place(luminus_names::At::First(value)),
+                format!("{name} = {text}"),
+            );
         }
         run.say(diagnostic);
         reported = true;
@@ -304,7 +305,7 @@ fn out_of_order(
             statement
                 .entry(entry)
                 .name
-                .and_then(|name| find(statement.token_text(name)))
+                .and_then(|name| find(statement.text(name)))
         })
         .collect();
     let mut taken = vec![false; signs.len()];
@@ -332,7 +333,7 @@ fn out_of_order(
         }
         for (index, &(_, from)) in meant.iter().enumerate() {
             if from != index {
-                let text = statement.node_text(entries[from]);
+                let text = luminus_checker_report::written::text(statement, entries[from]);
                 diagnostic = diagnostic.with_edit(run.place(at_node(entries[index])), text);
             }
         }

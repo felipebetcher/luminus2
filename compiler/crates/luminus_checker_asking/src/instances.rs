@@ -34,9 +34,9 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::names::{Key, Slot};
 use luminus_names::operations::{HELD, Held, Operation};
 use luminus_names::role_table::Role;
+use luminus_reduced::Node;
 use luminus_rules::Value;
 use luminus_rules::terms::Unknown;
-use luminus_syntax::Node;
 
 /// The key of a member a rigid head mentions: its block, zero for the
 /// block in work, and its number.
@@ -346,7 +346,7 @@ pub fn beyond_numbers(
             .iter()
             .map(|operand| match operand {
                 Operand::Node(node) | Operand::Walked { node, .. } => {
-                    Some(statement.node_text(*node))
+                    Some(luminus_checker_report::written::text(statement, *node))
                 }
                 Operand::LeftOut(_) | Operand::Value { .. } | Operand::Values { .. } => None,
             })

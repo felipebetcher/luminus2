@@ -8,12 +8,12 @@
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
 
+use luminus_reduced::{Expression, Node};
 use luminus_rules::terms::Class;
 use luminus_rules::{
     Asked, BinderPart, DefaultPart, Expected, Fresh, QuoteTarget, Shape, Sign, Typed, Value,
     quote_naming,
 };
-use luminus_syntax::{Expression, Node};
 
 use crate::call::{Entries, One, argument, read_entries};
 use crate::expression::{builds, infer};
@@ -146,7 +146,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
             _ => None,
         };
         fields.push(TupleField {
-            name: statement.token_text(name),
+            name: statement.text(name),
             type_: typed.type_(),
             part: Some(FieldPart::Walked(
                 typed

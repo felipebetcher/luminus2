@@ -75,11 +75,11 @@ use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_rules::Nesting;
 
+use luminus_reduced::{Children, Expression, Name, Node, Postfix};
 use luminus_rules::terms::{Kind, Member, Read, Target};
 use luminus_rules::{
     AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Shape, Subject, Typed, Value,
 };
-use luminus_syntax::{Children, Expression, Node, Postfix, Token};
 
 use crate::call::{Callee, Entries, One, argument, hole, read_entries};
 use crate::casts::transport;
@@ -94,7 +94,7 @@ use crate::steps::postpone;
 use crate::tuples::{tuple, tuple_of_its_fields, tuple_type};
 use luminus_checker_report::blame::{blame, text};
 use luminus_checker_report::printer::{constructor_field_signs, field_signs};
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node, token as at_token};
+use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_state::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use luminus_checker_state::roles::own;
 use luminus_checker_tokens::called::Which;
@@ -207,7 +207,7 @@ pub(crate) fn type_form(check: &mut Walking<'_>, node: Node) -> Stopping<Typed> 
     }
     // A comparison where a type is written is its proposition.
     if let Expression::Operation {
-        level: luminus_syntax::Level::Comparison,
+        level: luminus_reduced::Level::Comparison,
         operands,
     } = check.state.statement().expression(node)
     {
@@ -395,7 +395,7 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
         }
         Expression::Tuple { entries } => tuple_of_its_fields(check, node, entries),
         Expression::Number(token) => crate::literals::number(check, node, token, None, false),
-        Expression::Float(_) => crate::literals::float(check, node, None),
+        Expression::Float(literal) => crate::literals::float(check, node, literal, None),
         Expression::String(token) => crate::literals::string(check, node, token),
         Expression::Operation { operands, .. } => {
             crate::operators::operation(check, node, operands, None, crate::operators::Read::Value)
@@ -653,7 +653,7 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
         Expression::Number(token) => {
             crate::literals::number(check, node, token, Some(expected), false)
         }
-        Expression::Float(_) => crate::literals::float(check, node, Some(expected)),
+        Expression::Float(literal) => crate::literals::float(check, node, literal, Some(expected)),
         Expression::List { items } => {
             let listed = crate::literals::VectorItems::Listed(items.collect());
             if let Some(vector) = crate::literals::vector(check, node, listed, expected)? {
@@ -710,7 +710,7 @@ fn named_member<'s>(
     };
     let Some(postfixes) = postfixes else {
         let run = &mut check.below.state;
-        let written = run.statement().token_text(head);
+        let written = run.statement().text(head);
         return Ok(luminus_checker_state::resolve::member_named(run, written));
     };
     let mut fields = Vec::new();
@@ -1045,8 +1045,7 @@ fn initialized(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopp
     let takes_its_type = match constructor {
         // `.Uninitialized` and `.Initialized(v)` are of `Content`.
         Some(Some(name))
-            if luminus_rules::enumerations::ContentForm::NAMES
-                .contains(&statement.token_text(name)) =>
+            if luminus_rules::enumerations::ContentForm::NAMES.contains(&statement.text(name)) =>
         {
             return Ok(None);
         }
@@ -1277,8 +1276,8 @@ fn expected_kind(check: &mut Walking<'_>, expected: Expected) -> Stopping<Option
 /// A name that stands alone: a binder in scope, a name of the block in
 /// work, a name of the file that an earlier statement brought, or a
 /// `public` name of the prelude (`luminus_checker_state`, `resolve.rs`).
-fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Token) -> Stopping<Typed> {
-    let written = check.state.statement().token_text(name);
+fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Name) -> Stopping<Typed> {
+    let written = check.state.statement().text(name);
     // A name of the expected type of a role is a role (`luminus_checker_state`, `roles.rs`).
     if check.reading_role.is_some() && check.state.find(written).is_none() {
         return crate::expected_types::mention_in_text(check, written);
@@ -1295,7 +1294,7 @@ fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Token) -> Stopping<Typ
         && label == written
         && check.state.find(written).is_none()
     {
-        crate::root_module::named_inside(check, member, at_token(name));
+        crate::root_module::named_inside(check, member, at_name(name));
         if check.of_statement.self_value_closed.is_some() {
             let (member, closed) = self_with_closed(check)?;
             let subject = check.subject();
@@ -1348,12 +1347,12 @@ fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Token) -> Stopping<Typ
         Some(Stands::Failed(failure)) => Err(untyped(run, written, Some(failure))),
         Some(Stands::Module(_)) => Err(run.error(
             Code::ModuleWhereValueIsAsked,
-            at_token(name),
+            at_name(name),
             Message::new("a module has no type: bind it, or reach a field"),
         )),
         None if run.program().is_root(written) => Err(run.error(
             Code::ModuleWhereValueIsAsked,
-            at_token(name),
+            at_name(name),
             Message::new("a root is only the head of a path"),
         )),
         None => Err(unknown_name(run, name)),
@@ -1363,9 +1362,9 @@ fn mention<'s>(check: &mut Walking<'s>, node: Node, name: Token) -> Stopping<Typ
 /// A name no scope binds (LUS1004), with the names in scope close to it.
 pub(crate) fn unknown_name(
     run: &mut luminus_checker_state::checker::CheckerState<'_>,
-    name: Token,
+    name: Name,
 ) -> Stop {
-    let written = run.statement().token_text(name);
+    let written = run.statement().text(name);
     let close = close_in_scope(run, written);
     let message = if close.is_empty() {
         Message::new("no `{name}` is in scope here")
@@ -1378,7 +1377,7 @@ pub(crate) fn unknown_name(
     run.error_found_by(
         Code::UnknownName,
         "syntax.md#modules-and-visibility",
-        at_token(name),
+        at_name(name),
         message.with("name", text(written)),
     )
 }
@@ -1404,9 +1403,9 @@ pub(crate) fn operand<'s>(
     // The name of a loop in work stands only as a jump, at an end of
     // the loop (`paths.rs`, `leave`).
     if let Expression::Name(head) = statement.expression(primary)
-        && crate::loops::loop_named(check, statement.token_text(head)).is_some()
+        && crate::loops::loop_named(check, statement.text(head)).is_some()
     {
-        let name = statement.token_text(head);
+        let name = statement.text(head);
         return match crate::loops::comes_back(check, node, name, &postfixes)? {
             Some(called) => Ok(called),
             None => Err(crate::loops::misplaced_name(check, node, &postfixes)),
@@ -1416,7 +1415,7 @@ pub(crate) fn operand<'s>(
     // fields after it are steps of the path, down to a member.
     let mut reached = None;
     if let Expression::Name(head) = statement.expression(primary) {
-        let fields: Vec<Token> = postfixes
+        let fields: Vec<Name> = postfixes
             .iter()
             .map_while(|postfix| match postfix {
                 Postfix::Field(name) => Some(*name),
@@ -1432,7 +1431,7 @@ pub(crate) fn operand<'s>(
                 }
                 Stands::Failed(failure) => {
                     let run = &mut check.below.state;
-                    let written = run.statement().token_text(head);
+                    let written = run.statement().text(head);
                     return Err(untyped(run, written, Some(failure)));
                 }
             });
@@ -1448,7 +1447,7 @@ pub(crate) fn operand<'s>(
         (Some(reached), _) => Some(reached),
         (None, Expression::Name(name)) => {
             let run = &mut check.below.state;
-            let written = run.statement().token_text(name);
+            let written = run.statement().text(name);
             luminus_checker_state::resolve::member_named(run, written)
         }
         _ => None,
@@ -1464,17 +1463,12 @@ pub(crate) fn operand<'s>(
         callee,
         statement.expression(primary),
         postfixes.clone().collect::<Vec<_>>().as_slice(),
-    ) && statement.token_text(name) == "decide"
+    ) && statement.text(name) == "decide"
         && matches!(
-            luminus_checker_state::resolve::resolve(
-                &check.state,
-                statement.token_text(name),
-                false
-            ),
+            luminus_checker_state::resolve::resolve(&check.state, statement.text(name), false),
             luminus_checker_state::resolve::Resolved::Outside
         )
-        && luminus_checker_state::resolve::bare(&mut check.state, statement.token_text(name))
-            .is_none()
+        && luminus_checker_state::resolve::bare(&mut check.state, statement.text(name)).is_none()
     {
         let entries: Vec<Node> = entries.collect();
         if let [entry] = entries[..]
@@ -1525,12 +1519,12 @@ pub(crate) fn operand<'s>(
                 && check
                     .of_statement
                     .self_label
-                    .is_some_and(|(label, _)| label == statement.token_text(name))
-                && check.state.find(statement.token_text(name)).is_none() =>
+                    .is_some_and(|(label, _)| label == statement.text(name))
+                && check.state.find(statement.text(name)).is_none() =>
         {
             Some(self_with_closed(check)?).map(|(member, closed)| (closed, member))
         }
-        Expression::Name(name) => crate::local::label(check, statement.token_text(name))
+        Expression::Name(name) => crate::local::label(check, statement.text(name))
             .and_then(|label| label.closed.zip(Some(label.former))),
         _ => None,
     };
@@ -1554,7 +1548,7 @@ pub(crate) fn operand<'s>(
     }
     let local = match statement.expression(primary) {
         Expression::Name(name) => {
-            let written = statement.token_text(name);
+            let written = statement.text(name);
             crate::local::find(check, written).map(|_| (name, written))
         }
         _ => None,
@@ -1577,7 +1571,7 @@ pub(crate) fn operand<'s>(
                     )
                 ) =>
         {
-            let written = statement.token_text(name);
+            let written = statement.text(name);
             match luminus_checker_asking::heads::local_of(check, written) {
                 Some((Value::Local(local), _)) if check.is_constant(local) => {
                     Some(check.variable(Fresh::NEW, local)?)
@@ -1613,7 +1607,7 @@ pub(crate) fn operand<'s>(
                     )
                 ) =>
         {
-            match luminus_checker_asking::heads::local_of(check, statement.token_text(name)) {
+            match luminus_checker_asking::heads::local_of(check, statement.text(name)) {
                 Some((Value::Local(local), _)) => Some(local),
                 _ => None,
             }
@@ -1795,9 +1789,9 @@ pub(crate) fn project<'s>(
     check: &mut Walking<'s>,
     mut value: Typed,
     mut subject: Subject,
-    name: Token,
+    name: Name,
 ) -> Stopping<Typed> {
-    let written = check.state.statement().token_text(name);
+    let written = check.state.statement().text(name);
     loop {
         if let Some(on) = check.waits_on(value.type_())? {
             let type_ = None;
@@ -1806,7 +1800,7 @@ pub(crate) fn project<'s>(
                 subject,
                 name,
             };
-            return postpone(check, step, type_, on, at_token(name));
+            return postpone(check, step, type_, on, at_name(name));
         }
         let whole_value = check.value(&value)?;
         let position = constructor_field_signs(check, value.type_(), Some(whole_value))?.and_then(
@@ -1827,7 +1821,7 @@ pub(crate) fn project<'s>(
             return Err(check.state.error_found_by(
                 Code::NoSuchField,
                 "memory.md",
-                at_token(name),
+                at_name(name),
                 Message::new("this value has no field `{name}`").with("name", text(written)),
             ));
         };
@@ -1845,12 +1839,7 @@ pub(crate) fn project<'s>(
 /// any constructor. A field whose class is not known, as one of a type
 /// parameter, is refused with those used once: the same program is
 /// written with the parameter `free Type`, which the error says.
-fn taken_out(
-    check: &mut Walking<'_>,
-    type_: Value,
-    field_type: Value,
-    name: Token,
-) -> Stopping<()> {
+fn taken_out(check: &mut Walking<'_>, type_: Value, field_type: Value, name: Name) -> Stopping<()> {
     let Some((mentioned, _)) = luminus_checker_asking::shapes::called(
         check,
         luminus_checker_asking::shapes::Stands::AsItStands,
@@ -1886,7 +1875,7 @@ fn taken_out(
     Err(check.state.error_found_by(
         Code::TokensOpenedOutsideModule,
         "syntax.md#modules-and-visibility",
-        at_token(name),
+        at_name(name),
         message.with("module", text(module.name())),
     ))
 }
@@ -2372,7 +2361,7 @@ fn refined_path<'s>(
     let mut steps = Vec::new();
     for postfix in postfixes.map(|postfix| statement.postfix(postfix)) {
         match postfix {
-            Postfix::Field(name) => steps.push(statement.token_text(name)),
+            Postfix::Field(name) => steps.push(statement.text(name)),
             _ => return Ok(None),
         }
     }
@@ -2384,7 +2373,7 @@ fn refined_path<'s>(
         return Ok(None);
     }
     let Some((Value::Local(mut at), _)) =
-        luminus_checker_asking::heads::local_of(check, statement.token_text(head))
+        luminus_checker_asking::heads::local_of(check, statement.text(head))
     else {
         return Ok(None);
     };

@@ -13,15 +13,15 @@ use crate::layer::Tokens;
 use luminus_checker_asking::layer::ReachesAsking;
 use luminus_checker_report::blame::text;
 use luminus_checker_state::checker::{
-    Reading as _, Stop, Stopping, node as at_node, token as at_token,
+    Reading as _, Stop, Stopping, name as at_name, node as at_node,
 };
 use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{Name, Node};
 use luminus_rules::terms::Class;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{
     Began, Expected, Fresh, Local, RestStep, Sequence, SplitStep, StatementDepth, Typed, Value,
 };
-use luminus_syntax::{Node, Statement, Token};
 
 /// Walks the body of a function or of a branch as a front: where a part
 /// of it is bound in front, the body is the sequence of those names over
@@ -380,7 +380,7 @@ pub fn bind<'s>(
     typed: Typed,
     constant: bool,
 ) -> Stopping<luminus_rules::Local> {
-    let text = as_written(check.state.statement(), node);
+    let text = luminus_checker_report::written::as_written(check.state.statement(), node);
     bind_as(check, writing, (text, began, name), typed, constant)
 }
 
@@ -463,40 +463,6 @@ pub(crate) fn reserved_local(
         stand_at(check, at_node(node));
     }
     Ok(Some((local, Reservation { reserved, serial })))
-}
-
-/// A part of the source as its name is written: its tokens with one space
-/// where the source has any, none after `(` or `[` nor before `)`, `]` or
-/// `,`, and no `,` before a closing bracket (`language/syntax.md`,
-/// Blocks). The program cannot write the name, since it is no identifier.
-/// O(the tokens).
-pub fn as_written(statement: Statement<'_>, node: Node) -> String {
-    let tokens: Vec<_> = statement.tokens(node).collect();
-    let mut text = String::new();
-    let mut before: Option<(&str, u32)> = None;
-    for (at, &token) in tokens.iter().enumerate() {
-        let written = statement.token_text(token);
-        let closes = matches!(written, ")" | "]");
-        if written == ","
-            && tokens
-                .get(at + 1)
-                .is_some_and(|next| matches!(statement.token_text(*next), ")" | "]"))
-        {
-            continue;
-        }
-        let bytes = statement.token_bytes(token);
-        if let Some((last, end)) = before
-            && end < bytes.start
-            && !matches!(last, "(" | "[")
-            && !closes
-            && written != ","
-        {
-            text.push(' ');
-        }
-        text.push_str(written);
-        before = Some((written, bytes.end));
-    }
-    text
 }
 
 /// The environment the walk reads the scope around through: the
@@ -689,7 +655,7 @@ impl<'s> Writing<'s> {
         value: impl FnOnce(&mut L) -> Stopping<Typed>,
         type_: Value,
         mark: Option<Class>,
-        name: Option<Token>,
+        name: Option<Name>,
     ) -> Stopping<u32> {
         let written = self.written(check.tokens(), name)?;
         let binding = self.bound(check, value, type_, mark, written)?;
@@ -752,16 +718,16 @@ impl<'s> Writing<'s> {
     pub fn written(
         &mut self,
         check: &mut Tokens<'s>,
-        name: Option<Token>,
+        name: Option<Name>,
     ) -> Stopping<Option<&'s str>> {
         let run = &mut check.state;
-        let written = name.map(|name| run.statement().token_text(name));
+        let written = name.map(|name| run.statement().text(name));
         if let (Some(name), Some(written)) = (name, written) {
             if self.in_statement.contains(&written) {
                 return Err(run.error_found_by(
                     Code::NameDefinedTwice,
                     "syntax.md#match",
-                    at_token(name),
+                    at_name(name),
                     Message::new("`{name}` is bound twice by this pattern")
                         .with("name", text(written)),
                 ));
@@ -854,7 +820,7 @@ impl<'s> Writing<'s> {
 /// is of, how many lambdas were open in its body, where its reaches
 /// begin in the log, and whether its type is solved.
 pub struct EnvironmentInWork {
-    pub node: luminus_syntax::Node,
+    pub node: luminus_reduced::Node,
     pub binder: Local,
     pub kept: Unknown,
     pub lambdas: usize,

@@ -27,9 +27,9 @@
 //! seen as an array.
 
 use luminus_checker_state::checker::Answered as _;
+use luminus_reduced::{Children, Node};
 use luminus_rules::{Expected, Fresh, Typed, Value};
 use luminus_structures::natural;
-use luminus_syntax::{Children, Node};
 
 use crate::expression::check_against;
 use crate::layer::Walking;

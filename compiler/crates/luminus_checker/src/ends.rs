@@ -84,9 +84,9 @@ use luminus_checker_tokens::stages::{
 };
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::At;
+use luminus_reduced::Expression;
 use luminus_rules::Value;
 use luminus_rules::terms::Read as _;
-use luminus_syntax::Expression;
 
 /// Ends a statement: what woke is asked again, and then the stages are
 /// run over the unknowns the statement made that are still open
@@ -224,7 +224,7 @@ pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                 ));
             };
             let written = match run.statement().expression(constructed) {
-                Expression::Constructor { name, .. } => Some(run.statement().token_text(name)),
+                Expression::Constructor { name, .. } => Some(run.statement().text(name)),
                 _ => None,
             };
             let type_text = luminus_checker_report::printer::printed_in(check, expected, unknown);

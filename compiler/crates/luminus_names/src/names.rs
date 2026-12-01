@@ -43,26 +43,31 @@
 //! is not `public` and LUS2011 for one the module has not, and a
 //! constructor through `CheckerState::may_write`.
 
-use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use luminus_diagnostics::Diagnostic;
+use luminus_reduced::{Node, Text};
 use luminus_rules::terms::{Block, Known, Member, Read as _, Target};
 use luminus_rules::{Admitted, RowsByBlock, Rules, RulesByBlock, Spot, StatedRow, StatedRows};
 use luminus_structures::{Map, PersistentMap, Set};
-use luminus_syntax::{Node, Statement, Token};
 
 use crate::role_table::{Role, Roles};
 
-/// A token or a node of a statement.
+/// A place of a reduced statement: a node, a text (a name or a literal),
+/// or, for a fix, the first token written of a node or the token written
+/// before it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum At {
-    Token(Token),
+    Text(Text),
     Node(Node),
+    /// The first token written of a node.
+    First(Node),
+    /// The token written just before a node.
+    Before(Node),
 }
 
 /// A place in a file that does not move when the text before its
-/// statement changes: a statement by its number, and a token or a node
+/// statement changes: a statement by its number, and a node or a text
 /// counted from its start.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Place {
@@ -72,18 +77,20 @@ pub struct Place {
 
 impl Place {
     /// The spot the rules keep for this place (`luminus_rules`,
-    /// `Spot`): the statement above the 33 low bits, then whether it is
-    /// a node, then the token or the node, which is never zero, so no
-    /// place is the spot zero. A statement holds two bytes of its text
-    /// at least, and a text fewer than 2^32, so its number fits.
+    /// `Spot`): the statement above the 34 low bits, then which kind of
+    /// place it is in two bits, then the text or the node, which is never
+    /// zero, so no place is the spot zero. A statement number below 2^30
+    /// fits, which every file of fewer than 2^30 statements gives.
     #[must_use]
     pub fn spot(self) -> Spot {
-        let (node, word) = match self.at {
-            At::Token(token) => (0, token.word()),
+        let (kind, word) = match self.at {
+            At::Text(text) => (0, text.word()),
             At::Node(node) => (1, node.word()),
+            At::First(node) => (2, node.word()),
+            At::Before(node) => (3, node.word()),
         };
-        debug_assert!(self.statement < 1 << 31, "a statement number past 2^31");
-        Spot(u64::from(self.statement) << 33 | node << 32 | u64::from(word))
+        debug_assert!(self.statement < 1 << 30, "a statement number past 2^30");
+        Spot(u64::from(self.statement) << 34 | kind << 32 | u64::from(word))
     }
 
     /// The place a spot the checker gave names; none for zero, which
@@ -91,21 +98,14 @@ impl Place {
     #[must_use]
     pub fn of_spot(spot: Spot) -> Option<Self> {
         #[allow(clippy::cast_possible_truncation)]
-        let (statement, node, word) = ((spot.0 >> 33) as u32, spot.0 >> 32 & 1, spot.0 as u32);
-        let at = match node {
-            0 => At::Token(Token::from_word(word)?),
-            _ => At::Node(Node::from_word(word)?),
+        let (statement, kind, word) = ((spot.0 >> 34) as u32, spot.0 >> 32 & 3, spot.0 as u32);
+        let at = match kind {
+            0 => At::Text(Text::from_word(word)?),
+            1 => At::Node(Node::from_word(word)?),
+            2 => At::First(Node::from_word(word)?),
+            _ => At::Before(Node::from_word(word)?),
         };
         Some(Self { statement, at })
-    }
-
-    /// The bytes of the place, given its statement.
-    #[must_use]
-    pub fn bytes(self, statement: Statement<'_>) -> Range<u32> {
-        match self.at {
-            At::Token(token) => statement.token_bytes(token),
-            At::Node(node) => statement.node_bytes(node),
-        }
     }
 }
 

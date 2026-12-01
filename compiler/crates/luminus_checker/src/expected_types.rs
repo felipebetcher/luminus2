@@ -11,9 +11,9 @@ use luminus_checker_state::checker::{Stop, Stopping, node as at_node};
 use luminus_checker_state::roles::{differs, names_fit, not_played, signatures_agree, text};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_names::role_table::Role;
+use luminus_reduced::Node;
 use luminus_rules::terms::{Member, Read, Term};
 use luminus_rules::{Conversion, Environment, Typed, Value, Wrong};
-use luminus_syntax::Node;
 
 /// Checks a member that plays a role against the role's expected type
 /// (Agda's `BUILTIN`, `Agda.TypeChecking.Rules.Builtin`, checked against

@@ -83,7 +83,7 @@ pub(crate) struct Facts {
     /// The node of the statement the goal stands in, where a reading of
     /// an address that runs out of its budget is said; none for a goal
     /// at a token, where no fact at an address is stated.
-    node: Option<luminus_syntax::Node>,
+    node: Option<luminus_reduced::Node>,
     /// How many nodes of the reader were read.
     read: usize,
     /// The accesses at the nodes of a `Pointer` type, each with its node.
@@ -98,7 +98,9 @@ impl Facts {
         Self {
             node: match at {
                 luminus_names::names::At::Node(node) => Some(node),
-                luminus_names::names::At::Token(_) => None,
+                luminus_names::names::At::Text(_)
+                | luminus_names::names::At::First(_)
+                | luminus_names::names::At::Before(_) => None,
             },
             ..Self::default()
         }
@@ -392,7 +394,7 @@ fn of_term(
 /// (`scratchpad/foundation/unit-35.md`).
 fn at_address(
     check: &mut Searching<'_>,
-    _node: Option<luminus_syntax::Node>,
+    _node: Option<luminus_reduced::Node>,
     at: Value,
 ) -> Stopping<Vec<Found>> {
     let Value::Local(root) = luminus_checker_asking::addresses::root(check, at)? else {

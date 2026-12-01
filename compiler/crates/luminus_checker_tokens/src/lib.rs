@@ -165,10 +165,10 @@
 
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_reduced::Node;
 use luminus_rules::Nesting;
 use luminus_rules::terms::Unknown;
 use luminus_rules::{Budget, Fresh, Local, Typed, Value};
-use luminus_syntax::Node;
 
 use crate::layer::Tokens;
 use luminus_checker_asking::operands::Operand;

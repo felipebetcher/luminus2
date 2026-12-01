@@ -36,11 +36,11 @@
 //! Time: O(the fields of the record) a cut or a mend, each piece one
 //! value written back.
 
+use luminus_reduced::Node;
 use luminus_rules::enumerations::{ContentForm, ListForm, OptionForm};
 use luminus_rules::{
     BinderPart, CutPart, DefaultPart, Fresh, MendPart, Piece, Typed, Value, Wrong,
 };
-use luminus_syntax::Node;
 
 use crate::errors::no_room;
 use crate::layer::Tokens;

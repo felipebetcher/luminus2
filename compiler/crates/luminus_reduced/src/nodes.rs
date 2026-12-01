@@ -33,33 +33,39 @@ use luminus_syntax as syntax;
 /// What a `Node` indexes.
 pub struct NodeOfStatement;
 
-/// What a `Name` and a `Literal` index.
+/// What a `Text` indexes.
 pub struct TextOfStatement;
 
 /// The n-th node of its top-level statement, in preorder.
 pub type Node = Id<NodeOfStatement>;
 
+/// A text of a statement: a name or a literal. A place in the statement
+/// is a node or a text.
+pub type Text = Id<TextOfStatement>;
+
 /// A name a form writes: of a binder, a field, a constructor, a label, an
 /// entry or a definition. Read by `Statement::text`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
-pub struct Name(pub(crate) Id<TextOfStatement>);
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Name(pub(crate) Text);
 
 /// A number, a float or a string as written. Read by `Statement::digits`,
 /// `Statement::number` and `Statement::bytes`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Literal(pub(crate) Id<TextOfStatement>);
+pub struct Literal(pub(crate) Text);
 
 impl Name {
-    /// The name as one word, never zero, as a place keeps it.
+    /// The text the name is, as a place names it.
     #[must_use]
-    pub fn word(self) -> u32 {
-        self.0.word()
+    pub fn text(self) -> Text {
+        self.0
     }
+}
 
-    /// The name a word stands for; zero stands for none.
+impl Literal {
+    /// The text the literal is, as a place names it.
     #[must_use]
-    pub fn from_word(word: u32) -> Option<Self> {
-        Id::from_word(word).map(Self)
+    pub fn text(self) -> Text {
+        self.0
     }
 }
 
@@ -267,7 +273,7 @@ struct Reduction<'tree> {
     statement: syntax::Statement<'tree>,
     nodes: Nodes,
     /// The text made for each token that is one, by the token.
-    texts_of_tokens: Map<syntax::Token, Id<TextOfStatement>>,
+    texts_of_tokens: Map<syntax::Token, Text>,
 }
 
 impl Nodes {
@@ -308,7 +314,7 @@ impl Nodes {
 
 impl Reduction<'_> {
     /// The text of a token, made once for each token.
-    fn text(&mut self, token: syntax::Token) -> Id<TextOfStatement> {
+    fn text(&mut self, token: syntax::Token) -> Text {
         if let Some(&text) = self.texts_of_tokens.get(&token) {
             return text;
         }

@@ -7,10 +7,10 @@
 //!
 //! Time: O(the fields and the parameters of the type).
 
+use luminus_reduced::{Children, Node};
 use luminus_rules::Nesting;
 use luminus_rules::terms::Class;
 use luminus_rules::{Expected, Fresh, Typed, Value};
-use luminus_syntax::{Children, Node};
 
 use crate::call::{Entries, One, argument, read_entries};
 use crate::expression::{builds, call_with};

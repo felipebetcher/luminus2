@@ -14,9 +14,9 @@
 //!
 //! Time and space: O(1).
 
+use luminus_reduced::{Expression, Mark, Node, Statement};
 use luminus_rules::MarkInside;
 use luminus_rules::terms::{Class, Kind};
-use luminus_syntax::{Expression, Mark, Node, Statement};
 
 /// What the prefixes at the head of a node say. Not `Copy`: a mark that
 /// stands inside a type is a `MarkInside`, which one rule takes.

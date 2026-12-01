@@ -10,14 +10,14 @@
 //! for each refusal.
 
 use luminus_diagnostics::Message;
+use luminus_reduced::{Expression, Literal, Name, Node};
 use luminus_rules::{CrossingRefused, Place as CrossingPlace, Value};
-use luminus_syntax::{Expression, Node, Token};
 
 use crate::layer::Asking;
 use crate::library::library_value;
 use luminus_checker_report::copies::refused_code;
-use luminus_checker_state::checker::{Stopping, node as at_node, token as at_token};
-use luminus_names::names::ExternalSymbol;
+use luminus_checker_state::checker::{Stopping, node as at_node};
+use luminus_names::names::{At, ExternalSymbol};
 use luminus_names::role_table::Role;
 
 /// Reads how the declared function of type `type_`, written at `node`,
@@ -25,7 +25,7 @@ use luminus_names::role_table::Role;
 /// string after `=` where one is written, else the name.
 pub fn declared(
     check: &mut Asking<'_>,
-    (member, name, symbol): (luminus_rules::terms::Member, Token, Option<Token>),
+    (member, name, symbol): (luminus_rules::terms::Member, Name, Option<Literal>),
     node: Node,
     type_: Value,
     variadic: Option<u32>,
@@ -70,11 +70,11 @@ pub fn declared(
         ));
     }
     let written = match symbol {
-        Some(symbol) => luminus_syntax::string_bytes(statement.token_text(symbol)),
-        None => statement.token_text(name).as_bytes().to_vec(),
+        Some(symbol) => statement.bytes(symbol),
+        None => statement.text(name).as_bytes().to_vec(),
     };
     let run = &mut check.state;
-    let place = run.place(at_token(symbol.unwrap_or(name)));
+    let place = run.place(At::Text(symbol.map_or(name.text(), Literal::text)));
     run.keep_symbol(ExternalSymbol {
         symbol: written,
         prototype: crossing.map(|crossing| crossing.prototype),

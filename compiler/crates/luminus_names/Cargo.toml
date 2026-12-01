@@ -9,7 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-luminus_syntax = { workspace = true }
+luminus_reduced = { workspace = true }
 luminus_rules = { workspace = true }
 luminus_diagnostics = { workspace = true }
 luminus_structures = { workspace = true }

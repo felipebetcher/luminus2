@@ -66,8 +66,8 @@
 use luminus_checker_asking::heads::Handed;
 use luminus_checker_state::checker::Reading as _;
 use luminus_diagnostics::{Code, Message};
+use luminus_reduced::{Children, Expression, Name, Node, NodeKind, Postfix};
 use luminus_rules::{BinderPart, DefaultPart, Expected, Fresh, Held, Typed, Value};
-use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 
 use crate::expression::{call_with, check_against};
 use crate::labels::label;
@@ -191,7 +191,7 @@ pub(crate) fn jump<'s>(check: &Walking<'s>, node: Node) -> Option<Jump<'s>> {
     let Expression::Name(name) = statement.expression(primary) else {
         return None;
     };
-    let of = reached(check, statement.token_text(name))?;
+    let of = reached(check, statement.text(name))?;
     let postfixes: Vec<Postfix<'s>> = postfixes
         .map(|postfix| statement.postfix(postfix))
         .collect();
@@ -628,12 +628,12 @@ fn call_on_path<'s>(
 pub(crate) fn loop_<'s>(
     check: &mut Walking<'s>,
     node: Node,
-    (name, invariants, unbounded, body): (Token, Option<Children<'s>>, bool, Node),
+    (name, invariants, unbounded, body): (Name, Option<Children<'s>>, bool, Node),
     expected: Option<Expected>,
 ) -> Stopping<Typed> {
     let subject = check.subject();
     let statement = check.state.statement();
-    let text = statement.token_text(name);
+    let text = statement.text(name);
     // The written variables are the locals around it the body writes.
     let written = written_locals(check, node)?;
     // The entry is a path of the loop's head: its invariants are found
@@ -655,8 +655,8 @@ pub(crate) fn loop_<'s>(
     let mut bound = written.clone();
     let statement = check.state.statement();
     for item in &invariants {
-        if let luminus_syntax::BinderForm::Binder { name, .. } = statement.binder(item.node()) {
-            bound.push(statement.token_text(name));
+        if let luminus_reduced::BinderForm::Binder { name, .. } = statement.binder(item.node()) {
+            bound.push(statement.text(name));
         }
     }
     let mut carried = carried(check, body, &bound)?;
@@ -2034,8 +2034,7 @@ pub(crate) fn carried<'s>(
         statement,
         body,
         &|name| local_of(check, name).is_some() && !written.contains(&name),
-        &mut |name, _| {
-            let text = statement.token_text(name);
+        &mut |text, _, _| {
             if !named.contains(&text) {
                 named.push(text);
             }
@@ -2192,8 +2191,7 @@ pub(crate) fn used_once_in_rest<'s>(
     let Some(block) = block else {
         return Ok(Vec::new());
     };
-    let end =
-        |node: Node| (statement.first_token(node).index() + statement.token_count(node)) as u32;
+    let end = |node: Node| crate::writes::end(statement, node);
     let (from, to) = (end(node), end(block));
     let mut read: Vec<&'s str> = places
         .iter()
@@ -2214,7 +2212,7 @@ pub(crate) fn calls_a_loop(check: &Walking<'_>, node: Node) -> bool {
         statement,
         node,
         &|name| loop_named(check, name).is_some(),
-        &mut |_, _| true,
+        &mut |_, _, _| true,
     )
 }
 
@@ -2257,17 +2255,17 @@ pub(crate) struct Recursive<'s> {
 
 /// Whether the body of a function written in a body mentions `self` or
 /// its label: the function calls itself. O(the nodes of the body).
-pub(crate) fn calls_itself(check: &Walking<'_>, label: Option<Token>, body: Option<Node>) -> bool {
+pub(crate) fn calls_itself(check: &Walking<'_>, label: Option<Name>, body: Option<Node>) -> bool {
     let Some(body) = body else {
         return false;
     };
     let statement = check.state.statement();
-    let label = label.map(|label| statement.token_text(label));
+    let label = label.map(|label| statement.text(label));
     luminus_names::blocks::walk_from(
         statement,
         body,
         &|name| name == "self" || Some(name) == label,
-        &mut |_, _| true,
+        &mut |_, _, _| true,
     )
 }
 

@@ -11,8 +11,8 @@
 //! `proof_casts.rs`, beside the walk of the branch.
 
 use luminus_checker_state::checker::Reading as _;
+use luminus_reduced::{Node, Pattern};
 use luminus_rules::{Expected, Typed, Value};
-use luminus_syntax::{Node, Pattern};
 
 use crate::expression::check_against;
 use crate::layer::Walking;

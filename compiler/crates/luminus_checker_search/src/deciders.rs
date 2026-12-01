@@ -90,8 +90,8 @@ use luminus_checker_state::checker::{
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
+use luminus_reduced::{Literal, Node};
 use luminus_structures::natural;
-use luminus_syntax::{Node, Token};
 
 /// What a decider answers of a goal.
 ///
@@ -2095,7 +2095,7 @@ fn reported(
         }
         Some(Failing::Literal(type_)) => {
             if let At::Node(node) = at
-                && let luminus_syntax::Expression::Number(token) =
+                && let luminus_reduced::Expression::Number(token) =
                     check.state.statement().expression(node)
             {
                 return crate::deciders::does_not_fit(check, node, token, type_, message);
@@ -2110,7 +2110,9 @@ fn reported(
         let run = &mut check.state;
         let place = run.place(at);
         let call = match at {
-            At::Node(node) if of_call => Some(run.statement().node_text(node)),
+            At::Node(node) if of_call => {
+                Some(luminus_checker_report::written::text(run.statement(), node))
+            }
             _ => None,
         };
         let diagnostic = luminus_checker_report::usage::stuck(
@@ -2168,8 +2170,8 @@ fn danger(check: &mut Searching<'_>, proof: Value, hole: Unknown) -> Stopping<Da
 }
 
 /// The sign and the words of a number as written.
-pub fn read(check: &Searching<'_>, token: Token) -> (bool, Vec<u32>) {
-    luminus_syntax::number_value(check.state.statement().token_text(token))
+pub fn read(check: &Searching<'_>, literal: Literal) -> (bool, Vec<u32>) {
+    check.state.statement().number(literal)
 }
 
 /// LUS2015: a literal whose fit failed (`language/values.md`, Literals).
@@ -2178,11 +2180,11 @@ pub fn read(check: &Searching<'_>, token: Token) -> (bool, Vec<u32>) {
 pub(crate) fn does_not_fit(
     check: &mut Searching<'_>,
     node: Node,
-    token: Token,
+    written: Literal,
     type_: Value,
     failed: Message,
 ) -> Stop {
-    let literal = check.state.statement().token_text(token).to_owned();
+    let literal = check.state.statement().digits(written).to_owned();
     let closed = match check.numeric(type_) {
         Ok(Numeric::Fixed {
             signed: Some(signed),
@@ -2192,7 +2194,7 @@ pub(crate) fn does_not_fit(
     };
     let Some((signed, bits)) = closed else {
         let type_ = luminus_checker_report::printer::printed(check, type_);
-        let (negative, words) = read(check, token);
+        let (negative, words) = read(check, written);
         if !fits_a_word(negative, &words) {
             return check.state.error(
                 Code::IntegerLiteralDoesNotFit,

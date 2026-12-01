@@ -9,12 +9,12 @@
 
 use crate::layer::Asking;
 use luminus_checker_state::checker::{Stop, Stopping};
+use luminus_reduced::{BinderForm, Expression, Node, Postfix};
 use luminus_rules::terms::{Kind, Kinded, Unknown};
 use luminus_rules::{
     AwaitedBody, AwaitedSignature, BinderPart, BindersStep, Closing, DefaultPart, Environment,
     Expected, Fresh, FunctionStep, Typed, Value,
 };
-use luminus_syntax::{BinderForm, Expression, Node, Postfix};
 
 /// The binders of a signature: each `_` in the place of an argument in
 /// the type of a binder is a binder of its own before it. O(the nodes of
@@ -57,7 +57,11 @@ pub(crate) fn signature_binder(check: &Asking<'_>, node: Node, position: u32) ->
 /// a call, at any depth of calls, in the order they are written. A walk
 /// with a stack of its own, so calls nested in their arguments nest
 /// nothing.
-pub fn argument_holes(statement: luminus_syntax::Statement<'_>, node: Node, holes: &mut Vec<Node>) {
+pub fn argument_holes(
+    statement: luminus_reduced::Statement<'_>,
+    node: Node,
+    holes: &mut Vec<Node>,
+) {
     // Each node with whether it is an entry of a call.
     let mut pending = vec![(node, false)];
     while let Some((node, entry)) = pending.pop() {

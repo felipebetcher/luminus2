@@ -28,12 +28,12 @@ use luminus_diagnostics::Code;
 use luminus_diagnostics::Message;
 use luminus_names::names::At;
 use luminus_names::role_table::Role;
+use luminus_reduced::Node;
 use luminus_rules::Shape;
 use luminus_rules::SizedPart;
 use luminus_rules::terms::Known;
 use luminus_rules::terms::{Class, Inferable, Unknown};
 use luminus_rules::{CallStep, Expected, Fresh, Parameter, Typed, Value};
-use luminus_syntax::Node;
 
 /// The unknown that stands for a part whose walk waits, at a node: it
 /// holds what the part will hold (`Check::walk_waits`).

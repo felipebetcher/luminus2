@@ -648,7 +648,7 @@ pub(crate) fn type_names_any(
 #[derive(Clone, Copy)]
 pub struct Source {
     pub statement: u32,
-    pub value: luminus_syntax::Node,
+    pub value: luminus_reduced::Node,
     /// Whether it was walked again already.
     pub walked: bool,
 }

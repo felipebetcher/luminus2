@@ -66,6 +66,7 @@ use luminus_checker_state::checker::{Answered as _, Reading as _};
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
+use luminus_reduced::{BinderForm, Expression, Name, Node, Postfix, Statement, StatementForm};
 use luminus_rules::terms::{
     Acts, Block, Declaration, FreezeError, Instruction, Kind, Known, Member, NumberOf, Operation,
     Read, Site, TagWidth,
@@ -73,7 +74,6 @@ use luminus_rules::terms::{
 use luminus_rules::{
     Admissions, Check, Fresh, Limits, NotFrozen, Refused, Region, RuleRefused, Typed, Value, Wrong,
 };
-use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
 
 use crate::ends::finish;
 use crate::expression::{check_against, infer, not_built};
@@ -82,7 +82,7 @@ use crate::layer::Walking;
 use crate::signatures::{as_written, binders_to};
 use luminus_checker_report::blame::{blame, said};
 use luminus_checker_state::checker::{
-    Checker, CheckerState, Own, Stop, Stopping, Written, node as at_node, token as at_token,
+    Checker, CheckerState, Own, Stop, Stopping, Written, name as at_name, node as at_node,
 };
 use luminus_checker_state::layer::CheckerLayer;
 use luminus_checker_state::resolve::{no_field, stands_for};
@@ -648,9 +648,9 @@ pub(crate) fn reserve(check: &mut Walking<'_>, at: At) -> Member {
 }
 
 /// Refuses a name that the file or the block already defines.
-fn new_name<'s>(check: &mut Walking<'s>, name: Token) -> Stopping<&'s str> {
+fn new_name<'s>(check: &mut Walking<'s>, name: Name) -> Stopping<&'s str> {
     let run = &mut check.below.state;
-    let written = run.statement().token_text(name);
+    let written = run.statement().text(name);
     let now = run.statement_index();
     let earlier = run.own().contains_key(written)
         || run
@@ -662,7 +662,7 @@ fn new_name<'s>(check: &mut Walking<'s>, name: Token) -> Stopping<&'s str> {
         return Err(run.error_found_by(
             Code::NameDefinedTwice,
             "syntax.md#definitions",
-            at_token(name),
+            at_name(name),
             Message::new("`{name}` is defined before")
                 .with("name", Named::Text(written.to_owned())),
         ));
@@ -690,7 +690,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             declared_type: None,
             value,
             ..
-        } if !check.state.own().contains_key(statement.token_text(name))
+        } if !check.state.own().contains_key(statement.text(name))
             && let Some(stands) = stands_for(check, value)? =>
         {
             // The name is the module, or the field of a module, that the
@@ -710,7 +710,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             declared_type,
         } => {
             let written = new_name(check, name)?;
-            let reserved = reserve(check, at_token(name));
+            let reserved = reserve(check, at_name(name));
             // Its attributes are the definition's, and stand where the
             // definition may have them (`language/syntax.md`, Attributes).
             let target = definition_target(check, written);
@@ -783,7 +783,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             // stands with its type, which its definition is checked
             // against: the two are two places.
             if let Err(stop) = placed {
-                luminus_checker_report::blame::blamed(check, stop, at_token(name))?;
+                luminus_checker_report::blame::blamed(check, stop, at_name(name))?;
             }
             // An instance counts from the declaration on.
             let outcome = declared.map(|_| ());
@@ -845,7 +845,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             });
             let (member, declared) = match declared {
                 Ok((typed, type_, stated)) => {
-                    let member = reserve(check, at_token(name));
+                    let member = reserve(check, at_name(name));
                     let variadic = crate::signatures::variadic_place(check, unmarked);
                     check
                         .rules
@@ -879,7 +879,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
             declared_type,
             value,
         } => {
-            let written = statement.token_text(name);
+            let written = statement.text(name);
             let ahead = check
                 .state
                 .own()
@@ -991,7 +991,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 });
                 let mut constructors = Vec::new();
                 let outcome = outcome.and_then(|declared| {
-                    let at = declared_type.map_or(at_token(name), at_node);
+                    let at = declared_type.map_or(at_name(name), at_node);
                     type_definition(
                         check,
                         (name, class, form, tag),
@@ -1014,7 +1014,7 @@ fn statement<'s>(check: &mut Walking<'s>, exports: &mut Vec<Export>) -> Stopping
                 let declared = declared_type
                     .map(|node| {
                         let (typed, type_) = declared(check, node, first, None)?;
-                        let member = reserve(check, at_token(name));
+                        let member = reserve(check, at_name(name));
                         check.rules.declare(member, &typed)?;
                         Ok::<_, Stop>((member, (type_, at_node(node))))
                     })
@@ -1114,7 +1114,7 @@ fn module_pattern<'s>(
             Message::new("bind a module, or take the value apart inside a body"),
         )
     };
-    let luminus_syntax::Pattern::Tuple { fields } = statement.pattern(pattern) else {
+    let luminus_reduced::Pattern::Tuple { fields } = statement.pattern(pattern) else {
         return Err(no_module(check));
     };
     let Some(Stands::Module(module)) = stands_for(check, value)? else {
@@ -1123,7 +1123,7 @@ fn module_pattern<'s>(
     let mut outcome = Ok(());
     for entry in fields {
         let entry = statement.entry(entry);
-        let luminus_syntax::Pattern::Name(bound) = statement.pattern(entry.value) else {
+        let luminus_reduced::Pattern::Name(bound) = statement.pattern(entry.value) else {
             outcome = Err(check.state.error_found_by(
                 Code::StatementNotAllowedHere,
                 "syntax.md#modules-and-visibility",
@@ -1135,15 +1135,15 @@ fn module_pattern<'s>(
         let field = entry.name.unwrap_or(bound);
         let twice = exports
             .iter()
-            .any(|export| export.statement == index && export.name == statement.token_text(bound));
+            .any(|export| export.statement == index && export.name == statement.text(bound));
         let written = match new_name(check, bound) {
             Ok(_) if twice => {
                 outcome = Err(check.state.error_found_by(
                     Code::NameDefinedTwice,
                     "syntax.md#modules-and-visibility",
-                    at_token(bound),
+                    at_name(bound),
                     Message::new("`{name}` is bound twice by this pattern")
-                        .with("name", Named::Text(statement.token_text(bound).to_owned())),
+                        .with("name", Named::Text(statement.text(bound).to_owned())),
                 ));
                 continue;
             }
@@ -1154,7 +1154,7 @@ fn module_pattern<'s>(
             }
         };
         let run = &mut check.below.state;
-        let stands = match module.field(statement.token_text(field)) {
+        let stands = match module.field(statement.text(field)) {
             (Found::Public, Some(stands)) => stands.clone(),
             (found, _) => {
                 outcome = Err(no_field(run, module, field, found));
@@ -1251,7 +1251,7 @@ fn fraction_of(name: Role) -> Role {
 fn state_instance(
     check: &mut Walking<'_>,
     attribute: Option<Node>,
-    name: luminus_syntax::Token,
+    name: luminus_reduced::Name,
     member: Option<Member>,
     outcome: Stopping<()>,
 ) -> Stopping<()> {
@@ -1260,7 +1260,7 @@ fn state_instance(
     };
     let Some(member) = member else {
         let run = &mut check.below.state;
-        let written = run.statement().token_text(name);
+        let written = run.statement().text(name);
         let statement = run.statement_index();
         run.instance_failed(written, statement);
         return outcome;
@@ -2001,7 +2001,7 @@ fn body(check: &mut Walking<'_>, member: Member, value: Node, first: usize) -> S
         .and_then(|function| match run.statement().expression(function) {
             Expression::Function {
                 name: Some(label), ..
-            } => Some((run.statement().token_text(label), member)),
+            } => Some((run.statement().text(label), member)),
             _ => None,
         });
     defining(check, member);
@@ -2065,7 +2065,7 @@ fn own_function(statement: Statement<'_>, value: Node) -> Option<Node> {
 /// for it. `member` is told the member as soon as it has a type.
 fn definition<'s>(
     check: &mut Walking<'s>,
-    name: Token,
+    name: Name,
     declared_type: Option<Node>,
     value: Node,
     first: usize,
@@ -2074,7 +2074,7 @@ fn definition<'s>(
     // The member is reserved before its type is walked: a mention there
     // of a member of its own cycle is one of its own
     // (`language/syntax.md`, Termination).
-    let reserved = reserve(check, at_token(name));
+    let reserved = reserve(check, at_name(name));
     let defined = definition_of(check, reserved, declared_type, value, first, member);
     if member.is_none() {
         check.rules.failed(reserved);
@@ -2109,7 +2109,7 @@ fn definition_of<'s>(
         ..
     } = statement.expression(form)
     {
-        let label = label.map(|label| statement.token_text(label));
+        let label = label.map(|label| statement.text(label));
         let mut declare = |check: &mut Walking<'s>, signature: &Typed| {
             finish(check, first)?;
             let (run, writer) = check.below.state_and_rules();
@@ -2216,7 +2216,7 @@ fn top_level_class(
 fn type_definition(
     check: &mut Walking<'_>,
     (name, class, node, tag): (
-        Token,
+        Name,
         Option<luminus_rules::terms::Class>,
         Node,
         Option<(TagWidth, Node)>,
@@ -2233,7 +2233,7 @@ fn type_definition(
     };
     type_over(
         check,
-        (at_token(name), class, node),
+        (at_name(name), class, node),
         first,
         constructors,
         (ahead, declared),
@@ -2372,7 +2372,7 @@ fn type_labelled(
     check.below.state.name_self_type(Some(former));
     if let Some(label) = label {
         let label = crate::local::TypeLabel {
-            name: statement.token_text(label),
+            name: statement.text(label),
             former,
             closed: (!closed.is_empty()).then(|| closed.to_vec()),
         };
@@ -2389,7 +2389,7 @@ fn type_labelled(
                 name,
                 declared_type,
                 ..
-            } if !writes_a_sort(statement, declared_type) => Some(statement.token_text(name)),
+            } if !writes_a_sort(statement, declared_type) => Some(statement.text(name)),
             _ => None,
         })
         .collect();
@@ -2398,15 +2398,15 @@ fn type_labelled(
         let fields: Vec<Node> = form.fields.into_iter().flatten().collect();
         for &field in &fields {
             if let BinderForm::Binder { name, .. } = statement.binder(field)
-                && left_out.contains(&statement.token_text(name))
+                && left_out.contains(&statement.text(name))
             {
                 return Err(check.state.error(
                     Code::ParameterAndFieldShareName,
-                    at_token(name),
+                    at_name(name),
                     Message::new(
                         "`{name}` is a value parameter or an index of the type, which is reached by this name where it is left out: name the field otherwise",
                     )
-                    .with("name", Named::Text(statement.token_text(name).to_owned())),
+                    .with("name", Named::Text(statement.text(name).to_owned())),
                 ));
             }
         }
@@ -2457,7 +2457,7 @@ fn type_labelled(
             crate::functions::warn_defaults(check, &items, value)?;
         }
         finish(check, first)?;
-        let at = form.name.map_or(at_node(constructor), at_token);
+        let at = form.name.map_or(at_node(constructor), at_name);
         if unbound && form.public {
             return Err(check.state.error_found_by(
                 Code::StatementNotAllowedHere,
@@ -2469,7 +2469,7 @@ fn type_labelled(
             ));
         }
         let member = reserve(check, at);
-        let name = form.name.map(|name| statement.token_text(name));
+        let name = form.name.map(|name| statement.text(name));
         forming.declare_constructor(check, member, &type_, name)?;
         let run = &mut check.below.state;
         let written = Constructor {
@@ -2526,7 +2526,7 @@ fn stated_parameters(check: &Walking<'_>, parameters: &[Node], constructors: &[N
     let statement = check.state.statement();
     let name = |binder: Node| match statement.binder(binder) {
         BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
-            Some(statement.token_text(name))
+            Some(statement.text(name))
         }
         _ => None,
     };
@@ -2569,7 +2569,7 @@ fn stated_parameters(check: &Walking<'_>, parameters: &[Node], constructors: &[N
         let is_name = |entry: Node, parameter: Node| {
             matches!(
                 statement.expression(statement.entry(entry).value),
-                Expression::Name(written) if name(parameter) == Some(statement.token_text(written))
+                Expression::Name(written) if name(parameter) == Some(statement.text(written))
             )
         };
         let mut positional = entries
@@ -2582,7 +2582,7 @@ fn stated_parameters(check: &Walking<'_>, parameters: &[Node], constructors: &[N
                     statement
                         .entry(**entry)
                         .name
-                        .map(|written| statement.token_text(written))
+                        .map(|written| statement.text(written))
                         == name(**parameter)
                         && name(**parameter).is_some()
                 });
@@ -2789,7 +2789,7 @@ fn definition_target(check: &Walking<'_>, name: &str) -> luminus_checker_state::
                 name: defined,
                 value,
                 ..
-            } if statement.token_text(defined) == name => Some(
+            } if statement.text(defined) == name => Some(
                 luminus_checker_state::attributes::Target::definition(*statement, value),
             ),
             _ => None,

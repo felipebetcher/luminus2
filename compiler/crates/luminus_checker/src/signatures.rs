@@ -10,16 +10,16 @@
 use luminus_checker_asking::function_drivers::Item;
 use luminus_diagnostics::{Code, Message};
 
+use luminus_reduced::{BinderForm, Expression, Node};
 use luminus_rules::terms::{Class, Kind, Kinded, Unknown};
 use luminus_rules::{AwaitedSignature, BinderPart, DefaultPart, Expected, Typed, Value};
-use luminus_syntax::{BinderForm, Expression, Node};
 
 use crate::constructors::marked_type;
 use crate::expression::{check_against, not_built, written_type};
 use crate::layer::Walking;
 use luminus_checker_asking::function_drivers::of_signature;
 use luminus_checker_report::blame::text;
-use luminus_checker_state::checker::{Stop, Stopping, node as at_node, token as at_token};
+use luminus_checker_state::checker::{Stop, Stopping, name as at_name, node as at_node};
 use luminus_checker_tokens::checked::{stand_at, unknown_type};
 
 /// The binders of a list as they are written, with none added.
@@ -77,7 +77,7 @@ impl<'a> SourceBinders<'a> {
             Item::Closed(index, _) => Some(check.closed[index as usize].name),
             Item::Binder(binder) => match statement.binder(binder) {
                 BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
-                    Some(statement.token_text(name))
+                    Some(statement.text(name))
                 }
                 _ => None,
             },
@@ -153,7 +153,7 @@ impl<'a> SourceBinders<'a> {
             }
             BinderForm::Given { name: given, .. } => {
                 let run = &check.below.state;
-                let written = statement.token_text(given);
+                let written = statement.text(given);
                 let parameter = run
                     .find_depth(written)
                     .filter(|depth| self.parameters.is_some_and(|from| *depth >= from))
@@ -164,14 +164,14 @@ impl<'a> SourceBinders<'a> {
                     return Err(check.state.error_found_by(
                         Code::TupleValueWhereTypeIsExpected,
                         "syntax.md#functions",
-                        at_token(given),
+                        at_name(given),
                         Message::new("`{name}` names no parameter: a field is `name: type`")
                             .with("name", text(written)),
                     ));
                 };
                 let type_value = check.local_type(local);
                 let type_ = check.written_typed(type_value)?;
-                stand_at(check, at_token(given));
+                stand_at(check, at_name(given));
                 Ok(BinderPart {
                     name,
                     mark,
@@ -267,7 +267,7 @@ impl<'a> SourceBinders<'a> {
                 BinderForm::Binder { declared_type, .. } => marked_type(check, declared_type).0,
                 BinderForm::Given { name, .. } => {
                     let run = &check.below.state;
-                    let text = run.statement().token_text(name);
+                    let text = run.statement().text(name);
                     run.find(text)
                         .and_then(|entry| run.binders()[entry.binder as usize].mark)
                 }

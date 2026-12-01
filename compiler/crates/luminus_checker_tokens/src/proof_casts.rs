@@ -40,13 +40,13 @@ use luminus_checker_asking::library::equation_goal;
 use luminus_checker_asking::parts::asked;
 use luminus_checker_asking::woken::fits;
 use luminus_checker_state::checker::{Stop, Stopping, Tried, attempt, escaped, node as at_node};
+use luminus_reduced::Node;
 use luminus_rules::Nesting;
 use luminus_rules::terms::Kind;
 use luminus_rules::{
     ApPart, BinderPart, CastPart, Conversion, DefaultPart, Expected, Fresh, Step, Typed, Value,
     Wrong,
 };
-use luminus_syntax::Node;
 
 /// Writes `cast(F(from), F(to), ap(F, from, to, proof), value)`, where
 /// the family `F` is the type `whole` over each value in it that converts

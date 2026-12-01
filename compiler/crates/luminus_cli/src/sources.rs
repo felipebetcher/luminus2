@@ -39,9 +39,10 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Source, Value};
+use luminus_names::At;
 use luminus_names::{Reached, Role, Roles, reaches, roles_declared};
+use luminus_reduced::{ReducedFile, Statement};
 use luminus_structures::Lines;
-use luminus_syntax::{Statement, SyntaxTree, parse};
 
 use crate::{Target, in_parallel};
 use luminus_structures::{Map, Set};
@@ -77,7 +78,7 @@ struct SourceFile {
     /// Where the file system holds it: none for the module the compiler
     /// writes and for a file given as a text alone.
     real: Option<PathBuf>,
-    tree: SyntaxTree,
+    file: ReducedFile,
     lines: Lines,
     /// The name of its module: its path from the deepest root that holds
     /// it, or the path it was named by.
@@ -227,9 +228,9 @@ impl Sources {
                 let text = read_text(texts, &shown, &real)?;
                 let shown = shown.to_string_lossy().into_owned();
                 let read = SourceFile::new(shown, format!("{LIBRARY}.{name}"), text)?;
-                for statement in whole_statements(&read.tree) {
+                for statement in whole_statements(&read.file) {
                     for name in luminus_names::exported(statement) {
-                        bare_names.insert(statement.token_text(name).to_owned());
+                        bare_names.insert(statement.text(name).to_owned());
                     }
                 }
                 ready.insert(real, read);
@@ -316,7 +317,7 @@ impl Sources {
                 }
                 let declares = match loader.ready.get(&real) {
                     Some(read) => {
-                        !roles_declared(&read.tree.statements().collect::<Vec<_>>()).is_empty()
+                        !roles_declared(&read.file.statements().collect::<Vec<_>>()).is_empty()
                     }
                     None => {
                         let text = read_text(texts, &shown, &real)?;
@@ -326,7 +327,7 @@ impl Sources {
                         let shown = shown.to_string_lossy().into_owned();
                         let read = SourceFile::new(shown, module.clone(), text)?;
                         let declares =
-                            !roles_declared(&read.tree.statements().collect::<Vec<_>>()).is_empty();
+                            !roles_declared(&read.file.statements().collect::<Vec<_>>()).is_empty();
                         if declares && !loader.numbers.contains_key(&real) {
                             loader.ready.insert(real.clone(), read);
                         }
@@ -443,10 +444,10 @@ impl Sources {
         (0..self.files.len()).map(File::from_index)
     }
 
-    /// The tree of a file.
+    /// A file whose statements the checker reads, with its syntax tree.
     #[must_use]
-    pub fn tree(&self, file: File) -> &SyntaxTree {
-        &self.files[file.index()].tree
+    pub fn reduced(&self, file: File) -> &ReducedFile {
+        &self.files[file.index()].file
     }
 
     /// The path a file is shown by.
@@ -537,7 +538,7 @@ impl Sources {
     pub(crate) fn roles(&self) -> Roles {
         Roles::new(self.roles.iter().map(|file| {
             let source = &self.files[file.index()];
-            let statements: Vec<_> = source.tree.statements().collect();
+            let statements: Vec<_> = source.file.statements().collect();
             (
                 file.index() as u32,
                 source.module.clone(),
@@ -550,11 +551,13 @@ impl Sources {
     /// name of its module and its statement (`language/library.md`,
     /// Roles). O(the attributes of the modules of roles).
     #[must_use]
-    pub fn role_declaration(&self, role: Role) -> Option<(&str, Statement<'_>)> {
+    pub fn role_declaration(&self, role: Role) -> Option<(&str, luminus_syntax::Statement<'_>)> {
         let roles = self.roles();
         let (module, statement) = roles.declaration(role)?;
         let file = &self.files[roles.file(module) as usize];
-        let statement = file.tree.statements().nth(statement as usize)?;
+        let tree = file.file.tree();
+        let statement = ((statement as usize) < tree.statements().len())
+            .then(|| tree.statement(statement as usize))?;
         Some((&file.module, statement))
     }
 
@@ -580,7 +583,7 @@ impl luminus_diagnostics::Sources for Sources {
         match (self.files.get(file.index()), &self.command) {
             (Some(file), _) => Source {
                 path: &file.path,
-                text: file.tree.text(),
+                text: file.file.text(),
                 lines: &file.lines,
             },
             (None, Some((text, lines))) => Source {
@@ -596,11 +599,11 @@ impl luminus_diagnostics::Sources for Sources {
 impl SourceFile {
     fn new(path: String, module: String, text: String) -> Result<Self, ReadError> {
         let lines = Lines::new(&text);
-        match parse(text) {
-            Ok(tree) => Ok(Self {
+        match ReducedFile::parse(text) {
+            Ok(file) => Ok(Self {
                 path,
                 real: None,
-                tree,
+                file,
                 lines,
                 module,
                 named: false,
@@ -772,17 +775,26 @@ impl Loader<'_> {
             // (`language/errors.md`, What a run reports).
             let mut written = Vec::new();
             if !names.is_empty() {
-                let statements = whole_statements(&file.tree);
+                let statements = whole_statements(&file.file);
                 for path in reaches(&statements, &names) {
                     let statement = statements[path.statement as usize];
-                    let last = path.steps.last().copied().unwrap_or(path.head);
-                    let place =
-                        statement.token_bytes(path.head).start..statement.token_bytes(last).end;
-                    let names = std::iter::once(path.head)
-                        .chain(path.steps)
-                        .map(|token| statement.token_text(token).to_owned())
-                        .collect();
-                    written.push(Written { names, place });
+                    let head = crate::check::bytes_of(statement, path.head);
+                    let end = path.steps.last().map_or(head.end, |&last| {
+                        crate::check::bytes_of(statement, At::Text(last.text())).end
+                    });
+                    let text = file.file.text();
+                    let names =
+                        std::iter::once(text[head.start as usize..head.end as usize].to_owned())
+                            .chain(
+                                path.steps
+                                    .iter()
+                                    .map(|&step| statement.text(step).to_owned()),
+                            )
+                            .collect();
+                    written.push(Written {
+                        names,
+                        place: head.start..end,
+                    });
                 }
             }
             Ok((file, written))
@@ -967,17 +979,20 @@ fn collect(path: &Path, named: bool, files: &mut Vec<PathBuf>) -> Result<(), Rea
     Ok(())
 }
 
-/// The statements of a tree that hold no syntax error, in order.
+/// The statements of a file that hold no syntax error, in order.
 /// O(the statements and the errors, and the sort of the errors).
-fn whole_statements(tree: &SyntaxTree) -> Vec<Statement<'_>> {
+fn whole_statements(file: &ReducedFile) -> Vec<Statement<'_>> {
+    let tree = file.tree();
     let mut starts: Vec<u32> = tree.errors().iter().map(|error| error.start).collect();
     starts.sort_unstable();
     let mut next = starts.iter().peekable();
     tree.statements()
-        .filter(|statement| {
+        .enumerate()
+        .filter(|(_, statement)| {
             let bytes = statement.node_bytes(statement.root());
             while next.next_if(|&&start| start < bytes.start).is_some() {}
             !next.peek().is_some_and(|&&start| start < bytes.end)
         })
+        .map(|(index, _)| file.statement(index))
         .collect()
 }

@@ -8,8 +8,8 @@ use luminus_names::operations::{FUNCTIONS, Operation};
 use luminus_names::role_table::Role;
 
 use crate::checker::CheckerState;
+use luminus_reduced::Operator;
 use luminus_rules::Numeric;
-use luminus_syntax::TokenKind;
 
 /// The operation a member of the library is the function of, where it
 /// is one: the member `name` stands for in this file.
@@ -78,16 +78,16 @@ impl Domain {
 }
 
 /// How an operator is said in an error.
-pub fn form(operator: TokenKind) -> &'static str {
+pub fn form(operator: Operator) -> &'static str {
     match operator {
-        TokenKind::Plus => "the operator `+`",
-        TokenKind::Minus => "the operator `-`",
-        TokenKind::Star => "the operator `*`",
-        TokenKind::Slash => "the operator `/`",
-        TokenKind::Percent => "the operator `%`",
-        TokenKind::Less | TokenKind::Greater => "the comparison `<`",
-        TokenKind::LessEqual | TokenKind::GreaterEqual => "the comparison `<=`",
-        TokenKind::EqualEqual => "the comparison `==`",
+        Operator::Plus => "the operator `+`",
+        Operator::Minus => "the operator `-`",
+        Operator::Star => "the operator `*`",
+        Operator::Slash => "the operator `/`",
+        Operator::Percent => "the operator `%`",
+        Operator::Less | Operator::Greater => "the comparison `<`",
+        Operator::LessEqual | Operator::GreaterEqual => "the comparison `<=`",
+        Operator::EqualEqual => "the comparison `==`",
         _ => "the comparison `!=`",
     }
 }
@@ -97,7 +97,7 @@ pub fn form(operator: TokenKind) -> &'static str {
 /// member of the library.
 #[derive(Clone, Copy)]
 pub enum Spelling<'s> {
-    Operator(TokenKind),
+    Operator(Operator),
     Function(
         &'s std::sync::Arc<luminus_rules::terms::Block>,
         luminus_rules::terms::Member,
