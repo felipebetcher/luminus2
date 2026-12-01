@@ -64,112 +64,10 @@ usage/tracked_ghost_type.lus reduce-binding-pattern rest_found LUS4023 reduced-b
 matching/two_paths.lus reduce-hole-pattern both LUS9003 reduced-binding: a catch-all row named where it was `_`, on a tuple written as the scrutinee, gives a rule a part walked in another place
 matching/two_paths.lus reduce-hole-pattern waiting LUS9003 reduced-binding: a catch-all row named where it was `_`, on a tuple written as the scrutinee, gives a rule a part walked in another place
 matching/two_paths.lus reduce-hole-pattern two LUS9003 reduced-binding: a catch-all row named where it was `_`, on a tuple written as the scrutinee, gives a rule a part walked in another place
-actions/function_values.lus reduce-self-type Ran LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-actions/function_values.lus reduce-self-type through_branch LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-actions/function_values.lus reduce-self-type through_binding LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-equality/casts_decided.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-equality/casts_decided.lus reduce-self-type apart LUS2001 reduced-functions: reads a `type` whose parameters its label made indices
-equality/casts_open.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-equality/casts_open.lus reduce-self-type count LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-equality/casts_open.lus reduce-self-type by_the_proof LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-equality/casts_open.lus reduce-self-type as_it_stands LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-equality/casts_open.lus reduce-self-type as_it_stands LUS2001 reduced-functions: reads a `type` whose parameters its label made indices
-equality/default_branch.lus reduce-self-type Tree LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-equality/default_branch.lus reduce-self-type indexed LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-equality/default_branch.lus reduce-self-type indexed_variable LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-equality/default_branch.lus reduce-self-type indexed_other LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-equality/default_branch.lus reduce-self-type indexed_other LUS3001 reduced-functions: reads a `type` whose parameters its label made indices
-equality/equal_types.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-equality/equal_types.lus reduce-self-type by_a_branch LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-equality/equal_types.lus reduce-self-type closed LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-equality/equal_types.lus reduce-self-type unproved LUS2001 reduced-functions: reads a `type` whose parameters its label made indices
-equality/equal_types.lus reduce-self-type another LUS2001 reduced-functions: reads a `type` whose parameters its label made indices
-equality/rows_errors.lus reduce-self-type At LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-equality/rows_errors.lus reduce-self-type taken LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-equality/rows_errors.lus reduce-self-type taken LUS2001 reduced-functions: reads a `type` whose parameters its label made indices
-equality/types_of_one_former.lus reduce-self-type Tagged LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-equality/types_of_one_former.lus reduce-self-type same_index LUS2008 reduced-functions: reads a `type` whose parameters its label made indices
-equality/types_of_one_former.lus reduce-self-type field_back LUS2008 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/declared_types.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-inductive/declared_types.lus reduce-self-type one LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/index_errors.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-inductive/index_errors.lus reduce-self-type left_open LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/index_errors.lus reduce-self-type missing LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/index_errors.lus reduce-self-type escapes LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/index_errors.lus reduce-self-type left_open LUS2014 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/index_errors.lus reduce-self-type missing LUS2014 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/index_errors.lus reduce-self-type escapes LUS2001 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/index_problems.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-inductive/index_problems.lus reduce-self-type Same LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-inductive/index_problems.lus reduce-self-type solution LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/index_problems.lus reduce-self-type injectivity LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/index_problems.lus reduce-self-type conflict LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/index_problems.lus reduce-self-type deletion LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/index_problems.lus reduce-self-type two_variables LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/index_problems.lus reduce-self-type stuck_call LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/index_problems.lus reduce-self-type under_a_call LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/indices.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-inductive/indices.lus reduce-self-type Reach LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-inductive/indices.lus reduce-self-type stay LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/indices.lus reduce-self-type one_step LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/indices.lus reduce-self-type two LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/indices.lus reduce-self-type replicate LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/indices.lus reduce-self-type length LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/indices.lus reduce-self-type Equal LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-inductive/indices.lus reduce-self-type symmetry LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/indices.lus reduce-self-type transport LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/some_type_errors.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-inductive/some_types.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-inductive/some_types.lus reduce-self-type any LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/some_types.lus reduce-self-type built LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/some_types.lus reduce-self-type is_empty LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-inductive/some_types.lus reduce-self-type Shown LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-matching/else.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-matching/else.lus reduce-self-type head LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-matching/else.lus reduce-self-type both LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-matching/hypotheses.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-matching/hypotheses.lus reduce-self-type of_an_index LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-matching/hypotheses.lus reduce-self-type never LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-matching/hypotheses.lus reduce-self-type fits LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-matching/hypotheses.lus reduce-self-type fits LUS3001 reduced-functions: reads a `type` whose parameters its label made indices
-matching/refinement.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-matching/refinement.lus reduce-self-type dead LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-matching/refinement.lus reduce-self-type inside LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-matching/refinement_errors.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-matching/refinement_errors.lus reduce-self-type lost LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-matching/refinement_errors.lus reduce-self-type wrong LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-matching/refinement_errors.lus reduce-self-type lost LUS2002 reduced-functions: reads a `type` whose parameters its label made indices
-matching/refinement_errors.lus reduce-self-type wrong LUS2001 reduced-functions: reads a `type` whose parameters its label made indices
-matching/tagless.lus reduce-self-type Vec LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-matching/tagless.lus reduce-self-type first LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-matching/tagless.lus reduce-self-type head_of LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-matching/tagless.lus reduce-self-type first LUS4003 reduced-functions: reads a `type` whose parameters its label made indices
-meetings/contradictions.lus reduce-self-type Row LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-meetings/contradictions.lus reduce-self-type last LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-meetings/contradictions.lus reduce-self-type first_of LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-meetings/contradictions.lus reduce-self-type through LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-propositions/irrelevance.lus reduce-self-type Holds LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-propositions/irrelevance.lus reduce-self-type lemma LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-propositions/irrelevance.lus reduce-self-type other LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-propositions/irrelevance.lus reduce-self-type by_constructor LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-propositions/irrelevance_errors.lus reduce-self-type Holds LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-propositions/irrelevance_errors.lus reduce-self-type two_types LUS2001 reduced-functions: reads a `type` whose parameters its label made indices
-propositions/rule_four.lus reduce-self-type Reach LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-traits/meetings.lus reduce-self-type Below LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-traits/meetings.lus reduce-self-type witnessed LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-usage/fit.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-usage/fit.lus reduce-self-type one_fits LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-usage/fit.lus reduce-self-type none_fits LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-usage/fit_errors.lus reduce-self-type Vector LUS1004 reduced-functions: a parameter of a `type` is read as one only where a result writes `Self(...)`, so under the label of the type it is read as an index
-usage/fit_errors.lus reduce-self-type two_fit LUS2024 reduced-functions: reads a `type` whose parameters its label made indices
-usage/fit_errors.lus reduce-self-type two_fit LUS4003 reduced-functions: reads a `type` whose parameters its label made indices
 actions/calls.lus binding-with-else+reduce-binding-name block_ends_in LUS4001 reduced-binding: a binding by a name as a catch-all row, in a block that ends in a name used once, reads that name as copied
 concurrency/kept_part.lus binding-with-else+reduce-binding-pattern traded LUS4018 reduced-binding: under a branch, what the rest of a block leaves is lost at the meeting of the one row of the `match`
 tokens/lambda_environment.lus binding-with-else+reduce-binding-pattern split LUS4020 reduced-binding: under a branch, what the rest of a block leaves is lost at the meeting of the one row of the `match`
 actions/calls.lus bound-local+reduce-binding-name block_ends_in LUS4001 reduced-binding: a binding by a name as a catch-all row, in a block that ends in a name used once, reads that name as copied
-equality/equal_types.lus declared-ahead+reduce-self-type closed LUS1007 reduced-functions: reads a `type` whose parameters its label made indices
-propositions/irrelevance.lus declared-ahead+reduce-self-type by_constructor LUS1007 reduced-functions: reads a `type` whose parameters its label made indices
-propositions/irrelevance.lus declared-together+reduce-self-type by_constructor LUS1007 reduced-functions: reads a `type` whose parameters its label made indices
 loops/carried.lus reduce-binding-else+reduce-statement untouched LUS9003 reduced-binding: a fault where a loop bound by `_` is the scrutinee of a `match` and a binding with `else` in its body is a `match` too
 loops/measure.lus reduce-binding-else+reduce-statement leaves_by_break LUS9003 reduced-binding: a fault where a loop bound by `_` is the scrutinee of a `match` and a binding with `else` in its body is a `match` too
 loops/runs.lus reduce-binding-else+reduce-statement twice LUS9003 reduced-binding: a fault where a loop bound by `_` is the scrutinee of a `match` and a binding with `else` in its body is a `match` too
@@ -232,9 +130,6 @@ tokens/lambda_environment.lus reduce-binding-pattern+under-default split LUS4018
 concurrency/kept_part.lus reduce-binding-pattern+under-or-pattern traded LUS4018 reduced-binding: under a branch, what the rest of a block leaves is lost at the meeting of the one row of the `match`
 concurrency/kept_part.lus reduce-binding-pattern+under-waiting-match traded LUS4018 reduced-binding: under a branch, what the rest of a block leaves is lost at the meeting of the one row of the `match`
 tokens/lambda_environment.lus reduce-binding-pattern+under-waiting-match split LUS4018 reduced-binding: under a branch, what the rest of a block leaves is lost at the meeting of the one row of the `match`
-equality/equal_types.lus reduce-self-type+declared-ahead closed LUS1007 reduced-functions: reads a `type` whose parameters its label made indices
-propositions/irrelevance.lus reduce-self-type+declared-ahead by_constructor LUS1007 reduced-functions: reads a `type` whose parameters its label made indices
-propositions/irrelevance.lus reduce-self-type+declared-together by_constructor LUS1007 reduced-functions: reads a `type` whose parameters its label made indices
 loops/carried.lus reduce-statement+reduce-binding-else untouched LUS9003 reduced-binding: a fault where a loop bound by `_` is the scrutinee of a `match` and a binding with `else` in its body is a `match` too
 loops/measure.lus reduce-statement+reduce-binding-else leaves_by_break LUS9003 reduced-binding: a fault where a loop bound by `_` is the scrutinee of a `match` and a binding with `else` in its body is a `match` too
 loops/runs.lus reduce-statement+reduce-binding-else twice LUS9003 reduced-binding: a fault where a loop bound by `_` is the scrutinee of a `match` and a binding with `else` in its body is a `match` too

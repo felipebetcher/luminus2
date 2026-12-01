@@ -283,20 +283,20 @@ fn tests_of(
 ) -> Vec<(luminus_reduced::Node, luminus_reduced::Node)> {
     use luminus_reduced::{Expression, NodeKind, Postfix, StatementForm};
     let statement = check.state.statement();
-    let (body, calls) = match statement.expression(node) {
-        Expression::Loop { name, body, .. } => (body, vec![statement.text(name)]),
+    // The name that calls it, and for a function `self` too.
+    let (body, name, by_self) = match statement.expression(node) {
+        Expression::Loop { name, body, .. } => (body, Some(name), false),
         Expression::Function {
             name,
             body: Some(body),
             ..
-        } => {
-            let mut calls = vec!["self"];
-            calls.extend(name.map(|name| statement.text(name)));
-            (body, calls)
-        }
+        } => (body, name, true),
         _ => return Vec::new(),
     };
-    // A call is the name followed by its arguments; `walk.break()` leaves.
+    let name = name.map(|name| statement.text(name));
+    // A call is the name followed by its arguments, or `self` followed by
+    // them, since every occurrence of `self` or a label is a call
+    // (`language/syntax.md`, Termination); `walk.break()` leaves.
     let calls_it = |part: luminus_reduced::Node| {
         let mut work = vec![part];
         while let Some(at) = work.pop() {
@@ -304,8 +304,11 @@ fn tests_of(
                 primary,
                 mut postfixes,
             } = statement.expression(at)
-                && let Expression::Name(name) = statement.expression(primary)
-                && calls.contains(&statement.text(name))
+                && match statement.expression(primary) {
+                    Expression::Name(written) => Some(statement.text(written)) == name,
+                    Expression::SelfValue => by_self,
+                    _ => false,
+                }
                 && postfixes
                     .next()
                     .is_some_and(|first| matches!(statement.postfix(first), Postfix::Call(_)))

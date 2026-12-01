@@ -2348,7 +2348,7 @@ fn type_labelled(
         binders_to(check, None, (None, None), &binders_of, sort)?.0
     };
     finish(check, first)?;
-    let written_stated = stated_parameters(check, &all, &declared);
+    let written_stated = stated_parameters(check, label, &all, &declared);
     let parameters = &all[..written_stated];
     // The locals it closes over are parameters before those it writes.
     let stated = closed.len() + written_stated;
@@ -2519,15 +2519,39 @@ fn writes_a_sort(statement: Statement<'_>, declared_type: Node) -> bool {
 /// place (`language/syntax.md`, Parameters and indices). A parameter with
 /// a default that a result leaves out is read as repeated, and the rule of
 /// a constructor refuses the result that finds another value for it. A
-/// constructor that writes no result repeats them all. O(the constructors times the
-/// parameters).
-fn stated_parameters(check: &Walking<'_>, parameters: &[Node], constructors: &[Node]) -> usize {
+/// constructor that writes no result repeats them all. The result names
+/// the type by `Self`, or by its label where no binder hides it, as the
+/// walk of the result reads them (`local.rs`, `label`). O(the constructors
+/// times the parameters and the fields).
+fn stated_parameters(
+    check: &Walking<'_>,
+    label: Option<Name>,
+    parameters: &[Node],
+    constructors: &[Node],
+) -> usize {
     let statement = check.state.statement();
     let name = |binder: Node| match statement.binder(binder) {
         BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
             Some(statement.text(name))
         }
         _ => None,
+    };
+    let label = label.map(|label| statement.text(label));
+    // Whether the head of a result names the type: `Self`, or its label
+    // where no binder in scope at the result, around the `type`, among
+    // its parameters or among the fields of the constructor, has its name.
+    let names_the_type = |head: Node, fields: &[Node]| match statement.expression(head) {
+        Expression::SelfType => true,
+        Expression::Name(written) => {
+            let written = statement.text(written);
+            label == Some(written)
+                && check.state.find(written).is_none()
+                && !parameters
+                    .iter()
+                    .chain(fields)
+                    .any(|binder| name(*binder) == Some(written))
+        }
+        _ => false,
     };
     let has_default = |binder: Node| {
         matches!(
@@ -2543,13 +2567,13 @@ fn stated_parameters(check: &Walking<'_>, parameters: &[Node], constructors: &[N
     };
     let mut stated = parameters.len();
     for &constructor in constructors {
-        let Some(result) = statement.constructor(constructor).result else {
+        let form = statement.constructor(constructor);
+        let Some(result) = form.result else {
             continue;
         };
+        let fields: Vec<Node> = form.fields.into_iter().flatten().collect();
         let entries: Vec<Node> = match statement.expression(result) {
-            Expression::Operand { primary, postfixes }
-                if matches!(statement.expression(primary), Expression::SelfType) =>
-            {
+            Expression::Operand { primary, postfixes } if names_the_type(primary, &fields) => {
                 let mut postfixes = postfixes.into_iter();
                 match (
                     postfixes.next().map(|first| statement.postfix(first)),
