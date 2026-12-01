@@ -38,6 +38,7 @@
 //! checked; a failure costs O(log sites) checks more. The programs run on every thread.
 
 mod features;
+mod reductions;
 mod rewrites;
 
 use std::collections::BTreeSet;
@@ -97,6 +98,9 @@ impl Options {
             } else if argument == "pairs=all" {
                 options.pairs = true;
                 options.every = true;
+            } else if argument == "every" {
+                // Every check of each rewrite, and no pair.
+                options.every = true;
             } else if argument == "brief" {
                 options.brief = true;
             } else if argument == "write-table" {
@@ -109,17 +113,32 @@ impl Options {
         options
     }
 
+    /// Whether the run takes the reductions of the experiment, which also
+    /// run over the library and the examples.
+    pub fn reducing(&self) -> bool {
+        self.named.iter().any(|name| name.starts_with("reduce"))
+    }
+
     /// Whether the run asks the test anything.
     pub fn asked(&self) -> bool {
-        !self.named.is_empty() || self.pairs || self.brief || self.write_table
+        !self.named.is_empty() || self.pairs || self.every || self.brief || self.write_table
     }
 
     /// Settles what the run takes, once its filters are known, and reads
     /// the waits.
     pub fn settle(&mut self, filters: &[String]) -> Result<(), String> {
         let named = &self.named;
-        self.rewrites = Rewrite::ALL
-            .into_iter()
+        // The reductions of the experiment are taken only by a name that
+        // starts with `reduce`, and then alone.
+        let reducing = named.iter().any(|name| name.starts_with("reduce"));
+        let all: &[Rewrite] = if reducing {
+            &Rewrite::REDUCTIONS
+        } else {
+            &Rewrite::ALL
+        };
+        self.rewrites = all
+            .iter()
+            .copied()
             .filter(|rewrite| {
                 named.is_empty() || named.iter().any(|name| rewrite.name().contains(name))
             })
@@ -333,6 +352,9 @@ pub fn finish(
             waits.lines[*wait].phase, waits.lines[*wait].text
         );
     }
+    for (rewrite, (sites, programs)) in &total.applied {
+        eprintln!("sites of {rewrite}: {sites} in {programs} programs");
+    }
     let (none, rewritten) = total.table.counts();
     eprintln!(
         "meetings: {programs} programs, {} checks ({} of {} rewrites and pairs), {} failed, {} \
@@ -359,6 +381,9 @@ pub struct Outcome {
     /// The bytes of its files.
     bytes: usize,
     table: Table,
+    /// For each rewrite of the run, the sites it has in the program and
+    /// whether it has any: summed over the run.
+    applied: Map<&'static str, (usize, usize)>,
 }
 
 impl Outcome {
@@ -367,6 +392,11 @@ impl Outcome {
         self.failures.extend(other.failures);
         self.waited.extend(other.waited);
         self.table.join(&other.table);
+        for (rewrite, (sites, programs)) in other.applied {
+            let entry = self.applied.entry(rewrite).or_insert((0, 0));
+            entry.0 += sites;
+            entry.1 += programs;
+        }
     }
 }
 
@@ -559,9 +589,11 @@ impl Stage {
         let mut files = Vec::new();
         for file in &program.files {
             let path = real(file);
-            if library
-                .as_ref()
-                .is_some_and(|library| path.starts_with(library))
+            let own = program.paths.iter().any(|named| real(named) == path);
+            if !own
+                && library
+                    .as_ref()
+                    .is_some_and(|library| path.starts_with(library))
             {
                 continue;
             }
@@ -1293,6 +1325,9 @@ impl Original {
         let mut features = Vec::new();
         for &rewrite in &options.rewrites {
             let found = met.sites(&stage, rewrite);
+            let applied = met.outcome.applied.entry(rewrite.name()).or_insert((0, 0));
+            applied.0 += found.len();
+            applied.1 += usize::from(!found.is_empty());
             if options.pairs && !found.is_empty() {
                 let given = whole(&stage, rewrite, &found);
                 for &second in &options.rewrites {

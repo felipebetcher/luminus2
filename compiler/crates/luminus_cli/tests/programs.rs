@@ -283,7 +283,7 @@ fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), Str
     // alone: a rewrite checks its whole program again at each place, and
     // a file of the library is a module that many programs of `tests/`
     // write for one feature each.
-    if run.nets.meetings && !runner::beside(name) {
+    if run.nets.meetings && (!runner::beside(name) || run.meetings.reducing()) {
         first.met = Some(meetings::Original::read(
             name,
             path,

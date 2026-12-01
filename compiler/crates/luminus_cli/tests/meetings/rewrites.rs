@@ -25,6 +25,8 @@ use luminus_syntax::{
     BinderForm, Expression, Mark, NodeKind, Pattern, Statement, StatementForm, SyntaxTree,
 };
 
+use super::reductions;
+
 /// What the compiler must say of a rewritten program.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Expectation {
@@ -113,6 +115,32 @@ pub enum Rewrite {
     /// function is the operation (`language/tokens.md`, A function of a
     /// trait).
     OrderAsFunction,
+    /// The reductions of an experiment (`reductions.rs`): a written form
+    /// replaced by what the text says it stands for. A run takes them
+    /// only where it names them.
+    ReduceBinding,
+    ReduceBindingElse,
+    ReduceBindingName,
+    ReduceSelf,
+    ReduceSelfType,
+    ReduceGroup,
+    ReduceAlternatives,
+    ReduceNested,
+    ReduceAs,
+    ReduceHole,
+    ReduceLambdaPattern,
+    ReduceStatement,
+    ReduceOperator,
+    ReduceDereference,
+    ReduceWrite,
+    /// A constructor where the source writes the type expected, `.C` or
+    /// `.(...)`, written with that type before the dot
+    /// (`language/syntax.md`, Application, Constructors).
+    ReduceTypedConstructor,
+    /// A list or an array where the source writes a `List` expected,
+    /// written as its constructors, and `[e; n]` as `replicate`
+    /// (`language/values.md`, Literals, Lists and arrays).
+    ReduceList,
 }
 
 /// What the rewrites that match on a value declare, at the top of the
@@ -199,6 +227,28 @@ impl Rewrite {
         Self::OrderAsFunction,
     ];
 
+    /// The reductions, which a run takes only where a name it gives
+    /// starts with `reduce`.
+    pub const REDUCTIONS: [Self; 17] = [
+        Self::ReduceBinding,
+        Self::ReduceBindingElse,
+        Self::ReduceBindingName,
+        Self::ReduceSelf,
+        Self::ReduceSelfType,
+        Self::ReduceGroup,
+        Self::ReduceAlternatives,
+        Self::ReduceNested,
+        Self::ReduceAs,
+        Self::ReduceHole,
+        Self::ReduceLambdaPattern,
+        Self::ReduceStatement,
+        Self::ReduceOperator,
+        Self::ReduceDereference,
+        Self::ReduceWrite,
+        Self::ReduceTypedConstructor,
+        Self::ReduceList,
+    ];
+
     /// The name a run is given it by.
     pub fn name(self) -> &'static str {
         match self {
@@ -223,6 +273,23 @@ impl Rewrite {
             Self::SuccessorsAsNumeral => "successors-as-numeral",
             Self::AsConstant => "as-constant",
             Self::OrderAsFunction => "order-as-function",
+            Self::ReduceBinding => "reduce-binding-pattern",
+            Self::ReduceBindingElse => "reduce-binding-else",
+            Self::ReduceBindingName => "reduce-binding-name",
+            Self::ReduceSelf => "reduce-self-value",
+            Self::ReduceSelfType => "reduce-self-type",
+            Self::ReduceGroup => "reduce-group",
+            Self::ReduceAlternatives => "reduce-alternatives",
+            Self::ReduceNested => "reduce-nested-pattern",
+            Self::ReduceAs => "reduce-as-pattern",
+            Self::ReduceHole => "reduce-hole-pattern",
+            Self::ReduceLambdaPattern => "reduce-lambda-pattern",
+            Self::ReduceStatement => "reduce-statement",
+            Self::ReduceOperator => "reduce-operator-in-type",
+            Self::ReduceDereference => "reduce-dereference-step",
+            Self::ReduceWrite => "reduce-write",
+            Self::ReduceTypedConstructor => "reduce-typed-constructor",
+            Self::ReduceList => "reduce-list",
         }
     }
 
@@ -851,6 +918,96 @@ pub fn sites(
             }
             orders_as_functions(tree)
         }
+        Rewrite::ReduceBinding => reductions::bindings(tree, false, false),
+        Rewrite::ReduceBindingElse => reductions::bindings(tree, true, false),
+        Rewrite::ReduceBindingName => reductions::bindings(tree, false, true),
+        Rewrite::ReduceSelf => reductions::self_values(tree),
+        Rewrite::ReduceSelfType => reductions::self_types(tree),
+        Rewrite::ReduceGroup => reductions::groups(tree),
+        Rewrite::ReduceAlternatives => reductions::alternatives(tree),
+        Rewrite::ReduceNested => reductions::nested(tree),
+        Rewrite::ReduceAs => reductions::as_patterns(tree),
+        Rewrite::ReduceHole => reductions::holes(tree),
+        Rewrite::ReduceLambdaPattern => reductions::lambda_patterns(tree),
+        Rewrite::ReduceStatement => reductions::statements(tree),
+        Rewrite::ReduceOperator => {
+            let shadowed = reductions::OPERATOR_FUNCTIONS
+                .iter()
+                .any(|name| defines(tree, name));
+            if !prelude || shadowed {
+                return Vec::new();
+            }
+            reductions::operators(tree)
+        }
+        Rewrite::ReduceDereference => reductions::dereferences(tree),
+        Rewrite::ReduceWrite => reductions::writes(tree),
+        Rewrite::ReduceTypedConstructor => each(&|place| {
+            // The type before the dot is a name, or a former applied, or a
+            // path of a module to one.
+            let stated = place.stated.clone()?;
+            place.plain.then_some(())?;
+            let (statement, stated_node) = node_at(tree, place.statement, &stated)?;
+            let stated_form = match statement.kind(stated_node) {
+                NodeKind::Name => true,
+                NodeKind::Operand => statement.children(stated_node).skip(1).all(|postfix| {
+                    matches!(
+                        statement.postfix(postfix),
+                        luminus_syntax::Postfix::Call(_) | luminus_syntax::Postfix::Field(_)
+                    )
+                }),
+                _ => false,
+            };
+            stated_form.then_some(())?;
+            let (statement, value) = node_at(tree, place.statement, &place.value)?;
+            let constructor = match statement.expression(value) {
+                Expression::Constructor { .. } | Expression::UnnamedConstructor { .. } => true,
+                Expression::Operand { primary, postfixes } => {
+                    statement.kind(primary) == NodeKind::Constructor
+                        && postfixes.into_iter().count() == 1
+                        && statement.kind(value) == NodeKind::Operand
+                }
+                _ => false,
+            };
+            constructor.then_some(())?;
+            Some(place.site(vec![
+                Piece::Source(stated),
+                Piece::Source(place.value.clone()),
+            ]))
+        }),
+        Rewrite::ReduceList => {
+            if !prelude || defines(tree, "List") || defines(tree, "replicate") {
+                return Vec::new();
+            }
+            each(&|place| {
+                let stated = place.stated.clone()?;
+                let written = source(tree, &stated);
+                (written == "List" || written.starts_with("List(")).then_some(())?;
+                let (statement, value) = node_at(tree, place.statement, &place.value)?;
+                let pieces = match statement.expression(value) {
+                    Expression::List { items } => {
+                        let items: Vec<_> = items.collect();
+                        let mut pieces = Vec::new();
+                        for item in &items {
+                            pieces.push(text("List.Prepend("));
+                            pieces.push(Piece::Source(statement.node_bytes(*item)));
+                            pieces.push(text(", "));
+                        }
+                        pieces.push(text("List.Nil"));
+                        pieces.push(Piece::Text(")".repeat(items.len())));
+                        pieces
+                    }
+                    Expression::Array { item, count } => vec![
+                        text("replicate(count = "),
+                        Piece::Source(statement.node_bytes(count)),
+                        text(", item = "),
+                        Piece::Source(statement.node_bytes(item)),
+                        text(")"),
+                    ],
+                    _ => return None,
+                };
+                Some(place.site(pieces))
+            })
+        }
     }
 }
 
@@ -902,6 +1059,19 @@ fn orders_as_functions(tree: &SyntaxTree) -> Vec<Site> {
         }
     }
     sites
+}
+
+/// The statement of a file, by its place, and its node of exactly these
+/// bytes.
+fn node_at<'tree>(
+    tree: &'tree SyntaxTree,
+    index: usize,
+    bytes: &Range<u32>,
+) -> Option<(Statement<'tree>, luminus_syntax::Node)> {
+    let statement = tree.statements().nth(index)?;
+    let node =
+        nodes_in(statement, bytes.clone()).find(|node| statement.node_bytes(*node) == *bytes)?;
+    Some((statement, node))
 }
 
 fn source<'tree>(tree: &'tree SyntaxTree, range: &Range<u32>) -> &'tree str {
