@@ -141,6 +141,14 @@ pub enum Rewrite {
     /// written as its constructors, and `[e; n]` as `replicate`
     /// (`language/values.md`, Literals, Lists and arrays).
     ReduceList,
+    /// A tuple type written as a `type` of one constructor with no name,
+    /// and a tuple value or pattern as that constructor
+    /// (`reductions::tuples`). The library a program does not carry stays
+    /// as written, so a tuple meets a record where a module meets it.
+    ReduceTuple,
+    /// The same, but for a tuple type that names a former of its thread,
+    /// which a field of a `type` never holds (LUS4025).
+    ReduceDataRecord,
 }
 
 /// What the rewrites that match on a value declare, at the top of the
@@ -229,7 +237,7 @@ impl Rewrite {
 
     /// The reductions, which a run takes only where a name it gives
     /// starts with `reduce`.
-    pub const REDUCTIONS: [Self; 17] = [
+    pub const REDUCTIONS: [Self; 19] = [
         Self::ReduceBinding,
         Self::ReduceBindingElse,
         Self::ReduceBindingName,
@@ -247,6 +255,8 @@ impl Rewrite {
         Self::ReduceWrite,
         Self::ReduceTypedConstructor,
         Self::ReduceList,
+        Self::ReduceTuple,
+        Self::ReduceDataRecord,
     ];
 
     /// The name a run is given it by.
@@ -290,6 +300,8 @@ impl Rewrite {
             Self::ReduceWrite => "reduce-write",
             Self::ReduceTypedConstructor => "reduce-typed-constructor",
             Self::ReduceList => "reduce-list",
+            Self::ReduceTuple => "reduce-tuple",
+            Self::ReduceDataRecord => "reduce-data-record",
         }
     }
 
@@ -940,6 +952,8 @@ pub fn sites(
             reductions::operators(tree)
         }
         Rewrite::ReduceDereference => reductions::dereferences(tree),
+        Rewrite::ReduceTuple => reductions::tuples(tree, false).0,
+        Rewrite::ReduceDataRecord => reductions::tuples(tree, true).0,
         Rewrite::ReduceWrite => reductions::writes(tree),
         Rewrite::ReduceTypedConstructor => each(&|place| {
             // The type before the dot is a name, or a former applied, or a

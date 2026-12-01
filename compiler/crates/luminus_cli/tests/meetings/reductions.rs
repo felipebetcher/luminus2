@@ -11,7 +11,8 @@
 use std::ops::Range;
 
 use luminus_syntax::{
-    Expression, Node, NodeKind, Pattern, Postfix, Statement, StatementForm, SyntaxTree, TokenKind,
+    BinderForm, Expression, Node, NodeKind, Pattern, Postfix, Statement, StatementForm, SyntaxTree,
+    TokenKind,
 };
 
 use super::rewrites::{Edit, Piece, Site};
@@ -1017,4 +1018,186 @@ pub fn writes(tree: &SyntaxTree) -> Vec<Site> {
         }
     }
     sites
+}
+
+/// What the experiment of tuples as types left as written, by why: each
+/// a tuple form the rewrite of `tuples` has no `type` to write for.
+pub const TUPLES_LEFT: [&str; 7] = [
+    "a result that gives a parameter back",
+    "a result with `_` in a field type",
+    "a tuple type that names `Self`",
+    "a tuple type with a postfix",
+    "a pattern on a module",
+    "a tuple type that names `self`",
+    "a tuple type that names a former of its thread",
+];
+
+/// The declared formers of the library whose values are of their thread
+/// (`language/concurrency.md`, Masks): a `type` with a field that holds
+/// one is LUS4025, and a tuple type is not.
+const OF_THEIR_THREAD: [&str; 6] = [
+    "Mask",
+    "Opened",
+    "Blocking",
+    "Effects",
+    "Frame",
+    "Obligations",
+];
+
+/// A tuple type `(a: T, b: U)` is a `type` nothing binds with one
+/// constructor with no name, `type { (a: T, b: U) }`; a tuple value
+/// `(a = x, b = y)` is that constructor, `.(a = x, b = y)`, and so is a
+/// tuple pattern (`language/syntax.md`, Tuple types, Inductive types; the
+/// question of `scratchpad/specification/map/core-forms.json`). A site
+/// for each tuple form, and the count of those left, by `TUPLES_LEFT`.
+///
+/// A tuple type under a mark is written in a block, `tracked { type {
+/// ... } }`, since a mark before `type` is the class of the `type` and
+/// not of the binder. Left as written: a result with a bare entry or
+/// with `_` in a field type, which the text reads only in a result; a
+/// tuple type that names `Self`, which would name the new `type`; one
+/// that names `self`, which the constructors of a `type` that nothing
+/// binds do not see (the checker's `local::unbound_type`), and a statement
+/// that reads one failing so fails with nothing said; one followed by a
+/// postfix, which a `type` cannot take; a pattern on a module, which is no
+/// value. With `data_only`, a tuple type that names a former of its thread
+/// is left too, so that what LUS4025 hides shows.
+pub fn tuples(tree: &SyntaxTree, data_only: bool) -> (Vec<Site>, [usize; 7]) {
+    let mut sites = Vec::new();
+    let mut left = [0; 7];
+    for (index, statement) in tree.statements().enumerate() {
+        let parents = parents(statement);
+        // The patterns on a module: a binding whose value is a path that
+        // starts at the library.
+        let mut on_modules: Vec<Range<u32>> = Vec::new();
+        for node in nodes(statement) {
+            if statement.kind(node) != NodeKind::Binding {
+                continue;
+            }
+            let StatementForm::Binding { pattern, value, .. } = statement.statement(node) else {
+                continue;
+            };
+            let top = parents[node.index()].is_none();
+            let path = statement.tokens(value).all(|token| {
+                matches!(
+                    statement.token_kind(token),
+                    TokenKind::Name | TokenKind::Dot
+                )
+            });
+            let library = statement.token_text(statement.first_token(value)) == "std";
+            if top || (path && library) {
+                on_modules.push(statement.node_bytes(pattern));
+            }
+        }
+        let on_module = |bytes: &Range<u32>| on_modules.iter().any(|module| inside(bytes, module));
+        let names = |node: Node, kind: TokenKind| {
+            statement
+                .tokens(node)
+                .any(|token| statement.token_kind(token) == kind)
+        };
+        let dot = |bytes: Range<u32>| Site {
+            statement: index,
+            more: 0,
+            edits: vec![Edit {
+                range: bytes.start..bytes.start + 1,
+                pieces: vec![text(".(")],
+            }],
+        };
+        for node in nodes(statement) {
+            let bytes = statement.node_bytes(node);
+            let parent = parents[node.index()];
+            let parent_kind = parent.map(|parent| statement.kind(parent));
+            match statement.kind(node) {
+                NodeKind::Tuple => {
+                    if parent_kind == Some(NodeKind::Lambda) {
+                        // The parameters of a lambda.
+                        continue;
+                    }
+                    if on_module(&bytes) {
+                        left[4] += 1;
+                        continue;
+                    }
+                    // A tuple value, or a pattern.
+                    sites.push(dot(bytes));
+                }
+                NodeKind::Binders => {
+                    let Some(parent) = parent else {
+                        continue;
+                    };
+                    let result = match statement.kind(parent) {
+                        NodeKind::Function => {
+                            if statement.children(parent).next() == Some(node) {
+                                continue;
+                            }
+                            true
+                        }
+                        NodeKind::Type | NodeKind::ConstructorDeclaration | NodeKind::Loop => {
+                            continue;
+                        }
+                        _ => false,
+                    };
+                    if result {
+                        let mut given = false;
+                        let mut hole = false;
+                        for binder in statement.children(node) {
+                            match statement.binder(binder) {
+                                BinderForm::Binder { declared_type, .. } => {
+                                    hole |= statement.tokens(declared_type).any(|token| {
+                                        statement.token_kind(token) == TokenKind::Underscore
+                                    });
+                                }
+                                _ => given = true,
+                            }
+                        }
+                        if given {
+                            left[0] += 1;
+                            continue;
+                        }
+                        if hole {
+                            left[1] += 1;
+                            continue;
+                        }
+                    }
+                    if names(node, TokenKind::SelfType) {
+                        left[2] += 1;
+                        continue;
+                    }
+                    if names(node, TokenKind::SelfValue) {
+                        left[5] += 1;
+                        continue;
+                    }
+                    let of_their_thread = statement.tokens(node).any(|token| {
+                        statement.token_kind(token) == TokenKind::Name
+                            && OF_THEIR_THREAD.contains(&statement.token_text(token))
+                    });
+                    if data_only && of_their_thread {
+                        left[6] += 1;
+                        continue;
+                    }
+                    if statement.kind(parent) == NodeKind::Operand
+                        && statement.children(parent).next() == Some(node)
+                        && statement.children(parent).nth(1).is_some()
+                    {
+                        left[3] += 1;
+                        continue;
+                    }
+                    let (open, close) = if statement.kind(parent) == NodeKind::Marked {
+                        ("{ type { ", " } }")
+                    } else {
+                        ("type { ", " }")
+                    };
+                    sites.push(Site {
+                        statement: index,
+                        more: 0,
+                        edits: vec![Edit {
+                            range: bytes.clone(),
+                            pieces: vec![text(open), Piece::Source(bytes), text(close)],
+                        }],
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+    (sites, left)
 }

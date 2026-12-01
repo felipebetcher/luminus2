@@ -48,7 +48,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use crate::runner::{Checked, LIBRARY, MAIN, Program, caught, real, tests};
+use crate::runner::{Checked, LIBRARY, MAIN, Program, caught, library, real, tests};
 use features::{Declared, Feature, Features, NO_FEATURE, REWRITTEN, Table, WRITTEN};
 use luminus_diagnostics::{Code, Severity, Sources as _};
 use luminus_structures::Map;
@@ -78,6 +78,9 @@ pub struct Options {
     /// that the program did not, at all its sites, and is not narrowed.
     whole_failure: bool,
     write_table: bool,
+    /// The folder the library rewritten by the rewrite of tuples is
+    /// written to, where the run names one (`write_library_rewritten`).
+    write_library: Option<PathBuf>,
     waits: Waits,
 }
 
@@ -95,6 +98,7 @@ impl Options {
             listing: false,
             whole_failure: false,
             write_table: false,
+            write_library: None,
             waits: Waits { lines: Vec::new() },
         };
         arguments.retain(|argument| {
@@ -112,6 +116,8 @@ impl Options {
                 options.whole_failure = true;
             } else if argument == "list-sites" {
                 options.listing = true;
+            } else if let Some(folder) = argument.strip_prefix("write-library=") {
+                options.write_library = Some(PathBuf::from(folder));
             } else if argument == "brief" {
                 options.brief = true;
             } else if argument == "write-table" {
@@ -159,6 +165,9 @@ impl Options {
         }
         self.whole = filters.is_empty() && self.named.is_empty();
         self.pairs |= self.whole;
+        if let Some(folder) = &self.write_library {
+            write_library_rewritten(folder)?;
+        }
         self.waits = Waits::read()?;
         Ok(())
     }
@@ -918,6 +927,42 @@ fn check(stage: &Stage) -> Result<Checked<'_>, String> {
         .unwrap_or_else(|message| Err(format!("the compiler panicked: {message}")))
 }
 
+/// Writes each file of the library with every site of the rewrite of
+/// tuples applied to a folder, for the rounds over the library that
+/// `scratchpad/specification/map/core-forms.json` reads; and says how
+/// many sites it has, and how many tuple forms the rewrite left, by
+/// `reductions::TUPLES_LEFT`.
+pub fn write_library_rewritten(folder: &Path) -> Result<(), String> {
+    let failed = |error: std::io::Error| format!("{}: {error}", folder.display());
+    std::fs::create_dir_all(folder).map_err(failed)?;
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(library())
+        .map_err(failed)?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "lus"))
+        .collect();
+    paths.sort();
+    let mut count = 0;
+    let mut left = [0; reductions::TUPLES_LEFT.len()];
+    for path in paths {
+        let text = crate::runner::read_text(&path)?;
+        let tree = parse(text).map_err(|_| "a file is too long".to_owned())?;
+        let (sites, skipped) = reductions::tuples(&tree, false);
+        count += sites.len();
+        for (left, skipped) in left.iter_mut().zip(skipped) {
+            *left += skipped;
+        }
+        let sites: Vec<&Site> = sites.iter().collect();
+        let name = path.file_name().expect("a file has a name");
+        std::fs::write(folder.join(name), render(tree.text(), &sites).text).map_err(failed)?;
+    }
+    eprintln!("the library rewritten: {count} sites");
+    for (why, left) in reductions::TUPLES_LEFT.iter().zip(left) {
+        eprintln!("  left, {why}: {left}");
+    }
+    Ok(())
+}
+
 /// One way in which what the compiler says of a stage is not what was
 /// expected of it.
 struct Difference {
@@ -1343,6 +1388,17 @@ impl Original {
             applied.1 += usize::from(!found.is_empty());
             if options.listing && !found.is_empty() {
                 eprintln!("site {} {name} {}", rewrite.name(), found.len());
+            }
+            if options.listing
+                && matches!(rewrite, Rewrite::ReduceTuple | Rewrite::ReduceDataRecord)
+            {
+                for file in &stage.files {
+                    let data_only = rewrite == Rewrite::ReduceDataRecord;
+                    let (_, left) = reductions::tuples(&file.tree, data_only);
+                    if left.iter().any(|left| *left > 0) {
+                        eprintln!("left {} {name} {left:?}", rewrite.name());
+                    }
+                }
             }
             if options.pairs && !found.is_empty() {
                 let given = whole(&stage, rewrite, &found);
