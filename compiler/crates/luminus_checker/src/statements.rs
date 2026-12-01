@@ -609,49 +609,20 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                     alias: None,
                 } if others.is_empty() => bind(check, None, None, value).map(|_| ()),
                 _ => {
-                    // The rows decide where the value stands, so it is
-                    // walked apart (`rows.rs`).
-                    let began = check.began();
-                    let since = Since::begin(check);
-                    let walked = luminus_rules::Typing::part_apart(check, |check| {
-                        taken_apart(check, value, pattern)
-                    })?;
-                    // The pattern is the last thing its statement does with
-                    // the value: where the value's type waits, what the
-                    // statement left open is filled first, as at its end, so
-                    // a lambda that waited for its statement, and its
-                    // environment, fix the type the rows open
-                    // (`language/syntax.md`, Lambdas).
-                    if check.waits_on(walked.type_())?.is_some() {
-                        settle_statement(check, since)?;
-                    }
-                    // A value a pattern opens has a name.
-                    let typed = crate::front::named_with_its_type(check, value, began, walked)?;
-                    let type_ = typed.type_();
+                    // The binding is the `match` whose first row goes on
+                    // with the rest of the block (`expression.rs`, `case_on`).
+                    let typed =
+                        crate::expression::scrutinee_walked(check, value, Some(pattern), true)?;
+                    let scrutinee = check.value(&typed)?;
                     let mut writing = writing(check)?;
                     writing.new_statement();
-                    // The other branches give the value of the block, and
-                    // a proof is taken apart for what the block gives.
-                    let of_proof = check.is_proposition(type_).refused_as_none()? == Some(true);
-                    let typed_block = match others.is_empty() && !of_proof {
-                        true => Ok(()),
-                        false => block_type(check, &mut writing),
-                    };
-                    if let Err(stop) = typed_block {
-                        luminus_checker_tokens::in_front::put(check, writing);
-                        return Err(stop);
-                    }
-                    let written = value;
-                    let value = check.value(&typed)?;
-                    let bound = crate::rows::bind_rows(
+                    let bound = crate::expression::case_on(
                         check,
-                        &mut writing,
-                        "syntax.md#blocks",
-                        item,
-                        written,
-                        pattern,
+                        (item, value),
                         &others,
-                        (typed, value),
+                        Some((pattern, &mut writing)),
+                        (typed, scrutinee),
+                        None,
                     );
                     luminus_checker_tokens::in_front::put(check, writing);
                     bound?;
@@ -985,12 +956,4 @@ fn bind_with<'s>(
     let (level, binding) = named?;
     luminus_checker_tokens::in_front::decided_late(check, binding)?;
     Ok((level, binding))
-}
-
-/// Gives the block in work a type, which the other branches of a
-/// statement that takes a value apart give: the type expected of the
-/// block, or one left to be found.
-fn block_type(check: &mut Walking<'_>, writing: &mut Writing<'_>) -> Stopping<()> {
-    check.sequence_type(&mut writing.sequence)?;
-    Ok(())
 }

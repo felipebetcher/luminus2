@@ -721,11 +721,13 @@ impl Boundary {
     }
 }
 
-/// A binding by a pattern takes its value apart where it stands, so its
-/// rows read the type of the value there: what the walk of the value woke
-/// is asked again, and the comparisons that still wait on an unknown the
-/// type holds are asked at last, as the end of the definition asks them.
-/// It ends there, as a statement does (`Boundary::statement_ends`).
+/// The rows of a `match`, and of a binding by a pattern, take the
+/// scrutinee apart where it stands once the head of its type is known,
+/// so they read the rest of that type there: what the walk of the
+/// scrutinee woke is asked again, and the comparisons that still wait on
+/// an unknown the type holds are asked at last, as the end of the
+/// definition asks them. It ends there, as a statement does
+/// (`Boundary::statement_ends`).
 pub fn pattern_asks(check: &mut Tokens<'_>, _: Boundary, type_: Value) -> Stopping<()> {
     at_an_end(check, |check| {
         drain(check)?;

@@ -2337,27 +2337,46 @@ fn match_<'s>(
     branches: Children<'s>,
     expected: Expected,
 ) -> Stopping<Typed> {
-    // A scrutinee that is fields of records from a variable is the
-    // nested pattern on the variable: each record on the way is opened in
-    // front, and the `match` is on the name of the field.
-    let path = refined_path(check, scrutinee)?;
-    // The rows decide where the scrutinee stands: a split looks at it, a
-    // name binds it, and the default branch is given it back. So it is
-    // walked apart, and its uses count where the rows take it.
-    let began = check.began();
     let first = branches
         .clone()
         .find_map(|branch| check.state.statement().branch(branch))
         .map(|branch| branch.pattern);
+    let typed = scrutinee_walked(check, scrutinee, first, false)?;
+    let value = check.value(&typed)?;
+    match_on(check, node, scrutinee, branches, (typed, value), expected)
+}
+
+/// The walk of the scrutinee of a `match`, or of the value of a binding
+/// by a pattern, whose pattern is the first row (`language/syntax.md`,
+/// Patterns in a binding). A scrutinee that is fields of records from a
+/// variable is the nested pattern on the variable: each record on the
+/// way is opened in front, and the rows are on the name of the field.
+/// The rows decide where the scrutinee stands: a split looks at it, a
+/// name binds it, and the default branch is given it back. So it is
+/// walked apart, and its uses count where the rows take it; one that
+/// gives a new value is bound first. Where the rows go on with the rest
+/// of the block they cannot wait for the type they read: what the
+/// statement left open is filled first, as at its end, so a lambda that
+/// waited for its statement, and its environment, fix that type
+/// (`language/syntax.md`, Lambdas).
+pub(crate) fn scrutinee_walked<'s>(
+    check: &mut Walking<'s>,
+    scrutinee: Node,
+    first: Option<Node>,
+    goes_on: bool,
+) -> Stopping<Typed<luminus_rules::terms::Inferable>> {
+    let path = refined_path(check, scrutinee)?;
+    let began = check.began();
+    let since = luminus_checker_asking::unify::Since::begin(check);
     let walked = luminus_rules::Typing::part_apart(check, |check| match (path, first) {
         (Some(field), _) => Ok::<_, Stop>(check.variable(Fresh::NEW, field)?),
         (None, Some(pattern)) => crate::statements::taken_apart(check, scrutinee, pattern),
         (None, None) => infer(check, scrutinee),
     })?;
-    // A scrutinee that gives a new value is bound first.
-    let typed = front::named_with_its_type(check, scrutinee, began, walked)?;
-    let value = check.value(&typed)?;
-    match_on(check, node, scrutinee, branches, (typed, value), expected)
+    if goes_on && check.waits_on(walked.type_())?.is_some() {
+        crate::ends::settle_statement(check, since)?;
+    }
+    front::named_with_its_type(check, scrutinee, began, walked)
 }
 
 /// A scrutinee written as fields of records from a local with no value,
@@ -2456,6 +2475,31 @@ pub(crate) fn match_on<'s>(
         };
         return postpone(check, step, Some(expected), on, at_node(node));
     }
+    let rows = crate::rows::branches(check.state.statement(), branches);
+    let value = (typed, scrutinee_value);
+    case_on(check, (node, scrutinee), &rows, None, value, Some(expected))?
+        .ok_or(luminus_rules::Wrong::malformed().into())
+}
+
+/// The rule of a `match`, or of a binding by a pattern, once its
+/// scrutinee is walked and the type its rows read is known: a binding
+/// is the `match` whose first row, its pattern, goes on with the rest of
+/// the block (`rest`, with the sequence of the block), and its other rows
+/// are the branches after `else` (`language/syntax.md`, Patterns in a
+/// binding). The answer is the term of a `match`, and none for a
+/// binding, whose statements are in the sequence of the block.
+pub(crate) fn case_on<'s>(
+    check: &mut Walking<'s>,
+    (node, scrutinee): (Node, Node),
+    rows: &[luminus_reduced::Branch],
+    rest: Option<(Node, &mut luminus_checker_tokens::in_front::Writing<'s>)>,
+    (typed, scrutinee_value): (Typed<luminus_rules::terms::Inferable>, Value),
+    expected: Option<Expected>,
+) -> Stopping<Option<Typed>> {
+    // The rows read the type of the scrutinee here, whose head waits no
+    // longer (`luminus_checker_tokens`, `stages.rs`, `pattern_asks`).
+    let at = luminus_checker_tokens::stages::Boundary::statement_ends();
+    luminus_checker_tokens::stages::pattern_asks(check, at, typed.type_())?;
     // A `match` on an address takes apart the value in the cell, read for
     // its tag (`tags.rs`).
     let (typed, scrutinee_value, address) = match crate::tags::in_cell(check, scrutinee, &typed)? {
@@ -2468,20 +2512,47 @@ pub(crate) fn match_on<'s>(
         None => (typed, scrutinee_value, None),
     };
     let scrutinee_type = typed.type_();
-    let statement = check.state.statement();
-    let rows = crate::rows::branches(statement, branches);
+    // The ends of a binding are those of its block, whose value a branch
+    // after `else` gives.
+    let ends = match &rest {
+        Some((_, writing)) => writing.ends,
+        None => crate::writes::ends_at(check, node),
+    };
     // A rule that reads the motive before its branches reads it decided.
     if check.reads_motive(scrutinee_type)? {
-        let ends = crate::writes::ends_at(check, node);
         crate::meetings::decided_before(check, node, ends)?;
     }
     let sides = (scrutinee_type, scrutinee_value);
-    if let Some(cast) = transport(check, node, &rows, sides, expected)? {
+    if rest.is_none()
+        && let Some(expected) = expected
+        && let Some(cast) = transport(check, node, rows, sides, expected)?
+    {
         // The cast holds the proof as its value written back, where
         // nothing is counted: the walk of the scrutinee stands nowhere.
         check.given_up(typed);
-        return Ok(cast);
+        return Ok(Some(cast));
     }
+    // The branches after `else` give the value of the block, and a proof
+    // is taken apart for what the block gives: the block has a type.
+    let mut rest = rest;
+    let section = match &mut rest {
+        Some((_, writing)) => {
+            let of_proof = check.is_proposition(scrutinee_type).refused_as_none()? == Some(true);
+            if !rows.is_empty() || of_proof {
+                check.sequence_type(&mut writing.sequence)?;
+            }
+            "syntax.md#blocks"
+        }
+        None => "syntax.md#match",
+    };
     let value = (typed, scrutinee_value);
-    crate::rows::match_rows(check, node, scrutinee, &rows, value, address, expected)
+    crate::rows::written(
+        check,
+        (node, scrutinee, section),
+        rows,
+        rest,
+        value,
+        address,
+        expected,
+    )
 }

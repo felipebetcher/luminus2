@@ -1105,8 +1105,8 @@ const DECIDERS: &[Decider] = &[
                 "a loop's join point, which hands in no part",
             ),
             (
-                "luminus_checker/src/rows.rs method sides_with_exits",
-                "the label the sides of a binding with else call, whose entry is walked inside, which hands in no part",
+                "luminus_checker/src/rows.rs method sides",
+                "the label the sides of a binding call, whose entry is walked inside, which hands in no part",
             ),
             (
                 "luminus_checker/src/rows.rs method join_row",
@@ -2966,8 +2966,8 @@ const BOUNDARIES: &[(&str, &[(&str, &str)])] = &[
                 "a read is bound in front, a statement of its own (`language/syntax.md`, Blocks)",
             ),
             (
-                "luminus_checker/src/rows.rs free bind_rows",
-                "a binding by a pattern takes its value apart where it stands, and its block reads what it takes apart",
+                "luminus_checker/src/expression.rs free case_on",
+                "the rows of a `match` or of a binding by a pattern take the scrutinee apart where it stands, and what follows reads what they take apart",
             ),
         ],
     ),

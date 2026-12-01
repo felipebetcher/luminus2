@@ -49,20 +49,21 @@
 //! first. Its or-patterns refine nothing in the body either
 //! (`typecore.ml`, `Ppat_or`).
 //!
-//! A binding by a pattern is the same rows with one that goes on: the
-//! pattern of the statement, whose body is the rest of the block. A split
-//! on its way is a statement of the sequence that takes the place apart,
-//! with the rows after `else` as its other branches, so the block stays
-//! flat.
+//! A binding by a pattern is the same rows, written by the same tree,
+//! with one that goes on: the pattern of the statement, whose leaf is the
+//! rest of the block, as rustc lowers `let` and `let ... else` through
+//! the tree of `match` and goes on in the block (`rustc_mir_build`,
+//! `lower_match_tree`). A split on the way of that row is a statement of
+//! the block's sequence that takes the place apart, with the other rows
+//! as its branches, and the walk goes on in the same loop, so the block
+//! stays flat (`Toward`).
 //!
 //! Its rows read the type of the value where it stands, so what that type
 //! waits on is asked first, at last where it still waits (`luminus_checker_tokens`, `stages.rs`,
-//! `pattern_asks`). A binding whose pattern has sides is the `match` of
-//! its sides, each giving the tuple of the names it bound, and the
-//! statement that opens the tuple. With `else`, the rest of the block is a
-//! label whose entry is the `match` of its sides and of its other
-//! branches, each side calling it (`labels.rs`, `label`). A pattern as a
-//! binder of a lambda is a binding of the binder at the head of the body.
+//! `pattern_asks`). A rest that the sides of an or-pattern reach is a
+//! label whose entry is the `match` of the rows, each side calling it
+//! (`labels.rs`, `label`). A pattern as a binder of a lambda is a binding
+//! of the binder at the head of the body.
 //!
 //! **What a branch binds.** The hypotheses of a branch are names of the
 //! scope that the source cannot write, entered after its fields: the stage
@@ -150,9 +151,6 @@ pub(crate) enum Gives {
     Body(Node),
     /// The rest of the block the pattern is a statement of.
     Rest,
-    /// The tuple of the names the row bound: what each side of an
-    /// or-pattern of a binding gives, for the statement to open.
-    Names,
 }
 
 #[derive(Clone)]
@@ -220,9 +218,6 @@ pub(crate) struct Rows {
     /// its uses count where it stands then. One that stood where nothing
     /// is counted stands again.
     root: Option<Typed<Inferable>>,
-    /// The names an or-pattern of a binding binds, in the order of the
-    /// fields of the tuple its sides give: that of the first side taken.
-    order: Option<Vec<Name>>,
     /// The place each place is a field of, with the name of the field,
     /// and how each place that was split is taken apart: what the value
     /// no row takes is written from (`witness`).
@@ -232,7 +227,7 @@ pub(crate) struct Rows {
     /// node of the body (`join_row`).
     joins: Map<Node, Join>,
     /// The label the sides of a binding with `else` call, whose body is
-    /// the rest of the block (`sides_with_exits`).
+    /// the rest of the block (`sides`).
     rest: Option<Join>,
     /// How many branches around the walk are for a constructor that does
     /// not fit: a leaf there is no code, and is written in place.
@@ -296,17 +291,30 @@ enum Kind {
     Variant(Vec<Constructor>, Option<usize>),
 }
 
-/// The term of a `match`: its rows over its scrutinee, each row a
-/// pattern and a body.
-pub(crate) fn match_rows<'s>(
+/// Where the path of the rows being written leads: to a value of a type,
+/// as the rows of a `match` and of the branches after `else` do; or, on
+/// the path of the row that goes on with the rest of the block, into the
+/// sequence of the block, which each split on the way writes into.
+enum Toward<'w, 's> {
+    Value(Expected),
+    Rest(&'w mut Writing<'s>),
+}
+
+/// The rows of a `match`, or of a binding by a pattern, over the
+/// scrutinee walked: each branch a row with its body, and for a binding
+/// its pattern first, a row that goes on with the rest of the block
+/// (`rest`, the pattern and the sequence of the block). `section` is that
+/// of the rule of the form. The answer is the term of a `match`, and none
+/// for a binding: its statements are in the sequence of the block.
+pub(crate) fn written<'s>(
     check: &mut Walking<'s>,
-    node: Node,
-    scrutinee: Node,
+    (node, scrutinee, section): (Node, Node, &'static str),
     branches: &[Branch],
+    rest: Option<(Node, &mut Writing<'s>)>,
     (root, value): (Typed<Inferable>, Value),
     address: Option<(Value, Value)>,
-    expected: Expected,
-) -> Stopping<Typed> {
+    expected: Option<Expected>,
+) -> Stopping<Option<Typed>> {
     // A part the ends leave different is read back over a scrutinee that
     // is a variable (`meetings.rs`, `read_back`).
     if let Value::Local(variable) = value
@@ -321,105 +329,64 @@ pub(crate) fn match_rows<'s>(
             value,
         }],
         node,
-        section: "syntax.md#match",
-        scrutinee,
-        untaken: true,
-        root: Some(scrutinee_apart(root)?),
-        order: None,
-        from: Map::default(),
-        taken: Map::default(),
-        joins: Map::default(),
-        rest: None,
-        dead: 0,
-        block: None,
-        address,
-    };
-    let written: Vec<Row> = branches.iter().map(Row::of).collect();
-    let shared = rows.shared(check, &written)?;
-    if !shared.is_empty()
-        && let Some(mut writing) = luminus_checker_tokens::in_front::take(check)
-    {
-        let joined = rows.join_rows(check, &mut writing, (&written, shared), expected);
-        luminus_checker_tokens::in_front::put(check, writing);
-        joined?;
-    }
-    let ends = crate::writes::ends_at(check, node);
-    luminus_checker_tokens::in_front::body(check, (expected, ends), |check| {
-        rows.tree(check, written, expected)
-    })
-}
-
-/// A binding by a pattern, as statements of the sequence being written:
-/// the pattern on a value, and the branches after `else`. `expected` is
-/// the type of the block, which each of those branches gives. `section`
-/// is that of the rule of the form that binds: a block, or a function.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the parts of a binding by a pattern"
-)]
-pub(crate) fn bind_rows<'s>(
-    check: &mut Walking<'s>,
-    writing: &mut Writing<'s>,
-    section: &'static str,
-    node: Node,
-    scrutinee: Node,
-    pattern: Node,
-    others: &[Branch],
-    (root, value): (Typed<Inferable>, Value),
-) -> Stopping<()> {
-    // The rows read the type of the value here (`luminus_checker_tokens`, `stages.rs`, `pattern_asks`).
-    let at = luminus_checker_tokens::stages::Boundary::statement_ends();
-    luminus_checker_tokens::stages::pattern_asks(check, at, root.type_())?;
-    let mut rows = Rows {
-        places: vec![Place {
-            at: Stands::Root,
-            type_: root.type_(),
-            value,
-        }],
-        node,
         section,
         scrutinee,
         untaken: true,
         root: Some(scrutinee_apart(root)?),
-        order: None,
         from: Map::default(),
         taken: Map::default(),
         joins: Map::default(),
         rest: None,
         dead: 0,
-        block: Some((writing.depth, writing.ends)),
-        address: None,
+        block: rest
+            .as_ref()
+            .map(|(_, writing)| (writing.depth, writing.ends)),
+        address,
     };
-    let sides = has_sides(check, pattern);
-    if sides && others.is_empty() {
-        return rows.bind_sides(check, writing, pattern);
-    }
-    let mut written = vec![Row {
+    let mut written = Vec::with_capacity(branches.len() + 1);
+    written.extend(rest.as_ref().map(|&(pattern, _)| Row {
         tests: vec![Test::new(0, pattern)],
         names: Vec::new(),
         gives: Gives::Rest,
-    }];
-    written.extend(others.iter().map(Row::of));
+    }));
+    written.extend(branches.iter().map(Row::of));
     // The tree is walked once as it will be written: what the rest is
-    // given, and the branches after `else` several leaves take, each
-    // then one join point in front of the binding (`match_rows`).
-    let mut reached = match others.is_empty() {
-        true => Map::default(),
-        false => rows.reached(check, &written)?,
-    };
-    let rest = reached.remove(&Gives::Rest);
+    // given, and the bodies several leaves take, each then one join
+    // point in front of the statement.
+    let mut reached = rows.reached_where_shared(check, &written)?;
+    let goes_on = reached.remove(&Gives::Rest);
     let shared = Rows::taken_twice(reached);
+    let Some((pattern, writing)) = rest else {
+        let expected = expected.ok_or(Wrong::malformed())?;
+        if !shared.is_empty()
+            && let Some(mut writing) = luminus_checker_tokens::in_front::take(check)
+        {
+            let joined = rows.join_rows(check, &mut writing, (&written, shared), expected);
+            luminus_checker_tokens::in_front::put(check, writing);
+            joined?;
+        }
+        let ends = crate::writes::ends_at(check, node);
+        return luminus_checker_tokens::in_front::body(check, (expected, ends), |check| {
+            rows.value(check, written, expected)
+        })
+        .map(Some);
+    };
     if !shared.is_empty() {
         let expected = check.sequence_type(&mut writing.sequence)?;
         rows.join_rows(check, writing, (&written, shared), expected)?;
     }
-    match sides {
+    // A rest reached on several paths, by the sides of an or-pattern, is
+    // a label (`sides`).
+    match has_sides(check, pattern) {
         true => {
-            let names = rest.map(|reached| reached.names).unwrap_or_default();
-            rows.sides_with_exits(check, writing, names, written)
+            let names = goes_on.map(|reached| reached.names).unwrap_or_default();
+            rows.sides(check, writing, names, written)?;
         }
-        false => rows.statements(check, writing, written),
+        false => {
+            rows.tree(check, written, Toward::Rest(writing))?;
+        }
     }
+    Ok(None)
 }
 
 /// The scrutinee, as the rows keep it until a split or a name takes it:
@@ -554,31 +521,68 @@ impl Rows {
         writing.bind_place(check, |check| self.placed(check, place), type_, mark, name)
     }
 
-    /// The scrutinee of a binding whose pattern names it by `as`, where
-    /// it is no local, bound first to a binding with no name: "any other
-    /// expression `e` is first a binding with no name" (`language/syntax.md`,
-    /// Refinement). So the split and the name each mention that local,
-    /// as they mention a scrutinee that is one; the scrutinee is taken
-    /// once. O(the names of the first row).
+    /// Writes into the sequence the path writes into: that of the block
+    /// on the path that goes on, the one in front otherwise. None where
+    /// no sequence stands in front.
+    fn in_sequence<'s, T>(
+        &mut self,
+        check: &mut Walking<'s>,
+        toward: &mut Toward<'_, 's>,
+        write: impl FnOnce(&mut Self, &mut Walking<'s>, &mut Writing<'s>) -> Stopping<T>,
+    ) -> Stopping<Option<T>> {
+        match toward {
+            Toward::Rest(writing) => write(self, check, writing).map(Some),
+            Toward::Value(_) => {
+                let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
+                    return Ok(None);
+                };
+                let written = write(self, check, &mut writing);
+                luminus_checker_tokens::in_front::put(check, writing);
+                written.map(Some)
+            }
+        }
+    }
+
+    /// The scrutinee that a split takes and a row names, where it is no
+    /// local, bound first to a binding with no name: "any other
+    /// expression `e` is first a binding with no name"
+    /// (`language/syntax.md`, Refinement). So the split and the name each
+    /// mention that local, as they mention a scrutinee that is one; the
+    /// scrutinee is taken once. A split of a `match` of the core is the
+    /// first row's, named by `as`; an opening is any row's. O(the rows
+    /// and their names).
     fn alias_bound_first<'s>(
         &mut self,
         check: &mut Walking<'s>,
-        writing: &mut Writing<'s>,
+        toward: &mut Toward<'_, 's>,
         rows: &[Row],
+        kind: &Kind,
     ) -> Stopping<()> {
         let Place { at, value, .. } = self.places[0];
         let local =
             matches!(value, Value::Local(local) if check.state.locals().contains_key(&local));
-        let aliased = rows
-            .first()
-            .is_some_and(|row| row.names.iter().any(|&(_, place)| place == 0));
-        if !matches!(at, Stands::Root) || local || !aliased {
+        // A `match` of the core hands its default branch the scrutinee
+        // back (`branch`), so there a row after the first that names it
+        // takes it from the rule; an opening hands nothing back.
+        let names = |row: &Row| row.names.iter().any(|&(_, place)| place == 0);
+        let aliased = match kind {
+            Kind::Variant(..) => rows
+                .first()
+                .is_some_and(|row| names(row) && row.tests.iter().any(|test| test.place == 0)),
+            Kind::Record | Kind::Through(_) => rows.iter().any(names),
+        };
+        if !matches!(at, Stands::Root) || local || !aliased || self.address.is_some() {
             return Ok(());
         }
-        let level = self.bind_place(check, writing, 0, None)?;
-        let bound = check.state.scope()[level as usize].local;
-        self.places[0].at = Stands::Level(level);
-        self.places[0].value = bound;
+        let bound = self.in_sequence(check, toward, |rows, check, writing| {
+            rows.bind_place(check, writing, 0, None)
+        })?;
+        if let Some(level) = bound {
+            self.untaken = false;
+            let bound = check.state.scope()[level as usize].local;
+            self.places[0].at = Stands::Level(level);
+            self.places[0].value = bound;
+        }
         Ok(())
     }
 
@@ -966,26 +970,79 @@ impl Rows {
         Ok((split, bound))
     }
 
-    /// The rows as a term: a tree of splits, whose leaves are the bodies
-    /// of the rows taken.
+    /// The rows written as one tree, whose leaf is the body of the row
+    /// taken or, on the path of the row that goes on, the rest of the
+    /// block. On that path each split is a statement of the block's
+    /// sequence and the walk goes on in the same loop, so a chain of
+    /// patterns stays flat; every other split writes a term, whose
+    /// branches are trees of their own. The answer is the term, and none
+    /// on the path that goes on.
     fn tree<'s>(
+        &mut self,
+        check: &mut Walking<'s>,
+        mut rows: Vec<Row>,
+        mut toward: Toward<'_, 's>,
+    ) -> Stopping<Option<Typed>> {
+        loop {
+            rows = self.read(check, rows)?;
+            // A `match` with no row looks at its scrutinee still: no
+            // constructor may fit.
+            let (place, pattern) = match rows.first() {
+                None if self.untaken => (0, self.scrutinee),
+                None => return Err(Wrong::BranchCount.into()),
+                Some(first) => match first.tests.first() {
+                    Some(test) => (test.place, test.pattern),
+                    None => return self.leaf(check, &rows[0], toward),
+                },
+            };
+            let kind = self.kind(check, place, pattern)?;
+            if place == 0 {
+                self.alias_bound_first(check, &mut toward, &rows, &kind)?;
+            }
+            let expected = match &mut toward {
+                Toward::Rest(writing) => {
+                    rows = match kind {
+                        Kind::Through(count) => {
+                            self.through(check, writing, &rows, place, pattern, count)?
+                        }
+                        Kind::Record => self.open(check, writing, &rows, place, pattern)?,
+                        Kind::Variant(constructors, of) => {
+                            let at = (place, pattern);
+                            self.taken_on(check, writing, &rows, at, (&constructors, of))?
+                        }
+                    };
+                    continue;
+                }
+                Toward::Value(expected) => *expected,
+            };
+            return self
+                .split_into_value(check, rows, (place, pattern), kind, expected)
+                .map(Some);
+        }
+    }
+
+    /// The rows as a term at a type: `tree` where no row goes on.
+    fn value<'s>(
         &mut self,
         check: &mut Walking<'s>,
         rows: Vec<Row>,
         expected: Expected,
     ) -> Stopping<Typed> {
-        let rows = self.read(check, rows)?;
-        // A `match` with no row looks at its scrutinee still: no
-        // constructor may fit.
-        let (place, pattern) = match rows.first() {
-            None if self.untaken => (0, self.scrutinee),
-            None => return Err(Wrong::BranchCount.into()),
-            Some(first) => match first.tests.first() {
-                Some(test) => (test.place, test.pattern),
-                None => return self.leaf(check, &rows[0], expected),
-            },
-        };
-        match self.kind(check, place, pattern)? {
+        self.tree(check, rows, Toward::Value(expected))?
+            .ok_or(Wrong::malformed().into())
+    }
+
+    /// A split on the way to a value: the place opened by its fields in
+    /// a sequence of its own, or taken apart by a `match` of the core.
+    fn split_into_value<'s>(
+        &mut self,
+        check: &mut Walking<'s>,
+        rows: Vec<Row>,
+        (place, pattern): (usize, Node),
+        kind: Kind,
+        expected: Expected,
+    ) -> Stopping<Typed> {
+        match kind {
             Kind::Record if rows.is_empty() => {
                 let type_ =
                     luminus_checker_report::printer::printed(check, self.places[place].type_);
@@ -1007,7 +1064,7 @@ impl Rows {
                     _ => self.open(check, &mut writing, &rows, place, pattern)?,
                 };
                 check.push_frame(Front::Writing(writing));
-                let body = check.nested(|check| self.tree(check, split, expected));
+                let body = check.nested(|check| self.value(check, split, expected));
                 let Front::Writing(writing) = check.pop_frame::<Front>()? else {
                     return Err(Wrong::malformed().into());
                 };
@@ -1291,7 +1348,7 @@ impl Rows {
         check.enter_unreached(dead);
         let ends = self.ends(check);
         let body = luminus_checker_tokens::in_front::body(check, (expected, ends), |check| {
-            check.nested(|check| self.tree(check, inner, expected))
+            check.nested(|check| self.value(check, inner, expected))
         });
         check.leave_unreached(dead);
         self.dead -= dead;
@@ -1302,25 +1359,32 @@ impl Rows {
     }
 
     /// The row taken: each name it bound that is not the name of its
-    /// place already is a statement in front of its body.
+    /// place already is a statement in front of its body, or, on the path
+    /// that goes on, of the rest of the block.
     fn leaf<'s>(
         &mut self,
         check: &mut Walking<'s>,
         row: &Row,
-        expected: Expected,
-    ) -> Stopping<Typed> {
+        mut toward: Toward<'_, 's>,
+    ) -> Stopping<Option<Typed>> {
         if self.untaken && row.names.iter().all(|(_, place)| *place != 0) {
             // No row looks at the scrutinee: it is still a statement of
             // what is written, with no name.
             self.untaken = false;
-            let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
-                return Err(Wrong::malformed().into());
-            };
-            let bound = self.bind_place(check, &mut writing, 0, None);
-            luminus_checker_tokens::in_front::put(check, writing);
-            bound?;
+            self.in_sequence(check, &mut toward, |rows, check, writing| {
+                rows.bind_place(check, writing, 0, None)
+            })?
+            .ok_or(Wrong::malformed())?;
         }
-        match row.gives {
+        let expected = match &toward {
+            Toward::Value(expected) => *expected,
+            Toward::Rest(_) if row.gives == Gives::Rest => {
+                self.name_places(check, &mut toward, row)?;
+                return Ok(None);
+            }
+            Toward::Rest(_) => return Err(Wrong::malformed().into()),
+        };
+        let typed = match row.gives {
             Gives::Body(body) => match self.joins.get(&body) {
                 // A body several leaves take is its join point, called
                 // where the leaf is code and gives the type it gives.
@@ -1330,7 +1394,7 @@ impl Rows {
                     self.called(check, row, body, (local, &names, &carried), expected)
                 }
                 _ => {
-                    self.name_places(check, row)?;
+                    self.name_places(check, &mut toward, row)?;
                     // A branch ends what the `match` ends.
                     if let Some(ends) = self.ends(check) {
                         crate::writes::hand_on(check, body, ends);
@@ -1349,9 +1413,8 @@ impl Rows {
                     }
                 }
             },
-            Gives::Names => self.names(check, row, expected),
-            // A side of a binding with `else` goes on with the rest of the
-            // block, the label it calls.
+            // A side of a binding goes on with the rest of the block, the
+            // label it calls.
             Gives::Rest => {
                 let Some(join) = &self.rest else {
                     return Err(Wrong::malformed().into());
@@ -1361,7 +1424,8 @@ impl Rows {
                 let node = self.node;
                 self.called(check, row, node, (local, &names, &carried), expected)
             }
-        }
+        };
+        typed.map(Some)
     }
 
     /// A call of the join point of a row's body, with the place each name
@@ -1406,16 +1470,21 @@ impl Rows {
         luminus_checker_tokens::checked::checked(check, body, called, expected)
     }
 
-    /// The bodies the tree takes on several paths, in the order they are
-    /// written, each with what its first leaf binds: the tree is first walked as it will be written, asking
-    /// which constructor fits at each split and writing nothing
-    /// (`reach`), so the count of the leaves that take each body is
-    /// exact. Time: the splits once more, which costs the patterns.
-    fn shared(&mut self, check: &mut Walking<'_>, rows: &[Row]) -> Stopping<Vec<(Node, Reached)>> {
+    /// What each body of the rows, and the rest, is reached by, where one
+    /// may be reached on several paths: the tree is first walked as it
+    /// will be written, asking which constructor fits at each split and
+    /// writing nothing (`reach`), so the count of the leaves that take
+    /// each is exact. Time: the splits once more, which costs the
+    /// patterns.
+    fn reached_where_shared(
+        &mut self,
+        check: &mut Walking<'_>,
+        rows: &[Row],
+    ) -> Stopping<Map<Gives, Reached>> {
         if rows.len() < 2 && !has_alternatives(check, rows) {
-            return Ok(Vec::new());
+            return Ok(Map::default());
         }
-        Ok(Self::taken_twice(self.reached(check, rows)?))
+        self.reached(check, rows)
     }
 
     /// The bodies of `reached` that more than one leaf takes, in the order
@@ -1928,64 +1997,28 @@ impl Rows {
         Ok(())
     }
 
-    /// The tuple of the names a side of an or-pattern bound, each field
-    /// the place of its name: the sides give one type, which the first
-    /// taken makes of its fields.
-    fn names<'s>(
-        &mut self,
-        check: &mut Walking<'s>,
-        row: &Row,
-        expected: Expected,
-    ) -> Stopping<Typed> {
-        let statement = check.state.statement();
-        let order = self
-            .order
-            .get_or_insert_with(|| row.names.iter().map(|(name, _)| *name).collect())
-            .clone();
-        let mut fields = Vec::with_capacity(order.len());
-        for name in order {
-            let written = statement.text(name);
-            let Some(&(_, place)) = row
-                .names
-                .iter()
-                .find(|(bound, _)| statement.text(*bound) == written)
-            else {
-                return Err(Wrong::malformed().into());
-            };
-            let Place { type_, value, .. } = self.places[place];
-            let held = match value {
-                Value::Local(local) => Some(local),
-                _ => None,
-            };
-            fields.push(crate::tuples::TupleField {
-                name: written,
-                part: None,
-                type_,
-                held,
-            });
-        }
-        let typed = crate::tuples::tuple_of(check, self.node, fields, true)?;
-        luminus_checker_tokens::checked::checked(check, self.node, typed, expected)
-    }
-
-    /// A binding whose pattern has sides and whose `else` has branches,
-    /// `p | q = e else { ... }; rest`, which is `match e { p | q { rest }
-    /// ... }` (`language/syntax.md`, Patterns in a binding): the rest of
-    /// the block is a label bound in front of the statement, whose
-    /// parameters are the names the sides bind, at their types on the
-    /// first side, and the values used once that the rest reads; its
-    /// entry is the `match`, whose sides call it and whose other branches
-    /// give the value of the block. So the rest is read once and the
-    /// block stays flat, as after a part that jumps (`labels.rs`, `label`).
-    /// `names` is what the rest is given, from the walk of the tree that
-    /// counted its leaves (`bind_rows`).
-    fn sides_with_exits<'s>(
+    /// A binding whose pattern has sides, `p | q = e; rest`, or with
+    /// `else`, which is `match e { p | q { rest } ... }`
+    /// (`language/syntax.md`, Patterns in a binding): the rest of the
+    /// block is a label bound in front of the statement, whose parameters
+    /// are the names the sides bind, at their types on the first side,
+    /// and the values used once that the rest reads; its entry is the
+    /// `match`, whose sides call it and whose other branches give the
+    /// value of the block. So the rest is read once and the block stays
+    /// flat, as after a part that jumps (`labels.rs`, `label`). `names` is
+    /// what the rest is given, from the walk of the tree that counted its
+    /// leaves (`written`).
+    fn sides<'s>(
         &mut self,
         check: &mut Walking<'s>,
         writing: &mut Writing<'s>,
         names: Vec<Named>,
         rows: Vec<Row>,
     ) -> Stopping<()> {
+        let pattern = rows
+            .first()
+            .and_then(|row| row.tests.first())
+            .map_or(self.node, |test| test.pattern);
         let statement = check.state.statement();
         let texts: Vec<&'s str> = names
             .iter()
@@ -2023,9 +2056,12 @@ impl Rows {
             });
             let ends = self.ends(check);
             let entry = luminus_checker_tokens::in_front::body(check, (expected, ends), |check| {
-                self.tree(check, rows, expected)
+                self.value(check, rows, expected)
             });
             self.rest = None;
+            // The parameters are the names of the pattern, bound where it
+            // is written.
+            stand_at(check, at_node(pattern));
             let parameters =
                 crate::labels::label_ended(check, &mut writing.sequence, binding, entry?, &all)?;
             bound.extend(all.iter().copied().zip(parameters));
@@ -2041,50 +2077,6 @@ impl Rows {
                 }
             }
         }
-        Ok(())
-    }
-
-    /// A binding whose pattern has sides, `p | q = e;`: the `match` of
-    /// its sides, each giving the tuple of the names it bound, and the
-    /// statement that opens the tuple. The rest of the block is then
-    /// read once, with the names as variables, and the block stays flat
-    /// (`language/syntax.md`, Rows, Patterns in a binding).
-    fn bind_sides<'s>(
-        &mut self,
-        check: &mut Walking<'s>,
-        writing: &mut Writing<'s>,
-        pattern: Node,
-    ) -> Stopping<()> {
-        let node = self.node;
-        let motive = crate::expression::unknown_expected(check, node)?;
-        let written = vec![Row {
-            tests: vec![Test::new(0, pattern)],
-            names: Vec::new(),
-            gives: Gives::Names,
-        }];
-        let typed = luminus_checker_tokens::in_front::body(check, (motive, None), |check| {
-            self.tree(check, written, motive)
-        })?;
-        let order = self.order.take().unwrap_or_default();
-        let Some((_, signs)) = field_signs(check, motive.type_())? else {
-            return Err(Wrong::malformed().into());
-        };
-        let subject = check.subject();
-        stand_at(check, at_node(pattern));
-        let statement = check.state.statement();
-        let names: Vec<Option<Name>> = signs
-            .iter()
-            .map(|sign| {
-                sign.name.as_deref().and_then(|written| {
-                    order
-                        .iter()
-                        .copied()
-                        .find(|name| statement.text(*name) == written)
-                })
-            })
-            .collect();
-        let typed = inferred_here(check, typed)?;
-        Self::opened(check, writing, typed, &subject, &names)?;
         Ok(())
     }
 
@@ -2146,9 +2138,14 @@ impl Rows {
         )
     }
 
-    /// Binds the names of a row to their places, in the sequence of the
-    /// front.
-    fn name_places<'s>(&mut self, check: &mut Walking<'s>, row: &Row) -> Stopping<()> {
+    /// Binds the names of a row to their places, in the sequence the path
+    /// writes into.
+    fn name_places<'s>(
+        &mut self,
+        check: &mut Walking<'s>,
+        toward: &mut Toward<'_, 's>,
+        row: &Row,
+    ) -> Stopping<()> {
         let statement = check.state.statement();
         for &(name, place) in &row.names {
             let written = statement.text(name);
@@ -2162,176 +2159,138 @@ impl Rows {
                 continue;
             }
             stand_at(check, at_name(name));
-            let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
-                return Err(Wrong::malformed().into());
-            };
-            let bound = self.bind_place(check, &mut writing, place, Some(name));
-            luminus_checker_tokens::in_front::put(check, writing);
-            bound?;
+            self.in_sequence(check, toward, |rows, check, writing| {
+                rows.bind_place(check, writing, place, Some(name))
+            })?
+            .ok_or(Wrong::malformed())?;
         }
         Ok(())
     }
 
-    /// The rows of a binding, as statements of the sequence being
-    /// written: the first row goes on with the block.
-    fn statements<'s>(
+    /// A split on the path of the row that goes on, as a statement of
+    /// the block's sequence: the constructor of that row goes on with the
+    /// block, its fields and hypotheses names of the sequence from here
+    /// on, and the other rows are the branches of the statement, each
+    /// giving the value of the block. The answer is the rows of the
+    /// constructor that goes on, each testing the fields where it tested
+    /// the place.
+    fn taken_on<'s>(
         &mut self,
         check: &mut Walking<'s>,
         writing: &mut Writing<'s>,
-        mut rows: Vec<Row>,
-    ) -> Stopping<()> {
-        loop {
-            rows = self.read(check, rows)?;
-            self.alias_bound_first(check, writing, &rows)?;
-            // A pattern with sides is read by its sides (`bind_rows`).
-            let Some(first) = rows.first().filter(|row| row.gives == Gives::Rest) else {
-                return Err(Wrong::malformed().into());
-            };
-            let Some(&Test { place, pattern, .. }) = first.tests.first() else {
-                let statement = check.state.statement();
-                for &(name, place) in &rows[0].names {
-                    let written = statement.text(name);
-                    if let Stands::Level(level) = self.places[place].at
-                        && check
-                            .state
-                            .find_depth(written)
-                            .is_some_and(|found| found as u32 == level)
-                    {
-                        continue;
-                    }
-                    stand_at(check, at_name(name));
-                    self.bind_place(check, writing, place, Some(name))?;
-                }
-                return Ok(());
-            };
-            match self.kind(check, place, pattern)? {
-                Kind::Through(count) => {
-                    rows = self.through(check, writing, &rows, place, pattern, count)?;
-                }
-                Kind::Record => {
-                    rows = self.open(check, writing, &rows, place, pattern)?;
-                }
-                Kind::Variant(constructors, of) => {
-                    let (all, _, _) = Self::arms(
-                        check,
-                        &rows,
-                        place,
-                        None,
-                        of,
-                        &constructors,
-                        self.places[place].type_,
-                    )?;
-                    let Some(taken) = all[0] else {
-                        return Err(Wrong::malformed().into());
-                    };
-                    let others = &rows[1..];
-                    let (numbers, own, default) = Self::arms(
-                        check,
-                        others,
-                        place,
-                        Some(taken),
-                        of,
-                        &constructors,
-                        self.places[place].type_,
-                    )?;
-                    let Place { type_, .. } = self.places[place];
-                    let (typed, subject) = self.mention(check, place)?;
-                    let depth = check.state.scope().len();
-                    let node = self.node;
-                    let places = self.places.len();
-                    let signs = match check.fields_at(type_, taken)? {
-                        Some(telescope) => {
-                            let all = check.signature(&telescope)?;
-                            all[telescope.given() as usize..].to_vec()
-                        }
-                        None => Vec::new(),
-                    };
-                    // The fields are names of the sequence, and the
-                    // hypotheses after them, which have no name.
-                    let first = self.places.len();
-                    let held = Self::held(&rows, &all, Arm::Constructor(taken));
-                    let split = self.split(check, &held, place, &signs, first, |_, _| Ok(true))?;
-                    let names = Self::field_names(check, &split, first, signs.len());
-                    let mut written = Vec::with_capacity(names.len());
-                    for name in &names {
-                        written.push(writing.written(check, *name)?);
-                    }
-                    let interned: Vec<Option<luminus_rules::terms::Name>> = written
-                        .iter()
-                        .map(|written| written.map(|written| check.rules.name(written)))
-                        .collect();
-                    stand_at(check, at_node(self.blamed(place, pattern)));
-                    let asking = check.take_statement(
-                        &writing.sequence,
-                        typed,
-                        subject,
-                        taken,
-                        own,
-                        default,
-                    );
-                    let asking = self.answered(check, place, &constructors, asking)?;
-                    let stated_type = check.written_typed(asking.expected())?;
-                    let step = match asking.answer(check, stated_type)? {
-                        Next::Step(step) => step,
-                        Next::Waits(waiting) => {
-                            let step = luminus_checker_asking::unify::answered(check, *waiting)?;
-                            self.answered(check, place, &constructors, step)?
-                        }
-                    };
-                    let arms = Arms {
-                        rows: others,
-                        numbers: &numbers,
-                        place,
-                        constructors: &constructors,
-                        names_taken: false,
-                        depth,
-                        places,
-                    };
-                    let rest = self.split_driven(check, step, &arms)?;
-                    let step = rest.bind(check, &mut writing.sequence, interned);
-                    let mut step = self.answered(check, place, &constructors, step)?;
-                    let mut bindings = loop {
-                        step = match step {
-                            RestStep::AsksHypothesis(asking) => {
-                                let stated = stated(check, node, &asking.hypothesis())?;
-                                asking.answer(check, &mut writing.sequence, stated)?
-                            }
-                            RestStep::Bound(bound) => break bound,
-                        }
-                    };
-                    // What the statement learned holds for the rest of
-                    // the block.
-                    let hypotheses = bindings.split_off(signs.len());
-                    self.taken.insert(
-                        place,
-                        Taken::Constructor(
-                            taken
-                                .item(&constructors)
-                                .and_then(|constructor| constructor.name.clone()),
-                        ),
-                    );
-                    for ((binding, written), sign) in bindings.into_iter().zip(written).zip(&signs)
-                    {
-                        let level = writing.entered(check, written, binding);
-                        let type_ = match binding {
-                            Value::Local(local) => check.local_type(local),
-                            _ => return Err(Wrong::malformed().into()),
-                        };
-                        self.from
-                            .insert(self.places.len(), (place, sign.name.clone()));
-                        self.places.push(Place {
-                            at: Stands::Level(level),
-                            type_,
-                            value: binding,
-                        });
-                    }
-                    for hypothesis in hypotheses {
-                        writing.entered(check, None, hypothesis);
-                    }
-                    rows = split;
-                }
+        rows: &[Row],
+        (place, pattern): (usize, Node),
+        (constructors, of): (&[Constructor], Option<usize>),
+    ) -> Stopping<Vec<Row>> {
+        let (all, _, _) = Self::arms(
+            check,
+            rows,
+            place,
+            None,
+            of,
+            constructors,
+            self.places[place].type_,
+        )?;
+        let Some(taken) = all[0] else {
+            return Err(Wrong::malformed().into());
+        };
+        let others = &rows[1..];
+        let (numbers, own, default) = Self::arms(
+            check,
+            others,
+            place,
+            Some(taken),
+            of,
+            constructors,
+            self.places[place].type_,
+        )?;
+        let Place { type_, .. } = self.places[place];
+        let (typed, subject) = self.mention(check, place)?;
+        let depth = check.state.scope().len();
+        let node = self.node;
+        let places = self.places.len();
+        let signs = match check.fields_at(type_, taken)? {
+            Some(telescope) => {
+                let all = check.signature(&telescope)?;
+                all[telescope.given() as usize..].to_vec()
             }
+            None => Vec::new(),
+        };
+        // The fields are names of the sequence, and the
+        // hypotheses after them, which have no name.
+        let first = self.places.len();
+        let held = Self::held(rows, &all, Arm::Constructor(taken));
+        let split = self.split(check, &held, place, &signs, first, |_, _| Ok(true))?;
+        let names = Self::field_names(check, &split, first, signs.len());
+        let mut written = Vec::with_capacity(names.len());
+        for name in &names {
+            written.push(writing.written(check, *name)?);
         }
+        let interned: Vec<Option<luminus_rules::terms::Name>> = written
+            .iter()
+            .map(|written| written.map(|written| check.rules.name(written)))
+            .collect();
+        stand_at(check, at_node(self.blamed(place, pattern)));
+        let asking = check.take_statement(&writing.sequence, typed, subject, taken, own, default);
+        let asking = self.answered(check, place, constructors, asking)?;
+        let stated_type = check.written_typed(asking.expected())?;
+        let step = match asking.answer(check, stated_type)? {
+            Next::Step(step) => step,
+            Next::Waits(waiting) => {
+                let step = luminus_checker_asking::unify::answered(check, *waiting)?;
+                self.answered(check, place, constructors, step)?
+            }
+        };
+        let arms = Arms {
+            rows: others,
+            numbers: &numbers,
+            place,
+            constructors,
+            names_taken: false,
+            depth,
+            places,
+        };
+        let rest = self.split_driven(check, step, &arms)?;
+        let step = rest.bind(check, &mut writing.sequence, interned);
+        let mut step = self.answered(check, place, constructors, step)?;
+        let mut bindings = loop {
+            step = match step {
+                RestStep::AsksHypothesis(asking) => {
+                    let stated = stated(check, node, &asking.hypothesis())?;
+                    asking.answer(check, &mut writing.sequence, stated)?
+                }
+                RestStep::Bound(bound) => break bound,
+            }
+        };
+        // What the statement learned holds for the rest of
+        // the block.
+        let hypotheses = bindings.split_off(signs.len());
+        self.taken.insert(
+            place,
+            Taken::Constructor(
+                taken
+                    .item(constructors)
+                    .and_then(|constructor| constructor.name.clone()),
+            ),
+        );
+        for ((binding, written), sign) in bindings.into_iter().zip(written).zip(&signs) {
+            let level = writing.entered(check, written, binding);
+            let type_ = match binding {
+                Value::Local(local) => check.local_type(local),
+                _ => return Err(Wrong::malformed().into()),
+            };
+            self.from
+                .insert(self.places.len(), (place, sign.name.clone()));
+            self.places.push(Place {
+                at: Stands::Level(level),
+                type_,
+                value: binding,
+            });
+        }
+        for hypothesis in hypotheses {
+            writing.entered(check, None, hypothesis);
+        }
+        Ok(split)
     }
 }
 
