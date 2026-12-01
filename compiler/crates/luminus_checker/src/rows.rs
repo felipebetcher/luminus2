@@ -516,14 +516,15 @@ impl Rows {
 
     /// A statement that binds a place to a name, or to none, by the rule
     /// of a binding: the value stands where the name holds it, and the
-    /// scrutinee, walked apart, is counted there.
+    /// scrutinee, walked apart, is counted there. The answer is the level
+    /// of the binder.
     fn bind_place<'s>(
         &mut self,
         check: &mut Walking<'s>,
         writing: &mut Writing<'s>,
         place: usize,
         name: Option<Name>,
-    ) -> Stopping<()> {
+    ) -> Stopping<u32> {
         let Place { at, type_, value } = self.places[place];
         let type_ = match (at, self.address) {
             (Stands::Root, Some((_, pointer))) => pointer,
@@ -550,7 +551,34 @@ impl Rows {
             }
             _ => None,
         };
-        writing.bind_place(check, |check| self.placed(check, place), type_, mark, name)?;
+        writing.bind_place(check, |check| self.placed(check, place), type_, mark, name)
+    }
+
+    /// The scrutinee of a binding whose pattern names it by `as`, where
+    /// it is no local, bound first to a binding with no name: "any other
+    /// expression `e` is first a binding with no name" (`language/syntax.md`,
+    /// Refinement). So the split and the name each mention that local,
+    /// as they mention a scrutinee that is one; the scrutinee is taken
+    /// once. O(the names of the first row).
+    fn alias_bound_first<'s>(
+        &mut self,
+        check: &mut Walking<'s>,
+        writing: &mut Writing<'s>,
+        rows: &[Row],
+    ) -> Stopping<()> {
+        let Place { at, value, .. } = self.places[0];
+        let local =
+            matches!(value, Value::Local(local) if check.state.locals().contains_key(&local));
+        let aliased = rows
+            .first()
+            .is_some_and(|row| row.names.iter().any(|&(_, place)| place == 0));
+        if !matches!(at, Stands::Root) || local || !aliased {
+            return Ok(());
+        }
+        let level = self.bind_place(check, writing, 0, None)?;
+        let bound = check.state.scope()[level as usize].local;
+        self.places[0].at = Stands::Level(level);
+        self.places[0].value = bound;
         Ok(())
     }
 
@@ -2154,6 +2182,7 @@ impl Rows {
     ) -> Stopping<()> {
         loop {
             rows = self.read(check, rows)?;
+            self.alias_bound_first(check, writing, &rows)?;
             // A pattern with sides is read by its sides (`bind_rows`).
             let Some(first) = rows.first().filter(|row| row.gives == Gives::Rest) else {
                 return Err(Wrong::malformed().into());
