@@ -107,14 +107,13 @@ pub enum Tag {
     Ap = 12,
     Number = 13,
     List = 14,
-    Offset = 15,
-    Decided = 16,
-    Primitive = 17,
+    Decided = 15,
+    Primitive = 16,
 }
 
 impl Tag {
     /// Every tag, by its number.
-    pub(crate) const ALL: [Self; 18] = [
+    pub(crate) const ALL: [Self; 17] = [
         Self::Variable,
         Self::Mention,
         Self::Sort,
@@ -130,7 +129,6 @@ impl Tag {
         Self::Ap,
         Self::Number,
         Self::List,
-        Self::Offset,
         Self::Decided,
         Self::Primitive,
     ];
@@ -360,6 +358,11 @@ pub(crate) fn unpack_primitive(word: u32, second: u32) -> Primitive {
     }
 }
 
+/// The bits of the second word of a number: whether it is below zero,
+/// and whether a term it is over follows its magnitude.
+pub(crate) const NUMBER_NEGATIVE: u32 = 1;
+pub(crate) const NUMBER_OVER: u32 = 2;
+
 /// The word of a kind that is not found yet: the unknown that stands
 /// for it is the word after the binders. No frozen block holds it.
 pub(crate) const WAITS: u32 = 4;
@@ -574,18 +577,12 @@ impl Store {
             },
             Tag::Number => {
                 let count = self.extra[start + 2] as usize;
+                let flags = self.extra[start + 1];
                 Form::Number {
                     type_: term_at(0, 0),
-                    negative: self.extra[start + 1] != 0,
+                    negative: flags & NUMBER_NEGATIVE != 0,
                     magnitude: &self.extra[start + 3..start + 3 + count],
-                }
-            }
-            Tag::Offset => {
-                let count = self.extra[start + 2] as usize;
-                Form::Offset {
-                    type_: term_at(0, 0),
-                    rest: term_at(1, 1),
-                    by: &self.extra[start + 3..start + 3 + count],
+                    over: (flags & NUMBER_OVER != 0).then(|| term_at(3 + count, 1)),
                 }
             }
             Tag::List => {

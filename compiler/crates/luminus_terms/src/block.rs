@@ -1248,10 +1248,12 @@ impl Freezer<'_> {
                     word(field, 0);
                 }
             }
-            Tag::Projection | Tag::Number => word(extra[0], 0),
-            Tag::Offset => {
+            Tag::Projection => word(extra[0], 0),
+            Tag::Number => {
                 word(extra[0], 0);
-                word(extra[1], 0);
+                if extra[1] & crate::store::NUMBER_OVER != 0 {
+                    word(extra[3 + extra[2] as usize], 0);
+                }
             }
             Tag::List => {
                 word(extra[0], 0);
@@ -1546,21 +1548,15 @@ impl Freezer<'_> {
                 let type_ = self.copied(piece, extra[0], 0);
                 (height, range) = (self.height(type_), self.range(type_, 0));
                 self.to.extra.push(type_);
-                self.to
-                    .extra
-                    .extend_from_slice(&extra[1..3 + extra[2] as usize]);
+                let magnitude = 3 + extra[2] as usize;
+                self.to.extra.extend_from_slice(&extra[1..magnitude]);
+                if extra[1] & crate::store::NUMBER_OVER != 0 {
+                    let over = self.copied(piece, extra[magnitude], 0);
+                    height = height.max(self.height(over));
+                    range = range.max(self.range(over, 0));
+                    self.to.extra.push(over);
+                }
                 Node::new(Tag::Number, range, start as u32)?
-            }
-            Tag::Offset => {
-                let type_ = self.copied(piece, extra[0], 0);
-                let rest = self.copied(piece, extra[1], 0);
-                height = self.height(type_).max(self.height(rest));
-                range = self.range(type_, 0).max(self.range(rest, 0));
-                self.to.extra.extend([type_, rest]);
-                self.to
-                    .extra
-                    .extend_from_slice(&extra[2..3 + extra[2] as usize]);
-                Node::new(Tag::Offset, range, start as u32)?
             }
             Tag::List => {
                 let type_ = self.copied(piece, extra[0], 0);

@@ -1938,9 +1938,7 @@ impl<'s> Typing<'s> {
             // Refused above (`checked_only`).
             Form::Function { .. } | Form::Tuple { .. } => Err(Wrong::malformed().into()),
             Form::TupleType { .. } => self.infer_tuple_type(term, environment),
-            Form::Number { .. } | Form::List { .. } | Form::Offset { .. } => {
-                self.infer_literal(term, environment)
-            }
+            Form::Number { .. } | Form::List { .. } => self.infer_literal(term, environment),
             // A `match`: the sequence of one case with no rest.
             Form::Sequence { result: None, .. } => self.infer_case(term, environment),
             Form::Sequence { .. } => self.infer_sequence(term, environment),
@@ -1961,15 +1959,21 @@ impl<'s> Typing<'s> {
                 type_,
                 negative,
                 magnitude,
+                over: None,
             } => (type_, Some((negative, magnitude.to_vec())), Vec::new()),
             // More than a value by a closed number above zero: both are of
             // the `Natural`, and the number is written with no zero word
             // at its high end.
-            Form::Offset { type_, by, rest } => {
-                if by.last().is_none_or(|high| *high == 0) {
+            Form::Number {
+                type_,
+                negative,
+                magnitude,
+                over: Some(over),
+            } => {
+                if negative || magnitude.last().is_none_or(|high| *high == 0) {
                     return Err(Wrong::malformed().into());
                 }
-                (type_, Some((false, Vec::new())), vec![rest])
+                (type_, Some((false, Vec::new())), vec![over])
             }
             Form::List { type_, items } => (type_, None, items.iter().collect()),
             _ => return Err(Wrong::malformed().into()),

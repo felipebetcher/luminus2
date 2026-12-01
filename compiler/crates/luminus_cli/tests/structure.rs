@@ -2415,6 +2415,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_terms/src/store.rs",
+        &["NUMBER_NEGATIVE", "NUMBER_OVER"],
+        "the bits of the second word of a number, a layout",
+    ),
+    (
+        "luminus_terms/src/store.rs",
         &["FIELD_LIMIT"],
         "a bound: a block past it is refused at freeze (FreezeError::TooLarge), \
          reported as a budget passed",

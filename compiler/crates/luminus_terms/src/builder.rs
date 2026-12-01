@@ -972,57 +972,47 @@ impl<'s> TermBuilder<'s> {
     }
 
     /// A number of a type: a magnitude with no zero word at its high
-    /// end, and whether it is below zero.
+    /// end, whether it is below zero, and the value of the `Natural` it
+    /// is that many `.Successor`s over, where it is over one.
     ///
     /// # Panics
     ///
-    /// Where the magnitude ends in a zero word, or zero is negative.
+    /// Where the magnitude ends in a zero word, zero is negative, or a
+    /// number over a value is zero or negative.
     pub fn number(
         &mut self,
         type_: impl Into<Term>,
         negative: bool,
         magnitude: &[u32],
+        over: Option<Term>,
     ) -> Inferable {
         let type_ = type_.into();
         assert!(magnitude.last() != Some(&0), "a number has one spelling");
         assert!(!negative || !magnitude.is_empty(), "zero has no sign");
-        let start = self.store.extra.len();
-        let range = self.store.free_range(type_.0);
-        self.store
-            .extra
-            .extend([type_.0.word(), u32::from(negative), count(magnitude.len())]);
-        self.store.extra.extend_from_slice(magnitude);
-        Inferable::known(Term(self.large(Tag::Number, range, start), 0))
-    }
-
-    /// A closed number above zero more than a value, at the type of
-    /// both.
-    ///
-    /// # Panics
-    ///
-    /// Where the number is zero or ends in a zero word.
-    pub fn offset(
-        &mut self,
-        type_: impl Into<Term>,
-        by: &[u32],
-        rest: impl Into<Term>,
-    ) -> Inferable {
-        let type_ = type_.into();
-        let rest = rest.into();
         assert!(
-            by.last().is_some_and(|&high| high != 0),
-            "a number above zero, in its one spelling"
+            over.is_none() || (!negative && !magnitude.is_empty()),
+            "a number over a value is above zero"
         );
         let start = self.store.extra.len();
-        let range = self
-            .store
-            .free_range(type_.0)
-            .max(self.store.free_range(rest.0));
+        let mut range = self.store.free_range(type_.0);
+        let flags = if negative {
+            crate::store::NUMBER_NEGATIVE
+        } else {
+            0
+        } | if over.is_some() {
+            crate::store::NUMBER_OVER
+        } else {
+            0
+        };
         self.store
             .extra
-            .extend([type_.0.word(), rest.0.word(), count(by.len())]);
-        self.store.extra.extend_from_slice(by);
-        Inferable::known(Term(self.large(Tag::Offset, range, start), 0))
+            .extend([type_.0.word(), flags, count(magnitude.len())]);
+        self.store.extra.extend_from_slice(magnitude);
+        if let Some(over) = over {
+            range = range.max(self.store.free_range(over.0));
+            self.store.extra.push(over.0.word());
+        }
+        Inferable::known(Term(self.large(Tag::Number, range, start), 0))
     }
 
     /// The list of some values, at a type.

@@ -1757,11 +1757,12 @@ impl<'s> State<'s> {
                 type_,
                 negative,
                 magnitude,
+                over,
             } => {
                 let magnitude = self.magnitude(magnitude)?;
                 // A number whose type is the `Natural` itself is of it;
                 // any other is an integer of a fixed type, which its
-                // rule checked.
+                // rule checked. Only a `Natural` is over a value.
                 let natural = match self.form(work, instance, type_) {
                     Form::Mention(target, site) => {
                         let global = self.resolve(work, instance, target);
@@ -1769,14 +1770,24 @@ impl<'s> State<'s> {
                     }
                     _ => None,
                 };
-                match natural {
-                    Some((target, site)) => {
+                match (natural, over) {
+                    (Some((target, site)), over) => {
                         let Value::Rigid(of) = self.mention(work, instance, target, site)? else {
                             return Err(Wrong::malformed());
                         };
-                        self.region.literal(LiteralNode::Natural { of, magnitude })
+                        match over {
+                            None => self.region.literal(LiteralNode::Natural { of, magnitude }),
+                            Some(rest) => {
+                                let rest = self.argument(work, instance, rest, environment)?;
+                                self.region.literal(LiteralNode::Offset {
+                                    of,
+                                    by: magnitude,
+                                    rest,
+                                })
+                            }
+                        }
                     }
-                    None => {
+                    (None, None) => {
                         let of = self.argument(work, instance, type_, environment)?;
                         self.region.literal(LiteralNode::Word {
                             of,
@@ -1784,22 +1795,8 @@ impl<'s> State<'s> {
                             magnitude,
                         })
                     }
+                    (None, Some(_)) => return Err(Wrong::malformed()),
                 }
-            }
-            Form::Offset { type_, by, rest } => {
-                let Form::Mention(target, site) = self.form(work, instance, type_) else {
-                    return Err(Wrong::malformed());
-                };
-                let global = self.resolve(work, instance, target);
-                if self.known(work, global) != Some(Known::Natural) {
-                    return Err(Wrong::malformed());
-                }
-                let Value::Rigid(of) = self.mention(work, instance, target, site)? else {
-                    return Err(Wrong::malformed());
-                };
-                let by = self.magnitude(by)?;
-                let rest = self.argument(work, instance, rest, environment)?;
-                self.region.literal(LiteralNode::Offset { of, by, rest })
             }
             Form::List { type_, items } => {
                 let of = self

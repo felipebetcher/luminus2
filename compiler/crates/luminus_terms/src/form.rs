@@ -1652,19 +1652,16 @@ pub enum Form<'t, U> {
     /// A number, in binary: a `Natural`, or an integer of a fixed sign
     /// and width, as its type says (`language/values.md`, Literals).
     /// The magnitude is words of 32 bits, the lowest first, with no
-    /// zero word at its high end (`luminus_structures::natural`).
+    /// zero word at its high end (`luminus_structures::natural`). Where
+    /// it is `over` a value of the `Natural` the term states, it is that
+    /// many `.Successor`s over it, in one node, and above zero: a closed
+    /// number is over `.Zero` (`language/syntax.md`, `match`,
+    /// Unification).
     Number {
         type_: Term,
         negative: bool,
         magnitude: &'t [u32],
-    },
-    /// A closed number, above zero, more than a value of the `Natural`
-    /// the term states: `.Successor` that many times over it, in one
-    /// node.
-    Offset {
-        type_: Term,
-        by: &'t [u32],
-        rest: Term,
+        over: Option<Term>,
     },
     /// The values of a list, in order, at the type the term states.
     List {
@@ -1751,10 +1748,11 @@ impl<'t, U> Form<'t, U> {
                     part(term, 0);
                 }
             }
-            Self::Number { type_, .. } => part(type_, 0),
-            Self::Offset { type_, rest, .. } => {
+            Self::Number { type_, over, .. } => {
                 part(type_, 0);
-                part(rest, 0);
+                if let Some(over) = over {
+                    part(over, 0);
+                }
             }
             Self::List { type_, items } => {
                 part(type_, 0);
@@ -1824,13 +1822,14 @@ impl<'t, U> Form<'t, U> {
                 type_,
                 negative,
                 magnitude,
+                over,
             } => Form::Number {
                 type_,
                 negative,
                 magnitude,
+                over,
             },
             Self::List { type_, items } => Form::List { type_, items },
-            Self::Offset { type_, by, rest } => Form::Offset { type_, by, rest },
             Self::Ap {
                 family,
                 left,

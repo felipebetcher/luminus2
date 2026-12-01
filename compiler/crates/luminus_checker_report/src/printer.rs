@@ -404,27 +404,27 @@ impl<R: Read> Printer<'_, R> {
             Form::Number {
                 negative,
                 magnitude,
+                over,
                 ..
             } => {
                 let digits = luminus_structures::natural::to_decimal(magnitude);
-                then.push(Work::Owned(if negative {
-                    format!("-{digits}")
-                } else {
-                    digits
-                }));
-            }
-            Form::Offset { by, rest, .. } => {
-                then.push(Work::Term(
-                    rest,
-                    Around::Operand {
-                        level: 1,
-                        right: false,
-                    },
-                ));
-                then.push(Work::Owned(format!(
-                    " + {}",
-                    luminus_structures::natural::to_decimal(by)
-                )));
+                match over {
+                    None => then.push(Work::Owned(if negative {
+                        format!("-{digits}")
+                    } else {
+                        digits
+                    })),
+                    Some(over) => {
+                        then.push(Work::Term(
+                            over,
+                            Around::Operand {
+                                level: 1,
+                                right: false,
+                            },
+                        ));
+                        then.push(Work::Owned(format!(" + {digits}")));
+                    }
+                }
             }
             Form::List { items, .. } => {
                 then.push(Work::Text("["));
