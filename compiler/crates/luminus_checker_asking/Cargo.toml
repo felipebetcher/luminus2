@@ -13,7 +13,6 @@ luminus_checker_state = { workspace = true }
 luminus_checker_report = { workspace = true }
 luminus_names = { workspace = true }
 luminus_reduced = { workspace = true }
-luminus_levels = { workspace = true }
 luminus_rules = { workspace = true }
 luminus_diagnostics = { workspace = true }
 luminus_structures = { workspace = true }

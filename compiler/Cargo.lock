@@ -157,7 +157,6 @@ dependencies = [
  "luminus_checker_report",
  "luminus_checker_state",
  "luminus_diagnostics",
- "luminus_levels",
  "luminus_names",
  "luminus_reduced",
  "luminus_rules",
@@ -170,7 +169,6 @@ version = "0.0.0"
 dependencies = [
  "luminus_checker_state",
  "luminus_diagnostics",
- "luminus_levels",
  "luminus_names",
  "luminus_reduced",
  "luminus_rules",
@@ -186,7 +184,6 @@ dependencies = [
  "luminus_checker_state",
  "luminus_decide",
  "luminus_diagnostics",
- "luminus_levels",
  "luminus_names",
  "luminus_reduced",
  "luminus_rules",
@@ -198,7 +195,6 @@ name = "luminus_checker_state"
 version = "0.0.0"
 dependencies = [
  "luminus_diagnostics",
- "luminus_levels",
  "luminus_names",
  "luminus_reduced",
  "luminus_rules",
@@ -215,7 +211,6 @@ dependencies = [
  "luminus_checker_state",
  "luminus_decide",
  "luminus_diagnostics",
- "luminus_levels",
  "luminus_names",
  "luminus_reduced",
  "luminus_rules",
@@ -234,7 +229,6 @@ dependencies = [
  "luminus_rules",
  "luminus_structures",
  "luminus_syntax",
- "luminus_terms",
 ]
 
 [[package]]

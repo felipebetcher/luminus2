@@ -20,15 +20,15 @@ no crate depends on one below it.
 | `luminus_reduced` | the reduced form of the source, which the checker reads, and where each part of it was written | syntax, structures |
 | `luminus_decide` | the search that decides a hole | terms, rules, structures |
 | `luminus_names` | what a block is read from: the blocks and names of a file, the modules of a run, what a block asks of what is outside it, the roles and their table | reduced, rules, diagnostics, structures |
-| `luminus_checker_state` | the bottom layer of the checker: the rules' check and the checker's state over a block, the unknowns, the logs, the parts in work, the lookups | names, reduced, levels, rules, diagnostics, structures |
-| `luminus_checker_report` | what the checker says: errors, the printer of core terms, the classes and the count of uses | checker_state, names, reduced, levels, rules, diagnostics, structures |
-| `luminus_checker_asking` | the layer of the readers and askers of the rules | checker_report, checker_state, names, reduced, levels, rules, diagnostics, structures |
-| `luminus_checker_search` | the layer of the search for proofs | checker_asking, checker_report, checker_state, names, reduced, levels, rules, decide, diagnostics, structures |
-| `luminus_checker_tokens` | the layer of the search for tokens and of the stages | checker_search, checker_asking, checker_report, checker_state, names, reduced, levels, rules, decide, diagnostics, structures |
+| `luminus_checker_state` | the bottom layer of the checker: the rules' check and the checker's state over a block, the unknowns, the logs, the parts in work, the lookups | names, reduced, rules, diagnostics, structures |
+| `luminus_checker_report` | what the checker says: errors, the printer of core terms, the classes and the count of uses | checker_state, names, reduced, rules, diagnostics, structures |
+| `luminus_checker_asking` | the layer of the readers and askers of the rules | checker_report, checker_state, names, reduced, rules, diagnostics, structures |
+| `luminus_checker_search` | the layer of the search for proofs | checker_asking, checker_report, checker_state, names, reduced, rules, decide, diagnostics, structures |
+| `luminus_checker_tokens` | the layer of the search for tokens and of the stages | checker_search, checker_asking, checker_report, checker_state, names, reduced, rules, decide, diagnostics, structures |
 | `luminus_checker` | the source into terms: the walk over the source, the top of the checker | checker_tokens, checker_search, checker_asking, checker_report, checker_state, names, reduced, levels, rules, decide, diagnostics, structures |
 | `luminus_cache` | bytes under the hash of a question, which no crate uses yet | nothing |
 | `luminus_backend` | erasure and code | nothing |
-| `luminus_cli` | the program `luminus` | checker, names, decide, rules, reduced, syntax, diagnostics, terms, structures |
+| `luminus_cli` | the program `luminus` | checker, names, decide, rules, reduced, syntax, diagnostics, structures |
 
 The checker checks: it turns the source into terms, searches and
 proposes. The rules decide: each is written once, in `luminus_rules`,
