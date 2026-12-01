@@ -2394,6 +2394,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
             "VALUE",
             "MARK",
             "LOWEST",
+            "LITERAL",
         ],
         "the bits of the form of a reduced node",
     ),

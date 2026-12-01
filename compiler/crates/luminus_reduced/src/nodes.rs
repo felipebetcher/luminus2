@@ -31,6 +31,7 @@
 //! (kind 1, bits 1, end 4, field 4, origin 4), 8 a text, 1 an operator,
 //! and while it is made the stack of the open nodes, its depth.
 
+use crate::form::LiteralKind;
 use luminus_structures::{Id, Map};
 use luminus_syntax as syntax;
 
@@ -100,9 +101,8 @@ pub enum NodeKind {
     /// `name` or `name(arguments)`. The arguments, entries as a call's.
     Attribute,
     Name,
-    Number,
-    Float,
-    String,
+    /// A number, a float or a string, its kind in its bits.
+    Literal,
     /// `_`.
     Hole,
     /// `Type`.
@@ -255,6 +255,9 @@ pub(crate) mod bit {
     pub(crate) const VALUE: u8 = 1;
     /// The bits of a `Marked` that hold its mark, zero for none.
     pub(crate) const MARK: u8 = 7;
+    /// The bits of a `Literal` that hold its kind: a number, a float or a
+    /// string.
+    pub(crate) const LITERAL: u8 = 3;
     /// A `Marked` written `lowest`, before a mark and `Type`.
     pub(crate) const LOWEST: u8 = 16;
 }
@@ -504,11 +507,19 @@ impl Reduction<'_> {
             | Written::Float
             | Written::String
             | Written::Constructor => match statement.expression(node) {
-                Expression::Name(token)
-                | Expression::Number(token)
+                Expression::Name(token) => {
+                    self.name(index, token);
+                    true
+                }
+                Expression::Number(token)
                 | Expression::Float(token)
                 | Expression::String(token) => {
                     self.name(index, token);
+                    self.nodes.bits[index] |= match statement.kind(node) {
+                        Written::Float => LiteralKind::Float,
+                        Written::String => LiteralKind::String,
+                        _ => LiteralKind::Number,
+                    } as u8;
                     true
                 }
                 Expression::Constructor { name } => {
@@ -674,9 +685,7 @@ fn kind_of(kind: syntax::NodeKind) -> NodeKind {
         Written::Attributes => NodeKind::Attributes,
         Written::Attribute => NodeKind::Attribute,
         Written::Name => NodeKind::Name,
-        Written::Number => NodeKind::Number,
-        Written::Float => NodeKind::Float,
-        Written::String => NodeKind::String,
+        Written::Number | Written::Float | Written::String => NodeKind::Literal,
         Written::Hole => NodeKind::Hole,
         Written::Sort => NodeKind::Sort,
         Written::SelfValue => NodeKind::SelfValue,

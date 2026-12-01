@@ -263,7 +263,7 @@ fn is_literal(check: &Walking<'_>, operand: &Operand) -> Option<bool> {
     };
     let statement = check.state.statement();
     match statement.expression(*node) {
-        Expression::Number(literal) | Expression::Float(literal) => {
+        Expression::Literal { kind, literal } if crate::literals::takes_the_type_expected(kind) => {
             Some(statement.digits(literal).starts_with('-'))
         }
         Expression::Constructor { .. } => Some(false),

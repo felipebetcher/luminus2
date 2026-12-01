@@ -76,13 +76,26 @@ pub enum Level {
     Comparison,
 }
 
+/// What a literal is written as.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LiteralKind {
+    /// Decimal or hexadecimal digits, with a `-` or not.
+    Number,
+    /// Digits with a point or an exponent.
+    Float,
+    /// Bytes between `"` and `"`.
+    String,
+}
+
 /// An expression.
 #[derive(Clone, Copy)]
 pub enum Expression<'file> {
     Name(Name),
-    Number(Literal),
-    Float(Literal),
-    String(Literal),
+    /// A number, a float or a string, as written.
+    Literal {
+        kind: LiteralKind,
+        literal: Literal,
+    },
     Hole,
     Sort,
     SelfValue,
@@ -387,9 +400,14 @@ impl<'file> Statement<'file> {
         let mut children = self.children(node);
         let form = match self.kind(node) {
             NodeKind::Name => Some(Expression::Name(self.name_of(node))),
-            NodeKind::Number => Some(Expression::Number(self.literal_of(node))),
-            NodeKind::Float => Some(Expression::Float(self.literal_of(node))),
-            NodeKind::String => Some(Expression::String(self.literal_of(node))),
+            NodeKind::Literal => Some(Expression::Literal {
+                kind: match self.bits(node) & bit::LITERAL {
+                    0 => LiteralKind::Number,
+                    1 => LiteralKind::Float,
+                    _ => LiteralKind::String,
+                },
+                literal: self.literal_of(node),
+            }),
             NodeKind::Hole => Some(Expression::Hole),
             NodeKind::Sort => Some(Expression::Sort),
             NodeKind::SelfValue => Some(Expression::SelfValue),

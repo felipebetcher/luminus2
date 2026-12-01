@@ -68,7 +68,7 @@
 use std::num::NonZeroU64;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_reduced::{Children, Expression, Name, Node, Statement};
+use luminus_reduced::{Children, Expression, LiteralKind, Name, Node, Statement};
 use luminus_rules::Declared;
 use luminus_rules::terms::{Kind, Polarity, TagWidth};
 
@@ -594,7 +594,10 @@ fn shaped<'s>(statement: Statement<'s>, shape: Shape, arguments: &[Node]) -> Opt
         },
         Shape::AboveZero => match entries[..] {
             [entry] if entry.name.is_none() => match statement.expression(entry.value) {
-                Expression::Number(literal) => {
+                Expression::Literal {
+                    kind: LiteralKind::Number,
+                    literal,
+                } => {
                     let (negative, magnitude) = statement.number(literal);
                     let number = luminus_structures::natural::to_word(&magnitude);
                     let number = NonZeroU64::new(number.unwrap_or(u64::MAX));

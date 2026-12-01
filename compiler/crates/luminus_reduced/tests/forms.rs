@@ -8,7 +8,8 @@
 //! forms one meaning reduces to, whose reduction is stated here
 //! (`expected`): `.(entries)` is a constructor with no name and the
 //! `Call` of its entries, in an operand of its own where it stands alone,
-//! and after an operand it is a `ConstructorStep` and that `Call`.
+//! and after an operand it is a `ConstructorStep` and that `Call`. A
+//! number, a float and a string are each a literal of that kind.
 //!
 //! Time: O(the nodes of the files).
 
@@ -232,9 +233,9 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
         _ => {
             let form = match statement.expression(node) {
                 Expression::Name(token) => format!("name {}", text(token)),
-                Expression::Number(token) => format!("number {}", text(token)),
-                Expression::Float(token) => format!("float {}", text(token)),
-                Expression::String(token) => format!("string {}", text(token)),
+                Expression::Number(token) => format!("literal Number {}", text(token)),
+                Expression::Float(token) => format!("literal Float {}", text(token)),
+                Expression::String(token) => format!("literal String {}", text(token)),
                 Expression::Hole => "hole".to_owned(),
                 Expression::Sort => "sort".to_owned(),
                 Expression::SelfValue => "self".to_owned(),
@@ -346,7 +347,12 @@ fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
         nodes(reduced_children(statement, node).into_iter())
     )
     .unwrap();
-    writeln!(out, "kind {kind:?}").unwrap();
+    // A number, a float and a string are one kind, a literal.
+    let kind = match kind {
+        NodeKind::Number | NodeKind::Float | NodeKind::String => "Literal".to_owned(),
+        _ => format!("{kind:?}"),
+    };
+    writeln!(out, "kind {kind}").unwrap();
     out
 }
 
@@ -539,9 +545,9 @@ fn reduced(statement: reduced::Statement<'_>, node: reduced::Node) -> String {
         _ => {
             let form = match statement.expression(node) {
                 Expression::Name(name) => format!("name {}", text(name)),
-                Expression::Number(literal) => format!("number {}", digits(literal)),
-                Expression::Float(literal) => format!("float {}", digits(literal)),
-                Expression::String(literal) => format!("string {}", digits(literal)),
+                Expression::Literal { kind, literal } => {
+                    format!("literal {kind:?} {}", digits(literal))
+                }
                 Expression::Hole => "hole".to_owned(),
                 Expression::Sort => "sort".to_owned(),
                 Expression::SelfValue => "self".to_owned(),

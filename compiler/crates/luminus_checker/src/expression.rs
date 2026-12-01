@@ -394,9 +394,9 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             }
         }
         Expression::Tuple { entries } => tuple_of_its_fields(check, node, entries),
-        Expression::Number(token) => crate::literals::number(check, node, token, None, false),
-        Expression::Float(literal) => crate::literals::float(check, node, literal, None),
-        Expression::String(token) => crate::literals::string(check, node, token),
+        Expression::Literal { kind, literal } => {
+            crate::literals::literal(check, node, (kind, literal), None)
+        }
         Expression::Operation { operands, .. } => {
             crate::operators::operation(check, node, operands, None, crate::operators::Read::Value)
         }
@@ -644,10 +644,9 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
                 Message::new("a value of the type expected is asked here"),
             ))
         }
-        Expression::Number(token) => {
-            crate::literals::number(check, node, token, Some(expected), false)
+        Expression::Literal { kind, literal } if crate::literals::takes_the_type_expected(kind) => {
+            crate::literals::literal(check, node, (kind, literal), Some(expected))
         }
-        Expression::Float(literal) => crate::literals::float(check, node, literal, Some(expected)),
         Expression::List { items } => {
             let listed = crate::literals::VectorItems::Listed(items.collect());
             if let Some(vector) = crate::literals::vector(check, node, listed, expected)? {
@@ -1043,14 +1042,15 @@ fn initialized(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopp
             return Ok(None);
         }
         Some(_) => true,
-        None => matches!(
-            statement.expression(node),
-            Expression::Number(_)
-                | Expression::Float(_)
-                | Expression::List { .. }
-                | Expression::Array { .. }
-                | Expression::Tuple { .. }
-        ),
+        None => {
+            matches!(
+                statement.expression(node),
+                Expression::Literal { kind, .. } if crate::literals::takes_the_type_expected(kind)
+            ) || matches!(
+                statement.expression(node),
+                Expression::List { .. } | Expression::Array { .. } | Expression::Tuple { .. }
+            )
+        }
     };
     let initialized = luminus_rules::enumerations::ContentForm::Initialized.number();
     if takes_its_type {

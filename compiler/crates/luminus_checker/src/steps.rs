@@ -66,7 +66,7 @@
 //! open around that one. Space: one entry for each walk kept.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, Expression, Name, Node};
+use luminus_reduced::{Children, Expression, LiteralKind, Name, Node};
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
 use luminus_rules::{Expected, Refusal, Subject, Typed, Value};
@@ -460,7 +460,11 @@ impl<'s> Step<'s> {
                 crate::expression::walked_lambda(check, node, parameters, body, expected)
             }
             (Self::Check { node, expected }, Choice::Number) => {
-                let Expression::Number(token) = statement.expression(node) else {
+                let Expression::Literal {
+                    kind: LiteralKind::Number,
+                    literal: token,
+                } = statement.expression(node)
+                else {
                     return Err(luminus_rules::Wrong::malformed().into());
                 };
                 crate::literals::number(check, node, token, Some(expected), true)
@@ -607,7 +611,10 @@ pub(crate) fn decided(check: &Walking<'_>, kept: u32) -> Option<Chosen> {
     };
     let choice = match &check.walk_kept(index)?.step {
         Step::Check { node, .. } => match check.state.statement().expression(*node) {
-            Expression::Number(_) => Choice::Number,
+            Expression::Literal {
+                kind: LiteralKind::Number,
+                ..
+            } => Choice::Number,
             _ => return None,
         },
         Step::Compare { .. } => Choice::Compare,

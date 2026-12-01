@@ -42,6 +42,8 @@ The forms merged:
   name of the type on its left, and the `Call`. `T.Some(x)` is a
   `Field` and a `Call`: only the checker tells a field from a
   constructor.
+- A literal is `Literal`, with its kind, a number, a float or a string,
+  and its text. A reader asks the kind only where the kinds differ.
 
 A test of the crate reads each node of the library, the examples and the
 tests through the forms its kind is read by, both in the tree and in the

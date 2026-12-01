@@ -1569,7 +1569,7 @@ whose names, literals, operators and marks are fields: the form the
 grammar writes, but where written forms of one meaning are merged into
 one, which the checker reads by one path (`luminus_reduced`,
 `CLAUDE.md`): a constructor is one head, with its name or none, and
-its entries the call after it. Where a node or a name was written is
+its entries the call after it; a literal is one form, with its kind. Where a node or a name was written is
 its origin, a table beside the nodes, which what reports reads: a node
 made of a merged form has as its origin the written node it was made
 from. The checker groups statements into

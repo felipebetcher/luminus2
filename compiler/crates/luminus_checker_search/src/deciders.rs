@@ -2100,8 +2100,10 @@ fn reported(
         Some(Failing::Literal(type_)) => {
             // The literal is said where the walk stands in its statement.
             if let Some(node) = check.state.node_in_work(at)
-                && let luminus_reduced::Expression::Number(token) =
-                    check.state.statement().expression(node)
+                && let luminus_reduced::Expression::Literal {
+                    kind: luminus_reduced::LiteralKind::Number,
+                    literal: token,
+                } = check.state.statement().expression(node)
             {
                 return crate::deciders::does_not_fit(check, node, token, type_, message);
             }

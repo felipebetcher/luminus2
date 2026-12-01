@@ -586,9 +586,7 @@ fn walk_with<'s>(
                     Expression::Operation { operands, .. } => {
                         work.extend(operands.map(|(_, operand)| Work::Expression(operand)));
                     }
-                    Expression::Number(_)
-                    | Expression::Float(_)
-                    | Expression::String(_)
+                    Expression::Literal { .. }
                     | Expression::Hole
                     | Expression::Sort
                     | Expression::SelfType

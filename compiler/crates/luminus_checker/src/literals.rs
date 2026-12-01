@@ -72,7 +72,7 @@
 
 use luminus_checker_state::checker::Answered as _;
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_reduced::{Children, Literal, Node};
+use luminus_reduced::{Children, Literal, LiteralKind, Node};
 use luminus_rules::{Expected, Fresh, Numeric, Typed, Value, enumerations};
 use luminus_structures::natural;
 
@@ -194,6 +194,29 @@ fn word_type(
             })
         })?;
     Ok(built)
+}
+
+/// Whether a literal of a kind takes the type expected of it: a number
+/// and a float do, "a literal is typed by the type expected of it", and
+/// a string has its own, "a string literal is a `Pointer(Text)`", a `Text`
+/// in an erased position (`language/values.md`, Literals, Strings).
+pub(crate) fn takes_the_type_expected(kind: LiteralKind) -> bool {
+    !matches!(kind, LiteralKind::String)
+}
+
+/// A literal, against the type expected of it where one is and the
+/// literal takes it.
+pub(crate) fn literal(
+    check: &mut Walking<'_>,
+    node: Node,
+    (kind, literal): (LiteralKind, Literal),
+    expected: Option<Expected>,
+) -> Stopping<Typed> {
+    match kind {
+        LiteralKind::Number => number(check, node, literal, expected, false),
+        LiteralKind::Float => float(check, node, literal, expected),
+        LiteralKind::String => string(check, node, literal),
+    }
 }
 
 /// A number against the type expected of it, or with a type to be
