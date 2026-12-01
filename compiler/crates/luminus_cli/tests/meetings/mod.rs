@@ -72,6 +72,11 @@ pub struct Options {
     /// (`select`).
     every: bool,
     brief: bool,
+    /// Whether each program's count of sites of each rewrite is written.
+    listing: bool,
+    /// Whether a failure writes every error the rewritten program has
+    /// that the program did not, at all its sites, and is not narrowed.
+    whole_failure: bool,
     write_table: bool,
     waits: Waits,
 }
@@ -87,6 +92,8 @@ impl Options {
             pairs: false,
             every: false,
             brief: false,
+            listing: false,
+            whole_failure: false,
             write_table: false,
             waits: Waits { lines: Vec::new() },
         };
@@ -101,6 +108,10 @@ impl Options {
             } else if argument == "every" {
                 // Every check of each rewrite, and no pair.
                 options.every = true;
+            } else if argument == "whole-failure" {
+                options.whole_failure = true;
+            } else if argument == "list-sites" {
+                options.listing = true;
             } else if argument == "brief" {
                 options.brief = true;
             } else if argument == "write-table" {
@@ -1204,7 +1215,9 @@ impl Met<'_> {
             return false;
         }
         let mut failure = format!("FAILED {} {rewrites}\n{}", self.name, compared.said());
-        if !self.options.brief {
+        if self.options.whole_failure {
+            failure.push_str(&compared.shown(&stage, self.before, self.statements));
+        } else if !self.options.brief {
             let mut checks = 0;
             let least = smallest(count, |chosen| {
                 checks += 1;
@@ -1328,6 +1341,9 @@ impl Original {
             let applied = met.outcome.applied.entry(rewrite.name()).or_insert((0, 0));
             applied.0 += found.len();
             applied.1 += usize::from(!found.is_empty());
+            if options.listing && !found.is_empty() {
+                eprintln!("site {} {name} {}", rewrite.name(), found.len());
+            }
             if options.pairs && !found.is_empty() {
                 let given = whole(&stage, rewrite, &found);
                 for &second in &options.rewrites {
