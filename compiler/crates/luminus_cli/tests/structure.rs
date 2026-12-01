@@ -2175,10 +2175,6 @@ const DECIDERS: &[Decider] = &[
                 "luminus_typing/src/quote.rs method case_written",
                 "a case written back, what it states, as many as the probe of a variable gives where its scrutinee is the variable of a motive",
             ),
-            (
-                "luminus_typing/src/quote.rs method sequence_from",
-                "the rest of a case that waits, written back as the branch of its constructor, what the rest states, as `case_written` writes a branch",
-            ),
         ],
     ),
     (
