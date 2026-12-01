@@ -1056,8 +1056,11 @@ impl<'s> TermBuilder<'s> {
     ) -> Inferable {
         let type_ = type_.into();
         assert!(
-            !matches!(primitive, Primitive::Array { .. } | Primitive::Sized),
-            "an array and a list of cells seen as one have parts that only check"
+            !matches!(
+                primitive,
+                Primitive::Array { .. } | Primitive::Sized | Primitive::Cast
+            ),
+            "an array, a list of cells seen as one and a cast have parts that only check"
         );
         let parts: Vec<Term> = parts.iter().map(|part| part.term()).collect();
         self.primitive_of(primitive, type_, &parts)
@@ -1136,10 +1139,7 @@ impl<'s> TermBuilder<'s> {
         let from = from.into();
         let to = to.into();
         let value = value.into();
-        Inferable::known(Term(
-            self.four(Tag::Cast, [from, to, proof.term(), value]),
-            0,
-        ))
+        self.primitive_of(Primitive::Cast, to, &[from, proof.term(), value])
     }
 
     /// The proof that a family, whose type the rules find, gives equal

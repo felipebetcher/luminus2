@@ -104,18 +104,17 @@ pub enum Tag {
     TupleType = 9,
     Tuple = 10,
     Projection = 11,
-    Cast = 12,
-    Ap = 13,
-    Number = 14,
-    List = 15,
-    Offset = 16,
-    Decided = 17,
-    Primitive = 18,
+    Ap = 12,
+    Number = 13,
+    List = 14,
+    Offset = 15,
+    Decided = 16,
+    Primitive = 17,
 }
 
 impl Tag {
     /// Every tag, by its number.
-    pub(crate) const ALL: [Self; 19] = [
+    pub(crate) const ALL: [Self; 18] = [
         Self::Variable,
         Self::Mention,
         Self::Sort,
@@ -128,7 +127,6 @@ impl Tag {
         Self::TupleType,
         Self::Tuple,
         Self::Projection,
-        Self::Cast,
         Self::Ap,
         Self::Number,
         Self::List,
@@ -329,6 +327,7 @@ pub(crate) fn pack_primitive(primitive: Primitive) -> [u32; 2] {
         Primitive::View => (5, 0, 0),
         Primitive::Viewed { into } => (6, u32::from(into), 0),
         Primitive::Tag => (7, 0, 0),
+        Primitive::Cast => (8, 0, 0),
     };
     assert!(
         number < 1 << (32 - PRIMITIVE_BITS),
@@ -356,7 +355,8 @@ pub(crate) fn unpack_primitive(word: u32, second: u32) -> Primitive {
         4 => Primitive::Sized,
         5 => Primitive::View,
         6 => Primitive::Viewed { into: number != 0 },
-        _ => Primitive::Tag,
+        7 => Primitive::Tag,
+        _ => Primitive::Cast,
     }
 }
 
@@ -565,12 +565,6 @@ impl Store {
             Tag::Projection => Form::Projection {
                 value: Inferable::known(term_at(0, 0)),
                 field: self.extra[start + 1],
-            },
-            Tag::Cast => Form::Cast {
-                from: term_at(0, 0),
-                to: term_at(1, 1),
-                proof: Inferable::known(term_at(2, 2)),
-                value: term_at(3, 3),
             },
             Tag::Ap => Form::Ap {
                 family: Inferable::known(term_at(0, 0)),

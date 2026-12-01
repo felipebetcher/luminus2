@@ -1265,7 +1265,7 @@ impl Freezer<'_> {
                     word(part, 0);
                 }
             }
-            Tag::Cast | Tag::Ap => {
+            Tag::Ap => {
                 for &part in &extra[..4] {
                     word(part, 0);
                 }
@@ -1586,7 +1586,7 @@ impl Freezer<'_> {
                 }
                 Node::new(Tag::Primitive, range, start as u32)?
             }
-            tag @ (Tag::Cast | Tag::Ap) => {
+            tag @ Tag::Ap => {
                 range = 0;
                 for &part in &extra[..4] {
                     let part = self.copied(piece, part, 0);
