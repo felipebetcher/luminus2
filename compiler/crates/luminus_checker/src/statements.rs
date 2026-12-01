@@ -588,12 +588,10 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
             value,
             exits,
         } => {
-            let others: Vec<(Node, Node)> = exits
-                .into_iter()
-                .flatten()
-                .filter_map(|branch| source.branch(branch))
-                .map(|branch| (branch.pattern, branch.body))
-                .collect();
+            let others = match exits {
+                Some(exits) => crate::rows::branches(source, exits),
+                None => Vec::new(),
+            };
             match source.pattern(pattern) {
                 Pattern::Binder {
                     name: Some(name),

@@ -102,7 +102,7 @@
 
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
-use luminus_reduced::{Children, Head, Name, Node, Pattern};
+use luminus_reduced::{Branch, Children, Head, Name, Node, Pattern, Statement};
 use luminus_rules::Nesting;
 use luminus_rules::terms::{ConstructorNumber, Inferable};
 use luminus_rules::{
@@ -162,6 +162,26 @@ struct Row {
     /// The names bound so far, each to a place.
     names: Vec<(Name, usize)>,
     gives: Gives,
+}
+
+impl Row {
+    /// The row a branch is, of a `match` or after `else`: its pattern to
+    /// test on the scrutinee, and its body.
+    fn of(branch: &Branch) -> Self {
+        Self {
+            tests: vec![Test::new(0, branch.pattern)],
+            names: Vec::new(),
+            gives: Gives::Body(branch.body),
+        }
+    }
+}
+
+/// The branches of a `match`, or after the `else` of a binding: the rows
+/// as written, of one form, read here for both. O(the branches).
+pub(crate) fn branches(statement: Statement<'_>, written: Children<'_>) -> Vec<Branch> {
+    written
+        .filter_map(|branch| statement.branch(branch))
+        .collect()
 }
 
 /// A pattern left to test on a place, and whether the name `as` gives
@@ -282,7 +302,7 @@ pub(crate) fn match_rows<'s>(
     check: &mut Walking<'s>,
     node: Node,
     scrutinee: Node,
-    branches: &[(Node, Node)],
+    branches: &[Branch],
     (root, value): (Typed<Inferable>, Value),
     address: Option<(Value, Value)>,
     expected: Expected,
@@ -314,14 +334,7 @@ pub(crate) fn match_rows<'s>(
         block: None,
         address,
     };
-    let written: Vec<Row> = branches
-        .iter()
-        .map(|&(pattern, body)| Row {
-            tests: vec![Test::new(0, pattern)],
-            names: Vec::new(),
-            gives: Gives::Body(body),
-        })
-        .collect();
+    let written: Vec<Row> = branches.iter().map(Row::of).collect();
     let shared = rows.shared(check, &written)?;
     if !shared.is_empty()
         && let Some(mut writing) = luminus_checker_tokens::in_front::take(check)
@@ -351,7 +364,7 @@ pub(crate) fn bind_rows<'s>(
     node: Node,
     scrutinee: Node,
     pattern: Node,
-    others: &[(Node, Node)],
+    others: &[Branch],
     (root, value): (Typed<Inferable>, Value),
 ) -> Stopping<()> {
     // The rows read the type of the value here (`luminus_checker_tokens`, `stages.rs`, `pattern_asks`).
@@ -386,11 +399,7 @@ pub(crate) fn bind_rows<'s>(
         names: Vec::new(),
         gives: Gives::Rest,
     }];
-    written.extend(others.iter().map(|&(pattern, body)| Row {
-        tests: vec![Test::new(0, pattern)],
-        names: Vec::new(),
-        gives: Gives::Body(body),
-    }));
+    written.extend(others.iter().map(Row::of));
     // The tree is walked once as it will be written: what the rest is
     // given, and the branches after `else` several leaves take, each
     // then one join point in front of the binding (`match_rows`).

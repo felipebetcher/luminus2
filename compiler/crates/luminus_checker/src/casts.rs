@@ -11,7 +11,7 @@
 //! `proof_casts.rs`, beside the walk of the branch.
 
 use luminus_checker_state::checker::Reading as _;
-use luminus_reduced::{Head, Node, Pattern};
+use luminus_reduced::{Branch, Head, Node, Pattern};
 use luminus_rules::{Expected, Typed, Value};
 
 use crate::expression::check_against;
@@ -35,13 +35,13 @@ use luminus_checker_tokens::proof_casts::cast_over;
 pub(crate) fn transport<'s>(
     check: &mut Walking<'s>,
     node: Node,
-    rows: &[(Node, Node)],
+    rows: &[Branch],
     (scrutinee_type, scrutinee_value): (Value, Value),
     asked: Expected,
 ) -> Stopping<Option<Typed>> {
     let expected = asked.type_();
     let statement = check.state.statement();
-    let [(pattern, body)] = rows else {
+    let [Branch { pattern, body }] = rows else {
         return Ok(None);
     };
     if !matches!(

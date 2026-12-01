@@ -2464,10 +2464,7 @@ pub(crate) fn match_on<'s>(
     };
     let scrutinee_type = typed.type_();
     let statement = check.state.statement();
-    let rows: Vec<(Node, Node)> = branches
-        .filter_map(|branch| statement.branch(branch))
-        .map(|branch| (branch.pattern, branch.body))
-        .collect();
+    let rows = crate::rows::branches(statement, branches);
     // A rule that reads the motive before its branches reads it decided.
     if check.reads_motive(scrutinee_type)? {
         let ends = crate::writes::ends_at(check, node);
