@@ -2966,8 +2966,8 @@ const BOUNDARIES: &[(&str, &[(&str, &str)])] = &[
                 "a read is bound in front, a statement of its own (`language/syntax.md`, Blocks)",
             ),
             (
-                "luminus_checker/src/expression.rs free case_on",
-                "the rows of a `match` or of a binding by a pattern take the scrutinee apart where it stands, and what follows reads what they take apart",
+                "luminus_checker/src/ends.rs method boundary",
+                "the end of a statement, read off what it settled (`Settled`): the rows of a `match` or of a binding by a pattern take the scrutinee apart there, and what follows reads what they take apart",
             ),
         ],
     ),

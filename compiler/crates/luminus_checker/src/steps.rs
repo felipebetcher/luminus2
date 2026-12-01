@@ -69,7 +69,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_reduced::{Children, Expression, LiteralKind, Name, Node};
 use luminus_rules::Nesting;
 use luminus_rules::terms::{Read as _, Unknown};
-use luminus_rules::{Expected, Refusal, Subject, Typed, Value};
+use luminus_rules::{Expected, Refusal, Subject, Typed};
 
 use crate::expression::{call, check_against, match_on, project};
 use crate::layer::Walking;
@@ -100,13 +100,13 @@ pub(crate) enum Step<'s> {
         subject: Subject,
         entries: Children<'s>,
     },
-    /// A `match` on a scrutinee that is walked: its term, its type and
-    /// its value.
+    /// A `match` on a scrutinee that is walked and whose statement is
+    /// settled: its term, its type and its value.
     Match {
         node: Node,
         scrutinee: Node,
         branches: Children<'s>,
-        value: (Typed<luminus_rules::terms::Inferable>, Value),
+        value: crate::ends::Settled<crate::expression::Scrutinee>,
         expected: Expected,
     },
     /// An end of a `match` whose ends meet, which gives its value or its

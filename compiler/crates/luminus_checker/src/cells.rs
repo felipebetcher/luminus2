@@ -480,9 +480,10 @@ pub(crate) fn end<'s>(check: &mut Walking<'s>, node: Node, at: Local, cell: Cell
             ],
         )
     };
-    let since = luminus_checker_asking::unify::Since::begin(check);
-    crate::statements::bind_walked(check, node, &mut walk)?;
-    crate::ends::settle_statement(check, since)
+    crate::ends::settled(check, |check| {
+        crate::statements::bind_walked(check, node, &mut walk)
+    })?;
+    Ok(())
 }
 
 /// The cell at `at` is ended on every path from here: it is no cell

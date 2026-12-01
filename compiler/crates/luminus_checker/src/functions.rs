@@ -36,14 +36,13 @@ use luminus_rules::terms::{Kind, Unknown};
 use luminus_rules::{Asked, AwaitedBody, AwaitedSignature, Expected, Fresh, Refusal, Typed, Value};
 
 use crate::call::{Callee, Entries, One, read_entries};
-use crate::ends::settle_statement;
+use crate::ends::Unsettled;
 use crate::expression::written_type;
 use crate::layer::Walking;
 use crate::signatures::binders_to;
 use crate::statements::unit_typed;
 use luminus_checker_asking::function_drivers::Item;
 use luminus_checker_asking::function_drivers::{argument_holes, driven, of_signature};
-use luminus_checker_asking::unify::Since;
 use luminus_checker_report::blame::text;
 use luminus_checker_state::checker::{Reading as _, Refused, Stop, Stopping, node as at_node};
 use luminus_checker_tokens::checked::stand_at;
@@ -102,8 +101,8 @@ pub(crate) struct Signature {
     type_: Value,
     /// Its binders as its rule sees them, those it closes over first.
     binders: Vec<Item>,
-    /// Where its statement began, for what it leaves open.
-    since: Since,
+    /// Its statement, which ends before its body reads it.
+    unsettled: Unsettled,
 }
 
 impl Signature {
@@ -112,11 +111,22 @@ impl Signature {
         self.type_
     }
 
-    /// Fills what the signature leaves open, as at the end of a statement.
-    pub(crate) fn settle(&mut self, check: &mut Walking<'_>) -> Stopping<()> {
-        settle_statement(check, self.since)?;
-        self.since = Since::begin(check);
-        Ok(())
+    /// Fills what the signature leaves open, as at the end of a statement,
+    /// and begins another for what is read of it next.
+    pub(crate) fn settled(self, check: &mut Walking<'_>) -> Stopping<Self> {
+        let Self {
+            typed,
+            type_,
+            binders,
+            unsettled,
+        } = self;
+        unsettled.settle(check, ())?;
+        Ok(Self {
+            typed,
+            type_,
+            binders,
+            unsettled: Unsettled::begin(check),
+        })
     }
 
     /// The signature as that of a member of its own over the locals of the
@@ -132,8 +142,17 @@ impl Signature {
         closed: Vec<Item>,
         awaited: AwaitedSignature,
     ) -> Stopping<Self> {
-        let since = Since::begin(check);
-        check.given_up(self.typed);
+        let unsettled = Unsettled::begin(check);
+        let Self {
+            typed: read,
+            type_: read_type,
+            binders: read_binders,
+            unsettled: read_unsettled,
+        } = self;
+        // The statement of the signature read where the function is
+        // written gives way to this one, which reads it again.
+        read_unsettled.left_open();
+        check.given_up(read);
         let mut binders = Vec::with_capacity(closed.len());
         for item in &closed {
             let Item::Closed(index, _) = *item else {
@@ -147,15 +166,15 @@ impl Signature {
                 constant,
             });
         }
-        let typed = check.written_over_locals(self.type_, &binders, awaited)?;
+        let typed = check.written_over_locals(read_type, &binders, awaited)?;
         let type_ = check.value(&typed)?;
         let mut items = closed;
-        items.extend(self.binders);
+        items.extend(read_binders);
         Ok(Self {
             typed,
             type_,
             binders: items,
-            since,
+            unsettled,
         })
     }
 }
@@ -235,7 +254,7 @@ pub(crate) fn signature(
     kind: Option<Kind>,
     awaited: Option<AwaitedSignature>,
 ) -> Stopping<Signature> {
-    let since = Since::begin(check);
+    let unsettled = Unsettled::begin(check);
     let mut binders = Vec::new();
     let typed = luminus_rules::Typing::part_apart(check, |check| {
         let (typed, read) = signature_walked(check, node, kind, awaited)?;
@@ -248,7 +267,7 @@ pub(crate) fn signature(
         typed,
         type_,
         binders,
-        since,
+        unsettled,
     })
 }
 
@@ -363,25 +382,33 @@ pub(crate) fn function_read<'s>(
         typed: signature,
         type_,
         binders,
-        since,
+        unsettled,
     } = signature;
     let depth = check.state.scope().len();
     // `self` inside a function written in a body is no name of the
     // definition around it, and names it again once the function ends.
     let outer_self = check.state.self_value();
     let declare_none = !matches!(before, Before::Declare(_) | Before::Settled(_));
-    match before {
-        Before::Declare(declare) => declare(check, &signature)?,
-        Before::Settled(declare) => {
-            settle_statement(check, since)?;
+    // The body reads the signature only once its statement is settled.
+    let signature = match before {
+        // The member is told its type where its definition finishes, which
+        // ends every statement of it (`definition.rs`).
+        Before::Declare(declare) => {
+            unsettled.left_open();
             declare(check, &signature)?;
+            signature
+        }
+        Before::Settled(declare) => {
+            let signature = unsettled.settle(check, signature)?.walked();
+            declare(check, &signature)?;
+            signature
         }
         Before::Expected(expected) => {
             compared_ahead(check, type_, expected)?;
-            settle_statement(check, since)?;
+            unsettled.settle(check, signature)?.walked()
         }
-        Before::Nothing => settle_statement(check, since)?,
-    }
+        Before::Nothing => unsettled.settle(check, signature)?.walked(),
+    };
     if declare_none && check.of_statement.self_function != Some(node) {
         check.state.name_self_value(None);
     }

@@ -84,6 +84,7 @@ use luminus_rules::{
 use crate::call::{Callee, Entries, One, argument, hole, read_entries};
 use crate::casts::transport;
 use crate::constructors::{construct, construct_numbered, former_applied};
+use crate::ends::Settled;
 use crate::front::{self, named};
 use crate::functions::{Awaited, Before, function, lambda};
 use crate::layer::Walking;
@@ -2341,9 +2342,8 @@ fn match_<'s>(
         .clone()
         .find_map(|branch| check.state.statement().branch(branch))
         .map(|branch| branch.pattern);
-    let typed = scrutinee_walked(check, scrutinee, first)?;
-    let value = check.value(&typed)?;
-    match_on(check, node, scrutinee, branches, (typed, value), expected)
+    let walked = scrutinee_walked(check, scrutinee, first)?;
+    match_on(check, node, scrutinee, branches, walked, expected)
 }
 
 /// The walk of the scrutinee of a `match`, or of the value of a binding
@@ -2359,23 +2359,32 @@ fn match_<'s>(
 /// fixes where it ends is fixed before the rows take it apart, the
 /// requests that wait for that end, the defaults, and a lambda that
 /// waited for its statement with its environment (Lambdas). So the rows
-/// of a `match` read the value as the rest of a binding does.
+/// of a `match` read the value as the rest of a binding does: what they
+/// take is `Settled`. The answer is the scrutinee named, and its value.
 pub(crate) fn scrutinee_walked<'s>(
     check: &mut Walking<'s>,
     scrutinee: Node,
     first: Option<Node>,
-) -> Stopping<Typed<luminus_rules::terms::Inferable>> {
+) -> Stopping<Settled<Scrutinee>> {
     let path = refined_path(check, scrutinee)?;
     let began = check.began();
-    let since = luminus_checker_asking::unify::Since::begin(check);
-    let walked = luminus_rules::Typing::part_apart(check, |check| match (path, first) {
-        (Some(field), _) => Ok::<_, Stop>(check.variable(Fresh::NEW, field)?),
-        (None, Some(pattern)) => crate::statements::taken_apart(check, scrutinee, pattern),
-        (None, None) => infer(check, scrutinee),
+    let walked = crate::ends::settled(check, |check| {
+        luminus_rules::Typing::part_apart(check, |check| match (path, first) {
+            (Some(field), _) => Ok::<_, Stop>(check.variable(Fresh::NEW, field)?),
+            (None, Some(pattern)) => crate::statements::taken_apart(check, scrutinee, pattern),
+            (None, None) => infer(check, scrutinee),
+        })
     })?;
-    crate::ends::settle_statement(check, since)?;
-    front::named_with_its_type(check, scrutinee, began, walked)
+    walked.and_then(|walked| {
+        let named = front::named_with_its_type(check, scrutinee, began, walked)?;
+        let value = check.value(&named)?;
+        Ok((named, value))
+    })
 }
+
+/// The scrutinee of a `match` or of a binding by a pattern, walked and
+/// named: its part and its value.
+pub(crate) type Scrutinee = (Typed<luminus_rules::terms::Inferable>, Value);
 
 /// A scrutinee written as fields of records from a local with no value,
 /// opened in front of the statement in work a record at a time (`syntax.md`,
@@ -2449,10 +2458,11 @@ pub(crate) fn match_on<'s>(
     node: Node,
     scrutinee: Node,
     branches: Children<'s>,
-    (typed, scrutinee_value): (Typed<luminus_rules::terms::Inferable>, Value),
+    walked: Settled<Scrutinee>,
     expected: Expected,
 ) -> Stopping<Typed> {
-    let scrutinee_type = typed.type_();
+    let (typed, scrutinee_value) = walked.get();
+    let (scrutinee_type, scrutinee_value) = (typed.type_(), *scrutinee_value);
     let rows = crate::rows::branches(check.state.statement(), branches);
     // A split reads the type of the scrutinee, and one that takes it
     // apart by its constructors asks each whether it fits the value
@@ -2476,14 +2486,20 @@ pub(crate) fn match_on<'s>(
             node,
             scrutinee,
             branches,
-            value: (typed, scrutinee_value),
+            value: walked,
             expected,
         };
         return postpone(check, step, Some(expected), on, at_node(node));
     }
-    let value = (typed, scrutinee_value);
-    case_on(check, (node, scrutinee), &rows, None, value, Some(expected))?
-        .ok_or(luminus_rules::Wrong::malformed().into())
+    case_on(
+        check,
+        (node, scrutinee),
+        &rows,
+        None,
+        walked,
+        Some(expected),
+    )?
+    .ok_or(luminus_rules::Wrong::malformed().into())
 }
 
 /// The rule of a `match`, or of a binding by a pattern, once its
@@ -2492,13 +2508,15 @@ pub(crate) fn match_on<'s>(
 /// the block (`rest`, with the sequence of the block), and its other rows
 /// are the branches after `else` (`language/syntax.md`, Patterns in a
 /// binding). The answer is the term of a `match`, and none for a
-/// binding, whose statements are in the sequence of the block.
+/// binding, whose statements are in the sequence of the block. The rows
+/// take the scrutinee apart only once its statement is settled
+/// (`scrutinee_walked`).
 pub(crate) fn case_on<'s>(
     check: &mut Walking<'s>,
     (node, scrutinee): (Node, Node),
     rows: &[luminus_reduced::Branch],
     rest: Option<Node>,
-    (typed, scrutinee_value): (Typed<luminus_rules::terms::Inferable>, Value),
+    walked: Settled<Scrutinee>,
     expected: Option<Expected>,
 ) -> Stopping<Option<Typed>> {
     let statement = check.state.statement();
@@ -2508,26 +2526,27 @@ pub(crate) fn case_on<'s>(
             Some(_) => "syntax.md#blocks",
             None => "syntax.md#match",
         };
-        let value = (typed, scrutinee_value);
         let at = (node, scrutinee, section);
-        return crate::rows::written(check, at, rows, rest, value, None, expected);
+        return crate::rows::written(check, at, rows, rest, walked, None, expected);
     }
-    // The rows read the type of the scrutinee here, whose head waits no
-    // longer (`luminus_checker_tokens`, `stages.rs`, `pattern_asks`).
-    let at = luminus_checker_tokens::stages::Boundary::statement_ends();
-    luminus_checker_tokens::stages::pattern_asks(check, at, typed.type_())?;
+    // The rows read the type of the scrutinee here, where its statement
+    // ended, whose head waits no longer (`luminus_checker_tokens`,
+    // `stages.rs`, `pattern_asks`).
+    let at = walked.boundary();
+    luminus_checker_tokens::stages::pattern_asks(check, at, walked.get().0.type_())?;
     // A `match` on an address takes apart the value in the cell, read for
     // its tag (`tags.rs`).
-    let (typed, scrutinee_value, address) = match crate::tags::in_cell(check, scrutinee, &typed)? {
-        Some((tag, value)) => {
-            let address = (check.value(&typed)?, typed.type_());
+    let mut address = None;
+    let walked = match crate::tags::in_cell(check, scrutinee, &walked.get().0)? {
+        Some((tag, value)) => walked.and_then(|(typed, _)| {
+            address = Some((check.value(&typed)?, typed.type_()));
             check.given_up(typed);
             let tag = luminus_checker_tokens::checked::inferred_here(check, tag)?;
-            (tag, value, Some(address))
-        }
-        None => (typed, scrutinee_value, None),
+            Ok((tag, value))
+        })?,
+        None => walked,
     };
-    let scrutinee_type = typed.type_();
+    let (scrutinee_type, scrutinee_value) = (walked.get().0.type_(), walked.get().1);
     // The ends of a binding are those of its block, whose value a branch
     // after `else` gives.
     let ends = match rest {
@@ -2545,7 +2564,7 @@ pub(crate) fn case_on<'s>(
     {
         // The cast holds the proof as its value written back, where
         // nothing is counted: the walk of the scrutinee stands nowhere.
-        check.given_up(typed);
+        check.given_up(walked.walked().0);
         return Ok(Some(cast));
     }
     // The branches after `else` give the value of the block, and a proof
@@ -2562,13 +2581,12 @@ pub(crate) fn case_on<'s>(
         }
         None => "syntax.md#match",
     };
-    let value = (typed, scrutinee_value);
     crate::rows::written(
         check,
         (node, scrutinee, section),
         rows,
         rest,
-        value,
+        walked,
         address,
         expected,
     )

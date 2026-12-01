@@ -335,9 +335,9 @@ pub(crate) fn close<'s>(
                 let mut walk = move |check: &mut Walking<'s>| {
                     crate::refreezing::frozen_again(check, node, thawed.address, thawed.former)
                 };
-                let since = luminus_checker_asking::unify::Since::begin(check);
-                crate::statements::bind_walked(check, node, &mut walk)?;
-                crate::ends::settle_statement(check, since)?;
+                crate::ends::settled(check, |check| {
+                    crate::statements::bind_walked(check, node, &mut walk)
+                })?;
             }
             Ending::Cell(cell) => crate::cells::end(check, node, local, cell)?,
         }
@@ -468,10 +468,10 @@ fn name(check: &mut Walking<'_>, value: Option<Node>, type_: Option<Value>) -> S
     };
     // What the value's statement leaves open is answered before the
     // scope it reads closes.
-    let since = luminus_checker_asking::unify::Since::begin(check);
-    let named = crate::statements::bind_unnamed(check, value, type_)?;
-    crate::ends::settle_statement(check, since)?;
-    match named {
+    let named = crate::ends::settled(check, |check| {
+        crate::statements::bind_unnamed(check, value, type_)
+    })?;
+    match named.walked() {
         Value::Local(local) => Ok(Given::Named(local)),
         _ => Err(luminus_rules::Wrong::malformed().into()),
     }

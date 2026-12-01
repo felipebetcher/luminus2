@@ -112,7 +112,8 @@ use luminus_rules::{
 };
 
 use crate::call::{Entries, One, read_entries};
-use crate::expression::{builds, call_with, check_against};
+use crate::ends::Settled;
+use crate::expression::{Scrutinee, builds, call_with, check_against};
 use crate::layer::Walking;
 use luminus_checker_asking::heads::Handed;
 use luminus_checker_asking::operands::Operand;
@@ -320,18 +321,19 @@ enum Toward {
 /// scrutinee walked: each branch a row with its body, and for a binding
 /// its pattern first, a row that goes on with the rest of the block
 /// (`rest`, its pattern), written into the sequence of the block in
-/// front. `section` is that
-/// of the rule of the form. The answer is the term of a `match`, and none
-/// for a binding: its statements are in the sequence of the block.
+/// front, once the statement of the scrutinee is settled. `section` is
+/// that of the rule of the form. The answer is the term of a `match`, and
+/// none for a binding: its statements are in the sequence of the block.
 pub(crate) fn written<'s>(
     check: &mut Walking<'s>,
     (node, scrutinee, section): (Node, Node, &'static str),
     branches: &[Branch],
     rest: Option<Node>,
-    (root, value): (Typed<Inferable>, Value),
+    walked: Settled<Scrutinee>,
     address: Option<(Value, Value)>,
     expected: Option<Expected>,
 ) -> Stopping<Option<Typed>> {
+    let (root, value) = walked.walked();
     // A part the ends leave different is read back over a scrutinee that
     // is a variable (`meetings.rs`, `read_back`).
     if let Value::Local(variable) = value
@@ -1511,10 +1513,10 @@ impl Rows {
         let function = check.variable(Fresh::NEW, local)?;
         // The facts of the path, which the call leaves out, are proved
         // here, where the hypotheses of the path are in scope.
-        let since = luminus_checker_asking::unify::Since::begin(check);
-        let called = call_with(check, body, function, subject, operands, None)?;
-        crate::ends::settle_statement(check, since)?;
-        luminus_checker_tokens::checked::checked(check, body, called, expected)
+        let called = crate::ends::settled(check, |check| {
+            call_with(check, body, function, subject, operands, None)
+        })?;
+        luminus_checker_tokens::checked::checked(check, body, called.walked(), expected)
     }
 
     /// What each body of the rows, and the rest, is reached by, where one

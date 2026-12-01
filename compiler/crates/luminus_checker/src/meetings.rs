@@ -752,15 +752,13 @@ fn named_value(
     value: Option<Node>,
     asked: Expected,
 ) -> Stopping<crate::paths::Given> {
-    let since = luminus_checker_asking::unify::Since::begin(check);
-    let named = match value {
-        Some(value) => crate::statements::bind_unnamed(check, value, Some(asked.type_()))?,
+    let named = crate::ends::settled(check, |check| match value {
+        Some(value) => crate::statements::bind_unnamed(check, value, Some(asked.type_())),
         None => crate::statements::bind_walked_value(check, node, &mut |check| {
             crate::statements::block_value(check, node, None, Some(asked))
-        })?,
-    };
-    crate::ends::settle_statement(check, since)?;
-    match named {
+        }),
+    })?;
+    match named.walked() {
         Value::Local(local) => Ok(crate::paths::Given::Named(local)),
         _ => Err(luminus_rules::Wrong::malformed().into()),
     }

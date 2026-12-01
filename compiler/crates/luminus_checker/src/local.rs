@@ -134,8 +134,7 @@ pub(crate) enum Function {
 /// signature once what it leaves open is filled. A function type is a
 /// type, and no member. O(the binders), beside the walk of the signature.
 pub(crate) fn read(check: &mut Walking<'_>, node: Node) -> Stopping<Function> {
-    let mut signature = crate::functions::signature(check, node, None, None)?;
-    signature.settle(check)?;
+    let signature = crate::functions::signature(check, node, None, None)?.settled(check)?;
     let chooses =
         runs_in_checker(check, node) || check.type_chooses_at_compile_time(signature.type_())?;
     Ok(match chooses {

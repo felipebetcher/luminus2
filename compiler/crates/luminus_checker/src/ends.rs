@@ -2,6 +2,19 @@
 //! again, the stages run over what the statement left open, and a walk
 //! that can choose for itself does (`settle_statement`).
 //!
+//! **A statement is settled before what it walked is read.** A statement
+//! begun is an `Unsettled`, which only `Unsettled::begin` makes and its
+//! end takes, once; the end hands on what the statement walked as a
+//! `Settled`, which nothing else makes. So the order is in the types: a
+//! step that reads a value as its statement left it, as the rows of a
+//! `match` take their scrutinee apart (`expression.rs`, `case_on`), takes a
+//! `Settled`, and no path hands it one whose end did not run. Most
+//! statements are walked and ended in one place, by the bracket
+//! `settled`; a signature holds its `Unsettled` until the body reads it
+//! (`functions.rs`, `Signature`). This is evidence of a fact that does
+//! not go back, as rustc's `ErrorGuaranteed`: an attempt given up takes
+//! back the value with its statement.
+//!
 //! When a definition ends, each comparison still owed is asked once
 //! more with two calls of one definition compared by their arguments
 //! (`language/syntax.md`, Unification), under a checkpoint; one the
@@ -80,13 +93,87 @@ use luminus_checker_report::blame::{open_message, open_section};
 use luminus_checker_state::checker::Stopping;
 use luminus_checker_state::unknowns::Purpose;
 use luminus_checker_tokens::stages::{
-    Ending, Over, ask_at_last, propositions_with_unknowns, stages,
+    Boundary, Ending, Over, ask_at_last, propositions_with_unknowns, stages,
 };
 use luminus_diagnostics::{Code, Message};
 use luminus_names::names::{At, Place};
 use luminus_reduced::Expression;
 use luminus_rules::Value;
 use luminus_rules::terms::Read as _;
+
+/// Walks `walk` as a statement of its own and ends it (`Unsettled`): what
+/// it walked comes out only once the statement is settled.
+pub(crate) fn settled<'s, T>(
+    check: &mut Walking<'s>,
+    walk: impl FnOnce(&mut Walking<'s>) -> Stopping<T>,
+) -> Stopping<Settled<T>> {
+    let unsettled = Unsettled::begin(check);
+    let walked = walk(check)?;
+    unsettled.settle(check, walked)
+}
+
+/// A statement begun whose end has not run: where it began among the
+/// unknowns and the walks. Only `begin` makes one, and `settle` takes it,
+/// so a statement is ended once; it is not `Clone`. One dropped leaves
+/// its unknowns to the end of the statement around it, or of the
+/// definition.
+#[must_use = "a statement begun is ended by `settle`"]
+pub(crate) struct Unsettled {
+    since: Since,
+}
+
+impl Unsettled {
+    /// A statement that begins where the walk stands.
+    pub(crate) fn begin(check: &mut Walking<'_>) -> Self {
+        Self {
+            since: Since::begin(check),
+        }
+    }
+
+    /// Ends the statement and hands on what it walked, which nothing could
+    /// read as settled before.
+    pub(crate) fn settle<T>(self, check: &mut Walking<'_>, walked: T) -> Stopping<Settled<T>> {
+        settle_statement(check, self.since)?;
+        Ok(Settled(walked))
+    }
+
+    /// Leaves what the statement made to the end around it, of the
+    /// statement it is in or of the definition, which settles it there.
+    pub(crate) fn left_open(self) {}
+}
+
+/// What a statement walked, once the end of that statement ran: what it
+/// fixes where it ends (the requests that wait for that end, the
+/// defaults, a lambda's environment) is fixed in it. Only `Unsettled::settle`
+/// makes one, so a step that takes one, as the rows of a `match` take the
+/// scrutinee (`expression.rs`, `case_on`), cannot be handed a value whose
+/// statement is still open.
+pub(crate) struct Settled<T>(T);
+
+impl<T> Settled<T> {
+    /// What the statement walked.
+    pub(crate) fn walked(self) -> T {
+        self.0
+    }
+
+    /// What the statement walked, read where it stands.
+    pub(crate) fn get(&self) -> &T {
+        &self.0
+    }
+
+    /// What is read of the value after its statement ended, which is
+    /// settled as the value is.
+    pub(crate) fn and_then<U>(self, read: impl FnOnce(T) -> Stopping<U>) -> Stopping<Settled<U>> {
+        read(self.0).map(Settled)
+    }
+
+    /// The end of the statement, where a step that reads the value may
+    /// force what it waits on (`luminus_checker_tokens`, `stages.rs`,
+    /// `Boundary`).
+    pub(crate) fn boundary(&self) -> Boundary {
+        Boundary::statement_ends()
+    }
+}
 
 /// Ends a statement: what woke is asked again, and then the stages are
 /// run over the unknowns the statement made that are still open
@@ -95,17 +182,17 @@ use luminus_rules::terms::Read as _;
 ///
 /// A later statement never changes what a default gave, since it meets
 /// the equation, and an unknown that no stage fills stays open for a
-/// later statement to fix, until the definition ends. `since` is what
-/// `Statement::begin` answered when the statement began. Each unknown
+/// later statement to fix, until the definition ends. `since` is where
+/// the statement began. Each unknown
 /// and each walk is looked at once, by the innermost statement around
 /// it: O(those the statement made) for each stage, beside what each
 /// solution wakes.
-pub(crate) fn settle_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
+fn settle_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
     at_an_end(check, |check| settled_statement(check, since))
 }
 
 /// `settle_statement`, where held wakes are taken up.
-pub(crate) fn settled_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
+fn settled_statement(check: &mut Walking<'_>, since: Since) -> Stopping<()> {
     drain(check)?;
     stages(check, Over::Unsettled(since.unknowns), Ending::Statement)?;
     propositions_with_unknowns(check, since.unknowns)?;
@@ -131,7 +218,7 @@ pub(crate) fn settled_statement(check: &mut Walking<'_>, since: Since) -> Stoppi
 }
 
 /// `finish`, where held wakes are taken up.
-pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
+fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     settle_statement(check, Since::WHOLE)?;
     // The literals are decided first: a number that still waits on its
     // type is of the numbers the checker reasons with, where nothing

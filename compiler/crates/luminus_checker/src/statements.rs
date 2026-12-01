@@ -30,7 +30,7 @@ use luminus_reduced::{Children, Expression, Head, Name, Node, Pattern, Statement
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 
 use crate::constructors::marked_type;
-use crate::ends::settle_statement;
+use crate::ends::{Settled, settled};
 use crate::expression::{check_against, infer, not_built, operand, written_type};
 use crate::layer::Walking;
 use crate::paths::{Closing, Leaves, leave};
@@ -143,10 +143,11 @@ fn block_in<'s>(
     if !owed.is_empty() {
         let begun = check.statement_depth();
         statement_begins(check, begun, false);
-        let since = Since::begin(check);
-        walked = crate::places::binder_cells(check, node, &owed)
-            .and_then(|()| settle_statement(check, since))
-            .map_err(|stop| luminus_checker_report::blame::blame_ended(check, stop, at_node(node)));
+        walked = settled(check, |check| {
+            crate::places::binder_cells(check, node, &owed)
+        })
+        .map(Settled::walked)
+        .map_err(|stop| luminus_checker_report::blame::blame_ended(check, stop, at_node(node)));
     }
     for item in items {
         if walked.answer().is_none() {
@@ -155,9 +156,8 @@ fn block_in<'s>(
         let first = check.state.scope().len();
         let begun = check.statement_depth();
         statement_begins(check, begun, false);
-        let since = Since::begin(check);
-        walked = statement(check, item)
-            .and_then(|()| settle_statement(check, since))
+        walked = settled(check, |check| statement(check, item))
+            .map(Settled::walked)
             // What lives for the statement, an access a fact thawed and
             // the cell of a value in no place, ends with it, as on a path
             // that leaves it before (`paths.rs`).
@@ -549,8 +549,7 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                 _ => {
                     // The binding is the `match` whose first row goes on
                     // with the rest of the block (`expression.rs`, `case_on`).
-                    let typed = crate::expression::scrutinee_walked(check, value, Some(pattern))?;
-                    let scrutinee = check.value(&typed)?;
+                    let walked = crate::expression::scrutinee_walked(check, value, Some(pattern))?;
                     let mut writing = writing(check)?;
                     writing.new_statement();
                     luminus_checker_tokens::in_front::put(check, writing);
@@ -559,7 +558,7 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                         (item, value),
                         &others,
                         Some(pattern),
-                        (typed, scrutinee),
+                        walked,
                         None,
                     )
                     .map(|_| ())
@@ -918,15 +917,16 @@ pub(crate) fn bind_with<'s>(
     let constant = constant && check.position_here().in_code();
     // The declared type is filled as at the end of a statement before
     // the value is read against it, as a signature is.
-    let since = Since::begin(check);
-    let declaring = check.bind_type(Fresh::NEW, mark, constant);
-    let written = match declared {
-        Some(Declared::Written(type_node)) => Some(written_type(check, type_node)?),
-        Some(Declared::Of(type_, _)) => Some(check.written_typed(type_)?),
-        Some(Declared::Held(_)) | None => None,
-    };
-    let binding = declaring.answer(check, written)?;
-    settle_statement(check, since)?;
+    let binding = settled(check, |check| {
+        let declaring = check.bind_type(Fresh::NEW, mark, constant);
+        let written = match declared {
+            Some(Declared::Written(type_node)) => Some(written_type(check, type_node)?),
+            Some(Declared::Of(type_, _)) => Some(check.written_typed(type_)?),
+            Some(Declared::Held(_)) | None => None,
+        };
+        Ok(declaring.answer(check, written)?)
+    })?
+    .walked();
     check.statements_made += 1;
     let open = luminus_checker_tokens::in_front::OpenStatement(check.statements_made);
     check.push_frame(open);

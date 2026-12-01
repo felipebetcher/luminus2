@@ -1629,84 +1629,86 @@ fn entry_invariants<'s>(
     let count = written.len() + invariants.len();
     // The tuple's type, and the tuple, are settled before the body: what
     // waits in them is taken up here.
-    let since = luminus_checker_asking::unify::Since::begin(check);
-    let typed = luminus_checker_asking::function_drivers::tuple_type_driven(
-        check,
-        count,
-        |check, position, _| match written.get(position) {
-            Some(name) => {
-                let type_ = type_of(check, name)?;
-                let type_ = rebinding.written(check, type_, level, position)?;
-                let name = Some(check.rules.name(name));
-                Ok(BinderPart {
-                    name,
-                    mark: Some(luminus_rules::terms::Class::Ghost),
-                    constant: false,
-                    type_,
-                })
-            }
-            None => {
+    let settled = crate::ends::settled(check, |check| {
+        let typed = luminus_checker_asking::function_drivers::tuple_type_driven(
+            check,
+            count,
+            |check, position, _| match written.get(position) {
+                Some(name) => {
+                    let type_ = type_of(check, name)?;
+                    let type_ = rebinding.written(check, type_, level, position)?;
+                    let name = Some(check.rules.name(name));
+                    Ok(BinderPart {
+                        name,
+                        mark: Some(luminus_rules::terms::Class::Ghost),
+                        constant: false,
+                        type_,
+                    })
+                }
+                None => {
+                    let at = position - written.len();
+                    let part = source.binder(check, at)?;
+                    invariant_erased(check, &part, invariants[at])?;
+                    Ok(part)
+                }
+            },
+            |check, position, _, asked| match position.checked_sub(written.len()) {
+                None => Ok(DefaultPart::Written),
+                Some(at) => Ok(match source.default(check, at, asked)? {
+                    DefaultPart::Written => DefaultPart::Found,
+                    other => other,
+                }),
+            },
+            |check, position, local| match written.get(position) {
+                Some(name) => {
+                    let mark = Some(luminus_rules::terms::Class::Ghost);
+                    check.state.enter_marked(Some(*name), local, mark);
+                }
+                None => source.bound(check, position - written.len(), local),
+            },
+        );
+        let typed = typed?;
+        let shape = check.value(&typed)?;
+        let expected = check.as_expected(&typed)?;
+        let whole = crate::statements::bind_walked_value(check, node, &mut |check| {
+            let weak = check.weak_head(expected.type_())?;
+            let telescope = check.open(weak)?;
+            let signs = check.signature(&telescope)?;
+            let left_out: Vec<bool> = (0..count)
+                .map(|position| position >= written.len())
+                .collect();
+            let last = luminus_checker_tokens::given_last(check, &telescope, &left_out)?;
+            let step = check.tuple(Fresh::NEW, expected, count)?;
+            luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
+                let position = parameter.position;
+                if let Some(name) = written.get(position) {
+                    let part = current(check, name)?;
+                    return luminus_checker_tokens::checked::checked(
+                        check,
+                        node,
+                        part,
+                        parameter.expected,
+                    )
+                    .map(luminus_checker_tokens::checked::Answer::from);
+                }
+                // What the thread owes is the token the entry found.
                 let at = position - written.len();
-                let part = source.binder(check, at)?;
-                invariant_erased(check, &part, invariants[at])?;
-                Ok(part)
-            }
-        },
-        |check, position, _, asked| match position.checked_sub(written.len()) {
-            None => Ok(DefaultPart::Written),
-            Some(at) => Ok(match source.default(check, at, asked)? {
-                DefaultPart::Written => DefaultPart::Found,
-                other => other,
-            }),
-        },
-        |check, position, local| match written.get(position) {
-            Some(name) => {
-                let mark = Some(luminus_rules::terms::Class::Ghost);
-                check.state.enter_marked(Some(*name), local, mark);
-            }
-            None => source.bound(check, position - written.len(), local),
-        },
-    );
-    let typed = typed?;
-    let shape = check.value(&typed)?;
-    let expected = check.as_expected(&typed)?;
-    let whole = crate::statements::bind_walked_value(check, node, &mut |check| {
-        let weak = check.weak_head(expected.type_())?;
-        let telescope = check.open(weak)?;
-        let signs = check.signature(&telescope)?;
-        let left_out: Vec<bool> = (0..count)
-            .map(|position| position >= written.len())
-            .collect();
-        let last = luminus_checker_tokens::given_last(check, &telescope, &left_out)?;
-        let step = check.tuple(Fresh::NEW, expected, count)?;
-        luminus_checker_tokens::checked::driven(check, last, step, |check, parameter| {
-            let position = parameter.position;
-            if let Some(name) = written.get(position) {
-                let part = current(check, name)?;
-                return luminus_checker_tokens::checked::checked(
-                    check,
-                    node,
-                    part,
-                    parameter.expected,
-                )
-                .map(luminus_checker_tokens::checked::Answer::from);
-            }
-            // What the thread owes is the token the entry found.
-            let at = position - written.len();
-            if let (Some(Item::Stated(..)), Some(held)) = (invariants.get(at), owed) {
-                let part = luminus_checker_tokens::moves::written(check, held)?;
-                return luminus_checker_tokens::checked::checked(
-                    check,
-                    node,
-                    part,
-                    parameter.expected,
-                )
-                .map(luminus_checker_tokens::checked::Answer::from);
-            }
-            crate::call::argument(check, node, None, parameter, &signs[position])
-        })
+                if let (Some(Item::Stated(..)), Some(held)) = (invariants.get(at), owed) {
+                    let part = luminus_checker_tokens::moves::written(check, held)?;
+                    return luminus_checker_tokens::checked::checked(
+                        check,
+                        node,
+                        part,
+                        parameter.expected,
+                    )
+                    .map(luminus_checker_tokens::checked::Answer::from);
+                }
+                crate::call::argument(check, node, None, parameter, &signs[position])
+            })
+        })?;
+        Ok((shape, whole))
     })?;
-    crate::ends::settle_statement(check, since)?;
+    let (shape, whole) = settled.walked();
     let Value::Local(whole) = whole else {
         return Err(luminus_rules::Wrong::malformed().into());
     };

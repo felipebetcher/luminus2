@@ -57,7 +57,9 @@ for. This crate shows the command what it calls and no more:
   `body_driven`).
 - `ends`: the end of a statement and of a definition: what woke asked
   again, the stages run, a walk that chooses for itself, and what is
-  still owed asked once more.
+  still owed asked once more; a statement begun (`Unsettled`), ended
+  once, and what it walked handed on only once it ended (`Settled`),
+  which a step that reads a value as its statement left it takes.
 - `environment`: the environment of a lambda (1.15): a binder of the
   type expected whose type is an unknown of a `tracked` sort left open
   when its statement ends, through which the body reads each token of
