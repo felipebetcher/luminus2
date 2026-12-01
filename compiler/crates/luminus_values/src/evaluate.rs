@@ -1739,7 +1739,7 @@ impl<'s> State<'s> {
             Form::Sequence { statements, result } => {
                 let frame = self.names(environment, statements.slots());
                 let sequence = (closure, statements, result);
-                return self.sequence_from(work, sequence, frame, 0, None, None, None);
+                return self.sequence_from(work, sequence, frame, 0, None, None);
             }
             Form::Number {
                 type_,
@@ -1979,7 +1979,7 @@ impl<'s> State<'s> {
                 };
                 let sequence = (closure, statements, result);
                 let taken = Some(value);
-                self.sequence_from(work, sequence, names, given, Some(cursor), taken, None)?
+                self.sequence_from(work, sequence, names, given, Some(cursor), taken)?
             }
             Pending::Forced { suspended, since } => {
                 self.region.keep_forced(suspended, value, since);
@@ -2113,11 +2113,9 @@ impl<'s> State<'s> {
     /// where it is known already, forced where the statement takes it
     /// apart. A statement whose value is not known waits for it on the
     /// machine's stack. A case that takes apart a value which waits stops
-    /// the sequence there, as a neutral; `stopped` is the sequence in the
-    /// region where it stopped at `cursor` before, which it stops at
-    /// again with nothing made. A case whose value is of a constructor
-    /// that is not its rest's ends the sequence in that branch.
-    #[allow(clippy::too_many_arguments)]
+    /// the sequence there, as a neutral. A case whose value is of a
+    /// constructor that is not its rest's ends the sequence in that
+    /// branch.
     fn sequence_from(
         &mut self,
         work: &TermBuilder<'s>,
@@ -2126,7 +2124,6 @@ impl<'s> State<'s> {
         mut given: u32,
         cursor: Option<u32>,
         mut taken: Option<Value>,
-        mut stopped: Option<crate::value::Closure>,
     ) -> Result<Control, Wrong> {
         let ClosureNode {
             instance,
@@ -2217,14 +2214,11 @@ impl<'s> State<'s> {
                     let (number, arguments) = match self.taken(work, value)? {
                         Some(taken) => taken,
                         None => {
-                            let stopped = match stopped.take() {
-                                Some(stopped) => stopped,
-                                None => self.region.closure(ClosureNode {
-                                    instance,
-                                    term,
-                                    environment: inside,
-                                }),
-                            };
+                            let stopped = self.region.closure(ClosureNode {
+                                instance,
+                                term,
+                                environment: inside,
+                            });
                             let waits = Elimination::Case(stopped, cursor.word());
                             return Ok(Control::Return(self.eliminated(value, waits)?));
                         }
@@ -2256,7 +2250,6 @@ impl<'s> State<'s> {
                     given += rest.hypotheses.len() as u32;
                 }
             }
-            stopped = None;
             cursor = next;
         }
         let result = result.ok_or(Wrong::malformed())?;
@@ -2271,11 +2264,14 @@ impl<'s> State<'s> {
     }
 
     /// A sequence that stopped at a case, taken up now that the value the
-    /// case takes apart is known: the names bound before the case are
-    /// copied into a frame of their own, since the frame they stand in
-    /// may be taken up again at another value. O(those names) beside the
-    /// statements that follow. A sequence with no names, a `match`, is
-    /// taken up where it stopped, with nothing made.
+    /// case takes apart is known. A value that is still of no constructor
+    /// leaves the case where it stopped, a neutral over that value, with
+    /// nothing of the sequence read or made: O(1). Otherwise the names
+    /// bound before the case are copied into a frame of their own, since
+    /// the frame they stand in may be taken up again at another value.
+    /// O(those names) beside the statements that follow. A sequence with
+    /// no names, a `match`, is taken up where it stopped, with nothing
+    /// made.
     fn sequence_taken_up(
         &mut self,
         work: &TermBuilder<'s>,
@@ -2283,6 +2279,10 @@ impl<'s> State<'s> {
         cursor: u32,
         value: Value,
     ) -> Result<Control, Wrong> {
+        if self.taken(work, value)?.is_none() {
+            let waits = Elimination::Case(stopped, cursor);
+            return Ok(Control::Return(self.eliminated(value, waits)?));
+        }
         let node = self.region.closures[stopped.0];
         let Form::Sequence { statements, result } = self.form(work, node.instance, node.term)
         else {
@@ -2290,8 +2290,7 @@ impl<'s> State<'s> {
         };
         if statements.slots() == 0 {
             let sequence = (node, statements, result);
-            let (taken, stopped) = (Some(value), Some(stopped));
-            return self.sequence_from(work, sequence, None, 0, Some(cursor), taken, stopped);
+            return self.sequence_from(work, sequence, None, 0, Some(cursor), Some(value));
         }
         let given = self.names_before(work, node, cursor)?;
         // The environment of the names bound before is the frame of the
@@ -2322,7 +2321,6 @@ impl<'s> State<'s> {
             given,
             Some(cursor),
             Some(value),
-            None,
         )
     }
 
@@ -2383,7 +2381,6 @@ impl<'s> State<'s> {
             Some(frame),
             given + 1 + arguments.count,
             Some(next.word()),
-            None,
             None,
         )
     }
