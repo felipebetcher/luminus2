@@ -104,6 +104,10 @@ why nothing can.
 - **An answer keeps what it depended on.** As above, `Reads` and the
   tables of the checker; a checkpoint names every field it restores,
   so a field added does not compile until it says how it comes back.
+  Each mark of a checkpoint is neither `Copy` nor `Clone` and is moved
+  into the one call that ends it, `back` or `commit`, so none is ended
+  twice; a reading taken back on every path is a closure
+  (`HeldReading::aside`).
 - **A sequence is a loop over an array.** Every recursion passes a guard
   or is listed with what bounds it (`RECURSIONS`).
 - **What is finished does not change.** A frozen `Block` has no method

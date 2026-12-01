@@ -142,7 +142,6 @@ pub struct Binders<E> {
     node: Fresh,
     environment: Environment,
     frame: Frame,
-    start: u32,
     count: usize,
     /// The binder asked next.
     position: usize,
@@ -383,7 +382,7 @@ impl<'s, E: Closing> AskingDefault<E> {
         check
             .state_mut()
             .values()
-            .give(binders.start + position as u32, local);
+            .give_in_frame(binders.frame, position as u32, local);
         if let Value::Local(local) = local
             && !part.constant
             && !check.chosen_at_compile_time(type_)?
@@ -577,12 +576,10 @@ impl<'s> Typing<'s> {
     ) -> Rule<BindersStep<E>> {
         let environment = self.work().environment(node);
         let frame = self.state_mut().values().frame(environment, count);
-        let start = self.state().region()[frame].start();
         let binders = Box::new(Binders {
             node,
             environment,
             frame,
-            start,
             count,
             position: 0,
             ghost,
@@ -664,7 +661,6 @@ pub struct Function {
     kind: Kinded<Unknown>,
     count: usize,
     frame: Frame,
-    start: u32,
     /// Whether it is the whole value of a definition, which is compiled
     /// once for each value of its keys.
     whole_value: bool,
@@ -833,7 +829,7 @@ impl<'s> Function {
         check
             .state_mut()
             .values()
-            .give(self.start + position as u32, local);
+            .give_in_frame(self.frame, position as u32, local);
         // A binder of a function the checker runs is a constant.
         let constant = constant
             || self.kind == Kinded::Is(Kind::Checked)
@@ -1210,7 +1206,6 @@ impl<'s> Typing<'s> {
             return Err(Wrong::BinderCount.into());
         }
         let frame = self.state_mut().values().frame(environment, count);
-        let start = self.state().region()[frame].start();
         // A function with a key is the whole value of a definition, which
         // is compiled once for each value of its keys.
         let whole_value = self.at_value_of_definition();
@@ -1243,7 +1238,6 @@ impl<'s> Typing<'s> {
             kind,
             count,
             frame,
-            start,
             whole_value,
             called,
             of_caller,

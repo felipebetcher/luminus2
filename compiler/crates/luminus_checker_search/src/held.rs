@@ -42,8 +42,8 @@
 //! the rules with a condition prove of it (`conditional.rs`); each is a
 //! hypothesis read in turn, until none is new. A goal is read into it
 //! twice: its numbers first, which stay, so their atoms are given what
-//! the checker states of them; then its statement, after a mark, which
-//! is searched and taken back (`ask`). A pair of numbers the closure
+//! the checker states of them; then its statement, inside
+//! `HeldReading::aside`, which is searched and taken back (`ask`). A pair of numbers the closure
 //! asks of (`equality.rs`, `exchanged`) is read the same way, each
 //! number once, and first looked at in a solution of the problem with no
 //! goal (`pair`), kept while the problem does not change: two numbers of
@@ -272,36 +272,35 @@ impl Held {
         goal: &Goal<'_>,
         opened: &HeldGoal,
     ) -> Stopping<Option<Asked>> {
-        let mark = self.reading.mark();
-        if !check.read_held_goal(&mut self.reading, opened)? {
-            self.reading.back(mark);
-            return Ok(None);
-        }
-        let reading = self.reading.reading();
-        let searched = decide(
-            &reading.problem,
-            &mut crate::deciders::budget(check, goal)?.operations,
-        );
-        let asked = match searched {
-            Searched::Refuted(certificate) => {
-                luminus_rules::refutes(&reading.problem, &certificate)
-                    .answer()
-                    .map(|read| Asked::Refuted(reading.named(&read)))
+        self.reading.aside(|held| {
+            if !check.read_held_goal(held, opened)? {
+                return Ok(None);
             }
-            Searched::Holds(values) => Some(Asked::Holds(Box::new(Solved {
-                broken: products_broken(reading, &values),
-                depth: reading.depth,
-                unknowns: reading.unknowns.clone(),
-                places: places_read(reading),
-                values,
-            }))),
-            Searched::Stopped => Some(Asked::Stopped),
-        };
-        self.reading.back(mark);
-        match asked {
-            Some(asked) => Ok(Some(asked)),
-            None => Err(crate::decided::fault(check, goal.at())),
-        }
+            let reading = held.reading();
+            let searched = decide(
+                &reading.problem,
+                &mut crate::deciders::budget(check, goal)?.operations,
+            );
+            let asked = match searched {
+                Searched::Refuted(certificate) => {
+                    luminus_rules::refutes(&reading.problem, &certificate)
+                        .answer()
+                        .map(|read| Asked::Refuted(reading.named(&read)))
+                }
+                Searched::Holds(values) => Some(Asked::Holds(Box::new(Solved {
+                    broken: products_broken(reading, &values),
+                    depth: reading.depth,
+                    unknowns: reading.unknowns.clone(),
+                    places: places_read(reading),
+                    values,
+                }))),
+                Searched::Stopped => Some(Asked::Stopped),
+            };
+            match asked {
+                Some(asked) => Ok(Some(asked)),
+                None => Err(crate::decided::fault(check, goal.at())),
+            }
+        })
     }
 
     /// The hypotheses the pairs are asked under, read where none were:

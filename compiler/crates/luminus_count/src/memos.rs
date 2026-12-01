@@ -83,8 +83,8 @@ impl CountMemos {
     }
 
     /// Keeps what was kept since a mark.
-    pub fn commit(&mut self) {
-        self.ran.commit();
-        self.called_through.commit();
+    pub fn commit(&mut self, mark: CountMemosMark) {
+        self.ran.commit(mark.ran);
+        self.called_through.commit(mark.called_through);
     }
 }

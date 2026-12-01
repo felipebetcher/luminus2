@@ -228,10 +228,9 @@ impl<'s> Writing<'s> {
         }
         let abstracted = abstracted.family;
         let frame = self.state_mut().values().frame(environment, 1);
-        let start = self.state().region()[frame].start();
         self.state_mut()
             .values()
-            .give(start, Value::Local(variable));
+            .give_in_frame(frame, 0, Value::Local(variable));
         let over_environment = Environment::of(environment, frame, 1);
         let over = self.evaluate(abstracted, over_environment)?;
         let variable_type = self.local_type(variable);

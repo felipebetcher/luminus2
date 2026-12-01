@@ -141,7 +141,7 @@
 //!
 //! **A reading kept open** (`HeldReading`): one question's hypotheses
 //! are read into one problem as they come, each once, and a goal is
-//! stated after a mark and taken back (`read_held_goal`, `back`). Every
+//! stated inside `aside`, which takes it back (`read_held_goal`). Every
 //! part of a reader only grows while it reads, so a mark is its lengths
 //! and taking back truncates them. What a reading reads of a value
 //! stays: a goal whose numbers were read first (`read_held_terms`) reads
@@ -255,7 +255,7 @@ impl Reading {
 
 /// A reading kept open (`read_held_hypothesis`): the hypotheses of one
 /// question read into one problem as each comes, each once, and a goal
-/// stated over them and taken back (`mark`, `back`), as an incremental
+/// stated over them and taken back (`aside`), as an incremental
 /// solver asserts and retracts (de Moura and Bjørner, "Z3: An Efficient
 /// SMT Solver", 2008, its push and pop). What a reading reads of a value
 /// stays read: an atom met, the unknown a call stands for and what it
@@ -275,10 +275,9 @@ pub struct HeldGoal {
     result: Value,
 }
 
-/// Where a reading kept open stood (`HeldReading::mark`): the length of
+/// Where a reading kept open stood (`HeldReading::aside`): the length of
 /// each of its parts, every one of which only grows while it is read.
-#[derive(Clone, Copy, Debug)]
-pub struct HeldMark {
+struct HeldMark {
     unknowns: u32,
     facts: usize,
     differences: usize,
@@ -320,9 +319,18 @@ impl HeldReading {
         &self.reader.reading
     }
 
+    /// Runs `aside` on the reading and takes back what it read there, on
+    /// every path: a goal read over the hypotheses is the goal's alone.
+    /// O(what `aside` read) beside `aside`.
+    pub fn aside<T>(&mut self, aside: impl FnOnce(&mut Self) -> T) -> T {
+        let mark = self.mark();
+        let answer = aside(self);
+        self.back(mark);
+        answer
+    }
+
     /// Where it stands now. O(1).
-    #[must_use]
-    pub fn mark(&self) -> HeldMark {
+    fn mark(&self) -> HeldMark {
         let reader = &self.reader;
         let reading = &reader.reading;
         HeldMark {
@@ -347,7 +355,7 @@ impl HeldReading {
     }
 
     /// Takes back what was read since a mark. O(what was read since).
-    pub fn back(&mut self, mark: HeldMark) {
+    fn back(&mut self, mark: HeldMark) {
         let reader = &mut self.reader;
         let reading = &mut reader.reading;
         let problem = &mut reading.problem;
@@ -1948,7 +1956,7 @@ impl<'s> Converting<'s> {
             .map(|position| {
                 self.state()
                     .region()
-                    .value(arguments.start() + position)
+                    .argument(arguments, position)
                     .ok_or(Wrong::malformed())
             })
             .collect::<Result<_, _>>()?;
@@ -2320,7 +2328,7 @@ impl<'s> Converting<'s> {
             let field = self
                 .state()
                 .region()
-                .value(given.start() + position)
+                .argument(given, position)
                 .ok_or(Wrong::malformed())?;
             if self.give(&mut telescope, field).is_err() {
                 return Ok(None);
@@ -3127,7 +3135,7 @@ impl<'s> Converting<'s> {
             let inner = self
                 .state()
                 .region()
-                .value(given.start())
+                .argument(given, 0)
                 .ok_or(Wrong::malformed())?;
             let Value::Neutral(neutral) =
                 self.evaluating(|machine, work| machine.force(work, inner))?
@@ -3271,7 +3279,7 @@ impl<'s> Converting<'s> {
             check
                 .state()
                 .region()
-                .value(arguments.start() + position)
+                .argument(arguments, position)
                 .ok_or(Wrong::malformed())
         };
         if arguments.count() != 2 {
@@ -3326,7 +3334,7 @@ impl<'s> Converting<'s> {
                 let field = self
                     .state()
                     .region()
-                    .value(fields.start() + position)
+                    .argument(fields, position)
                     .ok_or(Wrong::malformed())?;
                 self.give(&mut telescope, field)?;
                 let part = nodes_of(self, field_type, field);
@@ -3365,7 +3373,7 @@ impl<'s> Converting<'s> {
         let of = self
             .state()
             .region()
-            .value(arguments.start())
+            .argument(arguments, 0)
             .ok_or(Wrong::malformed())?;
         let bounds = match self.reach_of(of) {
             Ok(Some(bounds)) => bounds,
@@ -3389,7 +3397,7 @@ impl<'s> Converting<'s> {
                     self.nested(|check| check.read_number(reader, number, Sort::Natural))?
                 }
                 Bound::Part(part) => {
-                    let one = self.state().region().value(arguments.start());
+                    let one = self.state().region().argument(arguments, 0);
                     if bounds_itself(self, one, part)? {
                         return Ok(None);
                     }

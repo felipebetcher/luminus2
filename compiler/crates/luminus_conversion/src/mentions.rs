@@ -336,11 +336,22 @@ impl<'s> Converting<'s> {
                         }
                         _ => (0, arguments.count()),
                     };
-                check.mentions_arguments(walk, arguments, from, fields_from, under_constructors)
+                // The values before `from` are not read; those from
+                // `fields_from` on stand under constructors.
+                let before_fields = arguments
+                    .first(fields_from)
+                    .and_then(|run| run.skipping(from))
+                    .unwrap_or(Arguments::NONE);
+                let fields = arguments
+                    .skipping(fields_from.max(from))
+                    .unwrap_or(Arguments::NONE);
+                Ok(check
+                    .mentions_arguments(walk, before_fields, false)?
+                    .and(check.mentions_arguments(walk, fields, under_constructors)?))
             }
             Value::Tuple(tuple) => {
                 let fields = check.state().region()[tuple].fields();
-                check.mentions_arguments(walk, fields, 0, 0, under_constructors)
+                check.mentions_arguments(walk, fields, under_constructors)
             }
             // A literal mentions its type, and what it holds stands
             // under the constructors it is read as.
@@ -353,13 +364,7 @@ impl<'s> Converting<'s> {
                 }
                 LiteralNode::List { of, items, .. } => {
                     let type_ = check.mentions(walk, Value::Rigid(of), false)?;
-                    Ok(type_.and(check.mentions_arguments(
-                        walk,
-                        items,
-                        0,
-                        0,
-                        under_constructors,
-                    )?))
+                    Ok(type_.and(check.mentions_arguments(walk, items, under_constructors)?))
                 }
             },
             // A row type mentions what its two types mention.
@@ -443,7 +448,7 @@ impl<'s> Converting<'s> {
                 };
                 mentions = mentions.and(match node.elimination() {
                     Some(Elimination::Apply(arguments)) => {
-                        check.mentions_arguments(walk, arguments, 0, arguments.count(), false)?
+                        check.mentions_arguments(walk, arguments, false)?
                     }
                     Some(
                         Elimination::Case(closure, _)
@@ -456,13 +461,7 @@ impl<'s> Converting<'s> {
                         let node = check.state().region()[closure];
                         check
                             .mentions_term(walk, node)?
-                            .and(check.mentions_arguments(
-                                walk,
-                                values,
-                                0,
-                                values.count(),
-                                false,
-                            )?)
+                            .and(check.mentions_arguments(walk, values, false)?)
                     }
                     Some(Elimination::Project(_)) | None => Mentions::No,
                 });
@@ -504,23 +503,20 @@ impl<'s> Converting<'s> {
         }
     }
 
-    /// The values of a run from `from` on: those from `fields_from` on
-    /// stand under constructors where the run does.
+    /// The values of a run, each standing under constructors where
+    /// `under_constructors`.
     fn mentions_arguments(
         &mut self,
         walk: &mut Walk<'_>,
         arguments: Arguments,
-        from: u32,
-        fields_from: u32,
         under_constructors: bool,
     ) -> Result<Mentions, Wrong> {
         let mut mentions = Mentions::No;
-        for position in from..arguments.count() {
-            let Some(value) = self.state().region().value(arguments.start() + position) else {
+        for position in 0..arguments.count() {
+            let Some(value) = self.state().region().argument(arguments, position) else {
                 continue;
             };
-            let under = under_constructors && position >= fields_from;
-            mentions = mentions.and(self.mentions(walk, value, under)?);
+            mentions = mentions.and(self.mentions(walk, value, under_constructors)?);
         }
         Ok(mentions)
     }

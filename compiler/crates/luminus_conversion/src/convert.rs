@@ -266,12 +266,13 @@ pub struct RestsOn {
 }
 
 /// A mark of what a comparison that is tried keeps (`trial`): the facts
-/// about levels, the pairs found equal and the unknowns met.
-#[derive(Clone, Copy)]
+/// about levels, the pairs found equal and the unknowns met. Moved into
+/// the one `give_up` or `passed_over` that takes them back, or dropped
+/// where the comparison's answer stands.
 struct Trial {
     facts: Option<luminus_levels::Mark>,
     pairs: crate::answers::AnswersMark,
-    met: usize,
+    met: crate::value::MetMark,
 }
 
 /// The turn of conversion in work (`compare_pairs`): its reading, its
@@ -459,7 +460,6 @@ enum Rest<A> {
 }
 
 /// What is done once the arguments of two runs are compared.
-#[derive(Clone, Copy)]
 enum ArgumentsThen {
     /// Their answer is the answer.
     Answer,
@@ -1030,7 +1030,7 @@ impl<'s> Converting<'s> {
             if self.limits().tuning.shortcuts.single {
                 // It only ends the turn: where it does not, what it read
                 // is no part of the answer.
-                let met = self.state().region().met_length();
+                let met = self.state().region().met_mark();
                 if self.single(left)? && self.single(right)? {
                     return Ok(Step::Answer(Conversion::Equal));
                 }
@@ -1047,7 +1047,7 @@ impl<'s> Converting<'s> {
                 // number the reading reads.
                 if !turn.linear_asked && (self.is_arithmetic(left) || self.is_arithmetic(right)) {
                     turn.linear_asked = true;
-                    let met = self.state().region().met_length();
+                    let met = self.state().region().met_mark();
                     if self.linear_one(left, right, true)? == Some(true) {
                         return Ok(Step::Answer(Conversion::Equal));
                     }
@@ -1080,7 +1080,7 @@ impl<'s> Converting<'s> {
                 turn.linear_asked = true;
                 // It only accepts: where it does not, what it read is no
                 // part of the answer the turn goes on to find.
-                let met = self.state().region().met_length();
+                let met = self.state().region().met_mark();
                 if self.linear_one(left, right, mode != Mode::AsWritten)? == Some(true) {
                     return Ok(Step::Answer(Conversion::Equal));
                 }
@@ -1152,10 +1152,9 @@ impl<'s> Converting<'s> {
                 }
                 let local = self.state_mut().values().local(rest.type_);
                 for frame in rest.frames {
-                    let start = self.state().region()[frame].start();
                     self.state_mut()
                         .values()
-                        .give(start + rest.position as u32, local);
+                        .give_in_frame(frame, rest.position as u32, local);
                 }
                 rest.position += 1;
                 self.binders_next(rests, rest)
@@ -1541,10 +1540,9 @@ impl<'s> Converting<'s> {
             })?;
             let local = self.state_mut().values().local(type_);
             for frame in [left_frame, right_frame] {
-                let start = self.state().region()[frame].start();
                 self.state_mut()
                     .values()
-                    .give(start + position as u32, local);
+                    .give_in_frame(frame, position as u32, local);
             }
         }
         let left_body = self.evaluating(|machine, work| {
@@ -2145,9 +2143,7 @@ impl<'s> Converting<'s> {
                 let given = self.state_mut().values().reserve(count as usize);
                 for position in 0..count {
                     let variable = self.bind(&mut telescope)?;
-                    self.state_mut()
-                        .values()
-                        .give(given.start() + position, variable);
+                    self.state_mut().values().give(given, position, variable);
                 }
                 return Ok(Step::Pair {
                     before: Conversion::Equal,
@@ -2300,7 +2296,7 @@ impl<'s> Converting<'s> {
             let written = check
                 .state()
                 .region()
-                .value(rest.fields.start() + rest.skipped + field)
+                .argument(rest.fields, rest.skipped + field)
                 .ok_or(Wrong::malformed())?;
             let projected =
                 check.evaluating(|machine, work| machine.project(work, rest.waiting, field))?;
@@ -2340,9 +2336,7 @@ impl<'s> Converting<'s> {
         let given = self.state_mut().values().reserve(count as usize);
         for position in 0..count {
             let variable = self.bind(&mut telescope)?;
-            self.state_mut()
-                .values()
-                .give(given.start() + position, variable);
+            self.state_mut().values().give(given, position, variable);
         }
         let body = self.result(&telescope)?;
         let applied = self.evaluating(|machine, work| machine.applied(work, waiting, given))?;
@@ -2865,7 +2859,7 @@ impl<'s> Converting<'s> {
         // where it is an atom until they are closed: it waits on the
         // unknown, as a call stuck on one does.
         if mode != Mode::AsWritten {
-            let met = self.state().region().met_length();
+            let met = self.state().region().met_mark();
             if let Some(unknown) = self.held_against_number(left, right)? {
                 return Ok(Step::Answer(self.blocked_on(unknown)?));
             }
@@ -2937,7 +2931,7 @@ impl<'s> Converting<'s> {
                     // An array is the list of its cells: it fits a list
                     // of the contents of its element.
                     if fit {
-                        let met = self.state().region().met_length();
+                        let met = self.state().region().met_mark();
                         if let Some(next) = self.array_as_cells(left, right, mode)? {
                             return Ok(next);
                         }
@@ -3153,12 +3147,12 @@ impl<'s> Converting<'s> {
         let held = self
             .state()
             .region()
-            .value(array_given.start())
+            .argument(array_given, 0)
             .ok_or(Wrong::malformed())?;
         let of = self
             .state()
             .region()
-            .value(list_given.start())
+            .argument(list_given, 0)
             .ok_or(Wrong::malformed())?;
         let of = self.evaluating(|machine, work| machine.force(work, of))?;
         let content = if self.state().flexible(of).is_some() {
@@ -3266,15 +3260,15 @@ impl<'s> Converting<'s> {
     /// How many unknowns the readings in work have met so far, for a
     /// memo filled inside a reading to take back what it met
     /// (`unmet_since`). O(1).
-    pub fn met_so_far(&self) -> usize {
-        self.state().region().met_length()
+    pub fn met_so_far(&self) -> crate::value::MetMark {
+        self.state().region().met_mark()
     }
 
-    /// Takes back the unknowns met since `length`: what a memo filled
+    /// Takes back the unknowns met since a mark: what a memo filled
     /// inside a reading read, which no answer of that reading rests on.
     /// O(1).
-    pub fn unmet_since(&mut self, length: usize) {
-        self.state_mut().values().unmet(length);
+    pub fn unmet_since(&mut self, mark: crate::value::MetMark) {
+        self.state_mut().values().unmet(mark);
     }
 
     /// Keeps of the unknowns met those made before the first `made`: an
@@ -3353,24 +3347,39 @@ impl<'s> Converting<'s> {
         Trial {
             facts: self.kept().map(|kept| kept.mark()),
             pairs: self.conversion_memos.pairs.mark(),
-            met: self.state().region().met_length(),
+            met: self.state().region().met_mark(),
         }
     }
 
     /// Gives up what a comparison kept since a mark.
     fn give_up(&mut self, trial: Trial) {
-        if let (Some(kept), Some(facts)) = (self.kept(), trial.facts) {
+        let Trial {
+            facts,
+            pairs,
+            // What it read stays read: the answer comes of it.
+            met: _,
+        } = trial;
+        self.give_up_kept(facts, pairs);
+    }
+
+    fn give_up_kept(
+        &mut self,
+        facts: Option<luminus_levels::Mark>,
+        pairs: crate::answers::AnswersMark,
+    ) {
+        if let (Some(kept), Some(facts)) = (self.kept(), facts) {
             kept.back(facts);
         }
-        self.conversion_memos.pairs.truncate(trial.pairs);
+        self.conversion_memos.pairs.truncate(pairs);
     }
 
     /// Gives up a comparison tried first, whose answer is not the one
     /// given: what it kept, and what it read, which no answer rests on,
     /// since the answer comes of what is compared after it.
     fn passed_over(&mut self, trial: Trial) {
-        self.give_up(trial);
-        self.state_mut().values().unmet(trial.met);
+        let Trial { facts, pairs, met } = trial;
+        self.give_up_kept(facts, pairs);
+        self.state_mut().values().unmet(met);
     }
 
     /// Whether a value is known, with no type found, to be of a type
@@ -3563,7 +3572,7 @@ impl<'s> Converting<'s> {
             let argument = self
                 .state()
                 .region()
-                .value(call.arguments.start() + position)
+                .argument(call.arguments, position)
                 .ok_or(Wrong::malformed())?;
             if let Some(unknown) = self.unknown_held(argument)? {
                 return Ok(Some(unknown));
@@ -3639,7 +3648,7 @@ impl<'s> Converting<'s> {
                 let argument = self
                     .state()
                     .region()
-                    .value(arguments.start() + position)
+                    .argument(arguments, position)
                     .ok_or(Wrong::malformed())?;
                 if !self.is_closed(argument)? {
                     return Ok(None);
@@ -3927,7 +3936,7 @@ impl<'s> Converting<'s> {
         };
         let mut telescope = self.telescope_of(closure)?;
         for position in 0..given.count() {
-            let argument = self.state().region().value(given.start() + position);
+            let argument = self.state().region().argument(given, position);
             self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
         }
         match self.call_result(Value::Rigid(rigid), &telescope) {
@@ -3967,7 +3976,7 @@ impl<'s> Converting<'s> {
         let held = self
             .state()
             .region()
-            .value(given.start())
+            .argument(given, 0)
             .ok_or(Wrong::malformed())?;
         if let Some(content) = self.library_applied(
             luminus_work::stated::StatedRow::Alone(Known::Content),
@@ -4003,7 +4012,7 @@ impl<'s> Converting<'s> {
         for (position, value) in values.iter().enumerate() {
             self.state_mut()
                 .values()
-                .give(given.start() + position as u32, *value);
+                .give(given, position as u32, *value);
         }
         Ok(self.evaluating(|machine, work| machine.applied(work, function, given))?)
     }
@@ -4056,10 +4065,9 @@ impl<'s> Converting<'s> {
                 )
             })?;
             let local = self.state_mut().values().local(type_);
-            let start = self.state().region()[frame].start();
             self.state_mut()
                 .values()
-                .give(start + position as u32, local);
+                .give_in_frame(frame, position as u32, local);
             locals.push(local);
         }
         let body = self.evaluating(|machine, work| {
@@ -4198,7 +4206,7 @@ impl<'s> Converting<'s> {
                     };
                     let mut telescope = self.telescope_of(closure)?;
                     for position in 0..arguments.count() {
-                        let argument = self.state().region().value(arguments.start() + position);
+                        let argument = self.state().region().argument(arguments, position);
                         self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
                     }
                     match self.call_result(eliminated, &telescope) {
@@ -4276,7 +4284,7 @@ impl<'s> Converting<'s> {
         let value = |arguments: Arguments| {
             self.state()
                 .region()
-                .value(arguments.start() + position)
+                .argument(arguments, position)
                 .ok_or(Wrong::malformed())
         };
         Ok([value(left)?, value(right)?])

@@ -818,7 +818,7 @@ impl<'s> Typing<'s> {
                     let value = self
                         .state()
                         .region()
-                        .value(arguments.start() + position as u32)
+                        .argument(arguments, position as u32)
                         .ok_or(Wrong::malformed())?;
                     *argument = Argument::Later(value);
                 }
@@ -896,7 +896,7 @@ impl<'s> Typing<'s> {
                 .map(|position| {
                     self.state()
                         .region()
-                        .value(arguments.start() + position)
+                        .argument(arguments, position)
                         .ok_or(Wrong::malformed())
                 })
                 .collect::<Result<Box<[_]>, _>>()?;
@@ -922,7 +922,7 @@ impl<'s> Typing<'s> {
                     let given = self
                         .state()
                         .region()
-                        .value(arguments.start() + position as u32)
+                        .argument(arguments, position as u32)
                         .ok_or(Wrong::malformed())?;
                     match self
                         .recursion
@@ -960,7 +960,7 @@ impl<'s> Typing<'s> {
                 let value = self
                     .state()
                     .region()
-                    .value(arguments.start() + position)
+                    .argument(arguments, position)
                     .ok_or(Wrong::malformed())?;
                 let forced = self.evaluating(|machine, work| machine.force(work, value))?;
                 Ok(if self.state().flexible(forced).is_some() {

@@ -272,7 +272,7 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Tokens<'s> {
 
     fn keep_own(&mut self, mark: Self::OwnMark) {
         self.frames.keep(mark.frames);
-        self.reservations_open.commit();
+        self.reservations_open.commit(mark.reservations_open);
         self.logs.keep(mark.logs);
     }
 

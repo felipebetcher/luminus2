@@ -166,7 +166,7 @@ impl<'s> Converting<'s> {
             .filter(|arguments| arguments.count() == 1)?;
         Some((
             crate::enumerations::IntegerForm::of_number(number)?,
-            self.state().region().value(arguments.start())?,
+            self.state().region().argument(arguments, 0)?,
         ))
     }
 }

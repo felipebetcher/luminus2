@@ -1412,8 +1412,7 @@ impl<'s> Counting<'s> {
             if position >= given.count() {
                 break;
             }
-            let Some(Value::Local(inner)) = self.state().region().value(given.start() + position)
-            else {
+            let Some(Value::Local(inner)) = self.state().region().argument(given, position) else {
                 break;
             };
             local = inner;

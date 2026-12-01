@@ -1761,7 +1761,7 @@ impl<'s> Check<'s> {
         for (position, variable) in variables.iter().enumerate() {
             self.state_mut()
                 .values()
-                .give(given.start() + position as u32, *variable);
+                .give(given, position as u32, *variable);
         }
         let at = self.evaluating(|machine, work| machine.applied(work, function, given))?;
         Ok(self.is_at(at, equal, &variables)?)
@@ -1788,7 +1788,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         let given = self.state_mut().values().reserve(1);
-        self.state_mut().values().give(given.start(), variables[0]);
+        self.state_mut().values().give(given, 0, variables[0]);
         let at = self.evaluating(|machine, work| machine.applied(work, function, given))?;
         Ok(self.same(at, variables[0])?)
     }
@@ -1838,7 +1838,7 @@ impl<'s> Check<'s> {
             return Ok(false);
         }
         for (position, argument) in arguments.iter().enumerate() {
-            let found = self.state().region().value(given.start() + position as u32);
+            let found = self.state().region().argument(given, position as u32);
             if !self.same(found.ok_or(Wrong::malformed())?, *argument)? {
                 return Ok(false);
             }
@@ -1933,10 +1933,8 @@ impl<'s> Check<'s> {
                 let type_ = types[3 + values as usize + proof];
                 let holds = if related {
                     let given = self.state_mut().values().reserve(2);
-                    self.state_mut().values().give(given.start(), field(left));
-                    self.state_mut()
-                        .values()
-                        .give(given.start() + 1, field(right));
+                    self.state_mut().values().give(given, 0, field(left));
+                    self.state_mut().values().give(given, 1, field(right));
                     let applied =
                         self.evaluating(|machine, work| machine.applied(work, own[1], given))?;
                     self.same(type_, applied)?
@@ -2587,7 +2585,7 @@ impl<'s> Check<'s> {
             let pointed = check
                 .state()
                 .region()
-                .value(arguments.start())
+                .argument(arguments, 0)
                 .ok_or(Wrong::malformed())?;
             Ok(matches!(
                 check.known_name(node.global()),
@@ -2629,7 +2627,7 @@ impl<'s> Check<'s> {
         let of = self
             .state()
             .region()
-            .value(arguments.start())
+            .argument(arguments, 0)
             .ok_or(Wrong::malformed())?;
         Ok(self.state().same_global(node.global(), unaligned)
             && self.same(of, variables[0])?

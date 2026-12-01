@@ -28,9 +28,9 @@ fn a_rollback_gives_back_what_the_map_held_at_its_mark() {
 fn a_commit_keeps_what_an_outer_rollback_still_takes_back() {
     let mut map = TrailedMap::new();
     let outer = map.mark();
-    let _inner = map.mark();
+    let inner = map.mark();
     map.insert(1, 10);
-    map.commit();
+    map.commit(inner);
     assert_eq!(held(&map, &[1]), [Some(10)]);
     map.back(outer);
     assert_eq!(held(&map, &[1]), [None]);

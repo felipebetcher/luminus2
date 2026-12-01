@@ -76,9 +76,32 @@ pub struct FrameBinder {
 /// The frame of a cell type: the parameters a some-type leaves out, then
 /// the fields of its record, at the number of its constructor.
 pub struct Frame {
-    pub(crate) parameters: usize,
+    parameters: usize,
     pub(crate) binders: Vec<FrameBinder>,
     pub(crate) constructor: ConstructorNumber,
+}
+
+impl Frame {
+    /// The place among the binders of the frame of a field, by its number
+    /// among the fields: past the parameters in front of the fields. None
+    /// past the last field. O(1).
+    pub(crate) fn field_position(&self, field: u32) -> Option<usize> {
+        let position = self.parameters + field as usize;
+        (position < self.binders.len()).then_some(position)
+    }
+
+    /// Each field of the frame, by its number among the fields, with its
+    /// place among the binders. O(1) for each.
+    pub(crate) fn fields(&self) -> impl Iterator<Item = (u32, usize)> {
+        (self.parameters..self.binders.len())
+            .zip(0..)
+            .map(|(position, field)| (field, position))
+    }
+
+    /// Whether a some-type leaves parameters out in front of the fields.
+    pub(crate) fn has_parameters(&self) -> bool {
+        self.parameters != 0
+    }
 }
 
 pub use luminus_values::value::FieldAt;
@@ -168,10 +191,9 @@ impl<'s> Typing<'s> {
         let Some(fresh) = self.frame_of_constructor(of, at.constructor())? else {
             return Err(Wrong::NotARecord.into());
         };
-        let position = fresh.parameters + at.field() as usize;
-        if position >= fresh.binders.len() {
+        let Some(position) = fresh.field_position(at.field()) else {
             return Err(Wrong::FieldCount.into());
-        }
+        };
         let mentioned = self.mentioned_before(&fresh, position)?;
         // A value of the frame: the values given at the binders the field
         // mentions, new variables elsewhere.
@@ -199,10 +221,10 @@ impl<'s> Typing<'s> {
         let Some(frame) = self.frame_of_constructor(of, at.constructor())? else {
             return Err(Wrong::NotARecord.into());
         };
-        let position = frame.parameters + at.field() as usize;
-        let Some(&binder) = frame.binders.get(position) else {
+        let Some(position) = frame.field_position(at.field()) else {
             return Err(Wrong::FieldCount.into());
         };
+        let binder = frame.binders[position];
         if !self.has_cell(binder)? {
             return Ok(FieldCell::None);
         }
@@ -407,7 +429,7 @@ impl<'s> Typing<'s> {
         let inner = self
             .state()
             .region()
-            .value(given.start())
+            .argument(given, 0)
             .ok_or(Wrong::malformed())?;
         Ok(Some((node, inner)))
     }
@@ -445,7 +467,7 @@ impl<'s> Typing<'s> {
         frame: Frame,
         valued: bool,
     ) -> Rule<Option<Frame>> {
-        if frame.parameters != 0 {
+        if frame.has_parameters() {
             return Ok(None);
         }
         if !valued {
@@ -555,10 +577,10 @@ impl<'s> Typing<'s> {
             let weak = self.weak_head(of)?;
             return Err(self.refuse(weak, Wrong::NotARecord));
         };
-        let position = frame.parameters + at.field() as usize;
-        let Some(&binder) = frame.binders.get(position) else {
+        let Some(position) = frame.field_position(at.field()) else {
             return Err(Wrong::FieldCount.into());
         };
+        let binder = frame.binders[position];
         if !self.has_cell(binder)? {
             return Err(Wrong::NoCell.into());
         }
@@ -832,7 +854,7 @@ impl<'s> Typing<'s> {
                 fields.push(
                     self.state()
                         .region()
-                        .value(arguments.start() + at)
+                        .argument(arguments, at)
                         .ok_or(Wrong::malformed())?,
                 );
             }
@@ -870,7 +892,7 @@ impl<'s> Typing<'s> {
             let given = self
                 .state()
                 .region()
-                .value(arguments.start() + at)
+                .argument(arguments, at)
                 .ok_or(Wrong::malformed())?;
             self.give(&mut telescope, given)?;
         }
@@ -913,9 +935,8 @@ impl<'s> Typing<'s> {
             return Err(Wrong::malformed().into());
         };
         let mut pieces = Vec::new();
-        for position in frame.parameters..frame.binders.len() {
+        for (field, position) in frame.fields() {
             let binder = frame.binders[position];
-            let field = (position - frame.parameters) as u32;
             let at = FieldAt::new(frame.constructor, field);
             if self.has_cell(binder)? {
                 let mentioned = self.mentioned_before(&fresh, position)?;
@@ -924,13 +945,15 @@ impl<'s> Typing<'s> {
                 } else {
                     let given = self.state_mut().values().reserve(mentioned.len() + 1);
                     for (at, &before) in mentioned.iter().enumerate() {
-                        self.state_mut()
-                            .values()
-                            .give(given.start() + at as u32, frame.binders[before].local);
+                        self.state_mut().values().give(
+                            given,
+                            at as u32,
+                            frame.binders[before].local,
+                        );
                     }
                     self.state_mut()
                         .values()
-                        .give(given.start() + mentioned.len() as u32, binder.local);
+                        .give(given, mentioned.len() as u32, binder.local);
                     (FieldCell::Mentions, self.state_mut().values().tuple(given))
                 };
                 pieces.push(Piece::Cell {
@@ -1030,12 +1053,12 @@ impl<'s> Typing<'s> {
                     let mine = self
                         .state()
                         .region()
-                        .value(own_arguments.start() + at)
+                        .argument(own_arguments, at)
                         .ok_or(Wrong::malformed())?;
                     let theirs = self
                         .state()
                         .region()
-                        .value(given_arguments.start() + at)
+                        .argument(given_arguments, at)
                         .ok_or(Wrong::malformed())?;
                     if at == position {
                         if !self.is_part_product(theirs, part, mine)? {
@@ -1101,12 +1124,12 @@ impl<'s> Typing<'s> {
         let first = self
             .state()
             .region()
-            .value(arguments.start())
+            .argument(arguments, 0)
             .ok_or(Wrong::malformed())?;
         let second = self
             .state()
             .region()
-            .value(arguments.start() + 1)
+            .argument(arguments, 1)
             .ok_or(Wrong::malformed())?;
         Ok(self.converts_as_it_stands(first, outer)?
             && self.converts_as_it_stands(second, inner)?)
@@ -1984,7 +2007,7 @@ impl<'s> Typing<'s> {
         let of = self
             .state()
             .region()
-            .value(parameters.start())
+            .argument(parameters, 0)
             .ok_or(Wrong::malformed())?;
         self.give(&mut telescope, of)?;
         let mark = self.next_binder(&telescope)?.mark;

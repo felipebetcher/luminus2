@@ -426,12 +426,12 @@ impl<'s> Converting<'s> {
         let held = self
             .state()
             .region()
-            .value(arguments.start())
+            .argument(arguments, 0)
             .ok_or(Wrong::malformed())?;
         let length = self
             .state()
             .region()
-            .value(arguments.start() + 1)
+            .argument(arguments, 1)
             .ok_or(Wrong::malformed())?;
         if self
             .closed_natural(length)?
@@ -478,7 +478,7 @@ impl<'s> Converting<'s> {
             Some(arguments) => {
                 let mut telescope = self.telescope(declared)?;
                 for position in 0..arguments.count() {
-                    let argument = self.state().region().value(arguments.start() + position);
+                    let argument = self.state().region().argument(arguments, position);
                     self.give(&mut telescope, argument.ok_or(Wrong::malformed())?)?;
                 }
                 self.result(&telescope)?
@@ -511,8 +511,8 @@ impl<'s> Converting<'s> {
             return Ok(false);
         }
         for position in 0..left.count().min(count) {
-            let one = self.state().region().value(left.start() + position);
-            let other = self.state().region().value(right.start() + position);
+            let one = self.state().region().argument(left, position);
+            let other = self.state().region().argument(right, position);
             let (one, other) = (
                 one.ok_or(Wrong::malformed())?,
                 other.ok_or(Wrong::malformed())?,

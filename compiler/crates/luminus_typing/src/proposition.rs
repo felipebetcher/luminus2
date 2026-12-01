@@ -153,7 +153,7 @@ impl<'s> Typing<'s> {
             return Ok(false);
         };
         for position in parameters..result.count() {
-            let Some(index) = self.state().region().value(result.start() + position) else {
+            let Some(index) = self.state().region().argument(result, position) else {
                 continue;
             };
             let mut sought = |met: Met| matches!(met, Met::Local(local) if local == field);

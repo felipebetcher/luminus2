@@ -68,7 +68,7 @@ impl<'s> Typing<'s> {
         let Some(count) = depth.binders_since(outside).filter(|count| *count > 0) else {
             return Ok(now);
         };
-        let start = self.state_mut().values().reserve(count as usize).start();
+        let run = self.state_mut().values().reserve(count as usize);
         let opened = depth.binders().filter(|level| !outside.sees(*level));
         for (position, level) in opened.enumerate() {
             let &(local, _) = naming
@@ -77,9 +77,9 @@ impl<'s> Typing<'s> {
                 .ok_or(Wrong::malformed())?;
             self.state_mut()
                 .values()
-                .give(start + position as u32, Value::Local(local));
+                .give(run, position as u32, Value::Local(local));
         }
-        let frame = self.state_mut().values().frame_over(now, start);
+        let frame = self.state_mut().values().frame_over(now, run);
         Ok(Environment::of(now, frame, count))
     }
 
@@ -180,7 +180,7 @@ impl<'s> Typing<'s> {
                             let argument = self
                                 .state()
                                 .region()
-                                .value(given.start() + position)
+                                .argument(given, position)
                                 .ok_or(Wrong::malformed())?;
                             self.give(&mut telescope, argument)?;
                         }
@@ -213,7 +213,7 @@ impl<'s> Typing<'s> {
                     let argument = self
                         .state()
                         .region()
-                        .value(given.start() + position)
+                        .argument(given, position)
                         .ok_or(Wrong::malformed())?;
                     self.give(&mut telescope, argument)?;
                 }

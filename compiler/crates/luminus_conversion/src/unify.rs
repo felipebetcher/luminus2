@@ -340,8 +340,8 @@ impl<'s> Converting<'s> {
         let (mut left_types, mut right_types) = (telescope, right_types);
         let mut equations = Vec::new();
         for position in 0..one.count() {
-            let left = self.state().region().value(one.start() + position);
-            let right = self.state().region().value(other.start() + position);
+            let left = self.state().region().argument(one, position);
+            let right = self.state().region().argument(other, position);
             let (left, right) = (
                 left.ok_or(Wrong::malformed())?,
                 right.ok_or(Wrong::malformed())?,

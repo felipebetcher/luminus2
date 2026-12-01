@@ -6,8 +6,9 @@
 //! `TrailedRows` a list of rows each changed in place.
 //!
 //! **What it guarantees.** After `back(mark)` a table holds what it held
-//! at `mark`, and after `commit` what it holds now, at any nesting of
-//! marks, each ended once, the innermost first. A `TrailedMap` is
+//! at `mark`, and after `commit(mark)` what it holds now, at any nesting
+//! of marks, the innermost ended first. A mark is moved into the one call
+//! that ends it, so none is ended twice. A `TrailedMap` is
 //! changed only through what trails and lends no value to change in
 //! place, so no change escapes the trail (`tests/trailed.rs`).
 //!
@@ -24,8 +25,10 @@ pub struct Trail<U> {
     marks: u32,
 }
 
-/// Where a trail stood at a checkpoint (`Trail::mark`).
-#[derive(Clone, Copy, Debug)]
+/// Where a trail stood at a checkpoint (`Trail::mark`), ended by moving
+/// it into `back` or `commit`.
+#[derive(Debug)]
+#[must_use]
 pub struct TrailMark(usize);
 
 impl<U> Default for Trail<U> {
@@ -83,7 +86,7 @@ impl<U> Trail<U> {
     /// # Panics
     ///
     /// Where no checkpoint is open.
-    pub fn commit(&mut self) {
+    pub fn commit(&mut self, _: TrailMark) {
         assert!(self.marks > 0, "a trail commits a mark that is open");
         self.close();
     }
@@ -214,8 +217,8 @@ impl<K: Copy + Eq + std::hash::Hash, V> TrailedMap<K, V> {
     }
 
     /// Keeps each change made since a mark.
-    pub fn commit(&mut self) {
-        self.trail.commit();
+    pub fn commit(&mut self, mark: TrailMark) {
+        self.trail.commit(mark);
     }
 }
 
@@ -298,7 +301,7 @@ impl<T, C: Undo<T>> TrailedRows<T, C> {
         });
     }
 
-    pub fn commit(&mut self) {
-        self.trail.commit();
+    pub fn commit(&mut self, mark: TrailMark) {
+        self.trail.commit(mark);
     }
 }

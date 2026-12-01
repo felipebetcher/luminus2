@@ -217,7 +217,7 @@ impl<'s> Analysis<'s> for Compiled {
             let value = check
                 .state()
                 .region()
-                .value(arguments.start() + position)
+                .argument(arguments, position)
                 .ok_or(Wrong::malformed())?;
             values.push(value);
         }

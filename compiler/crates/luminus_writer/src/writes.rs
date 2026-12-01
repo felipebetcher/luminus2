@@ -391,7 +391,7 @@ impl<'s> Writing<'s> {
                     arguments.push(
                         self.state()
                             .region()
-                            .value(given.start() + position)
+                            .argument(given, position)
                             .ok_or(Wrong::malformed())?,
                     );
                 }

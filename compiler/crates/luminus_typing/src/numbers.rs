@@ -42,7 +42,7 @@ impl<'s> Typing<'s> {
             let argument = self
                 .state()
                 .region()
-                .value(arguments.start() + position)
+                .argument(arguments, position)
                 .ok_or(Wrong::malformed())?;
             if let Some(unknown) = self.waits_on(argument)? {
                 return Ok(Some(unknown));

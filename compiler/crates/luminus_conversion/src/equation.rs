@@ -185,7 +185,7 @@ impl<'s> Converting<'s> {
         };
         let fields = self.state().region()[tuple].fields();
         let Some(Value::Neutral(neutral)) = (field < fields.count())
-            .then(|| self.state().region().value(fields.start() + field))
+            .then(|| self.state().region().argument(fields, field))
             .flatten()
         else {
             return false;
@@ -233,7 +233,7 @@ impl<'s> Converting<'s> {
                 let item = self
                     .state()
                     .region()
-                    .value(run.start() + 1)
+                    .argument(*run, 1)
                     .ok_or(Wrong::malformed())?;
                 let Value::Rigid(rigid) = self.weak_head(item)? else {
                     return Ok(None);
@@ -246,7 +246,7 @@ impl<'s> Converting<'s> {
                     Some(Known::Packing { packs: other, .. }) if other != packs => Some(
                         self.state()
                             .region()
-                            .value(given.start() + 1)
+                            .argument(given, 1)
                             .ok_or(Wrong::malformed())?,
                     ),
                     _ => None,
@@ -263,7 +263,7 @@ impl<'s> Converting<'s> {
                 let field = self
                     .state()
                     .region()
-                    .value(run.start() + 2)
+                    .argument(*run, 2)
                     .ok_or(Wrong::malformed())?;
                 let field = self.weak_head(field)?;
                 return Ok(self.address_of_field(field)?.map(|(record, _)| record));
@@ -285,7 +285,7 @@ impl<'s> Converting<'s> {
                 let argument = self
                     .state()
                     .region()
-                    .value(run.start() + position)
+                    .argument(*run, position)
                     .ok_or(Wrong::malformed())?;
                 self.give(&mut telescope, argument)?;
             }
@@ -319,7 +319,7 @@ impl<'s> Converting<'s> {
                 asked.push(
                     self.state()
                         .region()
-                        .value(run.start() + position)
+                        .argument(*run, position)
                         .ok_or(Wrong::malformed())?,
                 );
             }
@@ -351,7 +351,7 @@ impl<'s> Converting<'s> {
             let argument = self
                 .state()
                 .region()
-                .value(call.arguments().start() + position)
+                .argument(call.arguments(), position)
                 .ok_or(Wrong::malformed())?;
             self.give(&mut telescope, argument)?;
         }
@@ -468,7 +468,7 @@ impl<'s> Converting<'s> {
             let argument = self
                 .state()
                 .region()
-                .value(arguments.start() + position as u32)
+                .argument(arguments, position as u32)
                 .ok_or(Wrong::malformed())?;
             if !self.converts_as_it_stands(argument, wanted)? {
                 return Ok(false);
@@ -599,7 +599,7 @@ impl<'s> Converting<'s> {
                 let argument = self
                     .state()
                     .region()
-                    .value(run.start() + position)
+                    .argument(*run, position)
                     .ok_or(Wrong::malformed())?;
                 self.give(&mut telescope, argument)?;
             }
@@ -629,7 +629,7 @@ impl<'s> Converting<'s> {
         let held = self
             .state()
             .region()
-            .value(parameters.start())
+            .argument(parameters, 0)
             .ok_or(Wrong::malformed())?;
         let inside = match self.weak_head(held)? {
             Value::TupleType(closure) => {
@@ -767,7 +767,7 @@ impl<'s> Converting<'s> {
                     check
                         .state()
                         .region()
-                        .value(given.start() + position)
+                        .argument(given, position)
                         .ok_or(Wrong::malformed())?,
                 );
             }
@@ -824,7 +824,7 @@ impl<'s> Converting<'s> {
         let precision = self
             .state()
             .region()
-            .value(given.start())
+            .argument(given, 0)
             .ok_or(Wrong::malformed())?;
         let Some(literal) = self.float_of_bits(from_bits, precision, &magnitude)? else {
             return Ok(None);
@@ -880,7 +880,7 @@ impl<'s> Converting<'s> {
                 arguments.push(
                     self.state()
                         .region()
-                        .value(given.start() + position)
+                        .argument(given, position)
                         .ok_or(Wrong::malformed())?,
                 );
             }
@@ -1092,7 +1092,7 @@ impl<'s> Converting<'s> {
             check
                 .state()
                 .region()
-                .value(arguments.start() + at)
+                .argument(arguments, at)
                 .ok_or(Wrong::malformed())
         };
         let (read, by) = (operand(self, 0)?, operand(self, 1)?);
@@ -1134,7 +1134,7 @@ impl<'s> Converting<'s> {
         let read = self
             .state()
             .region()
-            .value(arguments.start() + arguments.count() - 1)
+            .argument(arguments, arguments.count() - 1)
             .ok_or(Wrong::malformed())?;
         Ok(self.evaluating(|machine, work| machine.force(work, read))? == variable)
     }

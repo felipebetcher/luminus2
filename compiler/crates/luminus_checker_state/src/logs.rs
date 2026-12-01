@@ -132,8 +132,8 @@ impl<K: Copy + Eq + Hash, V> Log for TrailedMap<K, V> {
         TrailedMap::mark(self)
     }
 
-    fn keep(&mut self, _: TrailMark) {
-        self.commit();
+    fn keep(&mut self, mark: TrailMark) {
+        self.commit(mark);
     }
 
     fn truncate(&mut self, mark: TrailMark) {

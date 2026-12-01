@@ -873,7 +873,7 @@ impl<'s> Typing<'s> {
         let given = exclusion.former.arguments().unwrap_or(Arguments::NONE);
         let mut arguments = Vec::with_capacity(given.count() as usize);
         for position in 0..given.count() {
-            let argument = self.state().region().value(given.start() + position);
+            let argument = self.state().region().argument(given, position);
             arguments.push(argument.ok_or(Wrong::malformed())?);
         }
         if arguments.len() < parameters as usize {
@@ -967,7 +967,7 @@ impl<'s> Typing<'s> {
             .map(|position| {
                 self.state()
                     .region()
-                    .value(given.start() + position)
+                    .argument(given, position)
                     .ok_or(Wrong::malformed())
             })
             .collect()
@@ -1264,8 +1264,7 @@ impl<'s> Typing<'s> {
         branches_stand(&own, None, constructors.len())?;
         let variable = self.state_mut().values().local(scrutinee_type);
         let frame = self.state_mut().values().frame(environment, 1);
-        let start = self.state().region()[frame].start();
-        self.state_mut().values().give(start, variable);
+        self.state_mut().values().give_in_frame(frame, 0, variable);
         let inside = Environment::of(environment, frame, 1);
         self.names_its_value(subject)?;
         let taken = self.take_subject(
@@ -1355,8 +1354,7 @@ impl<'s> Typing<'s> {
         // The motive, under one binder of the type of the value.
         let variable = self.state_mut().values().local(value_type);
         let frame = self.state_mut().values().frame(environment, 1);
-        let start = self.state().region()[frame].start();
-        self.state_mut().values().give(start, variable);
+        self.state_mut().values().give_in_frame(frame, 0, variable);
         let inside = Environment::of(environment, frame, 1);
         let motive_variable = node.and_then(|node| {
             let variable = self.bind_local(node, Some(variable));
@@ -1787,12 +1785,11 @@ impl<'s, K: SplitKind> Split<K> {
             .state_mut()
             .values()
             .frame(self.environment, offset as usize + says.len());
-        let start = check.state().region()[frame].start();
         for (field, variable) in entering.fields.iter().enumerate() {
             check
                 .state_mut()
                 .values()
-                .give(start + field as u32, *variable);
+                .give_in_frame(frame, field as u32, *variable);
         }
         let binding = Binding {
             entering,
@@ -1930,9 +1927,11 @@ impl<'s, K: SplitKind> InAttempt<AskingHypothesis<K>> {
             (Says::Exclusions(_), None) => return Err(Wrong::FieldCount.into()),
         };
         let variable = check.hypothesis_bound(stated);
-        let start = check.state().region()[binding.frame].start();
         let at = binding.offset + position as u32;
-        check.state_mut().values().give(start + at, variable);
+        check
+            .state_mut()
+            .values()
+            .give_in_frame(binding.frame, at, variable);
         binding.entering.hypotheses.push(variable);
         if binding.entering.hypotheses.len() < binding.says.len() {
             return split.asks_hypothesis(check, binding);
@@ -2120,7 +2119,7 @@ impl<'s> Respecting {
             check
                 .state()
                 .region()
-                .value(given.start() + position)
+                .argument(given, position)
                 .ok_or(Wrong::malformed())
         };
         let of = argument(check, 0)?;
@@ -2137,12 +2136,11 @@ impl<'s> Respecting {
         let proof = check.state_mut().values().local(related);
         let names = [one, other, proof];
         let frame = check.state_mut().values().frame(split.environment, 3);
-        let start = check.state().region()[frame].start();
         for (position, name) in names.iter().enumerate() {
             check
                 .state_mut()
                 .values()
-                .give(start + position as u32, *name);
+                .give_in_frame(frame, position as u32, *name);
         }
         let inside = Environment::of(split.environment, frame, 3);
         check.enter_type();

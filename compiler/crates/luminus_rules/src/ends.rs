@@ -104,8 +104,10 @@ pub struct ErrorsSaid {
 }
 
 /// How many errors were said where an attempt began
-/// (`ErrorsSaid::mark`).
-#[derive(Clone, Copy, Debug)]
+/// (`ErrorsSaid::mark`): moved into the one `back` an attempt given up
+/// makes, or dropped by one kept.
+#[derive(Debug)]
+#[must_use]
 pub struct ErrorsSaidMark(u32);
 
 impl ErrorsSaid {

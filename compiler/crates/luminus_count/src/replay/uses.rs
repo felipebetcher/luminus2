@@ -68,6 +68,10 @@ use luminus_work::run::Wrong;
 /// used the slot, and where one did.
 type Counted = (u32, u32, Option<Spot>);
 
+/// A slot of the count, by its place among them: a type of its own, so
+/// it is not taken for a binder or a field, each a bare number here.
+type Slot = luminus_structures::Id<Node>;
+
 /// The slot of a local, or of a field of one.
 struct Node {
     used: Option<Spot>,
@@ -76,9 +80,9 @@ struct Node {
     born: u32,
     used_at: u32,
     field: u32,
-    parent: Option<u32>,
-    first_child: Option<u32>,
-    next: Option<u32>,
+    parent: Option<Slot>,
+    first_child: Option<Slot>,
+    next: Option<Slot>,
     /// The binder of the local it is a part of.
     binder: u32,
     /// The `match` whose branches were last counted here, how many of
@@ -96,27 +100,27 @@ struct Branches {
     bound: usize,
     /// The slots its branches filled, each with what the `match` around
     /// it had counted there, which stands again where this one ends.
-    touched: Vec<(u32, Counted)>,
+    touched: Vec<(Slot, Counted)>,
     /// Where the first branch that returns ends.
     first_end: Option<Spot>,
     /// The slot of the scrutinee that the default branch in work was
     /// given back, with where the `match` had used it.
-    given_back: Option<(u32, Spot)>,
+    given_back: Option<(Slot, Spot)>,
 }
 
 pub(super) struct Uses {
-    nodes: Vec<Node>,
+    nodes: luminus_structures::Table<Node>,
     /// The slot of each binder.
-    slots: Vec<u32>,
+    slots: Vec<Slot>,
     /// The slots filled since the innermost `match` started.
-    trail: Vec<u32>,
+    trail: Vec<Slot>,
     /// The binders in scope that are checked where their scope ends.
     bound: Vec<u32>,
     /// The slot each subject that was taken apart filled, by its event.
-    taken: Map<u32, u32>,
+    taken: Map<u32, Slot>,
     /// The slot of each record a pattern opened, by the event of its
     /// subject: its fields stay in it.
-    opened: Map<u32, u32>,
+    opened: Map<u32, Slot>,
     branches: Vec<Branches>,
     /// Where `bound` stood where each function around began.
     functions: Vec<usize>,
@@ -128,7 +132,7 @@ pub(super) struct Uses {
 impl Uses {
     pub(super) fn new() -> Self {
         Self {
-            nodes: Vec::new(),
+            nodes: luminus_structures::Table::new(),
             slots: Vec::new(),
             trail: Vec::new(),
             bound: Vec::new(),
@@ -140,8 +144,14 @@ impl Uses {
         }
     }
 
-    fn node(&mut self, binder: u32, parent: Option<u32>, field: u32) -> u32 {
-        let born = parent.map_or(self.clock, |parent| self.nodes[parent as usize].born);
+    /// A new slot of a binder: of the local itself, or of a field of the
+    /// slot `under`, by its number among the fields.
+    fn node(&mut self, binder: u32, under: Option<(Slot, u32)>) -> Slot {
+        let (parent, field) = (
+            under.map(|(parent, _)| parent),
+            under.map_or(0, |(_, field)| field),
+        );
+        let born = parent.map_or(self.clock, |parent| self.nodes[parent].born);
         self.nodes.push(Node {
             used: None,
             born,
@@ -154,17 +164,16 @@ impl Uses {
             stamp: 0,
             agree: 0,
             joined: None,
-        });
-        self.nodes.len() as u32 - 1
+        })
     }
 
-    fn child(&self, node: u32, field: u32) -> Option<u32> {
-        let mut at = self.nodes[node as usize].first_child;
+    fn child(&self, node: Slot, field: u32) -> Option<Slot> {
+        let mut at = self.nodes[node].first_child;
         while let Some(child) = at {
-            if self.nodes[child as usize].field == field {
+            if self.nodes[child].field == field {
                 return Some(child);
             }
-            at = self.nodes[child as usize].next;
+            at = self.nodes[child].next;
         }
         None
     }
@@ -172,36 +181,36 @@ impl Uses {
     /// The first use found in the parts of a node, in the order of the
     /// parts and each before its own: a walk with a stack of its own, so
     /// a path of many fields nests nothing. O(the nodes under it).
-    fn used_below(&self, node: u32) -> Option<Spot> {
-        let mut pending = vec![self.nodes[node as usize].first_child];
+    fn used_below(&self, node: Slot) -> Option<Spot> {
+        let mut pending = vec![self.nodes[node].first_child];
         while let Some(at) = pending.pop() {
             let Some(child) = at else {
                 continue;
             };
-            let found = self.nodes[child as usize].used;
+            let found = self.nodes[child].used;
             if found.is_some() {
                 return found;
             }
-            pending.push(self.nodes[child as usize].next);
-            pending.push(self.nodes[child as usize].first_child);
+            pending.push(self.nodes[child].next);
+            pending.push(self.nodes[child].first_child);
         }
         None
     }
 
     /// The slot of a field of a slot, made where no path named it yet.
-    fn part(&mut self, node: u32, field: u32) -> u32 {
+    fn part(&mut self, node: Slot, field: u32) -> Slot {
         if let Some(child) = self.child(node, field) {
             return child;
         }
-        let binder = self.nodes[node as usize].binder;
-        let child = self.node(binder, Some(node), field);
-        self.nodes[child as usize].next = self.nodes[node as usize].first_child;
-        self.nodes[node as usize].first_child = Some(child);
+        let binder = self.nodes[node].binder;
+        let child = self.node(binder, Some((node, field)));
+        self.nodes[child].next = self.nodes[node].first_child;
+        self.nodes[node].first_child = Some(child);
         child
     }
 
     /// The slot a path reaches from the slot of a binder.
-    fn locate(&mut self, binder: u32, path: &[u32]) -> u32 {
+    fn locate(&mut self, binder: u32, path: &[u32]) -> Slot {
         let mut node = self.slots[binder as usize];
         for &field in path {
             node = self.part(node, field);
@@ -215,10 +224,10 @@ impl Uses {
         let node = self.locate(binder, path);
         let mut whole = Some(node);
         while let Some(at) = whole {
-            if let Some(first) = self.nodes[at as usize].used {
+            if let Some(first) = self.nodes[at].used {
                 return Some(first);
             }
-            whole = self.nodes[at as usize].parent;
+            whole = self.nodes[at].parent;
         }
         // A whole used after a part of it is refused, and is used all the
         // same: no path is then said to lack the parts left.
@@ -231,9 +240,9 @@ impl Uses {
     }
 
     /// Fills a slot, or empties it, now.
-    fn fill(&mut self, node: u32, used: Option<Spot>) {
+    fn fill(&mut self, node: Slot, used: Option<Spot>) {
         self.clock += 1;
-        let entry = &mut self.nodes[node as usize];
+        let entry = &mut self.nodes[node];
         entry.used = used;
         entry.used_at = self.clock;
     }
@@ -241,7 +250,7 @@ impl Uses {
     /// The earliest use on the path of a node, of a whole it is a part of
     /// or of a part of it, with its time. O(the nodes above it and under
     /// it).
-    fn earliest_use(&self, node: u32) -> Option<(Spot, u32)> {
+    fn earliest_use(&self, node: Slot) -> Option<(Spot, u32)> {
         let mut earliest: Option<(Spot, u32)> = None;
         let mut keep = |entry: &Node| {
             if let Some(place) = entry.used
@@ -252,28 +261,28 @@ impl Uses {
         };
         let mut whole = Some(node);
         while let Some(at) = whole {
-            keep(&self.nodes[at as usize]);
-            whole = self.nodes[at as usize].parent;
+            keep(&self.nodes[at]);
+            whole = self.nodes[at].parent;
         }
-        let mut pending = vec![self.nodes[node as usize].first_child];
+        let mut pending = vec![self.nodes[node].first_child];
         while let Some(at) = pending.pop() {
             let Some(child) = at else {
                 continue;
             };
-            keep(&self.nodes[child as usize]);
-            pending.push(self.nodes[child as usize].next);
-            pending.push(self.nodes[child as usize].first_child);
+            keep(&self.nodes[child]);
+            pending.push(self.nodes[child].next);
+            pending.push(self.nodes[child].first_child);
         }
         earliest
     }
 
     /// Whether one node is the other or a part of it.
-    fn within(&self, mut node: u32, whole: u32) -> bool {
+    fn within(&self, mut node: Slot, whole: Slot) -> bool {
         loop {
             if node == whole {
                 return true;
             }
-            match self.nodes[node as usize].parent {
+            match self.nodes[node].parent {
                 Some(parent) => node = parent,
                 None => return false,
             }
@@ -281,10 +290,10 @@ impl Uses {
     }
 
     /// The fields from a local to a node.
-    fn path_of(&self, mut node: u32) -> Vec<u32> {
+    fn path_of(&self, mut node: Slot) -> Vec<u32> {
         let mut path = Vec::new();
-        while let Some(parent) = self.nodes[node as usize].parent {
-            path.push(self.nodes[node as usize].field);
+        while let Some(parent) = self.nodes[node].parent {
+            path.push(self.nodes[node].field);
             node = parent;
         }
         path.reverse();
@@ -336,7 +345,7 @@ impl<'s> Analysis<'s> for Uses {
             Some(whole) => self.part(whole, field),
             None => {
                 self.bound.push(binder);
-                self.node(binder, None, 0)
+                self.node(binder, None)
             }
         };
         self.slots.push(node);
@@ -470,7 +479,7 @@ impl<'s> Analysis<'s> for Uses {
         runs: bool,
         place: Spot,
     ) -> Rule<()> {
-        let mut nodes: Vec<(u32, Local, Vec<u32>)> = Vec::with_capacity(tokens.len());
+        let mut nodes: Vec<(Slot, Local, Vec<u32>)> = Vec::with_capacity(tokens.len());
         let fault = |check: &mut Counting<'s>, kind, local, path: &[u32], other| {
             check.count.faults.push(Fault {
                 kind,
@@ -524,7 +533,7 @@ impl<'s> Analysis<'s> for Uses {
         } else {
             nodes
                 .iter()
-                .map(|&(node, _, _)| self.nodes[node as usize].born)
+                .map(|&(node, _, _)| self.nodes[node].born)
                 .max()
                 .unwrap_or(0)
         };
@@ -571,9 +580,9 @@ impl<'s> Analysis<'s> for Uses {
             return;
         }
         for (node, around) in branches.touched {
-            let joined = self.nodes[node as usize].joined;
+            let joined = self.nodes[node].joined;
             self.fill(node, joined);
-            let entry = &mut self.nodes[node as usize];
+            let entry = &mut self.nodes[node];
             (entry.stamp, entry.agree, entry.joined) = around;
             if !paths.matches.is_empty() {
                 self.trail.push(node);
@@ -590,7 +599,7 @@ impl<'s> Analysis<'s> for Uses {
     ) -> Rule<()> {
         if let Event::GivenBack { subject } = events[index]
             && let Some(&node) = self.taken.get(&subject)
-            && let Some(used) = self.nodes[node as usize].used.take()
+            && let Some(used) = self.nodes[node].used.take()
         {
             let branches = self.branches.last_mut().ok_or(Wrong::malformed())?;
             branches.given_back = Some((node, used));
@@ -616,7 +625,7 @@ impl Uses {
             return Ok(());
         };
         let trail = branches.trail;
-        let entry = &mut self.nodes[node as usize];
+        let entry = &mut self.nodes[node];
         if entry.used.is_some() {
             if let Some(at) = self.trail[trail..]
                 .iter()
@@ -628,7 +637,7 @@ impl Uses {
         }
         self.fill(node, Some(first));
         if !paths.never_returns && self.used_below(node).is_none() {
-            let binder = &paths.binders[self.nodes[node as usize].binder as usize];
+            let binder = &paths.binders[self.nodes[node].binder as usize];
             check.count.faults.push(Fault {
                 kind: FaultKind::NeverUsed,
                 local: Some(binder.local),
@@ -670,7 +679,7 @@ impl Uses {
         let mut agreed = 0;
         let mut lacking = Vec::new();
         for node in filled {
-            let entry = &mut self.nodes[node as usize];
+            let entry = &mut self.nodes[node];
             if entry.binder as usize >= binders {
                 continue;
             }
@@ -697,7 +706,7 @@ impl Uses {
         if returns {
             if agreed != branches.touched.len() {
                 for &(node, _) in &branches.touched {
-                    let entry = &mut self.nodes[node as usize];
+                    let entry = &mut self.nodes[node];
                     if entry.agree != returning {
                         entry.agree = returning;
                         lacking.push((node, Some(place)));
@@ -707,7 +716,7 @@ impl Uses {
             branches.first_end.get_or_insert(place);
         }
         for (node, other) in lacking {
-            let entry = &self.nodes[node as usize];
+            let entry = &self.nodes[node];
             let Some(used) = entry.joined else { continue };
             check.count.faults.push(Fault {
                 kind: FaultKind::BranchesDisagree,
@@ -736,18 +745,18 @@ impl Uses {
         &mut self,
         check: &mut Counting<'s>,
         paths: &Paths,
-        filled: Vec<u32>,
+        filled: Vec<Slot>,
         binders: usize,
-    ) -> Rule<Vec<u32>> {
-        let mut roots: Vec<u32> = Vec::new();
+    ) -> Rule<Vec<Slot>> {
+        let mut roots: Vec<Slot> = Vec::new();
         for &node in &filled {
             let mut root = node;
-            while let Some(parent) = self.nodes[root as usize].parent {
+            while let Some(parent) = self.nodes[root].parent {
                 root = parent;
             }
             if root != node
-                && (self.nodes[root as usize].binder as usize) < binders
-                && self.nodes[root as usize].used.is_none()
+                && (self.nodes[root].binder as usize) < binders
+                && self.nodes[root].used.is_none()
                 && !roots.contains(&root)
             {
                 roots.push(root);
@@ -756,11 +765,11 @@ impl Uses {
         // A local the branch used whole, as a `match` inside it may count
         // one used by its fields, holds what the branch used of its
         // fields before or after.
-        let mut whole: Vec<u32> = filled
+        let mut whole: Vec<Slot> = filled
             .iter()
             .copied()
             .filter(|&node| {
-                let entry = &self.nodes[node as usize];
+                let entry = &self.nodes[node];
                 entry.parent.is_none()
                     && entry.first_child.is_some()
                     && (entry.binder as usize) < binders
@@ -771,7 +780,7 @@ impl Uses {
             return Ok(filled);
         }
         for root in roots {
-            let binder = &paths.binders[self.nodes[root as usize].binder as usize];
+            let binder = &paths.binders[self.nodes[root].binder as usize];
             let (local, held) = (binder.local, binder.held);
             let type_ = check.state().region()[local].type_();
             if self
@@ -781,8 +790,8 @@ impl Uses {
                 whole.push(root);
             }
         }
-        let below = |uses: &Self, mut node: u32, root: u32| {
-            while let Some(parent) = uses.nodes[node as usize].parent {
+        let below = |uses: &Self, mut node: Slot, root: Slot| {
+            while let Some(parent) = uses.nodes[node].parent {
                 if parent == root {
                     return true;
                 }
@@ -794,8 +803,8 @@ impl Uses {
         for node in filled {
             match whole.iter().find(|&&root| below(self, node, root)) {
                 Some(&root) => {
-                    let used = self.nodes[node as usize].used.take();
-                    if self.nodes[root as usize].used.is_none() {
+                    let used = self.nodes[node].used.take();
+                    if self.nodes[root].used.is_none() {
                         self.fill(root, used);
                         kept.push(root);
                     }
@@ -852,12 +861,12 @@ impl Uses {
     fn unused<'s>(
         &self,
         check: &mut Counting<'s>,
-        node: u32,
+        node: Slot,
         type_: Value,
         value: Value,
         held: Held,
     ) -> Rule<Option<Vec<u32>>> {
-        let entry = &self.nodes[node as usize];
+        let entry = &self.nodes[node];
         if entry.used.is_some() {
             return Ok(None);
         }

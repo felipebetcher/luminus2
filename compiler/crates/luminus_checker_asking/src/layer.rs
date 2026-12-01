@@ -202,8 +202,8 @@ impl<'s> luminus_checker_state::layer::OwnFields<'s> for Asking<'s> {
 
     fn keep_own(&mut self, mark: Self::OwnMark) {
         self.frames.keep(mark.frames);
-        self.heads.commit();
-        self.premises.commit();
+        self.heads.commit(mark.heads);
+        self.premises.commit(mark.premises);
         self.logs.keep(mark.logs);
     }
 

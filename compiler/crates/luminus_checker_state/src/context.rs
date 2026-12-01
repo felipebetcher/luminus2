@@ -215,9 +215,9 @@ impl<'s, F: Frame<'s>> Context<'s, F> {
     }
 
     /// Keeps what was changed since the mark.
-    pub fn keep(&mut self, _: Mark) {
+    pub fn keep(&mut self, mark: Mark) {
         self.floors.pop();
-        self.trail.commit();
+        self.trail.commit(mark.trail);
     }
 
     /// Takes back what was changed since the mark: the frames pushed

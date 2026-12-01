@@ -58,7 +58,7 @@ pub use luminus_conversion::layout::TagBytes;
 pub use luminus_conversion::layout_node::{LayoutNode, ScalarKind};
 pub use luminus_conversion::numbers::Numeric;
 pub use luminus_conversion::reading::{
-    HeldGoal, HeldMark, HeldReading, Reading, Related, Relation, Source, StandsFor,
+    HeldGoal, HeldReading, Reading, Related, Relation, Source, StandsFor,
 };
 pub use luminus_conversion::telescope::Telescope;
 pub use luminus_conversion::undecided::Conversion;
@@ -163,6 +163,6 @@ pub use luminus_writer::proof::{
 pub use luminus_writer::writes::{ConstructorAt, Late, Reserved};
 pub use luminus_writer::{Rank, RuleRefused, Stood};
 pub use value::{
-    Addressed, Arguments, Closure, Environment, Flexible, Instance, Local, Neutral, ReadUnder,
-    ReadingStart, Refinement, Region, Rigid, Suspended, Tuple, Value,
+    Addressed, Arguments, Closure, Environment, Flexible, Instance, Local, MetMark, Neutral,
+    ReadUnder, ReadingStart, Refinement, Region, Rigid, Suspended, Tuple, Value,
 };
