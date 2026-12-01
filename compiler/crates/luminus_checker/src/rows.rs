@@ -518,17 +518,22 @@ impl Rows {
         }
     }
 
-    /// A statement that binds a place to a name, or to none, by the rule
-    /// of a binding: the value stands where the name holds it, and the
-    /// scrutinee, walked apart, is counted there. The answer is the level
-    /// of the binder.
+    /// A statement that binds a place to a name, or to none, by the one
+    /// rule of a binding by a name (`statements.rs`, `bind_with`): `match
+    /// e { n { .. } }` binds as `n = e;` does. The value stands where the
+    /// name holds it, and the scrutinee, walked apart, is counted there.
+    /// The answer is the level of the binder, none where no sequence
+    /// stands in front to take the statement.
     fn bind_place<'s>(
         &mut self,
         check: &mut Walking<'s>,
-        writing: &mut Writing<'s>,
         place: usize,
         name: Option<Name>,
-    ) -> Stopping<u32> {
+    ) -> Stopping<Option<u32>> {
+        let Some(writing) = luminus_checker_tokens::in_front::take(check) else {
+            return Ok(None);
+        };
+        luminus_checker_tokens::in_front::put(check, writing);
         let Place { at, type_, value } = self.places[place];
         let type_ = match (at, self.address) {
             (Stands::Root, Some((_, pointer))) => pointer,
@@ -562,23 +567,17 @@ impl Rows {
             }
             _ => None,
         };
-        writing.bind_place(check, |check| self.placed(check, place), type_, mark, name)
-    }
-
-    /// Writes into the sequence in front, which the path writes into:
-    /// that of the block on the path that goes on. None where no sequence
-    /// stands in front.
-    fn in_sequence<'s, T>(
-        &mut self,
-        check: &mut Walking<'s>,
-        write: impl FnOnce(&mut Self, &mut Walking<'s>, &mut Writing<'s>) -> Stopping<T>,
-    ) -> Stopping<Option<T>> {
-        let Some(mut writing) = luminus_checker_tokens::in_front::take(check) else {
-            return Ok(None);
+        // Where the value is written: the scrutinee, or the statement of
+        // the rows, for a field a split bound.
+        let written = match at {
+            Stands::Root => self.scrutinee,
+            Stands::Level(_) => self.node,
         };
-        let written = write(self, check, &mut writing);
-        luminus_checker_tokens::in_front::put(check, writing);
-        written.map(Some)
+        let mut placed = |check: &mut Walking<'s>| self.placed(check, place);
+        let declared = mark.map(crate::statements::Declared::Held);
+        let (level, _) =
+            crate::statements::bind_with(check, name, declared, written, Some(&mut placed))?;
+        Ok(Some(level))
     }
 
     /// The scrutinee that a split takes and a row names, where it is no
@@ -611,9 +610,7 @@ impl Rows {
         if !matches!(at, Stands::Root) || local || !aliased || self.address.is_some() {
             return Ok(());
         }
-        let bound = self.in_sequence(check, |rows, check, writing| {
-            rows.bind_place(check, writing, 0, None)
-        })?;
+        let bound = self.bind_place(check, 0, None)?;
         if let Some(level) = bound {
             self.untaken = false;
             let bound = check.state.scope()[level as usize].local;
@@ -1423,10 +1420,7 @@ impl Rows {
             // No row looks at the scrutinee: it is still a statement of
             // what is written, with no name.
             self.untaken = false;
-            self.in_sequence(check, |rows, check, writing| {
-                rows.bind_place(check, writing, 0, None)
-            })?
-            .ok_or(Wrong::malformed())?;
+            self.bind_place(check, 0, None)?.ok_or(Wrong::malformed())?;
         }
         let expected = match toward {
             Toward::Value(expected) => expected,
@@ -2216,10 +2210,8 @@ impl Rows {
                 continue;
             }
             stand_at(check, at_name(name));
-            self.in_sequence(check, |rows, check, writing| {
-                rows.bind_place(check, writing, place, Some(name))
-            })?
-            .ok_or(Wrong::malformed())?;
+            self.bind_place(check, place, Some(name))?
+                .ok_or(Wrong::malformed())?;
         }
         let names: Vec<Name> = row.names.iter().map(|&(name, _)| name).collect();
         crate::places::binder_cells(check, at, &names)

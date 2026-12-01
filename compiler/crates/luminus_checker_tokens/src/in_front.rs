@@ -648,22 +648,6 @@ impl<'s> Writing<'s> {
         check.room(&mut self.sequence, names);
     }
 
-    /// A statement that binds a part the walk makes in its value, of a
-    /// type found for it, to a name or to none: a place a pattern took.
-    /// The answer is the level of its binder.
-    pub fn bind_place<L: crate::layer::ReachesTokens<'s>>(
-        &mut self,
-        check: &mut L,
-        value: impl FnOnce(&mut L) -> Stopping<Typed>,
-        type_: Value,
-        mark: Option<Class>,
-        name: Option<Name>,
-    ) -> Stopping<u32> {
-        let written = self.written(check.tokens(), name)?;
-        let binding = self.bound(check, value, type_, mark, written)?;
-        Ok(self.entered(check.tokens(), written, binding))
-    }
-
     /// A statement that binds a value written back to a name of the
     /// scope, which it hides from here on: where a branch learns that a
     /// variable is a value and the term cannot say so, the name of the

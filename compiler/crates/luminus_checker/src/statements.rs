@@ -26,7 +26,7 @@
 use luminus_checker_state::checker::{Answered as _, Reading as _};
 use luminus_diagnostics::{Code, Message};
 
-use luminus_reduced::{Children, Expression, Head, Name, Node, Pattern, StatementForm};
+use luminus_reduced::{Children, Expression, Head, Name, Node, Pattern, Statement, StatementForm};
 use luminus_rules::{Expected, Fresh, Shape, Typed, Value};
 
 use crate::constructors::marked_type;
@@ -515,61 +515,10 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
     if module_bound(check, item)? {
         return Ok(());
     }
-    // A `type` a block binds by name, and a function with a key where
-    // code runs, is a member of its own (`local.rs`).
-    let by_name = match source.statement(item) {
-        StatementForm::Definition {
-            name,
-            declared_type: None,
-            value,
-            ..
-        } => Some((name, value, bound_by_name(check, value)?)),
-        StatementForm::Binding {
-            pattern,
-            value,
-            exits: None,
-        } => match source.pattern(pattern).bare() {
-            Some(name) => Some((name, value, bound_by_name(check, value)?)),
-            None => None,
-        },
-        _ => None,
-    };
-    if let Some((name, value, by_name)) = by_name
-        && !matches!(by_name, ByName::Value)
-    {
-        return member_or_function(check, item, (name, value), by_name);
+    if let Some(bound) = binds_a_name(source, item) {
+        return name_bound(check, item, bound);
     }
     match source.statement(item) {
-        StatementForm::Definition {
-            name,
-            declared_type: Some(declared_type),
-            value,
-            ..
-        } if crate::starts::is_start(check.state.statement(), value)
-            && crate::starts::binding(check, item, name, declared_type, value)? =>
-        {
-            Ok(())
-        }
-        StatementForm::Definition {
-            name,
-            declared_type: None,
-            value,
-            ..
-        } if frame_array_bound(check, item, name, value)? => Ok(()),
-        StatementForm::Definition {
-            name,
-            declared_type,
-            value,
-            ..
-        } => {
-            let (_, binding) = bind(
-                check,
-                Some(name),
-                declared_type.map(Declared::Written),
-                value,
-            )?;
-            addressed(check, item, name, binding)
-        }
         // A loop as a statement gives no value: its exits give none, and
         // a `break` with one is LUS2027 (`paths.rs`).
         StatementForm::Expression(value)
@@ -593,17 +542,6 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
                 None => Vec::new(),
             };
             match source.pattern(pattern) {
-                Pattern::Binder {
-                    name: Some(name),
-                    alias: None,
-                } if others.is_empty() && frame_array_bound(check, item, name, value)? => Ok(()),
-                Pattern::Binder {
-                    name: Some(name),
-                    alias: None,
-                } if others.is_empty() => {
-                    let (_, binding) = bind(check, Some(name), None, value)?;
-                    addressed(check, item, name, binding)
-                }
                 Pattern::Binder {
                     name: None,
                     alias: None,
@@ -638,6 +576,69 @@ pub(crate) fn statement<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<()>
             "syntax.md#blocks",
         )),
     }
+}
+
+/// A statement that binds one name to a value, its declared type where it
+/// writes one: a definition, or a binding by a bare name with no branch
+/// after `else`. Both are one statement (`language/syntax.md`, Blocks).
+fn binds_a_name(source: Statement<'_>, item: Node) -> Option<(Name, Option<Node>, Node)> {
+    match source.statement(item) {
+        StatementForm::Definition {
+            name,
+            declared_type,
+            value,
+            ..
+        } => Some((name, declared_type, value)),
+        StatementForm::Binding {
+            pattern,
+            value,
+            exits,
+        } if exits.is_none_or(|exits| crate::rows::branches(source, exits).is_empty()) => {
+            match source.pattern(pattern) {
+                Pattern::Binder {
+                    name: Some(name),
+                    alias: None,
+                } => Some((name, None, value)),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The statement that binds one name: a `type` a block binds by name, and
+/// a function with a key where code runs, is a member of its own
+/// (`local.rs`); a declared type a start reads is that start's
+/// (`starts.rs`); a call of `alloca` is the local with an address it is
+/// (`frame_array_bound`); any other value is bound by `bind`.
+fn name_bound<'s>(
+    check: &mut Walking<'s>,
+    item: Node,
+    (name, declared, value): (Name, Option<Node>, Node),
+) -> Stopping<()> {
+    let Some(declared_type) = declared else {
+        let by_name = bound_by_name(check, value)?;
+        if !matches!(by_name, ByName::Value) {
+            return member_or_function(check, item, (name, value), by_name);
+        }
+        if frame_array_bound(check, item, name, value)? {
+            return Ok(());
+        }
+        let (_, binding) = bind(check, Some(name), None, value)?;
+        return addressed(check, item, name, binding);
+    };
+    if crate::starts::is_start(check.state.statement(), value)
+        && crate::starts::binding(check, item, name, declared_type, value)?
+    {
+        return Ok(());
+    }
+    let (_, binding) = bind(
+        check,
+        Some(name),
+        Some(Declared::Written(declared_type)),
+        value,
+    )?;
+    addressed(check, item, name, binding)
 }
 
 /// The value a pattern takes apart, inferred: where the pattern is a
@@ -676,22 +677,16 @@ pub(crate) fn taken_apart(check: &mut Walking<'_>, value: Node, pattern: Node) -
 /// since a module has no term. Answers whether the statement was one.
 fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
     let source = check.state.statement();
-    let (pattern, value) = match source.statement(item) {
-        StatementForm::Definition {
-            name,
-            declared_type: None,
-            value,
-            ..
-        } => (Err(name), value),
-        StatementForm::Binding {
-            pattern,
-            value,
-            exits: None,
-        } => match source.pattern(pattern) {
-            Pattern::Binder {
-                name: Some(name),
-                alias: None,
-            } => (Err(name), value),
+    let (pattern, value) = match (binds_a_name(source, item), source.statement(item)) {
+        (Some((name, None, value)), _) => (Err(name), value),
+        (
+            None,
+            StatementForm::Binding {
+                pattern,
+                value,
+                exits: None,
+            },
+        ) => match source.pattern(pattern) {
             Pattern::Apart {
                 head: Head::Tuple,
                 fields,
@@ -749,11 +744,6 @@ fn module_bound<'s>(check: &mut Walking<'s>, item: Node) -> Stopping<bool> {
     Ok(true)
 }
 
-/// The rule of a statement that binds one name: its declared type and its
-/// value against it, or its value and the type found for it written back.
-/// The sequence is that of the front, which stays one while the value is
-/// walked, so that a part of the value is bound in front of the
-/// statement. The answer is the level of the name, and the binding.
 /// The type a statement that binds one name declares.
 #[derive(Clone, Copy)]
 pub(crate) enum Declared {
@@ -762,6 +752,10 @@ pub(crate) enum Declared {
     /// The type of the local a write hides, and whether that local is a
     /// constant, which the write keeps.
     Of(Value, bool),
+    /// No type, and the class the value is held at where its class alone
+    /// would not hold it so: a name a row of a `match` gives a place
+    /// (`rows.rs`, `bind_place`).
+    Held(luminus_rules::terms::Class),
 }
 
 /// A statement of the block in work that binds a value the source writes
@@ -886,7 +880,17 @@ pub(crate) fn opened_statement<'s>(
     Ok(locals)
 }
 
-fn bind_with<'s>(
+/// The rule of a statement that binds a value to a name, or to none:
+/// the one way a name is bound to a value, whether the source writes
+/// `name = e;`, a definition, or a row of a `match` that names a place
+/// (`rows.rs`, `bind_place`). `walk` gives the value where the checker
+/// walked it already, or writes it in place of the walk of `value`, the
+/// node where it stands. The value is checked against the declared type,
+/// or its type found is written back. The sequence is that of the front,
+/// which stays one while the value is walked, so that a part of the value
+/// is bound in front of the statement. The answer is the level of the
+/// name, and the binding.
+pub(crate) fn bind_with<'s>(
     check: &mut Walking<'s>,
     name: Option<Name>,
     declared: Option<Declared>,
@@ -901,6 +905,7 @@ fn bind_with<'s>(
         Some(Declared::Of(type_, constant)) => {
             (None, constant, Some(Declared::Of(type_, constant)))
         }
+        Some(Declared::Held(mark)) => (Some(mark), false, None),
         None => (None, false, None),
     };
     // `name = constant e;` binds a constant as `name: constant T = e;`
@@ -918,7 +923,7 @@ fn bind_with<'s>(
     let written = match declared {
         Some(Declared::Written(type_node)) => Some(written_type(check, type_node)?),
         Some(Declared::Of(type_, _)) => Some(check.written_typed(type_)?),
-        None => None,
+        Some(Declared::Held(_)) | None => None,
     };
     let binding = declaring.answer(check, written)?;
     settle_statement(check, since)?;
