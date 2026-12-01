@@ -2050,8 +2050,12 @@ impl Rows {
             .chain(carried.iter().map(|handed| handed.name))
             .collect();
         let kind = check.position_here().kind();
-        let expected = check.sequence_type(&mut writing.sequence)?;
         let node = self.node;
+        // The label gives the type of the block, which it reads before the
+        // ends of the part the block ends are walked: their meeting is
+        // decided first (`meetings.rs`).
+        crate::meetings::decided_before(check, node, writing.ends)?;
+        let expected = check.sequence_type(&mut writing.sequence)?;
         let mut bound = Vec::with_capacity(all.len());
         // The entry takes the subject the statement entered, so the label
         // stands in front from inside it.
