@@ -2,7 +2,7 @@
  "question": "Which written forms are only another way of writing what the rest can say (reducible by a step with no types), which need types, which are primitive; and how often the compiler says something else of a form and of its reduction.",
  "branch": "experiment/reduce-written-forms",
  "based_on": "1004bf75b",
- "tip": "e51c87ad2",
+ "rewrites_at": "e51c87ad2",
  "how_to_run": "cd compiler && cargo test -p luminus_cli --test programs -- net=meetings rewrite=reduce every [whole-failure] [list-sites] [brief]; one reduction by its name, rewrite=reduce-binding-pattern",
  "forms": {
   "count": {
