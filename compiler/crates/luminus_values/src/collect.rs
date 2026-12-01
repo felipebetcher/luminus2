@@ -467,7 +467,18 @@ impl Marker<'_> {
                     at = next;
                 }
                 weak if crate::evaluate::is_whole(weak) => break Some(weak),
-                _ => break None,
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Unknown(_)
+                | Value::Neutral(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => break None,
             }
         };
         let Some(mut weak) = weak else {
@@ -1098,7 +1109,7 @@ impl Region {
                     Visitor::flexible(mover, &mut flexible);
                     Cell::Solved(flexible)
                 }
-                _ => continue,
+                Cell::Unfolded(_) | Cell::Forced(_) | Cell::Solved(_) => continue,
             };
             self.trail[kept] = cell;
             kept += 1;

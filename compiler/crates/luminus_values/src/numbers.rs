@@ -191,7 +191,7 @@ pub fn computed_operands(operation: Operation) -> Option<(u32, u32)> {
 fn taken_apart(computed: Computed) -> u32 {
     match computed {
         Computed::Operation(Operation::Difference | Operation::SignedDifference { .. }) => 1,
-        _ => 0,
+        Computed::Operation(_) | Computed::NumberOf(_) => 0,
     }
 }
 
@@ -463,7 +463,16 @@ impl<'s> State<'s> {
                     None => other,
                 }
             }
-            _ => other,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_) => other,
         }
     }
 
@@ -635,7 +644,63 @@ impl<'s> State<'s> {
         let (computed, system) = match self.known(work, global)? {
             Known::Operation { operation, of } => (Computed::Operation(operation), of),
             Known::NumberOf { number, of } => (Computed::NumberOf(number), of),
-            _ => return None,
+            Known::Unit
+            | Known::Empty
+            | Known::Equal { .. }
+            | Known::Equivalent
+            | Known::Quotient { .. }
+            | Known::Judged(_)
+            | Known::Fractional
+            | Known::Divisible
+            | Known::Shelled
+            | Known::Instance { .. }
+            | Known::Depth { .. }
+            | Known::Nodes { .. }
+            | Known::Former { .. }
+            | Known::Allocates
+            | Known::StaticAddress
+            | Known::AtOffset
+            | Known::Retype
+            | Known::Outer
+            | Known::Packing { .. }
+            | Known::FromBits { .. }
+            | Known::Lane
+            | Known::VectorLiteral
+            | Known::Layout
+            | Known::Rep { .. }
+            | Known::RepWord { .. }
+            | Known::Computes { .. }
+            | Known::Gives
+            | Known::Natural
+            | Known::Integer { .. }
+            | Known::List
+            | Known::Content
+            | Known::Effects
+            | Known::Event
+            | Known::Exited
+            | Known::Result
+            | Known::Replicate
+            | Known::ArrayLength
+            | Known::Obligations { .. }
+            | Known::Waited { .. }
+            | Known::Progressed
+            | Known::StaticCell
+            | Known::Frame
+            | Known::EndCell
+            | Known::Held
+            | Known::Sign
+            | Known::Width
+            | Known::FixedInteger { .. }
+            | Known::Part
+            | Known::Rational
+            | Known::Fraction { .. }
+            | Known::FractionLaw { .. }
+            | Known::View
+            | Known::ViewOf { .. }
+            | Known::Opened
+            | Known::Mask { .. }
+            | Known::Device
+            | Known::Instruction(_) => return None,
         };
         let (first, operands) = match computed {
             // Only the `Natural` is computed in binary.
@@ -710,7 +775,9 @@ impl<'s> State<'s> {
         let above = match self.region.value(slot) {
             Some(Value::Literal(literal)) => match self.region.literals[literal.0] {
                 LiteralNode::Offset { of, by, .. } => Some((of, self.region.words(by).to_vec())),
-                _ => None,
+                LiteralNode::Natural { .. }
+                | LiteralNode::Word { .. }
+                | LiteralNode::List { .. } => None,
             },
             _ => None,
         };
@@ -940,7 +1007,24 @@ impl<'s> State<'s> {
                         let (left, right) = (self.rebuilt(&left, of)?, self.rebuilt(&right, of)?);
                         Some(self.called(call, &[left, right])?)
                     }
-                    _ => None,
+                    Operation::Sum
+                    | Operation::Difference
+                    | Operation::SignedDifference { .. }
+                    | Operation::Negation
+                    | Operation::Product { .. }
+                    | Operation::Half
+                    | Operation::Quotient
+                    | Operation::Remainder
+                    | Operation::FlooredQuotient
+                    | Operation::Modulo
+                    | Operation::Minimum
+                    | Operation::Maximum
+                    | Operation::Inverse
+                    | Operation::PowerOfTwo { .. }
+                    | Operation::QuotientCount
+                    | Operation::RemainderCount
+                    | Operation::LessOrEqual { .. }
+                    | Operation::Less => None,
                 }
             }
             Operation::Half => {
@@ -1019,7 +1103,7 @@ impl<'s> State<'s> {
     fn drop_common(&self, layers: &mut [Layer]) -> bool {
         let lesser = match natural::compare(&layers[0].closed, &layers[1].closed) {
             std::cmp::Ordering::Greater => layers[1].closed.clone(),
-            _ => layers[0].closed.clone(),
+            std::cmp::Ordering::Less | std::cmp::Ordering::Equal => layers[0].closed.clone(),
         };
         for layer in layers.iter_mut() {
             layer.closed = natural::difference(&layer.closed, &lesser).expect("the lesser");
@@ -1087,7 +1171,7 @@ impl<'s> State<'s> {
                     value,
                 )?))
             }
-            _ => Ok(None),
+            Computed::Operation(_) | Computed::NumberOf(_) => Ok(None),
         }
     }
 }

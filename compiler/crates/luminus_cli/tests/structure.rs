@@ -368,6 +368,10 @@ const DECIDERS: &[Decider] = &[
                 "luminus_terms/src/bytes.rs method known",
                 "the role read back from the bytes of a block",
             ),
+            (
+                "luminus_values/src/numbers.rs method computed_call",
+                "a match that names every role, asking which a call computes",
+            ),
         ],
     ),
     // A step of a rule that compares reads the bottom of a spine through

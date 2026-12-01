@@ -49,7 +49,10 @@ impl<'s> State<'s> {
                 magnitude,
                 ..
             } => Some(self.region.words(magnitude).to_vec()),
-            _ => None,
+            LiteralNode::Natural { .. }
+            | LiteralNode::Offset { .. }
+            | LiteralNode::Word { .. }
+            | LiteralNode::List { .. } => None,
         }
     }
     /// A call of a member at its arguments, projected to its first

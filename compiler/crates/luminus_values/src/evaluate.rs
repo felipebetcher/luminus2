@@ -818,7 +818,12 @@ impl<'s> State<'s> {
                             match node.head {
                                 Head::Definition(_) | Head::Member(_) => {}
                                 Head::Local(local) => stack.push(Value::Local(local)),
-                                _ => return Ok(false),
+                                Head::Unknown(_)
+                                | Head::Cast(_)
+                                | Head::Ap(_)
+                                | Head::Decided(_)
+                                | Head::Unopened(_)
+                                | Head::Join(..) => return Ok(false),
                             }
                         }
                         at = node.of;
@@ -944,7 +949,21 @@ impl<'s> State<'s> {
                 binders,
                 body: inside,
             } => Ok((kind, binders.len(), Some(inside))),
-            _ => Err(Wrong::malformed()),
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => Err(Wrong::malformed()),
         }
     }
 
@@ -962,7 +981,24 @@ impl<'s> State<'s> {
             {
                 Ok(binders.get(position))
             }
-            _ => Err(Wrong::malformed()),
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::Application { .. }
+            | Form::Sequence { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Projection { .. }
+            | Form::Primitive { .. }
+            | Form::Cast { .. }
+            | Form::Decided { .. }
+            | Form::Ap { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => Err(Wrong::malformed()),
         }
     }
 
@@ -1315,7 +1351,11 @@ impl<'s> State<'s> {
                 source: constructor.source,
                 member: former,
             }),
-            _ => None,
+            Declaration::Declared { .. }
+            | Declaration::Definition { .. }
+            | Declaration::External { .. }
+            | Declaration::StaticCell { .. }
+            | Declaration::Former { .. } => None,
         }
     }
 
@@ -1629,7 +1669,16 @@ impl<'s> State<'s> {
                     match self.pending.pop().ok_or(Wrong::malformed())? {
                         Pending::Opened { neutral: outer, .. } => Control::Kept(outer),
                         Pending::Opening { .. } => Control::Deliver(Value::Neutral(neutral)),
-                        top => self.resume(work, top, Value::Neutral(neutral))?,
+                        top @ (Pending::Eliminate(_)
+                        | Pending::Statement { .. }
+                        | Pending::Forced { .. }
+                        | Pending::Solved(_)
+                        | Pending::Weak { .. }
+                        | Pending::Through { .. }
+                        | Pending::Unfolded { .. }
+                        | Pending::Piece { .. }
+                        | Pending::Operand { .. }
+                        | Pending::Forcing) => self.resume(work, top, Value::Neutral(neutral))?,
                     }
                 }
             };
@@ -1761,7 +1810,23 @@ impl<'s> State<'s> {
                         let global = self.resolve(work, instance, target);
                         (self.known(work, global) == Some(Known::Natural)).then_some((target, site))
                     }
-                    _ => None,
+                    Form::Variable(_)
+                    | Form::Sort(..)
+                    | Form::FunctionType { .. }
+                    | Form::Function { .. }
+                    | Form::Application { .. }
+                    | Form::Sequence { .. }
+                    | Form::TupleType { .. }
+                    | Form::Tuple { .. }
+                    | Form::Projection { .. }
+                    | Form::Primitive { .. }
+                    | Form::Cast { .. }
+                    | Form::Decided { .. }
+                    | Form::Ap { .. }
+                    | Form::Number { .. }
+                    | Form::Offset { .. }
+                    | Form::List { .. }
+                    | Form::Unknown { .. } => None,
                 };
                 match natural {
                     Some((target, site)) => {
@@ -1921,7 +1986,16 @@ impl<'s> State<'s> {
             {
                 Control::Unfold(neutral)
             }
-            _ => Control::Deliver(value),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Neutral(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Control::Deliver(value),
         })
     }
 
@@ -2038,7 +2112,16 @@ impl<'s> State<'s> {
                     }
                     None => Control::Deliver(value),
                 },
-                _ => {
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Unknown(_)
+                | Value::Suspended(_)
+                | Value::Over(_)
+                | Value::Literal(_) => {
                     if let Some(first) = first {
                         self.region.keep_weak_head(first, value, since);
                     }
@@ -2199,7 +2282,9 @@ impl<'s> State<'s> {
                 // The value a case takes apart is read at once.
                 return Ok(match statement {
                     SequenceStatement::Case(_) => self.held_or_entered(work, at),
-                    _ => Control::Enter(at),
+                    SequenceStatement::Bind { .. }
+                    | SequenceStatement::Open { .. }
+                    | SequenceStatement::Join { .. } => Control::Enter(at),
                 });
             };
             match statement {
@@ -2522,7 +2607,24 @@ impl<'s> State<'s> {
                     type_,
                     primitive: Primitive::RepeatedArray { cells_type, item },
                 } => (type_, cells_type, vec![item], true),
-                _ => return Err(Wrong::malformed()),
+                Form::Variable(_)
+                | Form::Mention(..)
+                | Form::Sort(..)
+                | Form::FunctionType { .. }
+                | Form::Function { .. }
+                | Form::Application { .. }
+                | Form::Sequence { .. }
+                | Form::TupleType { .. }
+                | Form::Tuple { .. }
+                | Form::Projection { .. }
+                | Form::Primitive { .. }
+                | Form::Cast { .. }
+                | Form::Decided { .. }
+                | Form::Ap { .. }
+                | Form::Number { .. }
+                | Form::Offset { .. }
+                | Form::List { .. }
+                | Form::Unknown { .. } => return Err(Wrong::malformed()),
             };
         let (of, content) = self.written_known(work, instance, cells, environment, Known::List)?;
         let [content] = content[..] else {
@@ -2687,7 +2789,21 @@ impl<'s> State<'s> {
             // another nests, as the term does. Every argument evaluated
             // goes through the guard, which costs a comparison where the
             // stack has room.
-            _ => self.nested(|state| state.evaluate(work, instance, term, environment)),
+            Form::Variable(_)
+            | Form::Mention(..)
+            | Form::Sort(..)
+            | Form::FunctionType { .. }
+            | Form::Function { .. }
+            | Form::TupleType { .. }
+            | Form::Tuple { .. }
+            | Form::Primitive { .. }
+            | Form::Decided { .. }
+            | Form::Number { .. }
+            | Form::Offset { .. }
+            | Form::List { .. }
+            | Form::Unknown { .. } => {
+                self.nested(|state| state.evaluate(work, instance, term, environment))
+            }
         }
     }
 
@@ -2764,7 +2880,14 @@ impl<'s> State<'s> {
             // What a member with no body gives: the caller saw that it
             // is no constructor and no former.
             Value::Rigid(rigid) => (Head::Member(rigid), None),
-            _ => return Err(Wrong::malformed()),
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => return Err(Wrong::malformed()),
         };
         Ok(self.region.neutral(head, of, Some(elimination)))
     }
@@ -2817,7 +2940,16 @@ impl<'s> State<'s> {
                     ..node
                 })))
             }
-            stuck => Ok(Control::Return(
+            stuck @ (Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_)) => Ok(Control::Return(
                 self.eliminated(stuck, Elimination::Apply(arguments))?,
             )),
         }
@@ -2873,7 +3005,16 @@ impl<'s> State<'s> {
                 let parameters = self.parameters(work, former)?;
                 (rigid.arguments.unwrap_or(Arguments::NONE), parameters)
             }
-            stuck => return self.eliminated(stuck, Elimination::Project(field)),
+            stuck @ (Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::TupleType(_)
+            | Value::Local(_)
+            | Value::Unknown(_)
+            | Value::Neutral(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_)) => return self.eliminated(stuck, Elimination::Project(field)),
         };
         let position = skipped.checked_add(field).ok_or(Wrong::malformed())?;
         if position >= fields.count {
@@ -2997,7 +3138,16 @@ impl<'s> State<'s> {
                 {
                     self.region.neutrals[neutral.0].unfolded
                 }
-                _ => return Ok(value),
+                Value::Sort(..)
+                | Value::FunctionType(_)
+                | Value::Function(_)
+                | Value::Rigid(_)
+                | Value::TupleType(_)
+                | Value::Tuple(_)
+                | Value::Local(_)
+                | Value::Neutral(_)
+                | Value::Over(_)
+                | Value::Literal(_) => return Ok(value),
             };
             match kept {
                 Some(kept) => value = kept,
@@ -3272,7 +3422,13 @@ impl<'s> State<'s> {
                 Head::Unknown(flexible) => work
                     .solution(self.region.flexibles[flexible.0].unknown)
                     .is_none(),
-                _ => false,
+                Head::Definition(_)
+                | Head::Cast(_)
+                | Head::Ap(_)
+                | Head::Decided(_)
+                | Head::Member(_)
+                | Head::Unopened(_)
+                | Head::Join(..) => false,
             }
     }
 
@@ -3436,7 +3592,13 @@ impl<'s> State<'s> {
                     (_, _, Ends::Unbounded | Ends::Rest(_)) => None,
                 }
             }
-            _ => None,
+            Head::Local(_)
+            | Head::Unknown(_)
+            | Head::Cast(_)
+            | Head::Ap(_)
+            | Head::Decided(_)
+            | Head::Member(_)
+            | Head::Unopened(_) => None,
         })
     }
 
@@ -3515,9 +3677,25 @@ impl<'s> State<'s> {
             Value::Unknown(flexible) => Some(self.region.flexibles[flexible.0].unknown),
             Value::Neutral(neutral) => match self.region.neutrals[neutral.0].head {
                 Head::Unknown(flexible) => Some(self.region.flexibles[flexible.0].unknown),
-                _ => None,
+                Head::Local(_)
+                | Head::Definition(_)
+                | Head::Cast(_)
+                | Head::Ap(_)
+                | Head::Decided(_)
+                | Head::Member(_)
+                | Head::Unopened(_)
+                | Head::Join(..) => None,
             },
-            _ => None,
+            Value::Sort(..)
+            | Value::FunctionType(_)
+            | Value::Function(_)
+            | Value::Rigid(_)
+            | Value::TupleType(_)
+            | Value::Tuple(_)
+            | Value::Local(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => None,
         }
     }
 }
