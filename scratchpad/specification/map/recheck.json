@@ -1,0 +1,590 @@
+{
+ "question": "Is the finished term of a definition enough for the rules to check it again, alone? A second check of each block that stood, from its frozen terms, by the driver of a finished term in a fresh check over the blocks frozen before it (experiment/recheck-finished-terms).",
+ "tip": "d2adcb3cc3e86cc0806ec182c8858a4eb880b2ed",
+ "how": {
+  "run": "LUMINUS_RECHECK=lines.jsonl cargo test -p luminus_cli --test recheck  (one line of JSON a block; LUMINUS_RECHECK_TRACE=1 writes where the second check refuses; without LUMINUS_RECHECK nothing of the experiment runs)",
+  "what is checked again": "each member of the block, declared again through the rules in the order its clock wrote it: the declared type of a definition as its signature, its body against it (definition_body, body_of, check_body), the class of its type, each statement ended by statement_ends (the replay of the count), formers and constructors (declare_former, declare_constructor, ends, judged), externals (external_stated from the attributes the block states, declare_external); what the block states that a search found (acts, the termination of each cycle at its clock position, a known name, a budget, unfolds_only_when_closed, logs) is stated again and the rules check it as they check the first proposer; then block_ends and the admission (levels, stated reads, lemmas).",
+  "what reaches it of the first check": "nothing but the frozen block and what is in force for the block (the rules of computation of the file and of the modules below, the rows of the roles): no log of the count, no lean, no answer kept, no open entry, a fresh region and fresh levels.",
+  "the code": [
+   "compiler/crates/luminus_terms/src/unshare.rs (a frozen block written back into a builder)",
+   "compiler/crates/luminus_rules/src/recheck.rs (the second check)",
+   "compiler/crates/luminus_cli/src/recheck.rs (the hook in check_file and the line of a block)",
+   "compiler/crates/luminus_cli/tests/recheck.rs (every program once, over the base of the library)",
+   "compiler/crates/luminus_values/src/evaluate.rs (steps_counted: the steps of evaluation counted on a thread)"
+  ]
+ },
+ "1_how_much_checks_again": {
+  "definitions (and static cells), in blocks the first check admitted": {
+   "tests": {
+    "definitions": 3118,
+    "accepted": 3021,
+    "refused": 97,
+    "cannot run on": 0
+   },
+   "library": {
+    "definitions": 1027,
+    "accepted": 1020,
+    "refused": 7,
+    "cannot run on": 0
+   },
+   "examples": {
+    "definitions": 73,
+    "accepted": 60,
+    "refused": 13,
+    "cannot run on": 0
+   },
+   "generated module std.target": {
+    "definitions": 1,
+    "accepted": 1,
+    "refused": 0,
+    "cannot run on": 0
+   },
+   "all": {
+    "definitions": 4219,
+    "accepted": 4102,
+    "refused": 117,
+    "cannot run on": 0
+   },
+   "of them written by the checker, unnamed (a copy with fuel, a member inside)": 73
+  },
+  "other members, all accepted": {
+   "formers": 1181,
+   "constructors": 1788,
+   "externals": 1073
+  },
+  "blocks": {
+   "seen": 8219,
+   "checked again": 6366,
+   "admitted again": 6249,
+   "frozen again to the same words": 5595,
+   "frozen again to other words": 771,
+   "why other words": "of the blocks that stand both times, the copy through a builder shares structures the first freeze kept apart (two nodes of one structure whose sites start apart become one: 23 and 24 structures in prelude.lus line 241), and the stated reads differ where the checker read rows for its searches that the rules never ask (memory.lus line 452: 3 stated, 0 asked again) or the rules ask rows the first check did not state (device.lus line 61: 0 and 5); no difference of a declaration or of what a member states was found."
+  },
+  "not run, by reason": {
+   "blocks the first check refused (a program with expected errors): no definition of them stands": 1263,
+   "blocks that stood with no member (a name bound to a module, a pattern on a module)": 590,
+   "blocks of a type nothing binds, set apart by the first check: formers, admitted as shapes, not checked again": 23,
+   "programs the suite keeps out (runner::KEPT_OUT, each a minute of checking past a budget)": [
+    "library/rounding.lus",
+    "library/system.lus",
+    "library/stream.lus",
+    "examples/error.lus",
+    "examples/floating.lus",
+    "examples/lanes.lus",
+    "loops/server_read.lus"
+   ],
+   "programs of tests/syntax/, read and not checked": 38,
+   "files of tests/modules/ the first check does not check (a cycle, a missing path, a broken module)": 24,
+   "rewritten programs of the test of meetings and the tunings": "not run: each program once as written"
+  },
+  "no panic of the second check": true
+ },
+ "2_refusals": [
+  {
+   "class": "the second driver does not cover a form",
+   "what": "a part of a join point (a loop, a local function) or of a statement that takes a value apart is raised to stand where its statement stands (statement_part, raise_to, forms.rs) and refused, Misplaced: the driver of a finished term reads the nodes and does not stand the writer at the depth the rule raises to. Every case seen has a statement the checker writes at the end of a path (a local with an address, whose cell it ends), inside a loop or in the branch after else.",
+   "definitions": 63,
+   "where": "luminus_typing/src/join.rs JoinFunction::ends (54 of the traces) and matching.rs take_statement (9), both forms.rs:1367",
+   "smallest program": "counted = function (n: u64) -> u64 {\n    total: u64 = 0;\n    p = total.pointer;\n    i: u64 = 0;\n    loop walk {\n        .Yes = i < n else { .No { total } };\n        mutable i = i + 1;\n        walk()\n    }\n};",
+   "second smallest, a statement that takes a value apart": "(Pointer, Access) = std.memory;\nexternal fill: function (at: Pointer(u64), v: ghost u64 = _, access: Access(at, v) = _)\n    -> (after: ghost u64, access: Access(at, after), status: u64);\nbeside_a_cell = function () -> u64 {\n    left: u64 = 0;\n    (status) = fill(at = left.pointer);\n    .Yes = status == 0 else { .No { 1 } };\n    left\n};",
+   "controls that pass": "the same loop with no local whose address is taken; the same statement with no cell",
+   "in the suite": [
+    [
+     "examples/binary_search.lus",
+     99,
+     "binary_search"
+    ],
+    [
+     "examples/flag.lus",
+     123,
+     "wait"
+    ],
+    [
+     "examples/halves.lus",
+     34,
+     "sum_of"
+    ],
+    [
+     "examples/words.lus",
+     22,
+     "main"
+    ],
+    [
+     "library/prelude.lus",
+     2115,
+     "lexicographic_accessible"
+    ],
+    [
+     "tests/concurrency/waits_carried.lus",
+     15,
+     "nested"
+    ],
+    [
+     "tests/elaboration/erased_writes.lus",
+     46,
+     "index"
+    ],
+    [
+     "tests/elaboration/nothing_fixes.lus",
+     13,
+     "valued"
+    ]
+   ]
+  },
+  {
+   "class": "the second driver does not cover a form",
+   "what": "an ap whose proof only checks (a tuple): the term holds the proof as a Term, not an Inferable (TermBuilder::ap), and the rule asks it with no type (Ap::Proof, PartAt::Any), so the driver of a finished term infers it and refuses TupleUnexpected. The first check handed the rule a part it had typed against a type. Every case is the explanation decided equality writes as a proof.",
+   "definitions": 23,
+   "where": "luminus_typing/src/equality.rs Ap, forms.rs infer_ap and checked_only",
+   "smallest program": "tests/memory/repeated_cells.lus, filled (8 lines)",
+   "in the suite": [
+    [
+     "library/array_list.lus",
+     680,
+     "deallocate"
+    ],
+    [
+     "library/memory.lus",
+     1936,
+     "mend_cut"
+    ],
+    [
+     "library/memory.lus",
+     1951,
+     "array_of_one_as_cell"
+    ],
+    [
+     "library/memory.lus",
+     1963,
+     "cell_as_array_of_one"
+    ],
+    [
+     "library/memory.lus",
+     2043,
+     "forget_at"
+    ],
+    [
+     "tests/computation/errors.lus",
+     100,
+     "not_shown"
+    ],
+    [
+     "tests/concurrency/lock_two_threads.lus",
+     86,
+     "both"
+    ],
+    [
+     "tests/equality/array_contents.lus",
+     15,
+     "rebuilt"
+    ]
+   ]
+  },
+  {
+   "class": "the second driver does not cover a form",
+   "what": "a match on a class of a quotient: the proof that related values give one value, read back from the term, is not the equation the rule asks (HypothesisType, AskingRespects::answer, states_equation); and a recursive call inside the branch on the class is read with every argument Other, so the stated termination of the copy with fuel is refused (Recursion at the end of the block). The branch is walked at the field the rule gives (branch_at), not under the binders of the definition.",
+   "definitions": 3,
+   "smallest program": "tests/equality/quotients.lus, reads (line 98); tests/meetings/quotients.lus, counted (line 16)",
+   "in the suite": [
+    [
+     "tests/equality/quotients.lus",
+     98,
+     "reads"
+    ],
+    [
+     "tests/meetings/quotients.lus",
+     16,
+     null
+    ],
+    [
+     "tests/meetings/quotients.lus",
+     39,
+     null
+    ]
+   ]
+  },
+  {
+   "class": "the term lacks something the first check knew",
+   "what": "the tokens the body of main leaves at an exit (its Mask, its Obligations, a Device, a cell of static memory): the rule left_in_main takes each with nothing written (main_type.rs), so the finished term holds a binder of main used nowhere, NeverUsed. Needed: a node at each exit that names the token left (a call of a known no-op, or a statement), which the rule of a call then checks.",
+   "definitions": 15,
+   "smallest program": "//~ BUILD\n(Effects) = std.effects;\nmain = function (effects: Effects(.Nil)) -> (effects: Effects(_)) { (effects = effects) };  (tests/elaboration/main_effects.lus)",
+   "in the suite": [
+    [
+     "examples/bits.lus",
+     151,
+     "main"
+    ],
+    [
+     "examples/counter.lus",
+     32,
+     "main"
+    ],
+    [
+     "examples/exposed.lus",
+     21,
+     "main"
+    ],
+    [
+     "examples/files.lus",
+     36,
+     "main"
+    ],
+    [
+     "examples/hello.lus",
+     11,
+     "main"
+    ],
+    [
+     "examples/register.lus",
+     24,
+     "main"
+    ],
+    [
+     "examples/same_cell.lus",
+     24,
+     "main"
+    ],
+    [
+     "tests/concurrency/main_holds.lus",
+     15,
+     "main"
+    ]
+   ]
+  },
+  {
+   "class": "the term lacks something the first check knew",
+   "what": "which parts of a call the checker supplied: a value found for a binder the call leaves out, or a solution written back by quote, which the first check walks under its own rule (found_value, a value written back read where nothing is counted). In the finished term they are arguments like any other, so the second check counts them as written: a call that gives a new value inside an argument (threads.waited at the Obligations of a turn that waits, effects.progressed at a turn of a server loop: argument_ends, NewValueInsideExpression, 11), and the Exited of exit used twice where the checker ends a cell after exit with match match e { } { } as the access end_cell leaves out (UsedTwice, 2; the same program written by hand is LUS4001 in the first check too). Needed: a mark on each argument the checker found, which the count reads as the first check does.",
+   "definitions": 13,
+   "smallest program": "//~ BUILD\n(Effects, exit, Exited) = std.effects;\nmain = function (effects: Effects(.Nil)) -> Exited {\n    counter: u64 = 0;\n    p = counter.pointer;\n    exit(status = 0)\n};  (UsedTwice); tests/loops/server_events.lus, forks_and_puts (NewValueInsideExpression)",
+   "in the suite": [
+    [
+     "examples/mutex_counter.lus",
+     88,
+     "main"
+    ],
+    [
+     "examples/seq_cell.lus",
+     70,
+     "main"
+    ],
+    [
+     "library/mutex.lus",
+     1474,
+     "wait_for_turn"
+    ],
+    [
+     "tests/concurrency/turn_that_waits.lus",
+     48,
+     "wait"
+    ],
+    [
+     "tests/concurrency/waits_cycle.lus",
+     91,
+     "rise"
+    ],
+    [
+     "tests/concurrency/waits_goes_down.lus",
+     41,
+     "settle"
+    ],
+    [
+     "tests/concurrency/waits_observed_before_the_decision.lus",
+     45,
+     "wait"
+    ],
+    [
+     "tests/loops/server.lus",
+     9,
+     "serve"
+    ]
+   ]
+  },
+  {
+   "class": "the two disagree on a rule",
+   "definitions": 0,
+   "what": "none found: no definition of the suite where the second check refuses by a rule the first applied otherwise to the same term, and none the second accepts that the first refused (it is never asked). Where the second refuses for a term that lacks something, the first accepts by a fact outside the term; by language/ the programs are valid (main may leave its tokens; the checker finds what a call leaves out). Of the ten marked errors the first check does not report in the baseline, each is in a block it refuses with another error, so none is a known wrong acceptance the second could catch."
+  }
+ ],
+ "3_known_acceptances_of_an_invalid_program": [
+  {
+   "program": "(Part) = std.memory;\nempty = function (a: Part) -> Empty { c: a < a = _; absurd() };",
+   "first check": "accepts",
+   "second check refuses": false,
+   "why": "The term holds c: PartLess(a, a) = _(a), a Decided node: a closed goal function (a: Part) -> PartLess(a, a) and a certificate. The second check does not believe it: infer_decided runs the rule decided (luminus_typing/src/decided.rs), which reads the goal into a problem (read_hole) and checks the certificate by refutes (luminus_work/src/certificate.rs). But the problem it reads already holds the contradiction: Problem { facts: [a > 0, 0 > 0 (strict), -1 >= 0] }, refuted by the certificate End { fact: Problem(1) } in one step: the negation of a strict order of a rational form with itself is read strict (0 > 0) where it is 0 >= 0. The reading is the one implementation both checks run, so a second check by the same rules repeats its defect."
+  },
+  {
+   "program": "scratchpad/specification/map/audit/programs/calibration/syntax.md#functions-what-no-lambda-captures.lus, ghost_local_function",
+   "first check": "accepts",
+   "second check refuses": false,
+   "why": "The term holds the local function as a statement g: ghost function (n: u64) -> u64 = ghost function (n: u64) { keep(v, seen); n }. The verdict is the count's, at the replay: judge_each in luminus_count/src/replay/captured.rs exempts a capture by a function of kind Erased whose result is objective, whatever the function is: it does not ask whether it is a lambda or a local function. The second check replays the same log the same way and accepts. The finished term could tell the two apart (a function bound by a statement against one given as an argument); the rule does not read it. No mark is believed: the answer comes from a rule both checks share."
+  }
+ ],
+ "4_evidence_of_a_search_in_the_finished_term": [
+  {
+   "search": "a decided hole of arithmetic",
+   "in the term": "a Decided node: a closed goal (a function type over the locals it reads and its hypotheses, to what it proves) and a certificate, its steps as words; its site applies it to the locals and hypotheses",
+   "second check": "checks the evidence: types the goal, reads the problem again (read_hole), checks the certificate by adding and multiplying (refutes); repeats no search",
+   "files": "luminus_terms/src/arithmetic.rs (Decided, Certificate); luminus_typing/src/decided.rs; luminus_work/src/certificate.rs"
+  },
+  {
+   "search": "a decided hole of equality",
+   "in the term": "a proof term: the explanation of the congruence closure written as casts, ap, Reflexivity and the lemmas of rules of computation",
+   "second check": "types the proof as any term; reads no closure. Where an ap holds a proof that only checks it refuses (TupleUnexpected, 23 definitions)",
+   "files": "luminus_checker_search/src/equality.rs (header: the rules type the proof, and read no closure); luminus_writer/src/proof.rs; luminus_typing/src/equality.rs"
+  },
+  {
+   "search": "contents (Full, Filled, FilledCells)",
+   "in the term": "a proof built of constructors (Full.(v, filled), a tuple of proofs along the links of a layout) and lemmas of the library (value_without_array_is_filled, prepend_keeps_cells_filled), its arithmetic parts Decided nodes",
+   "second check": "types the term; repeats no search",
+   "files": "luminus_checker_search/src/contents.rs (the rules check the term written as any term)"
+  },
+  {
+   "search": "Valid (and Kept, Bounded)",
+   "in the term": "the constructor of Valid at the value read and its parts; Kept as .Exact at from_bytes of a proof of Valid; parts decided by arithmetic as Decided nodes",
+   "second check": "types the term; repeats no search",
+   "files": "luminus_checker_search/src/valid.rs"
+  },
+  {
+   "search": "a judgment read off a type (Objective, Splits, Capturable, NoSize, Plain, NoMask, OneValue)",
+   "in the term": "a Decided node with no certificate, whose hypotheses are the instances of the facts the walk used",
+   "second check": "walks the type again with the hypotheses as the facts (judged): no choice is searched, but the walk is repeated, not looked up",
+   "files": "luminus_typing/src/decided.rs (judged); luminus_conversion/src/judgment.rs; luminus_typing/src/asked.rs"
+  },
+  {
+   "search": "a token found",
+   "in the term": "the moves the search wrote: statements bound in front, the token as a variable, a field or a cast of one, given to the binder",
+   "second check": "types those terms and replays the count over them; repeats no search and believes no node. What the term does not hold: a token main leaves at an exit (taken with nothing written), and which argument was found rather than written",
+   "files": "luminus_checker_tokens/src/moves.rs, in_front.rs; luminus_typing/src/main_type.rs (left_in_main)"
+  },
+  {
+   "search": "an instance found",
+   "in the term": "the mention of the instance member applied, a term; the block states each member it read in a role (Block::rules)",
+   "second check": "types the term, states the rows it reads itself, and the admission holds what the block states against the rows in force (Stated::as_read); repeats no search",
+   "files": "luminus_rules/src/admitted.rs; luminus_conversion/src/known.rs (stated_read)"
+  }
+ ],
+ "5_cost": {
+  "measure": "steps: the steps of evaluation (State::step, the budget steps), counted on the thread around each block, first check and second; instructions: instructions retired by the whole harness on one thread (LUMINUS_THREADS=1), with and without LUMINUS_RECHECK, the first check identical in both",
+  "steps, all blocks": {
+   "library first": 9876064,
+   "library second": 3622279,
+   "tests first": 28441762,
+   "tests second": 6552673,
+   "examples first": 8029754,
+   "examples second": 1194415
+  },
+  "steps, blocks admitted by both": {
+   "blocks": 6249,
+   "first": 35383474,
+   "second": 9742286,
+   "second over first": 0.275
+  },
+  "steps, blocks the second refused": {
+   "blocks": 117,
+   "first": 10964188,
+   "second": 1627112,
+   "note": "the second stops at its refusal"
+  },
+  "steps per block of more than 1000 steps, second over first": {
+   "median": 0.59,
+   "90th percentile": 0.96,
+   "max": 5.28,
+   "blocks": 1499,
+   "largest": "library/prelude.lus line 1849: 2823 then 14901"
+  },
+  "library/prelude.lus alone, steps of its blocks": {
+   "blocks admitted by both": 291,
+   "first": 601526,
+   "second": 492533,
+   "second over first": 0.819
+  },
+  "instructions": {
+   "whole suite, the harness on one thread, two runs each": {
+    "without the second check": [
+     1362858505293,
+     1362484464862
+    ],
+    "with it": [
+     1419975418100,
+     1420173934641
+    ],
+    "added": "57.4e9, 4.2% of the run"
+   },
+   "luminus check library/prelude.lus on one thread (the 14 modules every run loads), two runs each": {
+    "without": [
+     28291200733,
+     28249557828
+    ],
+    "with": [
+     39266743231,
+     39262711660
+    ],
+    "added": "11.0e9, 39% of the run"
+   },
+   "on several threads": "the counts of the whole harness on six threads moved by 5% between two runs of the same command (1356.8e9 and 1427.9e9 without), so they are not given"
+  }
+ },
+ "6_verdicts_the_checker_gives_alone": [
+  {
+   "rule": "tokens.md#private-constructors (LUS1005, LUS4022)",
+   "could the term carry it": "about how the program is written: reduction and quote write private constructors of one module into the terms of another, so the term would need a mark on each constructor the source wrote, beside the module of the block and the public bit of each constructor"
+  },
+  {
+   "rule": "tokens.md#the-search-for-tokens/opening",
+   "could the term carry it": "as the row above: opening a value of a type with a hidden constructor; the term holds the statement, not whether the source wrote it"
+  },
+  {
+   "rule": "tokens.md#...building",
+   "could the term carry it": "as the row above: building one"
+  },
+  {
+   "rule": "syntax.md#application/one-order (LUS2058, LUS2059, LUS2055, LUS2009)",
+   "could the term carry it": "about how the program is written: the order and the names of the entries as written; the term holds one argument for each binder, in the order of the binders"
+  },
+  {
+   "rule": "syntax.md#application/names-at-a-callee-that-runs",
+   "could the term carry it": "about how the program is written, as the row above"
+  },
+  {
+   "rule": "syntax.md#inductive-types/parameters-left-out (LUS2037)",
+   "could the term carry it": "the names are in the binders of the former and of the constructors, so a check of the term could compare them; but the rule is about reaching a value by a name, a verdict on how the program is written"
+  },
+  {
+   "rule": "values.md#operators/where-an-operator-stands (LUS2016)",
+   "could the term carry it": "needs one bit the term does not hold: that a call was written as an operator; with it and the backend's table of instructions a check of the term could give it"
+  },
+  {
+   "rule": "values.md#constants-and-keys/grammar (LUS2018, where constant stands)",
+   "could the term carry it": "yes: constant is a bit of a binder and of a statement, and where it stands (a binder of a definition, a result) is the shape of the term"
+  },
+  {
+   "rule": "tokens.md#traits-and-instances/coherence (LUS1007)",
+   "could the term carry it": "the block states each instance (Known::Instance at a former), so the admission could find two in one slot by a lookup; which blocks are one module is outside the terms"
+  },
+  {
+   "rule": "tokens.md#the-search-for-tokens (LUS4020, several answer)",
+   "could the term carry it": "only the elaboration: the term holds the one chosen, and any token that answers is a valid choice"
+  },
+  {
+   "rule": "memory.md#a-local-with-an-address",
+   "could the term carry it": "yes: the cell and its end are calls in the term (std.memory.cell, end_cell), which the second check types and whose access the count follows; what the term lacks is which of them the checker wrote at the end of a path, which the second check needs (row 1 and 5 of item 2)"
+  }
+ ],
+ "what_the_finished_term_lacks_in_order_of_how_much_it_blocks": [
+  "1. A driver of a finished term that covers whole definitions (89 refusals): a statement the checker writes at the end of a path inside a join point or after else (63), an ap whose proof only checks (23), a match on a class of a quotient (3). These are gaps of the driver, not of the term, but the term is shaped for the first driver: the ap holds a Term where the rule infers, and the statements written in front stand at depths the walk of the source tracked.",
+  "2. The tokens main leaves at each exit (15): written nowhere.",
+  "3. Which arguments of a call the checker supplied, found for a binder left out or written back (13): the first check counts them under rules the term cannot show.",
+  "4. Not a lack, but not checked: the eleven verdicts of item 6 given on the source, of which two (constant, a local with an address) the term carries, two more could with one bit or one lookup (an operator call, coherence), and the rest are about how the program is written."
+ ],
+ "normal_run_untouched": {
+  "command": "cargo test -p luminus_cli --test programs (without LUMINUS_RECHECK)",
+  "failed on 0dcd15ac3": [
+   "actions/local_with_an_address.lus",
+   "arithmetic/branch_fact_in_a_lambda.lus",
+   "computation/rules_of_a_goal.lus",
+   "concurrency/content_found_by_fill.lus",
+   "constants/key_copy_of_a_library_call.lus",
+   "elaboration/errors_apart.lus",
+   "elaboration/lambda_waits_for_its_binder.lus",
+   "elaboration/nothing_fixes.lus",
+   "equality/congruence_at_a_type_variable.lus",
+   "equality/decided_errors.lus",
+   "examples/arc_shared.lus",
+   "examples/binary_search.lus",
+   "examples/flag.lus",
+   "examples/halves.lus",
+   "examples/heap.lus",
+   "examples/lend.lus",
+   "examples/slots.lus",
+   "examples/table.lus",
+   "examples/tagged.lus",
+   "examples/widths.lus",
+   "inductive/self_under_a_stuck_match.lus",
+   "judgments/objective_in_a_field.lus",
+   "library/arc.lus",
+   "library/array_list.lus",
+   "library/chain.lus",
+   "library/linked_list.lus",
+   "library/logical.lus",
+   "library/memory.lus",
+   "loops/server_after_calls.lus",
+   "loops/trace_after_a_call.lus",
+   "loops/trace_at_an_exit.lus",
+   "meetings/quotients.lus",
+   "memory/field_address_after_the_tag.lus",
+   "memory/filled_in_a_field.lus",
+   "memory/index_through_a_dependent_field.lus",
+   "memory/linear_local_with_an_address.lus",
+   "memory/mend_of_a_cell_half_written.lus",
+   "memory/padding_read.lus",
+   "memory/uninitialized_as_a_value.lus",
+   "operators/unapplied_with_a_linear_state.lus",
+   "operators/unapplied_with_a_proposition.lus",
+   "termination/measure_with_a_part_left_out.lus",
+   "tokens/opened_not_full.lus",
+   "traits/declared_ahead.lus",
+   "traits/operator_before_its_instance.lus",
+   "traits/operators_through_an_instance_where_nothing_runs.lus",
+   "usage/class_errors.lus",
+   "usage/comparison_in_a_tracked_function.lus"
+  ],
+  "failed on this tip": [
+   "actions/local_with_an_address.lus",
+   "arithmetic/branch_fact_in_a_lambda.lus",
+   "computation/rules_of_a_goal.lus",
+   "concurrency/content_found_by_fill.lus",
+   "constants/key_copy_of_a_library_call.lus",
+   "elaboration/errors_apart.lus",
+   "elaboration/lambda_waits_for_its_binder.lus",
+   "elaboration/nothing_fixes.lus",
+   "equality/congruence_at_a_type_variable.lus",
+   "equality/decided_errors.lus",
+   "examples/arc_shared.lus",
+   "examples/binary_search.lus",
+   "examples/flag.lus",
+   "examples/halves.lus",
+   "examples/heap.lus",
+   "examples/lend.lus",
+   "examples/slots.lus",
+   "examples/table.lus",
+   "examples/tagged.lus",
+   "examples/widths.lus",
+   "inductive/self_under_a_stuck_match.lus",
+   "judgments/objective_in_a_field.lus",
+   "library/arc.lus",
+   "library/array_list.lus",
+   "library/chain.lus",
+   "library/linked_list.lus",
+   "library/logical.lus",
+   "library/memory.lus",
+   "loops/server_after_calls.lus",
+   "loops/trace_after_a_call.lus",
+   "loops/trace_at_an_exit.lus",
+   "meetings/quotients.lus",
+   "memory/field_address_after_the_tag.lus",
+   "memory/filled_in_a_field.lus",
+   "memory/index_through_a_dependent_field.lus",
+   "memory/linear_local_with_an_address.lus",
+   "memory/mend_of_a_cell_half_written.lus",
+   "memory/padding_read.lus",
+   "memory/uninitialized_as_a_value.lus",
+   "operators/unapplied_with_a_linear_state.lus",
+   "operators/unapplied_with_a_proposition.lus",
+   "termination/measure_with_a_part_left_out.lus",
+   "tokens/opened_not_full.lus",
+   "traits/declared_ahead.lus",
+   "traits/operator_before_its_instance.lus",
+   "traits/operators_through_an_instance_where_nothing_runs.lus",
+   "usage/class_errors.lus",
+   "usage/comparison_in_a_tracked_function.lus"
+  ],
+  "same": true
+ },
+ "unsure": [
+  "The second check is driven member by member at the positions of the clock: each declaration and each body is a statement of its own, where the first check walked a definition with its declared type as one statement, and a member written inside another (a copy with fuel) is checked as a definition of its own. Every refusal was read against a trace, but one this order alone causes would be counted here as the driver's.",
+  "Whether acts are stated as soon as a member is declared or at the end of the block changed no refusal (tried on concurrency/).",
+  "The class of the 13 found or written-back parts rests on the place the refusal is made and on the term printed; the path of the first check that exempts them was not traced to its line.",
+  "Steps count evaluation only; the instruction counts of the whole harness on several threads varied by 5% between two runs, so only the runs on one thread are given.",
+  "Shapes (a type nothing binds) were not checked again: their admission is admit_shape, which keeps the first block of a shape."
+ ]
+}
