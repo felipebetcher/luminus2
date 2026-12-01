@@ -119,15 +119,27 @@ pub trait Ranks: sealed::Sealed {
 
     /// A mark of what was found so far: a fact refused, or an attempt
     /// given up, takes back what the ranks found with it.
-    fn mark(&self) -> usize;
+    fn mark(&self) -> RanksMark;
 
     /// Forgets what was found since a mark.
-    fn undo(&mut self, mark: usize);
+    fn undo(&mut self, mark: RanksMark);
 
     /// The rank of each level that has one, by its path, in any order:
     /// what the block states, and the check of its table reads.
     fn ranks(&self) -> Vec<(Vec<Site>, u32)>;
 }
+
+/// Where whoever finds the ranks stood (`Ranks::mark`): the length of
+/// its trail, moved into the one `undo` that comes back to it.
+#[derive(Debug)]
+#[must_use]
+pub struct RanksMark(pub(crate) usize);
+
+/// Where the facts' own trail stood (`Facts::mark`), moved into the one
+/// `undo` that comes back to it.
+#[derive(Debug)]
+#[must_use]
+struct FactsMark(usize);
 
 /// What seals `Ranks`: only this crate implements it.
 pub(crate) mod sealed {
@@ -156,7 +168,7 @@ struct NodeOf<'s> {
 enum Undo {
     Fact(Option<Node>, Option<Node>, Option<u32>),
     /// What the ranks had found before a fact was asked of them.
-    Ranks(usize),
+    Ranks(RanksMark),
     One(Node),
     Pair,
     Below(Node),
@@ -176,7 +188,7 @@ pub struct Keeping<'s> {
 /// `back` that comes back to it.
 #[must_use]
 pub struct Mark {
-    trail: usize,
+    trail: FactsMark,
     blamed: Option<Site>,
 }
 
@@ -599,12 +611,12 @@ impl<'s> Facts<'s> {
             .collect())
     }
 
-    fn mark(&self) -> usize {
-        self.trail.len()
+    fn mark(&self) -> FactsMark {
+        FactsMark(self.trail.len())
     }
 
-    fn undo(&mut self, ranks: &mut dyn Ranks, mark: usize) {
-        while self.trail.len() > mark {
+    fn undo(&mut self, ranks: &mut dyn Ranks, mark: FactsMark) {
+        while self.trail.len() > mark.0 {
             match self.trail.pop().expect("the trail is longer than the mark") {
                 Undo::Ranks(before) => ranks.undo(before),
                 Undo::Fact(lower, upper, before) => {
