@@ -3,7 +3,7 @@
  "branch": "experiment/reduce-written-forms",
  "based_on": "1004bf75b",
  "rewrites_at": "e51c87ad2",
- "how_to_run": "cd compiler && cargo test -p luminus_cli --test programs -- net=meetings rewrite=reduce every [whole-failure] [list-sites] [brief]; one reduction by its name, rewrite=reduce-binding-pattern",
+ "how_to_run": "cd compiler && cargo test -p luminus_cli --test programs -- net=meetings rewrite=reduce pairs=all; one reduction by its name, rewrite=reduce-binding-pattern. The numbers of `differences` and `run` were measured over tests/, library/ and examples/ with options of the test since taken out; those of `as_rewrites` are of the test as it runs.",
  "forms": {
   "count": {
    "StatementForm": 7,
@@ -7689,5 +7689,145 @@
   "The split of the 319 places is by reading, one function at a time; an arm counted as elaboration in one function (a path, a label) could be counted as reduction by another reader, by a few places each way. The split of the rules by the form into stated by the text and the checker's own is the least sure of the four counts.",
   "The cause of a difference not in the narrowed run was assigned from its code and its statement (and the messages of `whole-failure` for the operator); a consequence row is one whose statement reads a statement the reduction made refused.",
   "reduce-list and reduce-dereference-step ran at 6 and 3 sites only: they say little. reduce-typed-constructor ran only where the source writes the type expected and that type reads the same anywhere (285 sites)."
- ]
+ ],
+ "as_rewrites": {
+  "what": "Sixteen reductions are rewrites of the test of meetings (luminus_cli/tests/meetings/reductions.rs), over the programs of tests/ the test reads (647: not library/, examples/ or syntax/, as for every rewrite). reduce-operator-in-type is not one: the operator stays a node of its own. A line of tests/meetings/waits.txt stands for each difference.",
+  "sites": {
+   "reduce-binding-pattern": 336,
+   "reduce-binding-else": 91,
+   "reduce-binding-name": 345,
+   "reduce-self-value": 113,
+   "reduce-self-type": 236,
+   "reduce-group": 8,
+   "reduce-alternatives": 10,
+   "reduce-nested-pattern": 10,
+   "reduce-as-pattern": 2,
+   "reduce-hole-pattern": 84,
+   "reduce-lambda-pattern": 6,
+   "reduce-statement": 316,
+   "reduce-dereference-step": 3,
+   "reduce-write": 3,
+   "reduce-typed-constructor": 273,
+   "reduce-list": 6
+  },
+  "left_out": [
+   {
+    "reduction": "reduce-binding-pattern",
+    "places": 2,
+    "cause": "BP-MOD",
+    "text": "syntax.md, Modules and visibility, A module is a value: a module stands only on the right of a definition or a pattern binding and at the head of a path"
+   },
+   {
+    "reduction": "reduce-binding-name",
+    "places": 1,
+    "cause": "BN-MOD",
+    "text": "the same"
+   },
+   {
+    "reduction": "reduce-binding-name",
+    "places": 31,
+    "cause": "BN-KEY",
+    "text": "values.md, Constants and keys: a local function that runs, that a block binds by name, is a definition at the top level made where the block binds it"
+   },
+   {
+    "reduction": "reduce-binding-name",
+    "places": 5,
+    "cause": "BN-KEY",
+    "text": "syntax.md, Inductive types, A type inside another value: the binding of a `type` in a block is the former"
+   },
+   {
+    "reduction": "reduce-binding-name",
+    "places": 3,
+    "cause": "BN-ALLOCA",
+    "text": "library.md, alloca: where the call is the whole value of a binding by name, the local is that name"
+   },
+   {
+    "reduction": "reduce-hole-pattern",
+    "places": 2,
+    "cause": "HP-OR",
+    "text": "syntax.md, match, Rows: `p | q` binds the same names at the same types in both"
+   },
+   {
+    "reduction": "reduce-group",
+    "places": 2,
+    "cause": "GR-TYPE",
+    "text": "syntax.md, Inductive types, A type inside another value: a `type` that is not the whole value of a top-level definition belongs to no module"
+   }
+  ],
+  "new_causes": [
+   {
+    "id": "GR-TYPE",
+    "reduction": "reduce-group",
+    "class": "the reduction does not keep the meaning: the text gives the form a rule of its own",
+    "what": "`u: Type = { type { ... } }` without its braces is a named type, whose constructor another module reads only where it is `public` (LUS1005, levels/shape_under_its_mention.lus under another-module+reduce-group)."
+   },
+   {
+    "id": "PAIR-STATEMENT-PATTERN",
+    "reductions": "reduce-statement+reduce-binding-pattern",
+    "class": "defect of the compiler",
+    "phase": "reduced-binding",
+    "what": "`e;` as `_ = e;` and then as `match e { _ { rest } }`: a call that runs, as the scrutinee in a loop, is read as used twice (LUS4001), and as BP-MEET and BP-LATER (LUS4018, LUS4020, LUS2002, LUS2030, LUS9003)."
+   },
+   {
+    "id": "PAIR-STATEMENT-ELSE",
+    "reductions": "reduce-statement+reduce-binding-else, both orders",
+    "class": "defect of the compiler",
+    "phase": "reduced-binding",
+    "what": "A fault (LUS9003, reads what is not known yet) where a loop bound by `_` is a scrutinee and a binding with `else` in its body a `match`."
+   },
+   {
+    "id": "PAIR-NAME-WRAPPED",
+    "reductions": "reduce-binding-name with each rewrite that wraps a value, both orders",
+    "class": "defect of the compiler",
+    "phase": "reduced-binding",
+    "what": "actions/calls.lus `block_ends_in`: a catch-all row in a block that is an entry and ends in a name used once reads the name as copied (LUS4001)."
+   },
+   {
+    "id": "PAIR-PATTERN-BRANCH",
+    "reductions": "reduce-binding-pattern with under-waiting-match, under-default, under-or-pattern, binding-with-else, both orders",
+    "class": "defect of the compiler",
+    "phase": "reduced-binding",
+    "what": "As BP-MEET under a branch (LUS4018, LUS4020): tokens/lambda_environment.lus `split`, concurrency/kept_part.lus `traded`."
+   },
+   {
+    "id": "PAIR-ROWS-BEHIND",
+    "reductions": "reduce-binding-else+rows-behind-name",
+    "class": "defect of the compiler",
+    "phase": "checker",
+    "what": "A row behind a default branch that names its scrutinee, a comparison: a loop in the row is not shown to end (LUS5005), the hypothesis of the row not read; LUS2002 in memory/locals.lus `nested`. Not of a reduction: the binding with `else` gives rows-behind-name a `match` on a comparison in a loop, which no program writes."
+   },
+   {
+    "id": "PAIR-SELF-DECLARED",
+    "reductions": "reduce-self-type with declared-ahead and declared-together, both orders",
+    "class": "follows from another difference of the same program",
+    "phase": "reduced-functions",
+    "what": "The declared type refused (ST-PARAMS), its definition is LUS1007, defined twice."
+   }
+  ],
+  "waits": {
+   "single": {
+    "reduce-self-type ST-PARAMS": 29,
+    "reduce-self-type CONSEQUENCE": 70,
+    "reduce-binding-name BN-WAIT": 17,
+    "reduce-binding-name BN-FAULT-CELL": 3,
+    "reduce-binding-name BN-FAULT-EVAL": 2,
+    "reduce-binding-name BN-MEET": 1,
+    "reduce-binding-pattern BP-LATER": 5,
+    "reduce-binding-pattern BP-OP": 3,
+    "reduce-binding-pattern BP-MEET": 2,
+    "reduce-binding-pattern BP-FAULT": 1,
+    "reduce-binding-else BE-CONV": 1,
+    "reduce-hole-pattern HP-FAULT": 3
+   },
+   "pairs": {
+    "PAIR-ROWS-BEHIND": 43,
+    "PAIR-STATEMENT-PATTERN": 28,
+    "PAIR-NAME-WRAPPED": 16,
+    "PAIR-PATTERN-BRANCH": 14,
+    "PAIR-STATEMENT-ELSE": 8,
+    "PAIR-SELF-DECLARED": 6
+   },
+   "total": 252
+  }
+ }
 }
