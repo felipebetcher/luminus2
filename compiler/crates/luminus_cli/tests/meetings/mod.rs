@@ -405,7 +405,8 @@ impl Outcome {
 /// program under that rewrite, or under a pair a rewrite alone is in,
 /// or for that code no longer reported there, where what the rewrite
 /// broke is read by a statement refused as written; and for nothing
-/// else; one that no longer stands for a failure fails
+/// else, but that a line of a statement also stands for that statement
+/// left not checked; one that no longer stands for a failure fails
 /// the run, so the list holds only what is still wrong. A line of a pair
 /// is held where the run takes pairs.
 struct Waits {
@@ -459,14 +460,20 @@ impl Waits {
     }
 
     /// The line that stands for a code reported, or no longer reported,
-    /// in a statement.
-    fn line(&self, program: &str, rewrite: &str, statement: &str, code: Code) -> Option<usize> {
+    /// in a statement; with no code, the first line of the statement.
+    fn line(
+        &self,
+        program: &str,
+        rewrite: &str,
+        statement: &str,
+        code: Option<Code>,
+    ) -> Option<usize> {
         self.lines.iter().position(|wait| {
             // A failure of a rewrite is one of each pair it is in.
             wait.program == program
                 && (wait.rewrite == rewrite || rewrite.split('+').any(|part| part == wait.rewrite))
                 && wait.statement == statement
-                && wait.code == code
+                && code.is_none_or(|code| wait.code == code)
         })
     }
 
@@ -1161,18 +1168,24 @@ impl Met<'_> {
 
     /// Whether every difference is one the waits stand for, which are
     /// then said to have stood.
+    ///
+    /// A definition left not checked, or checked, where it was not, follows
+    /// from what its statement reports: a line of the statement stands for
+    /// it, and is said to stand only for its own code.
     fn waited(&mut self, rewrites: &str, compared: &Compared<'_>) -> bool {
-        let lines: Option<Vec<usize>> = compared
+        let lines: Option<Vec<Option<usize>>> = compared
             .differences
             .iter()
             .map(|difference| {
-                self.waits
-                    .line(self.name, rewrites, &difference.statement, difference.code?)
+                let line =
+                    self.waits
+                        .line(self.name, rewrites, &difference.statement, difference.code)?;
+                Some(difference.code.map(|_| line))
             })
             .collect();
         match lines {
             Some(lines) => {
-                self.outcome.waited.extend(lines);
+                self.outcome.waited.extend(lines.into_iter().flatten());
                 true
             }
             None => false,

@@ -256,7 +256,9 @@ fail, as the statements that changed. Read it. It is one of two things:
 - `waits.txt`, the failures that are known and owed, one on a line as
   `program rewrite statement code phase`: the code reported in that
   statement of that program under that rewrite, or no longer reported
-  there, and the phase that fixes it. The rewrite is `-` where the program itself is marked with a code
+  there, and the phase that fixes it; a line of a statement stands too
+  for that statement left not checked, which follows from what it
+  reports. The rewrite is `-` where the program itself is marked with a code
   that is a fault of the compiler, and a pair `first+second` where only
   the pair fails, held by the runs that take pairs. A line that no longer fails is a
   failure, so the list holds only what is still wrong, and every run

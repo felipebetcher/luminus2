@@ -122,7 +122,7 @@ pub enum Rewrite {
     /// form is written as what the text says it stands for, with the
     /// forms that remain. Their names start with `reduce`.
     ///
-    /// A binding by a pattern that takes apart, with no `else`, in a
+    /// A binding by a pattern other than a name, with no `else`, in a
     /// block: `p = e; rest` is `match e { p { rest } }`.
     ReduceBindingPattern,
     /// A binding with `else`: `p = e else { rows }; rest` is

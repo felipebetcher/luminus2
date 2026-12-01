@@ -208,9 +208,22 @@ pub fn bindings(tree: &SyntaxTree, roots: &[&str], exits_wanted: bool, names: bo
             }
             let bytes = statement.node_bytes(node);
             let closing = statement.node_bytes(block).end - 1;
+            // A function type with no body would take the rows for its
+            // body: it is written in a block.
+            let operand = match statement.expression(value) {
+                Expression::Marked { operand, .. } => operand,
+                _ => value,
+            };
+            let header = matches!(
+                statement.expression(operand),
+                Expression::Function { body: None, .. }
+            );
+            let (open, close) = if header { ("{ ", " }") } else { ("", "") };
             let mut pieces = vec![
                 text("match "),
+                text(open),
                 Piece::Source(statement.node_bytes(value)),
+                text(close),
                 text(" { "),
                 Piece::Source(statement.node_bytes(pattern)),
                 text(" {"),
@@ -355,6 +368,13 @@ fn ends_in_brace(statement: Statement<'_>, node: Node) -> bool {
 /// (`language/values.md`, Operators, Hoisting): `{ e }` is `e`, where `e`
 /// needs no grouping there. A body, a branch, a block under a mark and a
 /// result type keep their braces.
+///
+/// Left out: a block whose value is a `type`, marked or not, since "a
+/// `type` that is not the whole value of a top-level definition, one
+/// bound in a block or one written where nothing binds it [...] belongs
+/// to no module" (`language/syntax.md`, Inductive types, A `type` inside
+/// another value): without its braces it may be the whole value of a
+/// definition, a named type with a module.
 pub fn groups(tree: &SyntaxTree) -> Vec<Site> {
     let mut sites = Vec::new();
     for (index, statement) in tree.statements().enumerate() {
@@ -377,6 +397,13 @@ pub fn groups(tree: &SyntaxTree) -> Vec<Site> {
                 continue;
             };
             let inner_kind = statement.kind(inner);
+            let under = match statement.expression(inner) {
+                Expression::Marked { operand, .. } => operand,
+                _ => inner,
+            };
+            if statement.kind(under) == NodeKind::Type {
+                continue;
+            }
             let operation = matches!(
                 inner_kind,
                 NodeKind::Sum | NodeKind::Product | NodeKind::Comparison
