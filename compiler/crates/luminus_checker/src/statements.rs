@@ -266,14 +266,22 @@ pub(crate) fn writing<'s>(check: &mut Walking<'s>) -> Stopping<Writing<'s>> {
 /// which is asked there. Any other is walked first and LUS2027 where it
 /// is no `Unit`.
 pub(crate) fn takes_its_type(check: &Walking<'_>, value: Node) -> bool {
-    matches!(
-        check.state.statement().expression(value),
+    let statement = check.state.statement();
+    match statement.expression(value) {
         Expression::Constructor { .. }
-            | Expression::UnnamedConstructor { .. }
-            | Expression::Hole
-            | Expression::Block { .. }
-            | Expression::Match { .. }
-    )
+        | Expression::Hole
+        | Expression::Block { .. }
+        | Expression::Match { .. } => true,
+        // A constructor takes its type from where it stands, with its
+        // entries or not (`language/syntax.md`, Application, Constructors).
+        Expression::Operand { primary, .. } => {
+            matches!(
+                statement.expression(primary),
+                Expression::Constructor { .. }
+            )
+        }
+        _ => false,
+    }
 }
 
 /// The term and the type of what a block ends in (`language/syntax.md`,

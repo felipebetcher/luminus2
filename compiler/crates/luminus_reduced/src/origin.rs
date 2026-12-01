@@ -37,6 +37,14 @@ impl<'file> Origin<'file> {
         self.statement.written
     }
 
+    /// The written node a node was made from, for what reads the tree
+    /// beside the reduced form: the test of the forms, and the rewrites
+    /// of the test of meetings, which find their places in the tree.
+    #[must_use]
+    pub fn written_node(self, node: Node) -> syntax::Node {
+        self.written(node)
+    }
+
     /// The bytes of a node in its file, from its first token to its last.
     #[must_use]
     pub fn node_bytes(self, node: Node) -> Range<u32> {

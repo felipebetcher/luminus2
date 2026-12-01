@@ -425,13 +425,11 @@ fn infer_other<'s>(check: &mut Walking<'s>, node: Node) -> Stopping<Typed> {
             unbounded,
             body,
         } => crate::loops::loop_(check, node, (name, invariants, unbounded, body), None),
-        Expression::Constructor { .. } | Expression::UnnamedConstructor { .. } => {
-            Err(check.state.error(
-                Code::ConstructorWithoutType,
-                at_node(node),
-                Message::new(""),
-            ))
-        }
+        Expression::Constructor { .. } => Err(check.state.error(
+            Code::ConstructorWithoutType,
+            at_node(node),
+            Message::new(""),
+        )),
         _ => Err(not_built(check, node, "this form", "syntax.md#grammar")),
     }
 }
@@ -511,7 +509,6 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
     let takes_its_type = match statement.expression(node) {
         Expression::Lambda { .. }
         | Expression::Constructor { .. }
-        | Expression::UnnamedConstructor { .. }
         | Expression::Tuple { .. }
         | Expression::List { .. } => true,
         Expression::Operand { primary, .. } => matches!(
@@ -588,10 +585,7 @@ fn check_form<'s>(check: &mut Walking<'s>, node: Node, expected: Expected) -> St
             checked(check, node, written.typed, expected)
         }
         Expression::Constructor { name } => {
-            construct(check, node, expected, Which::Name(Some(name)), None)
-        }
-        Expression::UnnamedConstructor { entries } => {
-            construct(check, node, expected, Which::Name(None), Some(entries))
+            construct(check, node, expected, Which::Name(name), None)
         }
         Expression::Operand { primary, .. }
             if matches!(
@@ -1034,10 +1028,9 @@ fn initialized(check: &mut Walking<'_>, node: Node, expected: Expected) -> Stopp
     }
     let statement = check.state.statement();
     let constructor = match statement.expression(node) {
-        Expression::Constructor { name } => Some(Some(name)),
-        Expression::UnnamedConstructor { .. } => Some(None),
+        Expression::Constructor { name } => Some(name),
         Expression::Operand { primary, .. } => match statement.expression(primary) {
-            Expression::Constructor { name } => Some(Some(name)),
+            Expression::Constructor { name } => Some(name),
             _ => None,
         },
         _ => None,
@@ -1114,18 +1107,16 @@ fn construct_called(check: &mut Walking<'_>, node: Node, expected: Expected) -> 
         postfixes.next().map(|node| statement.postfix(node)),
         postfixes.next(),
     ) {
-        (Some(Postfix::Call(entries)), None) => construct(
-            check,
-            node,
-            expected,
-            Which::Name(Some(name)),
-            Some(entries),
-        ),
-        _ => Err(not_built(
-            check,
-            node,
-            "what follows this constructor",
-            "syntax.md#inductive-types",
+        (Some(Postfix::Call(entries)), None) => {
+            construct(check, node, expected, Which::Name(name), Some(entries))
+        }
+        // What follows reads the constructor's value, which takes its type
+        // from nothing around it (`language/syntax.md`, Application,
+        // Constructors).
+        _ => Err(check.state.error(
+            Code::ConstructorWithoutType,
+            at_node(node),
+            Message::new(""),
         )),
     }
 }
@@ -1705,11 +1696,22 @@ pub(crate) fn operand<'s>(
                 let typed = named(check, node, subject.began(), typed)?;
                 call(check, node, typed, subject, entries)?
             }
-            Postfix::UnnamedConstructor(entries) => {
+            // `.(` after an operand names the constructor with no name of
+            // the type on its left, whatever stands there: a step with no
+            // name is no field (`language/syntax.md`, Grammar, `.`). Its
+            // entries are the call after it.
+            Postfix::Constructor => {
                 let typed = crate::places::read(check, node, place)?;
                 let typed = named(check, node, subject.began(), typed)?;
+                let entries = match postfixes.next_if(|next| matches!(next, Postfix::Call(_))) {
+                    Some(Postfix::Call(entries)) => {
+                        subjects.pop();
+                        Some(entries)
+                    }
+                    _ => None,
+                };
                 let type_ = former_applied(check, primary, typed)?;
-                construct(check, node, type_, Which::Name(None), Some(entries))?
+                construct(check, node, type_, Which::Name(None), entries)?
             }
             // `break` is the one field of the name of a loop, which a
             // jump reads (`loops.rs`, `jump`); no other value has it.

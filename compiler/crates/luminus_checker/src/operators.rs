@@ -266,7 +266,7 @@ fn is_literal(check: &Walking<'_>, operand: &Operand) -> Option<bool> {
         Expression::Number(literal) | Expression::Float(literal) => {
             Some(statement.digits(literal).starts_with('-'))
         }
-        Expression::Constructor { .. } | Expression::UnnamedConstructor { .. } => Some(false),
+        Expression::Constructor { .. } => Some(false),
         Expression::Operand { primary, .. }
             if matches!(
                 statement.expression(primary),

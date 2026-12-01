@@ -451,12 +451,19 @@ fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Plac
     let statements: Vec<_> = tree.statements().collect();
     let in_program = in_program(tree);
     // The compiler's readers of a mark and of a start read the reduced
-    // form, whose node is the written node of the same number.
+    // form: a written node is the first reduced node made from it.
     let reduced =
         luminus_reduced::ReducedFile::parse(tree.text().to_owned()).expect("the text parsed once");
-    let as_reduced = |node: luminus_syntax::Node| luminus_reduced::Node::from_index(node.index());
     for (index, statement) in tree.statements().enumerate() {
         let reduced_statement = reduced.statement(index);
+        let origin = reduced_statement.origin();
+        let mut made = vec![None; statement.node_count()];
+        for node in (0..reduced_statement.node_count()).map(luminus_reduced::Node::from_index) {
+            made[origin.written_node(node).index()].get_or_insert(node);
+        }
+        let as_reduced = |node: luminus_syntax::Node| {
+            made[node.index()].expect("every written node gives a reduced node")
+        };
         let tracked = tracked_bodies(statement);
         let top_value = match statement.statement(statement.root()) {
             StatementForm::Definition { value, .. } => Some(value),

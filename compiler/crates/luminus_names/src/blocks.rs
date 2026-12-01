@@ -485,7 +485,7 @@ fn walk_with<'s>(
                         }
                         for postfix in postfixes {
                             match statement.postfix(postfix) {
-                                Postfix::Call(entries) | Postfix::UnnamedConstructor(entries) => {
+                                Postfix::Call(entries) => {
                                     work.extend(entries.map(|entry| {
                                         Work::Expression(statement.entry(entry).value)
                                     }));
@@ -495,6 +495,7 @@ fn walk_with<'s>(
                                 | Postfix::Dereference
                                 | Postfix::Pointer
                                 | Postfix::Break
+                                | Postfix::Constructor
                                 | Postfix::Error => {}
                             }
                         }
@@ -502,7 +503,7 @@ fn walk_with<'s>(
                             work.push(Work::Expression(primary));
                         }
                     }
-                    Expression::UnnamedConstructor { entries } | Expression::Tuple { entries } => {
+                    Expression::Tuple { entries } => {
                         work.extend(
                             entries.map(|entry| Work::Expression(statement.entry(entry).value)),
                         );

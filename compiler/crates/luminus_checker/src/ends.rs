@@ -191,12 +191,8 @@ pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
     if let (Some(part_type), At::Node(node)) = (part, written.at) {
         // The walk of a part waited to the end on the type it reads.
         let statement = written.statement;
-        let constructs = |node| {
-            matches!(
-                statement.expression(node),
-                Expression::Constructor { .. } | Expression::UnnamedConstructor { .. }
-            )
-        };
+        let constructs =
+            |node| matches!(statement.expression(node), Expression::Constructor { .. });
         let constructed = match statement.expression(node) {
             Expression::Operand { primary, .. } if constructs(primary) => Some(primary),
             _ if constructs(node) => Some(node),
@@ -227,7 +223,7 @@ pub(crate) fn finished(check: &mut Walking<'_>, first: usize) -> Stopping<()> {
                 ));
             };
             let name = match statement.expression(constructed) {
-                Expression::Constructor { name, .. } => Some(statement.text(name)),
+                Expression::Constructor { name } => name.map(|name| statement.text(name)),
                 _ => None,
             };
             let type_text = luminus_checker_report::printer::printed_in(check, expected, unknown);

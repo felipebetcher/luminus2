@@ -1564,10 +1564,15 @@ its top-level statements and its syntax errors. `luminus_reduced` reads
 the tree, and the checker reads its reduced form and never the tree: a
 `ReducedFile` owns the tree of a file, and makes the nodes of a top-level
 statement once, when the statement is first asked for, a flat array in
-the order of the nodes of the tree. Each node is read through a form, as
-the grammar writes it, whose names, literals, operators and marks are
-fields; where a node or a name was written is its origin, a table beside
-the nodes, which what reports reads. The checker groups statements into
+the order of the nodes of the tree. Each node is read through a form,
+whose names, literals, operators and marks are fields: the form the
+grammar writes, but where written forms of one meaning are merged into
+one, which the checker reads by one path (`luminus_reduced`,
+`CLAUDE.md`): a constructor is one head, with its name or none, and
+its entries the call after it. Where a node or a name was written is
+its origin, a table beside the nodes, which what reports reads: a node
+made of a merged form has as its origin the written node it was made
+from. The checker groups statements into
 the blocks of `language/theory.md` itself, since a cycle of forward
 declarations is told by the names its members mention.
 

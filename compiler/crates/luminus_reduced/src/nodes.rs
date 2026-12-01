@@ -19,13 +19,17 @@
 //!
 //! A statement is made from its node of the syntax tree whole, once, when
 //! it is first asked for: the nodes of the tree in their order, each read
-//! through the form of its kind, with no stack. A node of the tree whose
-//! form does not fit its kind, which no tree holds outside an `Error`, is
-//! an `Error` node here.
+//! through the form of its kind. A written node gives one node, but a
+//! written form merged into another gives the nodes of that form, each
+//! with it as its origin (`unnamed_constructor`, the crate's `CLAUDE.md`).
+//! A node stays open until the written subtree it was made from ends: the
+//! open nodes are a stack, each pushed and popped once. A node of the tree whose form does not fit its kind, which no
+//! tree holds outside an `Error`, is an `Error` node here.
 //!
 //! Time: O(the nodes and the texts of the statement) to make it, and O(1)
 //! to read a node, a child, a field or a text. Space: 14 bytes a node
-//! (kind 1, bits 1, end 4, field 4, origin 4), 8 a text, 1 an operator.
+//! (kind 1, bits 1, end 4, field 4, origin 4), 8 a text, 1 an operator,
+//! and while it is made the stack of the open nodes, its depth.
 
 use luminus_structures::{Id, Map};
 use luminus_syntax as syntax;
@@ -107,13 +111,15 @@ pub enum NodeKind {
     SelfValue,
     /// `Self`.
     SelfType,
-    /// `.Name`.
+    /// A constructor, `.Name`, or the one with no name, made of `.(`: its
+    /// entries are the `Call` after it, in an `Operand`, which `.(`
+    /// always has.
     Constructor,
     /// A mark, `constant`, or both, before an operand. The operand.
     Marked,
     /// A primary and the postfixes after it. The primary, then `Call`,
     /// `Field`, `Dereference`, `Pointer`, `Break`, `Index` and
-    /// `UnnamedConstructor` nodes.
+    /// `ConstructorStep` nodes.
     Operand,
     /// `(entries)` after an operand. The entries.
     Call,
@@ -127,8 +133,11 @@ pub enum NodeKind {
     Break,
     /// `[index]` after an operand. The index.
     Index,
-    /// `.(entries)`. The entries.
-    UnnamedConstructor,
+    /// `.(` after an operand: the constructor with no name of the type on
+    /// its left, whose entries are the `Call` after it. A constructor
+    /// named after an operand is a `Field`, which only the checker tells
+    /// from a field.
+    ConstructorStep,
     /// An entry of a list written `public`, `name =`, or both. The value.
     /// An entry with neither is its value, with no node around it.
     Entry,
@@ -274,6 +283,23 @@ struct Reduction<'tree> {
     nodes: Nodes,
     /// The text made for each token that is one, by the token.
     texts_of_tokens: Map<syntax::Token, Text>,
+    /// The end of the subtree of each written node.
+    written_ends: Vec<u32>,
+    /// Where each written node stands in an operand, by its index.
+    in_operand: Vec<InOperand>,
+    /// The nodes made whose written subtree has not ended, innermost
+    /// last, each with the end of that subtree.
+    open: Vec<(usize, u32)>,
+}
+
+/// Where a written node stands in the operand around it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InOperand {
+    No,
+    /// Its primary.
+    Primary,
+    /// A postfix after the primary.
+    Postfix,
 }
 
 impl Nodes {
@@ -285,34 +311,91 @@ impl Nodes {
             statement,
             nodes: Self {
                 kinds: Vec::with_capacity(count),
-                bits: vec![0; count],
-                ends: vec![0; count],
-                fields: vec![0; count],
+                bits: Vec::with_capacity(count),
+                ends: Vec::with_capacity(count),
+                fields: Vec::with_capacity(count),
                 texts: Vec::new(),
                 operators: Vec::new(),
                 written: Vec::with_capacity(count),
             },
             texts_of_tokens: Map::default(),
+            written_ends: vec![0; count],
+            in_operand: vec![InOperand::No; count],
+            open: Vec::new(),
         };
-        for index in 0..count {
-            let written = syntax::Node::from_index(index);
-            reduction.nodes.written.push(written);
-            let kind = reduction.node(index, written);
-            reduction.nodes.kinds.push(kind);
-        }
-        // The end of a subtree is that of its last child, or the node
-        // itself: from the last node back, each child is read once.
+        // The end of a written subtree is that of its last child, or the
+        // node itself: from the last node back, each child is read once.
         for index in (0..count).rev() {
-            let last = statement.children(syntax::Node::from_index(index)).last();
-            reduction.nodes.ends[index] = last.map_or(index as u32 + 1, |child| {
-                reduction.nodes.ends[child.index()]
+            let node = syntax::Node::from_index(index);
+            let last = statement.children(node).last();
+            reduction.written_ends[index] = last.map_or(index as u32 + 1, |child| {
+                reduction.written_ends[child.index()]
             });
+            if statement.kind(node) == syntax::NodeKind::Operand {
+                for (position, child) in statement.children(node).enumerate() {
+                    reduction.in_operand[child.index()] = match position {
+                        0 => InOperand::Primary,
+                        _ => InOperand::Postfix,
+                    };
+                }
+            }
         }
+        for index in 0..count {
+            reduction.close(index as u32);
+            reduction.node(syntax::Node::from_index(index));
+        }
+        reduction.close(count as u32);
         reduction.nodes
     }
 }
 
 impl Reduction<'_> {
+    /// Ends the nodes whose written subtree ends before the written node
+    /// `next`: their subtree ends at the next node made.
+    fn close(&mut self, next: u32) {
+        while let Some(&(node, end)) = self.open.last()
+            && end <= next
+        {
+            self.nodes.ends[node] = self.nodes.kinds.len() as u32;
+            self.open.pop();
+        }
+    }
+
+    /// Makes a node of `kind` from the written node `written`: open until
+    /// the written subtree ends where `whole`, a leaf where not. Its index.
+    fn push(&mut self, kind: NodeKind, written: syntax::Node, whole: bool) -> usize {
+        let index = self.nodes.kinds.len();
+        self.nodes.kinds.push(kind);
+        self.nodes.bits.push(0);
+        self.nodes.fields.push(0);
+        self.nodes.written.push(written);
+        self.nodes.ends.push(index as u32 + 1);
+        if whole {
+            self.open.push((index, self.written_ends[written.index()]));
+        }
+        index
+    }
+
+    /// The nodes of `.(entries)`, which reduces to a constructor with no
+    /// name and the `Call` of its entries: as a primary, in an operand of
+    /// its own where it stands alone, and as a postfix, a
+    /// `ConstructorStep` and the `Call`.
+    fn unnamed_constructor(&mut self, written: syntax::Node) {
+        match self.in_operand[written.index()] {
+            InOperand::No => {
+                self.push(NodeKind::Operand, written, true);
+                self.push(NodeKind::Constructor, written, false);
+            }
+            InOperand::Primary => {
+                self.push(NodeKind::Constructor, written, false);
+            }
+            InOperand::Postfix => {
+                self.push(NodeKind::ConstructorStep, written, false);
+            }
+        }
+        self.push(NodeKind::Call, written, true);
+    }
+
     /// The text of a token, made once for each token.
     fn text(&mut self, token: syntax::Token) -> Text {
         if let Some(&text) = self.texts_of_tokens.get(&token) {
@@ -335,15 +418,31 @@ impl Reduction<'_> {
         }
     }
 
-    /// Reads the node at `index` through the form of its kind, and gives
-    /// its kind: `Error` where the form does not fit.
-    fn node(&mut self, index: usize, node: syntax::Node) -> NodeKind {
+    /// Makes the nodes of a written node, each read through the form of
+    /// its kind: an `Error` where the form does not fit.
+    fn node(&mut self, node: syntax::Node) {
         use syntax::{
             BinderForm, Expression, NodeKind as Written, Pattern, Postfix, StatementForm,
         };
         let statement = self.statement;
+        if statement.kind(node) == Written::UnnamedConstructor {
+            let fits = match self.in_operand[node.index()] {
+                InOperand::Postfix => !matches!(statement.postfix(node), Postfix::Error),
+                InOperand::No | InOperand::Primary => {
+                    !matches!(statement.expression(node), Expression::Error)
+                }
+            };
+            match fits {
+                true => self.unnamed_constructor(node),
+                false => {
+                    self.push(NodeKind::Error, node, true);
+                }
+            }
+            return;
+        }
+        let index = self.push(NodeKind::Error, node, true);
         let fits = match statement.kind(node) {
-            Written::Error => return NodeKind::Error,
+            Written::Error | Written::UnnamedConstructor => false,
             Written::Definition | Written::Declaration | Written::External => {
                 self.set(index, bit::ATTRIBUTES, statement.attributes(node).is_some());
                 match statement.statement(node) {
@@ -389,15 +488,13 @@ impl Reduction<'_> {
                 }
                 _ => false,
             },
-            Written::Write => match statement.statement(node) {
-                StatementForm::Write { name, .. } => {
-                    // The name is the path's, its first child.
-                    self.name(index + 1, name);
-                    true
-                }
-                _ => false,
-            },
-            Written::Path | Written::Attributes | Written::Binders => true,
+            Written::Write => matches!(statement.statement(node), StatementForm::Write { .. }),
+            // The name of a write is its path's, its first token.
+            Written::Path => {
+                self.name(index, statement.first_token(node));
+                true
+            }
+            Written::Attributes | Written::Binders => true,
             Written::Attribute => {
                 self.name(index, statement.attribute(node).name);
                 true
@@ -410,9 +507,13 @@ impl Reduction<'_> {
                 Expression::Name(token)
                 | Expression::Number(token)
                 | Expression::Float(token)
-                | Expression::String(token)
-                | Expression::Constructor { name: token } => {
+                | Expression::String(token) => {
                     self.name(index, token);
+                    true
+                }
+                Expression::Constructor { name } => {
+                    self.set(index, bit::NAMED, true);
+                    self.name(index, name);
                     true
                 }
                 _ => false,
@@ -421,7 +522,6 @@ impl Reduction<'_> {
             | Written::Sort
             | Written::SelfValue
             | Written::SelfType
-            | Written::UnnamedConstructor
             | Written::Tuple
             | Written::List
             | Written::Lambda
@@ -440,14 +540,7 @@ impl Reduction<'_> {
                 }
                 _ => false,
             },
-            Written::Operand => {
-                // Read as a pattern, an operand is a constructor named by
-                // the second token of its primary.
-                if let Pattern::Constructor { name, .. } = statement.pattern(node) {
-                    self.name(index, name);
-                }
-                !matches!(statement.expression(node), Expression::Error)
-            }
+            Written::Operand => !matches!(statement.expression(node), Expression::Error),
             Written::Array => !matches!(statement.expression(node), Expression::Error),
             Written::Block => match statement.expression(node) {
                 Expression::Block { has_value, .. } => {
@@ -563,9 +656,7 @@ impl Reduction<'_> {
             },
         };
         if fits {
-            kind_of(statement.kind(node))
-        } else {
-            NodeKind::Error
+            self.nodes.kinds[index] = kind_of(statement.kind(node));
         }
     }
 }
@@ -599,7 +690,8 @@ fn kind_of(kind: syntax::NodeKind) -> NodeKind {
         Written::Pointer => NodeKind::Pointer,
         Written::Break => NodeKind::Break,
         Written::Index => NodeKind::Index,
-        Written::UnnamedConstructor => NodeKind::UnnamedConstructor,
+        // Made by `unnamed_constructor`.
+        Written::UnnamedConstructor => NodeKind::Error,
         Written::Entry => NodeKind::Entry,
         Written::Binders => NodeKind::Binders,
         Written::Binder => NodeKind::Binder,

@@ -73,9 +73,7 @@ pub fn argument_holes(
                 let first = pending.len();
                 pending.push((primary, false));
                 for postfix in postfixes {
-                    let (Postfix::Call(entries) | Postfix::UnnamedConstructor(entries)) =
-                        statement.postfix(postfix)
-                    else {
+                    let Postfix::Call(entries) = statement.postfix(postfix) else {
                         continue;
                     };
                     let values = entries

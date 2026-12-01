@@ -24,12 +24,26 @@ the nodes of this crate, never those of the tree.
   source; `luminus_cli/tests/structure.rs` lists who else reads it, each
   with its reason (`ORIGIN_READERS`).
 
-The forms are those of the grammar, one reduced node for each written
-node, so a node is the written node of the same number. A node is named
-by its place in the array and holds no place in the source, so a node
-nobody wrote stands as any other, with the written node it was made from
-as its origin.
+The forms are those of the grammar, but where several written forms
+have one meaning: there the meaning has one form, and the checker one
+path through it. A written node gives one reduced node of its form, or,
+where it is one of the forms merged, the nodes of the form it reduces
+to, each with that written node as its origin. A node is named by its
+place in the array and holds no place in the source, so a node nobody
+wrote stands as any other.
 
-A test of the crate reads every form of every node of the library, the
-examples and the tests through both the tree and the reduced statement,
-and compares them (`tests/forms.rs`).
+The forms merged:
+
+- A constructor is `Constructor`, with its name or none, and its entries
+  are always the `Call` after it in an operand. `.(a, b)` is an operand
+  of a `Constructor` with no name and a `Call` of the entries; written
+  as the primary of an operand, the two head that operand. `T.(a, b)`
+  is the operand of `T`, a `ConstructorStep`, the constructor with no
+  name of the type on its left, and the `Call`. `T.Some(x)` is a
+  `Field` and a `Call`: only the checker tells a field from a
+  constructor.
+
+A test of the crate reads each node of the library, the examples and the
+tests through the forms its kind is read by, both in the tree and in the
+reduced statement, and compares them, stating the reduction of the forms
+merged (`tests/forms.rs`).

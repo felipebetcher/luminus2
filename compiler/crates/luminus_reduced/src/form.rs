@@ -87,8 +87,11 @@ pub enum Expression<'file> {
     Sort,
     SelfValue,
     SelfType,
+    /// A constructor by its name, none for the one with no name. Its
+    /// entries are the `Call` after it in an operand, which the one with
+    /// no name always has.
     Constructor {
-        name: Name,
+        name: Option<Name>,
     },
     /// `lowest` stands only before a mark and `Type`.
     Marked {
@@ -100,9 +103,6 @@ pub enum Expression<'file> {
     Operand {
         primary: Node,
         postfixes: Children<'file>,
-    },
-    UnnamedConstructor {
-        entries: Children<'file>,
     },
     TupleType {
         binders: Children<'file>,
@@ -164,7 +164,10 @@ pub enum Postfix<'file> {
     Pointer,
     Break,
     Index(Node),
-    UnnamedConstructor(Children<'file>),
+    /// `.(`: the constructor with no name of the type on the left, whose
+    /// entries are the `Call` after it. A constructor named after an
+    /// operand is a `Field`.
+    Constructor,
     Error,
 }
 
@@ -392,7 +395,7 @@ impl<'file> Statement<'file> {
             NodeKind::SelfValue => Some(Expression::SelfValue),
             NodeKind::SelfType => Some(Expression::SelfType),
             NodeKind::Constructor => Some(Expression::Constructor {
-                name: self.name_of(node),
+                name: self.optional_name(node, self.has(node, bit::NAMED)),
             }),
             NodeKind::Marked => children.next().map(|operand| Expression::Marked {
                 mark: match self.bits(node) & bit::MARK {
@@ -411,9 +414,6 @@ impl<'file> Statement<'file> {
                 primary,
                 postfixes: children,
             }),
-            NodeKind::UnnamedConstructor => {
-                Some(Expression::UnnamedConstructor { entries: children })
-            }
             NodeKind::Binders => Some(Expression::TupleType { binders: children }),
             NodeKind::Tuple => Some(Expression::Tuple { entries: children }),
             NodeKind::List => Some(Expression::List { items: children }),
@@ -498,7 +498,7 @@ impl<'file> Statement<'file> {
             NodeKind::Pointer => Postfix::Pointer,
             NodeKind::Break => Postfix::Break,
             NodeKind::Index => children.next().map_or(Postfix::Error, Postfix::Index),
-            NodeKind::UnnamedConstructor => Postfix::UnnamedConstructor(children),
+            NodeKind::ConstructorStep => Postfix::Constructor,
             _ => Postfix::Error,
         }
     }
@@ -512,20 +512,33 @@ impl<'file> Statement<'file> {
         let form = match self.kind(node) {
             NodeKind::Name => Some(Pattern::Name(self.name_of(node))),
             NodeKind::Hole => Some(Pattern::Hole),
-            NodeKind::Constructor => Some(Pattern::Constructor {
-                name: self.name_of(node),
-                fields: None,
-            }),
+            NodeKind::Constructor => match self.expression(node) {
+                Expression::Constructor { name: Some(name) } => {
+                    Some(Pattern::Constructor { name, fields: None })
+                }
+                _ => None,
+            },
+            // A constructor and the `Call` of its fields.
             NodeKind::Operand => {
                 children
                     .next()
                     .zip(children.next())
-                    .map(|(_, call)| Pattern::Constructor {
-                        name: self.name_of(node),
-                        fields: Some(self.children(call)),
+                    .and_then(|(primary, call)| {
+                        let fields = self.children(call);
+                        match (self.expression(primary), self.kind(call)) {
+                            (Expression::Constructor { name: Some(name) }, NodeKind::Call) => {
+                                Some(Pattern::Constructor {
+                                    name,
+                                    fields: Some(fields),
+                                })
+                            }
+                            (Expression::Constructor { name: None }, NodeKind::Call) => {
+                                Some(Pattern::UnnamedConstructor { fields })
+                            }
+                            _ => None,
+                        }
                     })
             }
-            NodeKind::UnnamedConstructor => Some(Pattern::UnnamedConstructor { fields: children }),
             NodeKind::Tuple => Some(Pattern::Tuple { fields: children }),
             NodeKind::Alternatives => Some(Pattern::Alternatives(children)),
             NodeKind::As => children.next().map(|pattern| Pattern::As {

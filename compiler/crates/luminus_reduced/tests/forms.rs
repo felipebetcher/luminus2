@@ -1,6 +1,14 @@
-//! A reduced statement reads, through each form of each node, what its
+//! A reduced statement reads, through the forms of each node, what its
 //! statement of the syntax tree reads, the names as their texts: over
-//! every file of the library, of the examples and of the tests.
+//! every file of the library, of the examples and of the tests. Each node
+//! is read through the forms its kind is read by, and the nodes it names
+//! are written as the written nodes they were made from (their origin).
+//!
+//! A written node gives one reduced node of the same forms, but for the
+//! forms one meaning reduces to, whose reduction is stated here
+//! (`expected`): `.(entries)` is a constructor with no name and the
+//! `Call` of its entries, in an operand of its own where it stands alone,
+//! and after an operand it is a `ConstructorStep` and that `Call`.
 //!
 //! Time: O(the nodes of the files).
 
@@ -27,441 +35,611 @@ fn nodes(list: impl Iterator<Item = usize>) -> String {
     format!("[{}]", list.join(" "))
 }
 
-/// Each form of a node of the syntax tree, written out.
+/// Whether a node of the syntax tree is `.(entries)`.
+fn unnamed(statement: syntax::Statement<'_>, node: syntax::Node) -> bool {
+    statement.kind(node) == syntax::NodeKind::UnnamedConstructor
+}
+
+/// The children of a written node as the reduced node made from it
+/// holds them: `.(entries)` after an operand is two nodes, a constructor
+/// and the `Call` of its entries.
+fn reduced_children(statement: syntax::Statement<'_>, node: syntax::Node) -> Vec<usize> {
+    let operand = statement.kind(node) == syntax::NodeKind::Operand;
+    let mut children = Vec::new();
+    for child in statement.children(node) {
+        children.push(child.index());
+        if operand && unnamed(statement, child) {
+            children.push(child.index());
+        }
+    }
+    children
+}
+
+/// The pattern an operand is: a constructor and the `Call` of its
+/// fields, or none.
+fn written_operand_pattern(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
+    let list = |children: syntax::Children<'_>| nodes(children.map(syntax::Node::index));
+    let mut children = statement.children(node);
+    let (Some(primary), Some(call)) = (children.next(), children.next()) else {
+        return "error".to_owned();
+    };
+    if unnamed(statement, primary) {
+        return format!("unnamed {}", list(statement.children(primary)));
+    }
+    match (statement.expression(primary), statement.kind(call)) {
+        (syntax::Expression::Constructor { name }, syntax::NodeKind::Call) => format!(
+            "constructor {} {:?}",
+            statement.token_text(name),
+            Some(list(statement.children(call)))
+        ),
+        _ => "error".to_owned(),
+    }
+}
+
+/// The forms of a node of the syntax tree that its kind is read by,
+/// written out as the reduced node made from it reads them.
 fn written(statement: syntax::Statement<'_>, node: syntax::Node) -> String {
-    use syntax::{BinderForm, Expression, Pattern, Postfix, StatementForm};
+    use syntax::{BinderForm, Expression, NodeKind, Pattern, Postfix, StatementForm};
     let text = |token: syntax::Token| statement.token_text(token).to_owned();
     let list = |children: syntax::Children<'_>| nodes(children.map(syntax::Node::index));
     let mut out = String::new();
-    let form = match statement.statement(node) {
-        StatementForm::Definition {
-            attributes,
-            public,
-            name,
-            declared_type,
-            value,
-        } => format!(
-            "definition {:?} {public} {} {:?} {}",
-            attributes.map(list),
-            text(name),
-            declared_type.map(syntax::Node::index),
-            value.index()
-        ),
-        StatementForm::Declaration {
-            public,
-            name,
-            declared_type,
-        } => format!(
-            "declaration {public} {} {}",
-            text(name),
-            declared_type.index()
-        ),
-        StatementForm::External {
-            attributes,
-            public,
-            name,
-            declared_type,
-            symbol,
-        } => format!(
-            "external {:?} {public} {} {} {:?}",
-            attributes.map(list),
-            text(name),
-            declared_type.index(),
-            symbol.map(text)
-        ),
-        StatementForm::Binding {
-            pattern,
-            value,
-            exits,
-        } => format!(
-            "binding {} {} {:?}",
-            pattern.index(),
-            value.index(),
-            exits.map(list)
-        ),
-        StatementForm::Write { name, steps, value } => {
-            format!("write {} {} {}", text(name), list(steps), value.index())
+    let kind = statement.kind(node);
+    match kind {
+        NodeKind::Definition
+        | NodeKind::Declaration
+        | NodeKind::External
+        | NodeKind::Binding
+        | NodeKind::Write => {
+            let form = match statement.statement(node) {
+                StatementForm::Definition {
+                    attributes,
+                    public,
+                    name,
+                    declared_type,
+                    value,
+                } => format!(
+                    "definition {:?} {public} {} {:?} {}",
+                    attributes.map(list),
+                    text(name),
+                    declared_type.map(syntax::Node::index),
+                    value.index()
+                ),
+                StatementForm::Declaration {
+                    public,
+                    name,
+                    declared_type,
+                } => format!(
+                    "declaration {public} {} {}",
+                    text(name),
+                    declared_type.index()
+                ),
+                StatementForm::External {
+                    attributes,
+                    public,
+                    name,
+                    declared_type,
+                    symbol,
+                } => format!(
+                    "external {:?} {public} {} {} {:?}",
+                    attributes.map(list),
+                    text(name),
+                    declared_type.index(),
+                    symbol.map(text)
+                ),
+                StatementForm::Binding {
+                    pattern,
+                    value,
+                    exits,
+                } => format!(
+                    "binding {} {} {:?}",
+                    pattern.index(),
+                    value.index(),
+                    exits.map(list)
+                ),
+                StatementForm::Write { name, steps, value } => {
+                    format!("write {} {} {}", text(name), list(steps), value.index())
+                }
+                StatementForm::Expression(value) => format!("expression {}", value.index()),
+                StatementForm::Error => "error".to_owned(),
+            };
+            writeln!(out, "statement {form}").unwrap();
+            writeln!(out, "attributes {:?}", statement.attributes(node).map(list)).unwrap();
         }
-        StatementForm::Expression(value) => format!("expression {}", value.index()),
-        StatementForm::Error => "error".to_owned(),
+        NodeKind::Call
+        | NodeKind::Field
+        | NodeKind::Dereference
+        | NodeKind::Pointer
+        | NodeKind::Break
+        | NodeKind::Index => {
+            let form = match statement.postfix(node) {
+                Postfix::Call(entries) => format!("call {}", list(entries)),
+                Postfix::Field(name) => format!("field {}", text(name)),
+                Postfix::Dereference => "dereference".to_owned(),
+                Postfix::Pointer => "pointer".to_owned(),
+                Postfix::Break => "break".to_owned(),
+                Postfix::Index(index) => format!("index {}", index.index()),
+                Postfix::UnnamedConstructor(_) | Postfix::Error => "error".to_owned(),
+            };
+            writeln!(out, "postfix {form}").unwrap();
+        }
+        NodeKind::Entry => {
+            let entry = statement.entry(node);
+            writeln!(
+                out,
+                "entry {} {:?} {}",
+                entry.public,
+                entry.name.map(text),
+                entry.value.index()
+            )
+            .unwrap();
+        }
+        NodeKind::Binder | NodeKind::Given | NodeKind::Variadic => {
+            let form = match statement.binder(node) {
+                BinderForm::Binder {
+                    name,
+                    declared_type,
+                    default,
+                } => format!(
+                    "binder {} {} {:?}",
+                    text(name),
+                    declared_type.index(),
+                    default.map(syntax::Node::index)
+                ),
+                BinderForm::Given { name, default } => format!(
+                    "given {} {:?}",
+                    text(name),
+                    default.map(syntax::Node::index)
+                ),
+                BinderForm::Variadic => "variadic".to_owned(),
+                BinderForm::Error => "error".to_owned(),
+            };
+            writeln!(out, "binder {form}").unwrap();
+        }
+        NodeKind::ConstructorDeclaration => {
+            let constructor = statement.constructor(node);
+            writeln!(
+                out,
+                "constructor {} {:?} {:?} {:?}",
+                constructor.public,
+                constructor.name.map(text),
+                constructor.fields.map(list),
+                constructor.result.map(syntax::Node::index)
+            )
+            .unwrap();
+        }
+        NodeKind::Attribute => {
+            let attribute = statement.attribute(node);
+            writeln!(
+                out,
+                "attribute {} {}",
+                text(attribute.name),
+                list(attribute.arguments)
+            )
+            .unwrap();
+        }
+        NodeKind::Branch => {
+            let branch = statement
+                .branch(node)
+                .map(|branch| (branch.pattern.index(), branch.body.index()));
+            writeln!(out, "branch {branch:?}").unwrap();
+        }
+        NodeKind::Error
+        | NodeKind::Path
+        | NodeKind::Attributes
+        | NodeKind::Alternatives
+        | NodeKind::As
+        | NodeKind::UnnamedConstructor => {}
+        _ => {
+            let form = match statement.expression(node) {
+                Expression::Name(token) => format!("name {}", text(token)),
+                Expression::Number(token) => format!("number {}", text(token)),
+                Expression::Float(token) => format!("float {}", text(token)),
+                Expression::String(token) => format!("string {}", text(token)),
+                Expression::Hole => "hole".to_owned(),
+                Expression::Sort => "sort".to_owned(),
+                Expression::SelfValue => "self".to_owned(),
+                Expression::SelfType => "Self".to_owned(),
+                Expression::Constructor { name } => {
+                    format!("constructor {:?}", Some(text(name)))
+                }
+                Expression::Marked {
+                    mark,
+                    lowest,
+                    constant,
+                    operand,
+                } => format!("marked {mark:?} {lowest} {constant} {}", operand.index()),
+                Expression::Operand { primary, .. } => {
+                    let children = reduced_children(statement, node);
+                    format!(
+                        "operand {} {}",
+                        primary.index(),
+                        nodes(children.into_iter().skip(1))
+                    )
+                }
+                Expression::TupleType { binders } => format!("tuple type {}", list(binders)),
+                Expression::Tuple { entries } => format!("tuple {}", list(entries)),
+                Expression::List { items } => format!("list {}", list(items)),
+                Expression::Array { item, count } => {
+                    format!("array {} {}", item.index(), count.index())
+                }
+                Expression::Block { items, has_value } => {
+                    format!("block {} {has_value}", list(items))
+                }
+                Expression::Type {
+                    name,
+                    parameters,
+                    constructors,
+                } => format!(
+                    "type {:?} {:?} {}",
+                    name.map(text),
+                    parameters.map(list),
+                    list(constructors)
+                ),
+                Expression::Function {
+                    name,
+                    binders,
+                    result,
+                    body,
+                } => format!(
+                    "function {:?} {} {:?} {:?}",
+                    name.map(text),
+                    list(binders),
+                    result.map(syntax::Node::index),
+                    body.map(syntax::Node::index)
+                ),
+                Expression::Lambda { parameters, body } => {
+                    format!("lambda {} {}", list(parameters), body.index())
+                }
+                Expression::Match {
+                    scrutinee,
+                    branches,
+                } => format!("match {} {}", scrutinee.index(), list(branches)),
+                Expression::Loop {
+                    name,
+                    invariants,
+                    unbounded,
+                    body,
+                } => format!(
+                    "loop {} {:?} {unbounded} {}",
+                    text(name),
+                    invariants.map(list),
+                    body.index()
+                ),
+                Expression::Operation { level, operands } => {
+                    let operands: Vec<String> = operands
+                        .map(|(operator, operand)| format!("{operator:?} {}", operand.index()))
+                        .collect();
+                    format!("operation {level:?} {}", operands.join(", "))
+                }
+                Expression::UnnamedConstructor { .. } | Expression::Error => "error".to_owned(),
+            };
+            writeln!(out, "expression {form}").unwrap();
+        }
+    }
+    let pattern = match kind {
+        NodeKind::Operand => Some(written_operand_pattern(statement, node)),
+        NodeKind::Name
+        | NodeKind::Hole
+        | NodeKind::Constructor
+        | NodeKind::Tuple
+        | NodeKind::Alternatives
+        | NodeKind::As => Some(match statement.pattern(node) {
+            Pattern::Name(name) => format!("name {}", text(name)),
+            Pattern::Hole => "hole".to_owned(),
+            Pattern::Constructor { name, fields } => {
+                format!("constructor {} {:?}", text(name), fields.map(list))
+            }
+            Pattern::UnnamedConstructor { fields } => format!("unnamed {}", list(fields)),
+            Pattern::Tuple { fields } => format!("tuple {}", list(fields)),
+            Pattern::Alternatives(sides) => format!("alternatives {}", list(sides)),
+            Pattern::As { pattern, name } => format!("as {} {}", pattern.index(), text(name)),
+            Pattern::Error => "error".to_owned(),
+        }),
+        _ => None,
     };
-    writeln!(out, "statement {form}").unwrap();
-    writeln!(out, "attributes {:?}", statement.attributes(node).map(list)).unwrap();
-    let form = match statement.expression(node) {
-        Expression::Name(token) => format!("name {}", text(token)),
-        Expression::Number(token) => format!("number {}", text(token)),
-        Expression::Float(token) => format!("float {}", text(token)),
-        Expression::String(token) => format!("string {}", text(token)),
-        Expression::Hole => "hole".to_owned(),
-        Expression::Sort => "sort".to_owned(),
-        Expression::SelfValue => "self".to_owned(),
-        Expression::SelfType => "Self".to_owned(),
-        Expression::Constructor { name } => format!("constructor {}", text(name)),
-        Expression::Marked {
-            mark,
-            lowest,
-            constant,
-            operand,
-        } => format!("marked {mark:?} {lowest} {constant} {}", operand.index()),
-        Expression::Operand { primary, postfixes } => {
-            format!("operand {} {}", primary.index(), list(postfixes))
-        }
-        Expression::UnnamedConstructor { entries } => format!("unnamed {}", list(entries)),
-        Expression::TupleType { binders } => format!("tuple type {}", list(binders)),
-        Expression::Tuple { entries } => format!("tuple {}", list(entries)),
-        Expression::List { items } => format!("list {}", list(items)),
-        Expression::Array { item, count } => format!("array {} {}", item.index(), count.index()),
-        Expression::Block { items, has_value } => format!("block {} {has_value}", list(items)),
-        Expression::Type {
-            name,
-            parameters,
-            constructors,
-        } => format!(
-            "type {:?} {:?} {}",
-            name.map(text),
-            parameters.map(list),
-            list(constructors)
-        ),
-        Expression::Function {
-            name,
-            binders,
-            result,
-            body,
-        } => format!(
-            "function {:?} {} {:?} {:?}",
-            name.map(text),
-            list(binders),
-            result.map(syntax::Node::index),
-            body.map(syntax::Node::index)
-        ),
-        Expression::Lambda { parameters, body } => {
-            format!("lambda {} {}", list(parameters), body.index())
-        }
-        Expression::Match {
-            scrutinee,
-            branches,
-        } => format!("match {} {}", scrutinee.index(), list(branches)),
-        Expression::Loop {
-            name,
-            invariants,
-            unbounded,
-            body,
-        } => format!(
-            "loop {} {:?} {unbounded} {}",
-            text(name),
-            invariants.map(list),
-            body.index()
-        ),
-        Expression::Operation { level, operands } => {
-            let operands: Vec<String> = operands
-                .map(|(operator, operand)| format!("{operator:?} {}", operand.index()))
-                .collect();
-            format!("operation {level:?} {}", operands.join(", "))
-        }
-        Expression::Error => "error".to_owned(),
-    };
-    writeln!(out, "expression {form}").unwrap();
-    let form = match statement.postfix(node) {
-        Postfix::Call(entries) => format!("call {}", list(entries)),
-        Postfix::Field(name) => format!("field {}", text(name)),
-        Postfix::Dereference => "dereference".to_owned(),
-        Postfix::Pointer => "pointer".to_owned(),
-        Postfix::Break => "break".to_owned(),
-        Postfix::Index(index) => format!("index {}", index.index()),
-        Postfix::UnnamedConstructor(entries) => format!("unnamed {}", list(entries)),
-        Postfix::Error => "error".to_owned(),
-    };
-    writeln!(out, "postfix {form}").unwrap();
-    let form = match statement.pattern(node) {
-        Pattern::Name(name) => format!("name {}", text(name)),
-        Pattern::Hole => "hole".to_owned(),
-        Pattern::Constructor { name, fields } => {
-            format!("constructor {} {:?}", text(name), fields.map(list))
-        }
-        Pattern::UnnamedConstructor { fields } => format!("unnamed {}", list(fields)),
-        Pattern::Tuple { fields } => format!("tuple {}", list(fields)),
-        Pattern::Alternatives(sides) => format!("alternatives {}", list(sides)),
-        Pattern::As { pattern, name } => format!("as {} {}", pattern.index(), text(name)),
-        Pattern::Error => "error".to_owned(),
-    };
-    writeln!(out, "pattern {form}").unwrap();
-    let entry = statement.entry(node);
+    if let Some(pattern) = pattern {
+        writeln!(out, "pattern {pattern}").unwrap();
+    }
     writeln!(
         out,
-        "entry {} {:?} {}",
-        entry.public,
-        entry.name.map(text),
-        entry.value.index()
+        "children {}",
+        nodes(reduced_children(statement, node).into_iter())
     )
     .unwrap();
-    let form = match statement.binder(node) {
-        BinderForm::Binder {
-            name,
-            declared_type,
-            default,
-        } => format!(
-            "binder {} {} {:?}",
-            text(name),
-            declared_type.index(),
-            default.map(syntax::Node::index)
-        ),
-        BinderForm::Given { name, default } => format!(
-            "given {} {:?}",
-            text(name),
-            default.map(syntax::Node::index)
-        ),
-        BinderForm::Variadic => "variadic".to_owned(),
-        BinderForm::Error => "error".to_owned(),
-    };
-    writeln!(out, "binder {form}").unwrap();
-    if statement.kind(node) == syntax::NodeKind::ConstructorDeclaration {
-        let constructor = statement.constructor(node);
-        writeln!(
-            out,
-            "constructor {} {:?} {:?} {:?}",
-            constructor.public,
-            constructor.name.map(text),
-            constructor.fields.map(list),
-            constructor.result.map(syntax::Node::index)
-        )
-        .unwrap();
-    }
-    if statement.kind(node) == syntax::NodeKind::Attribute {
-        let attribute = statement.attribute(node);
-        writeln!(
-            out,
-            "attribute {} {}",
-            text(attribute.name),
-            list(attribute.arguments)
-        )
-        .unwrap();
-    }
-    let branch = statement
-        .branch(node)
-        .map(|branch| (branch.pattern.index(), branch.body.index()));
-    writeln!(out, "branch {branch:?}").unwrap();
-    writeln!(out, "children {}", list(statement.children(node))).unwrap();
-    writeln!(out, "kind {:?}", statement.kind(node)).unwrap();
+    writeln!(out, "kind {kind:?}").unwrap();
     out
 }
 
-/// Each form of a reduced node, written out as `written` writes those of
-/// the syntax tree.
+/// The reduced nodes a written node gives, in order, each written out as
+/// `reduced` writes one: the reduction of `.(entries)`, and one node of
+/// the same forms for any other.
+fn expected(
+    statement: syntax::Statement<'_>,
+    node: syntax::Node,
+    in_operand: Option<bool>,
+) -> Vec<String> {
+    if !unnamed(statement, node) {
+        return vec![written(statement, node)];
+    }
+    let entries = nodes(statement.children(node).map(syntax::Node::index));
+    let at = node.index();
+    let constructor =
+        "expression constructor None\npattern error\nchildren []\nkind Constructor\n".to_owned();
+    let call = format!("postfix call {entries}\nchildren {entries}\nkind Call\n");
+    match in_operand {
+        // Alone: an operand of its own.
+        None => vec![
+            format!(
+                "expression operand {at} [{at}]\npattern unnamed {entries}\nchildren [{at} {at}]\nkind Operand\n"
+            ),
+            constructor,
+            call,
+        ],
+        // The primary of an operand.
+        Some(true) => vec![constructor, call],
+        // A postfix.
+        Some(false) => vec![
+            "postfix constructor\nchildren []\nkind ConstructorStep\n".to_owned(),
+            call,
+        ],
+    }
+}
+
+/// The forms of a reduced node that its kind is read by, written out, the
+/// nodes it names as the written nodes they were made from.
 fn reduced(statement: reduced::Statement<'_>, node: reduced::Node) -> String {
-    use reduced::{BinderForm, Expression, Pattern, Postfix, StatementForm};
+    use reduced::{BinderForm, Expression, NodeKind, Pattern, Postfix, StatementForm};
+    let origin = statement.origin();
+    let id = |node: reduced::Node| origin.written_node(node).index();
     let text = |name: reduced::Name| statement.text(name).to_owned();
     let digits = |literal: reduced::Literal| statement.digits(literal).to_owned();
-    let list = |children: reduced::Children<'_>| nodes(children.map(reduced::Node::index));
+    let list = |children: reduced::Children<'_>| nodes(children.map(id));
     let mut out = String::new();
-    let form = match statement.statement(node) {
-        StatementForm::Definition {
-            attributes,
-            public,
-            name,
-            declared_type,
-            value,
-        } => format!(
-            "definition {:?} {public} {} {:?} {}",
-            attributes.map(list),
-            text(name),
-            declared_type.map(reduced::Node::index),
-            value.index()
-        ),
-        StatementForm::Declaration {
-            public,
-            name,
-            declared_type,
-        } => format!(
-            "declaration {public} {} {}",
-            text(name),
-            declared_type.index()
-        ),
-        StatementForm::External {
-            attributes,
-            public,
-            name,
-            declared_type,
-            symbol,
-        } => format!(
-            "external {:?} {public} {} {} {:?}",
-            attributes.map(list),
-            text(name),
-            declared_type.index(),
-            symbol.map(digits)
-        ),
-        StatementForm::Binding {
-            pattern,
-            value,
-            exits,
-        } => format!(
-            "binding {} {} {:?}",
-            pattern.index(),
-            value.index(),
-            exits.map(list)
-        ),
-        StatementForm::Write { name, steps, value } => {
-            format!("write {} {} {}", text(name), list(steps), value.index())
+    let kind = statement.kind(node);
+    match kind {
+        NodeKind::Definition
+        | NodeKind::Declaration
+        | NodeKind::External
+        | NodeKind::Binding
+        | NodeKind::Write => {
+            let form = match statement.statement(node) {
+                StatementForm::Definition {
+                    attributes,
+                    public,
+                    name,
+                    declared_type,
+                    value,
+                } => format!(
+                    "definition {:?} {public} {} {:?} {}",
+                    attributes.map(list),
+                    text(name),
+                    declared_type.map(id),
+                    id(value)
+                ),
+                StatementForm::Declaration {
+                    public,
+                    name,
+                    declared_type,
+                } => format!("declaration {public} {} {}", text(name), id(declared_type)),
+                StatementForm::External {
+                    attributes,
+                    public,
+                    name,
+                    declared_type,
+                    symbol,
+                } => format!(
+                    "external {:?} {public} {} {} {:?}",
+                    attributes.map(list),
+                    text(name),
+                    id(declared_type),
+                    symbol.map(digits)
+                ),
+                StatementForm::Binding {
+                    pattern,
+                    value,
+                    exits,
+                } => format!(
+                    "binding {} {} {:?}",
+                    id(pattern),
+                    id(value),
+                    exits.map(list)
+                ),
+                StatementForm::Write { name, steps, value } => {
+                    format!("write {} {} {}", text(name), list(steps), id(value))
+                }
+                StatementForm::Expression(value) => format!("expression {}", id(value)),
+                StatementForm::Error => "error".to_owned(),
+            };
+            writeln!(out, "statement {form}").unwrap();
+            writeln!(out, "attributes {:?}", statement.attributes(node).map(list)).unwrap();
         }
-        StatementForm::Expression(value) => format!("expression {}", value.index()),
-        StatementForm::Error => "error".to_owned(),
-    };
-    writeln!(out, "statement {form}").unwrap();
-    writeln!(out, "attributes {:?}", statement.attributes(node).map(list)).unwrap();
-    let form = match statement.expression(node) {
-        Expression::Name(name) => format!("name {}", text(name)),
-        Expression::Number(literal) => format!("number {}", digits(literal)),
-        Expression::Float(literal) => format!("float {}", digits(literal)),
-        Expression::String(literal) => format!("string {}", digits(literal)),
-        Expression::Hole => "hole".to_owned(),
-        Expression::Sort => "sort".to_owned(),
-        Expression::SelfValue => "self".to_owned(),
-        Expression::SelfType => "Self".to_owned(),
-        Expression::Constructor { name } => format!("constructor {}", text(name)),
-        Expression::Marked {
-            mark,
-            lowest,
-            constant,
-            operand,
-        } => format!("marked {mark:?} {lowest} {constant} {}", operand.index()),
-        Expression::Operand { primary, postfixes } => {
-            format!("operand {} {}", primary.index(), list(postfixes))
+        NodeKind::Call
+        | NodeKind::Field
+        | NodeKind::Dereference
+        | NodeKind::Pointer
+        | NodeKind::Break
+        | NodeKind::Index
+        | NodeKind::ConstructorStep => {
+            let form = match statement.postfix(node) {
+                Postfix::Call(entries) => format!("call {}", list(entries)),
+                Postfix::Field(name) => format!("field {}", text(name)),
+                Postfix::Dereference => "dereference".to_owned(),
+                Postfix::Pointer => "pointer".to_owned(),
+                Postfix::Break => "break".to_owned(),
+                Postfix::Index(index) => format!("index {}", id(index)),
+                Postfix::Constructor => "constructor".to_owned(),
+                Postfix::Error => "error".to_owned(),
+            };
+            writeln!(out, "postfix {form}").unwrap();
         }
-        Expression::UnnamedConstructor { entries } => format!("unnamed {}", list(entries)),
-        Expression::TupleType { binders } => format!("tuple type {}", list(binders)),
-        Expression::Tuple { entries } => format!("tuple {}", list(entries)),
-        Expression::List { items } => format!("list {}", list(items)),
-        Expression::Array { item, count } => format!("array {} {}", item.index(), count.index()),
-        Expression::Block { items, has_value } => format!("block {} {has_value}", list(items)),
-        Expression::Type {
-            name,
-            parameters,
-            constructors,
-        } => format!(
-            "type {:?} {:?} {}",
-            name.map(text),
-            parameters.map(list),
-            list(constructors)
-        ),
-        Expression::Function {
-            name,
-            binders,
-            result,
-            body,
-        } => format!(
-            "function {:?} {} {:?} {:?}",
-            name.map(text),
-            list(binders),
-            result.map(reduced::Node::index),
-            body.map(reduced::Node::index)
-        ),
-        Expression::Lambda { parameters, body } => {
-            format!("lambda {} {}", list(parameters), body.index())
+        NodeKind::Entry => {
+            let entry = statement.entry(node);
+            writeln!(
+                out,
+                "entry {} {:?} {}",
+                entry.public,
+                entry.name.map(text),
+                id(entry.value)
+            )
+            .unwrap();
         }
-        Expression::Match {
-            scrutinee,
-            branches,
-        } => format!("match {} {}", scrutinee.index(), list(branches)),
-        Expression::Loop {
-            name,
-            invariants,
-            unbounded,
-            body,
-        } => format!(
-            "loop {} {:?} {unbounded} {}",
-            text(name),
-            invariants.map(list),
-            body.index()
-        ),
-        Expression::Operation { level, operands } => {
-            let operands: Vec<String> = operands
-                .map(|(operator, operand)| format!("{operator:?} {}", operand.index()))
-                .collect();
-            format!("operation {level:?} {}", operands.join(", "))
+        NodeKind::Binder | NodeKind::Given | NodeKind::Variadic => {
+            let form = match statement.binder(node) {
+                BinderForm::Binder {
+                    name,
+                    declared_type,
+                    default,
+                } => format!(
+                    "binder {} {} {:?}",
+                    text(name),
+                    id(declared_type),
+                    default.map(id)
+                ),
+                BinderForm::Given { name, default } => {
+                    format!("given {} {:?}", text(name), default.map(id))
+                }
+                BinderForm::Variadic => "variadic".to_owned(),
+                BinderForm::Error => "error".to_owned(),
+            };
+            writeln!(out, "binder {form}").unwrap();
         }
-        Expression::Error => "error".to_owned(),
-    };
-    writeln!(out, "expression {form}").unwrap();
-    let form = match statement.postfix(node) {
-        Postfix::Call(entries) => format!("call {}", list(entries)),
-        Postfix::Field(name) => format!("field {}", text(name)),
-        Postfix::Dereference => "dereference".to_owned(),
-        Postfix::Pointer => "pointer".to_owned(),
-        Postfix::Break => "break".to_owned(),
-        Postfix::Index(index) => format!("index {}", index.index()),
-        Postfix::UnnamedConstructor(entries) => format!("unnamed {}", list(entries)),
-        Postfix::Error => "error".to_owned(),
-    };
-    writeln!(out, "postfix {form}").unwrap();
-    let form = match statement.pattern(node) {
-        Pattern::Name(name) => format!("name {}", text(name)),
-        Pattern::Hole => "hole".to_owned(),
-        Pattern::Constructor { name, fields } => {
-            format!("constructor {} {:?}", text(name), fields.map(list))
+        NodeKind::ConstructorDeclaration => {
+            let constructor = statement.constructor(node);
+            writeln!(
+                out,
+                "constructor {} {:?} {:?} {:?}",
+                constructor.public,
+                constructor.name.map(text),
+                constructor.fields.map(list),
+                constructor.result.map(id)
+            )
+            .unwrap();
         }
-        Pattern::UnnamedConstructor { fields } => format!("unnamed {}", list(fields)),
-        Pattern::Tuple { fields } => format!("tuple {}", list(fields)),
-        Pattern::Alternatives(sides) => format!("alternatives {}", list(sides)),
-        Pattern::As { pattern, name } => format!("as {} {}", pattern.index(), text(name)),
-        Pattern::Error => "error".to_owned(),
-    };
-    writeln!(out, "pattern {form}").unwrap();
-    let entry = statement.entry(node);
-    writeln!(
-        out,
-        "entry {} {:?} {}",
-        entry.public,
-        entry.name.map(text),
-        entry.value.index()
-    )
-    .unwrap();
-    let form = match statement.binder(node) {
-        BinderForm::Binder {
-            name,
-            declared_type,
-            default,
-        } => format!(
-            "binder {} {} {:?}",
-            text(name),
-            declared_type.index(),
-            default.map(reduced::Node::index)
-        ),
-        BinderForm::Given { name, default } => format!(
-            "given {} {:?}",
-            text(name),
-            default.map(reduced::Node::index)
-        ),
-        BinderForm::Variadic => "variadic".to_owned(),
-        BinderForm::Error => "error".to_owned(),
-    };
-    writeln!(out, "binder {form}").unwrap();
-    if statement.kind(node) == reduced::NodeKind::ConstructorDeclaration {
-        let constructor = statement.constructor(node);
-        writeln!(
-            out,
-            "constructor {} {:?} {:?} {:?}",
-            constructor.public,
-            constructor.name.map(text),
-            constructor.fields.map(list),
-            constructor.result.map(reduced::Node::index)
-        )
-        .unwrap();
+        NodeKind::Attribute => {
+            let attribute = statement.attribute(node);
+            writeln!(
+                out,
+                "attribute {} {}",
+                text(attribute.name),
+                list(attribute.arguments)
+            )
+            .unwrap();
+        }
+        NodeKind::Branch => {
+            let branch = statement
+                .branch(node)
+                .map(|branch| (id(branch.pattern), id(branch.body)));
+            writeln!(out, "branch {branch:?}").unwrap();
+        }
+        NodeKind::Error
+        | NodeKind::Path
+        | NodeKind::Attributes
+        | NodeKind::Alternatives
+        | NodeKind::As => {}
+        _ => {
+            let form = match statement.expression(node) {
+                Expression::Name(name) => format!("name {}", text(name)),
+                Expression::Number(literal) => format!("number {}", digits(literal)),
+                Expression::Float(literal) => format!("float {}", digits(literal)),
+                Expression::String(literal) => format!("string {}", digits(literal)),
+                Expression::Hole => "hole".to_owned(),
+                Expression::Sort => "sort".to_owned(),
+                Expression::SelfValue => "self".to_owned(),
+                Expression::SelfType => "Self".to_owned(),
+                Expression::Constructor { name } => format!("constructor {:?}", name.map(text)),
+                Expression::Marked {
+                    mark,
+                    lowest,
+                    constant,
+                    operand,
+                } => format!("marked {mark:?} {lowest} {constant} {}", id(operand)),
+                Expression::Operand { primary, postfixes } => {
+                    format!("operand {} {}", id(primary), list(postfixes))
+                }
+                Expression::TupleType { binders } => format!("tuple type {}", list(binders)),
+                Expression::Tuple { entries } => format!("tuple {}", list(entries)),
+                Expression::List { items } => format!("list {}", list(items)),
+                Expression::Array { item, count } => format!("array {} {}", id(item), id(count)),
+                Expression::Block { items, has_value } => {
+                    format!("block {} {has_value}", list(items))
+                }
+                Expression::Type {
+                    name,
+                    parameters,
+                    constructors,
+                } => format!(
+                    "type {:?} {:?} {}",
+                    name.map(text),
+                    parameters.map(list),
+                    list(constructors)
+                ),
+                Expression::Function {
+                    name,
+                    binders,
+                    result,
+                    body,
+                } => format!(
+                    "function {:?} {} {:?} {:?}",
+                    name.map(text),
+                    list(binders),
+                    result.map(id),
+                    body.map(id)
+                ),
+                Expression::Lambda { parameters, body } => {
+                    format!("lambda {} {}", list(parameters), id(body))
+                }
+                Expression::Match {
+                    scrutinee,
+                    branches,
+                } => format!("match {} {}", id(scrutinee), list(branches)),
+                Expression::Loop {
+                    name,
+                    invariants,
+                    unbounded,
+                    body,
+                } => format!(
+                    "loop {} {:?} {unbounded} {}",
+                    text(name),
+                    invariants.map(list),
+                    id(body)
+                ),
+                Expression::Operation { level, operands } => {
+                    let operands: Vec<String> = operands
+                        .map(|(operator, operand)| format!("{operator:?} {}", id(operand)))
+                        .collect();
+                    format!("operation {level:?} {}", operands.join(", "))
+                }
+                Expression::Error => "error".to_owned(),
+            };
+            writeln!(out, "expression {form}").unwrap();
+        }
     }
-    if statement.kind(node) == reduced::NodeKind::Attribute {
-        let attribute = statement.attribute(node);
-        writeln!(
-            out,
-            "attribute {} {}",
-            text(attribute.name),
-            list(attribute.arguments)
-        )
-        .unwrap();
+    let pattern = match kind {
+        NodeKind::Name
+        | NodeKind::Hole
+        | NodeKind::Constructor
+        | NodeKind::Operand
+        | NodeKind::Tuple
+        | NodeKind::Alternatives
+        | NodeKind::As => Some(match statement.pattern(node) {
+            Pattern::Name(name) => format!("name {}", text(name)),
+            Pattern::Hole => "hole".to_owned(),
+            Pattern::Constructor { name, fields } => {
+                format!("constructor {} {:?}", text(name), fields.map(list))
+            }
+            Pattern::UnnamedConstructor { fields } => format!("unnamed {}", list(fields)),
+            Pattern::Tuple { fields } => format!("tuple {}", list(fields)),
+            Pattern::Alternatives(sides) => format!("alternatives {}", list(sides)),
+            Pattern::As { pattern, name } => format!("as {} {}", id(pattern), text(name)),
+            Pattern::Error => "error".to_owned(),
+        }),
+        _ => None,
+    };
+    if let Some(pattern) = pattern {
+        writeln!(out, "pattern {pattern}").unwrap();
     }
-    let branch = statement
-        .branch(node)
-        .map(|branch| (branch.pattern.index(), branch.body.index()));
-    writeln!(out, "branch {branch:?}").unwrap();
     writeln!(out, "children {}", list(statement.children(node))).unwrap();
-    writeln!(out, "kind {:?}", statement.kind(node)).unwrap();
+    writeln!(out, "kind {kind:?}").unwrap();
     out
 }
 
@@ -484,20 +662,37 @@ fn every_node_reads_the_forms_of_its_written_node() {
         assert_eq!(tree.statements().len(), file.statement_count());
         for (index, statement) in tree.statements().enumerate() {
             let reduced_statement = file.statement(index);
-            assert_eq!(statement.node_count(), reduced_statement.node_count());
-            for node in 0..statement.node_count() {
-                let syntax_node = syntax::Node::from_index(node);
-                let reduced_node = reduced::Node::from_index(node);
+            let origin = reduced_statement.origin();
+            // The reduced nodes made from each written node, in order.
+            let mut made: Vec<Vec<reduced::Node>> = vec![Vec::new(); statement.node_count()];
+            for node in (0..reduced_statement.node_count()).map(reduced::Node::from_index) {
+                made[origin.written_node(node).index()].push(node);
                 assert_eq!(
-                    written(statement, syntax_node),
-                    reduced(reduced_statement, reduced_node),
-                    "{}: statement {index}, node {node}",
-                    path.display()
+                    statement.node_bytes(origin.written_node(node)),
+                    origin.node_bytes(node)
                 );
-                let origin = reduced_statement.origin();
+            }
+            // Where each written node stands in an operand: its primary
+            // or a postfix.
+            let mut in_operand = vec![None; statement.node_count()];
+            for node in (0..statement.node_count()).map(syntax::Node::from_index) {
+                if statement.kind(node) == syntax::NodeKind::Operand {
+                    for (position, child) in statement.children(node).enumerate() {
+                        in_operand[child.index()] = Some(position == 0);
+                    }
+                }
+            }
+            for node in (0..statement.node_count()).map(syntax::Node::from_index) {
+                let reduced: Vec<String> = made[node.index()]
+                    .iter()
+                    .map(|&made| reduced(reduced_statement, made))
+                    .collect();
                 assert_eq!(
-                    statement.node_bytes(syntax_node),
-                    origin.node_bytes(reduced_node)
+                    expected(statement, node, in_operand[node.index()]),
+                    reduced,
+                    "{}: statement {index}, node {}",
+                    path.display(),
+                    node.index()
                 );
             }
         }

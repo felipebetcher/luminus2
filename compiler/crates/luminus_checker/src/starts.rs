@@ -171,7 +171,6 @@ pub(crate) fn binding(
 /// and its entries; none where it is no constructor called.
 fn constructor_entries(statement: Statement<'_>, value: Node) -> Option<(Option<Name>, Vec<Node>)> {
     match statement.expression(value) {
-        Expression::UnnamedConstructor { entries } => Some((None, entries.collect())),
         Expression::Operand { primary, postfixes } => {
             let Expression::Constructor { name } = statement.expression(primary) else {
                 return None;
@@ -181,7 +180,7 @@ fn constructor_entries(statement: Statement<'_>, value: Node) -> Option<(Option<
                 return None;
             };
             match statement.postfix(call) {
-                Postfix::Call(entries) => Some((Some(name), entries.collect())),
+                Postfix::Call(entries) => Some((name, entries.collect())),
                 _ => None,
             }
         }
@@ -192,7 +191,7 @@ fn constructor_entries(statement: Statement<'_>, value: Node) -> Option<(Option<
 /// Whether an entry is written `.Uninitialized`.
 fn is_uninitialized(statement: Statement<'_>, value: Node) -> bool {
     let named = |node: Node| match statement.expression(node) {
-        Expression::Constructor { name } => statement.text(name) == "Uninitialized",
+        Expression::Constructor { name: Some(name) } => statement.text(name) == "Uninitialized",
         _ => false,
     };
     match statement.expression(value) {
