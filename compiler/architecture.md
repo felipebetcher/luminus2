@@ -897,8 +897,8 @@ leaves open; one with none is asked of the whole driver.
 ## Numbers
 
 A number, a closed number more than a value, and a list are each one
-node of the term that states its type (`luminus_terms`: `Number`, over
-a value or not, and `List`), and one kind of value of the rules: a closed
+node of the term that states its type (`luminus_terms`: `Number`,
+`Offset`, `List`), and one kind of value of the rules: a closed
 `Natural` in binary, a closed number more than a value that is no
 number, an integer of a fixed type as a sign and a magnitude, a list as
 a run of values. So a numeral costs its bits to read, to hold, to

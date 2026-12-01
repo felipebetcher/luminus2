@@ -382,9 +382,10 @@ pub(crate) fn places(block: &Block) -> Vec<Option<Place>> {
                     work.push((part, standing, false));
                 }
             }
-            Form::Number { type_, over, .. } => {
+            Form::Number { type_, .. } => work.push((type_, inside, false)),
+            Form::Offset { type_, rest, .. } => {
                 work.push((type_, inside, false));
-                work.extend(over.map(|over| (over, inside, false)));
+                work.push((rest, inside, false));
             }
             Form::List { type_, items } => {
                 work.push((type_, inside, false));

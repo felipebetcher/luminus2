@@ -420,18 +420,14 @@ pub(crate) fn children(node: Node, extra: &[u32]) -> (Vec<Child>, u32) {
             }
             count
         }
-        Tag::Projection => {
+        Tag::Projection | Tag::Number => {
             child(0, 0, false);
             1
         }
-        Tag::Number => {
+        Tag::Offset => {
             child(0, 0, false);
-            if extra[1] & crate::store::NUMBER_OVER == 0 {
-                1
-            } else {
-                child(3 + extra[2] as usize, 1, false);
-                2
-            }
+            child(1, 1, false);
+            2
         }
         Tag::List => {
             let count = extra[1] as usize;
@@ -477,9 +473,7 @@ pub(crate) fn record_length(node: Node, extra: &[u32]) -> usize {
         Tag::Sequence => 4 + extra[3] as usize,
         Tag::Tuple => 1 + extra[0] as usize,
         Tag::Projection => 2,
-        Tag::Number => {
-            3 + extra[2] as usize + usize::from(extra[1] & crate::store::NUMBER_OVER != 0)
-        }
+        Tag::Number | Tag::Offset => 3 + extra[2] as usize,
         Tag::List => 2 + extra[1] as usize,
         Tag::Primitive => 4 + extra[3] as usize,
         Tag::Ap => 4,

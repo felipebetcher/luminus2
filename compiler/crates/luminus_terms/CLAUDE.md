@@ -145,9 +145,8 @@ only way to make one, and the block a finished one is frozen into.
   added, or a member named in one, does not compile until it is
   renamed there.
 - A number is one node that states its type, its sign and its
-  magnitude, words of 32 bits in the node, and, where it is over a term,
-  that term: a closed number more than it, `.Successor` that many times
-  in one node; a list is
+  magnitude, words of 32 bits in the node; `Offset` is a closed number
+  more than a term, `.Successor` that many times in one node; a list is
   one node of its type and its items. Whatever their size, each is one
   structure and nests nothing.
 - A block states what its check reads that no term of it need mention

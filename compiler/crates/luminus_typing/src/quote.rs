@@ -600,16 +600,12 @@ impl Quote {
             Shape::Literal(literal) => match check.literal(literal) {
                 LiteralShape::Natural { of, words } => {
                     let type_ = self.value(check, of)?;
-                    Ok(Self::builder(check)
-                        .number(type_, false, &words, None)
-                        .term())
+                    Ok(Self::builder(check).number(type_, false, &words).term())
                 }
                 LiteralShape::Offset { of, by, rest } => {
                     let type_ = self.value(check, of)?;
                     let rest = self.value(check, rest)?;
-                    Ok(Self::builder(check)
-                        .number(type_, false, &by, Some(rest))
-                        .term())
+                    Ok(Self::builder(check).offset(type_, &by, rest).term())
                 }
                 LiteralShape::Word {
                     of,
@@ -617,9 +613,7 @@ impl Quote {
                     words,
                 } => {
                     let type_ = self.value(check, of)?;
-                    Ok(Self::builder(check)
-                        .number(type_, negative, &words, None)
-                        .term())
+                    Ok(Self::builder(check).number(type_, negative, &words).term())
                 }
                 LiteralShape::List {
                     of,
@@ -875,7 +869,7 @@ impl Quote {
         Ok(match form.rest() {
             None => Some(
                 Self::builder(check)
-                    .number(type_, false, form.closed(), None)
+                    .number(type_, false, form.closed())
                     .term(),
             ),
             Some(rest) if zero && rest != value => Some(self.value(check, rest)?),
@@ -884,7 +878,7 @@ impl Quote {
                 let rest = self.value(check, rest)?;
                 Some(
                     Self::builder(check)
-                        .number(type_, false, form.closed(), Some(rest))
+                        .offset(type_, form.closed(), rest)
                         .term(),
                 )
             }

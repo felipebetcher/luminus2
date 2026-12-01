@@ -906,10 +906,8 @@ fn mentions(block: &luminus_rules::terms::Block) -> (usize, usize) {
                 work.push(type_);
                 work.extend(parts.iter());
             }
-            Form::Number { type_, over, .. } => {
-                work.push(type_);
-                work.extend(over);
-            }
+            Form::Number { type_, .. } => work.push(type_),
+            Form::Offset { type_, rest, .. } => work.extend([type_, rest]),
             Form::List { type_, items } => {
                 work.push(type_);
                 work.extend(items.iter());

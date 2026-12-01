@@ -444,6 +444,7 @@ impl<'s> Check<'s> {
             | Form::FunctionType { .. }
             | Form::TupleType { .. }
             | Form::Number { .. }
+            | Form::Offset { .. }
             | Form::List { .. }
             | Form::Decided { .. }
             | Form::Ap { .. }
