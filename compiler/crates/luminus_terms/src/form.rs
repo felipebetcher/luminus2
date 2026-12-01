@@ -1194,10 +1194,10 @@ pub enum FractionLaw {
 /// operations and LLVM its intrinsics. Each states its type beside it,
 /// and its rule derives the type and compares. Each holds its parts by
 /// name, a part the rules infer as an `Inferable`: `I` is a list of
-/// parts the rules infer and `C` one of parts that only check, slices or
-/// vectors where a builder is given them, `Inferables` and `Terms` where
-/// a form is read (`Form::Primitive`). A walk that reads every part alike
-/// takes them in the order a node holds them (`parts`).
+/// parts the rules infer and `C` one of parts that only check, slices
+/// where a builder is given them (`WrittenPrimitive`), `Inferables` and
+/// `Terms` where a form is read (`Form::Primitive`). A walk that reads
+/// every part alike takes them in the order a node holds them (`parts`).
 #[derive(Clone, Copy, Debug)]
 pub enum Primitive<I, C> {
     /// The address of the field of that number, counted from zero among
@@ -2106,11 +2106,6 @@ impl<'t> Inferables<'t> {
     #[must_use]
     pub fn is_empty(self) -> bool {
         self.0.is_empty()
-    }
-
-    #[must_use]
-    pub fn get(self, index: usize) -> Inferable {
-        Inferable::known(self.0.get(index))
     }
 
     pub fn iter(self) -> impl Iterator<Item = Inferable> + use<'t> {

@@ -2,8 +2,9 @@
 
 use luminus_structures::Set;
 use luminus_terms::{
-    Among, Atom, Binder, BinderLevel, Declaration, Default, Depth, Edge, Form, FreezeError, Kind,
-    Levels, One, OneKind, Place, Read, Target, TermBuilder, Variance,
+    Among, Atom, Binder, BinderLevel, Block, Declaration, Default, Depth, Edge, Form, FreezeError,
+    Kind, Levels, One, OneKind, Place, Primitive, Read, Target, TermBuilder, Unreadable, Variance,
+    WrittenPrimitive,
 };
 
 /// Whether a form is the variable that names the binder `count` binders
@@ -697,4 +698,54 @@ fn the_binders_of_an_unknown_are_read_set_aside() {
     builder.attach(detached);
     assert_eq!(builder.binder_serial(level(0)), other);
     assert_eq!(builder.binder_serial(level(1)), None);
+}
+
+/// A primitive is read back by name, and bytes whose record of a
+/// primitive says another count of parts than it takes are no block.
+#[test]
+fn a_primitive_reads_back_by_name_and_a_wrong_count_is_unreadable() {
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let site = builder.site();
+    let sort = builder.sort(None, Some(site));
+    let cut = builder.primitive(
+        sort,
+        WrittenPrimitive::CutThrough {
+            instance: sort,
+            token: sort,
+        },
+    );
+    builder.external(member, cut);
+    let block = builder.freeze().unwrap();
+    let Some(Declaration::External { type_, .. }) = block.declaration(member) else {
+        panic!("the member is declared with no body");
+    };
+    assert!(matches!(
+        block.form(type_),
+        Form::Primitive {
+            primitive: Primitive::CutThrough { .. },
+            ..
+        }
+    ));
+    let mut words: Vec<u32> = block
+        .to_bytes(|_, _| 0)
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|word| u32::from_le_bytes(*word))
+        .collect();
+    let bytes =
+        |words: &[u32]| -> Vec<u8> { words.iter().flat_map(|word| word.to_le_bytes()).collect() };
+    assert!(Block::from_bytes(&bytes(&words), |_| None).is_ok());
+    // Its record: a cut through an instance, a second number of zero and
+    // two parts. As a cut of an access, it has one part too many.
+    let through = words
+        .windows(3)
+        .position(|record| record == [1 << 4 | 1, 0, 2])
+        .expect("the bytes hold the record of the cut");
+    words[through] = 1;
+    assert_eq!(
+        Block::from_bytes(&bytes(&words), |_| None).unwrap_err(),
+        Unreadable
+    );
 }
